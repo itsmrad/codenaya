@@ -129,8 +129,11 @@ export const swarmWorker = inngest.createFunction(
       // A new execution cannot manufacture either cached step. Never resolve a model on this path.
       await step.run("finish-worker", () => { throw new NonRetriableError("The legacy worker has no saved finish result."); });
       const { summary, steps, selfCheck } = admission.legacyResult;
+      // Repair targets come from persisted filesChanged even if later sandbox sync/verification failed.
+      const repairedPaths = steps.filter(step => step.id.startsWith("self-check:") && step.kind === "tool" &&
+        step.tool === "editFile" && step.status === "error").flatMap(step => step.targets ?? []);
       return { status: summary.startsWith("Unfinished (step or cost cap):") || summary.startsWith(OUT_OF_CREDITS_REPLY) ? "unfinished" : "done",
-        summary, writtenPaths: runWrittenPaths(steps), ...(selfCheck ? { selfCheck } : {}) };
+        summary, writtenPaths: [...new Set([...runWrittenPaths(steps), ...repairedPaths])], ...(selfCheck ? { selfCheck } : {}) };
     }
     if ((admission && !admission.allowed) || (!admission && (task.status === "done" || task.status === "error"))) {
       return { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] };

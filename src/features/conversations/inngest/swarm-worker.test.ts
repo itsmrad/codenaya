@@ -27,6 +27,7 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account) } };
 });
 
+import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
 import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
@@ -696,6 +697,27 @@ it("cannot reconstruct an old done task from a fresh start in a second execution
   const outcome = await run([]);
   expect(outcome.finalType).toBe("function-resolved");
   expect(outcome.data).toMatchObject({ status: "error" });
+  expect(outcome.inferenceBodies).toEqual([]);
+  expect(mocks.catalog).not.toHaveBeenCalled();
+});
+
+it("retains persisted self-check repair paths after sync failure while excluding ordinary failed edits", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  const steps = [
+    selfCheckStep({ id: "repair:1", phase: "repair", attempt: 1, status: "error", filesChanged: ["src/pages/repaired.tsx"], reason: "Sandbox sync failed after persistence" }, 1),
+    { id: "call_editFile", kind: "tool", tool: "editFile", targets: ["src/pages/not-written.tsx"], status: "error", startedAt: 1 },
+  ];
+  mocks.mutation.mockImplementation(async ref => {
+    if (getFunctionName(ref) === "credits:workerAdmission") return { allowed: false, continuation: false, legacyResult: { summary: "Original result.", selfCheck: "scoped-failed", steps } };
+    throw new Error("Legacy result reconstruction cannot write");
+  });
+  const start = createHash("sha1").update("start-worker").digest("hex");
+  const finish = createHash("sha1").update("finish-worker").digest("hex");
+  const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [], "", { parentMessageId: "m1", agentTaskId: "t1" }, {
+    fn: swarmWorker, initialStepState: { [start]: { id: start, data: TASK }, [finish]: { id: finish, data: null } },
+  });
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toEqual({ status: "done", summary: "Original result.", selfCheck: "scoped-failed", writtenPaths: ["src/pages/repaired.tsx"] });
   expect(outcome.inferenceBodies).toEqual([]);
   expect(mocks.catalog).not.toHaveBeenCalled();
 });
