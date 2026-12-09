@@ -22,7 +22,7 @@ const seedMessage = (t: TestConvex, ownerId = ALICE) => t.run(async (ctx) => {
   const projectId = await ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 1 });
   const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
   const messageId = await ctx.db.insert("messages", {
-    conversationId, projectId, role: "assistant", content: "", mode: "swarm",
+    conversationId, projectId, role: "assistant", content: "", mode: "swarm", status: "processing",
   });
   return { projectId, messageId };
 });
@@ -58,7 +58,7 @@ describe("agentTasks", () => {
       { _id: ids[0], status: "running", brief: "Build the page", steps: [] },
       { _id: ids[1], status: "queued" },
     ]);
-    const other = await seedMessage(t);
+    const other = await seedMessage(t, BOB);
     expect(await create(t, other)).not.toEqual([ids[0]]);
     // A duplicate within one request also returns the original row.
     expect(await create(t, parent, [task(), task()])).toEqual([ids[0], ids[0]]);
@@ -250,7 +250,7 @@ describe("agentTasks", () => {
   test("self-check slots: snapshot first, at most max per swarm, skipped ones freed, retries keep theirs", async () => {
     const t = setup();
     const parent = await seedMessage(t);
-    const other = await seedMessage(t);
+    const other = await seedMessage(t, BOB);
     const ids = await create(t, parent, [task("a"), task("b"), task("c")]);
     const [otherId] = await create(t, other);
     const claim = (agentTaskId: (typeof ids)[number]) =>
@@ -338,6 +338,7 @@ describe("agentTasks", () => {
       await t.mutation(api.agentTasks.finishTask, { internalKey: INTERNAL_KEY, agentTaskId: ids[1], status: "done", summary: "Built" });
       const other = await seedMessage(t, BOB);
       await create(t, other);
+      await t.run(ctx => ctx.db.patch("messages", other.messageId, { status: "cancelled" }));
       return { parent, other };
     };
     const expectClosed = async (t: TestConvex, { parent, other }: Awaited<ReturnType<typeof seedSwarm>>) => {

@@ -69,24 +69,24 @@ describe("accountAvailability", () => {
   it("a user with no account is Free and allowed, within today's cap", () => {
     expect(accountAvailability({ ...input({ enabled: false }), account: null }, NOW)).toEqual({
       plan: "free", paidThroughMs: null, platformAllowed: true, reason: null, billingEnabled: false,
-      creditsLeft: 60, paidCreditsRemaining: 0, freeRemaining: 300, debt: 0, dayLeft: 60,
+      creditsLeft: 20, paidCreditsRemaining: 0, freeRemaining: 20, debt: 0, dayLeft: 60,
       dayResetsAt: TODAY + DAY, monthResetsAt: Date.UTC(2026, 11, 1), nextChangeAt: null,
     });
   });
 
   it("a legacy account keeps the Free monthly grant and ignores lots", () => {
     const view = accountAvailability(input({ enabled: false, periodLots: [LIVE], activeLots: [lot("top_up", 500)] }), NOW);
-    expect(view).toMatchObject({ plan: "free", creditsLeft: 60, paidCreditsRemaining: 0, freeRemaining: 300, debt: 0 });
+    expect(view).toMatchObject({ plan: "free", creditsLeft: 20, paidCreditsRemaining: 0, freeRemaining: 20, debt: 0 });
   });
 
-  it("a new Free month pays debt first: 500 debt leaves 200 and nothing to spend", () => {
+  it("a new Free month pays debt first: 500 debt leaves 480 and nothing to spend", () => {
     const view = accountAvailability(input({ freeMonthStartsAt: OCT, freeUsed: 300, debt: 500 }), NOW);
-    expect(view).toMatchObject({ plan: "free", freeRemaining: 0, debt: 200, creditsLeft: 0 });
+    expect(view).toMatchObject({ plan: "free", freeRemaining: 0, debt: 480, creditsLeft: 0 });
   });
 
-  it("40 debt in a new month leaves 260 Free and no debt", () => {
+  it("40 debt in a new month leaves 20 debt and no Free", () => {
     const view = accountAvailability(input({ freeMonthStartsAt: OCT, freeUsed: 300, debt: 40 }), NOW);
-    expect(view).toMatchObject({ freeRemaining: 260, debt: 0, creditsLeft: 60 });
+    expect(view).toMatchObject({ freeRemaining: 0, debt: 20, creditsLeft: 0 });
   });
 
   it("retained top-ups stay spendable on Free, within today's cap", () => {
@@ -115,12 +115,12 @@ describe("accountAvailability", () => {
   });
 
   it("a cancelled period returns to the same month's Free usage, not legacy Pro usage", () => {
-    // Enablement stamped November at 120 used; the Pro period later ran up 1,000 on the legacy counters.
+    // Enablement stamped November at 8 used; the Pro period later ran up 1,000 on the legacy counters.
     const ended = period(NOW - 20 * DAY, NOW - DAY);
-    const view = accountAvailability({ ...input({ freeUsed: 120, periodLots: [ended] }), account: {
-      periodStartsAt: NOV, periodUsed: 1120, dayStartsAt: TODAY, dayUsed: 0, freeMonthStartsAt: NOV, freeUsed: 120, freeDebtOffset: 0,
+    const view = accountAvailability({ ...input({ freeUsed: 8, periodLots: [ended] }), account: {
+      periodStartsAt: NOV, periodUsed: 1008, dayStartsAt: TODAY, dayUsed: 0, freeMonthStartsAt: NOV, freeUsed: 8, freeDebtOffset: 0,
     } }, NOW);
-    expect(view).toMatchObject({ plan: "free", freeRemaining: 180, creditsLeft: 60 });
+    expect(view).toMatchObject({ plan: "free", freeRemaining: 12, creditsLeft: 12 });
   });
 
   it("a hold or deletion leaves nothing spendable", () => {

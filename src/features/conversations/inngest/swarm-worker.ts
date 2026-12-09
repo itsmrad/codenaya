@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork } from "@inngest/agent-kit";
 import { NonRetriableError } from "inngest";
 
@@ -102,12 +103,14 @@ export const swarmWorker = inngest.createFunction(
       }));
     },
   },
-  async ({ event, step }): Promise<SwarmWorkerResult> => {
+  async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
     const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
+    let startedNow = false;
     const task = await step.run("start-worker", async () => {
+      startedNow = true;
       try {
         return await convex.mutation(api.agentTasks.startTask, { internalKey, agentTaskId, parentMessageId, projectId });
       } catch (error) {
@@ -118,12 +121,29 @@ export const swarmWorker = inngest.createFunction(
     });
     if (!task) return { status: "error", summary: "The task no longer exists.", writtenPaths: [] };
 
+    const admission = creditLimitsEnforced() ? await convex.mutation(api.credits.workerAdmission, {
+      internalKey, messageId: parentMessageId, projectId, agentTaskId, runId,
+      legacyStarted: !startedNow && task.status === "running",
+    }) : null;
+    if (admission?.legacyResult) {
+      // A new execution cannot manufacture either cached step. Never resolve a model on this path.
+      await step.run("finish-worker", () => { throw new NonRetriableError("The legacy worker has no saved finish result."); });
+      const { summary, steps, selfCheck } = admission.legacyResult;
+      // Repair targets come from persisted filesChanged even if later sandbox sync/verification failed.
+      const repairedPaths = steps.filter(step => step.id.startsWith("self-check:") && step.kind === "tool" &&
+        step.tool === "editFile" && step.status === "error").flatMap(step => step.targets ?? []);
+      return { status: summary.startsWith("Unfinished (step or cost cap):") || summary.startsWith(OUT_OF_CREDITS_REPLY) ? "unfinished" : "done",
+        summary, writtenPaths: [...new Set([...runWrittenPaths(steps), ...repairedPaths])], ...(selfCheck ? { selfCheck } : {}) };
+    }
+    if ((admission && !admission.allowed) || (!admission && (task.status === "done" || task.status === "error"))) {
+      return { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] };
+    }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
-    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: model, role: task.role });
-    // shortcut: each worker snapshots the full balance, so a swarm can overshoot ~9x; add shared reservations to bound aggregate spend.
+    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: admission?.runModel ?? model, role: task.role });
+    // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
-    const outOfCredits = () => creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
+    const outOfCredits = () => !admission?.continuation && creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
     let creditStopped = false;
     if (runModel.checkKey) {
       const { rejected } = await step.run("check-worker-key", runModel.checkKey);

@@ -39,7 +39,7 @@ const PLAN_CARDS: { plan: Plan; description: string; features: string[] }[] = [
     plan: free,
     description: "Everything you need to build and ship.",
     features: [
-      `Up to ${formatCredits(free.dailyCreditCap ?? 0)} credits a day`,
+      "Included credits reset monthly",
       "Default model",
       "Unlimited runs with your own key (BYOK)",
       "GitHub import & export, ZIP download",
@@ -68,7 +68,7 @@ const COMPARISON: { feature: string; free: string | boolean; pro: string | boole
   },
   {
     feature: "Daily limit",
-    free: `${formatCredits(free.dailyCreditCap ?? 0)} credits`,
+    free: `${formatCredits(free.dailyCreditCap ?? 0)} on retained paid credits`,
     pro: "No cap",
   },
   { feature: "Models", free: "Default model", pro: "All models" },
@@ -121,7 +121,7 @@ const CREDIT_FACTS: { prefix?: string; value?: number; suffix: string; caption: 
   {
     value: free.monthlyCredits,
     suffix: " free",
-    caption: `Credits every month on ${free.name}, up to ${formatCredits(free.dailyCreditCap ?? 0)} a day.`,
+    caption: `Included credits every month on ${free.name}.`,
   },
   {
     value: 0,

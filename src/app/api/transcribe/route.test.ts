@@ -4,16 +4,16 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   query: vi.fn(),
   mutation: vi.fn(),
-  account: vi.fn(),
+  account: vi.fn(), entitlement: vi.fn(),
   fetch: vi.fn(),
   openProviderKey: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
   return {
-    convex: { query: withEnvPlatform(mocks.query, undefined, mocks.account), mutation: mocks.mutation },
+    convex: { query: withEnvPlatform(mocks.query, undefined, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) },
   };
 });
 vi.mock("@/features/ai-providers/server/sealed-key", () => ({ openProviderKey: mocks.openProviderKey }));
@@ -205,4 +205,13 @@ describe("POST /api/transcribe", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).code).toBe("transcription_unavailable");
   });
+  it.each([
+    { platformAllowed: true, creditsLeft: 0, dayLeft: 60 },
+    { platformAllowed: false, creditsLeft: 20, dayLeft: 60 },
+  ])("honors effective transcription availability: %j", async view => {
+    mocks.entitlement.mockReturnValue(view);
+    expect((await post()).status).toBe(402);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
 });

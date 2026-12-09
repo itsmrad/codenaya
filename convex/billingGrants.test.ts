@@ -516,9 +516,9 @@ describe("Free allocation first", () => {
     const t = setup();
     const customerRef = await seed(t, true, "free", {});
     await grant(t, customerRef, "top", { kind: "top_up", quantity: 500 });
-    await charge(t, await seedMessage(t), 2.1); // 315: 300 Free, 15 from the top-up
-    expect(await lotBy(t, "top")).toMatchObject({ consumed: 15 });
-    expect(await rawAccount(t)).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 300, freeDebtOffset: 0, creditDebt: 0 });
+    await charge(t, await seedMessage(t), 2.1); // 315: 20 Free, 295 from the top-up
+    expect(await lotBy(t, "top")).toMatchObject({ consumed: 295 });
+    expect(await rawAccount(t)).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 20, freeDebtOffset: 0, creditDebt: 0 });
   });
 
   test("enabling mid-month after 300 legacy credits grants no more Free that month", async () => {
@@ -527,16 +527,16 @@ describe("Free allocation first", () => {
     await grant(t, customerRef, "top", { kind: "top_up", quantity: 500 });
     await charge(t, await seedMessage(t), 0.1); // 15, all from the top-up
     expect(await lotBy(t, "top")).toMatchObject({ consumed: 15 });
-    expect(await rawAccount(t)).toMatchObject({ periodUsed: 315, freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 300 });
+    expect(await rawAccount(t)).toMatchObject({ periodUsed: 315, freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 20 });
   });
 
-  test("enabling mid-month after 120 legacy credits leaves 180 Free", async () => {
+  test("enabling mid-month after 8 legacy credits leaves 12 Free", async () => {
     const t = setup();
-    const customerRef = await seed(t, true, "free", { periodUsed: 120 });
+    const customerRef = await seed(t, true, "free", { periodUsed: 8 });
     await grant(t, customerRef, "top", { kind: "top_up", quantity: 500 });
-    await charge(t, await seedMessage(t), 2.1); // 315: 180 Free, 135 from the top-up
-    expect(await lotBy(t, "top")).toMatchObject({ consumed: 135 });
-    expect(await rawAccount(t)).toMatchObject({ freeUsed: 300, creditDebt: 0 });
+    await charge(t, await seedMessage(t), 2.1); // 315: 12 Free, 303 from the top-up
+    expect(await lotBy(t, "top")).toMatchObject({ consumed: 303 });
+    expect(await rawAccount(t)).toMatchObject({ freeUsed: 20, creditDebt: 0 });
   });
 
   test("legacy usage from an earlier month doesn't reduce this month's Free", async () => {
@@ -567,15 +567,15 @@ describe("Free allocation first", () => {
     await seed(t, true, "free", { ...FREE_SPENT, creditDebt: 500 });
     vi.setSystemTime(Date.UTC(2026, 10, 2));
     await charge(t, await seedMessage(t), 0.1); // 15, no lots
-    expect(await rawAccount(t)).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 0, freeDebtOffset: 300, creditDebt: 215 });
+    expect(await rawAccount(t)).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 0, freeDebtOffset: 20, creditDebt: 495 });
     await charge(t, await seedMessage(t), 0.1); // 15 more, same month
-    expect(await rawAccount(t)).toMatchObject({ freeUsed: 0, freeDebtOffset: 300, creditDebt: 230 });
+    expect(await rawAccount(t)).toMatchObject({ freeUsed: 0, freeDebtOffset: 20, creditDebt: 510 });
   });
 
   test("a paid period neither touches nor resets the month's Free allocation", async () => {
     const t = setup();
     const customerRef = await seed(t, true, "free", {});
-    await charge(t, await seedMessage(t), 0.6); // 90 Free
+    await charge(t, await seedMessage(t), 0.02); // 3 Free
     await t.run((ctx) =>
       insertGrant(ctx, {
         mode, sourceKey: "cur", customerRef, kind: "current_period", quantity: 10,
@@ -584,10 +584,10 @@ describe("Free allocation first", () => {
     );
     await charge(t, await seedMessage(t), 0.1); // 15: 10 from the period, 5 debt even once it is spent
     expect(await lotBy(t, "cur")).toMatchObject({ consumed: 10, exhausted: true });
-    expect(await rawAccount(t)).toMatchObject({ freeUsed: 90, creditDebt: 5 });
+    expect(await rawAccount(t)).toMatchObject({ freeUsed: 3, creditDebt: 5 });
 
     vi.setSystemTime(NOW + 2 * DAY); // still October, the period has ended
     await charge(t, await seedMessage(t), 0.1); // 15 Free
-    expect(await rawAccount(t)).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 105, freeDebtOffset: 0, creditDebt: 5 });
+    expect(await rawAccount(t)).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 18, freeDebtOffset: 0, creditDebt: 5 });
   });
 });

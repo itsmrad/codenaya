@@ -2,7 +2,7 @@ import { startOfUtcMonth } from "./credits";
 import { PLANS } from "./plans";
 
 /**
- * The Free allocation of a billing-enabled account (ADR 0016): 300 credits per
+ * The Free allocation of a billing-enabled account (ADR 0016): 20 credits per
  * UTC month, spent before retained paid lots and kept apart from the usage
  * counters. Pure on purpose: the charge mutation and the send gates share it.
  */
@@ -35,7 +35,7 @@ export function currentFreeAllocation(
     return { allocation: { monthStartsAt, used: stored.freeUsed ?? 0, debtOffset: stored.freeDebtOffset ?? 0 }, debt };
   }
   // The first allocation since enablement starts from what the legacy counters
-  // already charged this month, so enabling never grants a second 300.
+  // already charged this month, so enabling never grants a second allocation.
   const used =
     stored?.freeMonthStartsAt === undefined && stored?.periodStartsAt === monthStartsAt
       ? Math.min(PLANS.free.monthlyCredits, stored.periodUsed ?? 0)
@@ -50,7 +50,7 @@ export const freeRemaining = (allocation: FreeAllocation) =>
 /**
  * Credits a billing-enabled account can spend now, for display and send gates.
  * On Free: the allocation plus paid lots minus debt, within today's cap; the
- * 300 a month never limits purchased credits. In a paid period: lots minus
+ * 20 a month never limits purchased credits. In a paid period: lots minus
  * debt, no daily cap. `debt` is what is left after the month's offset, and
  * `dayUsed` today's usage.
  */
