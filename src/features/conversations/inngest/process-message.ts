@@ -229,7 +229,7 @@ export const processMessage = inngest.createFunction(
       }
       model = admission.runModel;
       mode = admission.mode;
-      admittedLimit = mode === SWARM_MODE ? null : typeof budget === "number" ? budget : admission.limit;
+      admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
 
     const planMode = mode === PLAN_MODE;

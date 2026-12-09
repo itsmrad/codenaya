@@ -251,3 +251,23 @@ it.each([0, null])("grandfathers an old cached budget (%s) without admitting new
   expect(outcome.data).toMatchObject({ success: true });
   expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
 });
+it("keeps an ordinary legacy null budget uncapped at a zero current balance", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "credits:claimExecution"
+    ? { allowed: args.legacyStarted, limit: 0, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : null);
+  const id = createHash("sha1").update("get-run-credit-limit").digest("hex");
+  const conversationStep = createHash("sha1").update("get-conversation").digest("hex");
+  const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+    { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 100_000, completion_tokens: 100_000 } } },
+    { data: text("Finished the ordinary legacy run.") },
+  ], "List files", {}, { initialStepState: {
+    [conversationStep]: { id: conversationStep, data: { title: "Existing chat" } }, [id]: { id, data: null },
+  } });
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toMatchObject({ success: true });
+  expect(outcome.inferenceBodies).toHaveLength(2);
+  expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
+  const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
+  expect(reply.content).toContain("Finished the ordinary legacy run.");
+  expect(reply.content).not.toContain("ran out of credits");
+});

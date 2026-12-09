@@ -118,3 +118,12 @@ it("announces continuation from the persisted swarm even after the composer mode
   expect(ended).toContain("No credits left this month");
   expect(ended).not.toContain("already underway");
 });
+it("shows continuation at 19 without the new-swarm start warning", () => {
+  harness.usage.month.left = 19;
+  harness.usage.day.left = 60;
+  const active = renderToStaticMarkup(createElement(LowCreditsNotice, { continuingSwarm: true, swarmMode: true }));
+  expect(active).toContain("You have 19 credits left. Your swarm is already underway");
+  expect(active).not.toContain("needed to start");
+  const next = renderToStaticMarkup(createElement(LowCreditsNotice, { swarmMode: true }));
+  expect(next).toContain("~20 needed to start");
+});

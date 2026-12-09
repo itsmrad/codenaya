@@ -18,14 +18,17 @@ export const LowCreditsNotice = ({ modelId, continuingSwarm = false, swarmMode =
   const usage = useCreditUsage();
   const platform = usePlatformModelsOrCatalog();
   if (!usage) return null;
-  if (continuingSwarm && usage.month.left === 0) return (
-    <p role="status" aria-live="polite" className="mt-2 px-1 text-xs text-muted-foreground">
-      You have 0 credits left. Your swarm is already underway, and we’ll let it finish.
-    </p>
-  );
   const { day, month } = usage;
   const today = day !== null && day.left <= month.left;
   const left = today ? day.left : month.left;
+  if (continuingSwarm) {
+    if (!usage.isLow && left >= MIN_SWARM_CREDITS) return null;
+    return (
+      <p role="status" aria-live="polite" className="mt-2 px-1 text-xs text-muted-foreground">
+        You have {formatCredits(left)} {left === 1 ? "credit" : "credits"} left. Your swarm is already underway, and we’ll let it finish.
+      </p>
+    );
+  }
   const model =
     modelId && modelId !== AUTO_MODEL_ID
       ? resolveCatalogModel(platform, modelId)
