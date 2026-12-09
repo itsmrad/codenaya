@@ -6,15 +6,15 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
   platform: vi.fn(),
-  account: vi.fn(),
+  account: vi.fn(), entitlement: vi.fn(),
   openProviderKey: vi.fn(),
   lookup: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
   return {
-    convex: { query: withEnvPlatform(mocks.query, mocks.platform, mocks.account), mutation: mocks.mutation },
+    convex: { query: withEnvPlatform(mocks.query, mocks.platform, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) },
   };
 });
 vi.mock("./sealed-key", () => ({ openProviderKey: mocks.openProviderKey }));
@@ -653,7 +653,7 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
 
   it("lets a spent account run while credit limits aren't enforced", async () => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
-    mocks.account.mockReturnValue({ ...spentToday, periodUsed: 300 });
+    mocks.account.mockReturnValue({ ...spentToday, periodUsed: 300, dayUsed: 0 });
     expect(await validate("x-ai/grok-4.7")).toMatchObject({ modelId: "x-ai/grok-4.7" });
   });
 
@@ -667,7 +667,7 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
       error: expect.stringContaining("today's free credits"),
     });
 
-    mocks.account.mockReturnValue({ ...spentToday, periodUsed: 300 });
+    mocks.account.mockReturnValue({ ...spentToday, periodUsed: 300, dayUsed: 0 });
     await expect(validate("x-ai/grok-4.7")).rejects.toMatchObject({
       status: 402,
       message: expect.stringContaining("this month's"),

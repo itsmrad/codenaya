@@ -1,8 +1,11 @@
 import { getFunctionName } from "convex/server";
 import { beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn(), dispatch: vi.fn(), cancel: vi.fn(), seed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn(), account: vi.fn(), entitlement: vi.fn(), dispatch: vi.fn(), cancel: vi.fn(), seed: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+vi.mock("@/lib/convex-client", async () => {
+  const { withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: mocks.query, mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
+});
 vi.mock("@/lib/message-processor", () => ({ DISPATCH_FAILED_ERROR: "failed", dispatchProcessMessageOrFail: mocks.dispatch, cancelProcessingMessage: mocks.cancel }));
 vi.mock("@/features/templates/server/seed-template", () => ({ seedTemplateFiles: mocks.seed }));
 import { currentUsage } from "@/features/billing/credits";
@@ -18,6 +21,7 @@ beforeEach(() => {
   vi.resetAllMocks(); resetRateLimits(); left = 20; promo = false;
   vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true"); vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik"); vi.stubEnv("OPENROUTER_API_KEY", "dummy");
   mocks.auth.mockResolvedValue({ userId: "owner" });
+  mocks.account.mockImplementation(() => ({ ...currentUsage(null, Date.now()), periodUsed: 20 - left }));
   mocks.query.mockImplementation(async ref => {
     switch (getFunctionName(ref)) {
       case "swarm:isEnabled": return true;
@@ -55,4 +59,17 @@ it.each([send, create])("production enforces zero without the development opt-in
   vi.stubEnv("NODE_ENV", "production"); vi.stubEnv("CREDIT_LIMITS_ENFORCED", ""); left = 0;
   expect((await endpoint(post(false))).status).toBe(402);
   expect(mocks.mutation).not.toHaveBeenCalled(); expect(mocks.dispatch).not.toHaveBeenCalled();
+});
+it.each([send, create])("honors debt, holds and retained credit availability on direct, Auto and promo sends", async endpoint => {
+  for (const view of [{ platformAllowed: true, creditsLeft: 0, dayLeft: 60 }, { platformAllowed: false, creditsLeft: 20, dayLeft: 60 }]) {
+    mocks.entitlement.mockReturnValue(view);
+    for (const model of ["model", "auto"]) for (promo of [false, true]) {
+      expect((await endpoint(post(true, model))).status).toBe(402);
+      expect(mocks.mutation).not.toHaveBeenCalled(); expect(mocks.cancel).not.toHaveBeenCalled(); expect(mocks.dispatch).not.toHaveBeenCalled();
+    }
+    resetRateLimits();
+  }
+  mocks.entitlement.mockReturnValue({ platformAllowed: true, creditsLeft: 20, dayLeft: 60 });
+  promo = false;
+  expect((await endpoint(post(true))).status).toBe(200);
 });

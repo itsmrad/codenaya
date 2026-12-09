@@ -66,6 +66,7 @@ test("late workers inherit admission at zero, and cancellation or foreign tasks 
   await expect(t.mutation(api.agentTasks.startTask, { internalKey: ik, parentMessageId: args.messageId, projectId: args.projectId, agentTaskId })).rejects.toThrow();
 });
 test("courtesy overage keeps full provider cost without paid-Free debt or replay rebilling", async () => {
+  vi.stubEnv("CODENAYA_DEPLOYMENT", "development");
   const t = setup(); const args = await seed(t);
   await t.run(async ctx => {
     const account = await ctx.db.query("creditAccounts").withIndex("by_userId", q => q.eq("userId", "owner")).unique();
@@ -102,5 +103,73 @@ test("legacy Free courtesy caps charged credits while preserving cost, including
     expect(account).toMatchObject({ periodUsed: 20, dayUsed: 20 });
     const ledger = await ctx.db.query("creditLedger").withIndex("by_messageId_and_agentTaskId", q => q.eq("messageId", args.messageId)).unique();
     expect(ledger).toMatchObject({ credits: 20, costUsd: 0.4 });
+  });
+});
+
+test("a marked Free account's rollover debt refuses repeated fresh admissions", async () => {
+  vi.stubEnv("CODENAYA_DEPLOYMENT", "development");
+  const t = setup(); const args = await seed(t);
+  await t.run(async ctx => {
+    const account = await ctx.db.query("creditAccounts").withIndex("by_userId", q => q.eq("userId", "owner")).unique();
+    await ctx.db.patch("creditAccounts", account!._id, { paidCreditsVersion: 1, paidCreditsMode: "test_mode", creditDebt: 500, freeMonthStartsAt: 0, freeUsed: 20 });
+  });
+  const availability = await t.mutation(api.billingEntitlement.getForServer, { internalKey: ik, userId: "owner", requireConsistentMode: true });
+  expect(availability).toMatchObject({ platformAllowed: true, creditsLeft: 0, debt: 480 });
+  for (const candidate of [args, await seed(t)]) expect((await t.mutation(api.credits.claimExecution, candidate)).allowed).toBe(false);
+  await t.run(async ctx => {
+    expect((await ctx.db.get("messages", args.messageId))?.creditAdmission).toBeUndefined();
+    expect(await ctx.db.query("creditLedger").take(1)).toEqual([]);
+  });
+});
+test.each(["foreign", "unknown", "half"])("credit authorization fails closed on %s paid markers without changing UI fallback", async kind => {
+  if (kind !== "unknown") vi.stubEnv("CODENAYA_DEPLOYMENT", "development");
+  else vi.stubEnv("CODENAYA_DEPLOYMENT", "");
+  const t = setup(); const args = await seed(t);
+  await t.run(async ctx => {
+    const account = await ctx.db.query("creditAccounts").withIndex("by_userId", q => q.eq("userId", "owner")).unique();
+    await ctx.db.patch("creditAccounts", account!._id, { paidCreditsVersion: 1, ...(kind === "half" ? {} : { paidCreditsMode: "live_mode" as const }), creditDebt: 500 });
+  });
+  expect(await t.mutation(api.billingEntitlement.getForServer, { internalKey: ik, userId: "owner" })).toMatchObject({ platformAllowed: true, creditsLeft: 20 });
+  expect(await t.mutation(api.billingEntitlement.getForServer, { internalKey: ik, userId: "owner", requireConsistentMode: true })).toMatchObject({ platformAllowed: false, creditsLeft: 0 });
+  expect((await t.mutation(api.credits.claimExecution, args)).allowed).toBe(false);
+});
+test("a hold rejects fresh platform execution", async () => {
+  const t = setup(); const args = await seed(t);
+  await t.run(async ctx => {
+    await ctx.db.insert("users", { clerkUserId: "owner", updatedAt: 1 });
+    await ctx.db.insert("billingCustomers", { mode: "test_mode", userId: "owner", ownerTokenIdentifier: "synthetic|owner", creationState: "ready", generation: 0, inputRevision: 0, unresolvedReceipts: 0, hold: true });
+  });
+  expect((await t.mutation(api.credits.claimExecution, args)).allowed).toBe(false);
+
+});
+test.each(["processing", "completed", "cancelled"] as const)("old terminal worker result stays read-only with a %s parent", async status => {
+  const t = setup(); const args = await seed(t);
+  const [agentTaskId] = await t.mutation(api.agentTasks.createTasks, { internalKey: ik, messageId: args.messageId, projectId: args.projectId,
+    tasks: [{ taskId: "a", title: "A", brief: "A", role: "worker", ownedPaths: ["src/a.ts"], modelId: "model", model: "Model" }] });
+  await t.mutation(api.agentTasks.finishTask, { internalKey: ik, agentTaskId, status: "done", summary: "Original", selfCheck: "scoped-ok" });
+  await t.run(ctx => ctx.db.patch("messages", args.messageId, { status }));
+  const worker = { internalKey: ik, messageId: args.messageId, projectId: args.projectId, agentTaskId, runId: "old-worker" };
+  expect(await t.mutation(api.credits.workerAdmission, { ...worker, legacyStarted: true })).toMatchObject({ allowed: false, legacyResult: { summary: "Original", selfCheck: "scoped-ok" } });
+  const fresh = await t.mutation(api.credits.workerAdmission, worker);
+  expect(fresh.allowed).toBe(false); expect(fresh.legacyResult).toBeUndefined();
+  await t.run(async ctx => { expect((await ctx.db.get("agentTasks", agentTaskId))?.workerRunId).toBeUndefined(); });
+});
+test("retained paid lots fund a marked Free swarm even when legacy monthly counters are exhausted", async () => {
+  vi.stubEnv("CODENAYA_DEPLOYMENT", "development");
+  const t = setup(); const args = await seed(t, 2000);
+  await t.run(async ctx => {
+    const account = await ctx.db.query("creditAccounts").withIndex("by_userId", q => q.eq("userId", "owner")).unique();
+    await ctx.db.patch("creditAccounts", account!._id, { paidCreditsVersion: 1, paidCreditsMode: "test_mode", freeMonthStartsAt: currentUsage(null, Date.now()).periodStartsAt, freeUsed: 20 });
+    await ctx.db.insert("users", { clerkUserId: "owner", updatedAt: 1 });
+    const customerRef = await ctx.db.insert("billingCustomers", { mode: "test_mode", userId: "owner", ownerTokenIdentifier: "synthetic|owner", creationState: "ready", generation: 0, inputRevision: 0, unresolvedReceipts: 0 });
+    const { insertGrant } = await import("./billingGrants");
+    await insertGrant(ctx, { mode: "test_mode", sourceKey: "retained", customerRef, kind: "top_up", quantity: 25, expiresAt: Date.now() + 86400000 });
+  });
+  expect((await t.mutation(api.credits.claimExecution, args)).allowed).toBe(true);
+  await t.mutation(api.credits.recordRunUsage, { internalKey: ik, messageId: args.messageId, source: "platform", inputTokens: 100, outputTokens: 100, costUsd: 1 });
+  expect(await t.mutation(api.billingEntitlement.getForServer, { internalKey: ik, userId: "owner", requireConsistentMode: true })).toMatchObject({ creditsLeft: 0, debt: 0 });
+  await t.run(async ctx => {
+    const ledger = await ctx.db.query("creditLedger").withIndex("by_messageId_and_agentTaskId", q => q.eq("messageId", args.messageId)).unique();
+    expect(ledger).toMatchObject({ credits: 25, costUsd: 1 });
   });
 });

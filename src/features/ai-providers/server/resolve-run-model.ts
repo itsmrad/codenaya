@@ -3,18 +3,15 @@ import { z } from "zod";
 
 import { convex } from "@/lib/convex-client";
 import {
-  CREDIT_REFUSAL_MESSAGES,
   INSUFFICIENT_CREDITS_CODE,
   type RunSource,
-  creditRefusal,
+  platformCreditRefusal,
   creditLimitsEnforced,
-  creditStanding,
   minRunCredits,
   MIN_SWARM_CREDITS,
   SWARM_CREDIT_MESSAGE,
 } from "@/features/billing/credits";
 import { MODEL_LIMIT_CODE, spendRefusal, spendRefusalMessage } from "@/features/billing/model-spend";
-import { PLANS } from "@/features/billing/plans";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 
 import {
@@ -207,9 +204,9 @@ export async function validateModelChoice({
 }): Promise<RunModelChoice & { promoKind?: PromoModelKind }> {
   const { keyId, modelId } = toChoice(model);
   if (!keyId) {
-    const [catalog, account] = await Promise.all([
+    const [catalog, availability] = await Promise.all([
       platformCatalog(internalKey),
-      convex.query(api.credits.getForServer, { internalKey, userId }),
+      creditLimitsEnforced() ? convex.mutation(api.billingEntitlement.getForServer, { internalKey, userId, requireConsistentMode: true }) : null,
     ]);
     const auto = modelId === AUTO_MODEL_ID;
     const configured = catalog.models.filter((m) => isPlatformConfigured(m.provider));
@@ -217,10 +214,11 @@ export async function validateModelChoice({
     const reached = auto
       ? await Promise.all(configured.map((m) => spendLimitReached({ internalKey, userId, model: m })))
       : [];
-    const creditsLeft = creditStanding(PLANS[account?.plan ?? "free"], account, Date.now()).left;
+    const creditsLeft = availability?.creditsLeft ?? Infinity;
     const needed = (m: RoutedModel) => mode === "swarm" ? MIN_SWARM_CREDITS : minRunCredits(m.pricing);
-    if (creditLimitsEnforced() && creditsLeft < (mode === "swarm" ? MIN_SWARM_CREDITS : 1)) {
-      throw new ModelChoiceError(mode === "swarm" ? SWARM_CREDIT_MESSAGE : CREDIT_REFUSAL_MESSAGES[creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now()) ?? "month_used_up"], 402, INSUFFICIENT_CREDITS_CODE);
+    const initialRefusal = availability && platformCreditRefusal(availability, mode === "swarm" ? MIN_SWARM_CREDITS : 1);
+    if (initialRefusal) {
+      throw new ModelChoiceError(availability?.platformAllowed && mode === "swarm" ? SWARM_CREDIT_MESSAGE : initialRefusal, 402, INSUFFICIENT_CREDITS_CODE);
     }
     const affordable = (m: RoutedModel) =>
       !creditLimitsEnforced() || needed(m) <= creditsLeft;
@@ -243,8 +241,8 @@ export async function validateModelChoice({
         catalog.autoModelIds,
       );
       if (unaffordable && !affordable(unaffordable)) {
-        const refusal = creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now(), needed(unaffordable));
-        if (refusal) throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+        const refusal = availability && platformCreditRefusal(availability, needed(unaffordable));
+        if (refusal) throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
       }
     }
     if (auto && withImages && !routed) {
@@ -277,10 +275,9 @@ export async function validateModelChoice({
     }
     // Development remains opt-in; production always enforces.
     const refusal =
-      creditLimitsEnforced() &&
-      creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now(), needed(model));
+      availability && platformCreditRefusal(availability, needed(model));
     if (refusal) {
-      throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+      throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
     }
     requirePlatformPricing(model);
     return choice;

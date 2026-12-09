@@ -1,5 +1,4 @@
-import { creditLimitsEnforced, creditRefusal, CREDIT_REFUSAL_MESSAGES, INSUFFICIENT_CREDITS_CODE } from "@/features/billing/credits";
-import { PLANS } from "@/features/billing/plans";
+import { creditLimitsEnforced, platformCreditRefusal, INSUFFICIENT_CREDITS_CODE } from "@/features/billing/credits";
 import type { LanguageModel } from "ai";
 import { NextResponse } from "next/server";
 
@@ -67,9 +66,9 @@ export async function resolveEditorModel({
 
   if (!byok) {
     if (creditLimitsEnforced()) {
-      const account = await convex.query(api.credits.getForServer, { internalKey, userId });
-      const refusal = creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now());
-      if (refusal) throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+      const availability = await convex.mutation(api.billingEntitlement.getForServer, { internalKey, userId, requireConsistentMode: true });
+      const refusal = platformCreditRefusal(availability);
+      if (refusal) throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
     }
     // A keyless utility route falls back to the default model, as titles do.
     const model = [utilityModel(catalog), resolveCatalogModel(catalog, undefined)].find((m) =>

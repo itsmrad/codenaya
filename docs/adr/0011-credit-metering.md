@@ -6,7 +6,7 @@
 
 ## Context
 
-The pricing page promises Free users 20 credits a month with a 60-credit daily cap
+The pricing page promises Free users 20 credits a month; retained paid credits have a 60-credit daily ceiling
 (`src/features/billing/plans.ts`), but nothing counted or enforced them: platform runs
 were unmetered, so any account could spend the platform keys without limit. #105 fixes
 the numbers (1 credit = $0.01; credits = provider cost × 1.5) and the eventual Polar
@@ -46,6 +46,10 @@ Constraints:
   route falls back to the priced coding model for titles.
 - **Enforced at send and execution.** Production always enforces; development/tests
   opt in with `CREDIT_LIMITS_ENFORCED=true`. Both sends check before writes or cancellation.
+  Gates use the existing authoritative entitlement reader, including debt, holds and
+  retained lots, and fail closed on inconsistent paid-mode markers. This does not
+  enable paid billing or change its rollout controls. The still-disabled paid UI
+  retains its legacy display until that separate rollout.
   All platform requests, including promos, transcription and editor utility AI, need
   credits above zero; BYOK remains independent. A platform swarm needs at least 20
   remaining credits (20 is sufficient), regardless of its model's ordinary estimated step minimum.
@@ -58,7 +62,9 @@ Constraints:
   timeout and cancellation bounds and continue progress metering. Free courtesy overage
   is not charged or converted into paid-credit debt, while full provider cost and
   model spend remain recorded. Incremental incurred cost is separate from charged
-  ledger credits so waived usage is never rebilled. The live notice follows the saved
+  ledger credits so waived usage is never rebilled. Legacy workers with saved start
+  and finish steps return their persisted summary, self-check and written paths without
+  resolving a model or performing new inference, even after the parent ends. The live notice follows the saved
   processing swarm, independently of the composer's next model selection.
 - **Rules live in `src/features/billing/credits.ts`** (pure, unit-tested). Convex
   functions are in `convex/credits.ts`. Both tables are purged with the account

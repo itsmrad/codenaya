@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * A swarm worker run alone under the driver: it writes only its owned paths,
  * meters usage against its task, keeps the parent's heartbeat fresh, and hands
@@ -22,8 +23,8 @@ vi.mock("../swarm-sandbox", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account) } };
 });
 
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
@@ -634,4 +635,67 @@ it("finishes past zero and replays a done task's memoized result for the bound e
   expect(outcome.data).toMatchObject({ status: "done", summary: "Original successful result." });
   expect(outcome.inferenceBodies).toHaveLength(2);
   expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
+});
+
+it.each(["processing", "completed", "cancelled"])("reconstructs an old finished worker with parent %s without new inference", async parentStatus => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  const steps = [{ id: "write", kind: "tool", tool: "writeFiles", targets: ["src/pages/home.tsx"], status: "done", startedAt: 1 }];
+  mocks.mutation.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === "credits:workerAdmission") {
+      expect(args.legacyStarted).toBe(true);
+      return { allowed: false, continuation: false, legacyResult: { summary: "Unfinished (step or cost cap): Original result.", steps, selfCheck: "scoped-ok" } };
+    }
+    throw new Error(`Unexpected mutation while parent is ${parentStatus}`);
+  });
+  const start = createHash("sha1").update("start-worker").digest("hex");
+  const finish = createHash("sha1").update("finish-worker").digest("hex");
+  const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [], "", {
+    parentMessageId: "m1", agentTaskId: "t1", projectId: "p1",
+  }, { fn: swarmWorker, initialStepState: { [start]: { id: start, data: TASK }, [finish]: { id: finish, data: null } } });
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toEqual({ status: "unfinished", summary: "Unfinished (step or cost cap): Original result.", writtenPaths: ["src/pages/home.tsx"], selfCheck: "scoped-ok" });
+  expect(outcome.inferenceBodies).toEqual([]);
+  expect(mocks.catalog).not.toHaveBeenCalled();
+});
+it("does not reconstruct a legacy terminal result without a memoized finish", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.mutation.mockResolvedValue({ allowed: false, continuation: false, legacyResult: { summary: "Done", steps: [] } });
+  const start = createHash("sha1").update("start-worker").digest("hex");
+  const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [], "", { parentMessageId: "m1", agentTaskId: "t1" }, {
+    fn: swarmWorker, initialStepState: { [start]: { id: start, data: TASK } },
+  });
+  expect(outcome.finalType).toBe("function-rejected");
+  expect(outcome.inferenceBodies).toEqual([]);
+  expect(mocks.catalog).not.toHaveBeenCalled();
+});
+it("replays a complete pre-rollout worker history after finish without resolving a model", async () => {
+  const finished = await run([{ data: toolCall("listFiles") }, { data: text("Original completed reply.") }]);
+  expect(finished.finalType).toBe("function-resolved");
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.catalog.mockClear();
+  mocks.mutation.mockImplementation(async ref => {
+    if (getFunctionName(ref) === "credits:workerAdmission") return { allowed: false, continuation: false, legacyResult: { summary: "Original completed reply.", steps: [] } };
+    throw new Error("Legacy replay must not write");
+  });
+  const replay = await drive({ modelId: "x-ai/grok-4.7" }, [], "", { parentMessageId: "m1", agentTaskId: "t1" }, { fn: swarmWorker, initialStepState: finished.stepState });
+  expect(replay.finalType).toBe("function-resolved");
+  expect(replay.data).toEqual(finished.data);
+  expect(replay.inferenceBodies).toEqual([]);
+  expect(mocks.catalog).not.toHaveBeenCalled();
+});
+it("cannot reconstruct an old done task from a fresh start in a second execution", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.mutation.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === "agentTasks:startTask") return { ...TASK, status: "done" };
+    if (getFunctionName(ref) === "credits:workerAdmission") {
+      expect(args.legacyStarted).toBe(false);
+      return { allowed: false, continuation: false };
+    }
+    throw new Error("Unexpected terminal task write");
+  });
+  const outcome = await run([]);
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toMatchObject({ status: "error" });
+  expect(outcome.inferenceBodies).toEqual([]);
+  expect(mocks.catalog).not.toHaveBeenCalled();
 });

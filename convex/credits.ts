@@ -1,21 +1,21 @@
-import { PLANS } from "../src/features/billing/plans";
 import { v, type Infer } from "convex/values";
 
 import {
-  creditsForCost, currentUsage, creditStanding, MIN_SWARM_CREDITS,
-  SWARM_CREDIT_MESSAGE, CREDIT_REFUSAL_MESSAGES,
+  creditsForCost, currentUsage, MIN_SWARM_CREDITS,
+  SWARM_CREDIT_MESSAGE, CREDIT_REFUSAL_MESSAGES, PLATFORM_UNAVAILABLE_MESSAGE,
 } from "../src/features/billing/credits";
-import { currentFreeAllocation, freeRemaining, paidAccountAvailability } from "../src/features/billing/free-allocation";
-import { isInPaidPeriod, lotRemaining } from "../src/features/billing/grants";
+import { currentFreeAllocation, freeRemaining } from "../src/features/billing/free-allocation";
+import { isInPaidPeriod } from "../src/features/billing/grants";
 import type { Doc } from "./_generated/dataModel";
 import { type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
-import { readPeriodLots, readActiveLots, spendPaidCredits } from "./billingGrants";
+import { readAccountEntitlement } from "./billingEntitlement";
+import { readPeriodLots, spendPaidCredits } from "./billingGrants";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { addModelSpend } from "./modelSpend";
-import { planIdValidator, runSourceValidator, runModelValidator } from "./schema";
-import { MAX_SWARM_TASKS } from "./swarm";
+import { planIdValidator, runSourceValidator, runModelValidator, messageStepValidator } from "./schema";
+import { MAX_SWARM_AGENTS, MAX_SWARM_TASKS } from "./swarm";
 
 /**
  * Credit metering (ADR 0011). The send routes read the account to refuse a
@@ -204,17 +204,9 @@ export const recordRunUsage = mutation({
     // Incurred cost is independent of charged credits: a courtesy cap must not rebill old usage.
     let added = source === "platform" ? creditsForCost(grown.costUsd) - creditsForCost(row?.costUsd ?? 0) : 0;
     const platformSwarm = message.mode === "swarm" && !message.runModel?.keyId && source === "platform";
-    const account = platformSwarm ? await accountFor(ctx, project.ownerId) : null;
-    if (account?.paidCreditsVersion === 1 && account.paidCreditsMode &&
-      !isInPaidPeriod(await readPeriodLots(ctx, project.ownerId, account.paidCreditsMode, now), now)) {
-      const { allocation, debt } = currentFreeAllocation(account, account.creditDebt ?? 0, now);
-      const lots = (await readActiveLots(ctx, project.ownerId, account.paidCreditsMode, now)).lots;
-      const available = paidAccountAvailability({ inPaidPeriod: false, freeRemaining: freeRemaining(allocation),
-        lotsRemaining: lots.reduce((sum, lot) => sum + lotRemaining(lot, now), 0), debt, dayUsed: currentUsage(account, now).dayUsed });
-      added = Math.min(added, available);
-    }
-    if (platformSwarm && (account?.paidCreditsVersion === undefined || account.paidCreditsMode === undefined) && (account?.plan ?? "free") === "free") {
-      added = Math.min(added, creditStanding(PLANS.free, account, now).left);
+    if (platformSwarm) {
+      const availability = await readAccountEntitlement(ctx, project.ownerId, now, true);
+      if (availability.plan === "free") added = Math.min(added, availability.creditsLeft);
     }
     const credits = (row?.credits ?? 0) + added;
     const fields = { ...grown, credits, updatedAt: now };
@@ -291,7 +283,9 @@ export const claimExecution = mutation({
     const account = await accountFor(ctx, project.ownerId);
     const byok = Boolean(message.runModel?.keyId);
     const swarm = !byok && message.mode === "swarm";
-    const left = creditStanding(PLANS[account?.plan ?? "free"], account, Date.now()).left;
+    const availability = byok ? null : await readAccountEntitlement(ctx, project.ownerId, Date.now(), true);
+    if (availability && !availability.platformAllowed) return refused(PLATFORM_UNAVAILABLE_MESSAGE);
+    const left = availability?.creditsLeft ?? 0;
     const grandfathered = args.legacyStarted === true;
     if (!byok && !grandfathered && left < (swarm ? MIN_SWARM_CREDITS : 1)) {
       return refused(swarm ? SWARM_CREDIT_MESSAGE : CREDIT_REFUSAL_MESSAGES.month_used_up);
@@ -313,19 +307,33 @@ export const claimExecution = mutation({
 });
 
 /** Read live on every worker replay: a cached start step cannot resurrect a cancelled parent. */
+const workerAdmissionResultValidator = v.object({
+  allowed: v.boolean(), continuation: v.boolean(), runModel: v.optional(runModelValidator),
+  legacyResult: v.optional(v.object({ summary: v.string(), steps: v.array(messageStepValidator), selfCheck: v.optional(v.string()) })),
+});
+
 export const workerAdmission = mutation({
-  args: { internalKey: v.string(), messageId: v.id("messages"), projectId: v.id("projects"), agentTaskId: v.id("agentTasks"), runId: v.string() },
-  returns: v.object({ allowed: v.boolean(), continuation: v.boolean(), runModel: v.optional(runModelValidator) }),
-  handler: async (ctx, args) => {
+  args: { internalKey: v.string(), messageId: v.id("messages"), projectId: v.id("projects"), agentTaskId: v.id("agentTasks"), runId: v.string(), legacyStarted: v.optional(v.boolean()) },
+  returns: workerAdmissionResultValidator,
+  handler: async (ctx, args): Promise<Infer<typeof workerAdmissionResultValidator>> => {
     validateInternalKey(args.internalKey);
     const message = await ctx.db.get("messages", args.messageId);
     const task = await ctx.db.get("agentTasks", args.agentTaskId);
     const project = await ctx.db.get("projects", args.projectId);
+    // Only the old execution's cached start can request this; the worker also requires its cached finish.
+    if (args.legacyStarted && task?.workerRunId === undefined && task?.status === "done" && task.summary !== undefined &&
+      project && project.deletingAt === undefined && message?.projectId === args.projectId && message.role === "assistant" &&
+      message.mode === "swarm" && task.messageId === message._id && task.projectId === args.projectId) {
+      const children = task.role === "sub-orchestrator" ? await ctx.db.query("agentTasks")
+        .withIndex("by_message", q => q.eq("messageId", args.messageId)).take(MAX_SWARM_AGENTS) : [];
+      return { allowed: false, continuation: false, runModel: undefined, legacyResult: { summary: task.summary, selfCheck: task.selfCheck,
+        steps: [...task.steps, ...children.filter(child => child.parentTaskId === task.taskId).flatMap(child => child.steps)] } };
+    }
     const allowed = Boolean(project && project.deletingAt === undefined && message?.projectId === args.projectId &&
       message.role === "assistant" && message.status === "processing" && message.mode === "swarm" &&
       task?.messageId === args.messageId && task.projectId === args.projectId && (task.workerRunId === undefined || task.workerRunId === args.runId) &&
       (task.status === "queued" || task.status === "running" || (task.status === "done" && task.workerRunId === args.runId)));
     if (allowed && task && !task.workerRunId) await ctx.db.patch("agentTasks", task._id, { workerRunId: args.runId });
-    return { allowed, continuation: allowed && (message?.creditAdmission?.swarm === true || !message?.creditAdmission), runModel: allowed ? message?.runModel : undefined };
+    return { allowed, continuation: allowed && (message?.creditAdmission?.swarm === true || !message?.creditAdmission), runModel: allowed ? message?.runModel : undefined, legacyResult: undefined };
   },
 });

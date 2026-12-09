@@ -391,19 +391,19 @@ describe("account enablement", () => {
     expect(await grants(t)).toEqual([]);
   });
 
-  test("enabling after 120 legacy Free credits leaves 180 Free this month", async () => {
+  test("enabling after 8 legacy Free credits leaves 12 Free this month", async () => {
     const t = setup();
-    await legacy(t, 120);
+    await legacy(t, 8);
     await settlePro(t);
     const stored = (await account(t))!;
-    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 120 });
-    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(180);
+    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 8 });
+    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(12);
   });
 
   test("paid usage in a period that ends mid-month never counts against that month's Free", async () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", INTERNAL_KEY);
     const t = setup();
-    await legacy(t, 50);
+    await legacy(t, 3);
     const midMonth = { serviceStart: Date.UTC(2026, 9, 20), serviceEnd: Date.UTC(2026, 10, 20) };
     await settlePro(t, midMonth);
     const messageId = await seedMessage(t);
@@ -411,8 +411,8 @@ describe("account enablement", () => {
     vi.setSystemTime(Date.UTC(2026, 10, 21));
     await charge(t, messageId, 10.1); // 15 more, past the period's end
     const stored = (await account(t))!;
-    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 65, creditDebt: 0 });
-    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(235);
+    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 18, creditDebt: 0 });
+    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(2);
   });
 });
 
