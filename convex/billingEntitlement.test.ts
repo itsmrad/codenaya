@@ -73,13 +73,13 @@ afterEach(() => {
 describe("billingEntitlement", () => {
   test("a user with no billing customer and no account is Free and allowed", async () => {
     const t = setup();
-    expect(await view(t, BOB)).toMatchObject({ plan: "free", platformAllowed: true, reason: null, billingEnabled: false, creditsLeft: 60 });
+    expect(await view(t, BOB)).toMatchObject({ plan: "free", platformAllowed: true, reason: null, billingEnabled: false, creditsLeft: 20 });
     expect(await permission(t, BOB)).toEqual({ plan: "free", platformAllowed: true, reason: null });
   });
 
   test("a stale stored Pro plan on a legacy account gets the Free grant only", async () => {
     const t = setup();
-    await seed(t, ALICE, { plan: "pro", enabled: false, periodUsed: 280 });
+    await seed(t, ALICE, { plan: "pro", enabled: false, periodUsed: 0 });
     expect(await view(t)).toMatchObject({ plan: "free", billingEnabled: false, freeRemaining: 20, creditsLeft: 20 });
   });
 
@@ -172,8 +172,8 @@ describe("billingEntitlement", () => {
     const t = setup();
     await seed(t, ALICE, { freeMonthStartsAt: OCT, freeUsed: 300, creditDebt: 40 });
     const before = await snapshot(t);
-    expect(await view(t)).toMatchObject({ plan: "free", freeRemaining: 260, debt: 0, creditsLeft: 60 });
-    expect(await view(t)).toMatchObject({ freeRemaining: 260, debt: 0 });
+    expect(await view(t)).toMatchObject({ plan: "free", freeRemaining: 0, debt: 20, creditsLeft: 0 });
+    expect(await view(t)).toMatchObject({ freeRemaining: 0, debt: 20 });
     expect(await snapshot(t)).toEqual(before);
 
     const messageId = await t.run(async (ctx) => {
@@ -185,13 +185,13 @@ describe("billingEntitlement", () => {
     await t.mutation(api.credits.recordRunUsage, {
       internalKey: INTERNAL_KEY, messageId, source: "platform", inputTokens: 1000, outputTokens: 100, costUsd: 0.1,
     });
-    expect(await view(t)).toMatchObject({ freeRemaining: 245, debt: 0, creditsLeft: 45 });
+    expect(await view(t)).toMatchObject({ freeRemaining: 0, debt: 35, creditsLeft: 0 });
   });
 
-  test("500 debt in a new month leaves 200 debt and nothing to spend", async () => {
+  test("500 debt in a new month leaves 480 debt and nothing to spend", async () => {
     const t = setup();
     await seed(t, ALICE, { freeMonthStartsAt: OCT, freeUsed: 300, creditDebt: 500 });
-    expect(await view(t)).toMatchObject({ freeRemaining: 0, debt: 200, creditsLeft: 0 });
+    expect(await view(t)).toMatchObject({ freeRemaining: 0, debt: 480, creditsLeft: 0 });
   });
 
   test("past the top-up cap the display counts only the lots spending reads", async () => {

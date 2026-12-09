@@ -6,7 +6,7 @@
 
 ## Context
 
-The pricing page promises Free users 300 credits a month with a 60-credit daily cap
+The pricing page promises Free users 20 credits a month with a 60-credit daily cap
 (`src/features/billing/plans.ts`), but nothing counted or enforced them: platform runs
 were unmetered, so any account could spend the platform keys without limit. #105 fixes
 the numbers (1 credit = $0.01; credits = provider cost × 1.5) and the eventual Polar
@@ -34,25 +34,32 @@ Constraints:
   totals in memory, rebuilt from memoized inferences on every replay, and after each
   inference (the title included) a `record-usage-N` step sends them to
   `credits.recordRunUsage`. The mutation ignores totals that didn't grow and charges
-  the account only `creditsForCost(total) − credits already charged`. A retried or
+  the account only `creditsForCost(total) − creditsForCost(previous provider cost)`. A retried or
   replayed step is a no-op, and a failed one is caught up by the next, or by the
   `record-usage-final` step at the end of a finished run. A cancelled or failed run
   is charged for what it used. A failure to record is logged and never
   fails the run. The owner comes from the message's project, not from the caller.
 - **Cost is the catalog price.** `costUsd(route pricing, tokens)` for the coding model and
   the utility (title) model. `RunModel.metering` carries `source` and both prices. The
-  env's curated catalog has no prices, so its runs record tokens at $0 until the admin
-  saves a catalog. Token counts come from the provider's raw response
-  (`usageOfResponse`: OpenAI chat or Anthropic shape).
-- **Enforced at send.** `validateModelChoice` reads the account in parallel with the
-  catalog. A platform model that isn't a promo model is refused with `402` /
-  `insufficient_credits` when the month or the day has nothing left, but only when
-  `CREDIT_LIMITS_ENFORCED=true`: until billing is live the cap is off and usage is
-  only recorded. Promo models
-  (ADR 0009) and BYOK keys are never credit-checked. A run that starts with credits left
-  may finish past zero; the next send is refused. The agent run doesn't re-check
-  credits: the send is the gate, and an overshoot is bounded by the per-owner
-  concurrency of 2.
+  env's curated catalog has no prices: enforced agent routes reject these instead of
+  running unmetered. A genuinely priced-zero route is still valid. An unpriced utility
+  route falls back to the priced coding model for titles.
+- **Enforced at send and execution.** Production always enforces; development/tests
+  opt in with `CREDIT_LIMITS_ENFORCED=true`. Both sends check before writes or cancellation.
+  All platform requests, including promos, transcription and editor utility AI, need
+  credits above zero; BYOK remains independent. A platform swarm needs at least 20
+  remaining credits (20 is sufficient), regardless of its model's ordinary estimated step minimum.
+  At parent execution, a transactional claim checks the stored owner, mode and funding
+  before any inference. One live platform swarm per account is admitted; queued sends
+  can be refused if another run spends their balance first. Claims bind to the Inngest
+  execution ID. The durable budget step keeps admission across replays, including
+  already-started older swarms. Ordinary Build/Plan runs retain their snapshot budget.
+- **Admitted swarms finish past zero.** Parent and late workers retain step, cost,
+  timeout and cancellation bounds and continue progress metering. Free courtesy overage
+  is not charged or converted into paid-credit debt, while full provider cost and
+  model spend remain recorded. Incremental incurred cost is separate from charged
+  ledger credits so waived usage is never rebilled. The live notice follows the saved
+  processing swarm, independently of the composer's next model selection.
 - **Rules live in `src/features/billing/credits.ts`** (pure, unit-tested). Convex
   functions are in `convex/credits.ts`. Both tables are purged with the account
   (`users.purgeUserData`).
@@ -74,9 +81,8 @@ Constraints:
 
 ## Consequences
 
-- Free accounts can't spend past their grant by more than one run per concurrent slot.
-- Editor AI (autocomplete, quick edit, prompt enhance) stays unmetered and is only
-  rate-limited. Meter it if its spend matters.
+- Admitted Free swarms may incur provider cost beyond the grant within their existing run bounds.
+- Editor AI (autocomplete, quick edit, prompt enhance) stays unmetered, with a platform zero-balance gate and rate limits. Meter it if its spend matters.
 - Pro has no way to be bought yet: `plan` is always "free" until Polar (#105) sets it.
 - Revisit for top-ups and Pro rollover (#105), or if per-inference writes on the run path
   become a cost.

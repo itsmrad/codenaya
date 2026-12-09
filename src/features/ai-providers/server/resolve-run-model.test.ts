@@ -1,3 +1,4 @@
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -129,6 +130,7 @@ const target = (model: unknown) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
   vi.stubEnv("NEXT_PUBLIC_AI_PROVIDER", "");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   mocks.openProviderKey.mockResolvedValue(SECRET);
@@ -596,11 +598,9 @@ describe("validateModelChoice: promo models (ADR 0009)", () => {
     expect(await validate("anthropic/claude-opus-5.5")).toMatchObject({
       modelId: "anthropic/claude-opus-5.5",
     });
-    // Nor without a catalog: the env catalog has no promo models.
+    // Unenforced development still supports the env catalog.
     mocks.platform.mockReturnValue(null);
-    expect(await validate("anthropic/claude-opus-5.5")).toMatchObject({
-      provider: "openrouter",
-    });
+    expect(await validate("anthropic/claude-opus-5.5")).toMatchObject({ provider: "openrouter" });
     expect(mocks.query).not.toHaveBeenCalled();
   });
 });
@@ -611,7 +611,7 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
   const now = BEFORE_PROMO_ENDS;
   const startOfDay = new Date(now).setUTCHours(0, 0, 0, 0);
   const startOfMonth = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1);
-  const spentToday = { plan: "free", periodStartsAt: startOfMonth, periodUsed: 60, dayStartsAt: startOfDay, dayUsed: 60 };
+  const spentToday = { plan: "free", periodStartsAt: startOfMonth, periodUsed: 0, dayStartsAt: startOfDay, dayUsed: 60 };
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -674,11 +674,11 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
     });
   });
 
-  it("lets a spent account run promo models and its own keys", async () => {
+  it("refuses spent promo runs while allowing the user’s own key", async () => {
     mocks.account.mockReturnValue(spentToday);
     mocks.platform.mockReturnValue(ROUTED_SAVED);
     mocks.query.mockResolvedValue({ opusRunsUsed: 0 });
-    expect(await validate("anthropic/claude-sonnet-5.5")).toMatchObject({ promoKind: "sonnet" });
+    await expect(validate("anthropic/claude-sonnet-5.5")).rejects.toMatchObject({ status: 402 });
 
     mocks.query.mockResolvedValue(openAiKey);
     expect(await validate({ keyId: "key_1", modelId: "gpt-5.6-luna" })).toMatchObject({ keyId: "key_1" });
@@ -701,6 +701,7 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
   });
 
   it("lets yesterday's spent cap run again", async () => {
+    mocks.platform.mockReturnValue(ROUTED_SAVED);
     mocks.account.mockReturnValue({ ...spentToday, dayStartsAt: startOfDay - 24 * 60 * 60 * 1000 });
     expect(await validate("x-ai/grok-4.7")).toMatchObject({ modelId: "x-ai/grok-4.7" });
   });
@@ -1125,5 +1126,25 @@ describe("resolveWorkerModel (swarm worker)", () => {
 
     mocks.query.mockResolvedValue({ ...openAiKey, provider: "anthropic" });
     expect(target((await resolveSub({ keyId: "key_1", modelId: "claude-opus-5-5" })).coding()).id).toBe("claude-sonnet-5-5");
+  });
+});
+
+describe("enforced platform pricing", () => {
+  beforeEach(() => vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true"));
+  it("rejects unpriced env routes but maps zero balance to 402 first", async () => {
+    await expect(validateModelChoice({ internalKey: "ik", userId: "user_1", model: "auto" }))
+      .rejects.toMatchObject({ status: 503, code: "model_pricing_unavailable" });
+    const now = new Date();
+    mocks.account.mockReturnValue({ plan: "free", periodStartsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), periodUsed: 20,
+      dayStartsAt: now.setUTCHours(0, 0, 0, 0), dayUsed: 20 });
+    await expect(validateModelChoice({ internalKey: "ik", userId: "user_1", model: "auto" }))
+      .rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
+  });
+  it("permits a real priced-zero model and falls back from an unpriced title route", async () => {
+    mocks.platform.mockReturnValue({ models: [catalogModel("free", "Free", { pricing: { mode: "blended", usdPerMTok: 0 } }),
+      catalogModel("utility", "Utility", { pricing: undefined })], defaultModelId: "free", utilityModelId: "utility" });
+    expect(await validateModelChoice({ internalKey: "ik", userId: "user_1", model: "free" })).toMatchObject({ modelId: "free" });
+    const run = await resolveRunModel({ internalKey: "ik", projectId: "p1" as Id<"projects">, choice: { modelId: "free" } });
+    expect(run.metering).toMatchObject({ coding: { usdPerMTok: 0 }, title: { usdPerMTok: 0 } });
   });
 });

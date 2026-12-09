@@ -105,3 +105,16 @@ describe("LowCreditsNotice", () => {
     expect(html).not.toContain("needed to start");
   });
 });
+
+it("announces continuation from the persisted swarm even after the composer model changes", () => {
+  harness.usage.isLow = true;
+  harness.usage.month.left = 0;
+  const html = renderToStaticMarkup(createElement(LowCreditsNotice, { modelId: "other-model", continuingSwarm: true }));
+  expect(html).toContain("You have 0 credits left. Your swarm is already underway, and we’ll let it finish.");
+  expect(html).toContain('role="status"');
+  expect(html).toContain('aria-live="polite"');
+  expect(html).not.toContain("needed to start");
+  const ended = renderToStaticMarkup(createElement(LowCreditsNotice, { continuingSwarm: false }));
+  expect(ended).toContain("No credits left this month");
+  expect(ended).not.toContain("already underway");
+});

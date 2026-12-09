@@ -380,7 +380,7 @@ describe("swarmWorker", () => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
     const now = Date.now();
     mocks.account.mockReturnValue({ plan: "free", periodStartsAt: Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1),
-      periodUsed: 60 - left, dayStartsAt: new Date(now).setUTCHours(0, 0, 0, 0), dayUsed: 60 - left });
+      periodUsed: 0, dayStartsAt: new Date(now).setUTCHours(0, 0, 0, 0), dayUsed: 60 - left });
     mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
       ? { ownerId: "real_owner" } : []);
     mocks.catalog.mockReturnValue({
@@ -613,4 +613,25 @@ describe("swarm cancellation", () => {
     expect(cancels({ agentTaskId: "t2" }, cancel, "agent-task/cancel")).toBe(false);
     expect(cancels({ ...child, parentAgentTaskId: "t2" }, cancel, "agent-task/cancel")).toBe(false);
   });
+});
+
+it("finishes past zero and replays a done task's memoized result for the bound execution", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  let done = false;
+  mocks.catalog.mockReturnValue({ models: [{ id: "model", name: "Model", vendor: "x", provider: "openrouter", providerModelId: "model", vision: false,
+    tools: "reported", access: "everyone", hidden: false, pricing: { mode: "blended", usdPerMTok: 10 } }], defaultModelId: "model", utilityModelId: "model" });
+  mocks.account.mockReturnValue({ plan: "free", periodStartsAt: Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1), periodUsed: 20,
+    dayStartsAt: new Date().setUTCHours(0, 0, 0, 0), dayUsed: 20 });
+  mocks.query.mockImplementation(async ref => getFunctionName(ref) === "system:getProjectById" ? { ownerId: "owner" } : []);
+  mocks.mutation.mockImplementation(async (ref, args) => {
+    if (getFunctionName(ref) === "credits:workerAdmission") return { allowed: true, continuation: true, runModel: { modelId: "model", label: "Model" } };
+    if (getFunctionName(ref) === "agentTasks:finishTask") done = true;
+    return MUTATIONS[getFunctionName(ref)]?.(args) ?? null;
+  });
+  const outcome = await run([{ data: withUsage(toolCall("listFiles")) }, { data: text("Original successful result.") }]);
+  expect(done).toBe(true);
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toMatchObject({ status: "done", summary: "Original successful result." });
+  expect(outcome.inferenceBodies).toHaveLength(2);
+  expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
 });

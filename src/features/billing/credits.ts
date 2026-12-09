@@ -193,3 +193,10 @@ export const CREDIT_REFUSAL_MESSAGES: Record<CreditRefusal, string> = {
 };
 
 export const INSUFFICIENT_CREDITS_CODE = "insufficient_credits";
+
+/** Production always enforces; local development and tests retain their opt-in. */
+export const creditLimitsEnforced = () =>
+  process.env.NODE_ENV === "production" || process.env.CREDIT_LIMITS_ENFORCED === "true";
+
+export const MIN_SWARM_CREDITS = 20;
+export const SWARM_CREDIT_MESSAGE = "You need at least 20 credits to start a new swarm. You can also use your own key in Settings → AI providers.";

@@ -120,6 +120,7 @@ export async function POST(request: Request) {
     userId,
     model,
     task: mode === PLAN_MODE ? "plan" : undefined,
+    mode,
   });
 
   if (rejected) {

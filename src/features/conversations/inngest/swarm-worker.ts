@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork } from "@inngest/agent-kit";
 import { NonRetriableError } from "inngest";
 
@@ -102,7 +103,7 @@ export const swarmWorker = inngest.createFunction(
       }));
     },
   },
-  async ({ event, step }): Promise<SwarmWorkerResult> => {
+  async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
     const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
@@ -118,12 +119,18 @@ export const swarmWorker = inngest.createFunction(
     });
     if (!task) return { status: "error", summary: "The task no longer exists.", writtenPaths: [] };
 
+    const admission = creditLimitsEnforced() ? await convex.mutation(api.credits.workerAdmission, {
+      internalKey, messageId: parentMessageId, projectId, agentTaskId, runId,
+    }) : null;
+    if ((admission && !admission.allowed) || (!admission && (task.status === "done" || task.status === "error"))) {
+      return { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] };
+    }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
-    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: model, role: task.role });
-    // shortcut: each worker snapshots the full balance, so a swarm can overshoot ~9x; add shared reservations to bound aggregate spend.
+    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: admission?.runModel ?? model, role: task.role });
+    // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
-    const outOfCredits = () => creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
+    const outOfCredits = () => !admission?.continuation && creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
     let creditStopped = false;
     if (runModel.checkKey) {
       const { rejected } = await step.run("check-worker-key", runModel.checkKey);

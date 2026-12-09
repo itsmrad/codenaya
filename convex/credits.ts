@@ -1,16 +1,20 @@
-import { v } from "convex/values";
+import { PLANS } from "../src/features/billing/plans";
+import { v, type Infer } from "convex/values";
 
-import { creditsForCost, currentUsage } from "../src/features/billing/credits";
-import { currentFreeAllocation, freeRemaining } from "../src/features/billing/free-allocation";
-import { isInPaidPeriod } from "../src/features/billing/grants";
+import {
+  creditsForCost, currentUsage, creditStanding, MIN_SWARM_CREDITS,
+  SWARM_CREDIT_MESSAGE, CREDIT_REFUSAL_MESSAGES,
+} from "../src/features/billing/credits";
+import { currentFreeAllocation, freeRemaining, paidAccountAvailability } from "../src/features/billing/free-allocation";
+import { isInPaidPeriod, lotRemaining } from "../src/features/billing/grants";
 import type { Doc } from "./_generated/dataModel";
 import { type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
-import { readPeriodLots, spendPaidCredits } from "./billingGrants";
+import { readPeriodLots, readActiveLots, spendPaidCredits } from "./billingGrants";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { addModelSpend } from "./modelSpend";
-import { planIdValidator, runSourceValidator } from "./schema";
+import { planIdValidator, runSourceValidator, runModelValidator } from "./schema";
 import { MAX_SWARM_TASKS } from "./swarm";
 
 /**
@@ -197,7 +201,22 @@ export const recordRunUsage = mutation({
         }
       : totals;
     const now = Date.now();
-    const credits = source === "platform" ? creditsForCost(grown.costUsd) : 0;
+    // Incurred cost is independent of charged credits: a courtesy cap must not rebill old usage.
+    let added = source === "platform" ? creditsForCost(grown.costUsd) - creditsForCost(row?.costUsd ?? 0) : 0;
+    const platformSwarm = message.mode === "swarm" && !message.runModel?.keyId && source === "platform";
+    const account = platformSwarm ? await accountFor(ctx, project.ownerId) : null;
+    if (account?.paidCreditsVersion === 1 && account.paidCreditsMode &&
+      !isInPaidPeriod(await readPeriodLots(ctx, project.ownerId, account.paidCreditsMode, now), now)) {
+      const { allocation, debt } = currentFreeAllocation(account, account.creditDebt ?? 0, now);
+      const lots = (await readActiveLots(ctx, project.ownerId, account.paidCreditsMode, now)).lots;
+      const available = paidAccountAvailability({ inPaidPeriod: false, freeRemaining: freeRemaining(allocation),
+        lotsRemaining: lots.reduce((sum, lot) => sum + lotRemaining(lot, now), 0), debt, dayUsed: currentUsage(account, now).dayUsed });
+      added = Math.min(added, available);
+    }
+    if (platformSwarm && (account?.paidCreditsVersion === undefined || account.paidCreditsMode === undefined) && (account?.plan ?? "free") === "free") {
+      added = Math.min(added, creditStanding(PLANS.free, account, now).left);
+    }
+    const credits = (row?.credits ?? 0) + added;
     const fields = { ...grown, credits, updatedAt: now };
     if (row) {
       await ctx.db.patch("creditLedger", row._id, fields);
@@ -211,7 +230,6 @@ export const recordRunUsage = mutation({
         ...fields,
       });
     }
-    const added = credits - (row?.credits ?? 0);
     if (added > 0) {
       await chargeAccount(ctx, project.ownerId, added, now);
     }
@@ -245,5 +263,69 @@ export const recordTranscriptionUsage = mutation({
       await chargeAccount(ctx, userId, credits, Date.now());
     }
     return null;
+  },
+});
+
+/** Claims one execution before inference. A cached old budget proves an execution already started. */
+const admissionResultValidator = v.object({ allowed: v.boolean(), limit: v.union(v.number(), v.null()), reason: v.optional(v.string()),
+  mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))), runModel: v.optional(runModelValidator) });
+
+export const claimExecution = mutation({
+  args: {
+    internalKey: v.string(), messageId: v.id("messages"), projectId: v.id("projects"),
+    conversationId: v.id("conversations"), runId: v.string(), legacyStarted: v.optional(v.boolean()),
+  },
+  returns: admissionResultValidator,
+  handler: async (ctx, args): Promise<Infer<typeof admissionResultValidator>> => {
+    validateInternalKey(args.internalKey);
+    const message = await ctx.db.get("messages", args.messageId);
+    const project = await ctx.db.get("projects", args.projectId);
+    const conversation = await ctx.db.get("conversations", args.conversationId);
+    const refused = (reason?: string) => ({ allowed: false, limit: null, reason, mode: undefined, runModel: undefined });
+    if (!message || !project || project.deletingAt !== undefined || !conversation ||
+      message.projectId !== project._id || message.conversationId !== conversation._id ||
+      conversation.projectId !== project._id || message.role !== "assistant" || message.status !== "processing") return refused();
+    const saved = message.creditAdmission;
+    const view = (limit: number | null) => ({ allowed: true, limit, reason: undefined, mode: message.mode, runModel: message.runModel });
+    if (saved) return saved.runId === args.runId ? view(saved.limit) : refused();
+    const account = await accountFor(ctx, project.ownerId);
+    const byok = Boolean(message.runModel?.keyId);
+    const swarm = !byok && message.mode === "swarm";
+    const left = creditStanding(PLANS[account?.plan ?? "free"], account, Date.now()).left;
+    const grandfathered = args.legacyStarted === true;
+    if (!byok && !grandfathered && left < (swarm ? MIN_SWARM_CREDITS : 1)) {
+      return refused(swarm ? SWARM_CREDIT_MESSAGE : CREDIT_REFUSAL_MESSAGES.month_used_up);
+    }
+    let otherLiveSwarm = false;
+    if (swarm && account?.activeSwarmMessageId && account.activeSwarmMessageId !== message._id) {
+      const active = await ctx.db.get("messages", account.activeSwarmMessageId);
+      otherLiveSwarm = active?.status === "processing";
+      if (otherLiveSwarm && !grandfathered) return refused("Another swarm is already underway. Let it finish or stop it before starting a new one.");
+    }
+    const limit = byok || swarm ? null : left;
+    await ctx.db.patch("messages", message._id, { creditAdmission: { runId: args.runId, limit, swarm } });
+    if (swarm && !otherLiveSwarm) {
+      if (account) await ctx.db.patch("creditAccounts", account._id, { activeSwarmMessageId: message._id });
+      else await ctx.db.insert("creditAccounts", { userId: project.ownerId, plan: "free", ...currentUsage(null, Date.now()), activeSwarmMessageId: message._id });
+    }
+    return view(limit);
+  },
+});
+
+/** Read live on every worker replay: a cached start step cannot resurrect a cancelled parent. */
+export const workerAdmission = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages"), projectId: v.id("projects"), agentTaskId: v.id("agentTasks"), runId: v.string() },
+  returns: v.object({ allowed: v.boolean(), continuation: v.boolean(), runModel: v.optional(runModelValidator) }),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const message = await ctx.db.get("messages", args.messageId);
+    const task = await ctx.db.get("agentTasks", args.agentTaskId);
+    const project = await ctx.db.get("projects", args.projectId);
+    const allowed = Boolean(project && project.deletingAt === undefined && message?.projectId === args.projectId &&
+      message.role === "assistant" && message.status === "processing" && message.mode === "swarm" &&
+      task?.messageId === args.messageId && task.projectId === args.projectId && (task.workerRunId === undefined || task.workerRunId === args.runId) &&
+      (task.status === "queued" || task.status === "running" || (task.status === "done" && task.workerRunId === args.runId)));
+    if (allowed && task && !task.workerRunId) await ctx.db.patch("agentTasks", task._id, { workerRunId: args.runId });
+    return { allowed, continuation: allowed && (message?.creditAdmission?.swarm === true || !message?.creditAdmission), runModel: allowed ? message?.runModel : undefined };
   },
 });

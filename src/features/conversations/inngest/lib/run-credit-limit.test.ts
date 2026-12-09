@@ -27,7 +27,7 @@ it("uses the stored project owner and the smaller remaining cap", async () => {
   const now = new Date();
   mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
     ? { ownerId: "real_owner" }
-    : { plan: "free", periodStartsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), periodUsed: 299,
+    : { plan: "free", periodStartsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), periodUsed: 19,
       dayStartsAt: new Date(now).setUTCHours(0, 0, 0, 0), dayUsed: 0 });
   expect(await runCreditLimit("ik", "p1" as Id<"projects">, "platform")).toBe(1);
   expect(mocks.query).toHaveBeenLastCalledWith(expect.anything(), { internalKey: "ik", userId: "real_owner" });

@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { NextResponse } from "next/server";
 
 import { requireUserId } from "@/features/auth/server/require-user-id";
@@ -130,7 +131,7 @@ export async function POST(request: Request) {
   if (!ownKey) {
     // As for agent runs: usage is always recorded, the cap applies once billing is live.
     const refusal =
-      process.env.CREDIT_LIMITS_ENFORCED === "true" &&
+      creditLimitsEnforced() &&
       creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now());
     if (refusal) return fail(402, CREDIT_REFUSAL_MESSAGES[refusal], INSUFFICIENT_CREDITS_CODE);
   }
