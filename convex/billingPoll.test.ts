@@ -410,6 +410,21 @@ describe("checkout lock release", () => {
     expect((await read(t2, bob))!.pendingPurchaseRef).toBe(bobPurchase);
   });
 
+  test("a payment bound to a quarantined purchase of another session keeps the lock", async () => {
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await openCheckout(t, alice);
+    await t.run(ctx => ctx.db.insert("billingPurchases", {
+      customerRef: alice, mode: "test_mode", intentId: "unmatched:pay_q", paymentId: "pay_q", state: "quarantined",
+      terms: { sku: "top_up", catalogVersion: "2026-11-17", productId: TOP_UP, quantity: 1, credits: 1000 },
+    }));
+    stubProvider({ payments: [listed({ payment_id: "pay_q", status: "succeeded", created_at: iso(NOW + 60 * 60_000) })] });
+    expired();
+    await poll(t);
+    expect((await read(t, alice))!.pendingPurchaseRef).toBe(purchaseRef);
+    expect(await read(t, purchaseRef)).toMatchObject({ state: "open" });
+  });
+
   test("a window past the page cap closes without releasing the lock and alerts", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const t = setup();

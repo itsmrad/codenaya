@@ -143,6 +143,7 @@ export async function POST(request: Request) {
           userId,
           model,
           withImages: Boolean(images?.length),
+          mode,
           task,
         }),
       ),
