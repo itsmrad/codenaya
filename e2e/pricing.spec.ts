@@ -13,7 +13,7 @@ test.describe("pricing page (signed out)", () => {
     await expect(page).toHaveURL(/\/pricing$/, { timeout: 30_000 });
     const free = page.getByTestId("plan-free");
     const pro = page.getByTestId("plan-pro");
-    await expect(free.getByText("300 credits a month")).toBeVisible();
+    await expect(free.getByText("20 credits a month")).toBeVisible();
     await expect(pro.getByText("$20", { exact: true })).toBeVisible();
     await expect(pro.getByText("2,000 credits a month")).toBeVisible();
     await expect(page.getByText(/BYOK/).first()).toBeVisible();
