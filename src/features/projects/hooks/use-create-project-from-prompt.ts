@@ -17,9 +17,7 @@ import {
   withSetupDecisions,
 } from "@/features/conversations/setup-questions";
 import type { StarterTemplateId } from "@/features/templates/templates";
-import { INSUFFICIENT_CREDITS_CODE } from "@/features/billing/credits";
-import { MODEL_LIMIT_CODE } from "@/features/billing/model-spend";
-import { isPromoRefusalCode } from "@/features/promotions/github-promo";
+import { isSendRefusal } from "@/features/conversations/send-refusal";
 
 import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
@@ -135,15 +133,8 @@ export const useCreateProjectFromPrompt = () => {
             toast.error(body.error ?? CREDENTIAL_ERROR);
             return false;
           }
-          // Platform AI has no key, a promo model can't run, credits ran out,
-          // or Swarm is switched off; nothing was created.
-          const refused =
-            body.code === "ai_not_configured" ||
-            body.code === "swarm_disabled" ||
-            body.code === INSUFFICIENT_CREDITS_CODE ||
-            body.code === MODEL_LIMIT_CODE ||
-            isPromoRefusalCode(body.code);
-          if (refused && body.error) {
+          // Nothing was created.
+          if (isSendRefusal(body.code) && body.error) {
             toastError(body.error);
             return false;
           }

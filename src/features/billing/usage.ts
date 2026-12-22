@@ -1,5 +1,5 @@
-import { type CreditUsage, creditStanding } from "./credits";
-import { CREDIT_VALUE_USD, PLANS, type Plan, type PlanId } from "./plans";
+import type { EntitlementView } from "./entitlement";
+import { CREDIT_VALUE_USD, PLANS, type Plan } from "./plans";
 
 /** Below this share of the day's or the month's grant, the composer warns (#526). */
 export const LOW_CREDITS_SHARE = 0.2;
@@ -13,9 +13,20 @@ export interface Allowance {
 
 export interface UsageView {
   plan: Plan;
-  month: Allowance;
-  /** Null when the plan has no daily cap. */
+  /** Platform use is off (a hold or deletion), so no balance is shown as spendable. */
+  blocked: boolean;
+  /** Spendable now, within today's cap and after debt. */
+  left: number;
+  /** When `left` renews, for the composer's copy; null when paid credits are part of it. */
+  period: "today" | "this month" | null;
+  /** This month's Free allocation; null in a paid period. */
+  month: Allowance | null;
+  /** Null when no daily cap applies. */
   day: Allowance | null;
+  /** Unspent paid credits, before debt. */
+  paid: number;
+  debt: number;
+  paidThroughMs: number | null;
   monthResetsAt: number;
   dayResetsAt: number;
   isLow: boolean;
@@ -27,20 +38,22 @@ const allowance = (left: number, total: number): Allowance => ({
   percentLeft: total > 0 ? Math.round((left / total) * 100) : 0,
 });
 
-/**
- * What the Usage tab and the composer show for `api.credits.getMine`'s answer.
- * No account yet (no metered run) means the full free grant.
- */
-export function usageView(account: (CreditUsage & { plan: PlanId }) | null, now: number): UsageView {
-  const plan = PLANS[account?.plan ?? "free"];
-  const standing = creditStanding(plan, account, now);
-  const month = allowance(standing.monthLeft, plan.monthlyCredits);
+/** What the Usage tab and the composer show for the user's entitlement view (`api.billingSummary.mine`). */
+export function usageView(view: EntitlementView): UsageView {
+  const plan = PLANS[view.plan];
+  const blocked = !view.platformAllowed;
+  const { creditsLeft: left, debt, paidThroughMs, monthResetsAt, dayResetsAt } = view;
+  const month =
+    blocked || view.freeRemaining === null ? null : allowance(view.freeRemaining, PLANS.free.monthlyCredits);
   const day =
-    standing.dayLeft === null || plan.dailyCreditCap === null
-      ? null
-      : allowance(standing.dayLeft, plan.dailyCreditCap);
-  const isLow = [month, day].some((a) => a !== null && a.left < a.total * LOW_CREDITS_SHARE);
-  return { plan, month, day, monthResetsAt: standing.monthResetsAt, dayResetsAt: standing.dayResetsAt, isLow };
+    blocked || view.dayLeft === null || plan.dailyCreditCap === null ? null : allowance(view.dayLeft, plan.dailyCreditCap);
+  const paid = blocked ? 0 : view.paidCreditsRemaining;
+  // Everything spendable but for today's cap.
+  const balance = month ? Math.max(0, month.left + paid - debt) : left;
+  const period = day && day.left <= balance ? "today" : month && paid === 0 ? "this month" : null;
+  const isLow =
+    balance < plan.monthlyCredits * LOW_CREDITS_SHARE || (day !== null && day.left < day.total * LOW_CREDITS_SHARE);
+  return { plan, blocked, left, period, month, day, paid, debt, paidThroughMs, monthResetsAt, dayResetsAt, isLow };
 }
 
 /**
