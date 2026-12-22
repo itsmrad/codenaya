@@ -6,10 +6,13 @@ const config: DodoManagementConfig = { environment: "test_mode", apiKey: "dummy-
   businessId: "bus_dummy", proProductId: "pro_dummy" };
 const link = "https://portal.test.invalid/session/dummy-canary";
 const owner = { customer_id: "cus_alice", business_id: "bus_dummy" };
+const SHIPPED = { ...DODO_PORTAL_HOSTS };
 /** Answers the ownership read with `customer`, then the session create with `session`. */
 const provider = (session: () => Promise<Response>, customer: object = owner) =>
   vi.fn<typeof fetch>().mockImplementation((_url, init) => init?.method === "GET" ? Promise.resolve(Response.json(customer)) : session());
 beforeEach(() => {
+  DODO_PORTAL_HOSTS.test_mode = [];
+  DODO_PORTAL_HOSTS.live_mode = [];
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -18,17 +21,29 @@ afterEach(() => {
   expect(console.log).not.toHaveBeenCalled();
   expect(console.warn).not.toHaveBeenCalled();
   expect(console.error).not.toHaveBeenCalled();
-  DODO_PORTAL_HOSTS.test_mode = [];
-  DODO_PORTAL_HOSTS.live_mode = [];
   vi.restoreAllMocks(); vi.useRealTimers();
 });
-it("ships both modes empty and refuses before any provider call", async () => {
-  expect(DODO_PORTAL_HOSTS).toEqual({ test_mode: [], live_mode: [] });
+it("ships live mode empty and refuses there before any provider call", async () => {
+  expect(SHIPPED).toEqual({ test_mode: ["test.customer.dodopayments.com"], live_mode: [] });
+  Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
   const fetchImpl = vi.fn<typeof fetch>();
-  for (const environment of ["test_mode", "live_mode"] as const) {
-    expect(await createDodoPortal({ ...config, environment }, "cus_alice", fetchImpl)).toBeNull();
-  }
+  expect(await createDodoPortal({ ...config, environment: "live_mode" }, "cus_alice", fetchImpl)).toBeNull();
   expect(fetchImpl).not.toHaveBeenCalled();
+});
+it("accepts the documented test host in test mode", async () => {
+  Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
+  const url = "https://test.customer.dodopayments.com/session/dummy-canary";
+  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toEqual({ url });
+});
+it.each([
+  "customer.dodopayments.com", "test.customer.dodopayments.com.evil.invalid",
+  "evil.test.customer.dodopayments.com", "eviltest.customer.dodopayments.com",
+])("refuses the live portal host and lookalikes in test mode: %s", async host => {
+  Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
+  const url = `https://${host}/session/dummy-canary`;
+  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toBeNull();
+  expect(vi.mocked(console.error).mock.calls).toEqual([["[billingPortal] portal host not approved", host]]);
+  vi.mocked(console.error).mockClear();
 });
 it.each(["test_mode", "live_mode"] as const)("posts owned customer with explicit email disabled in %s", async environment => {
   // Synthetic hosts only. Real session hosts and merchant actions are unverified.
