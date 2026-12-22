@@ -515,6 +515,18 @@ describe("processMessage swarm mode", () => {
       expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
     });
 
+    it("fails for a retry instead of building solo when the forced turn's access can't be read", async () => {
+      const allowed = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
+      for (let i = 0; i < 3; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
+      mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
+      const outcome = await swarm([{ data: FOUNDATION }, { data: PAGE }, { data: PAGE }], []);
+
+      expect(outcome).toMatchObject({ finalType: "function-rejected", retriable: true });
+      expect(outcome.inferenceBodies).toHaveLength(2);
+      expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
+      expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+    });
+
     it("refuses a placeholder over a file that already exists", async () => {
       projectFiles = [
         { _id: "d1", name: "src", type: "folder" },

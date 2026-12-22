@@ -57,7 +57,8 @@ const MUTATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   "system:createFiles": ({ files }) => (files as { name: string }[]).map(({ name }) => ({ name, fileId: `f_${name}` })),
 };
 
-const run = (inferences: Parameters<typeof drive>[1], extra: Record<string, unknown> = {}, invokeResults: unknown[] = []) =>
+const run = (inferences: Parameters<typeof drive>[1], extra: Record<string, unknown> = {}, invokeResults: unknown[] = [],
+  retry: Pick<NonNullable<Parameters<typeof drive>[4]>, "initialStepState" | "attempt"> = {}) =>
   drive({ modelId: "x-ai/grok-4.7" }, inferences, "", {
     parentMessageId: "m1",
     agentTaskId: "t1",
@@ -65,7 +66,7 @@ const run = (inferences: Parameters<typeof drive>[1], extra: Record<string, unkn
     siblingOwnedPaths: ["src/components/nav.tsx"],
     planOverview: "## Plan\n- pages: home page\n- nav: navigation",
     ...extra,
-  }, { fn: swarmWorker, invokeResults });
+  }, { fn: swarmWorker, invokeResults, ...retry });
 
 const mutationArgs = (name: string) =>
   mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === name).map(([, args]) => args);
@@ -755,6 +756,20 @@ describe("access changes while a worker runs", () => {
     expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ agentTaskId: "t1", inputTokens: 1_000, outputTokens: 1_000 });
     expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ status: "done", summary })]);
     expect(mocks.selfCheckWorker).not.toHaveBeenCalled();
+  });
+
+  it("fails for a retry when access can't be read, and the retry reports once", async () => {
+    mocks.entitlement.mockReturnValueOnce(ALLOWED).mockImplementation(() => { throw new Error("Policy unavailable"); });
+    const failed = await run([WRITE, { data: text("Built it.") }]);
+    expect(failed).toMatchObject({ finalType: "function-rejected", retriable: true });
+    expect(failed.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([]);
+
+    mocks.entitlement.mockReset().mockReturnValue(ALLOWED);
+    const retried = await run([{ data: text("Built it.") }], {}, [], { initialStepState: failed.stepState, attempt: 1 });
+    expect(retried.data).toEqual({ status: "done", summary: "Built it.", writtenPaths: ["src/pages/home.tsx"] });
+    expect(retried.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ status: "done", summary: "Built it." })]);
   });
 
   it("makes no call for a swarm admitted before the hold", async () => {

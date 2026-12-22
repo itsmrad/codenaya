@@ -10,8 +10,8 @@ vi.mock("./resolve-run-model", async (importOriginal) => ({
 }));
 
 import {
-  ACCESS_UNCONFIRMED_MESSAGE,
   APPROVAL_FRESH_MS,
+  AccessUnconfirmedError,
   InferenceGateMiddleware,
   InferenceRefusedError,
   createInferenceGate,
@@ -26,7 +26,6 @@ const start = (stepType: Middleware.StepType = "ai.infer", memoized = false) =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
-  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => vi.useRealTimers());
 
@@ -52,12 +51,37 @@ describe("inference gate", () => {
     expect(gate.signal.aborted).toBe(true);
   });
 
-  it("treats a failed read as a refusal, and stays refused", async () => {
+  it("waits out a brief failed read", async () => {
     const gate = createInferenceGate(RUN);
+    mocks.requireRunAllowed.mockRejectedValueOnce(new Error("Convex down")).mockRejectedValueOnce(new Error("Convex down"));
+    const started = gate.run(start);
+    await vi.runAllTimersAsync();
+    await started;
+    expect(mocks.requireRunAllowed).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses nothing when reads keep failing, and reads again for the next inference", async () => {
+    const gate = createInferenceGate(RUN);
+    mocks.requireRunAllowed.mockRejectedValue(new Error("Convex down"));
+    const failed = Promise.allSettled([gate.run(start), gate.run(start)]);
+    await vi.runAllTimersAsync();
+    for (const result of await failed) {
+      expect(result).toMatchObject({ status: "rejected", reason: expect.any(AccessUnconfirmedError) });
+    }
+    expect(mocks.requireRunAllowed).toHaveBeenCalledTimes(3);
     expect(gate.refusal()).toBeUndefined();
-    mocks.requireRunAllowed.mockRejectedValueOnce(new Error("Convex down"));
+    expect(gate.signal.aborted).toBe(false);
+
+    mocks.requireRunAllowed.mockResolvedValue(undefined);
+    await gate.run(start);
+    expect(mocks.requireRunAllowed).toHaveBeenCalledTimes(4);
+  });
+
+  it("never asks again after a refusal", async () => {
+    const gate = createInferenceGate(RUN);
+    mocks.requireRunAllowed.mockRejectedValueOnce(new ModelChoiceError("On hold.", 402));
     await expect(gate.run(start)).rejects.toBeInstanceOf(InferenceRefusedError);
-    await expect(gate.run(start)).rejects.toThrow(ACCESS_UNCONFIRMED_MESSAGE);
+    await expect(gate.run(start)).rejects.toBeInstanceOf(InferenceRefusedError);
     expect(mocks.requireRunAllowed).toHaveBeenCalledOnce();
   });
 });

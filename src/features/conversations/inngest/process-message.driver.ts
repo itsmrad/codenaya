@@ -64,7 +64,9 @@ export async function drive(
   /** More event fields, such as `mode`. */
   extra: Record<string, unknown> = {},
   /** `cancelWhen`: stop between steps once it holds, like `cancelOn` (finalType "cancelled"). */
-  { cancelWhen, fn = processMessage, eventName, invokeResults = [], initialStepState = {} }: {
+  { cancelWhen, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+    /** Which try of the function this is, of Inngest's default 4; retry a failed one from its `stepState`. */
+    attempt?: number;
     initialStepState?: Record<string, unknown>;
     cancelWhen?: () => boolean;
     fn?: InngestFunction.Any;
@@ -119,7 +121,7 @@ export async function drive(
         client: inngest,
         runId: "run-under-test",
         stepMode: StepMode.Async,
-        data: { event, events: [event], runId: "run-under-test", attempt: 0 },
+        data: { event, events: [event], runId: "run-under-test", attempt, maxAttempts: 4 },
         stepState: { ...stepState },
         stepCompletionOrder: [...order],
         requestedRunStep,

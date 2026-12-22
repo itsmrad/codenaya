@@ -56,7 +56,7 @@ import {
   resolveRunModel,
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
-import { InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
+import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
 import { forceToolCall, withoutToolCalls, withPromptCache } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
 import { costUsd, creditsForCost, usageOfResponse } from '@/features/billing/credits';
@@ -1042,6 +1042,11 @@ export const processMessage = inngest.createFunction(
         starterNote ? `${request}\n\n${starterNote}` : request,
       ));
     } catch (error) {
+      // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
+      if (error instanceof AccessUnconfirmedError) {
+        await titleDone;
+        throw error;
+      }
       await settleRun("record-usage-on-error");
       const content = gate.refusal();
       if (content) {

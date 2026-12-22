@@ -85,12 +85,17 @@ is the app server's only entitlement read for authorization. It always passes
 `requireRunAllowed` right before every new inference: coding, delegation,
 summary, title, build repair, swarm workers and their self-checks.
 
-- It stops the run on a hold, a deleted account or project, a lost promo claim
-  or a failed read. It never checks the plan or the credits left.
+- It stops the run on a hold, a deleted account or project, or a lost promo
+  claim. It never checks the plan or the credits left.
+- A failed read sends nothing and decides nothing: it is retried briefly, then
+  fails the function so Inngest retries the run. The message stays open until
+  the run ends, or until the retries run out.
 - An approval is reused for 30 seconds, in memory only. Requests already sent
   are not cancelled.
-- An inference that already ran replays without a check, so its usage is always
-  recorded. The reply then says why the run stopped; a worker reports its task
+- An inference whose result was saved replays without a check, so its usage is
+  still recorded. One still in flight beside another call (the title) can lose
+  its usage record when a replay is refused.
+- After a refusal the reply says why the run stopped; a worker reports its task
   as unfinished.
 
 ## Remaining gates

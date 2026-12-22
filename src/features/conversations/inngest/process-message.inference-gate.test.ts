@@ -21,10 +21,11 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
-import { ACCESS_UNCONFIRMED_MESSAGE } from "@/features/ai-providers/server/inference-gate";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
+import { AGENT_FAILURE_MESSAGE } from "../failed-run-reply";
+import { processMessage } from "./process-message";
 import { drive, text, toolCall } from "./process-message.driver";
 
 const model = (id: string, access = "everyone") => ({
@@ -121,9 +122,6 @@ describe("access before each new inference", () => {
   });
 
   it.each([
-    ["the account can't be read", "big", ACCESS_UNCONFIRMED_MESSAGE, () => {
-      mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
-    }],
     ["the account is deleted", "big", PLATFORM_UNAVAILABLE_MESSAGE, () => {
       mocks.entitlement.mockReturnValue({ ...HOLD, reason: "deleted" });
     }],
@@ -141,6 +139,49 @@ describe("access before each new inference", () => {
     expect(outcome.inferenceBodies).toHaveLength(1);
     expect(reply()).toMatchObject({ content, outcome: "error" });
   });
+});
+
+describe("access that can't be read", () => {
+  const unreadable = () => mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
+  /** The first call runs, then reads fail once its usage is in. */
+  const failsAfterFirstCall = async () => {
+    let down = false;
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (!down && getFunctionName(ref) === "credits:recordRunUsage") {
+        down = true;
+        unreadable();
+      }
+      return null;
+    });
+    return drive({ modelId: "big" }, TURNS);
+  };
+
+  it("leaves the message open for a retry, which finishes the run and closes it once", async () => {
+    const failed = await failsAfterFirstCall();
+    expect(failed).toMatchObject({ finalType: "function-rejected", retriable: true });
+    expect(failed.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+
+    mocks.entitlement.mockReset().mockReturnValue(view("pro"));
+    const retried = await drive({ modelId: "big" }, TURNS.slice(1), undefined, {}, { initialStepState: failed.stepState, attempt: 1 });
+    expect(retried.data).toMatchObject({ success: true });
+    expect(retried.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 2_000, outputTokens: 2_000 });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: "Listed the files." })]);
+  });
+
+  it("sends nothing while reads keep failing, and ends through onFailure", async () => {
+    let last = await failsAfterFirstCall();
+    for (const attempt of [1, 2, 3]) {
+      last = await drive({ modelId: "big" }, TURNS.slice(1), undefined, {}, { initialStepState: last.stepState, attempt });
+      expect(last).toMatchObject({ finalType: "function-rejected", retriable: attempt < 3, inferenceBodies: [] });
+    }
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+
+    const { onFailure } = (processMessage as unknown as { opts: { onFailure: (ctx: unknown) => Promise<void> } }).opts;
+    await onFailure({ event: { data: { event: { data: { messageId: "m1" } } } }, step: { run: (_id: string, fn: () => unknown) => fn() } });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: AGENT_FAILURE_MESSAGE, outcome: "error" })]);
+  }, 15_000); // Four tries, each waiting out its own read retries.
 });
 
 describe("the plan's models, once at run start", () => {
