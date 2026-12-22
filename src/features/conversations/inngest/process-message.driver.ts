@@ -5,7 +5,7 @@
  * rationale). Test files mock Convex with `vi.mock` before importing this.
  */
 
-import type { InngestFunction } from "inngest";
+import type { InngestFunction, Middleware } from "inngest";
 import { StepMode } from "inngest/types";
 
 import { inngest } from "@/inngest/client";
@@ -51,6 +51,8 @@ export interface Outcome {
   inferenceResolvedAt: Array<number | undefined>;
   /** What the function returned. */
   data?: unknown;
+  /** Whether Inngest would retry a run that threw. */
+  retriable?: unknown;
   /** The options of each `step.invoke`, in order. */
   invocations: unknown[];
 }
@@ -123,12 +125,18 @@ export async function drive(
         requestedRunStep,
         reqArgs: [],
         headers: {},
+        // As Inngest's request handler does: the client's middleware, then the function's own.
+        middlewareInstances: [
+          ...inngest.middleware,
+          ...((fn as unknown as { opts: { middleware?: Middleware.Class[] } }).opts.middleware ?? []),
+        ].map((Cls) => new Cls({ client: inngest })),
       },
     });
 
     const result = (await execution.start()) as {
       type: string;
       data?: unknown;
+      retriable?: unknown;
       step?: { id: string; data?: unknown; error?: unknown };
       steps?: Array<{ id: string; op?: string; opts?: { url?: string; body?: unknown } }>;
     };
@@ -188,7 +196,7 @@ export async function drive(
       continue;
     }
 
-    return { ...outcome(result.type), data: result.data };
+    return { ...outcome(result.type), data: result.data, retriable: result.retriable };
   }
   throw new Error("Function did not settle");
 }

@@ -1,0 +1,186 @@
+/**
+ * Account changes during a real `processMessage` run: the plan's models are
+ * checked once at run start, access right before each new inference, and an
+ * inference that already ran always has its usage recorded.
+ */
+
+import { createHash } from "node:crypto";
+
+import { getFunctionName } from "convex/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  query: vi.fn(),
+  mutation: vi.fn(),
+  catalog: vi.fn(),
+  entitlement: vi.fn(),
+}));
+
+vi.mock("@/lib/convex-client", async () => {
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+});
+
+import { ACCESS_UNCONFIRMED_MESSAGE } from "@/features/ai-providers/server/inference-gate";
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
+import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
+import { DEFAULT_CONVERSATION_TITLE } from "../constants";
+import { drive, text, toolCall } from "./process-message.driver";
+
+const model = (id: string, access = "everyone") => ({
+  id, name: id, vendor: "x", provider: "openrouter", providerModelId: id, vision: false, tools: "reported",
+  pricing: { mode: "blended", usdPerMTok: 10 }, access, hidden: false,
+});
+const CATALOG = { models: [model("small"), model("big"), model("promo", "promo_unlimited")], defaultModelId: "small", utilityModelId: "small" };
+
+const view = (plan: "free" | "pro") => ({ plan, platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null });
+const HOLD = { plan: "pro", platformAllowed: false, reason: "on_hold", creditsLeft: 0, dayLeft: null };
+
+const withUsage = (body: object) => ({ data: { ...body, usage: { prompt_tokens: 1_000, completion_tokens: 1_000 } } });
+const TURNS = [withUsage(toolCall("listFiles")), withUsage(text("Listed the files."))];
+
+/** What Convex answers besides the entitlement; a test changes it mid-run. */
+let state: { title: string; project: Record<string, unknown>; claimed: boolean };
+
+const mutationArgs = (name: string) =>
+  mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === name).map(([, args]) => args);
+const reply = () => mutationArgs("system:updateMessageContent").at(-1);
+const modelsUsed = (bodies: unknown[]) => (bodies as Array<{ model: string }>).map((body) => body.model);
+/** Runs `change` right after run start read the account. */
+const afterRunStart = (change: () => void, first = view("pro")) =>
+  mocks.entitlement.mockImplementationOnce(() => {
+    queueMicrotask(change);
+    return first;
+  });
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
+  vi.stubEnv("CODENAYA_BILLING_ENABLED", "true");
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+  vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  state = { title: "Existing chat", project: { ownerId: "user_1" }, claimed: true };
+  mocks.query.mockImplementation(async (ref) => ({
+    "system:getConversationById": { title: state.title },
+    "system:getProjectById": state.project,
+    "promoClaims:hasClaimForProjectOwner": state.claimed,
+    "system:getRecentMessages": [],
+    "system:getProjectMcpConnections": [],
+    "system:getProjectFiles": [],
+    "system:getProjectSkills": [],
+  } as Record<string, unknown>)[getFunctionName(ref)]);
+  mocks.mutation.mockResolvedValue(null);
+  mocks.catalog.mockReturnValue(CATALOG);
+  mocks.entitlement.mockReturnValue(view("pro"));
+});
+
+describe("access before each new inference", () => {
+  it("stops at a hold between calls, and records the usage of the call that ran", async () => {
+    // Run start and the first call are allowed.
+    mocks.entitlement.mockReturnValueOnce(view("pro")).mockReturnValueOnce(view("pro")).mockReturnValue(HOLD);
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+    expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+  });
+
+  it("finishes and meters a run whose last call was made before the hold", async () => {
+    mocks.entitlement.mockReturnValueOnce(view("pro")).mockReturnValueOnce(view("pro")).mockReturnValue(HOLD);
+    const outcome = await drive({ modelId: "big" }, [withUsage(text("The answer."))]);
+
+    expect(outcome.data).toMatchObject({ success: true });
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+    expect(reply()).toMatchObject({ content: "The answer." });
+  });
+
+  it("replays a finished run under a hold without asking again", async () => {
+    const finished = await drive({ modelId: "big" }, TURNS);
+    expect(finished.data).toMatchObject({ success: true });
+    mocks.entitlement.mockClear().mockReturnValue(HOLD);
+
+    const replay = await drive({ modelId: "big" }, [], undefined, {}, { initialStepState: finished.stepState });
+    expect(replay.finalType).toBe("function-resolved");
+    expect(replay.data).toEqual(finished.data);
+    expect(replay.inferenceBodies).toEqual([]);
+    expect(mocks.entitlement).not.toHaveBeenCalled();
+  });
+
+  it("refuses the title and the coding call alike", async () => {
+    state.title = DEFAULT_CONVERSATION_TITLE;
+    mocks.entitlement.mockReturnValueOnce(view("pro")).mockReturnValue(HOLD);
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(mutationArgs("system:updateConversationTitle")).toEqual([]);
+    expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+  });
+
+  it.each([
+    ["the account can't be read", "big", ACCESS_UNCONFIRMED_MESSAGE, () => {
+      mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
+    }],
+    ["the account is deleted", "big", PLATFORM_UNAVAILABLE_MESSAGE, () => {
+      mocks.entitlement.mockReturnValue({ ...HOLD, reason: "deleted" });
+    }],
+    ["the project is being deleted", "big", "Project not found", () => { state.project = { ownerId: "user_1", deletingAt: 1 }; }],
+    ["the promo claim is gone", "promo", PROMO_REFUSAL_MESSAGES.not_claimed, () => { state.claimed = false; }],
+  ])("stops an admitted run when %s", async (_, modelId, content, change) => {
+    // Changed once the first call's usage is in.
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage") change();
+      return null;
+    });
+    const outcome = await drive({ modelId }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect(reply()).toMatchObject({ content, outcome: "error" });
+  });
+});
+
+describe("the plan's models, once at run start", () => {
+  it("refuses a model outside the plan before any inference", async () => {
+    mocks.entitlement.mockReturnValue(view("free"));
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(mocks.entitlement).toHaveBeenCalledOnce();
+    expect(reply()).toMatchObject({ content: expect.stringContaining("isn't available on your plan"), outcome: "error" });
+  });
+
+  it("keeps an admitted run on its model when Pro lapses", async () => {
+    afterRunStart(() => mocks.entitlement.mockReturnValue(view("free")));
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: true });
+    expect(modelsUsed(outcome.inferenceBodies)).toEqual(["big", "big"]);
+  });
+
+  it("keeps an admitted Free run on its model when the default changes", async () => {
+    mocks.entitlement.mockReturnValue(view("free"));
+    afterRunStart(() => mocks.catalog.mockReturnValue({ ...CATALOG, defaultModelId: "big" }), view("free"));
+    const outcome = await drive({ modelId: "small" }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: true });
+    expect(modelsUsed(outcome.inferenceBodies)).toEqual(["small", "small"]);
+  });
+
+  it("reads a run whose saved start step predates the check as admitted", async () => {
+    mocks.entitlement.mockReturnValue(view("free"));
+    const id = (name: string) => createHash("sha1").update(name).digest("hex");
+    const saved = (name: string, data: unknown) => ({ [id(name)]: { id: id(name), data } });
+    const outcome = await drive({ modelId: "big" }, TURNS, undefined, {}, { initialStepState: {
+      ...saved("get-conversation", { title: "Existing chat" }),
+      ...saved("get-run-credit-limit", { version: 1, admission: null }),
+    } });
+
+    expect(outcome.data).toMatchObject({ success: true });
+    expect(modelsUsed(outcome.inferenceBodies)).toEqual(["big", "big"]);
+  });
+});

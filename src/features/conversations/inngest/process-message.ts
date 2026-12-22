@@ -786,7 +786,7 @@ export const processMessage = inngest.createFunction(
       return note;
     };
 
-    // Re-validated by resolveRunModel: the event is the boundary this function
+    // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
     // The base prompt is the same for every run, so runs share its cache.
     const codingModel = withPromptCache(runModel.coding(0.3), CODING_AGENT_SYSTEM_PROMPT);

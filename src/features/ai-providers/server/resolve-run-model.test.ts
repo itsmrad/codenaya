@@ -29,6 +29,7 @@ vi.mock("node:dns/promises", () => ({ lookup: mocks.lookup }));
 
 import { DEFAULT_AGENT_MODEL_ID } from "@/features/conversations/agent-models";
 import { AUTO_NO_VISION_MESSAGE } from "@/features/ai-providers/auto-route";
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { PROMO_ENDS_AT, PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
 
 import {
@@ -37,8 +38,10 @@ import {
   isAutoChoice,
   isProviderKeyRejection,
   requireModelChoice,
+  requireRunAllowed,
   resolveRunModel,
   resolveWorkerModel,
+  runStartRefusal,
   takePromoRun,
   validateModelChoice,
 } from "./resolve-run-model";
@@ -872,19 +875,22 @@ describe("resolveRunModel (agent run)", () => {
     mocks.platform.mockReturnValue(ROUTED_SAVED);
     mocks.query.mockResolvedValue(true);
 
-    const run = await resolve({ modelId: "anthropic/claude-sonnet-5.5" });
-
+    const choice = { modelId: "anthropic/claude-sonnet-5.5" };
+    expect(await runStartRefusal({ internalKey: "ik", projectId: "p1" as never, choice })).toBeNull();
     expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { internalKey: "ik", projectId: "p1" });
+
+    const run = await resolve(choice);
     expect(target(run.coding(0.3)).id).toBe("claude-sonnet-5-5");
   });
 
-  it("ends a promo run with a clear reply when the owner hasn't claimed", async () => {
+  it("refuses a promo run with a clear reply when the owner hasn't claimed", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-platform");
     mocks.platform.mockReturnValue(ROUTED_SAVED);
     mocks.query.mockResolvedValue(false);
 
-    const error = await resolve({ modelId: "anthropic/claude-opus-5.5" }).catch((caught: unknown) => caught);
-
+    const run = { internalKey: "ik", projectId: "p1" as never };
+    expect(await runStartRefusal({ ...run, choice: { modelId: "anthropic/claude-opus-5.5" } })).toBe(PROMO_REFUSAL_MESSAGES.not_claimed);
+    const error = await requireRunAllowed({ ...run, source: "promo" }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ProviderKeyError);
     expect((error as Error).message).toBe(PROMO_REFUSAL_MESSAGES.not_claimed);
   });
@@ -1204,11 +1210,14 @@ describe("plan models (stage 11c)", () => {
     await expect(validate("auto", true)).rejects.toMatchObject({ status: 400, code: "auto_no_vision_model" });
   });
 
-  it("checks again at run start; workers run the default, titles keep the utility model", async () => {
+  it("checks again at run start; workers run the run's model, titles keep the utility model", async () => {
     on("free");
-    await expect(resolveRunModel(args(GROK))).rejects.toMatchObject({ code: "plan_model_unavailable" });
+    expect(await runStartRefusal(args(GROK))).toMatch(/isn't available on your plan/);
+    expect(await runStartRefusal(args(DEFAULT))).toBeNull();
     for (const role of ["worker", "sub-orchestrator"] as const) {
-      expect((await resolveWorkerModel({ ...args(GROK), role })).codingModel.id).toBe(DEFAULT);
+      expect((await resolveWorkerModel({ ...args(DEFAULT), role })).codingModel.id).toBe(DEFAULT);
+      // Admitted while on Pro: its new tasks stay on its model, never on another one the plan leaves out.
+      expect((await resolveWorkerModel({ ...args(GROK), role })).codingModel.id).toBe(GROK);
     }
     expect(target((await resolveRunModel(args(DEFAULT))).title(0)).id).toBe(ROUTED_SAVED.utilityModelId);
   });
@@ -1218,7 +1227,9 @@ describe("plan models (stage 11c)", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-platform");
     mocks.query.mockResolvedValue(null);
     await expect(validate("anthropic/claude-sonnet-5.5")).rejects.toMatchObject({ code: "promo_not_claimed" });
+    expect(await runStartRefusal(args("anthropic/claude-sonnet-5.5"))).toBe(PROMO_REFUSAL_MESSAGES.not_claimed);
     mocks.query.mockResolvedValue(true);
+    expect(await runStartRefusal(args("anthropic/claude-sonnet-5.5"))).toBeNull();
     expect((await resolveRunModel(args("anthropic/claude-sonnet-5.5"))).metering.source).toBe("promo");
   });
 });
@@ -1228,8 +1239,8 @@ describe("holds and deletion, with credit limits off (stage 11c)", () => {
   const BYOK = { keyId: "key_1", modelId: "gpt-6.1-sol" };
   const validate = (model: Parameters<typeof validateModelChoice>[0]["model"]) =>
     validateModelChoice({ internalKey: "ik", userId: "user_1", model });
-  const resolve = (choice: { keyId?: string; modelId: string }) =>
-    resolveRunModel({ internalKey: "ik", projectId: "p1" as never, choice });
+  const run = { internalKey: "ik", projectId: "p1" as never };
+  const startRefusal = (choice: { keyId?: string; modelId: string }) => runStartRefusal({ ...run, choice });
   const refused = (reason: "on_hold" | "deleted" | null) =>
     mocks.entitlement.mockReturnValue({ plan: "free", platformAllowed: false, reason, creditsLeft: 0, dayLeft: null });
 
@@ -1242,9 +1253,10 @@ describe("holds and deletion, with credit limits off (stage 11c)", () => {
   it.each(["on_hold", "deleted", null] as const)("refuses platform and promo sends and runs (%s)", async (reason) => {
     refused(reason);
     mocks.query.mockResolvedValue({ opusRunsUsed: 0 });
-    for (const modelId of ["x-ai/grok-4.7", PROMO]) {
+    for (const [modelId, source] of [["x-ai/grok-4.7", "platform"], [PROMO, "promo"]] as const) {
       await expect(validate(modelId)).rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
-      await expect(resolve({ modelId })).rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
+      expect(await startRefusal({ modelId })).toBe(PLATFORM_UNAVAILABLE_MESSAGE);
+      await expect(requireRunAllowed({ ...run, source })).rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
     }
   });
 
@@ -1252,22 +1264,25 @@ describe("holds and deletion, with credit limits off (stage 11c)", () => {
     mocks.query.mockResolvedValue(openAiKey);
     refused("on_hold");
     expect(await validate(BYOK)).toMatchObject({ keyId: "key_1" });
-    expect((await resolve(BYOK)).metering.source).toBe("byok");
+    expect(await startRefusal(BYOK)).toBeNull();
+    await requireRunAllowed({ ...run, source: "byok" });
 
     mocks.openProviderKey.mockClear();
     refused("deleted");
     await expect(validate(BYOK)).rejects.toMatchObject({ status: 403 });
-    await expect(resolve(BYOK)).rejects.toBeInstanceOf(ModelChoiceError);
+    expect(await startRefusal(BYOK)).toBe("This account has been deleted.");
+    await expect(requireRunAllowed({ ...run, source: "byok" })).rejects.toBeInstanceOf(ModelChoiceError);
     expect(mocks.openProviderKey).not.toHaveBeenCalled();
   });
 
   it("reads the project owner's entitlement at run start, and refuses a project that is gone", async () => {
-    await resolve({ modelId: "x-ai/grok-4.7" });
+    expect(await startRefusal({ modelId: "x-ai/grok-4.7" })).toBeNull();
     expect(mocks.project).toHaveBeenCalledWith({ internalKey: "ik", projectId: "p1" });
     expect(mocks.entitlement).toHaveBeenCalledWith({ internalKey: "ik", userId: "real_owner", requireConsistentMode: true });
     for (const project of [null, { ownerId: "real_owner", deletingAt: 1 }]) {
       mocks.project.mockResolvedValue(project);
-      await expect(resolve({ modelId: "x-ai/grok-4.7" })).rejects.toThrow("Project not found");
+      expect(await startRefusal({ modelId: "x-ai/grok-4.7" })).toBe("Project not found");
+      await expect(requireRunAllowed({ ...run, source: "platform" })).rejects.toThrow("Project not found");
     }
   });
 
@@ -1278,7 +1293,8 @@ describe("holds and deletion, with credit limits off (stage 11c)", () => {
     });
     for (const choice of [{ modelId: "x-ai/grok-4.7" }, BYOK]) {
       await expect(validate(choice)).rejects.toThrow("Policy unavailable");
-      await expect(resolve(choice)).rejects.toThrow("Policy unavailable");
+      // Thrown, not a refusal: the start step retries it.
+      await expect(startRefusal(choice)).rejects.toThrow("Policy unavailable");
     }
     expect(mocks.openProviderKey).not.toHaveBeenCalled();
   });
