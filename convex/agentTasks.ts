@@ -66,7 +66,7 @@ export const createTasks = mutation({
     if (!message || message.projectId !== args.projectId || !project || project.deletingAt !== undefined) {
       throw appError("NOT_FOUND", "Message not found");
     }
-    if (message.role !== "assistant" || message.mode !== "swarm") {
+    if (message.role !== "assistant" || message.mode !== "swarm" || message.status !== "processing") {
       throw appError("INVALID_ARGUMENT", "Only a swarm reply can have tasks");
     }
     const platform = args.byok !== true;
@@ -149,6 +149,10 @@ export const startTask = mutation({
     if (!task || task.messageId !== args.parentMessageId || task.projectId !== args.projectId) {
       throw appError("NOT_FOUND", "Task not found");
     }
+    const parent = await ctx.db.get("messages", args.parentMessageId);
+    const project = await ctx.db.get("projects", args.projectId);
+    if (!parent || parent.projectId !== args.projectId || parent.status !== "processing" || parent.mode !== "swarm" ||
+      !project || project.deletingAt !== undefined) throw appError("NOT_FOUND", "Active swarm not found");
     let status = task.status;
     if (status === "queued") {
       const now = Date.now();

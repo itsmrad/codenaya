@@ -358,6 +358,9 @@ export default defineSchema({
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
+    // Bumped by every env change and project delete; a secret runtime is
+    // admitted only at the current value (convex/runtimeHandles.ts). Absent = 0.
+    envGeneration: v.optional(v.number()),
     // Website-only share link: 128 random bits, hex; legacy /s URLs redirect.
     shareToken: v.optional(v.string()),
     shareEnabled: v.optional(v.boolean()),
@@ -474,6 +477,8 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
     runModel: v.optional(runModelValidator),
+    // Execution-bound admission; absent on older or not-yet-started replies.
+    creditAdmission: v.optional(v.object({ runId: v.string(), limit: v.union(v.number(), v.null()), swarm: v.boolean() })),
     // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
@@ -497,6 +502,8 @@ export default defineSchema({
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
+    // Lets a completed worker replay its result without permitting a fresh execution.
+    workerRunId: v.optional(v.string()),
     messageId: v.id("messages"),
     projectId: v.id("projects"),
     status: agentTaskStatusValidator,
@@ -877,6 +884,9 @@ export default defineSchema({
     principalMinor: v.optional(v.number()),
     currency: v.optional(v.string()),
     reversedMinor: v.optional(v.number()),
+    // Reversal bookkeeping (convex/billingReversals.ts): the gross total the ratio uses and the credits revoked so far.
+    totalMinor: v.optional(v.number()),
+    revokedCredits: v.optional(v.number()),
   })
     .index("by_mode_and_intentId", ["mode", "intentId"])
     .index("by_mode_and_paymentId", ["mode", "paymentId"])
@@ -936,10 +946,35 @@ export default defineSchema({
     // Set by every write that leaves nothing unspent, so spent lots stop counting
     // toward MAX_ACTIVE_LOTS. Revocations must set it too.
     exhausted: v.optional(v.literal(true)),
+    // Every lot of a fully refunded or lost-disputed purchase: it no longer makes a paid period.
+    fullyReversed: v.optional(v.literal(true)),
   })
     .index("by_mode_and_sourceKey", ["mode", "sourceKey"])
+    .index("by_purchaseRef", ["purchaseRef"])
     .index("by_userId_and_mode_and_kind_and_expiresAt", ["userId", "mode", "kind", "expiresAt"])
     .index("by_userId_and_mode_and_kind_and_exhausted_and_expiresAt", ["userId", "mode", "kind", "exhausted", "expiresAt"]),
+
+  /**
+   * One provider refund or dispute (or, later, a support hold) per (mode, providerId), from the
+   * latest fresh payment read (`convex/billingReversals.ts`). `countedMinor` never decreases; an
+   * active hold refuses checkouts but never blocks grants.
+   */
+  billingAdjustments: defineTable({
+    mode: billingModeValidator,
+    customerRef: v.id("billingCustomers"),
+    paymentId: v.string(),
+    purchaseRef: v.optional(v.id("billingPurchases")),
+    kind: v.union(v.literal("refund"), v.literal("dispute"), v.literal("support_hold")),
+    providerId: v.string(),
+    status: v.string(),
+    countedMinor: v.number(),
+    currency: v.optional(v.string()),
+    holdActive: v.boolean(),
+    observedAt: v.number(),
+  })
+    .index("by_mode_and_providerId", ["mode", "providerId"])
+    .index("by_mode_and_paymentId", ["mode", "paymentId"])
+    .index("by_customerRef_and_holdActive", ["customerRef", "holdActive"]),
 
   /**
    * A user's credit usage this month and today (ADR 0011). Created on the first
@@ -948,6 +983,8 @@ export default defineSchema({
    */
   creditAccounts: defineTable({
     userId: v.string(),
+    // A terminal/deleted pointer is replaced transactionally at the next admission.
+    activeSwarmMessageId: v.optional(v.id("messages")),
     plan: planIdValidator,
     periodStartsAt: v.number(),
     periodUsed: v.number(),
@@ -1100,6 +1137,9 @@ export default defineSchema({
     ciphertext: v.optional(v.string()),
     iv: v.optional(v.string()),
     authTag: v.optional(v.string()),
+    // Recovery epoch the value was saved under (stage 7 stamps it on save and
+    // owner Restore only). The KMS re-wrap runner never changes it.
+    recoveryEpoch: v.optional(v.number()),
 
     maskedPreview: v.string(),
     // "integration" values were written by the agent while provisioning.
@@ -1109,6 +1149,29 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_project_and_key", ["projectId", "key"]),
+
+  /**
+   * One per secret-bearing preview boot: registered before any value is
+   * injected, admitted only while the project's envGeneration still matches,
+   * and marked stale by the env change that outdates it (convex/runtimeHandles.ts).
+   */
+  runtimeHandles: defineTable({
+    projectId: v.id("projects"),
+    // Public sandbox id (`provider:id`), so a sweep can kill it through the seam.
+    sandboxId: v.string(),
+    generation: v.number(),
+    // stale: outdated by an env change, to be killed. revoke_failed: its kill
+    // failed; the project's secret runtime is denied until a kill succeeds.
+    state: v.union(
+      v.literal("pending"),
+      v.literal("running"),
+      v.literal("stale"),
+      v.literal("revoke_failed"),
+    ),
+  })
+    .index("by_projectId_and_state", ["projectId", "state"])
+    .index("by_sandboxId_and_state", ["sandboxId", "state"])
+    .index("by_state", ["state"]),
 
   /**
    * Values redacted from MCP tool results, held so the agent can store one as an

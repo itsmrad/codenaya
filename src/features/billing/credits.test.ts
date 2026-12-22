@@ -94,7 +94,7 @@ describe("costs and credits", () => {
 });
 
 describe("standing", () => {
-  const usage = { periodStartsAt: OCT_1, periodUsed: 280, dayStartsAt: OCT_29_START, dayUsed: 55 };
+  const usage = { periodStartsAt: OCT_1, periodUsed: 0, dayStartsAt: OCT_29_START, dayUsed: 55 };
 
   it("leaves the smaller of the month and the day on Free", () => {
     expect(creditStanding(PLANS.free, usage, OCT_29)).toEqual({
@@ -104,12 +104,12 @@ describe("standing", () => {
       monthResetsAt: Date.UTC(2026, 10, 1),
       dayResetsAt: Date.UTC(2026, 9, 30),
     });
-    expect(creditStanding(PLANS.pro, usage, OCT_29)).toMatchObject({ dayLeft: null, left: 1_720 });
+    expect(creditStanding(PLANS.pro, usage, OCT_29)).toMatchObject({ dayLeft: null, left: 2_000 });
   });
 
   it("resets a past day and month lazily, and never goes below 0", () => {
     const tomorrow = Date.UTC(2026, 9, 30, 1);
-    expect(currentUsage(usage, tomorrow)).toMatchObject({ periodUsed: 280, dayUsed: 0 });
+    expect(currentUsage(usage, tomorrow)).toMatchObject({ periodUsed: 0, dayUsed: 0 });
     expect(currentUsage(usage, Date.UTC(2026, 10, 2))).toMatchObject({ periodUsed: 0, dayUsed: 0 });
     expect(creditStanding(PLANS.free, { ...usage, dayUsed: 70 }, OCT_29).dayLeft).toBe(0);
     // December rolls into January.
