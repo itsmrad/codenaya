@@ -53,6 +53,10 @@ Rows keep the latest operator audit with fresh `previousState`, rather than an a
   - It refuses while a receipt, refund, dispute, hold, lease, checkout lock,
     subscription or control is open or unknown. Every purchase must be terminal,
     settled with its original grant, or fully reversed by recorded provider facts.
+    It also refuses while the latest provider read says a subscription is active, even
+    if its local status has ended, and when a counted refund later failed or a counted
+    dispute was later won or cancelled: that money was not returned. No function clears
+    that second case yet, so it stays in support.
     Resolve those first with the functions above or in the dashboard, then let
     reconciliation record the result.
   - Before closing, check in the dashboard that every subscription has ended and any
@@ -60,7 +64,11 @@ Rows keep the latest operator audit with fresh `previousState`, rather than an a
   - `noProviderCustomer: true` is required when no provider customer is bound, and
     refused otherwise. It records that the dashboard shows none was created for this
     owner. A creation still inside its two-minute lease, or any purchase or
-    subscription row, refuses. A customer that does exist must be bound instead.
+    subscription row, refuses. A customer that does exist must be bound instead with
+    `npx convex run billing:bindCustomer '{"customerRef": "...", "customerId": "..."}'`,
+    which restarts automatic recovery; `resolveUnknownCustomer` refuses a `preparing` row.
+  - A bound row can be in support because of a stale creation lease. That create may have
+    made a second provider customer, so look for one in the dashboard before closing.
   - It clears recovery markers only. It grants, refunds, releases and calls nothing,
     and later evidence reopens the obligation. Retention still applies its own
     checks and the full 18 months.

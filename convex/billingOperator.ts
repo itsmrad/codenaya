@@ -243,6 +243,16 @@ export const closeDeletionSupport = internalMutation({
     if (customer.customerId === undefined && purchases.length + subscriptions.length > 0) {
       throw appError("CONFLICT", "Billing records exist without a provider customer");
     }
+    // The latest provider read can say active while the local status says ended.
+    if (subscriptions.some(row => row.controlRenewable === true)) throw appError("CONFLICT", "A subscription is still active at the provider");
+    // `reversedMinor` never decreases, so a reversal that was counted and then undone still looks like returned money.
+    for (const [kind, status] of [["refund", "failed"], ["dispute", "won"], ["dispute", "cancelled"]] as const) {
+      const undone = await ctx.db.query("billingAdjustments").withIndex("by_customerRef_and_kind_and_status",
+        q => q.eq("customerRef", customerRef).eq("kind", kind).eq("status", status)).take(MAX_CLOSURE_ROWS + 1);
+      if (undone.length > MAX_CLOSURE_ROWS || undone.some(row => row.countedMinor > 0)) {
+        throw appError("CONFLICT", "A counted refund or dispute was later undone");
+      }
+    }
     for (const purchase of purchases) {
       if (purchase.state === "terminal") continue;
       // Money taken must have been granted or fully returned; a quarantined purchase never grants.
@@ -264,6 +274,7 @@ export const closeDeletionSupport = internalMutation({
       creationState: customer.customerId === undefined ? "preparing" : "ready", creationLeaseId: undefined, creationLeasedAt: undefined,
       resolution: { ...resolution, evidence, previousState: JSON.stringify({
         cancellationLastOutcome: customer.cancellationLastOutcome, cancellationAttempts: customer.cancellationAttempts ?? 0,
+        cancellationPhase: customer.cancellationProgress?.phase, cancellationBlocked: customer.cancellationProgress?.blocked,
         creationState: customer.creationState, generation, inputRevision,
       }) },
     });

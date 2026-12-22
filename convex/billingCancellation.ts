@@ -301,7 +301,7 @@ export const commitCancellationEvidence = internalMutation({
       const row = await ctx.db.get("billingSubscriptions", ref);
       if (row?.customerRef !== customerRef || row.mode !== customer.mode) return "stale";
       if (row.controlPendingAt !== undefined) { evidence.progress.blocked = true; continue; }
-      await ctx.db.patch("billingSubscriptions", ref, { status: row.status === "expired" ? "expired" : "cancelled", cancellationRecoveryRequired: false });
+      await ctx.db.patch("billingSubscriptions", ref, { status: row.status === "expired" ? "expired" : "cancelled", controlRenewable: false, cancellationRecoveryRequired: false });
     }
     for (const ref of evidence.resolved) {
       const row = await ctx.db.get("billingPurchases", ref);

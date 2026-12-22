@@ -54,8 +54,8 @@ const grant = (ctx: MutationCtx, customerRef: Ref, purchaseRef: Id<"billingPurch
 const receipt = (ctx: MutationCtx, state: Doc<"billingEvents">["state"], owner: Partial<Doc<"billingEvents">>) => ctx.db.insert("billingEvents", {
   mode, webhookId: "evt_1", eventType: "payment.succeeded", paymentId: "pay_1", occurredAt: 1, receivedAt: 1,
   bodyDigest: "a".repeat(64), state, attempts: 0, nextAttemptAt: 1, generation: 0, ...owner });
-const adjustment = (ctx: MutationCtx, customerRef: Ref, kind: Doc<"billingAdjustments">["kind"], status: string, holdActive = false) =>
-  ctx.db.insert("billingAdjustments", { customerRef, mode, paymentId: "pay_1", kind, providerId: "adj_1", status, countedMinor: 0, holdActive, observedAt: 1 });
+const adjustment = (ctx: MutationCtx, customerRef: Ref, kind: Doc<"billingAdjustments">["kind"], status: string, holdActive = false, countedMinor = 0) =>
+  ctx.db.insert("billingAdjustments", { customerRef, mode, paymentId: "pay_1", kind, providerId: `adj_${kind}_${status}`, status, countedMinor, holdActive, observedAt: 1 });
 
 test("retention purges a support obligation only after the audited closure and the full retention period", async () => {
   const t = setup(), ref = await seed(t);
@@ -74,8 +74,10 @@ test("retention purges a support obligation only after the audited closure and t
   const closed = await read(t, ref);
   expect(closed).toMatchObject({
     cancellationRecoveryRequired: false, cancellationLastOutcome: "complete", hold: true, deletedAt: DELETED, generation: 3, inputRevision: 5,
-    resolution: { action: "closeDeletionSupport", ...NOTE, at: NOW, previousState: expect.stringContaining('"cancellationLastOutcome":"support"') },
+    resolution: { action: "closeDeletionSupport", ...NOTE, at: NOW, previousState: expect.any(String) },
   });
+  expect(JSON.parse(closed!.resolution!.previousState!)).toEqual({ cancellationLastOutcome: "support", cancellationAttempts: 8,
+    cancellationPhase: "purchases", cancellationBlocked: true, creationState: "ready", generation: 3, inputRevision: 5 });
   expect(closed?.cancellationProgress).toBeUndefined();
   expect(closed?.cancellationNextAttemptAt).toBeUndefined();
   expect(await t.run(ctx => ctx.db.get("billingPurchases", purchaseRef))).toMatchObject({ state: "settled", cancellationRecoveryRequired: false });
@@ -104,6 +106,7 @@ const refusals: Refusal[] = [
   ["reversed purchase with an unknown total", (ctx, ref) => purchase(ctx, ref, { state: "settled", paymentId: "pay_1", reversedMinor: 2000 })],
   ...(["pending", "active", "quarantined"] as const)
     .map(status => [`${status} subscription`, (ctx, ref) => subscription(ctx, ref, { status })] as Refusal),
+  ["ended subscription that the provider last reported active", (ctx, ref) => subscription(ctx, ref, { controlRenewable: true })],
   ["pending control", (ctx, ref) => subscription(ctx, ref, { controlPendingAt: 1, controlOperation: "cancel" })],
   ...(["pending", "processing", "quarantined"] as const)
     .map(state => [`${state} receipt`, (ctx, ref) => receipt(ctx, state, { customerRef: ref })] as Refusal),
@@ -112,6 +115,8 @@ const refusals: Refusal[] = [
     .map(status => [`${status} refund`, (ctx, ref) => adjustment(ctx, ref, "refund", status)] as Refusal),
   ...["opened", "challenged", "expired", "other"]
     .map(status => [`${status} dispute with a released hold`, (ctx, ref) => adjustment(ctx, ref, "dispute", status)] as Refusal),
+  ...([["refund", "failed"], ["dispute", "won"], ["dispute", "cancelled"]] as const)
+    .map(([kind, status]) => [`counted ${kind} later ${status}`, (ctx, ref) => adjustment(ctx, ref, kind, status, false, 2000)] as Refusal),
   ["active support hold", (ctx, ref) => adjustment(ctx, ref, "support_hold", "active", true)],
   ["unresolved receipt counter", (ctx, ref) => ctx.db.patch("billingCustomers", ref, { unresolvedReceipts: 1 })],
   ["live receipt lease", (ctx, ref) => ctx.db.patch("billingCustomers", ref, { leaseExpiresAt: NOW + 1 })],
@@ -137,7 +142,9 @@ test.each(refusals)("refuses and changes nothing: %s", async (_name, block) => {
 test.each(["settled", "quarantined"] as const)("a fully returned %s charge can close without changing its state", async state => {
   const t = setup(), ref = await seed(t);
   const purchaseRef = await t.run(async ctx => {
-    await adjustment(ctx, ref, "refund", "succeeded");
+    await adjustment(ctx, ref, "refund", "succeeded", false, 2000);
+    await adjustment(ctx, ref, "refund", "failed"); // Never counted, so it doesn't block.
+    await subscription(ctx, ref, { controlRenewable: false });
     return purchase(ctx, ref, { state, paymentId: "pay_1", totalMinor: 2000, reversedMinor: 2000, cancellationRecoveryRequired: true });
   });
   await close(t, ref);

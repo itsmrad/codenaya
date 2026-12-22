@@ -360,13 +360,13 @@ test.each(["marker", "renewable", "control", "processing", "open", "unknown", "u
 test("ended subscription status is persisted atomically with marker clearance, retaining paid periods", async () => {
   const t = setup(), ref = await customer(t); provider();
   const subRef = await t.run(ctx => ctx.db.insert("billingSubscriptions", { customerRef: ref, mode, subscriptionId: "sub_old", productId: "pdt_pro",
-    status: "active", paidThrough: NOW + 10000, cancellationRecoveryRequired: true }));
+    status: "active", paidThrough: NOW + 10000, controlRenewable: true, cancellationRecoveryRequired: true }));
   const key = "poll:subscription:sub_old:cancelled";
   await t.mutation(internal.billing.recordReceipt, { customerRef: ref, mode, webhookId: key, eventType: "subscription.poll", subscriptionId: "sub_old",
     bodyDigest: await sha256Hex(new TextEncoder().encode(key)), occurredAt: NOW, ignored: true });
   await phase(t, ref, "knownSubscriptions");
   await t.action(internal.billingCancellation.recoverCustomer, { customerRef: ref });
-  expect(await t.run(ctx => ctx.db.get("billingSubscriptions", subRef))).toMatchObject({ status: "cancelled", paidThrough: NOW + 10000, cancellationRecoveryRequired: false });
+  expect(await t.run(ctx => ctx.db.get("billingSubscriptions", subRef))).toMatchObject({ status: "cancelled", paidThrough: NOW + 10000, controlRenewable: false, cancellationRecoveryRequired: false });
 });
 
 
