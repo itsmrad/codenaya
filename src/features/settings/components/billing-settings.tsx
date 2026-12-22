@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { type CheckoutSku, startCheckout } from "@/features/billing/checkout";
-import { formatCredits, TOP_UP } from "@/features/billing/plans";
+import { formatCredits, PLANS, TOP_UP } from "@/features/billing/plans";
 import { useNow } from "@/hooks/use-now";
 
 import { api } from "../../../../convex/_generated/api";
@@ -17,10 +17,10 @@ import { api } from "../../../../convex/_generated/api";
 /** How often the summary is re-read on a fresh clock, so a period that ends shows as ended. */
 const CLOCK_MS = 60_000;
 
-/** The caller's billing summary on a minute-coarse clock, so the query is re-read once a minute. */
+/** The caller's billing summary. `now` isn't rounded down: a period that just started must show as started. */
 const useBillingSummary = (active = true) => {
   const now = useNow(active, CLOCK_MS);
-  return useQuery(api.billingSummary.mine, active ? { now: now - (now % CLOCK_MS) } : "skip");
+  return useQuery(api.billingSummary.mine, active ? { now } : "skip");
 };
 
 const formatDate = (at: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(at);
@@ -31,6 +31,13 @@ const planLabel = (summary: Summary | undefined) => {
   if (summary === undefined) return "Loading...";
   if (summary.plan === "pro" && summary.paidThroughMs !== null) return `Pro — paid through ${formatDate(summary.paidThroughMs)}`;
   return "Free";
+};
+
+/** Why platform credits can't be used, for a summary whose `platformAllowed` is false. */
+const blockedMessage = ({ reason }: Summary) => {
+  if (reason === "on_hold") return "Billing is on hold for your account, so your credits can't be used. Contact support.";
+  if (reason === "deleted") return "This account has been deleted, so it has no credits to use.";
+  return "Credits are unavailable for your account right now. Contact support.";
 };
 
 const Row = ({ label, value }: { label: string; value: string }) => (
@@ -54,11 +61,27 @@ const BillingSummaryCard = ({ summary }: { summary: Summary | undefined }) => (
         </div>
       ) : (
         <>
-          <Row label="Paid credits" value={formatCredits(summary.paidCreditsRemaining)} />
-          {summary.freeRemaining !== null && (
-            <Row label="Free credits this month" value={formatCredits(summary.freeRemaining)} />
+          {!summary.platformAllowed && (
+            <Alert variant="destructive">
+              <AlertDescription>{blockedMessage(summary)}</AlertDescription>
+            </Alert>
+          )}
+          <Row label="Available to use now" value={formatCredits(summary.creditsLeft)} />
+          {/* Balances only while they can be spent: a held account must not read as having credits. */}
+          {summary.platformAllowed && (
+            <>
+              <Row label="Paid credits" value={formatCredits(summary.paidCreditsRemaining)} />
+              {summary.freeRemaining !== null && (
+                <Row label="Free credits this month" value={formatCredits(summary.freeRemaining)} />
+              )}
+            </>
           )}
           {summary.debt > 0 && <Row label="Credits owed" value={formatCredits(summary.debt)} />}
+          {summary.platformAllowed && summary.dayLeft !== null && summary.paidCreditsRemaining > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Without Pro, you can use up to {PLANS.free.dailyCreditCap} credits a day.
+            </p>
+          )}
         </>
       )}
     </CardContent>
@@ -103,13 +126,14 @@ export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; 
         </Alert>
       )}
       <div className="flex flex-wrap gap-3">
-        {summary !== undefined && summary.plan !== "pro" && (
+        {/* No buying while blocked: checkout refuses held and deleted accounts. */}
+        {summary?.platformAllowed && summary.plan !== "pro" && (
           <Button disabled={pending} onClick={() => void checkout("pro_monthly")}>
             Subscribe to Pro
           </Button>
         )}
         {/* Top-ups are Pro-only: checkout refuses Free with `not_pro`. */}
-        {topUpsEnabled && summary?.plan === "pro" && (
+        {topUpsEnabled && summary?.platformAllowed && summary.plan === "pro" && (
           <Button variant="outline" disabled={pending} onClick={() => void checkout("top_up")}>
             Buy {formatCredits(TOP_UP.credits)} credits
           </Button>

@@ -5,9 +5,12 @@
 
 export type CheckoutSku = "pro_monthly" | "top_up";
 
+const ON_HOLD_MESSAGE = "Billing is on hold for your account. Contact support.";
+
 const CODE_MESSAGES: Record<string, string> = {
   cross_origin: "That request was blocked. Reload the page and try again.",
-  billing_on_hold: "Billing is on hold for your account. Contact support.",
+  billing_on_hold: ON_HOLD_MESSAGE,
+  on_hold: ON_HOLD_MESSAGE,
   checkout_unknown:
     "We couldn't confirm the checkout was created. Please wait a minute before trying again — if it keeps happening, contact support.",
   checkout_pending: "You already have a checkout open. Finish it, or try again in a few minutes.",
