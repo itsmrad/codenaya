@@ -13,6 +13,7 @@ import { FOUNDATION_MAX_STEPS } from "../../constants";
 import { MAX_SWARM_DEPTH, classifySwarmPrompt } from "../../swarm";
 import { SWARM_SOLO_STEP_ID } from "../../swarm-status";
 import { SWARM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_OPTION_NOTE } from "../constants";
+import { InferenceRefusedError } from "@/features/ai-providers/server/inference-gate";
 import { redactSecrets } from "@/features/integrations/server/mcp/redact";
 
 import { createDelegateTasksTool } from "../tools/delegate-tasks";
@@ -129,7 +130,8 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
           return await run(...args);
         } catch (error) {
           // Workers already run: a later error in this turn is the run's, not a failed delegation.
-          if (state.delegated) throw error;
+          // A refused run may not go on solo either.
+          if (state.delegated || error instanceof InferenceRefusedError) throw error;
           // A provider that refuses the forced call (or any error in this turn) must not fail the run.
           fellBack = true;
           const raw = String((error as { message?: unknown } | null)?.message ?? error);
