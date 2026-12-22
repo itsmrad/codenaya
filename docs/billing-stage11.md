@@ -2,9 +2,9 @@
 
 Stage 11 decides plan, permission and spendable credits from settled Convex
 state (ADR 0016), never from stored `creditAccounts.plan`, a provider status,
-or a caller's clock. This first part adds the shared rule and the server reads.
-Nothing calls them yet: the send, run-start, inference and utility gates and
-the billing/Usage display switch build on them in later parts.
+or a caller's clock. This covers the shared rule, the server reads, and the
+send and run-start gates; the per-inference gate and the billing/Usage display
+switch build on them in later parts.
 
 ## Rule (`src/features/billing/entitlement.ts`)
 
@@ -56,9 +56,24 @@ Pure, shared by Convex and the app.
 The existing `credits.getMine` / `credits.getForServer` keep their shapes for
 current callers.
 
+## Send and run start
+
+`readPlatformPermission` (`src/features/billing/server/platform-permission.ts`)
+is the app server's only entitlement read for authorization. It always passes
+`requireConsistentMode`, and a failed read stops the request.
+
+- `validateModelChoice` (send) and `resolveRunModel` (run start and every
+  replay, for the project's owner) refuse platform and promo runs on a hold or
+  deletion, whether or not credits are enforced. The user's own key ignores a
+  hold but not a deletion.
+- With `CODENAYA_BILLING_ENABLED` exactly `true`, Free runs only the catalog
+  default as an ordinary model (`planCatalog`): another explicit pick gets 403
+  `plan_model_unavailable`, while Auto and swarm workers use the default. Off,
+  model access is unchanged. Promo models keep their claim rules, and titles
+  the utility model.
+
 ## Remaining gates
 
 - The billing page summary delegates to `readAccountEntitlement` and the Usage
   display switches to it for enabled accounts once the billing page lands.
-- Send, run-start, per-inference and utility gates (later parts) call these
-  reads; until then nothing changes for any user.
+- A per-inference gate stops new provider requests within a run already going.
