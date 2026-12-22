@@ -477,6 +477,8 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
     runModel: v.optional(runModelValidator),
+    // Execution-bound admission; absent on older or not-yet-started replies.
+    creditAdmission: v.optional(v.object({ runId: v.string(), limit: v.union(v.number(), v.null()), swarm: v.boolean() })),
     // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
@@ -500,6 +502,8 @@ export default defineSchema({
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
+    // Lets a completed worker replay its result without permitting a fresh execution.
+    workerRunId: v.optional(v.string()),
     messageId: v.id("messages"),
     projectId: v.id("projects"),
     status: agentTaskStatusValidator,
@@ -979,6 +983,8 @@ export default defineSchema({
    */
   creditAccounts: defineTable({
     userId: v.string(),
+    // A terminal/deleted pointer is replaced transactionally at the next admission.
+    activeSwarmMessageId: v.optional(v.id("messages")),
     plan: planIdValidator,
     periodStartsAt: v.number(),
     periodUsed: v.number(),

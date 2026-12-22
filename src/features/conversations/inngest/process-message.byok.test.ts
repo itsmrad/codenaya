@@ -22,8 +22,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform, withPlatformPermission } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: withPlatformPermission(mocks.mutation) } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 vi.mock("@/features/ai-providers/server/sealed-key", () => ({
   openProviderKey: mocks.openProviderKey,
@@ -34,7 +34,13 @@ vi.mock("@/features/ai-providers/server/test-connection", async (importOriginal)
 }));
 
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { drive, text } from "./process-message.driver";
+import { drive as driveRun, text } from "./process-message.driver";
+
+let runChoice: Record<string, unknown>;
+const drive = (...args: Parameters<typeof driveRun>) => {
+  runChoice = args[0];
+  return driveRun(...args);
+};
 
 const key = {
   _id: "key_1",
@@ -60,6 +66,7 @@ const mutations = () =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
   vi.unstubAllGlobals();
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
@@ -67,7 +74,8 @@ beforeEach(() => {
   // Inngest's own API calls (checkpointing) are not under test.
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
-  mocks.mutation.mockResolvedValue(null);
+  mocks.mutation.mockImplementation(async ref => getFunctionName(ref) === "credits:claimExecution"
+    ? { allowed: true, limit: null, runModel: { ...runChoice, label: "Run" } } : null);
   mocks.openProviderKey.mockResolvedValue(SECRET);
   mocks.testConnection.mockResolvedValue({ ok: true });
 });

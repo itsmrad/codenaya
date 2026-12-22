@@ -115,6 +115,36 @@ describe("credits.recordRunUsage", () => {
     expect(await account(t)).toMatchObject({ periodStartsAt: Date.UTC(2026, 10, 1), periodUsed: 3, dayUsed: 3 });
   });
 
+  test.each([Date.UTC(2026, 9, 30), Date.UTC(2027, 0, 1)])(
+    "charges only new cumulative usage after UTC boundary %i, including concurrent runs and replays",
+    async (boundary) => {
+      const t = setup();
+      vi.setSystemTime(boundary - 1);
+      const first = await seedMessage(t);
+      const second = await seedMessage(t);
+      const totals = (costUsd: number) => ({ inputTokens: 1000, outputTokens: 100, costUsd });
+      await record(t, first, totals(0.4)); // 60 credits before midnight
+      const stored = await account(t);
+      expect(stored?.dayUsed).toBe(60);
+
+      vi.setSystemTime(boundary);
+      // An old durable step replay neither charges nor materializes a reset.
+      await record(t, first, totals(0.4));
+      expect(await account(t)).toEqual(stored);
+      await Promise.all([record(t, first, totals(0.42)), record(t, second, totals(0.02))]);
+      const sameMonth = boundary === Date.UTC(2026, 9, 30);
+      expect(await account(t)).toMatchObject({
+        dayStartsAt: boundary, dayUsed: 6,
+        periodStartsAt: sameMonth ? Date.UTC(2026, 9, 1) : boundary,
+        periodUsed: sameMonth ? 66 : 6,
+      });
+      await record(t, first, totals(0.4));
+      await record(t, first, totals(0.42));
+      await record(t, second, totals(0.02));
+      expect(await account(t)).toMatchObject({ dayUsed: 6, periodUsed: sameMonth ? 66 : 6 });
+    },
+  );
+
   test("rejects totals that aren't finite or are negative, and never lowers one", async () => {
     const t = setup();
     const messageId = await seedMessage(t);
@@ -296,10 +326,10 @@ describe("model spend limits (ADR 0012)", () => {
     await record(t, messageId, { inputTokens: 1000, outputTokens: 100, costUsd: 0.1 });
     const rows = await t.run((ctx) => ctx.db.query("creditLedger").collect());
     expect(rows).toHaveLength(3);
-    expect(rows.find((row) => row.agentTaskId === undefined)).toMatchObject({ model: "GPT-5.6 Luna", credits: 15, costUsd: 0.1 });
-    expect(rows.find((row) => row.agentTaskId === ids[0])).toMatchObject({ model: "Worker 0", credits: 30, costUsd: 0.2 });
-    expect(rows.find((row) => row.agentTaskId === ids[1])).toMatchObject({ model: "Worker 1", credits: 45, costUsd: 0.3 });
-    expect(await account(t)).toMatchObject({ periodUsed: 90, dayUsed: 90 });
+    expect(rows.find((row) => row.agentTaskId === undefined)).toMatchObject({ model: "GPT-5.6 Luna", credits: 6, costUsd: 0.1 });
+    expect(rows.find((row) => row.agentTaskId === ids[0])).toMatchObject({ model: "Worker 0", credits: 14, costUsd: 0.2 });
+    expect(rows.find((row) => row.agentTaskId === ids[1])).toMatchObject({ model: "Worker 1", credits: 0, costUsd: 0.3 });
+    expect(await account(t)).toMatchObject({ periodUsed: 20, dayUsed: 20 });
     const spends = await t.run((ctx) => ctx.db.query("modelSpend").collect());
     for (const [modelId, spentUsd] of [[LIMITED, 0.1], [workerModels[0], 0.2], [workerModels[1], 0.3]] as const) {
       expect(spends.filter((row) => row.modelId === modelId)).toMatchObject([
@@ -314,7 +344,7 @@ describe("model spend limits (ADR 0012)", () => {
     await record(t, messageId, { inputTokens: 1000, outputTokens: 100, costUsd: 0.1 });
     expect(await t.run((ctx) => ctx.db.query("creditLedger").collect())).toEqual(rows);
     expect(await t.run((ctx) => ctx.db.query("modelSpend").collect())).toEqual(spends);
-    expect(await account(t)).toMatchObject({ periodUsed: 90, dayUsed: 90 });
+    expect(await account(t)).toMatchObject({ periodUsed: 20, dayUsed: 20 });
 
     const otherMessage = await seedMessage(t, BOB);
     await expect(t.mutation(api.credits.recordRunUsage, {
@@ -324,7 +354,7 @@ describe("model spend limits (ADR 0012)", () => {
     expect(await account(t, BOB)).toBeNull();
     await t.run((ctx) => ctx.db.delete("agentTasks", ids[0]));
     await expect(workerRecord(0, 0.5)).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
-    expect(await account(t)).toMatchObject({ periodUsed: 90 });
+    expect(await account(t)).toMatchObject({ periodUsed: 20 });
   });
 
   test("starts a new period from zero", async () => {
