@@ -1,0 +1,172 @@
+# Billing rollout (stage 13)
+
+How to turn on Dodo billing ([ADR 0016](adr/0016-dodo-payments-convex-credit-authority.md)),
+check it and turn it off again. Billing is off in production. This page holds variable
+names only: never add a value, key, provider ID or customer detail.
+
+**Every production step needs the owner's explicit approval, each time.** Approval of one
+step, of this page or of a merge does not cover the next step.
+
+## Variables per runtime
+
+| Name | Next / Vercel | Convex receiver | Convex reconciler | Next and Convex must match |
+| --- | --- | --- | --- | --- |
+| `CODENAYA_DEPLOYMENT` | required | required | required | yes |
+| `DODO_PAYMENTS_ENVIRONMENT` | required | required | required | yes |
+| `DODO_PAYMENTS_BUSINESS_ID` | required | required | required | yes |
+| `DODO_PAYMENTS_PRO_PRODUCT_ID` | required | – | required | yes |
+| `DODO_PAYMENTS_TOP_UP_PRODUCT_ID` | when top-ups are on | – | when top-ups are on | yes |
+| `DODO_PAYMENTS_API_KEY` | required | – | required | same business and mode |
+| `DODO_PAYMENTS_WEBHOOK_KEY` | never set | required | – | – |
+| `DODO_PAYMENTS_WEBHOOK_KEY_PREVIOUS` | never set | during rotation | – | – |
+| `CODENAYA_BILLING_ENABLED` | `true` opens checkout | not read | not read | – |
+| `CODENAYA_BILLING_TOP_UPS_ENABLED` | `true` sells top-ups | not read | not read | – |
+| `CREDIT_LIMITS_ENFORCED` | required, `true` | not read | not read | – |
+| `NEXT_PUBLIC_APP_URL` | required | – | – | – |
+| `DODO_PAYMENTS_RETURN_URL` | required | – | – | – |
+| `DODO_PAYMENTS_BRAND_ID` | optional | – | – | – |
+| `CODENAYA_CONVEX_INTERNAL_KEY` | already set | already set | already set | yes (not in the preflight) |
+
+- The receiver and the reconciler are one Convex deployment, so they share one environment.
+- `DODO_PAYMENTS_BASE_URL` and `DODO_PAYMENTS_API_BASE_URL` must stay unset everywhere.
+- `CODENAYA_DEPLOYMENT` on Next is read by the checkout route (requires #925).
+- Credit limits are always enforced in production, but the Next billing config still refuses
+  to load without `CREDIT_LIMITS_ENFORCED`.
+
+| Deployment | Mode | App origin |
+| --- | --- | --- |
+| `production` | `live_mode` only | `https://www.codenaya.tech` only |
+| `development`, `preview`, `staging` | `test_mode` only | HTTPS outside `codenaya.tech`, or localhost |
+
+Keep billing off on Vercel Preview until it has its own test Convex deployment and origin. Never
+give a non-production runtime a live key, or point it at the production Convex deployment.
+
+## Preflight
+
+`scripts/check-billing-config.ts` tries one runtime's variables against `readDodoConfig`. It
+prints names with `ok`, `missing` or `invalid`, never a value, makes no network call, and exits
+non-zero on any failure. A `PLACEHOLDER_*` value is `invalid` when the name is required.
+
+```bash
+preflight() {
+  node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/agent-eval/register.mjs \
+    scripts/check-billing-config.ts "$@"
+}
+# Convex: pipe the deployment's own variables in, so no file is written.
+preflight development convex-receiver --convex-env <(npx convex env list)
+preflight development convex-reconciler --convex-env <(npx convex env list)
+# Next: reads the process environment, and compares mode, business and products with Convex.
+preflight development next --convex-env <(npx convex env list)
+```
+
+- Next is checked from whatever environment the command runs in. Under an Infisical wrapper that
+  is Infisical's copy, not what Vercel holds. Vercel does not show sensitive values again, so the
+  deployed route's answer (smoke step 5) is the final proof there.
+- While checkout is off, `CODENAYA_BILLING_ENABLED` is the one Next line that may fail.
+- It cannot tell a wrong key from a right one. The smoke steps do.
+- For production, `npx convex env list --prod` reads live secrets: it needs the owner's explicit
+  approval, and must never run without the pipe above.
+
+## Launch checklist
+
+Code. Each item requires the named PR, merged and deployed; none is on `main` today:
+
+- [ ] Checkout route: requires #925. Billing page: requires #928.
+- [ ] Polling for missed events and abandoned checkouts: requires #927.
+- [ ] Unknown-checkout and operator recovery: requires #936 and #939.
+- [ ] Cancel and uncancel: requires #942. Customer portal: requires #950, plus a reviewed change
+      adding the confirmed portal host (it ships with no allowed host, so it stays unavailable).
+- [ ] Deletion obligations and recovery: requires #941 and #943. Retention: requires #944.
+- [ ] Entitlement at send and at every platform inference: requires #949 and #951. Without them
+      a dispute hold does not freeze spending.
+
+Dodo dashboard, in test mode first. The live dashboard needs the owner's explicit approval:
+
+- [ ] Products match `src/features/billing/plans.ts`: Pro (monthly) and the one-time top-up.
+      Free is 20 credits a month.
+- [ ] Webhook endpoint `https://<deployment>.convex.site/billing/webhook` with every `payment.*`,
+      `subscription.*`, `refund.*` and `dispute.*` event. `subscription.payment_method_inactive`
+      is recorded and ignored.
+- [ ] "Allow Immediate Cancellation" switched **off**. It is on by default, and cancellation here
+      is only at period end.
+- [ ] Subscription pause and plan updates still off (their default).
+- [ ] No discount codes. A discounted payment is quarantined, not granted.
+- [ ] API key limited to the scopes the merged code uses.
+
+Business. The owner confirms each:
+
+- [ ] Merchant and payout eligibility, tax, refund terms, and the privacy and deletion wording
+      (deleted accounts' billing records are kept for 18 months).
+- [ ] Every smoke step below passed in test mode, on the commits being released.
+
+## Turn-on order
+
+Convex first, so nothing is sold before it can be settled.
+
+1. Convex production variables: set the receiver and reconciler names. Needs the owner's explicit
+   approval.
+2. Convex production deploy of the merged functions and schema. Needs the owner's explicit approval.
+3. Live webhook endpoint in Dodo. Needs the owner's explicit approval. Run smoke step 2.
+4. Vercel Production variables, with `CODENAYA_BILLING_ENABLED` still unset, then the preflight.
+   Needs the owner's explicit approval.
+5. Next production deploy with checkout off. Needs the owner's explicit approval. Checkout must
+   answer 404.
+6. Set `CODENAYA_BILLING_ENABLED` and redeploy: Vercel applies variables to new deployments only.
+   Needs the owner's explicit approval.
+7. One real purchase and its refund as the live smoke test. Needs the owner's explicit approval.
+8. Top-ups later, the same way, with `CODENAYA_BILLING_TOP_UPS_ENABLED`. Needs the owner's explicit
+   approval.
+
+## Smoke steps
+
+In test mode, on an isolated deployment. Repeating any of them in production needs the owner's
+explicit approval.
+
+1. The preflight passes for all three consumers and every comparison says `match`.
+2. An unsigned `POST` to `/billing/webhook` answers 400. A 503 means the receiver is not configured,
+   which includes a signing key that cannot be decoded.
+3. Subscribe with a test account. The page stays pending until the webhook arrives; the return URL
+   alone grants nothing. Then: one settled purchase, one period lot of 2,000 credits, Pro models.
+4. Replay the same webhook from Dodo: 200, and no second grant.
+5. Checkout answers 200 with a Dodo-hosted URL. A 503 means the Next config was refused; its log
+   names the variable.
+6. Cancel: access lasts until the paid period ends. Uncancel restores renewal.
+7. Refund in the Dodo dashboard: the credits are revoked, and spent ones become debt.
+8. Delete an account that has a subscription: the provider subscription ends, nothing is granted later.
+9. Practise the rollback below: checkout answers 404 while a pending payment still settles.
+
+## Rollback
+
+Turn off **new checkout only**. In production this needs the owner's explicit approval:
+
+1. Unset `CODENAYA_BILLING_ENABLED` on Vercel and redeploy. Checkout answers 404.
+2. Leave everything on Convex running: webhook, fulfillment, reversals, reconciliation, cancellation
+   and expiry. Checkouts already open can still be paid, and must settle.
+3. Do not remove any other billing variable on Convex or Next (cancel and portal use the Next ones),
+   nor the Dodo endpoint, products or key. Do not delete billing rows.
+4. Roll Next back only to a build that still reads paid entitlement, or paid users lose access.
+
+If Convex was misconfigured, fix it quickly: the receiver answers 503 and Dodo retries a delivery
+up to 8 times. After that only polling (requires #927) finds the event.
+
+**Webhook key rotation.** After rotating in Dodo, move the old key to
+`DODO_PAYMENTS_WEBHOOK_KEY_PREVIOUS` and set the new `DODO_PAYMENTS_WEBHOOK_KEY`. Dodo keeps the old
+secret valid for 24 hours; remove the previous key after that. In production both changes need the
+owner's explicit approval.
+
+## What to monitor
+
+Convex logs carry IDs and fixed codes only. Watch for:
+
+| Signal | Meaning |
+| --- | --- |
+| `[billingWebhook] receiver not configured`, `[billingReconcile] reconciler not configured` | Paid events are not being processed. Act now. |
+| `[billingQueue] receipt dead-lettered`, `receipt retrying`, `receipt backlog`, `sweep backlog` | A payment may be waiting for its credits. |
+| `[billingFulfill] purchase quarantined`, `receipt quarantined`, `positives blocked` | Paid without credits, or blocked by an open refund or dispute. Review by hand. |
+| `[billingReconcile] provider read failed`, `mode mismatch` | Dodo outage, wrong key or wrong mode. |
+| `[billingCheckout] … outcome unknown`, `catalog mismatch` | A customer cannot retry checkout, or Next and Convex disagree on products. |
+| `[billingReversals]` errors | Refund or dispute amounts need review. |
+
+Also check in the Convex tables: the oldest `pending` row in `billingEvents`, purchases left in
+`preparing`, `unknown` or `processing`, total credit debt, `cancellationRecoveryRequired` purchases,
+and paid periods that differ from Dodo's. Portal links last 24 hours, so never log or share one.
