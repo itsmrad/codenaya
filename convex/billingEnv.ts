@@ -13,8 +13,8 @@ export const LOG_PREFIX = {
  * `readDodoConfig` enforces). Null when absent or invalid: callers fail closed.
  */
 export function deploymentBillingMode(): "test_mode" | "live_mode" | null {
-  const deployment = process.env.CODENAYA_DEPLOYMENT;
-  if (!deployment || !DEPLOYMENTS.includes(deployment)) return null;
+  const deployment = parseDeployment(process.env.CODENAYA_DEPLOYMENT);
+  if (!deployment) return null;
   return deployment === "production" ? "live_mode" : "test_mode";
 }
 
