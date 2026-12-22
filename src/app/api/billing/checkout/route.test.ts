@@ -244,10 +244,12 @@ describe("POST /api/billing/checkout", () => {
     expect(await res.json()).toMatchObject({ code: "billing_on_hold" });
   });
 
-  it("401s when Convex rejects the caller's token or key", async () => {
+  it("401s when Convex rejects the caller's token or key, logging only the code", async () => {
     mocks.convex["billingCheckout:prepareCheckout"]
       .mockRejectedValue(new ConvexError({ code: "UNAUTHENTICATED", message: "Not signed in" }));
     expect((await post()).status).toBe(401);
+    expect(logs).toEqual([["[billingCheckout] prepare refused", "UNAUTHENTICATED"]]);
+    expectNoSecretsLogged();
   });
 
   it("releases the lease when the Clerk user read fails, without calling Dodo", async () => {

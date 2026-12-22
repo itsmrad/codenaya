@@ -85,7 +85,11 @@ async function startCheckout(request: Request): Promise<Response> {
         { internalKey, mode: config.environment, sku, productId }, call);
     } catch (error) {
       const code = getAppError(error)?.code;
-      if (code === "UNAUTHENTICATED") return reply(401, { error: "Unauthorized" });
+      if (code === "UNAUTHENTICATED") {
+        // A mismatched internal key throws this code too, so it must leave a trace.
+        console.error(`${LOG} prepare refused`, code);
+        return reply(401, { error: "Unauthorized" });
+      }
       if (code === "FORBIDDEN") return reply(403, { error: "Billing is on hold", code: "billing_on_hold" });
       console.error(`${LOG} prepare failed`, code ?? "unknown");
       return failed("checkout_unavailable");
