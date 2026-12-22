@@ -1,6 +1,6 @@
-import { getFunctionName } from "convex/server";
 import { accountAvailability } from "@/features/billing/entitlement";
 import type { CreditUsage } from "@/features/billing/credits";
+import { getFunctionName } from "convex/server";
 
 /**
  * For tests that stub `convex.query`: answers the catalog read
@@ -19,16 +19,12 @@ export const withEnvPlatform =
     return (query as (ref: unknown, args: unknown) => unknown)(ref, args);
   };
 
-/** Legacy entitlement fixture for integration tests that use the real model resolver. */
-export const withPlatformPermission = (
-  mutation: (...args: never[]) => unknown,
-  account?: () => unknown,
+/** The existing entitlement reader is a read-only mutation; keep writes separately observable. */
+export const withEntitlement = (
+  mutation: (...args: never[]) => unknown, account?: () => unknown, view?: (args: unknown) => unknown,
 ) => async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
-  if (getFunctionName(ref) === "billingEntitlement:getForServer") {
-    return accountAvailability({
-      account: (account?.() ?? null) as CreditUsage | null,
-      enabled: false, periodLots: [], activeLots: [], debt: 0, held: false, deleted: false,
-    }, Date.now());
-  }
+  if (getFunctionName(ref) === "billingEntitlement:getForServer") return view?.(args) ?? accountAvailability({
+    account: (account?.() ?? null) as CreditUsage | null, enabled: false, periodLots: [], activeLots: [], debt: 0, deleted: false, held: false,
+  }, Date.now());
   return (mutation as (ref: unknown, args: unknown) => unknown)(ref, args);
 };

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * Credit metering (ADR 0011) in a real `processMessage` run: every inference,
  * the title included, records the run's running totals at the catalog's price.
@@ -11,14 +12,15 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   catalog: vi.fn(),
   account: vi.fn(),
+  entitlement: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform, withPlatformPermission } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withPlatformPermission(mocks.mutation, mocks.account) } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
 });
 
-import { validateModelChoice } from "@/features/ai-providers/server/resolve-run-model";
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -29,6 +31,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => [],
   "system:getProjectSkills": () => [],
+  "swarm:getSwarmSettings": () => ({ enabled: true, platformMaxDepth: 1 }),
 };
 
 const model = (id: string, usdPerMTok: number) => ({
@@ -60,10 +63,11 @@ const usageRecords = () =>
     .filter(([ref]) => getFunctionName(ref) === "credits:recordRunUsage")
     .map(([, args]) => args);
 
+const claims = () => mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution");
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
-  vi.stubEnv("CODENAYA_BILLING_ENABLED", "");
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -118,7 +122,14 @@ describe("processMessage credit limit", () => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
     const now = Date.now();
     mocks.account.mockReturnValue({ plan: "free", periodStartsAt: Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1),
-      periodUsed: 57, dayStartsAt: new Date(now).setUTCHours(0, 0, 0, 0), dayUsed: 57 });
+      periodUsed: 0, dayStartsAt: new Date(now).setUTCHours(0, 0, 0, 0), dayUsed: 57 });
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:claimExecution") {
+        const account = mocks.account();
+        return { allowed: true, limit: Math.min(20 - account.periodUsed, 60 - account.dayUsed), runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } };
+      }
+      return null;
+    });
     mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getConversationById"
       ? { title: "Existing chat" } : getFunctionName(ref) === "promoClaims:hasClaimForProjectOwner"
         ? true : QUERIES[getFunctionName(ref)]?.());
@@ -139,6 +150,7 @@ describe("processMessage credit limit", () => {
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
     expect(reply.content).toContain("ran out of credits");
     expect(reply.outcome).not.toBe("error");
+    expect(claims()).toHaveLength(1); // one durable snapshot, however many replays
   });
 
   it("keeps the credits note when the reply ends inside an unclosed suggestions block", async () => {
@@ -191,38 +203,87 @@ describe("processMessage credit limit", () => {
     ]);
     expect(outcome.finalType).toBe("function-resolved");
     expect(JSON.stringify(outcome.inferenceBodies.at(-1))).not.toContain("ran out of credits");
-    expect(usageRecords().at(-1)).toMatchObject({ source: kind === "promo" ? "promo" : "platform" });
+    expect(claims()).toHaveLength(kind === "promo" ? 1 : 0);
   });
 });
 
+describe("execution admission", () => {
+  it("refuses the project owner's hold at run start, before inference, with enforcement off", async () => {
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
+      ? { ownerId: "real_owner" } : QUERIES[getFunctionName(ref)]?.());
+    mocks.entitlement.mockReturnValue({ plan: "pro", platformAllowed: false, reason: "on_hold", creditsLeft: 0, dayLeft: null });
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [], "List files", { ownerId: "event_owner" });
+    expect(mocks.entitlement).toHaveBeenCalledWith(expect.objectContaining({ userId: "real_owner" }));
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
+    expect(reply).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+  });
 
-describe("model spend admission across Inngest replay (ADR 0012)", () => {
-  it.each(["", "true"])("finishes an admitted run crossing the cap with rollout %s, then refuses the next send", async (rollout) => {
-    vi.stubEnv("CODENAYA_BILLING_ENABLED", rollout);
-    const month = new Date();
-    const periodStartsAt = Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1);
-    let spentUsd = 0;
-    mocks.catalog.mockReturnValue({ ...CATALOG, models: CATALOG.models.map((m) =>
-      m.id === "x-ai/grok-4.7" ? { ...m, spendLimit: { perUserUsd: 0.01, resets: "monthly" } } : m) });
-    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "modelSpend:getForServer"
-      ? { user: { periodStartsAt, spentUsd }, total: null }
-      : getFunctionName(ref) === "system:getConversationById" ? { title: "Existing chat" }
-        : QUERIES[getFunctionName(ref)]?.());
-    mocks.mutation.mockImplementation(async (ref, args) => {
-      if (getFunctionName(ref) === "credits:recordRunUsage") spentUsd = args.costUsd;
+  it("refuses a newly queued zero-balance run before title, summary, or model inference", async () => {
+    vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+    mocks.mutation.mockImplementation(async ref => getFunctionName(ref) === "credits:claimExecution"
+      ? { allowed: false, limit: null, reason: "You have 0 credits left." } : null);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, []);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
+  });
+
+  it("lets an admitted parent finish past zero and replay its final success", async () => {
+    vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+    let completed = false;
+    mocks.mutation.mockImplementation(async ref => {
+      if (getFunctionName(ref) === "credits:claimExecution") {
+        if (completed) throw new Error("Admission must be memoized before completion");
+        return { allowed: true, limit: null, mode: "swarm", runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } };
+      }
+      if (getFunctionName(ref) === "system:updateMessageContent") completed = true;
       return null;
     });
-    const send = () => validateModelChoice({ internalKey: "ik", userId: "user_1", model: "x-ai/grok-4.7" });
-    await expect(send()).resolves.toMatchObject({ modelId: "x-ai/grok-4.7" });
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 1_000, completion_tokens: 1_000 } } },
-      { data: text("Listed the files.") },
-    ]);
-    expect(spentUsd).toBeGreaterThan(0.01);
+      { data: withUsage("Title", 1, 1) },
+      { data: withUsage("Finished past zero.", 100_000, 100_000) },
+    ], "List files", { mode: "swarm" });
     expect(outcome.finalType).toBe("function-resolved");
-    expect(outcome.inferenceBodies).toHaveLength(2);
-    // Only the new send checks spend; replay still checks live permission.
-    expect(mocks.query.mock.calls.filter(([ref]) => getFunctionName(ref) === "modelSpend:getForServer")).toHaveLength(1);
-    await expect(send()).rejects.toMatchObject({ status: 402, code: "model_limit_reached" });
+    expect(outcome.data).toMatchObject({ success: true });
+    expect(completed).toBe(true);
+    expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
+    expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
   });
+});
+
+it.each([0, null])("grandfathers an old cached budget (%s) without admitting new queued work", async cached => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "credits:claimExecution"
+    ? { allowed: args.legacyStarted, limit: null, mode: "swarm", runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : null);
+  const id = createHash("sha1").update("get-run-credit-limit").digest("hex");
+  const conversationStep = createHash("sha1").update("get-conversation").digest("hex");
+  const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+    { data: withUsage("Finished.", 100_000, 100_000) },
+  ], "List files", { mode: "swarm" }, { initialStepState: { [conversationStep]: { id: conversationStep, data: { title: "Existing chat" } }, [id]: { id, data: cached } } });
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toMatchObject({ success: true });
+  expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
+});
+it("keeps an ordinary legacy null budget uncapped at a zero current balance", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "credits:claimExecution"
+    ? { allowed: args.legacyStarted, limit: 0, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : null);
+  const id = createHash("sha1").update("get-run-credit-limit").digest("hex");
+  const conversationStep = createHash("sha1").update("get-conversation").digest("hex");
+  const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+    { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 100_000, completion_tokens: 100_000 } } },
+    { data: text("Finished the ordinary legacy run.") },
+  ], "List files", {}, { initialStepState: {
+    [conversationStep]: { id: conversationStep, data: { title: "Existing chat" } }, [id]: { id, data: null },
+  } });
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(outcome.data).toMatchObject({ success: true });
+  expect(outcome.inferenceBodies).toHaveLength(2);
+  expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
+  const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
+  expect(reply.content).toContain("Finished the ordinary legacy run.");
+  expect(reply.content).not.toContain("ran out of credits");
 });

@@ -3,19 +3,19 @@ import { z } from "zod";
 
 import { convex } from "@/lib/convex-client";
 import {
-  CREDIT_REFUSAL_MESSAGES,
   INSUFFICIENT_CREDITS_CODE,
+  PLATFORM_UNAVAILABLE_MESSAGE,
   type RunSource,
-  creditRefusal,
-  creditStanding,
+  platformCreditRefusal,
+  creditLimitsEnforced,
   minRunCredits,
+  MIN_SWARM_CREDITS,
+  SWARM_CREDIT_MESSAGE,
 } from "@/features/billing/credits";
+import { planCatalog } from "@/features/billing/model-access";
 import { MODEL_LIMIT_CODE, spendRefusal, spendRefusalMessage } from "@/features/billing/model-spend";
-import { allowedOrdinaryModels } from "@/features/billing/model-access";
 import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { readPlatformPermission } from "@/features/billing/server/platform-permission";
-import type { EntitlementView } from "@/features/billing/entitlement";
-import { PLANS } from "@/features/billing/plans";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 
 import {
@@ -35,6 +35,7 @@ import {
 import { type ModelPricing, pickableModels, promoKindOf } from "../catalog";
 import {
   type PlatformProviderId,
+  type RoutedCatalog,
   type RoutedModel,
   resolveCatalogModel,
   utilityModel,
@@ -114,10 +115,37 @@ export interface RunModelChoice {
 export class ModelChoiceError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 402 | 403 | 404 | 503,
+    readonly status: 400 | 402 | 403 | 503,
     readonly code?: string,
   ) {
     super(message);
+  }
+}
+
+/**
+ * `userId`'s live entitlement, whether or not credits are enforced. A billing
+ * hold or deletion refuses platform and promo runs; on their own key, only
+ * deletion does.
+ */
+async function requirePermission({ internalKey, userId, byok }: { internalKey: string; userId: string; byok: boolean }) {
+  const view = await readPlatformPermission({ internalKey, userId });
+  if (byok && view.reason === "deleted") {
+    throw new ModelChoiceError("This account has been deleted.", 403);
+  }
+  if (!byok && !view.platformAllowed) {
+    throw new ModelChoiceError(PLATFORM_UNAVAILABLE_MESSAGE, 402, INSUFFICIENT_CREDITS_CODE);
+  }
+  return view;
+}
+
+/** Refuses a pick the user's plan leaves out; an unknown or hidden id still falls back to the default. */
+function requirePlanModel(full: RoutedCatalog, allowed: RoutedCatalog, modelId: string) {
+  if (!allowed.models.includes(resolveCatalogModel(full, modelId))) {
+    throw new ModelChoiceError(
+      "This model isn't available on your plan. Pick another model or use your own key.",
+      403,
+      "plan_model_unavailable",
+    );
   }
 }
 
@@ -149,16 +177,6 @@ async function refuseOverSpendLimit(args: Parameters<typeof spendLimitReached>[0
   }
 }
 
-function assertPermission(view: EntitlementView, byok = false) {
-  if (view.reason === "deleted") throw new ModelChoiceError("User not found", 404);
-  if (!byok && !view.platformAllowed) {
-    throw new ModelChoiceError("Billing access is on hold", 403, "billing_on_hold");
-  }
-}
-
-const planModelUnavailable = () =>
-  new ModelChoiceError("Model is not available on this plan", 403, "plan_model_unavailable");
-
 const toChoice = (input: ModelChoiceInput): AgentModelChoice =>
   typeof input === "object" ? input : { modelId: input ?? "" };
 
@@ -187,9 +205,10 @@ const platformRunLabel = (model: RoutedModel) => runModelLabel({ id: model.id, l
  *
  * A promo model (ADR 0009) needs the caller's claim with a run left. The check
  * changes nothing; `promoKind` tells `takePromoRun` which run to take once the
- * send is known to go. Any other platform model needs credits left (ADR 0011);
- * between-step checks stop runs once their starting balance is spent.
+ * send is known to go. Every platform model needs credits left (ADR 0011). Ordinary runs stop at their
+ * starting budget; admitted swarms finish within their existing run bounds.
  * A model with a spend limit (ADR 0012), promo or not, needs room under it.
+ * Once billing is rolled out, Free runs only the default model (`planCatalog`).
  *
  * Auto (#322) becomes the `task`'s route model (`autoRouteModel`: the admin's
  * pool, else the fixed routes, among routes whose provider key is set; else the
@@ -206,6 +225,7 @@ export async function validateModelChoice({
   model,
   withImages = false,
   task = "build",
+  mode,
 }: {
   internalKey: string;
   userId: string;
@@ -213,56 +233,61 @@ export async function validateModelChoice({
   withImages?: boolean;
   /** Auto only: what the send is for (`classifyRun`). */
   task?: RunTask;
+  mode?: "plan" | "swarm";
 }): Promise<RunModelChoice & { promoKind?: PromoModelKind }> {
   const { keyId, modelId } = toChoice(model);
   if (!keyId) {
-    const [catalog, account, view] = await Promise.all([
+    const [fullCatalog, view] = await Promise.all([
       platformCatalog(internalKey),
-      convex.query(api.credits.getForServer, { internalKey, userId }),
-      readPlatformPermission({ internalKey, userId }),
+      requirePermission({ internalKey, userId, byok: false }),
     ]);
-    assertPermission(view);
-    const allowed = allowedOrdinaryModels(catalog, view, { restrictFree: billingRolloutEnabled() });
+    const catalog = planCatalog(fullCatalog, view.plan, billingRolloutEnabled());
+    requirePlanModel(fullCatalog, catalog, modelId);
+    const availability = creditLimitsEnforced() ? view : null;
     const auto = modelId === AUTO_MODEL_ID;
-    const configured = allowed.filter((m) => isPlatformConfigured(m.provider));
+    const configured = catalog.models.filter((m) => isPlatformConfigured(m.provider));
     // Auto routes around a model at its spend limit instead of refusing the send.
     const reached = auto
       ? await Promise.all(configured.map((m) => spendLimitReached({ internalKey, userId, model: m })))
       : [];
-    const enforce = view.billingEnabled || process.env.CREDIT_LIMITS_ENFORCED === "true";
-    const creditsLeft = view.billingEnabled ? view.creditsLeft : creditStanding(PLANS.free, account, Date.now()).left;
-    const budgetRefusal = (minimum: number) => view.billingEnabled
-      ? (view.creditsLeft < minimum ? (view.dayLeft !== null && view.dayLeft < minimum ? "day_used_up" : "month_used_up") : null)
-      : creditRefusal(PLANS.free, account, Date.now(), minimum);
+    const creditsLeft = availability?.creditsLeft ?? Infinity;
+    const needed = (m: RoutedModel) => mode === "swarm" ? MIN_SWARM_CREDITS : minRunCredits(m.pricing);
+    const initialRefusal = availability && platformCreditRefusal(availability, mode === "swarm" ? MIN_SWARM_CREDITS : 1);
+    if (initialRefusal) {
+      throw new ModelChoiceError(mode === "swarm" ? SWARM_CREDIT_MESSAGE : initialRefusal, 402, INSUFFICIENT_CREDITS_CODE);
+    }
     const affordable = (m: RoutedModel) =>
-      !enforce || minRunCredits(m.pricing) <= creditsLeft;
+      !creditLimitsEnforced() || needed(m) <= creditsLeft;
     const eligible = configured.filter((m, i) => !reached[i] && affordable(m));
-    const route = (models: RoutedModel[]) => billingRolloutEnabled() && view.plan === "free"
-      ? models.find((m) => m.id === catalog.defaultModelId && (!withImages || m.vision))
-      : autoRouteModel(models, withImages ? "vision" : task, catalog.autoModelIds);
-    let routed = auto ? route(eligible) : undefined;
+    let routed = auto ? autoRouteModel(
+      eligible,
+      // Images need a vision model whatever the task, plan mode included.
+      withImages ? "vision" : task,
+      catalog.autoModelIds,
+    ) : undefined;
     // Text Auto already falls back outside an unusable pool. Keep that fallback affordable too.
     if (auto && !routed && !withImages && configured.some((m) => !affordable(m))) {
       const pickable = pickableModels(eligible);
       routed = pickable.find((m) => m.id === catalog.defaultModelId) ?? pickable[0];
     }
     if (auto && !routed) {
-      const unaffordable = route(configured.filter((_, i) => !reached[i]));
+      const unaffordable = autoRouteModel(
+        configured.filter((_, i) => !reached[i]),
+        withImages ? "vision" : task,
+        catalog.autoModelIds,
+      );
       if (unaffordable && !affordable(unaffordable)) {
-        const refusal = budgetRefusal(minRunCredits(unaffordable.pricing));
-        if (refusal) throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+        const refusal = availability && platformCreditRefusal(availability, needed(unaffordable));
+        if (refusal) throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
       }
     }
     if (auto && withImages && !routed) {
       // A vision model Auto would pick but for its spend limit gets that limit's refusal.
-      const capped = route(configured);
+      const capped = autoRouteModel(configured, "vision", catalog.autoModelIds);
       if (capped) await refuseOverSpendLimit({ internalKey, userId, model: capped });
       throw new ModelChoiceError(AUTO_NO_VISION_MESSAGE, 400, "auto_no_vision_model");
     }
-    const model = routed || resolveCatalogModel(auto ? { ...catalog, models: allowed } : catalog, modelId);
-    if (!model || (!promoKindOf(model.access) && !allowed.some((m) => m.id === model.id))) {
-      throw planModelUnavailable();
-    }
+    const model = routed || resolveCatalogModel(catalog, modelId);
     if (!isPlatformConfigured(model.provider)) {
       throw new ModelChoiceError(AI_NOT_CONFIGURED_MESSAGE, 503, "ai_not_configured");
     }
@@ -281,18 +306,20 @@ export async function validateModelChoice({
     }
     await refuseOverSpendLimit({ internalKey, userId, model });
     if (promoKind) {
+      requirePlatformPricing(model);
       return { ...choice, promoKind };
     }
-    // Usage is always recorded; the cap only applies once billing is live (#105).
+    // Development remains opt-in; production always enforces.
     const refusal =
-      enforce && budgetRefusal(minRunCredits(model.pricing));
+      availability && platformCreditRefusal(availability, needed(model));
     if (refusal) {
-      throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+      throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
     }
+    requirePlatformPricing(model);
     return choice;
   }
 
-  assertPermission(await readPlatformPermission({ internalKey, userId }), true);
+  await requirePermission({ internalKey, userId, byok: true });
 
   // A malformed id fails Convex argument validation: same answer as a foreign one.
   const key = await convex
@@ -473,10 +500,11 @@ export interface RunModel {
  * Run-side resolution. Throws `ProviderKeyError` when the platform has no key,
  * or when the user's key is gone, not owned by the project's owner, marked
  * invalid, no longer offers the model, or its custom endpoint no longer passes
- * the SSRF guard.
+ * the SSRF guard. Throws `ModelChoiceError` when the project owner's account or
+ * plan no longer allows the run: the event's owner is never trusted for that.
  * Call it in the function body, never inside `step.run`.
- * `workerModelIds`: a swarm task's run, on the first permitted ordinary model,
- * else on the permitted run/default model.
+ * `workerModelIds`: a swarm task's run, on the first of them the route offers
+ * (hidden catalog entries included), else on the run's model.
  */
 export async function resolveRunModel({
   internalKey,
@@ -488,30 +516,22 @@ export async function resolveRunModel({
   choice: AgentModelChoice;
 }, workerModelIds: readonly string[] = []): Promise<RunModel> {
   const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
-  if (!project || project.deletingAt) throw new ProviderKeyError("Project not found");
-  const view = await readPlatformPermission({ internalKey, userId: project.ownerId });
-  try { assertPermission(view, !!choice.keyId); }
-  catch (error) {
-    if (error instanceof ModelChoiceError) throw new ProviderKeyError(error.message);
-    throw error;
+  if (!project || project.deletingAt !== undefined) {
+    throw new ProviderKeyError("Project not found");
   }
+  const { plan } = await requirePermission({ internalKey, userId: project.ownerId, byok: Boolean(choice.keyId) });
   if (!choice.keyId) {
     // Re-read, not taken from the event: the admin may have re-routed, hidden
     // or removed the model since the route checked it.
-    const catalog = await platformCatalog(internalKey);
-    const rollout = billingRolloutEnabled();
-    const allowed = allowedOrdinaryModels(catalog, view, { restrictFree: rollout });
-    // Preserve legacy hidden worker routes until rollout; promo still needs its own claim.
-    const workerCandidates = rollout ? allowed : catalog.models;
-    const workerModel = workerModelIds.map((id) => workerCandidates.find((m) => m.id === id))
+    const fullCatalog = await platformCatalog(internalKey);
+    const catalog = planCatalog(fullCatalog, plan, billingRolloutEnabled());
+    // A swarm task falls back to a model the plan allows instead.
+    if (!workerModelIds.length) requirePlanModel(fullCatalog, catalog, choice.modelId);
+    // A direct lookup: resolveCatalogModel drops hidden models, and the worker model may be a hidden utility.
+    // A promo entry needs the owner's claim; the run's own model needs none it doesn't already have.
+    const workerModel = workerModelIds.map((id) => catalog.models.find((m) => m.id === id))
       .find((m) => m && isPlatformConfigured(m.provider) && !promoKindOf(m.access));
-    const selected = resolveCatalogModel(catalog, choice.modelId);
-    const model = workerModel ?? (workerModelIds.length && !promoKindOf(selected.access)
-      ? resolveCatalogModel({ ...catalog, models: allowed }, choice.modelId) : selected);
-    if (!model || (!workerModel && !promoKindOf(model.access) && !allowed.some((m) => m.id === model.id))) {
-      throw new ProviderKeyError(planModelUnavailable().message);
-    }
-    // Spend admission is send-only (ADR 0012); replay keeps the admitted run's bounded overrun.
+    const model = workerModel ?? resolveCatalogModel(catalog, choice.modelId);
     // The key can go missing between the route's check and the run (a redeploy).
     if (!isPlatformConfigured(model.provider)) {
       throw new ProviderKeyError(AI_NOT_CONFIGURED_MESSAGE);
@@ -526,8 +546,9 @@ export async function resolveRunModel({
     }
     // A title is no reason to fail the run: without the utility route's key
     // it is written by the run's own model.
-    const utility = utilityModel(catalog);
-    const title = isPlatformConfigured(utility.provider) ? utility : model;
+    const utility = utilityModel(fullCatalog);
+    requirePlatformPricing(model);
+    const title = isPlatformConfigured(utility.provider) && (!creditLimitsEnforced() || utility.pricing) ? utility : model;
     return {
       coding: (temperature) => platformAgentModel(model.provider, model.providerModelId, temperature),
       codingModel: { id: model.id, label: platformRunLabel(model) },
@@ -640,4 +661,11 @@ function errorText(error: unknown, depth = 0): string {
   return [message, status, errorText(cause, depth + 1), errorText(inner, depth + 1)]
     .filter((part) => part !== undefined && part !== "")
     .join(" ");
+}
+
+/** Unknown provider cost cannot be treated as free platform inference. */
+function requirePlatformPricing(model: RoutedModel) {
+  if (creditLimitsEnforced() && !model.pricing) {
+    throw new ModelChoiceError("Pricing for this platform model is unavailable. Pick another model or use your own key.", 503, "model_pricing_unavailable");
+  }
 }
