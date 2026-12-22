@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
+  account: vi.fn(), entitlement: vi.fn(),
   mutation: vi.fn(),
   platform: vi.fn(),
   openProviderKey: vi.fn(),
@@ -9,9 +10,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
   return {
-    convex: { query: withEnvPlatform(mocks.query, mocks.platform), mutation: mocks.mutation },
+    convex: { query: withEnvPlatform(mocks.query, mocks.platform, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) },
   };
 });
 vi.mock("./sealed-key", () => ({ openProviderKey: mocks.openProviderKey }));
@@ -257,4 +258,35 @@ describe("withEditorModel", () => {
     await expect(run(async () => Promise.reject(unauthorized))).rejects.toBe(unauthorized);
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
+});
+
+it("refuses platform utility inference at zero but preserves a default BYOK key", async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  const now = new Date();
+  mocks.query.mockResolvedValue(null);
+  mocks.account.mockReturnValue({
+    plan: "free", periodStartsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1), periodUsed: 20,
+    dayStartsAt: now.setUTCHours(0, 0, 0, 0), dayUsed: 20,
+  });
+  const generate = vi.fn();
+  expect((await withEditorModel({ userId: "user_1" }, generate)).status).toBe(402);
+  expect(generate).not.toHaveBeenCalled();
+  mocks.query.mockResolvedValue({ key: anthropicKey, modelId: "claude-opus-5-5" });
+  generate.mockResolvedValue(new Response("ok"));
+  expect((await withEditorModel({ userId: "user_1" }, generate)).status).toBe(200);
+});
+
+it.each([
+  { platformAllowed: true, creditsLeft: 0, dayLeft: 60 },
+  { platformAllowed: false, creditsLeft: 20, dayLeft: 60 },
+])("honors effective platform utility availability: %j", async view => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.query.mockResolvedValue(null);
+  mocks.entitlement.mockReturnValue(view);
+  const generate = vi.fn();
+  expect((await withEditorModel({ userId: "user_1" }, generate)).status).toBe(402);
+  expect(generate).not.toHaveBeenCalled();
+  mocks.query.mockResolvedValue({ key: anthropicKey, modelId: "claude-opus-5-5" });
+  generate.mockResolvedValue(new Response("ok"));
+  expect((await withEditorModel({ userId: "user_1" }, generate)).status).toBe(200);
 });
