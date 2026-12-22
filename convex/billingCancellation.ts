@@ -61,7 +61,7 @@ export const selectCancellationTargets = internalMutation({
     if (!config) return null;
     const now = Date.now();
     const rows = await ctx.db.query("billingCustomers")
-      .withIndex("by_mode_and_cancellationRecoveryRequired_and_cancellationNextAttemptAt", q =>
+      .withIndex("by_mode_and_cancellationRecoveryRequired_and_nextAttemptAt", q =>
         q.eq("mode", config.environment).eq("cancellationRecoveryRequired", true).gte("cancellationNextAttemptAt", 0).lte("cancellationNextAttemptAt", now))
       .take(CANCELLATION_BATCH);
     for (const row of rows) {
