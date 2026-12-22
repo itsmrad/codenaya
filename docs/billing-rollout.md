@@ -115,7 +115,7 @@ Convex first, so nothing is sold before it can be settled.
    answer 404.
 6. Set `CODENAYA_BILLING_ENABLED` and redeploy: Vercel applies variables to new deployments only.
    Needs the owner's explicit approval, which must accept the exposure described below
-   and settle the missing maintenance hold (Rollback).
+   and the limits of the fulfillment pause (Rollback).
 7. At once, one real purchase, checked with smoke step 3, then its refund. Needs the owner's explicit
    approval. If the purchase is not fulfilled correctly, turn the flag off immediately (Rollback).
 8. Only after step 7 passes, replace the pricing page's waitlist with public links to billing. Needs
@@ -149,6 +149,8 @@ explicit approval.
 8. Delete an account that has a subscription: the provider subscription ends, nothing is granted later.
    Requires #941 and #943.
 9. Practise the rollback below: checkout answers 404 while a pending payment still settles.
+10. Practise the fulfillment pause below: a payment made during it stays `pending` and grants nothing,
+    then settles once after resuming.
 
 ## Rollback
 
@@ -161,19 +163,42 @@ Turn off **new checkout only**. In production this needs the owner's explicit ap
    Cancel (requires #942) and portal (requires #950) stay available on Next.
 4. Never turn off credit enforcement: leave `CREDIT_LIMITS_ENFORCED` set to `true`.
 5. Do not remove any other billing variable on Convex or Next (cancel and portal use the Next ones),
-   nor the Dodo endpoint, products or key. Do not delete billing rows.
+   except for the pause below, nor the Dodo endpoint, products or key. Do not delete billing rows.
 6. Roll Next back only to a build that still reads paid entitlement, or paid users lose access.
 
-**If fulfillment itself is unsafe** (wrong or duplicate grants), turning checkout off is not enough,
-because open checkouts and renewals still arrive. Pending purchases must then be queued durably under
-a separate maintenance hold, never acknowledged into a disabled worker. That hold does not exist in
-the code yet: the owner must have it built, or accept its absence, before step 6 of the turn-on order.
-In either case, and with the owner's explicit approval for each production step:
+### If fulfillment itself is unsafe
 
-- Keep the webhook receiver recording events, and tell affected customers their payment is pending.
-- Deploy a reviewed fix to Convex, then redrive each mapped dead-lettered receipt with
-  `billingQueue:redriveReceipt`.
-- Refund in Dodo any payment that cannot be fulfilled correctly.
+With wrong or duplicate grants, turning checkout off is not enough: open checkouts and renewals still
+arrive. Pause fulfillment by removing `DODO_PAYMENTS_PRO_PRODUCT_ID` from the Convex deployment. In
+production this needs the owner's explicit approval.
+
+Only the reconciler needs that name, and reconciliation is the only path that grants credits. The
+receiver still verifies and stores webhooks, which wait as `pending`. New checkouts are refused too.
+Work already running can still commit, so allow 11 minutes (one customer lease) before relying on it.
+
+It is a blunt pause, not a dedicated maintenance hold:
+
+- **Time limit.** Attempts are still used up while paused. A receipt that arrives during the pause makes
+  its tenth and last attempt after 8.5 to 10.2 hours, and is dead-lettered after 14.5 to 16.2 hours. One
+  that was already retrying gets there sooner. Aim to resume within 8 hours.
+- **Refunds and disputes stop too.** Credits are not revoked and new dispute holds are not placed.
+- **Renewals wait.** A customer whose paid period ends during the pause is on Free until it settles.
+- **Polling (requires #927) and deletion recovery (requires #943) stop**, so a deleted account's
+  subscription can still renew. Cancel and uncancel (requires #942) reach Dodo but stay unconfirmed.
+
+Tell affected customers that their payment is pending. To resume, with the owner's explicit approval for
+each production step:
+
+1. Deploy the reviewed fix to Convex.
+2. Set `DODO_PAYMENTS_PRO_PRODUCT_ID` back to the same product, then run the reconciler preflight and the
+   Next comparison.
+3. Wait: `pending` receipts retry by themselves, up to 6 hours apart.
+4. In `billingEvents`, find `quarantined` rows with reason `retries_exhausted`, and redrive them one by
+   one with `billingQueue:redriveReceipt`, refunds and disputes first. Look again after 6 hours: a
+   receipt that had used its last attempt is dead-lettered after resuming.
+5. Refund in Dodo any payment that cannot be fulfilled correctly.
+
+### Receiver outage and key rotation
 
 If Convex was misconfigured, fix it quickly: the receiver answers 503 and Dodo retries a delivery
 up to 8 times. After that only polling (requires #927) finds the event.
