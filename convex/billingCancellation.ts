@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalAction, internalMutation, type QueryCtx } from "./_generated/server";
 import { recordReceiptRow } from "./billing";
+import { CUSTOMER_LEASE_STALE_MS } from "./billingCheckout";
 import { readConvexBillingConfig } from "./billingEnv";
 import { MAX_LOTS_PER_PURCHASE } from "./billingReversals";
 import { CHECKOUT_SESSION_TTL_MS, PROVIDER_CLOCK_SKEW_MS, MAX_POLL_PAGES } from "./billingPoll";
@@ -309,7 +310,10 @@ export const commitCancellationEvidence = internalMutation({
       await ctx.db.patch("billingPurchases", ref, { state: row.state === "settled" ? "settled" : "terminal", cancellationRecoveryRequired: false });
     }
     let leftover = false;
+    const creating = customer.creationLeaseId !== undefined;
     if (evidence.progress.phase === "done") {
+      // A fresh create may still report its result, so retry; a stale one may have made another customer.
+      evidence.support ||= creating && now - (customer.creationLeasedAt ?? 0) > CUSTOMER_LEASE_STALE_MS;
       // Status/state cursors can move beneath us. Recheck all child markers under a hard read bound.
       const subs = await ctx.db.query("billingSubscriptions").withIndex("by_customerRef_and_status", q => q.eq("customerRef", customerRef)).take(LOCAL_PROOF_LIMIT + 1);
       const purchases = await ctx.db.query("billingPurchases").withIndex("by_customerRef_and_state", q => q.eq("customerRef", customerRef)).take(LOCAL_PROOF_LIMIT + 1);
@@ -321,7 +325,7 @@ export const commitCancellationEvidence = internalMutation({
         purchases.some(row => row.cancellationRecoveryRequired || !["settled", "terminal"].includes(row.state));
     }
     const complete = evidence.progress.phase === "done" && !evidence.progress.blocked && !evidence.failed && !evidence.support &&
-      !leftover && !!customer.customerId && customer.unresolvedReceipts === 0 && !customer.pendingPurchaseRef;
+      !leftover && !creating && !!customer.customerId && customer.unresolvedReceipts === 0 && !customer.pendingPurchaseRef;
     const retry = evidence.failed || evidence.progress.phase === "done" && !complete && !evidence.support;
     const attempts = retry ? (customer.cancellationAttempts ?? 1) : 0;
     const support = evidence.support || attempts >= CANCELLATION_MAX_ATTEMPTS;
@@ -330,6 +334,8 @@ export const commitCancellationEvidence = internalMutation({
     await ctx.db.patch("billingCustomers", customerRef, {
       cancellationLeaseId: undefined, cancellationLeaseExpiresAt: undefined, cancellationAttempts: savedAttempts,
       cancellationProgress: retry && evidence.progress.phase === "done" ? undefined : evidence.failed ? customer.cancellationProgress : evidence.progress,
+      // A late ID binds without readying a deleted owner. Retention needs "ready", and the owner stays deleted and held.
+      ...(complete ? { creationState: "ready" as const } : {}),
       cancellationRecoveryRequired: !complete, cancellationLastOutcome: complete ? "complete" : support ? "support" : retry ? "retry" : "pending",
       cancellationNextAttemptAt: complete ? undefined : Math.max(Math.min(evidence.retryAt, now + CANCELLATION_MAX_DELAY_MS), now + (support ? CANCELLATION_MAX_DELAY_MS :
         Math.min(CANCELLATION_MAX_DELAY_MS, CANCELLATION_BASE_DELAY_MS * 2 ** savedAttempts))),
