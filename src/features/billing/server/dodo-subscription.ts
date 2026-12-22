@@ -9,6 +9,15 @@ type Result = { kind: "confirmed"; cancelAtNextBillingDate: boolean; status: str
 const BASE = { test_mode: "https://test.dodopayments.com", live_mode: "https://live.dodopayments.com" };
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
+async function json(response: Response): Promise<Record<string, unknown>> {
+  if (!response.ok) throw new Error("Provider read unavailable");
+  const bytes = await readBoundedBody(response, MAX_PROVIDER_BODY_BYTES);
+  if (!bytes) throw new Error("Provider read unavailable");
+  const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Provider read unavailable");
+  return body as Record<string, unknown>;
+}
+
 /** One write, no retries; both before and after it, check the subscription's bound owner. */
 export async function setDodoCancellation(
   config: DodoSubscriptionConfig,
@@ -28,14 +37,6 @@ export async function setDodoCancellation(
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     return response;
-  }
-  async function json(response: Response): Promise<Record<string, unknown>> {
-    if (!response.ok) throw new Error("Provider read unavailable");
-    const bytes = await readBoundedBody(response, MAX_PROVIDER_BODY_BYTES);
-    if (!bytes) throw new Error("Provider read unavailable");
-    const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Provider read unavailable");
-    return body as Record<string, unknown>;
   }
   async function owned() {
     const customer = await json(await request(`/customers/${config.customerId}`));
@@ -74,7 +75,7 @@ export const DODO_PORTAL_HOSTS: Record<DodoEnvironment, readonly string[]> = {
   test_mode: [], live_mode: [],
 };
 
-/** Implements the pinned 2.63.0 portal contract; never log or persist the session link. */
+/** Implements the pinned 2.63.0 portal contract, after checking the customer's business; never log or persist the session link. */
 export async function createDodoPortal(
   config: DodoManagementConfig, customerId: string, fetchImpl: typeof fetch = fetch,
 ): Promise<{ url: string } | null> {
@@ -83,15 +84,14 @@ export async function createDodoPortal(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DODO_READ_TIMEOUT_MS);
   try {
-    const response = await fetchImpl(`${BASE[config.environment]}/customers/${customerId}/customer-portal/session?send_email=false`, {
-      method: "POST", redirect: "manual", signal: controller.signal,
+    const request = (method: "GET" | "POST", path = "") => fetchImpl(`${BASE[config.environment]}/customers/${customerId}${path}`, {
+      method, redirect: "manual", signal: controller.signal,
       headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
     });
-    if (!response.ok) { await response.body?.cancel(); return null; }
-    const bytes = await readBoundedBody(response, MAX_PROVIDER_BODY_BYTES);
-    if (!bytes) return null;
-    const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!body || typeof body !== "object" || !("link" in body) || typeof body.link !== "string") return null;
+    const customer = await json(await request("GET"));
+    if (customer.customer_id !== customerId || customer.business_id !== config.businessId) return null;
+    const body = await json(await request("POST", "/customer-portal/session?send_email=false"));
+    if (typeof body.link !== "string") return null;
     const url = new URL(body.link);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
       !hosts.includes(url.hostname) || body.link !== body.link.trim()) return null;

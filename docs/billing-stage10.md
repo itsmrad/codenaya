@@ -84,6 +84,8 @@ injected fetch convention (no SDK dependency):
 [customer-portal.ts](https://unpkg.com/dodopayments@2.63.0/src/resources/customers/customer-portal.ts)
 lines 20–29 send POST `/customers/{id}/customer-portal/session` with query
 `send_email=false`, no return URL; `CustomerPortalSession.link` is the response.
+Before that it reads GET `/customers/{id}` and refuses unless the customer and its
+`business_id` match the configured business, as the cancellation adapter does.
 It refuses redirects, bounds response bytes and time, and sanitizes all failures.
 Only the owned validated HTTPS URL is returned, with `no-store`; never log or
 persist it. Every route response, including refusals, is `no-store`.

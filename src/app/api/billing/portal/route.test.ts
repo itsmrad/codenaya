@@ -60,9 +60,15 @@ it("rejects signed-out, tokenless and rate-limited requests", async () => {
   expect((await respond()).status).toBe(401);
   expect(mocks.mutation).not.toHaveBeenCalled(); expect(mocks.provider).not.toHaveBeenCalled();
 });
-it.each(["CODENAYA_DEPLOYMENT", "DODO_PAYMENTS_API_KEY", "CODENAYA_CONVEX_INTERNAL_KEY"])("fails closed for missing %s", async name => {
+it.each([
+  ["CODENAYA_DEPLOYMENT", ["[billingPortal] not configured: CODENAYA_DEPLOYMENT is missing or invalid."]],
+  ["DODO_PAYMENTS_API_KEY", ["[billingPortal] not configured:", "Billing configuration requires DODO_PAYMENTS_API_KEY."]],
+  ["CODENAYA_CONVEX_INTERNAL_KEY", ["[billingPortal] not configured: CODENAYA_CONVEX_INTERNAL_KEY is missing."]],
+])("fails closed for missing %s and logs only the fixed reason", async (name, log) => {
   vi.stubEnv(name, "");
   expect((await respond()).status).toBe(503);
+  expect(vi.mocked(console.error).mock.calls).toEqual([log]);
+  vi.mocked(console.error).mockClear();
   expect(mocks.mutation).not.toHaveBeenCalled(); expect(mocks.provider).not.toHaveBeenCalled();
 });
 it("refuses unbound/foreign/deleted owner results without provider calls", async () => {

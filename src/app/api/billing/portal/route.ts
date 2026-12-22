@@ -12,6 +12,7 @@ import { isJson, isSameOrigin } from "@/lib/request-guards";
 
 export const maxDuration = 60;
 const bodySchema = z.object({}).strict();
+const LOG = "[billingPortal]";
 const reply = (status: number, body: Record<string, string>) => Response.json(body, { status });
 const unavailable = () => reply(503, { code: "portal_unavailable" });
 
@@ -25,10 +26,21 @@ async function portal(request: Request): Promise<Response> {
   const { invalid } = await parseJsonBody(request, bodySchema);
   if (invalid) return invalid;
   const deployment = process.env.CODENAYA_DEPLOYMENT;
-  if (!deployment || !["development", "preview", "staging", "production"].includes(deployment)) return unavailable();
-  const config = readDodoConfig("next-management", deployment as DodoDeployment);
+  if (!deployment || !["development", "preview", "staging", "production"].includes(deployment)) {
+    console.error(`${LOG} not configured: CODENAYA_DEPLOYMENT is missing or invalid.`);
+    return unavailable();
+  }
+  let config;
+  try { config = readDodoConfig("next-management", deployment as DodoDeployment); } catch (error) {
+    // Config errors name the variable only, never its value.
+    console.error(`${LOG} not configured:`, error instanceof Error ? error.message : "unknown error");
+    return unavailable();
+  }
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
-  if (!internalKey) return unavailable();
+  if (!internalKey) {
+    console.error(`${LOG} not configured: CODENAYA_CONVEX_INTERNAL_KEY is missing.`);
+    return unavailable();
+  }
   const { getToken } = await auth();
   const token = await getToken({ template: "convex" });
   if (!token) return reply(401, { error: "Unauthorized" });

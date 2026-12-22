@@ -5,6 +5,10 @@ import type { DodoManagementConfig } from "./dodo-config";
 const config: DodoManagementConfig = { environment: "test_mode", apiKey: "dummy-canary",
   businessId: "bus_dummy", proProductId: "pro_dummy" };
 const link = "https://portal.test.invalid/session/dummy-canary";
+const owner = { customer_id: "cus_alice", business_id: "bus_dummy" };
+/** Answers the ownership read with `customer`, then the session create with `session`. */
+const provider = (session: () => Promise<Response>, customer: object = owner) =>
+  vi.fn<typeof fetch>().mockImplementation((_url, init) => init?.method === "GET" ? Promise.resolve(Response.json(customer)) : session());
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -29,13 +33,29 @@ it("ships both modes empty and refuses before any provider call", async () => {
 it.each(["test_mode", "live_mode"] as const)("posts owned customer with explicit email disabled in %s", async environment => {
   // Synthetic hosts only. Real session hosts and merchant actions are unverified.
   DODO_PORTAL_HOSTS[environment] = ["portal.test.invalid"];
-  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ link }));
+  const fetchImpl = provider(async () => Response.json({ link }));
   expect(await createDodoPortal({ ...config, environment }, "cus_alice", fetchImpl)).toEqual({ url: link });
+  const customerUrl = `https://${environment === "test_mode" ? "test" : "live"}.dodopayments.com/customers/cus_alice`;
+  const options = { redirect: "manual", signal: expect.any(AbortSignal),
+    headers: { Authorization: "Bearer dummy-canary", Accept: "application/json" } };
+  expect(fetchImpl.mock.calls).toEqual([
+    [customerUrl, { method: "GET", ...options }],
+    [`${customerUrl}/customer-portal/session?send_email=false`, { method: "POST", ...options }],
+  ]);
+});
+it.each([
+  { ...owner, business_id: "bus_other" }, { ...owner, customer_id: "cus_bob" }, { customer_id: "cus_alice" }, {},
+])("creates no session for a customer outside the configured business: %j", async customer => {
+  DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
+  const fetchImpl = provider(async () => Response.json({ link }), customer);
+  expect(await createDodoPortal(config, "cus_alice", fetchImpl)).toBeNull();
   expect(fetchImpl).toHaveBeenCalledTimes(1);
-  expect(fetchImpl).toHaveBeenCalledWith(`https://${environment === "test_mode" ? "test" : "live"}.dodopayments.com/customers/cus_alice/customer-portal/session?send_email=false`, {
-    method: "POST", redirect: "manual", signal: expect.any(AbortSignal),
-    headers: { Authorization: "Bearer dummy-canary", Accept: "application/json" },
-  });
+});
+it("creates no session when the customer read fails", async () => {
+  DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+  expect(await createDodoPortal(config, "cus_alice", fetchImpl)).toBeNull();
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
 it.each([
   "http://portal.test.invalid/s", "https://portal.test.invalid.evil.invalid/s",
@@ -43,7 +63,7 @@ it.each([
   "https://portal.test.invalid./s", "/session", "garbage", "javascript:alert(1)", ` ${link}`,
 ])("withholds unsafe link %s", async url => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
-  expect(await createDodoPortal(config, "cus_alice", vi.fn().mockResolvedValue(Response.json({ link: url })))).toBeNull();
+  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toBeNull();
 });
 it("does not borrow the other mode's hosts or permit unsafe customer paths", async () => {
   DODO_PORTAL_HOSTS.live_mode = ["portal.test.invalid"];
@@ -58,32 +78,32 @@ it("does not borrow the other mode's hosts or permit unsafe customer paths", asy
 it("refuses foreign returned host even if approved in the other mode", async () => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
   DODO_PORTAL_HOSTS.live_mode = ["portal.live.invalid"];
-  expect(await createDodoPortal(config, "cus_alice", vi.fn().mockResolvedValue(Response.json({ link: "https://portal.live.invalid/s" })))).toBeNull();
+  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: "https://portal.live.invalid/s" })))).toBeNull();
 });
 it.each([301, 302, 307, 308, 400, 500])("refuses %s without retrying or following redirects", async status => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
-  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status, headers: { Location: link } }));
+  const fetchImpl = provider(async () => new Response(null, { status, headers: { Location: link } }));
   expect(await createDodoPortal(config, "cus_alice", fetchImpl)).toBeNull();
-  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
 });
 it.each([{}, { link: 5 }, null, [], { url: link }])("refuses malformed response %j", async body => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
-  expect(await createDodoPortal(config, "cus_alice", vi.fn().mockResolvedValue(Response.json(body)))).toBeNull();
+  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json(body)))).toBeNull();
 });
 it("bounds streamed bytes, malformed JSON and provider exceptions", async () => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
   for (const response of [new Response("{bad"), new Response("x".repeat(MAX_PROVIDER_BODY_BYTES + 1))]) {
-    expect(await createDodoPortal(config, "cus_alice", vi.fn().mockResolvedValue(response))).toBeNull();
+    expect(await createDodoPortal(config, "cus_alice", provider(async () => response))).toBeNull();
   }
-  expect(await createDodoPortal(config, "cus_alice", vi.fn().mockRejectedValue(new Error(link + config.apiKey)))).toBeNull();
+  expect(await createDodoPortal(config, "cus_alice", provider(() => Promise.reject(new Error(link + config.apiKey))))).toBeNull();
 });
 it("aborts the request when the declared response is too large", async () => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
   const response = new Response("{}", { headers: { "content-length": String(MAX_PROVIDER_BODY_BYTES + 1) } });
-  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response);
+  const fetchImpl = provider(async () => response);
 
   expect(await createDodoPortal(config, "cus_alice", fetchImpl)).toBeNull();
-  expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  expect(fetchImpl.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
   expect(response.bodyUsed).toBe(false);
 });
 it("aborts on timeout with a sanitized failure", async () => {
