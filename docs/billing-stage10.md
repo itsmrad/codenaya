@@ -196,6 +196,9 @@ Financial disputes in opened/challenged/expired/other states block purge using
 `disputeHolds` semantics even if an operator released the access hold. Deletion's permanent
 customer `hold` flag does not itself prevent retention expiry. Blocked customers stay
 available for support; no obligation is created or forced complete by this purge.
+A support obligation becomes eligible only after the audited `closeDeletionSupport`
+(docs/billing-operator.md). A customer without a provider ID is eligible only when that
+closure recorded that none was ever created.
 
 User tombstones are never deleted. After the customer and payment mappings are gone,
 late/replayed financial events are unmapped and quarantined without grants; no email

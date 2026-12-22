@@ -37,7 +37,7 @@ const evidenceValidator = v.object({
 });
 
 // Financial evidence survives expiry, spending and reversal; a rollover alone is not the original grant.
-async function hasPurchaseGrant(ctx: QueryCtx, customer: Doc<"billingCustomers">, purchase: Doc<"billingPurchases">) {
+export async function hasPurchaseGrant(ctx: QueryCtx, customer: Doc<"billingCustomers">, purchase: Doc<"billingPurchases">) {
   const lots = await ctx.db.query("billingGrants").withIndex("by_purchaseRef", q => q.eq("purchaseRef", purchase._id))
     .take(MAX_LOTS_PER_PURCHASE + 1);
   const originals = lots.filter(lot => lot.kind !== "rollover");

@@ -4,6 +4,8 @@ import { v } from "convex/values";
 export const billingOperatorAuditValidator = v.object({
   action: v.string(), operator: v.string(), reason: v.string(), at: v.number(),
   previousState: v.optional(v.string()),
+  // Where the reviewed proof is kept, such as a ticket id (closeDeletionSupport only).
+  evidence: v.optional(v.string()),
 });
 
 /**
