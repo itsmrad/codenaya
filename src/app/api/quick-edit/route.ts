@@ -74,44 +74,44 @@ export async function POST(request: Request) {
 
     const { selectedCode, fullCode, instruction } = data;
 
-    const urls = (instruction.match(URL_REGEX) || []).slice(0, MAX_SCRAPE_URLS);
-    let documentationContext = "";
-    // Firecrawl is optional: without a key, edit without documentation context.
-    const firecrawl = getFirecrawl();
-
-    if (firecrawl && urls.length > 0) {
-      const scrapedResults = await Promise.all(
-        urls.map(async (url) => {
-          try {
-            const result = await firecrawl.scrape(url, {
-              formats: ["markdown"],
-            });
-
-            if (result.markdown) {
-              return `<doc url="${url}">\n${result.markdown.slice(0, MAX_SCRAPED_CHARS)}\n</doc>`;
-            }
-
-            return null;
-          } catch {
-            return null;
-          }
-        })
-      );
-
-      const validResults = scrapedResults.filter(Boolean);
-
-      if (validResults.length > 0) {
-        documentationContext = `<documentation>\n${validResults.join("\n\n")}\n</documentation>`;
-      }
-    }
-
-    const prompt = QUICK_EDIT_PROMPT
-      .replace("{selectedCode}", selectedCode)
-      .replace("{fullCode}", fullCode || "")
-      .replace("{instruction}", instruction)
-      .replace("{documentation}", documentationContext);
-
     return await withEditorModel({ userId }, async (model) => {
+      const urls = (instruction.match(URL_REGEX) || []).slice(0, MAX_SCRAPE_URLS);
+      let documentationContext = "";
+      // Firecrawl is optional: without a key, edit without documentation context.
+      const firecrawl = getFirecrawl();
+
+      if (firecrawl && urls.length > 0) {
+        const scrapedResults = await Promise.all(
+          urls.map(async (url) => {
+            try {
+              const result = await firecrawl.scrape(url, {
+                formats: ["markdown"],
+              });
+
+              if (result.markdown) {
+                return `<doc url="${url}">\n${result.markdown.slice(0, MAX_SCRAPED_CHARS)}\n</doc>`;
+              }
+
+              return null;
+            } catch {
+              return null;
+            }
+          })
+        );
+
+        const validResults = scrapedResults.filter(Boolean);
+
+        if (validResults.length > 0) {
+          documentationContext = `<documentation>\n${validResults.join("\n\n")}\n</documentation>`;
+        }
+      }
+
+      const prompt = QUICK_EDIT_PROMPT
+        .replace("{selectedCode}", selectedCode)
+        .replace("{fullCode}", fullCode || "")
+        .replace("{instruction}", instruction)
+        .replace("{documentation}", documentationContext);
+
       const { object } = await generateObject({
         model,
         output: "object",

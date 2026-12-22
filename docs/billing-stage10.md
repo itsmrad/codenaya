@@ -122,7 +122,9 @@ markers reopen the obligation. Unknown creates remain pending for recovery or
 support; deletion never creates a remote customer.
 
 Credit charges can update existing usage rows after a tombstone, but cannot
-insert missing per-user credit/spend rows. Site-wide model spend still records
+insert missing per-user credit/spend rows. Only the tombstone blocks that insert:
+Clerk deletion writes one even when no `users` row existed, and a user whose
+mirror never arrived is metered normally. Site-wide model spend still records
 incurred costs. Billing holds alone do not block charging. No deletion helper
 shrinks paid periods, credit lots or refunds money. This PR records obligations;
 10c executes provider cancellation. Billing enablement requires 10b–10d together.
@@ -173,8 +175,7 @@ all resource IDs. This lets duplicate deletion batches and canonical ended-state
 replays preserve completion instead of cycling complete → pending. Duplicate
 Clerk deliveries do not advance generation/inputRevision; new resource evidence
 advances only inputRevision and never releases a live receipt/recovery lease.
-Missing mirrored users fail closed for new per-user usage rows and emit a short
-warning without identifiers; existing usage rows remain chargeable.
+Existing usage rows remain chargeable after deletion.
 
 ## 10d: deleted billing record retention
 

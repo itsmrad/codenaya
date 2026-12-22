@@ -177,7 +177,6 @@ test("post-purge transcription and run usage cannot recreate user accounts/spend
   expect(await t.run(ctx => ctx.db.query("creditAccounts").first())).toMatchObject({ periodUsed: 15 });
   await drain(t);
   await t.mutation(api.credits.recordTranscriptionUsage, { internalKey: KEY, userId: ALICE, costUsd: 0.1 });
-  await t.mutation(api.credits.recordTranscriptionUsage, { internalKey: KEY, userId: "user_missing", costUsd: 0.1 });
   await t.run(ctx => addModelSpend(ctx, ALICE, "limited", 0.1, NOW));
   expect(await t.run(ctx => ctx.db.query("creditAccounts").take(10))).toEqual([]);
   await t.mutation(api.credits.recordRunUsage, { internalKey: KEY, messageId, source: "platform",
@@ -186,6 +185,32 @@ test("post-purge transcription and run usage cannot recreate user accounts/spend
   const spend = await t.run(ctx => ctx.db.query("modelSpend").take(10));
   expect(spend.map(r => r.userId)).toEqual([null]);
   expect(spend[0].spentUsd).toBeCloseTo(0.3);
+});
+
+test("a user without a mirrored row is metered until a deletion tombstone exists", async () => {
+  const t = setup();
+  const missing = "user_missing";
+  await t.run(ctx => ctx.db.insert("platformCatalog", { updatedAt: NOW, updatedBy: "admin", defaultModelId: "limited", utilityModelId: "limited", models: [{
+    id: "limited", name: "limited", vendor: "x", provider: "openrouter", providerModelId: "limited", vision: false, tools: "reported", access: "everyone", hidden: false,
+    pricing: { mode: "blended", usdPerMTok: 1 }, spendLimit: { resets: "monthly", perUserUsd: 1 },
+  }] }));
+  const use = async () => {
+    await t.mutation(api.credits.recordTranscriptionUsage, { internalKey: KEY, userId: missing, costUsd: 0.1 });
+    await t.run(ctx => addModelSpend(ctx, missing, "limited", 0.1, NOW));
+  };
+  const accounts = () => t.run(ctx => ctx.db.query("creditAccounts").take(10));
+  const spenders = async () => (await t.run(ctx => ctx.db.query("modelSpend").take(10))).map(r => r.userId);
+  await use();
+  await use();
+  expect(await accounts()).toEqual([expect.objectContaining({ userId: missing, plan: "free", periodUsed: 30, dayUsed: 30 })]);
+  expect((await spenders()).sort()).toEqual([missing, null].sort());
+  // Deletion writes a tombstone even when no users row existed, so purged usage never comes back.
+  await t.mutation(internal.users.markDeleted, { clerkUserId: missing });
+  expect(await t.run(ctx => ctx.db.query("users").first())).toMatchObject({ clerkUserId: missing, deletedAt: NOW });
+  await drain(t);
+  await use();
+  expect(await accounts()).toEqual([]);
+  expect(await spenders()).toEqual([null]);
 });
 
 test("a remaining resource marker reopens complete, while duplicate support batches keep attempts", async () => {
