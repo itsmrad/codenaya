@@ -16,7 +16,7 @@ describe("currentFreeAllocation", () => {
 
   it("starts a new month at used 0 and offsets debt up to the allocation", () => {
     const stored = { freeMonthStartsAt: Date.UTC(2026, 9, 1), freeUsed: 300, freeDebtOffset: 0 };
-    expect(currentFreeAllocation(stored, 120, NOW)).toEqual({ allocation: { monthStartsAt: NOV, used: 0, debtOffset: 120 }, debt: 0 });
+    expect(currentFreeAllocation(stored, 120, NOW)).toEqual({ allocation: { monthStartsAt: NOV, used: 0, debtOffset: 20 }, debt: 100 });
     expect(currentFreeAllocation(null, 0, NOW)).toEqual({ allocation: { monthStartsAt: NOV, used: 0, debtOffset: 0 }, debt: 0 });
   });
 
@@ -24,16 +24,16 @@ describe("currentFreeAllocation", () => {
     const legacy = (periodUsed: number, periodStartsAt = NOV) => ({ periodStartsAt, periodUsed });
     expect(freeRemaining(currentFreeAllocation(legacy(300), 0, NOW).allocation)).toBe(0);
     expect(freeRemaining(currentFreeAllocation(legacy(450), 0, NOW).allocation)).toBe(0);
-    expect(currentFreeAllocation(legacy(120), 0, NOW).allocation).toEqual({ monthStartsAt: NOV, used: 120, debtOffset: 0 });
-    expect(currentFreeAllocation(legacy(120), 500, NOW)).toEqual({ allocation: { monthStartsAt: NOV, used: 120, debtOffset: 180 }, debt: 320 });
+    expect(currentFreeAllocation(legacy(8), 0, NOW).allocation).toEqual({ monthStartsAt: NOV, used: 8, debtOffset: 0 });
+    expect(currentFreeAllocation(legacy(8), 500, NOW)).toEqual({ allocation: { monthStartsAt: NOV, used: 8, debtOffset: 12 }, debt: 488 });
     // Last month's legacy usage, or a later month with stored Free state, starts fresh.
     expect(currentFreeAllocation(legacy(300, Date.UTC(2026, 9, 1)), 0, NOW).allocation.used).toBe(0);
     expect(currentFreeAllocation({ ...legacy(300), freeMonthStartsAt: Date.UTC(2026, 9, 1) }, 0, NOW).allocation.used).toBe(0);
   });
 
-  it("500 debt leaves 200 debt and no Free credits", () => {
+  it("500 debt leaves 480 debt and no Free credits", () => {
     const { allocation, debt } = currentFreeAllocation(null, 500, NOW);
-    expect(debt).toBe(200);
+    expect(debt).toBe(480);
     expect(freeRemaining(allocation)).toBe(0);
   });
 });

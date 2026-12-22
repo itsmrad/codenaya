@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { NextResponse } from "next/server";
 
 import { requireUserId } from "@/features/auth/server/require-user-id";
@@ -5,11 +6,9 @@ import { PROVIDER_KEY_ERROR_CODE } from "@/features/ai-providers/registry";
 import { platformKeyOrNull } from "@/features/ai-providers/server/platform-model";
 import { openProviderKey } from "@/features/ai-providers/server/sealed-key";
 import {
-  CREDIT_REFUSAL_MESSAGES,
   INSUFFICIENT_CREDITS_CODE,
-  creditRefusal,
+  platformCreditRefusal,
 } from "@/features/billing/credits";
-import { PLANS } from "@/features/billing/plans";
 import { convex } from "@/lib/convex-client";
 import { DICTATION_AUDIO_BITS_PER_SECOND, DICTATION_MAX_MS } from "@/lib/dictation-recorder";
 import { isServerDictationLanguage } from "@/lib/dictation";
@@ -121,18 +120,15 @@ export async function POST(request: Request) {
     fail(503, "Transcription isn't set up on this server.", "transcription_unavailable");
   if (!internalKey) return unavailable();
 
-  const [ownKey, account] = await Promise.all([
-    defaultOpenRouterKey(internalKey, userId),
-    convex.query(api.credits.getForServer, { internalKey, userId }),
-  ]);
+  const ownKey = await defaultOpenRouterKey(internalKey, userId);
   const apiKey = ownKey ? await openProviderKey(ownKey) : platformKeyOrNull("openrouter");
   if (!apiKey) return unavailable();
   if (!ownKey) {
-    // As for agent runs: usage is always recorded, the cap applies once billing is live.
-    const refusal =
-      process.env.CREDIT_LIMITS_ENFORCED === "true" &&
-      creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now());
-    if (refusal) return fail(402, CREDIT_REFUSAL_MESSAGES[refusal], INSUFFICIENT_CREDITS_CODE);
+    if (creditLimitsEnforced()) {
+      const availability = await convex.mutation(api.billingEntitlement.getForServer, { internalKey, userId, requireConsistentMode: true });
+      const refusal = platformCreditRefusal(availability);
+      if (refusal) return fail(402, refusal, INSUFFICIENT_CREDITS_CODE);
+    }
   }
 
   let response: Response;

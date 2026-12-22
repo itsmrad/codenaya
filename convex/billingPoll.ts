@@ -240,7 +240,8 @@ async function recordFindings(ctx: MutationCtx, customer: Doc<"billingCustomers"
 /**
  * A listed payment, or for Pro a subscription, that is live and may belong to the held checkout keeps
  * its lock. A succeeded payment already bound to another purchase of another session (a renewal, an
- * earlier top-up) is that purchase's, never this checkout's.
+ * earlier top-up) is that purchase's, never this checkout's, unless that purchase is quarantined: support
+ * has not decided whose payment it is.
  */
 async function blocksRelease(ctx: MutationCtx, finding: Finding, purchase: Doc<"billingPurchases">) {
   const mayBelong = finding.createdAt === undefined || finding.createdAt >= purchase._creationTime - PROVIDER_CLOCK_SKEW_MS;
@@ -249,7 +250,7 @@ async function blocksRelease(ctx: MutationCtx, finding: Finding, purchase: Doc<"
   if (finding.status !== "succeeded") return true;
   const bound = await ctx.db.query("billingPurchases")
     .withIndex("by_mode_and_paymentId", q => q.eq("mode", purchase.mode).eq("paymentId", finding.id)).unique();
-  return !bound || bound._id === purchase._id || bound.sessionId === purchase.sessionId;
+  return !bound || bound._id === purchase._id || bound.sessionId === purchase.sessionId || bound.state === "quarantined";
 }
 
 /**

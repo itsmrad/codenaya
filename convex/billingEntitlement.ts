@@ -66,18 +66,20 @@ async function readOwner(ctx: QueryCtx, userId: string, now: number) {
   else if (markers.enabled && markers.mode !== mode) console.warn(`${LOG} foreign_mode_marker: userId=${userId}`);
   const paidMode = markers.enabled && markers.mode === mode ? mode : null;
   const periodLots = paidMode ? await readPeriodLots(ctx, userId, paidMode, now) : [];
-  return { account, paidMode, periodLots, deleted, held };
+  return { account, paidMode, periodLots, deleted, held, inconsistentPaidMode: halfPaidMarker(account) || (markers.enabled && paidMode === null) };
 }
 
 /** The user's full view at `now`: what send and run start check, and what billing pages show. */
-export async function readAccountEntitlement(ctx: QueryCtx, userId: string, now: number): Promise<EntitlementView> {
-  const { account, paidMode, periodLots, deleted, held } = await readOwner(ctx, userId, now);
+export async function readAccountEntitlement(ctx: QueryCtx, userId: string, now: number, requireConsistentMode = false): Promise<EntitlementView> {
+  const { account, paidMode, periodLots, deleted, held, inconsistentPaidMode } = await readOwner(ctx, userId, now);
   // The exact capped set spending reads, so the display never exceeds what spend reaches.
   const activeLots = paidMode ? (await readActiveLots(ctx, userId, paidMode, now)).lots : [];
-  return accountAvailability(
+  const view = accountAvailability(
     { account, enabled: paidMode !== null, periodLots, activeLots, debt: account?.creditDebt ?? 0, deleted, held },
     now,
   );
+  // Credit authorization must never grant legacy availability while settlement reads foreign lots/debt.
+  return requireConsistentMode && inconsistentPaidMode ? { ...view, platformAllowed: false, creditsLeft: 0 } : view;
 }
 
 /**
@@ -85,11 +87,11 @@ export async function readAccountEntitlement(ctx: QueryCtx, userId: string, now:
  * is the server's: authorization never takes a caller's `now`. It writes nothing.
  */
 export const getForServer = mutation({
-  args: { internalKey: v.string(), userId: v.string() },
+  args: { internalKey: v.string(), userId: v.string(), requireConsistentMode: v.optional(v.boolean()) },
   returns: entitlementViewValidator,
-  handler: async (ctx, { internalKey, userId }) => {
+  handler: async (ctx, { internalKey, userId, requireConsistentMode }) => {
     validateInternalKey(internalKey);
-    return await readAccountEntitlement(ctx, userId, Date.now());
+    return await readAccountEntitlement(ctx, userId, Date.now(), requireConsistentMode);
   },
 });
 

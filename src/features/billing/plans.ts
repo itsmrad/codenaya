@@ -22,7 +22,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "free",
     name: "Free",
     priceUsdPerMonth: 0,
-    monthlyCredits: 300,
+    monthlyCredits: 20,
     dailyCreditCap: 60,
     allModels: false,
     canBuyTopUps: false,
