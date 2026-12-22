@@ -6,7 +6,7 @@ import { mutation, type MutationCtx, query, type QueryCtx } from "./_generated/s
 import { verifyAuth } from "./auth";
 import { ownerDeleted } from "./billing";
 import { deploymentBillingMode } from "./billingEnv";
-import { markPollDue } from "./billingPoll";
+import { markPollDue, schedulePollAfterControl } from "./billingPoll";
 import { hasActiveHold } from "./billingReversals";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -109,7 +109,7 @@ export const prepareControl = mutation({
       controlWriteUntil: writeUntil, controlResultAt: undefined,
     });
     // Also covers a route crash before recordControlResult.
-    await markPollDue(ctx, customer._id, false);
+    await schedulePollAfterControl(ctx, customer._id, writeUntil);
     return { kind: "call" as const, subscriptionRef: sub._id, subscriptionId: sub.subscriptionId, customerId: customer.customerId, revision, writeUntil };
   },
 });

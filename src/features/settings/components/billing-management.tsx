@@ -62,7 +62,7 @@ export const BillingManagement = ({ state, proUntilMs }: { state: Management; pr
   };
 
   const status = state.pending
-    ? "Your change is being confirmed. This can take about 30 minutes, and you can leave this page."
+    ? "Your change is being confirmed. This usually takes a minute or two, sometimes longer. You can leave this page."
     : busy
       ? "Working on it..."
       : error;

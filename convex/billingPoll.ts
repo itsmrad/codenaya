@@ -72,10 +72,24 @@ export async function markPollDue(ctx: MutationCtx, customerRef: Id<"billingCust
   });
 }
 
+/**
+ * The early poll of a claimed control: due as soon as a read may clear it, with one selection just after.
+ * The cron stays the fallback when that poll fails or finds more customers due than one batch.
+ */
+export async function schedulePollAfterControl(ctx: MutationCtx, customerRef: Id<"billingCustomers">, writeUntil: number): Promise<void> {
+  const customer = await ctx.db.get("billingCustomers", customerRef);
+  if (!customer) return;
+  await ctx.db.patch("billingCustomers", customerRef, { nextPollAt: Math.min(customer.nextPollAt ?? Infinity, writeUntil + 1) });
+  // A second later, so the selection never runs a fraction before the customer is due.
+  await ctx.scheduler.runAfter(writeUntil + 1000 - Date.now(), internal.billingPoll.selectPollTargets, {});
+}
+
 /** Undefined: nothing left to poll for. */
 async function pollDelay(ctx: MutationCtx, customer: Doc<"billingCustomers">, now: number) {
   const pending = await ctx.db.query("billingSubscriptions").withIndex("by_customerRef_and_controlPendingAt", q =>
     q.eq("customerRef", customer._id).gte("controlPendingAt", 0)).first();
+  // A poll inside a control's write window cannot clear it: stay due for the selection scheduled after it.
+  if (pending?.controlWriteUntil !== undefined && pending.controlWriteUntil >= now) return pending.controlWriteUntil + 1 - now;
   if (pending || customer.pendingPurchaseRef || customer.pollWindow) return ACTIVE_POLL_MS;
   const subscription = customer.activeSubscriptionRef && await ctx.db.get("billingSubscriptions", customer.activeSubscriptionRef);
   if (subscription?.status === "active") return (subscription.paidThrough ?? 0) - now < NEAR_EXPIRY_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
