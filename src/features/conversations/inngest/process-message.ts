@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
@@ -47,6 +48,7 @@ import { STUCK_FALLBACK_REPLY, createLoopGuard, stuckNote } from './loop-detecto
 import type { AgentModelChoice } from '../agent-models';
 import {
   type RunModel,
+  ModelChoiceError,
   ProviderKeyError,
   RUN_IMAGES_REFUSED_MESSAGE,
   isProviderKeyRejection,
@@ -101,12 +103,12 @@ import {
   markCutOffCalls,
   refuseCutOffCalls,
 } from './lib/output-limit';
-import { runCreditLimit } from "./lib/run-credit-limit";
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import {
   type MessageMode,
   PLAN_MODE,
+  SWARM_MODE,
   PLAN_MODE_PROMPT,
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
@@ -182,10 +184,11 @@ export const processMessage = inngest.createFunction(
       conversationId,
       projectId,
       message,
-      model,
-      mode,
+      model: requestedModel,
+      mode: requestedMode,
     } = event.data as MessageEvent;
-    const planMode = mode === PLAN_MODE;
+    let model = requestedModel;
+    let mode = requestedMode;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
@@ -205,6 +208,32 @@ export const processMessage = inngest.createFunction(
       throw new NonRetriableError("Conversation not found");
     }
 
+    // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
+    const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
+      internalKey, messageId, projectId, conversationId, runId, legacyStarted,
+    });
+    const budget: unknown = await step.run("get-run-credit-limit", async () => ({
+      version: 1, admission: creditLimitsEnforced() ? await claim() : null,
+    }));
+    let admittedLimit: number | null = null;
+    if (creditLimitsEnforced()) {
+      const current = budget as { version?: number; admission?: Awaited<ReturnType<typeof claim>> } | null;
+      const admission = current && typeof current === "object" && current.version === 1 && current.admission
+        ? current.admission : await step.run("claim-legacy-credit-admission", () => claim(true));
+      if (!admission.allowed) {
+        // A duplicate execution must never close or overwrite the admitted one.
+        if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
+          internalKey, messageId, content: admission.reason!, outcome: "error",
+        }));
+        return { success: false, messageId, conversationId };
+      }
+      model = admission.runModel;
+      mode = admission.mode;
+      admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
+    }
+
+    const planMode = mode === PLAN_MODE;
+
     // ─── Model and key ───
     //
     // Resolved in the function body, never in a step: a BYOK model closes over
@@ -219,7 +248,7 @@ export const processMessage = inngest.createFunction(
         choice: model && typeof model === "object" ? model : { modelId: model ?? "" },
       });
     } catch (error) {
-      if (!(error instanceof ProviderKeyError)) {
+      if (!(error instanceof ProviderKeyError) && !(error instanceof ModelChoiceError)) {
         throw error;
       }
       await step.run("ai-provider-key-unavailable", async () => {
@@ -233,8 +262,7 @@ export const processMessage = inngest.createFunction(
       return { success: false, messageId, conversationId };
     }
 
-    const creditLimit = await step.run("get-run-credit-limit", () =>
-      runCreditLimit(internalKey, projectId, runModel.metering.source));
+    const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
     let codingCostUsd = 0;
     const outOfCredits = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;

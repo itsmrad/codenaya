@@ -822,7 +822,9 @@ export const ConversationSidebar = ({
             />
           )}
           {/* Runs on the user's own key don't use credits. */}
-          {!agentModel.keyId && <LowCreditsNotice modelId={agentModel.modelId} />}
+          {(!agentModel.keyId || processingMessage?.creditAdmission?.swarm) && (
+            <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} continuingSwarm={processingMessage?.creditAdmission?.swarm === true} />
+          )}
           {slashMenu.open && (
             <SkillSlashMenu
               items={slashMenu.items}
