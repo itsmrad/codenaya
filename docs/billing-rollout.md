@@ -63,6 +63,8 @@ preflight development next --convex-env <(npx convex env list)
   is Infisical's copy, not what Vercel holds. Vercel does not show sensitive values again, so the
   deployed route's answer (smoke step 5) is the final proof there.
 - While checkout is off, `CODENAYA_BILLING_ENABLED` is the one Next line that may fail.
+- The comparison with Convex is required before top-ups are turned on. On its own, the reconciler
+  check passes without `DODO_PAYMENTS_TOP_UP_PRODUCT_ID`, because the name is optional there.
 - It cannot tell a wrong key from a right one. The smoke steps do.
 - For production, `npx convex env list --prod` reads live secrets: it needs the owner's explicit
   approval, and must never run without the pipe above.
@@ -96,7 +98,7 @@ Dodo dashboard, in test mode first. The live dashboard needs the owner's explici
 Business. The owner confirms each:
 
 - [ ] Merchant and payout eligibility, tax, refund terms, and the privacy and deletion wording
-      (deleted accounts' billing records are kept for 18 months).
+      (deleted accounts' billing records are kept for 18 months; requires #944).
 - [ ] Every smoke step below passed in test mode, on the commits being released.
 
 ## Turn-on order
@@ -112,10 +114,22 @@ Convex first, so nothing is sold before it can be settled.
 5. Next production deploy with checkout off. Needs the owner's explicit approval. Checkout must
    answer 404.
 6. Set `CODENAYA_BILLING_ENABLED` and redeploy: Vercel applies variables to new deployments only.
-   Needs the owner's explicit approval.
-7. One real purchase and its refund as the live smoke test. Needs the owner's explicit approval.
-8. Top-ups later, the same way, with `CODENAYA_BILLING_TOP_UPS_ENABLED`. Needs the owner's explicit
-   approval.
+   Needs the owner's explicit approval, which must accept the exposure described below
+   and settle the missing maintenance hold (Rollback).
+7. At once, one real purchase, checked with smoke step 3, then its refund. Needs the owner's explicit
+   approval. If the purchase is not fulfilled correctly, turn the flag off immediately (Rollback).
+8. Only after step 7 passes, replace the pricing page's waitlist with public links to billing. Needs
+   the owner's explicit approval.
+9. Top-ups later, with `CODENAYA_BILLING_TOP_UPS_ENABLED`, once the preflight's Next and Convex
+   comparison says `match` for the top-up product. Needs the owner's explicit approval.
+
+**Exposure between steps 6 and 7.** There is no approved-user gate. The flag opens checkout to
+everyone signed in: the route accepts them, and the billing page in Settings (requires #928) shows
+its purchase buttons. Another customer can therefore pay before the first live purchase is checked.
+Keep the time between the two steps short, and the public links off until step 7 passes.
+
+The same flag also starts the Free model restriction (requires #949): from step 6, Free accounts can
+pick only the default model, whether or not anyone has bought Pro. Turning it off lifts that again.
 
 ## Smoke steps
 
@@ -130,9 +144,10 @@ explicit approval.
 4. Replay the same webhook from Dodo: 200, and no second grant.
 5. Checkout answers 200 with a Dodo-hosted URL. A 503 means the Next config was refused; its log
    names the variable.
-6. Cancel: access lasts until the paid period ends. Uncancel restores renewal.
+6. Cancel: access lasts until the paid period ends. Uncancel restores renewal. Requires #942.
 7. Refund in the Dodo dashboard: the credits are revoked, and spent ones become debt.
 8. Delete an account that has a subscription: the provider subscription ends, nothing is granted later.
+   Requires #941 and #943.
 9. Practise the rollback below: checkout answers 404 while a pending payment still settles.
 
 ## Rollback
@@ -140,11 +155,25 @@ explicit approval.
 Turn off **new checkout only**. In production this needs the owner's explicit approval:
 
 1. Unset `CODENAYA_BILLING_ENABLED` on Vercel and redeploy. Checkout answers 404.
-2. Leave everything on Convex running: webhook, fulfillment, reversals, reconciliation, cancellation
-   and expiry. Checkouts already open can still be paid, and must settle.
-3. Do not remove any other billing variable on Convex or Next (cancel and portal use the Next ones),
+2. Restore the waitlist on the pricing page and remove any public link to billing.
+3. Leave everything on Convex running: webhook, fulfillment, reversals, reconciliation, expiry and
+   deletion recovery (requires #943). Checkouts already open can still be paid, and must settle.
+   Cancel (requires #942) and portal (requires #950) stay available on Next.
+4. Never turn off credit enforcement: leave `CREDIT_LIMITS_ENFORCED` set to `true`.
+5. Do not remove any other billing variable on Convex or Next (cancel and portal use the Next ones),
    nor the Dodo endpoint, products or key. Do not delete billing rows.
-4. Roll Next back only to a build that still reads paid entitlement, or paid users lose access.
+6. Roll Next back only to a build that still reads paid entitlement, or paid users lose access.
+
+**If fulfillment itself is unsafe** (wrong or duplicate grants), turning checkout off is not enough,
+because open checkouts and renewals still arrive. Pending purchases must then be queued durably under
+a separate maintenance hold, never acknowledged into a disabled worker. That hold does not exist in
+the code yet: the owner must have it built, or accept its absence, before step 6 of the turn-on order.
+In either case, and with the owner's explicit approval for each production step:
+
+- Keep the webhook receiver recording events, and tell affected customers their payment is pending.
+- Deploy a reviewed fix to Convex, then redrive each mapped dead-lettered receipt with
+  `billingQueue:redriveReceipt`.
+- Refund in Dodo any payment that cannot be fulfilled correctly.
 
 If Convex was misconfigured, fix it quickly: the receiver answers 503 and Dodo retries a delivery
 up to 8 times. After that only polling (requires #927) finds the event.
