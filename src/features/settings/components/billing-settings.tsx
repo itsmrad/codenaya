@@ -1,27 +1,17 @@
 "use client";
 
-import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { type CheckoutSku, startCheckout } from "@/features/billing/checkout";
+import { useBillingSummary } from "@/features/billing/hooks/use-billing-summary";
 import { formatCredits, PLANS, TOP_UP } from "@/features/billing/plans";
-import { useNow } from "@/hooks/use-now";
 
-import { api } from "../../../../convex/_generated/api";
-
-/** How often the summary is re-read on a fresh clock, so a period that ends shows as ended. */
-const CLOCK_MS = 60_000;
-
-/** The caller's billing summary. `now` isn't rounded down: a period that just started must show as started. */
-const useBillingSummary = (active = true) => {
-  const now = useNow(active, CLOCK_MS);
-  return useQuery(api.billingSummary.mine, active ? { now } : "skip");
-};
+import type { api } from "../../../../convex/_generated/api";
 
 const formatDate = (at: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(at);
 
@@ -95,6 +85,15 @@ export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; 
   const summary = useBillingSummary(enabled);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Back from checkout, the browser can restore this page as it was left: still pending.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   if (!enabled) {
     return (

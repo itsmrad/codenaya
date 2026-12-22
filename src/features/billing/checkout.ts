@@ -13,7 +13,7 @@ const CODE_MESSAGES: Record<string, string> = {
   on_hold: ON_HOLD_MESSAGE,
   checkout_unknown:
     "We couldn't confirm the checkout was created. Please wait a minute before trying again — if it keeps happening, contact support.",
-  checkout_pending: "You already have a checkout open. Finish it, or try again in a few minutes.",
+  checkout_pending: "You already have a checkout open. Finish that one first. If you left it unfinished, it can take about a day to clear.",
   already_subscribed: "You're already on Pro.",
   not_pro: "Credit top-ups are for Pro subscribers.",
   top_up_cap: "You've reached the limit of active top-ups.",

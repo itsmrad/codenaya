@@ -8,6 +8,8 @@ describe("checkoutErrorMessage", () => {
     expect(checkoutErrorMessage(403, "billing_on_hold")).toMatch(/on hold/);
     expect(checkoutErrorMessage(409, "on_hold")).toMatch(/on hold/);
     expect(checkoutErrorMessage(409, "top_up_cap")).toMatch(/limit/);
+    // An abandoned checkout keeps its lock for about a day.
+    expect(checkoutErrorMessage(409, "checkout_pending")).toMatch(/about a day/);
     // 502 alone reads "try again shortly"; an unconfirmed checkout asks the user to wait instead.
     expect(checkoutErrorMessage(502, "checkout_unknown")).toMatch(/wait a minute/);
   });
