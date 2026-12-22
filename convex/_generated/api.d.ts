@@ -32,6 +32,7 @@ import type * as checkpoints from "../checkpoints.js";
 import type * as conversations from "../conversations.js";
 import type * as credits from "../credits.js";
 import type * as crons from "../crons.js";
+import type * as envKeyRewrap from "../envKeyRewrap.js";
 import type * as envRefs from "../envRefs.js";
 import type * as envVars from "../envVars.js";
 import type * as errors from "../errors.js";
@@ -92,6 +93,7 @@ declare const fullApi: ApiFromModules<{
   conversations: typeof conversations;
   credits: typeof credits;
   crons: typeof crons;
+  envKeyRewrap: typeof envKeyRewrap;
   envRefs: typeof envRefs;
   envVars: typeof envVars;
   errors: typeof errors;
