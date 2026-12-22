@@ -895,7 +895,7 @@ export default defineSchema({
     .index("by_mode_and_customerId", ["mode", "customerId"])
     .index("by_mode_and_userId", ["mode", "userId"])
     .index("by_mode_and_nextPollAt", ["mode", "nextPollAt"])
-    .index("by_mode_and_cancellationRecoveryRequired_and_cancellationNextAttemptAt", ["mode", "cancellationRecoveryRequired", "cancellationNextAttemptAt"]),
+    .index("by_mode_and_cancellationRecoveryRequired_and_nextAttemptAt", ["mode", "cancellationRecoveryRequired", "cancellationNextAttemptAt"]),
 
   billingSubscriptions: defineTable({
     customerRef: v.id("billingCustomers"),
