@@ -3,15 +3,15 @@ import { z } from "zod";
 
 import { convex } from "@/lib/convex-client";
 import {
-  CREDIT_REFUSAL_MESSAGES,
   INSUFFICIENT_CREDITS_CODE,
   type RunSource,
-  creditRefusal,
-  creditStanding,
+  platformCreditRefusal,
+  creditLimitsEnforced,
   minRunCredits,
+  MIN_SWARM_CREDITS,
+  SWARM_CREDIT_MESSAGE,
 } from "@/features/billing/credits";
 import { MODEL_LIMIT_CODE, spendRefusal, spendRefusalMessage } from "@/features/billing/model-spend";
-import { PLANS } from "@/features/billing/plans";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 
 import {
@@ -173,8 +173,8 @@ const platformRunLabel = (model: RoutedModel) => runModelLabel({ id: model.id, l
  *
  * A promo model (ADR 0009) needs the caller's claim with a run left. The check
  * changes nothing; `promoKind` tells `takePromoRun` which run to take once the
- * send is known to go. Any other platform model needs credits left (ADR 0011);
- * between-step checks stop runs once their starting balance is spent.
+ * send is known to go. Every platform model needs credits left (ADR 0011). Ordinary runs stop at their
+ * starting budget; admitted swarms finish within their existing run bounds.
  * A model with a spend limit (ADR 0012), promo or not, needs room under it.
  *
  * Auto (#322) becomes the `task`'s route model (`autoRouteModel`: the admin's
@@ -192,6 +192,7 @@ export async function validateModelChoice({
   model,
   withImages = false,
   task = "build",
+  mode,
 }: {
   internalKey: string;
   userId: string;
@@ -199,12 +200,13 @@ export async function validateModelChoice({
   withImages?: boolean;
   /** Auto only: what the send is for (`classifyRun`). */
   task?: RunTask;
+  mode?: "plan" | "swarm";
 }): Promise<RunModelChoice & { promoKind?: PromoModelKind }> {
   const { keyId, modelId } = toChoice(model);
   if (!keyId) {
-    const [catalog, account] = await Promise.all([
+    const [catalog, availability] = await Promise.all([
       platformCatalog(internalKey),
-      convex.query(api.credits.getForServer, { internalKey, userId }),
+      creditLimitsEnforced() ? convex.mutation(api.billingEntitlement.getForServer, { internalKey, userId, requireConsistentMode: true }) : null,
     ]);
     const auto = modelId === AUTO_MODEL_ID;
     const configured = catalog.models.filter((m) => isPlatformConfigured(m.provider));
@@ -212,9 +214,14 @@ export async function validateModelChoice({
     const reached = auto
       ? await Promise.all(configured.map((m) => spendLimitReached({ internalKey, userId, model: m })))
       : [];
-    const creditsLeft = creditStanding(PLANS[account?.plan ?? "free"], account, Date.now()).left;
+    const creditsLeft = availability?.creditsLeft ?? Infinity;
+    const needed = (m: RoutedModel) => mode === "swarm" ? MIN_SWARM_CREDITS : minRunCredits(m.pricing);
+    const initialRefusal = availability && platformCreditRefusal(availability, mode === "swarm" ? MIN_SWARM_CREDITS : 1);
+    if (initialRefusal) {
+      throw new ModelChoiceError(availability?.platformAllowed && mode === "swarm" ? SWARM_CREDIT_MESSAGE : initialRefusal, 402, INSUFFICIENT_CREDITS_CODE);
+    }
     const affordable = (m: RoutedModel) =>
-      process.env.CREDIT_LIMITS_ENFORCED !== "true" || minRunCredits(m.pricing) <= creditsLeft;
+      !creditLimitsEnforced() || needed(m) <= creditsLeft;
     const eligible = configured.filter((m, i) => !reached[i] && affordable(m));
     let routed = auto ? autoRouteModel(
       eligible,
@@ -234,8 +241,8 @@ export async function validateModelChoice({
         catalog.autoModelIds,
       );
       if (unaffordable && !affordable(unaffordable)) {
-        const refusal = creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now(), minRunCredits(unaffordable.pricing));
-        if (refusal) throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+        const refusal = availability && platformCreditRefusal(availability, needed(unaffordable));
+        if (refusal) throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
       }
     }
     if (auto && withImages && !routed) {
@@ -263,15 +270,16 @@ export async function validateModelChoice({
     }
     await refuseOverSpendLimit({ internalKey, userId, model });
     if (promoKind) {
+      requirePlatformPricing(model);
       return { ...choice, promoKind };
     }
-    // Usage is always recorded; the cap only applies once billing is live (#105).
+    // Development remains opt-in; production always enforces.
     const refusal =
-      process.env.CREDIT_LIMITS_ENFORCED === "true" &&
-      creditRefusal(PLANS[account?.plan ?? "free"], account, Date.now(), minRunCredits(model.pricing));
+      availability && platformCreditRefusal(availability, needed(model));
     if (refusal) {
-      throw new ModelChoiceError(CREDIT_REFUSAL_MESSAGES[refusal], 402, INSUFFICIENT_CREDITS_CODE);
+      throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
     }
+    requirePlatformPricing(model);
     return choice;
   }
 
@@ -492,7 +500,8 @@ export async function resolveRunModel({
     // A title is no reason to fail the run: without the utility route's key
     // it is written by the run's own model.
     const utility = utilityModel(catalog);
-    const title = isPlatformConfigured(utility.provider) ? utility : model;
+    requirePlatformPricing(model);
+    const title = isPlatformConfigured(utility.provider) && (!creditLimitsEnforced() || utility.pricing) ? utility : model;
     return {
       coding: (temperature) => platformAgentModel(model.provider, model.providerModelId, temperature),
       codingModel: { id: model.id, label: platformRunLabel(model) },
@@ -605,4 +614,11 @@ function errorText(error: unknown, depth = 0): string {
   return [message, status, errorText(cause, depth + 1), errorText(inner, depth + 1)]
     .filter((part) => part !== undefined && part !== "")
     .join(" ");
+}
+
+/** Unknown provider cost cannot be treated as free platform inference. */
+function requirePlatformPricing(model: RoutedModel) {
+  if (creditLimitsEnforced() && !model.pricing) {
+    throw new ModelChoiceError("Pricing for this platform model is unavailable. Pick another model or use your own key.", 503, "model_pricing_unavailable");
+  }
 }
