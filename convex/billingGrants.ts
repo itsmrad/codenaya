@@ -48,6 +48,19 @@ const validTerms = ({ sourceKey, kind, quantity, expiresAt, serviceStart, servic
 type Grant = Doc<"billingGrants">;
 type Mode = Grant["mode"];
 
+/**
+ * An account's paid markers as entitlement reads them: enabled only when both
+ * are set. A half-set pair reports its mode (or null) so the caller can flag it.
+ */
+export const paidCreditsState = (account: Doc<"creditAccounts"> | null): { enabled: boolean; mode: Mode | null } => ({
+  enabled: account?.paidCreditsVersion === 1 && account.paidCreditsMode !== undefined,
+  mode: account?.paidCreditsMode ?? null,
+});
+
+/** Whether `account` carries exactly one of the two paid markers. */
+export const halfPaidMarker = (account: Doc<"creditAccounts"> | null) =>
+  (account?.paidCreditsVersion === undefined) !== (account?.paidCreditsMode === undefined);
+
 /** Marks a lot whose write leaves nothing unspent, so it leaves the active-lot index. */
 export const exhaustedIf = (lot: Parameters<typeof lotUnspent>[0]) => (lotUnspent(lot) === 0 ? { exhausted: true as const } : {});
 
@@ -102,7 +115,8 @@ export const countActiveLots = async (ctx: QueryCtx, userId: string, mode: Mode,
  * The user's unexpired, unexhausted `mode` lots, at most cap + 1 per kind in
  * spending order. Lots past a cap expire no earlier than those read, so the
  * walk stops at the first capped kind: no later kind is spent while it may
- * hold unread credits.
+ * hold unread credits. A next period's lot settled early is read (and counts
+ * toward the cap) but `lotRemaining` holds it back until its serviceStart.
  */
 export async function readActiveLots(ctx: QueryCtx, userId: string, mode: Mode, now: number) {
   const lots: Grant[] = [];
