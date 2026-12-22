@@ -94,7 +94,12 @@ export async function createDodoPortal(
     if (typeof body.link !== "string") return null;
     const url = new URL(body.link);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !hosts.includes(url.hostname) || body.link !== body.link.trim()) return null;
+      body.link !== body.link.trim()) return null;
+    if (!hosts.includes(url.hostname)) {
+      // The hostname alone, to approve it by: the link is a bearer session.
+      console.error("[billingPortal] portal host not approved", url.hostname);
+      return null;
+    }
     return { url: url.href };
   } catch {
     // Provider errors may contain credentials or the bearer session URL.

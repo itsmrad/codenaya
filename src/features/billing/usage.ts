@@ -57,6 +57,9 @@ export const formatResetTime = (at: number, timeZone?: string) =>
     timeZone,
   }).format(at);
 
+/** A billing date in the viewer's time zone, e.g. "Dec 9, 2026". */
+export const formatBillingDate = (at: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(at);
+
 /** A finished run's cost chip, e.g. "≈ $0.04"; null when it cost no credits. */
 export const runCostLabel = (credits: number | null | undefined) =>
   credits ? `≈ $${(credits * CREDIT_VALUE_USD).toFixed(2)}` : null;

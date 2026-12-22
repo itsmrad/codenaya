@@ -1,8 +1,11 @@
+import type { UserIdentity } from "convex/server";
 import { v } from "convex/values";
 import { canUncancel, CONTROL_WRITE_WINDOW_MS } from "../src/features/billing/subscription-controls";
-import { mutation, type MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { mutation, type MutationCtx, query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { ownerDeleted } from "./billing";
+import { deploymentBillingMode } from "./billingEnv";
 import { markPollDue } from "./billingPoll";
 import { hasActiveHold } from "./billingReversals";
 import { appError } from "./errors";
@@ -13,6 +16,68 @@ async function authorize(ctx: MutationCtx, internalKey: string) {
   validateInternalKey(internalKey);
   return await verifyAuth(ctx);
 }
+
+type Customer = Doc<"billingCustomers">;
+
+/** The caller's live customer in `mode`; null when it is missing, foreign or deleted. */
+async function ownedCustomer(ctx: QueryCtx, identity: UserIdentity, mode: Customer["mode"]) {
+  const customer = await ctx.db.query("billingCustomers").withIndex("by_mode_and_userId", q =>
+    q.eq("mode", mode).eq("userId", identity.subject)).unique();
+  return !customer || customer.ownerTokenIdentifier !== identity.tokenIdentifier || customer.userId !== identity.subject ||
+    await ownerDeleted(ctx, customer) ? null : customer;
+}
+
+async function currentSubscription(ctx: QueryCtx, customer: Customer) {
+  const sub = customer.activeSubscriptionRef && await ctx.db.get("billingSubscriptions", customer.activeSubscriptionRef);
+  return !sub || sub.customerRef !== customer._id || sub.mode !== customer.mode ? null : sub;
+}
+
+const isHeld = async (ctx: QueryCtx, customer: Customer) => customer.hold === true || await hasActiveHold(ctx, customer._id);
+
+const resumable = (sub: Doc<"billingSubscriptions">, held: boolean, now: number) => canUncancel({
+  deleted: false, held, renewable: sub.controlRenewable === true, cancelAt: sub.cancelAt, paidThrough: sub.paidThrough,
+}, now);
+
+/**
+ * What the Billing tab shows and offers for the caller's subscription. Display
+ * state only, never provider ids or lease data. `now` is the client's clock:
+ * `prepareControl` decides again on the server's.
+ */
+export const mine = query({
+  args: { now: v.number() },
+  returns: v.object({
+    hasBillingAccount: v.boolean(),
+    renewal: v.union(v.literal("none"), v.literal("renews"), v.literal("ends")),
+    /** When it renews or ends; null when `renewal` is "none". */
+    dateMs: v.union(v.number(), v.null()),
+    pending: v.boolean(),
+    canCancel: v.boolean(),
+    canResume: v.boolean(),
+  }),
+  handler: async (ctx, { now }) => {
+    const identity = await verifyAuth(ctx);
+    const mode = deploymentBillingMode();
+    const customer = mode && await ownedCustomer(ctx, identity, mode);
+    const none = { hasBillingAccount: false, renewal: "none" as const, dateMs: null, pending: false, canCancel: false, canResume: false };
+    if (!customer?.customerId) return none;
+    const sub = await currentSubscription(ctx, customer);
+    if (!sub) return { ...none, hasBillingAccount: true };
+    const pending = sub.controlPendingAt !== undefined;
+    const ending = sub.cancelAt !== undefined || sub.status === "cancelled" || sub.status === "expired";
+    // Not renewable without ending (a failed renewal, say): claim neither, but still offer cancel.
+    const known = ending || sub.controlRenewable !== false;
+    const dateMs = known && sub.paidThrough !== undefined && sub.paidThrough > now ? sub.paidThrough : null;
+    return {
+      hasBillingAccount: true,
+      renewal: dateMs === null ? "none" as const : ending ? "ends" as const : "renews" as const,
+      dateMs,
+      pending,
+      canCancel: !pending && !ending,
+      canResume: !pending && resumable(sub, await isHeld(ctx, customer), now),
+    };
+  },
+});
+
 const operation = v.union(v.literal("cancel"), v.literal("uncancel"), v.literal("portal"));
 const code = v.union(v.literal("not_subscribed"), v.literal("on_hold"), v.literal("control_pending"), v.literal("expired"), v.literal("unavailable"));
 const refused = (code: "not_subscribed" | "on_hold" | "control_pending" | "expired" | "unavailable") => ({ kind: "refused" as const, code });
@@ -24,20 +89,17 @@ export const prepareControl = mutation({
   }), v.object({ kind: v.literal("portal"), customerId: v.string() })),
   handler: async (ctx, args) => {
     const identity = await authorize(ctx, args.internalKey);
-    const customer = await ctx.db.query("billingCustomers").withIndex("by_mode_and_userId", q =>
-      q.eq("mode", args.mode).eq("userId", identity.subject)).unique();
-    if (!customer || customer.ownerTokenIdentifier !== identity.tokenIdentifier || customer.userId !== identity.subject ||
-      await ownerDeleted(ctx, customer)) return refused("unavailable");
+    const customer = await ownedCustomer(ctx, identity, args.mode);
+    if (!customer) return refused("unavailable");
     if (args.operation === "portal") return customer.customerId
       ? { kind: "portal" as const, customerId: customer.customerId } : refused("unavailable");
-    const sub = customer.activeSubscriptionRef && await ctx.db.get("billingSubscriptions", customer.activeSubscriptionRef);
-    if (!sub || sub.customerRef !== customer._id || sub.mode !== args.mode || !customer.customerId) return refused("not_subscribed");
+    const sub = await currentSubscription(ctx, customer);
+    if (!sub || !customer.customerId) return refused("not_subscribed");
     if (sub.controlPendingAt !== undefined) return refused("control_pending");
     if (args.operation === "uncancel") {
-      const held = customer.hold || await hasActiveHold(ctx, customer._id);
+      const held = await isHeld(ctx, customer);
       if (held) return refused("on_hold");
-      if (!canUncancel({ deleted: false, held, renewable: sub.controlRenewable === true,
-        cancelAt: sub.cancelAt, paidThrough: sub.paidThrough }, Date.now())) return refused("expired");
+      if (!resumable(sub, held, Date.now())) return refused("expired");
     }
     const revision = (sub.controlRevision ?? 0) + 1;
     const now = Date.now();

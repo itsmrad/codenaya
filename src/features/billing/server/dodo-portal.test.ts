@@ -58,13 +58,20 @@ it("creates no session when the customer read fails", async () => {
   expect(fetchImpl).toHaveBeenCalledTimes(1);
 });
 it.each([
-  "http://portal.test.invalid/s", "https://portal.test.invalid.evil.invalid/s",
-  "https://evil.invalid/s", "https://portal.test.invalid:444/s", "https://user:pass@portal.test.invalid/s",
-  "https://portal.test.invalid./s", "/session", "garbage", "javascript:alert(1)", ` ${link}`,
+  "http://portal.test.invalid/s", "https://portal.test.invalid:444/s", "https://user:pass@portal.test.invalid/s",
+  "http://evil.invalid/s", "https://user:pass@evil.invalid/s", "/session", "garbage", "javascript:alert(1)", ` ${link}`,
 ])("withholds unsafe link %s", async url => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
   expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toBeNull();
 });
+it.each(["portal.test.invalid.evil.invalid", "evil.invalid", "portal.test.invalid."])(
+  "withholds a link on the unlisted host %s, logging the hostname alone", async host => {
+    DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
+    const url = `https://${host}/session/dummy-canary?token=dummy-canary`;
+    expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toBeNull();
+    expect(vi.mocked(console.error).mock.calls).toEqual([["[billingPortal] portal host not approved", host]]);
+    vi.mocked(console.error).mockClear();
+  });
 it("does not borrow the other mode's hosts or permit unsafe customer paths", async () => {
   DODO_PORTAL_HOSTS.live_mode = ["portal.test.invalid"];
   const fetchImpl = vi.fn<typeof fetch>();
@@ -79,6 +86,8 @@ it("refuses foreign returned host even if approved in the other mode", async () 
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
   DODO_PORTAL_HOSTS.live_mode = ["portal.live.invalid"];
   expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: "https://portal.live.invalid/s" })))).toBeNull();
+  expect(vi.mocked(console.error).mock.calls).toEqual([["[billingPortal] portal host not approved", "portal.live.invalid"]]);
+  vi.mocked(console.error).mockClear();
 });
 it.each([301, 302, 307, 308, 400, 500])("refuses %s without retrying or following redirects", async status => {
   DODO_PORTAL_HOSTS.test_mode = ["portal.test.invalid"];
