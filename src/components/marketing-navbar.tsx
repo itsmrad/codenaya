@@ -37,7 +37,7 @@ const isActive = (pathname: string, href: string) =>
 /** Plain ink links; a line draws itself under the one you point at. */
 const navLink =
   "flex items-center gap-2 rounded-sm bg-[linear-gradient(currentColor,currentColor)] bg-[length:0_2px] bg-[position:0_88%] bg-no-repeat py-1.5 text-base font-medium text-foreground outline-none transition-[background-size] duration-200 ease-out hover:bg-[length:100%_2px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-transparent motion-reduce:transition-none";
-const navButton = "h-10 rounded-lg px-4 text-base font-medium";
+const navButton = "h-10 rounded-sm px-4 text-base font-medium";
 
 /** The current section is marked with the accent: a 6px dot, as status is elsewhere. */
 const ActiveDot = () => <span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full bg-brand" />;
