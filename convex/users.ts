@@ -18,6 +18,7 @@ import {
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
+import { stopOwnerBotRuns } from "./bots";
 import { bumpEnvGeneration } from "./runtimeHandles";
 
 /**
@@ -155,6 +156,7 @@ export const markDeleted = internalMutation({
     }
 
     await markBillingDeleted(ctx, clerkUserId, now);
+    await stopOwnerBotRuns(ctx, clerkUserId);
 
     // Hide the first page of projects (and their share links) in this same
     // transaction; a larger account continues from a cursor in the purge.

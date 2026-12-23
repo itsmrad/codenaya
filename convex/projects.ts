@@ -12,6 +12,7 @@ import {
 } from "./_generated/server";
 import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint } from "./checkpoints";
 import { verifyAuth } from "./auth";
+import { stopProjectBotRuns } from "./bots";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { deleteProjectBatch } from "./projectCascade";
@@ -494,6 +495,7 @@ export const remove = mutation({
     await getOwnedProject(ctx, args.id, identity.subject);
 
     await ctx.db.patch("projects", args.id, { deletingAt: Date.now() });
+    await stopProjectBotRuns(ctx, args.id);
     await bumpEnvGeneration(ctx, args.id);
     await ctx.scheduler.runAfter(0, internal.projects.deleteBatch, {
       id: args.id,

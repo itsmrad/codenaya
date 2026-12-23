@@ -302,6 +302,30 @@ export const importInfoValidator = v.object({
   envVarNames: v.array(v.string()),
 });
 
+/** What an owner sets on a bot (ADR 0017); limits in src/features/bots/limits.ts. */
+export const botFieldsValidator = v.object({
+  name: v.string(),
+  // A glyph name; the UI falls back to a default for one it doesn't know.
+  mark: v.optional(v.string()),
+  instructions: v.string(),
+  /** `keyId` means the owner's own key; without it the platform runs the model. */
+  model: v.object({ keyId: v.optional(v.id("aiProviderKeys")), modelId: v.string() }),
+  // Allowlists, bounded by what the project has. A name or id that no longer resolves grants nothing.
+  toolNames: v.array(v.string()),
+  skillKeys: v.array(v.string()),
+  connectionIds: v.array(v.id("projectConnections")),
+  creditsPerRun: v.number(),
+  creditsPerDay: v.number(),
+  enabled: v.boolean(),
+});
+
+/** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
+export const botRunStoppedByValidator = v.union(
+  v.literal("owner"),
+  v.literal("user_message"),
+  v.literal("limit"),
+);
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -480,6 +504,8 @@ export default defineSchema({
     projectId: v.id("projects"),
     title: v.string(),
     updatedAt: v.number(),
+    // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
+    botId: v.optional(v.id("bots")),
   }).index("by_project", ["projectId"]),
 
   messages: defineTable({
@@ -552,6 +578,56 @@ export default defineSchema({
     .index("by_message_and_taskId", ["messageId", "taskId"])
     .index("by_project", ["projectId"])
     .index("by_ownerId_and_platform_and_status", ["ownerId", "platform", "status"]),
+
+  // ─── Bots (ADR 0017) ───
+  bots: defineTable(botFieldsValidator.extend({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // Back to 0 after a completed run, and when the owner switches the bot on again.
+    consecutiveFailures: v.number(),
+    // The owner's last edit; a run compares it to notice a changed bot.
+    updatedAt: v.number(),
+  })).index("by_projectId", ["projectId"]),
+
+  /**
+   * One row per admitted bot run: the limits are counted here and a run is
+   * stopped here. The run itself is an ordinary assistant message. Rows outlive
+   * their bot, and go with the project.
+   */
+  botRuns: defineTable({
+    botId: v.id("bots"),
+    botName: v.string(),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // One start per bot and key, however often it is retried.
+    dedupeKey: v.string(),
+    // The run that handed work to this one, and the first run of the chain; both unset on that first run.
+    parentRunId: v.optional(v.id("botRuns")),
+    rootRunId: v.optional(v.id("botRuns")),
+    depth: v.number(),
+    // "running" from admission on; the other three are final.
+    status: v.union(
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed"),
+      v.literal("stopped"),
+    ),
+    stoppedBy: v.optional(botRunStoppedByValidator),
+    error: v.optional(v.string()),
+    endedAt: v.optional(v.number()),
+    // The bot's per-run cap at admission; counts toward its daily credits.
+    reservedCredits: v.number(),
+    // Set once the run's conversation and assistant message exist.
+    conversationId: v.optional(v.id("conversations")),
+    messageId: v.optional(v.id("messages")),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
+    .index("by_ownerId_and_status", ["ownerId", "status"])
+    .index("by_projectId_and_status", ["projectId", "status"])
+    .index("by_rootRunId", ["rootRunId"])
+    .index("by_conversationId", ["conversationId"])
+    .index("by_messageId", ["messageId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a
   // message can only attach its sender's own images. Deleted with the project.

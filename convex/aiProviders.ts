@@ -59,6 +59,21 @@ async function assertKeyOwner(
   return key;
 }
 
+/** Refuses a model its provider doesn't offer, or a key that isn't the user's. */
+export async function assertModelChoice(
+  ctx: QueryCtx | MutationCtx,
+  { keyId, modelId }: { keyId?: Id<"aiProviderKeys">; modelId: string },
+  userId: string,
+) {
+  const allowed = keyId
+    ? modelIdsFor(await assertKeyOwner(ctx, keyId, userId)).includes(modelId)
+    : // The platform's models depend on the Next env; a stale id falls back there.
+      modelId.length > 0 && modelId.length <= MAX_MODEL_ID_LENGTH;
+  if (!allowed) {
+    throw appError("INVALID_ARGUMENT", "Model is not available for this provider");
+  }
+}
+
 const getPreferencesRow = (ctx: QueryCtx, userId: string) =>
   ctx.db
     .query("userAiPreferences")
@@ -127,15 +142,7 @@ export const setPreferences = mutation({
   handler: async (ctx, { defaultKeyId, defaultModelId }) => {
     const identity = await verifyAuth(ctx);
 
-    const allowed = defaultKeyId
-      ? modelIdsFor(await assertKeyOwner(ctx, defaultKeyId, identity.subject)).includes(
-          defaultModelId,
-        )
-      : // The platform's models depend on the Next env; a stale id falls back there.
-        defaultModelId.length > 0 && defaultModelId.length <= MAX_MODEL_ID_LENGTH;
-    if (!allowed) {
-      throw appError("INVALID_ARGUMENT", "Model is not available for this provider");
-    }
+    await assertModelChoice(ctx, { keyId: defaultKeyId, modelId: defaultModelId }, identity.subject);
 
     const preferences = await getPreferencesRow(ctx, identity.subject);
     const fields = { defaultKeyId, defaultModelId, updatedAt: Date.now() };

@@ -1,0 +1,72 @@
+/**
+ * Hard limits on bots and their runs (ADR 0017), and what a bot's fields may hold.
+ *
+ * Plain TS with no imports, so Convex and the UI enforce the same rules.
+ */
+
+/** Bot runs that may start below the first one in a chain: depths 0, 1 and 2. */
+export const MAX_BOT_DEPTH = 2;
+/** Runs in one chain, the first included. */
+export const MAX_RUNS_PER_CHAIN = 5;
+export const MAX_PARALLEL_RUNS_PER_OWNER = 2;
+/** Per UTC day. */
+export const MAX_RUNS_PER_BOT_PER_DAY = 20;
+export const MAX_BOTS_PER_PROJECT = 10;
+/** Failed runs in a row that switch a bot off. */
+export const FAILURES_TO_DISABLE = 3;
+
+export const BOT_NAME_MAX_LENGTH = 60;
+export const BOT_MARK_MAX_LENGTH = 40;
+export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
+export const DEDUPE_KEY_MAX_LENGTH = 200;
+export const RUN_ERROR_MAX_LENGTH = 500;
+
+/**
+ * The agent tools a bot may be given, by name: reading, searching and editing
+ * the project's files. Anything else is refused, so a new agent tool stays
+ * out of bots until it is added here. Skills and connections are picked separately.
+ */
+export const BOT_TOOLS: ReadonlySet<string> = new Set([
+  "listFiles",
+  "readFiles",
+  "searchFiles",
+  "writeFiles",
+  "createFiles",
+  "updateFile",
+  "editFile",
+  "createFolder",
+  "renameFile",
+  "deleteFiles",
+]);
+
+const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
+
+/** Returns the first reason the bot is invalid, or null when it is valid. */
+export function validateBot(bot: {
+  name: string;
+  mark?: string;
+  instructions: string;
+  toolNames: string[];
+  creditsPerRun: number;
+  creditsPerDay: number;
+}): string | null {
+  if (bot.name.length < 1 || bot.name.length > BOT_NAME_MAX_LENGTH) {
+    return `Bot name must be 1-${BOT_NAME_MAX_LENGTH} characters`;
+  }
+  if (bot.mark && bot.mark.length > BOT_MARK_MAX_LENGTH) {
+    return `Bot mark must be at most ${BOT_MARK_MAX_LENGTH} characters`;
+  }
+  if (bot.instructions.length < 1 || bot.instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
+    return `Bot instructions must be 1-${BOT_INSTRUCTIONS_MAX_LENGTH.toLocaleString("en-US")} characters`;
+  }
+  if (bot.toolNames.some((name) => !BOT_TOOLS.has(name))) {
+    return "Bots can only use the tools that read, search and edit project files";
+  }
+  if (!isCreditCap(bot.creditsPerRun) || !isCreditCap(bot.creditsPerDay)) {
+    return "Credit limits must be whole numbers above zero";
+  }
+  if (bot.creditsPerRun > bot.creditsPerDay) {
+    return "The credit limit per run can't be higher than the limit per day";
+  }
+  return null;
+}
