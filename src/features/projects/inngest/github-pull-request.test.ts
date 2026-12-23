@@ -328,6 +328,12 @@ describe("opening and updating a pull request", () => {
     expect(gh.opened[0]).toMatchObject({ title: "My title", body: "My words" });
   });
 
+  it("writes the title itself when it is left empty", async () => {
+    await addRun("Make it blue", { "index.html": "v2" });
+    await send({ pullRequest: { title: "" } });
+    expect(gh.opened[0].title).toBe("Make it blue");
+  });
+
   it("updates the open pull request with only the new runs", async () => {
     await addRun("One", { "index.html": "v2" });
     await send();
@@ -712,6 +718,11 @@ describe("refusals say what to do", () => {
       "the branch name is taken",
       () => { gh.git.createRef.mockRejectedValue(refuse(422, "Reference already exists")); },
       /branch name codenaya-pr-\w+ is already taken/,
+    ],
+    [
+      "GitHub refuses the pull request for another reason",
+      () => { gh.pulls.create.mockRejectedValue(refuse(422, "Validation Failed: base is not allowed")); },
+      /^GitHub refused these changes on acme\/app\. Check/,
     ],
   ])("when %s", async (_, arrange, message) => {
     arrange();

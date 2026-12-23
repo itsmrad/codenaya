@@ -420,7 +420,7 @@ async function buildPullRequest(
     }
 
     const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
-    const title = input.title ?? pullRequestTitle(facts);
+    const title = input.title || pullRequestTitle(facts);
     // An update appends its own facts; the description may have been edited.
     const body = (!record && input.body) || pullRequestBody(facts);
 

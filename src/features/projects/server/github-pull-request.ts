@@ -274,6 +274,12 @@ export function explainGithubError(error: unknown, repo: string): unknown {
       `${repo} wasn't found on GitHub. It may have been renamed or deleted, or your account lost access.`
     );
   }
+  // GitHub understood the request and said no; the same one again won't pass.
+  if (error.status === 422) {
+    return final(
+      `GitHub refused these changes on ${repo}. Check the repository's rules for branches and pull requests, then try again.`
+    );
+  }
   if (error.status !== 403 || error.response?.headers["x-ratelimit-remaining"] === "0") {
     return error;
   }
