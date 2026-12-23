@@ -26,6 +26,7 @@ import type * as billingOperator from "../billingOperator.js";
 import type * as billingPoll from "../billingPoll.js";
 import type * as billingQueue from "../billingQueue.js";
 import type * as billingReconcile from "../billingReconcile.js";
+import type * as billingRetention from "../billingRetention.js";
 import type * as billingReversals from "../billingReversals.js";
 import type * as billingSummary from "../billingSummary.js";
 import type * as billingWebhook from "../billingWebhook.js";
@@ -90,6 +91,7 @@ declare const fullApi: ApiFromModules<{
   billingPoll: typeof billingPoll;
   billingQueue: typeof billingQueue;
   billingReconcile: typeof billingReconcile;
+  billingRetention: typeof billingRetention;
   billingReversals: typeof billingReversals;
   billingSummary: typeof billingSummary;
   billingWebhook: typeof billingWebhook;
