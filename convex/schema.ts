@@ -324,6 +324,8 @@ export default defineSchema({
   users: defineTable({
     clerkUserId: v.string(),
     email: v.optional(v.string()),
+    /** Clerk's status for `email` itself, from the webhook. Unset: not known yet. */
+    emailVerified: v.optional(v.boolean()),
     name: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
