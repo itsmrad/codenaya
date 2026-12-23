@@ -33,6 +33,7 @@ export const readFileContent = async (ctx: QueryCtx, file: Doc<"files">) =>
  * deleted file). Clears the legacy field too, so no read falls back to stale
  * text. Pass the stored doc, not one already merged with its content.
  * Leaves `files.updatedAt` alone (nothing reads it), so lists don't re-run.
+ * Returns the row as it was, null if there was none.
  */
 export const writeFileContent = async (
   ctx: MutationCtx,
@@ -50,6 +51,7 @@ export const writeFileContent = async (
   if (file.content !== undefined) {
     await ctx.db.patch("files", file._id, { content: undefined });
   }
+  return row;
 };
 
 /** The content row of a file this transaction just created (no lookup needed). */

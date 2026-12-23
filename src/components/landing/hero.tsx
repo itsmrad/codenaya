@@ -37,7 +37,7 @@ export const LandingHero = ({ githubStars }: { githubStars: number | null }) => 
         </div>
 
         <div className="relative mx-auto max-w-5xl">
-          <motion.ul {...enter(0.1)} className="flex flex-wrap justify-center gap-x-1 gap-y-2">
+          <motion.ul {...enter(0.1)} className="flex flex-wrap justify-center gap-x-5 gap-y-2">
             {CHIPS.map((chip) => (
               <li key={chip} className="text-xs text-muted-foreground">
                 {chip}

@@ -62,7 +62,7 @@ export const CodeEditor = ({
         languageExtension,
         readOnly
           ? EditorState.readOnly.of(true)
-          : [suggestion(fileName), quickEdit(), selectionTooltip(fileName), keymap.of([indentWithTab])],
+          : [suggestion(fileName), quickEdit(fileName), selectionTooltip(fileName), keymap.of([indentWithTab])],
         minimap(),
         indentationMarkers(),
         EditorView.contentAttributes.of({ "aria-label": `Editor: ${fileName}` }),

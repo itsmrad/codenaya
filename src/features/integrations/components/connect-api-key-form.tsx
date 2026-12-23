@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { getProvider, offeredAuthModes } from "../catalog";
 import type { CustomServerPrefill } from "../community-catalog";
 import {
@@ -213,7 +214,7 @@ const OAuthConnectPanel = ({
               Authorise with {displayName}
             </p>
             {isRecommended && (
-              <span className="inline-flex items-center rounded-md bg-success-surface px-1.5 py-0.5 text-[10px] font-medium text-success">
+              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 Recommended
               </span>
             )}
@@ -311,6 +312,7 @@ export const ConnectApiKeyForm = ({
               serverUrl: isCustom ? value.serverUrl.trim() : undefined,
               projectId,
             },
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<ConnectSuccess & { ok: true }>();
 

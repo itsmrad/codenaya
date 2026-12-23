@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { useProjectCommands } from "@/lib/command-palette";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
@@ -112,7 +113,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   ) => {
     setGithubNotLinked(false);
     try {
-      const result = await ky.post(url, { json }).json<{ upToDate?: boolean }>();
+      const result = await ky.post(url, { json, timeout: SERVER_ROUTE_TIMEOUT_MS }).json<{ upToDate?: boolean }>();
 
       toast.success(result.upToDate ? "Already up to date" : messages.started);
     } catch (error) {

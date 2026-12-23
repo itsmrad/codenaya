@@ -38,6 +38,8 @@ const clerkAppearance = {
     navbarButton: { '&[data-active="true"]': { color: "var(--brand-text)" } },
     profileSectionPrimaryButton: { color: "var(--brand-text)" },
     menuButton__connectedAccounts: { color: "var(--brand-text)" },
+    // Clerk forces white on its solid danger buttons; night's --destructive is light.
+    button: { '&[data-variant="solid"][data-color="danger"]': { color: "var(--destructive-foreground)" } },
   },
 };
 

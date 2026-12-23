@@ -3,7 +3,7 @@ import type { ITheme } from "@xterm/xterm";
 // Day and night ANSI palettes, derived from the scene colours. Every colour is at
 // least 4.5:1 on the card and well surfaces (theme-contrast.test.ts). The
 // background is transparent so the terminal sits on its panel's own surface.
-export const darkTheme: ITheme = {
+const darkTheme: ITheme = {
   background: "#00000000",
   foreground: "#dce8ff",
   cursor: "#dce8ff",
@@ -27,7 +27,7 @@ export const darkTheme: ITheme = {
   brightWhite: "#ffffff",
 };
 
-export const lightTheme: ITheme = {
+const lightTheme: ITheme = {
   background: "#00000000",
   foreground: "#0e1526",
   cursor: "#0e1526",

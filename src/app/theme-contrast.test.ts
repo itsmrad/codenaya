@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EDITOR_PALETTES } from "@/features/editor/extensions/theme";
 import { getTerminalTheme } from "@/lib/terminal-theme";
 
-const css = readFileSync(join(__dirname, "globals.css"), "utf8");
+const css = readFileSync(join(__dirname, "globals.css"), "utf8").replace(/\r\n/g, "\n");
 
 /** The hex tokens declared in the block that opens with `selector`. */
 const tokens = (selector: string) => {

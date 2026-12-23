@@ -1,8 +1,10 @@
 import { Tooltip, showTooltip, EditorView } from "@codemirror/view";
 import { StateField, EditorState } from "@codemirror/state";
+import { toast } from "sonner";
 import { showQuickEditEffect, quickEditState } from "./quick-edit";
 import { addChatContext } from "../../conversations/store/chat-drafts";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
+import { isSecretPath } from "../../../../convex/secretFiles";
 
 let editorView: EditorView | null = null;
 
@@ -36,6 +38,11 @@ const createTooltipForSelection = (
         addToChatButton.className =
             "font-sans p-1 px-2 hover:bg-foreground/10 rounded-sm";
         addToChatButton.onclick = () => {
+          // The same files autocomplete skips.
+          if (isSecretPath(fileName)) {
+            toast.error("Files that hold secrets can't be added to chat.");
+            return;
+          }
           if (editorView) {
             const startLine = editorView.state.doc.lineAt(selection.from).number;
             const endLine = editorView.state.doc.lineAt(selection.to).number;
