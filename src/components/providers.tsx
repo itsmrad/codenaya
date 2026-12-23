@@ -30,7 +30,7 @@ const clerkAppearance = {
   variables: {
     colorPrimary: "var(--primary)",
     colorPrimaryForeground: "var(--primary-foreground)",
-    fontFamily: "var(--font-inter)",
+    fontFamily: "var(--font-special-gothic)",
   },
   // Clerk also draws links, text buttons and the active nav item in
   // colorPrimary; links keep the sky link colour.
