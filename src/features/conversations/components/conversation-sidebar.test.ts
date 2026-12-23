@@ -54,6 +54,8 @@ vi.mock("../hooks/use-conversations", () => ({
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => (id && chat.messagesReady ? chat.messages : undefined),
+  useActiveRun: () => null,
+  useLiveReply: (message: unknown) => message,
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
