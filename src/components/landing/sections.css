@@ -419,7 +419,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), (scripting: none) {
   .run-replay {
     display: none;
   }
