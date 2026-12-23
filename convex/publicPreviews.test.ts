@@ -117,6 +117,22 @@ describe("public preview reservations", () => {
     expect(await stored()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
   });
 
+  test.each([
+    { name: "that is the new deadline", heartbeatAt: 0, keepLiveAt: PREVIEW_IDLE_MS + 30_000 },
+    { name: "below the rolling deadline", heartbeatAt: 30_000, keepLiveAt: PREVIEW_IDLE_MS + 20_000 },
+  ])("a heartbeat always writes a later keep-live time $name", async ({ heartbeatAt, keepLiveAt }) => {
+    const { t, id } = await seed();
+    const start = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    await t.mutation(api.publicPreviews.claim, args);
+    await t.run(ctx => ctx.db.patch("projects", id, { shareKeepLiveUntil: start + keepLiveAt }));
+
+    now.mockReturnValue(start + heartbeatAt);
+    await t.mutation(api.publicPreviews.update, { internalKey, token, lease: "first", heartbeat: true });
+    const project = await t.run(ctx => ctx.db.get("projects", id));
+    expect(project!.publicPreview!.until).toBeGreaterThanOrEqual(start + keepLiveAt);
+  });
+
   test("missing, malformed, disabled and deleting links cannot boot, and internal key is enforced", async () => {
     const { t, id } = await seed();
     await expect(t.mutation(api.publicPreviews.claim, { ...args, internalKey: "wrong" })).rejects.toThrow();
