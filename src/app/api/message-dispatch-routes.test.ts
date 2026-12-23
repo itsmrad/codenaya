@@ -494,6 +494,38 @@ describe("cancelling processing messages while the backend is down", () => {
     );
   });
 
+  it("Stop & undo restores the files before it asks the backend, which may never answer", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1" })
+      .mockResolvedValueOnce([{ _id: "m_stuck" }]);
+    const order: string[] = [];
+    mocks.mutation.mockImplementation(async (_ref, args) => {
+      order.push(args.status ?? "restore");
+      return args.status ? null : "undo-checkpoint";
+    });
+    mocks.inngestSend.mockImplementation(() => {
+      order.push("cancel event");
+      return new Promise(() => {});
+    });
+
+    void cancelPOST(post({ projectId: "p1", undo: true, messageId: "m_stuck" }));
+    await vi.waitFor(() => expect(mocks.inngestSend).toHaveBeenCalledOnce());
+    expect(order).toEqual(["cancelled", "restore", "cancel event"]);
+  });
+
+  it("a restore that fails still cancels the run", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1" })
+      .mockResolvedValueOnce([{ _id: "m_stuck" }]);
+    mocks.mutation.mockImplementation(async (_ref, args) => {
+      if (!args.status) throw new Error("restore failed");
+      return null;
+    });
+
+    await expect(cancelPOST(post({ projectId: "p1", undo: true, messageId: "m_stuck" }))).rejects.toThrow("restore failed");
+    expect(mocks.inngestSend).toHaveBeenCalledWith({ name: "message/cancel", data: { messageId: "m_stuck" } });
+  });
+
   it("a new message clears the stuck one before reporting its own failure", async () => {
     mocks.query
       .mockResolvedValueOnce({ _id: "c1", projectId: "p1" })

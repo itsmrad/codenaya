@@ -88,34 +88,35 @@ export async function dispatchProcessMessageOrFail(
   }
 }
 
-/** Cancels in-flight processing for a single assistant message. */
-export async function dispatchCancelMessage(opts: { messageId: Id<"messages"> }) {
-  await inngest.send({
-    name: "message/cancel",
-    data: { messageId: opts.messageId },
-  });
-  return true;
+interface CancelMessageInput {
+  internalKey: string;
+  messageId: Id<"messages">;
 }
 
 /**
- * Stops a processing message: marks it cancelled, then asks the backend to
- * cancel its run. The status goes first, so a slow or unreachable backend never
- * holds up a Stop. Run file mutations read it transactionally: once cancelled,
- * even an in-flight tool cannot commit another file write.
+ * Marks a processing message cancelled, which stops it for the user. Run file
+ * mutations read the status transactionally: once cancelled, even an in-flight
+ * tool cannot commit another file write.
  */
-export async function cancelProcessingMessage(opts: {
-  internalKey: string;
-  messageId: Id<"messages">;
-}) {
+export async function markMessageCancelled(opts: CancelMessageInput) {
   await convex.mutation(api.system.updateMessageStatus, {
     internalKey: opts.internalKey,
     messageId: opts.messageId,
     status: "cancelled",
   });
+}
 
+/**
+ * Asks the backend to cancel a cancelled message's run. It can take long when
+ * the backend is slow, so do everything the user waits for first. Never throws.
+ */
+export async function dispatchCancelMessage(opts: Pick<CancelMessageInput, "messageId">) {
   try {
     // The Inngest client retries this itself (5 attempts with backoff).
-    await dispatchCancelMessage({ messageId: opts.messageId });
+    await inngest.send({
+      name: "message/cancel",
+      data: { messageId: opts.messageId },
+    });
   } catch (error) {
     // The message stays cancelled; the error log reaches Sentry.
     console.error(
@@ -124,4 +125,10 @@ export async function cancelProcessingMessage(opts: {
       error,
     );
   }
+}
+
+/** Stops a processing message: its status first, then its run. */
+export async function cancelProcessingMessage(opts: CancelMessageInput) {
+  await markMessageCancelled(opts);
+  await dispatchCancelMessage(opts);
 }

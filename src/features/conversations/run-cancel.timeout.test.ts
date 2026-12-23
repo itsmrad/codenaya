@@ -7,7 +7,7 @@ import { CANCEL_TIMEOUT_MS, cancelRun, stopAndUndoRun } from "./run-cancel";
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: vi.fn() }));
 vi.mock("@/features/projects/server/require-owned-project", () => ({ requireOwnedProject: vi.fn() }));
 vi.mock("@/lib/convex-client", () => ({ convex: {} }));
-vi.mock("@/lib/message-processor", () => ({ cancelProcessingMessage: vi.fn() }));
+vi.mock("@/lib/message-processor", () => ({ markMessageCancelled: vi.fn(), dispatchCancelMessage: vi.fn() }));
 
 // The real ky, so its own timeout and retries are under test.
 const RUN = "run" as Id<"messages">;
