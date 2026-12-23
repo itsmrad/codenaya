@@ -10,6 +10,7 @@ import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
+  entitlement: vi.fn(),
   createSandbox: vi.fn(),
   connectSandbox: vi.fn(),
   killSandbox: vi.fn(),
@@ -28,8 +29,8 @@ vi.mock("e2b", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
 vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal) => ({
@@ -37,6 +38,9 @@ vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal)
   verifyAndFix: mocks.verifyAndFix,
 }));
 
+import { createAgent } from "@inngest/agent-kit";
+
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import type { RepairEvent, RepairResult, VerifyAndFixOptions } from "../server/sandbox-repair";
 import { DEFAULT_INSTALL_COMMAND, WORK_DIR } from "@/features/sandbox-preview/server/project-sandbox";
 import { BUILD_FAILED_NOTE, BUILD_REPAIRED_NOTE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
@@ -209,6 +213,24 @@ describe("processMessage repair after the run", () => {
     expect(update).toMatchObject({ content: `${NOTES}\n\n${BUILD_REPAIRED_NOTE}` });
     expect(update).not.toHaveProperty("outcome");
     expect(mutationArgs("projects:completeFirstBuild")).toHaveLength(1);
+  });
+
+  it("makes no repair call once the account is on hold, and says why", async () => {
+    mocks.verifyAndFix.mockImplementation(async ({ model, signal }: VerifyAndFixOptions) => {
+      mocks.entitlement.mockReturnValue({ plan: "pro", platformAllowed: false, reason: "on_hold", creditsLeft: 0, dayLeft: null });
+      await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow(PLATFORM_UNAVAILABLE_MESSAGE);
+      expect(signal?.aborted).toBe(true);
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
+      content: expect.stringContaining(`${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}`),
+      outcome: "error",
+    });
   });
 
   it("makes the same E2B calls as before in the default env (E2B only, no fallbacks)", async () => {

@@ -21,6 +21,7 @@ import {
 import type { ProjectFramework } from "../utils/project-framework";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
 import { EnhancePromptButton } from "@/features/conversations/components/enhance-prompt-button";
+import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { LowCreditsNotice } from "@/features/conversations/components/low-credits-notice";
 import { type ComposerMode, PlanModeToggle } from "@/features/conversations/components/plan-mode-toggle";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
@@ -299,6 +300,7 @@ export const PromptComposer = ({
         </div>
       </div>
       {showEnhance && showModelSelect && <ComposerLowCreditsNotice mode={mode} />}
+      {showEnhance && showModelSelect && <FreeLimitsNote />}
     </div>
   );
 };

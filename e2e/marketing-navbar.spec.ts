@@ -20,6 +20,7 @@ const ROUTES = [
   { path: "/showcase/not-a-real-id", current: "Showcase" },
   { path: "/terms", current: null },
   { path: "/privacy", current: null },
+  { path: "/refunds", current: null },
   { path: "/sign-in", current: null },
   { path: "/sign-up", current: null },
   { path: "/this-page-does-not-exist", current: null },
@@ -106,7 +107,7 @@ test.describe("marketing navbar (signed in)", () => {
       await signIn(page);
       const errors = collectConsoleErrors(page);
 
-      for (const path of ["/pricing", "/docs", "/showcase", "/terms", "/privacy", "/this-page-does-not-exist"]) {
+      for (const path of ["/pricing", "/docs", "/showcase", "/terms", "/privacy", "/refunds", "/this-page-does-not-exist"]) {
         await page.goto(path);
         const header = page.locator("header").first();
         await expect(header.getByRole("button", { name: "Open user menu" })).toBeVisible();

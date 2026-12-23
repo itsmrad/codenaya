@@ -12,13 +12,15 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   catalog: vi.fn(),
   account: vi.fn(),
+  entitlement: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
 });
 
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -60,6 +62,8 @@ const usageRecords = () =>
   mocks.mutation.mock.calls
     .filter(([ref]) => getFunctionName(ref) === "credits:recordRunUsage")
     .map(([, args]) => args);
+
+const claims = () => mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution");
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -146,7 +150,7 @@ describe("processMessage credit limit", () => {
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
     expect(reply.content).toContain("ran out of credits");
     expect(reply.outcome).not.toBe("error");
-    expect(mocks.account).toHaveBeenCalledTimes(2); // explicit fixture read plus one durable snapshot
+    expect(claims()).toHaveLength(1); // one durable snapshot, however many replays
   });
 
   it("keeps the credits note when the reply ends inside an unclosed suggestions block", async () => {
@@ -199,11 +203,23 @@ describe("processMessage credit limit", () => {
     ]);
     expect(outcome.finalType).toBe("function-resolved");
     expect(JSON.stringify(outcome.inferenceBodies.at(-1))).not.toContain("ran out of credits");
-    expect(mocks.account).toHaveBeenCalledTimes(kind === "promo" ? 1 : 0);
+    expect(claims()).toHaveLength(kind === "promo" ? 1 : 0);
   });
 });
 
 describe("execution admission", () => {
+  it("refuses the project owner's hold at run start, before inference, with enforcement off", async () => {
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
+      ? { ownerId: "real_owner" } : QUERIES[getFunctionName(ref)]?.());
+    mocks.entitlement.mockReturnValue({ plan: "pro", platformAllowed: false, reason: "on_hold", creditsLeft: 0, dayLeft: null });
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [], "List files", { ownerId: "event_owner" });
+    expect(mocks.entitlement).toHaveBeenCalledWith(expect.objectContaining({ userId: "real_owner" }));
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
+    expect(reply).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+  });
+
   it("refuses a newly queued zero-balance run before title, summary, or model inference", async () => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
     mocks.mutation.mockImplementation(async ref => getFunctionName(ref) === "credits:claimExecution"

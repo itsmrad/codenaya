@@ -19,6 +19,8 @@ type TestConvex = ReturnType<typeof setup>;
 /** An assistant message on a project `ownerId` owns. */
 const seedMessage = (t: TestConvex, ownerId = ALICE) =>
   t.run(async (ctx) => {
+    const user = await ctx.db.query("users").withIndex("by_clerkUserId", q => q.eq("clerkUserId", ownerId)).unique();
+    if (!user) await ctx.db.insert("users", { clerkUserId: ownerId, updatedAt: 1 });
     const projectId = await ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 1 });
     const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
     return await ctx.db.insert("messages", {
@@ -114,6 +116,36 @@ describe("credits.recordRunUsage", () => {
     await record(t, await seedMessage(t), { inputTokens: 1, outputTokens: 1, costUsd: 0.02 });
     expect(await account(t)).toMatchObject({ periodStartsAt: Date.UTC(2026, 10, 1), periodUsed: 3, dayUsed: 3 });
   });
+
+  test.each([Date.UTC(2026, 9, 30), Date.UTC(2027, 0, 1)])(
+    "charges only new cumulative usage after UTC boundary %i, including concurrent runs and replays",
+    async (boundary) => {
+      const t = setup();
+      vi.setSystemTime(boundary - 1);
+      const first = await seedMessage(t);
+      const second = await seedMessage(t);
+      const totals = (costUsd: number) => ({ inputTokens: 1000, outputTokens: 100, costUsd });
+      await record(t, first, totals(0.4)); // 60 credits before midnight
+      const stored = await account(t);
+      expect(stored?.dayUsed).toBe(60);
+
+      vi.setSystemTime(boundary);
+      // An old durable step replay neither charges nor materializes a reset.
+      await record(t, first, totals(0.4));
+      expect(await account(t)).toEqual(stored);
+      await Promise.all([record(t, first, totals(0.42)), record(t, second, totals(0.02))]);
+      const sameMonth = boundary === Date.UTC(2026, 9, 30);
+      expect(await account(t)).toMatchObject({
+        dayStartsAt: boundary, dayUsed: 6,
+        periodStartsAt: sameMonth ? Date.UTC(2026, 9, 1) : boundary,
+        periodUsed: sameMonth ? 66 : 6,
+      });
+      await record(t, first, totals(0.4));
+      await record(t, first, totals(0.42));
+      await record(t, second, totals(0.02));
+      expect(await account(t)).toMatchObject({ dayUsed: 6, periodUsed: sameMonth ? 66 : 6 });
+    },
+  );
 
   test("rejects totals that aren't finite or are negative, and never lowers one", async () => {
     const t = setup();
@@ -370,6 +402,7 @@ describe("credits.recordTranscriptionUsage", () => {
   test("charges the user, rounding a fraction of a cent up to a credit", async () => {
     const t = setup();
 
+    await t.run(ctx => ctx.db.insert("users", { clerkUserId: ALICE, updatedAt: 1 }));
     await transcribe(t, 0.0002); // 10 seconds of audio
     await transcribe(t, 0.0002);
 

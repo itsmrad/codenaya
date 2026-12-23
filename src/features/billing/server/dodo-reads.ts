@@ -10,7 +10,7 @@ import type { DodoEnvironment, DodoReconcilerConfig } from "./dodo-config";
 export const DODO_READ_TIMEOUT_MS = 15_000;
 export const MAX_PROVIDER_BODY_BYTES = 256 * 1024;
 const MAX_LIST_ITEMS = 20;
-const PROVIDER_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const PROVIDER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const CHARGE_TYPE = /^[a-z_]{1,32}$/;
 const PRORATION_FACTOR = /^\d{1,6}(\.\d{1,12})?$/;
@@ -21,7 +21,8 @@ const BASE_URL: Record<DodoEnvironment, string> = {
   test_mode: "https://test.dodopayments.com",
   live_mode: "https://live.dodopayments.com",
 };
-const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 422]);
+/** Definite answers: the provider refused the request, so nothing was read or created. */
+export const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 422]);
 const PAYMENT_STATUSES = new Set(["succeeded", "processing", "failed", "cancelled"]);
 const SUBSCRIPTION_STATUSES = new Set(["pending", "active", "on_hold", "paused", "cancelled", "failed", "expired"]);
 const REFUND_STATUSES = new Set(["succeeded", "failed", "pending", "review"]);
@@ -40,8 +41,8 @@ export class DodoReadError extends Error {
   }
 }
 
-type Json = Record<string, unknown>;
-const isRecord = (value: unknown): value is Json =>
+export type Json = Record<string, unknown>;
+export const isRecord = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const malformed = () => new DodoReadError(false);
 
@@ -71,15 +72,25 @@ async function discard(response: Response) {
 }
 const customerId = (body: Json) => providerId(isRecord(body.customer) ? body.customer.customer_id : undefined);
 
-async function readJson(config: DodoReconcilerConfig, path: string, fetchImpl: typeof fetch): Promise<Json> {
+/**
+ * One attempt, never retried here. A POST when `body` is given (the checkout creates);
+ * a redirect is never followed and surfaces as a DodoReadError without a permanent status.
+ */
+export async function readJson(
+  config: { environment: DodoEnvironment; apiKey: string }, path: string, fetchImpl: typeof fetch, body?: Json,
+): Promise<Json> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DODO_READ_TIMEOUT_MS);
   try {
     let response: Response;
     try {
       response = await fetchImpl(`${BASE_URL[config.environment]}${path}`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
+        method: body ? "POST" : "GET",
+        headers: {
+          Authorization: `Bearer ${config.apiKey}`, Accept: "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
         // Never followed: a redirect is classified permanent below.
         redirect: "manual",
         signal: controller.signal,
@@ -106,8 +117,8 @@ async function readJson(config: DodoReconcilerConfig, path: string, fetchImpl: t
       throw new DodoReadError(false, status);
     }
     try {
-      const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-      if (isRecord(body)) return body;
+      const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (isRecord(parsed)) return parsed;
     } catch {
       // Falls through to the permanent error below.
     }
@@ -115,6 +126,12 @@ async function readJson(config: DodoReconcilerConfig, path: string, fetchImpl: t
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Canonical ownership read with the same timeout, size bound and cleanup as other reads. */
+export async function fetchCustomer(config: DodoReconcilerConfig, id: string, fetchImpl: typeof fetch = fetch) {
+  const body = await readJson(config, `/customers/${providerId(id)}`, fetchImpl);
+  return { customerId: providerId(body.customer_id), businessId: providerId(body.business_id) };
 }
 
 /** Unknown, not empty, when missing or malformed, so settlement stays pending. */
@@ -175,13 +192,18 @@ function disputeAmount(value: unknown, payment: PaymentRef): number | null {
   return minor === totalMinor ? totalMinor : null;
 }
 
+/** SDK `DisputeStatus` without its `dispute_` prefix; anything else is "other". Shared by the payment and list reads. */
+function disputeStatus(value: unknown): ProviderDispute["status"] {
+  const bare = typeof value === "string" && value.startsWith("dispute_") ? value.slice("dispute_".length) : "";
+  return DISPUTE_STATUSES.has(bare) ? bare as ProviderDispute["status"] : "other";
+}
+
 function dispute(item: Json, payment: PaymentRef): ProviderDispute | undefined {
   const { dispute_id: id, dispute_status: status, amount } = item;
   if (typeof id !== "string" || !PROVIDER_ID.test(id)) return undefined;
-  const bare = typeof status === "string" && status.startsWith("dispute_") ? status.slice("dispute_".length) : "";
   return {
     disputeId: id,
-    status: DISPUTE_STATUSES.has(bare) ? bare as ProviderDispute["status"] : "other",
+    status: disputeStatus(status),
     amountMinor: disputeAmount(amount, payment),
     currency: currencyCode(item.currency),
   };
@@ -236,6 +258,8 @@ export async function fetchPayment(
     status: typeof status === "string" && PAYMENT_STATUSES.has(status) ? status as ProviderPayment["status"] : "other",
     subscriptionId: optionalId(body.subscription_id),
     sessionId: optionalId(body.checkout_session_id),
+    purchaseIdHint: isRecord(body.metadata) && typeof body.metadata.purchaseId === "string" &&
+      PROVIDER_ID.test(body.metadata.purchaseId) ? body.metadata.purchaseId : undefined,
     cart: cartLines(body.product_cart),
     totalMinor,
     taxMinor: body.tax == null ? undefined : safeInteger(body.tax),
@@ -269,5 +293,70 @@ export async function fetchSubscription(
     previousBillingAt: epochMs(body.previous_billing_date),
     nextBillingAt: epochMs(body.next_billing_date),
     cancelAtNextBillingDate,
+  };
+}
+
+/** One listed resource: id, raw status (bounded, else "other"), creation time, the payment a refund or dispute names and a subscription's scheduled end. */
+export type ListedResource = { id: string; status: string; createdAt: number; paymentId?: string; cancelAtNextBillingDate?: boolean };
+export type ListKind = "payments" | "refunds" | "disputes" | "subscriptions";
+const LIST_FIELDS: Record<ListKind, { id: string; status: string }> = {
+  payments: { id: "payment_id", status: "status" },
+  refunds: { id: "refund_id", status: "status" },
+  disputes: { id: "dispute_id", status: "dispute_status" },
+  subscriptions: { id: "subscription_id", status: "status" },
+};
+const LISTED_STATUS = /^[a-z_]{1,40}$/;
+
+/** A fixed creation-time window and a 0-based page (the API's default page is 0; paging is by offset). */
+export type ListWindow = { since: number; until: number; page: number };
+
+/**
+ * One page (at most 20) of a customer's resources created within the window. The window is fixed
+ * across pages, so offsets stay stable as long as the provider orders by an immutable key such as
+ * creation time (assumed; undocumented); `full` means the next page may hold more. Dispute statuses
+ * are normalized exactly as on a payment read.
+ */
+export async function listCustomerResources(
+  config: DodoReconcilerConfig, kind: ListKind, providerCustomerId: string, window: ListWindow, fetchImpl: typeof fetch = fetch,
+): Promise<{ items: ListedResource[]; full: boolean }> {
+  if (!Number.isSafeInteger(window.page) || window.page < 0) throw malformed();
+  const query = new URLSearchParams({
+    customer_id: providerId(providerCustomerId), created_at_gte: new Date(window.since).toISOString(),
+    created_at_lte: new Date(window.until).toISOString(), page_size: String(MAX_LIST_ITEMS), page_number: String(window.page),
+  });
+  const { items } = await readJson(config, `/${kind}?${query}`, fetchImpl);
+  if (!Array.isArray(items) || items.length > MAX_LIST_ITEMS) throw malformed();
+  const fields = LIST_FIELDS[kind];
+  const listed = items.map((item): ListedResource => {
+    if (!isRecord(item)) throw malformed();
+    // A listed payment or subscription of another customer means the filter was not applied: fail closed.
+    if ((kind === "payments" || kind === "subscriptions") && providerCustomerId !== customerId(item)) throw malformed();
+    const createdAt = epochMs(item.created_at);
+    if (createdAt === undefined) throw malformed();
+    const status = item[fields.status];
+    return {
+      id: providerId(item[fields.id]), createdAt,
+      status: kind === "disputes" ? disputeStatus(status) : typeof status === "string" && LISTED_STATUS.test(status) ? status : "other",
+      ...(kind === "refunds" || kind === "disputes" ? { paymentId: providerId(item.payment_id) } : {}),
+      ...(kind === "subscriptions" && typeof item.cancel_at_next_billing_date === "boolean"
+        ? { cancelAtNextBillingDate: item.cancel_at_next_billing_date } : {}),
+    };
+  });
+  return { items: listed, full: listed.length === MAX_LIST_ITEMS };
+}
+
+/** `GET /checkouts/{id}` (SDK `CheckoutSessionStatus`): creation time and the payment, if one was attempted. No expiry exists. */
+export async function fetchCheckoutSession(
+  config: DodoReconcilerConfig, sessionId: string, fetchImpl: typeof fetch = fetch,
+): Promise<{ createdAt: number; paymentId?: string; paymentStatus?: string }> {
+  providerId(sessionId);
+  const body = await readJson(config, `/checkouts/${sessionId}`, fetchImpl);
+  const createdAt = epochMs(body.created_at);
+  if (body.id !== sessionId || createdAt === undefined) throw malformed();
+  const status = body.payment_status;
+  return {
+    createdAt,
+    ...(body.payment_id == null ? {} : { paymentId: providerId(body.payment_id) }),
+    ...(status == null ? {} : { paymentStatus: typeof status === "string" && LISTED_STATUS.test(status) ? status : "other" }),
   };
 }
