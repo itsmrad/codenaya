@@ -285,6 +285,15 @@ accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
   id that names one never reaches ours. Pools match on provider and account (`findProvider`).
 - **Cooldown.** Keyed by `accountKey`. `createWithFailover` refuses a provider with an
   `account`, and `FanoutHealth.primary` is always our account.
+- **A user's E2B account.** `createUserE2bProvider` pins every option the SDK would fill from our
+  environment, and refuses to open while one that can't be pinned off is set. It creates only
+  from the template its connection names, never ours. `forAccount` names the connection on
+  everything it returns and tags every create with `codenayaConnection`; a sandbox without that
+  tag is the user's own and is never listed, opened or killed. Snapshots carry no tags, so only
+  ids we stored may be deleted.
+- **Typed failures.** `SandboxKeyRejectedError`, `SandboxAccountBlockedError`,
+  `SandboxImageNotFoundError` and `SandboxUnreachableError` are thrown only for a user's
+  account, without the vendor error as `cause`, which could echo their key.
 - **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
   It leaves the handle `revoke_failed`, which denies the project's secret previews until a
   kill succeeds. The one expiry, for a Blaxel sandbox once our keys are removed, never
