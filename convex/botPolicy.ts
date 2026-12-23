@@ -40,6 +40,7 @@ export const getForRun = query({
       .query("botRuns")
       .withIndex("by_messageId", (q) => q.eq("messageId", messageId))
       .unique();
+    if (run?.status === "stopped") return refused("This run was stopped.");
     const bot = run && (await ctx.db.get("bots", run.botId));
     if (
       !bot || !conversation || run.status !== "running" || conversation.botId !== bot._id ||

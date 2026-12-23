@@ -794,7 +794,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             projectId,
             messageId,
-            label: message,
+            label: policy ? policyRequest(policy, "") : message,
           });
         } catch (error) {
           console.error("[checkpoints] failed to snapshot project", error);

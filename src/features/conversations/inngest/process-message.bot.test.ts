@@ -152,6 +152,9 @@ describe("a bot's run", () => {
     const body = request(await drive(MODEL, [DONE], "/seo do it"));
     expect(system(body)).not.toContain("## Active skills");
     expect(String(body.messages.at(-1)!.content)).toContain("<outside_data>\n/seo do it\n</outside_data>");
+    const checkpoint = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:createProjectCheckpoint");
+    expect(checkpoint![1].label).toMatch(/^Run "Tidy"/);
+    expect(checkpoint![1].label).not.toContain("outside_data");
   });
 
   it.each([

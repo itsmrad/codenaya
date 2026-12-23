@@ -67,7 +67,7 @@ describe("getForRun", () => {
 
   test("refuses a message with no running run of this bot, project and conversation", async () => {
     const refused = { allowed: false, reason: expect.any(String) };
-    expect(await (await seed({ run: { status: "stopped" } })).read()).toMatchObject(refused);
+    expect(await (await seed({ run: { status: "stopped" } })).read()).toEqual({ allowed: false, reason: "This run was stopped." });
     expect(await (await seed({ run: { messageId: undefined } })).read()).toMatchObject(refused);
     const { t, read, otherProjectId, chatId, botId } = await seed();
     expect(await read({ projectId: otherProjectId })).toMatchObject(refused);

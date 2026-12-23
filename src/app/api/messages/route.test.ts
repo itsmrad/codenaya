@@ -91,6 +91,18 @@ describe("POST /api/messages stops the project's other runs", () => {
     expect(mocks.cancel).toHaveBeenCalledWith({ internalKey: "internal", messageId: "m_old" });
   });
 
+  it("also ends the run of a bot that started while it was looking", async () => {
+    const answer = mocks.query.getMockImplementation()!;
+    mocks.query.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) !== "system:getProcessingMessages") return answer(ref);
+      await Promise.resolve();
+      botRunIds = ["run1"];
+      return [{ _id: "m_bot" }];
+    });
+    await send();
+    expect(calls.slice(0, 2)).toEqual(["botRuns:endRun", "cancel"]);
+  });
+
   it("cancels the user's own run as before when no bot is running", async () => {
     expect((await send()).status).toBe(200);
     expect(calls).toEqual(["cancel", "system:createMessage", "system:createMessage"]);

@@ -177,11 +177,10 @@ export async function POST(request: Request) {
   try {
     const projectId = conversation.projectId;
 
-    // Find all processing messages in this project, and its bot's run if one is going
-    const [processingMessages, botRunIds] = await Promise.all([
-      convex.query(api.system.getProcessingMessages, { internalKey, projectId }),
-      convex.query(api.botPolicy.listRunning, { internalKey, projectId }),
-    ]);
+    // Find all processing messages in this project, then its bot's run if one is going. In this order:
+    // a run is admitted before its message exists, so the run of any message found here is found too.
+    const processingMessages = await convex.query(api.system.getProcessingMessages, { internalKey, projectId });
+    const botRunIds = await convex.query(api.botPolicy.listRunning, { internalKey, projectId });
 
     // Before its message is cancelled, so the run records who stopped it. By id: a late stop can't hit a newer run.
     await Promise.all(
