@@ -2,7 +2,7 @@
 
 import { UserButton } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
-import { SettingsIcon, ShieldIcon } from "lucide-react";
+import { BotIcon, SettingsIcon, ShieldIcon } from "lucide-react";
 
 import { ACCOUNT_SETTINGS_URL, SETTINGS_URL } from "@/features/settings/nav";
 
@@ -21,6 +21,8 @@ interface UserMenuProps {
 export const UserMenu = ({ avatarClassName }: UserMenuProps) => {
   // Cosmetic only: /admin and every admin function check on the server.
   const isAdmin = useQuery(api.admin.isAdmin);
+  // No entry point while the deployment has bots switched off.
+  const botsOn = useQuery(api.botViews.enabled);
 
   return (
     <UserButton
@@ -35,6 +37,7 @@ export const UserMenu = ({ avatarClassName }: UserMenuProps) => {
       }}
     >
       <UserButton.MenuItems>
+        {botsOn === true && <UserButton.Link label="Bots" labelIcon={<BotIcon className="size-4" />} href="/bots" />}
         <UserButton.Link
           label="Settings"
           labelIcon={<SettingsIcon className="size-4" />}
