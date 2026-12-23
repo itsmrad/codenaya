@@ -1,0 +1,99 @@
+// @vitest-environment edge-runtime
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { BOT_REFUSALS } from "../src/features/bots/refusals";
+import { api } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import schema from "./schema";
+
+const modules = import.meta.glob("./**/*.ts");
+const KEY = "test-internal-key";
+const ALICE = "user_alice";
+
+/** A bot's run as it is just before the engine picks it up. */
+const seed = async (
+  change: { bot?: Partial<Doc<"bots">>; run?: Partial<Doc<"botRuns">>; message?: Partial<Doc<"messages">> } = {},
+) => {
+  const t = convexTest(schema, modules);
+  const ids = await t.run(async (ctx) => {
+    const projectId = await ctx.db.insert("projects", { name: "App", ownerId: ALICE, updatedAt: 1 });
+    const otherProjectId = await ctx.db.insert("projects", { name: "Other", ownerId: ALICE, updatedAt: 1 });
+    const botId = await ctx.db.insert("bots", {
+      projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" },
+      toolNames: ["readFiles"], skillKeys: ["builtin:x"], connectionIds: [], creditsPerRun: 5, creditsPerDay: 50,
+      enabled: true, consecutiveFailures: 0, updatedAt: 1, ...change.bot,
+    });
+    const conversationId = await ctx.db.insert("conversations", { projectId, title: "Tidy", updatedAt: 1, botId });
+    const chatId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    const messageId = await ctx.db.insert("messages", {
+      conversationId, projectId, role: "assistant", content: "", status: "processing", ...change.message,
+    });
+    const runId = await ctx.db.insert("botRuns", {
+      botId, botName: "Tidy", projectId, ownerId: ALICE, dedupeKey: "k", depth: 0, status: "running",
+      reservedCredits: 5, conversationId, messageId, ...change.run,
+    });
+    return { projectId, otherProjectId, botId, conversationId, chatId, messageId, runId };
+  });
+  const { projectId, conversationId, messageId } = ids;
+  const read = (args: Partial<{ projectId: typeof projectId; conversationId: typeof conversationId; internalKey: string }> = {}) =>
+    t.query(api.botPolicy.getForRun, { internalKey: KEY, messageId, conversationId, projectId, ...args });
+  return { t, read, ...ids };
+};
+
+beforeEach(() => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", KEY);
+  vi.stubEnv("BOTS_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("getForRun", () => {
+  test("returns the bot as it is now, not as it was at admission", async () => {
+    const { t, read, botId } = await seed();
+    await t.run((ctx) => ctx.db.patch("bots", botId, { toolNames: ["listFiles"] }));
+    expect(await read()).toEqual({
+      allowed: true,
+      policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: ["builtin:x"], connectionIds: [] },
+    });
+  });
+
+  test("refuses when bots are off, the bot is off, or the message asks for a swarm", async () => {
+    expect(await (await seed({ bot: { enabled: false } })).read()).toEqual({ allowed: false, reason: BOT_REFUSALS.bot_disabled });
+    expect(await (await seed({ message: { mode: "swarm" } })).read()).toMatchObject({ allowed: false, reason: expect.any(String) });
+    vi.stubEnv("BOTS_ENABLED", "");
+    expect(await (await seed()).read()).toEqual({ allowed: false, reason: BOT_REFUSALS.bots_off });
+  });
+
+  test("refuses a message with no running run of this bot, project and conversation", async () => {
+    const refused = { allowed: false, reason: expect.any(String) };
+    expect(await (await seed({ run: { status: "stopped" } })).read()).toMatchObject(refused);
+    expect(await (await seed({ run: { messageId: undefined } })).read()).toMatchObject(refused);
+    const { t, read, otherProjectId, chatId, botId } = await seed();
+    expect(await read({ projectId: otherProjectId })).toMatchObject(refused);
+    expect(await read({ conversationId: chatId })).toMatchObject(refused);
+    await t.run((ctx) => ctx.db.delete("bots", botId));
+    expect(await read()).toMatchObject(refused);
+  });
+
+  test("has no reason to write when the message is over", async () => {
+    expect(await (await seed({ message: { status: "cancelled" } })).read()).toEqual({ allowed: false });
+    expect(await (await seed({ message: { status: "completed" } })).read()).toEqual({ allowed: false });
+  });
+});
+
+test("listRunning names only the project's running runs", async () => {
+  const { t, projectId, otherProjectId, runId } = await seed();
+  const list = (id: typeof projectId) => t.query(api.botPolicy.listRunning, { internalKey: KEY, projectId: id });
+  expect(await list(projectId)).toEqual([runId]);
+  expect(await list(otherProjectId)).toEqual([]);
+  await t.run((ctx) => ctx.db.patch("botRuns", runId, { status: "completed" }));
+  expect(await list(projectId)).toEqual([]);
+});
+
+test("both reads need the internal key", async () => {
+  const { t, read, projectId } = await seed();
+  await expect(read({ internalKey: "wrong" })).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+  await expect(t.query(api.botPolicy.listRunning, { internalKey: "wrong", projectId }))
+    .rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+});

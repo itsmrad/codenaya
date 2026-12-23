@@ -1,0 +1,182 @@
+/**
+ * Bot policy (ADR 0017) in a real `processMessage` run: a user's run is the
+ * same as before bots, and a bot's run gets only what its owner picked.
+ */
+
+import { createTool } from "@inngest/agent-kit";
+import { getFunctionName } from "convex/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), buildMcp: vi.fn(), repairBuild: vi.fn() }));
+
+vi.mock("@/lib/convex-client", async () => {
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
+});
+vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (original) => ({
+  ...(await original<object>()),
+  buildMcpAgentTools: mocks.buildMcp,
+}));
+vi.mock("./build-repair", async (original) => ({ ...(await original<object>()), repairBuild: mocks.repairBuild }));
+
+import { buildIntegrationsPromptSection } from "@/features/integrations/server/mcp/build-agent-tools";
+import { buildProjectInstructionsSection } from "@/features/projects/instructions";
+import { buildSkillsPromptSection, buildSupabaseHintSection } from "@/features/skills/server/prompt";
+
+import { CODING_AGENT_SYSTEM_PROMPT, envVarsPromptSection } from "./constants";
+import { drive, text, toolCall } from "./process-message.driver";
+import { buildProjectTreePromptSection } from "./tools/paths";
+
+const skill = (name: string) => ({
+  key: `user:${name}`, name, description: `Use for ${name}`, body: `# ${name}`,
+  source: "user" as const, scope: "project" as const, enabled: true, updatedAt: 1,
+});
+const link = (id: string) => ({ link: { _id: id }, connection: { _id: `uc_${id}`, authMode: "api_key" } });
+const FILES = [{ _id: "f1", name: "notes.md", type: "file" }];
+
+const POLICY = {
+  name: "Tidy", instructions: "Tidy up the code",
+  toolNames: ["listFiles", "readFiles"], skillKeys: ["user:seo"], connectionIds: ["pc1"],
+};
+let conversation: Record<string, unknown>;
+let bot: unknown;
+
+const QUERIES: Record<string, () => unknown> = {
+  "system:getConversationById": () => conversation,
+  "system:getRecentMessages": () => [],
+  "system:getProjectById": () => ({ ownerId: "user_1", instructions: "Keep it green." }),
+  "system:getProjectMcpConnections": () => [link("pc1"), link("pc2")],
+  "system:getEnvVarsForSandbox": () => [{ key: "API_URL" }],
+  "system:getProjectFiles": () => FILES,
+  "system:getProjectSkills": () => [skill("seo"), skill("ads")],
+  "botPolicy:getForRun": () => bot,
+};
+
+interface ChatBody { messages: Array<{ role: string; content: unknown }>; tools?: Array<{ function: { name: string } }> }
+const request = (outcome: { inferenceBodies: unknown[] }) => (outcome.inferenceBodies as ChatBody[])[0];
+const toolNames = (body: ChatBody) => (body.tools ?? []).map((tool) => tool.function.name);
+const system = (body: ChatBody) => String(body.messages[0].content);
+const called = (fn: typeof mocks.query) => fn.mock.calls.map(([ref]) => getFunctionName(ref));
+const replies = () =>
+  mocks.mutation.mock.calls
+    .filter(([ref]) => getFunctionName(ref) === "system:updateMessageContent")
+    .map(([, args]) => args as { content: string; outcome?: string });
+
+const MODEL = { modelId: "x-ai/grok-4.7" };
+const DONE = { data: text("Done.") };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+  vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  conversation = { title: "Existing chat" };
+  bot = undefined;
+  mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
+  mocks.mutation.mockResolvedValue(null);
+  mocks.buildMcp.mockImplementation(async ({ entries }: { entries: unknown[] }) => ({
+    tools: entries.length ? [createTool({ name: "supabase__list_tables", description: "List", handler: async () => "none" })] : [],
+    connectedSummaries: entries.length ? ["Supabase (read-only): supabase__list_tables"] : [],
+    warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+  }));
+});
+
+const startBot = (change: Partial<typeof POLICY> = {}) => {
+  conversation = { title: "Tidy", botId: "bot1" };
+  bot = { allowed: true, policy: { ...POLICY, ...change } };
+};
+
+describe("a run without a policy", () => {
+  it("gets the same tools, system prompt and request as before bots", async () => {
+    const outcome = await drive(MODEL, [DONE], "List my files");
+    const body = request(outcome);
+
+    expect(toolNames(body)).toEqual([
+      "listFiles", "readFiles", "searchFiles", "writeFiles", "updateFile", "editFile", "createFiles", "createFolder",
+      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "scrapeUrls", "setEnvVarFromRef", "loadSkill",
+      "supabase__list_tables",
+    ]);
+    const skills = [skill("seo"), skill("ads")];
+    expect(system(body)).toBe([
+      CODING_AGENT_SYSTEM_PROMPT,
+      buildProjectInstructionsSection("Keep it green."),
+      buildSkillsPromptSection(skills),
+      buildSupabaseHintSection(skills),
+      buildIntegrationsPromptSection(["Supabase (read-only): supabase__list_tables"], []),
+      envVarsPromptSection(["API_URL"]),
+      buildProjectTreePromptSection(FILES as never),
+    ].join(""));
+    expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);
+    expect(called(mocks.query)).not.toContain("botPolicy:getForRun");
+    expect(mocks.buildMcp).toHaveBeenCalledWith(expect.objectContaining({ entries: [link("pc1"), link("pc2")] }));
+  });
+});
+
+describe("a bot's run", () => {
+  it("gets only the picked tools, skills and connections, and its instructions", async () => {
+    startBot();
+    const body = request(await drive(MODEL, [DONE], ""));
+
+    expect(toolNames(body)).toEqual(["listFiles", "readFiles", "loadSkill", "supabase__list_tables"]);
+    expect(system(body)).toContain("<bot_instructions>\nTidy up the code\n</bot_instructions>");
+    expect(system(body)).toContain("- seo: Use for seo");
+    expect(system(body)).not.toContain("- ads: Use for ads");
+    expect(mocks.buildMcp).toHaveBeenCalledWith(expect.objectContaining({ entries: [link("pc1")] }));
+  });
+
+  it("denies an approval at once instead of asking", async () => {
+    startBot();
+    await drive(MODEL, [DONE], "");
+    const { approvalGate } = mocks.buildMcp.mock.calls[0][0];
+    await expect(approvalGate({ server: { displayName: "Supabase" }, toolName: "execute_sql" }))
+      .resolves.toMatchObject({ approved: false });
+    expect(called(mocks.mutation)).not.toContain("system:createMcpApproval");
+  });
+
+  it("never runs a tool the model names but the bot doesn't have", async () => {
+    startBot();
+    const outcome = await drive(MODEL, [{ data: toolCall("deleteFiles", { paths: ["notes.md"] }) }], "");
+    expect(outcome.finalType).toBe("function-rejected");
+    expect(called(mocks.mutation).filter((name) => /file/i.test(name))).toEqual([]);
+  });
+
+  it("does not swarm, whatever the event says", async () => {
+    startBot({ toolNames: ["editFile"] });
+    const body = request(await drive(MODEL, [DONE], "", { mode: "swarm" }));
+    expect(toolNames(body)).toEqual(["editFile", "checkBuild", "loadSkill", "supabase__list_tables"]);
+    expect(called(mocks.query)).not.toContain("swarm:getSwarmSettings");
+  });
+
+  it("treats the event's text as data: it forces no skill", async () => {
+    startBot();
+    const body = request(await drive(MODEL, [DONE], "/seo do it"));
+    expect(system(body)).not.toContain("## Active skills");
+    expect(String(body.messages.at(-1)!.content)).toContain("<outside_data>\n/seo do it\n</outside_data>");
+  });
+
+  it.each([
+    [["writeFiles"], false],
+    [["readFiles", "writeFiles", "editFile", "deleteFiles"], true],
+  ])("with %j, gets the repair after the run only when it has every tool the repair uses", async (picked, repaired) => {
+    startBot({ toolNames: picked });
+    const write = { data: toolCall("writeFiles", { files: [{ path: "a.ts", content: "x" }] }) };
+    await drive(MODEL, [write, DONE], "");
+    // Not a count: the mock is no step, so each replay calls it again.
+    expect(mocks.repairBuild.mock.calls.length > 0).toBe(repaired);
+  });
+
+  it("ends with the reason when it is refused, before any inference", async () => {
+    startBot();
+    bot = { allowed: false, reason: "This bot is switched off." };
+    const outcome = await drive(MODEL, [DONE], "");
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(replies()).toEqual([expect.objectContaining({ content: "This bot is switched off.", outcome: "error" })]);
+  });
+
+  it("writes nothing when its message is already over", async () => {
+    startBot();
+    bot = { allowed: false };
+    await drive(MODEL, [DONE], "");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+});
