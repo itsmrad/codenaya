@@ -35,8 +35,12 @@ const CHECKS: Record<RunVerdict, string> = {
   "no-changes": "no file changes",
 };
 
-/** A backslash before anything Markdown or GitHub reads as markup or a mention. */
-const plain = (text: string) => text.replace(/[\\`*_[\]<>#@|~]/g, "\\$&");
+/**
+ * A backslash before anything Markdown reads as markup. GitHub looks for
+ * mentions and references after that, so those get a zero-width space inside.
+ */
+const plain = (text: string) =>
+  text.replace(/[\\`*_[\]<>|~]/g, "\\$&").replace(/[@#]/g, "$&\u200b");
 const subject = (prompt: string) => prompt.split("\n")[0].trim() || "Agent run in Codenaya";
 
 export function pullRequestTitle({ runs, more }: Pick<PullRequestFacts, "runs" | "more">) {

@@ -34,7 +34,9 @@ describe("pull request text (ADR 0018)", () => {
 
   it("keeps a prompt from mentioning people or closing issues", () => {
     const body = pullRequestBody({ ...facts, runs: [{ prompt: "@octocat closes #12", verdict: null }] });
-    expect(body).toContain("\\@octocat closes \\#12");
+    // Shown as typed, but no longer a mention or a reference.
+    expect(body).toContain("@\u200boctocat closes #\u200b12");
+    expect(body).not.toMatch(/@octocat|#12/);
   });
 
   it("titles one run by its prompt and several by their number", () => {
