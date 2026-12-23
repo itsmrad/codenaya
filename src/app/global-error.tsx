@@ -7,9 +7,9 @@ import { useEffect } from "react";
 // plain elements with the app's light/dark tokens copied into a <style> tag.
 // Mirrors `ErrorRetryView` (headline, one line, Try again + Back to home).
 const STYLES = `
-  :root { --bg: #faf8f5; --fg: #1a1a1a; --muted: #6b6560; --border: rgba(26,26,26,.16); --primary: #1a1a1a; --primary-fg: #faf8f5; --ring: #e8824f; }
+  :root { --bg: #fbfcfd; --fg: #0e1526; --muted: #55617a; --border: rgba(14,21,38,.16); --primary: #0e1526; --primary-fg: #fbfcfd; --ring: #3e8ede; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #09090b; --fg: #f0ece6; --muted: #8a8580; --border: rgba(255,255,255,.16); --primary: #f0ece6; --primary-fg: #09090b; }
+    :root { --bg: #0b1326; --fg: #dce8ff; --muted: #93a4c7; --border: rgba(220,232,255,.16); --primary: #ffd23f; --primary-fg: #0e1526; --ring: #6fb1f2; }
   }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, system-ui, sans-serif; }
   main { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 0 1rem; text-align: center; }

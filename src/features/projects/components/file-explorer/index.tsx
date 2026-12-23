@@ -109,7 +109,7 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
               )}
             />
             <p
-              className="text-sm font-semibold uppercase tracking-wide truncate"
+              className="text-sm font-semibold truncate"
               title={project?.name}
             >
               {project?.name ?? "Loading..."}

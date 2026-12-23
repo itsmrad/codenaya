@@ -20,7 +20,7 @@ test.describe("landing page", () => {
         page.getByRole("heading", { level: 1, name: "Build with AI." }),
       ).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-      await expect(page.getByText("[ BYOK: no credits used ]", { exact: true })).toBeVisible();
+      await expect(page.getByText("BYOK: no credits used", { exact: true })).toBeVisible();
       await expect(
         page.getByRole("textbox", { name: "Describe what you want to build" }).first(),
       ).toBeVisible();

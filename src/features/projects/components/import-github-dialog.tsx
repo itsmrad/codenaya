@@ -95,9 +95,9 @@ export const ImportGithubDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      {/* A small window, like the prompt box: a mono bar, the form, a footer. */}
+      {/* A small window, like the prompt box: a title bar, the form, a footer. */}
       <DialogContent showCloseButton={false} className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-lg">
-        <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+        <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 text-xs text-muted-foreground">
           <span className="flex items-center gap-2">
             <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-brand" />
             New project
@@ -134,7 +134,7 @@ export const ImportGithubDialog = ({
                   <Field data-invalid={isInvalid}>
                     <FieldLabel
                       htmlFor={field.name}
-                      className="font-mono text-[10px] font-normal uppercase tracking-[0.14em] text-muted-foreground"
+                      className="text-xs font-normal text-muted-foreground"
                     >
                       Repository URL
                     </FieldLabel>
@@ -163,7 +163,7 @@ export const ImportGithubDialog = ({
             )}
           </div>
           <DialogFooter className="items-center border-t border-border bg-muted/30 px-6 py-3.5 sm:justify-between">
-            <span className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:block">
+            <span className="hidden text-xs text-muted-foreground sm:block">
               Public repos import without GitHub linked
             </span>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -182,7 +182,7 @@ export const ImportGithubDialog = ({
                   <Button
                     type="submit"
                     disabled={!canSubmit || isSubmitting}
-                    className="sheen rounded-md bg-brand text-brand-foreground shadow-[inset_0_-4px_8px_rgb(0_0_0/0.12),0_1px_2px_rgb(232_130_79/0.4)] hover:bg-brand/90"
+                    className="rounded-md"
                   >
                     {isSubmitting ? "Importing..." : "Import"}
                   </Button>

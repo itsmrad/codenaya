@@ -56,7 +56,7 @@ export const HeroDemo = () => {
     <div
       ref={ref}
       aria-hidden
-      className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_30px_80px_-40px_rgb(26_26_26/0.35)]"
+      className="overflow-hidden rounded-lg border border-border bg-card shadow-float"
     >
       {/* Window chrome */}
       <div className="flex h-10 items-center gap-3 border-b border-border px-4">
@@ -147,7 +147,7 @@ export const HeroDemo = () => {
               transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
               className="flex flex-1 flex-col items-center justify-center gap-4 rounded-md border border-border bg-card p-4"
             >
-              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Focus</span>
+              <span className="text-xs text-muted-foreground">Focus</span>
               <span className="font-mono text-5xl font-semibold tabular-nums tracking-tight text-foreground">
                 {String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:{String(secondsLeft % 60).padStart(2, "0")}
               </span>
@@ -177,5 +177,5 @@ export const HeroDemo = () => {
 };
 
 const Label = ({ children }: { children: string }) => (
-  <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">{children}</span>
+  <span className="text-xs text-muted-foreground">{children}</span>
 );

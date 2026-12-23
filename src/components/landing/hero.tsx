@@ -39,8 +39,8 @@ export const LandingHero = ({ githubStars }: { githubStars: number | null }) => 
         <div className="relative mx-auto max-w-5xl">
           <motion.ul {...enter(0.1)} className="flex flex-wrap justify-center gap-x-1 gap-y-2">
             {CHIPS.map((chip) => (
-              <li key={chip} className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-                [ {chip} ]
+              <li key={chip} className="text-xs text-muted-foreground">
+                {chip}
               </li>
             ))}
           </motion.ul>

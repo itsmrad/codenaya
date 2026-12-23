@@ -69,7 +69,7 @@ export const LandingFooter = () => (
             key={column.title}
             className="flex flex-col gap-4 border-border p-6 not-last:border-b md:p-8 md:not-last:border-r md:not-last:border-b-0"
           >
-            <h2 className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">{column.title}</h2>
+            <h2 className="text-xs text-muted-foreground">{column.title}</h2>
             <ul className="flex flex-col gap-2.5 text-sm text-foreground/80">
               {column.links.map((link) => (
                 <li key={link.label}>
@@ -82,7 +82,7 @@ export const LandingFooter = () => (
       </nav>
     </div>
 
-    <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground md:px-8">
+    <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4 text-xs text-muted-foreground md:px-8">
       <span>© {new Date().getFullYear()} Codenaya</span>
       <a
         href={GITHUB_REPO_URL}

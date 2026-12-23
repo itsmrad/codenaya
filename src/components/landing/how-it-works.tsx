@@ -37,7 +37,6 @@ const STEPS = [
 export const LandingHowItWorks = () => (
   <section id="how-it-works" className="border-b border-border">
     <SectionHeader
-      index={1}
       label="How it works"
       title="Three moves."
       accent="No setup"

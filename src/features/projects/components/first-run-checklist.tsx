@@ -124,7 +124,7 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
           >
             Get started with Codenaya
           </h2>
-          <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             [ <span className="text-brand-text">{doneCount}</span> / {steps.length} ] done
           </p>
         </div>

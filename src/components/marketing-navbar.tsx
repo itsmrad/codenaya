@@ -36,8 +36,7 @@ const isActive = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`);
 
 const cell = "flex h-full items-center border-border";
-const brandButton =
-  "h-9 rounded-md bg-brand px-4 text-sm font-medium text-brand-foreground shadow-[inset_0_-4px_8px_rgb(0_0_0/0.12)] hover:bg-brand/90";
+const navButton = "h-9 rounded-md px-4 text-sm font-medium";
 
 /** The current section is marked with the accent: a 6px dot, as status is elsewhere. */
 const ActiveDot = () => <span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full bg-brand" />;
@@ -99,7 +98,7 @@ export const MarketingNavbar = ({
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "flex h-full items-center gap-2 px-5 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors duration-150 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                    "flex h-full items-center gap-2 px-5 text-xs transition-colors duration-150 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                     active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -119,14 +118,14 @@ export const MarketingNavbar = ({
             rel="noopener noreferrer"
             className={cn(
               cell,
-              "gap-2 border-l px-5 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
+              "gap-2 border-l px-5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
             )}
           >
             <FaGithub className="size-4" /> GitHub
           </a>
           {isSignedIn === true && (
             <div className={cn(cell, "gap-3 border-l px-4")}>
-              <Button asChild className={brandButton}>
+              <Button asChild className={navButton}>
                 <Link href="/">Dashboard</Link>
               </Button>
               <UserMenu avatarClassName="size-7" />
@@ -141,7 +140,7 @@ export const MarketingNavbar = ({
                 Log in
               </Link>
               <div className={cn(cell, "border-l px-3")}>
-                <Button asChild className={brandButton}>
+                <Button asChild className={navButton}>
                   <Link href={SIGN_UP_URL}>Sign up</Link>
                 </Button>
               </div>
@@ -165,7 +164,7 @@ export const MarketingNavbar = ({
                 <Brand />
               </SheetHeader>
 
-              <p className="px-5 pt-8 pb-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+              <p className="px-5 pt-8 pb-3 text-xs text-muted-foreground">
                 Navigate
               </p>
               <ul className="flex flex-col border-t border-border mx-5">
@@ -201,7 +200,7 @@ export const MarketingNavbar = ({
               <div className="mt-auto flex flex-col gap-2 p-5">
                 {isSignedIn === true && (
                   <SheetClose asChild>
-                    <Button asChild className={cn(brandButton, "h-11 w-full text-base")}>
+                    <Button asChild className={cn(navButton, "h-11 w-full text-base")}>
                       <Link href="/">Dashboard</Link>
                     </Button>
                   </SheetClose>
@@ -214,7 +213,7 @@ export const MarketingNavbar = ({
                       </Button>
                     </SheetClose>
                     <SheetClose asChild>
-                      <Button asChild className={cn(brandButton, "h-11 w-full text-base")}>
+                      <Button asChild className={cn(navButton, "h-11 w-full text-base")}>
                         <Link href={SIGN_UP_URL}>Sign up</Link>
                       </Button>
                     </SheetClose>

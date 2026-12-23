@@ -71,7 +71,6 @@ const FEATURES: Feature[] = [
 export const LandingFeatures = () => (
   <section className="border-b border-border">
     <SectionHeader
-      index={2}
       label="Features"
       title="From prompt"
       accent="to repo"
@@ -142,7 +141,7 @@ function ModelPicker() {
             <motion.span layoutId="model-picker" className="absolute inset-0 rounded bg-brand/10" />
           )}
           <span className="relative">{model.label}</span>
-          <span className="relative font-mono text-[11px] uppercase tracking-[0.12em]">{model.provider}</span>
+          <span className="relative text-xs">{model.provider}</span>
         </div>
       ))}
     </Panel>
@@ -156,7 +155,7 @@ function Terminal() {
   const reduceMotion = useHydratedReducedMotion();
   const count = reduceMotion ? TERMINAL_LINES.length : Math.min(shown + 1, TERMINAL_LINES.length);
   return (
-    <Panel className="bg-[#111110] p-3 font-mono text-[11px] leading-5">
+    <Panel className="bg-scene-night-deep p-3 font-mono text-[11px] leading-5">
       {TERMINAL_LINES.slice(0, count).map((line, i) => (
         <div key={line} className={i === 3 ? "text-emerald-400" : line.startsWith("$") ? "text-white" : "text-white/45"}>
           {line}
@@ -224,7 +223,7 @@ function KeyField() {
           <span
             key={provider}
             className={cn(
-              "rounded px-2 py-1 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors duration-300",
+              "rounded px-2 py-1 text-xs transition-colors duration-300",
               i === active ? "bg-foreground text-background" : "text-muted-foreground",
             )}
           >
