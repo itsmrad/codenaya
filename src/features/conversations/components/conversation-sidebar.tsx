@@ -44,8 +44,9 @@ import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-c
 import {
   type QueuedFollowUp,
   appendChatDraftText,
+  chatDraftEpoch,
   chatDraftKey,
-  isChatComposerMounted,
+  isChatComposerShowing,
   isOwnFollowUp,
   readChatDraft,
   restoreChatDraft,
@@ -164,6 +165,14 @@ export const ConversationSidebar = ({
   const [stoppingAndUndoing, setStoppingAndUndoing] = useState(false);
   const stopUndoPending = useRef(false);
   const sending = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const [openingConversation, setOpeningConversation] = useState(false);
   const checkpointByMessage = useMemo(
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
@@ -178,7 +187,8 @@ export const ConversationSidebar = ({
   const activeConversation = useConversation(activeConversationId);
   // Each conversation keeps its own follow-up (#257); only the open one's shows.
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
-  const draftKey = chatDraftKey(projectId, activeConversationId);
+  // While "+ New conversation" is creating, typing belongs to the chat that does not exist yet.
+  const draftKey = chatDraftKey(projectId, openingConversation ? null : activeConversationId);
   const followUp = useFollowUp(draftKey);
   const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
@@ -346,6 +356,7 @@ export const ConversationSidebar = ({
   }, [isProcessing, stopping, processingMessage?._id, projectId]);
 
   const handleCreateConversation = async () => {
+    setOpeningConversation(true);
     try {
       const newConversationId = await createConversation({
         projectId,
@@ -356,6 +367,8 @@ export const ConversationSidebar = ({
     } catch {
       toast.error("Unable to create new conversation");
       return null;
+    } finally {
+      setOpeningConversation(false);
     }
   };
 
@@ -382,14 +395,19 @@ export const ConversationSidebar = ({
     inComposer = false,
   ): Promise<SendResult> => {
     let conversationId = activeConversationId;
+    const epoch = chatDraftEpoch();
     const fail = (failure: SendFailure) => {
-      // The row is enough while this conversation's composer is on screen.
-      if (inComposer && isChatComposerMounted()) setFailure({ ...failure, conversationId });
-      else toast[failure.result === "unknown" ? "warning" : "error"](failure.message);
+      // The row is enough only while this instance still shows that conversation.
+      const showing =
+        live.current &&
+        isChatComposerShowing(chatDraftKey(projectId, conversationId));
+      // Keep the reason for that conversation even if another one is open.
+      if (inComposer && live.current) setFailure({ ...failure, conversationId });
+      if (!(inComposer && showing)) toast[failure.result === "unknown" ? "warning" : "error"](failure.message);
       if (failure.credential) openIntegrations();
       return failure.result;
     };
-    setFailure(null);
+    setFailure((current) => (current && current.conversationId !== conversationId ? current : null));
 
     if (detectCredential(text).detected) return fail(CREDENTIAL_FAILURE);
     if (!navigator.onLine) return fail(OFFLINE_FAILURE);
@@ -431,10 +449,12 @@ export const ConversationSidebar = ({
             !conversationMessages.some(({ _id }) => _id === message._id),
         );
       if (arrived && failure.result !== "failed") {
-        updateChatDraft(chatDraftKey(projectId, conversationId), { unconfirmed: undefined });
+        if (chatDraftEpoch() === epoch) {
+          updateChatDraft(chatDraftKey(projectId, conversationId), { unconfirmed: undefined });
+        }
         return "sent";
       }
-      if (failure.result === "unknown") {
+      if (failure.result === "unknown" && chatDraftEpoch() === epoch) {
         updateChatDraft(chatDraftKey(projectId, conversationId), { unconfirmed: true });
       }
       return fail(failure);
@@ -556,9 +576,13 @@ export const ConversationSidebar = ({
     }
     if (action !== "send") return;
     // One send at a time (the empty state's prompts bypass the disabled Send).
-    if (pending || sending.current) return;
+    if (pending || sending.current) {
+      toast.info("Wait until this message finishes sending.");
+      throw new Error("Send already in flight");
+    }
     sending.current = true;
 
+    const epoch = chatDraftEpoch();
     const draft = readChatDraft(draftKey);
     const { contexts, elements } = draft;
     let finalMessage = message.text;
@@ -579,8 +603,10 @@ export const ConversationSidebar = ({
       userCount,
     });
     // A starter prompt sends its own text and leaves a typed one in the box.
+    // Words typed while images were read stay; the sent prefix does not.
+    const leftover = draft.text.startsWith(message.text) ? draft.text.slice(message.text.length) : draft.text;
     updateChatDraft(draftKey, {
-      text: message.text === draft.text ? "" : draft.text,
+      text: leftover,
       contexts: [],
       elements: [],
       imageCount: 0,
@@ -608,7 +634,7 @@ export const ConversationSidebar = ({
       setPending(null);
       // A message that wasn't saved, or may not be, goes back to the composer, before anything typed since.
       // Leave the queued follow-up as it is now: the user may have removed it during the send.
-      if (result === "blocked" || result === "unknown") {
+      if ((result === "blocked" || result === "unknown") && chatDraftEpoch() === epoch) {
         const { followUp: _followUp, ...kept } = draft;
         restoreChatDraft(draftKey, { ...kept, text: message.text });
       }
@@ -825,7 +851,7 @@ export const ConversationSidebar = ({
         <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
         <ChatComposer
           projectId={projectId}
-          conversationId={activeConversationId}
+          conversationId={openingConversation ? null : activeConversationId}
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}

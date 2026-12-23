@@ -13,6 +13,7 @@ import {
   setFollowUp,
   updateChatDraft,
 } from "../store/chat-drafts";
+import { clearAllChatDrafts } from "../store/clear-chat-drafts";
 import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
 import { ConversationSidebar } from "./conversation-sidebar";
@@ -152,6 +153,18 @@ const pressEnter = () =>
     textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+const openConversation = async (title: string) => {
+  await act(async () => button("Past conversations")!.click());
+  await act(async () => [...host.querySelectorAll("button")].find((element) => element.textContent === title)!.click());
+};
+const attachImage = async (name = "shot.png") => {
+  const file = new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+  await act(async () => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
 
 describe("typing in the composer", () => {
   it("re-renders none of the messages above it", async () => {
@@ -326,15 +339,181 @@ describe("sending", () => {
     );
     await type("make it blue");
     await pressEnter();
-    await act(async () => button("Past conversations")!.click());
-    await act(async () => [...host.querySelectorAll("button")].find((element) => element.textContent === "Other")!.click());
+    await openConversation("Other");
     expect(textarea().value).toBe("");
     await act(async () => release());
     await settle();
-    await act(async () => button("Past conversations")!.click());
-    await act(async () => [...host.querySelectorAll("button")].find((element) => element.textContent === "Chat")!.click());
+    await openConversation("Chat");
     expect(readChatDraft(DRAFT).text).toBe("make it blue");
     expect(textarea().value).toBe("make it blue");
+  });
+
+  it("toasts a refused send after switching conversation, and a send in the other chat keeps that reason", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "Too many requests." }, { status: 429, headers: { "Retry-After": "42" } }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await openConversation("Other");
+    await act(async () => release());
+    await settle();
+    expect(toast.error.mock.calls.length + toast.warning.mock.calls.length).toBeGreaterThan(0);
+    post.mockImplementation(async () => json({ success: true }));
+    await type("hello from B");
+    await pressEnter();
+    await settle();
+    await openConversation("Chat");
+    expect(textarea().value).toBe("make it blue");
+    expect(host.querySelector("[role=alert]")!.textContent).toMatch(/Try again in 4[12] seconds/);
+  });
+
+  it("toasts a refused send when the composer remounts mid-send", async () => {
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(toast.warning.mock.calls.length + toast.error.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("queues a follow-up while the previous send is still waiting", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await startRun();
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    expect(readChatDraft(DRAFT).followUp?.text).toBe("why is it slow?");
+    expect(textarea().value).toBe("");
+    await act(async () => release());
+    await settle();
+  });
+
+  it("says why Enter does nothing while a send is still waiting and no run has started", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await type("and a footer");
+    await pressEnter();
+    await settle();
+    expect(toast.error.mock.calls.length + toast.info.mock.calls.length + toast.warning.mock.calls.length).toBeGreaterThan(0);
+    expect(textarea().value).toBe("and a footer");
+    expect(post.mock.calls.filter(([request]) => String(typeof request === "string" ? request : request?.url).includes("/api/messages"))).toHaveLength(1);
+    await act(async () => release());
+    await settle();
+  });
+
+  it("keeps only the new words after typing while attached images are read", async () => {
+    const RealFileReader = FileReader;
+    vi.stubGlobal(
+      "FileReader",
+      class extends RealFileReader {
+        readAsDataURL(blob: Blob) {
+          setTimeout(() => super.readAsDataURL(blob), 40);
+        }
+      },
+    );
+    await attachImage();
+    await type("look at this");
+    await pressEnter();
+    await type("look at this please");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
+    await settle();
+    expect(textarea().value).toBe(" please");
+    expect(readChatDraft(DRAFT).text).toBe(" please");
+  });
+
+  it("does not write a failed send back after sign-out cleared the drafts", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => clearAllChatDrafts());
+    await act(async () => release());
+    await settle();
+    expect(readChatDraft(DRAFT).text).toBe("");
+  });
+
+  it("keeps images attached in the other chat when the first send succeeds", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await openConversation("Other");
+    await attachImage("other.png");
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
+    await act(async () => release());
+    await settle();
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
+    expect(host.textContent).toContain("other.png");
+  });
+
+  it("puts text typed after New conversation into the new chat, not the old one", async () => {
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("for the new chat");
+    expect(readChatDraft(DRAFT).text).toBe("");
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+    expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the new chat");
+    expect(readChatDraft(DRAFT).text).toBe("");
+    expect(textarea().value).toBe("for the new chat");
   });
 
   it("sends once when Enter is pressed twice while images are still being read", async () => {

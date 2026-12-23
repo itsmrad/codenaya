@@ -206,6 +206,12 @@ const ComposerBox = ({
           className="min-h-16 px-3.5 pt-3 pb-1 text-base/6 max-md:max-h-36 md:text-[15px]/6 pointer-coarse:text-base/6"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
+            // Send stays disabled until the POST finishes; Enter should still say why.
+            if (event.key === "Enter" && !event.shiftKey && sending && !running) {
+              event.preventDefault();
+              toast.info("Wait until this message finishes sending.");
+              return;
+            }
             if (
               isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
               !event.defaultPrevented && !enhancer.isEnhancing && mode !== "swarm"
