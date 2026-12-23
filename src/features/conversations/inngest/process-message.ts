@@ -7,6 +7,7 @@ import { NonRetriableError } from "inngest";
 import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import {
+  CODING_AGENT_PROMPT_NO_SCAFFOLD,
   CODING_AGENT_SYSTEM_PROMPT,
   TANSTACK_START_NOTE,
   MAX_AGENT_STEPS,
@@ -74,6 +75,7 @@ import {
 import {
   buildIntegrationsPromptSection,
   buildMcpAgentTools,
+  type McpToolBuildResult,
 } from '@/features/integrations/server/mcp/build-agent-tools';
 import {
   createConvexApprovalGate,
@@ -98,6 +100,7 @@ import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
 import { withSelectedElements } from '../selected-elements';
 import { trimFileHistory } from "./lib/trim-file-history";
+import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import {
   MAX_CUT_OFF_RETRIES,
   OUTPUT_LIMIT_NOTE,
@@ -222,7 +225,18 @@ export const processMessage = inngest.createFunction(
       // Decided once, here: a replay, or a run from before this check, reads as admitted.
       const refusal = admission?.allowed === false ? null
         : await runStartRefusal({ internalKey, projectId, choice: choiceOf(admission ? admission.runModel : model) });
-      return { version: 1, admission, refusal };
+      // Freeze whether to take an MCP snapshot without adding a step to runs
+      // with no connections. Never persist the connection records themselves.
+      let hasMcpConnections = true;
+      try {
+        hasMcpConnections = (await convex.query(api.system.getProjectMcpConnections, {
+          internalKey, projectId,
+        })).length > 0;
+      } catch (error) {
+        // An outage still takes the snapshot, preserving the nonfatal empty list.
+        console.error("[process-message] MCP connection admission failed", error);
+      }
+      return { version: 1, admission, refusal, hasMcpConnections };
     });
     let admittedLimit: number | null = null;
     if (creditLimitsEnforced()) {
@@ -270,7 +284,7 @@ export const processMessage = inngest.createFunction(
     }
 
     // Every agent of the run makes its inferences inside this gate.
-    const gate = createInferenceGate({ internalKey, projectId, source: runModel.metering.source });
+    const gate = createInferenceGate({ internalKey, projectId, messageId, source: runModel.metering.source });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
@@ -405,19 +419,18 @@ export const processMessage = inngest.createFunction(
     // Resolved before the agent is created so discovered tools can be handed to it
     // and the connected services described in the system prompt.
     //
-    // Deliberately *not* wrapped in a step. AgentKit tools are closures holding
-    // live credentials, so they cannot be serialised as a step result — they have
-    // to be built in the function body regardless. Wrapping only the discovery
-    // would mean doing every MCP handshake twice: once inside the step for the
-    // cached summary, once outside to rebuild the closures. Discovery is read-only
-    // and idempotent, so re-running it on a retry is harmless; the individual tool
-    // *calls* are what need step isolation, and the adapter wraps each of those.
+    // Live tool closures hold credentials and must be rebuilt outside steps.
+    // Only admitted names are persisted, so discovery changes cannot turn a
+    // saved refused call into an executable one on replay.
     //
     // Non-fatal by design. A project with a broken integration still gets a working
     // agent run with its file tools intact — the alternative is that one expired
     // token makes the product unusable.
     let mcpTools: Tool.Any[] = [];
+    // Legacy budgets always take the snapshot, even with empty or failed discovery.
+    const hasMcpConnections = (budget as { hasMcpConnections?: boolean } | null)?.hasMcpConnections ?? true;
     let mcpSummaries: string[] = [];
+    let mcpServices: McpToolBuildResult['connectedServices'] = [];
     let mcpWarnings: string[] = [];
     let mcpBaselines: Array<{
       projectConnectionId: string;
@@ -447,6 +460,7 @@ export const processMessage = inngest.createFunction(
         projectId,
       });
 
+      if (!hasMcpConnections) entries = [];
       const hasExpiringOAuthConnection = entries.some(
         ({ connection }) => oauthConnectionNeedsRefresh(connection),
       );
@@ -551,6 +565,7 @@ export const processMessage = inngest.createFunction(
 
         mcpTools = built.tools;
         mcpSummaries = built.connectedSummaries;
+        mcpServices = built.connectedServices;
         mcpWarnings.push(...built.warnings);
         mcpBaselines = built.baselinesToRecord;
 
@@ -573,6 +588,22 @@ export const processMessage = inngest.createFunction(
       console.error("[process-message] MCP resolution failed", error);
       mcpWarnings = ["Integrations could not be loaded for this run."];
     }
+
+    const admittedMcpNames = hasMcpConnections
+      ? await step.run("admit-mcp-tool-names", () => planMode ? [] : mcpTools.map((tool) => tool.name))
+      : [];
+    const admittedTools = mcpTools.filter((tool) => admittedMcpNames.includes(tool.name));
+    // Untouched when nothing was left out, and in plan mode (which has no integration tools
+    // at all), so the cached prompt prefix stays the same.
+    if (!planMode && admittedTools.length !== mcpTools.length) {
+      mcpSummaries = mcpServices.flatMap(({ label, toolNames }) => {
+        const names = toolNames.filter((name) => admittedMcpNames.includes(name));
+        const excluded = toolNames.length - names.length;
+        if (excluded > 0) mcpWarnings.push(`${label}: ${excluded} tool(s) were not loaded when this run started, so it cannot use them. The next message can.`);
+        return names.length > 0 ? [`${label}: ${names.join(", ")}`] : [];
+      });
+    }
+    mcpTools = admittedTools;
 
     // Persist newly-trusted baselines so the next run can detect drift. In a step
     // because it is a write with side effects, unlike discovery.
@@ -657,8 +688,11 @@ export const processMessage = inngest.createFunction(
         console.error("[env-vars] could not read the project's variable names", error);
         return undefined;
       });
+    // Only Vite projects get scaffoldViteApp, so only their prompt names it. By framework alone:
+    // plan mode shares a build run's prompt prefix, and says itself which tools it has.
+    const basePrompt = app === "vite" ? CODING_AGENT_SYSTEM_PROMPT : CODING_AGENT_PROMPT_NO_SCAFFOLD;
     const systemPrompt = [
-      CODING_AGENT_SYSTEM_PROMPT,
+      basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
       buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme),
       buildSkillsPromptSection(skills),
@@ -788,8 +822,8 @@ export const processMessage = inngest.createFunction(
 
     // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
-    // The base prompt is the same for every run, so runs share its cache.
-    const codingModel = withPromptCache(runModel.coding(0.3), CODING_AGENT_SYSTEM_PROMPT);
+    // The base prompt is the same for every run on the same framework, so runs share its cache.
+    const codingModel = withPromptCache(runModel.coding(0.3), basePrompt);
 
     // Create the coding agent with file tools
     const agentOptions: Parameters<typeof createAgent>[0] = {
@@ -839,6 +873,7 @@ export const processMessage = inngest.createFunction(
           };
         },
         onResponse: async ({ agent, result, network }) => {
+          renameInvalidCalls(result.output, [...agent.tools.keys(), ...admittedMcpNames]);
           decodeToolCalls(result.output);
           await recordUsage(result.raw, runModel.metering.coding);
           // The last step must not write without a build check left to run;
@@ -942,7 +977,7 @@ export const processMessage = inngest.createFunction(
         },
       },
     };
-    const codingAgent = createAgent(agentOptions);
+    const codingAgent = refuseUnknownTools(createAgent(agentOptions), admittedMcpNames);
     // The run's last step: the same agent with tools off, so it ends with a summary.
     const summaryAgent = createAgent({
       ...agentOptions,
@@ -950,11 +985,11 @@ export const processMessage = inngest.createFunction(
       model: withoutToolCalls(codingModel),
     });
     // Swarm mode's forced turn: the same agent, made to call delegateTasks.
-    const delegateAgent = swarm.catchDelegation(createAgent({
+    const delegateAgent = swarm.catchDelegation(refuseUnknownTools(createAgent({
       ...agentOptions,
       name: SWARM_DELEGATE_AGENT_NAME,
       model: forceToolCall(codingModel, "delegateTasks"),
-    }));
+    }), admittedMcpNames));
 
     const network = createNetwork({
       name: "codenaya-network",
@@ -1048,6 +1083,7 @@ export const processMessage = inngest.createFunction(
         throw error;
       }
       await settleRun("record-usage-on-error");
+      if (gate.replyEnded()) return { success: false, messageId, conversationId };
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
@@ -1109,6 +1145,7 @@ export const processMessage = inngest.createFunction(
       : null;
 
     await settleRun("record-usage-final");
+    if (gate.replyEnded()) return { success: false, messageId, conversationId };
 
     // Changes that did not end on a verified build are not a working build.
     const noteBefore = unverifiedBuildNote(result.state.results);

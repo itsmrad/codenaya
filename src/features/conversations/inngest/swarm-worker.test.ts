@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   account: vi.fn(),
   entitlement: vi.fn(),
   selfCheckWorker: vi.fn(),
+  reply: vi.fn(),
 }));
 
 vi.mock("../swarm-sandbox", async (importOriginal) => ({
@@ -25,7 +26,7 @@ vi.mock("../swarm-sandbox", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account, mocks.reply), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
 });
 
 import { createAgent } from "@inngest/agent-kit";
@@ -81,6 +82,7 @@ const withUsage = (body: object) => ({ ...body, usage: { prompt_tokens: 1_000, c
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.reply.mockReturnValue({ status: "processing" });
   vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
@@ -91,6 +93,28 @@ beforeEach(() => {
 });
 
 describe("swarmWorker", () => {
+  it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
+    const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "done" } });
+    expect(taskSteps()).toContainEqual(expect.objectContaining({
+      id: "call_checkBuild", status: "error", error: expect.stringContaining("There is no tool named"),
+    }));
+  });
+
+  it("makes no more calls once its parent's reply has ended", async () => {
+    mocks.mutation.mockImplementation(async (ref, args) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage") mocks.reply.mockReturnValue({ status: "cancelled" });
+      return MUTATIONS[getFunctionName(ref)]?.(args) ?? null;
+    });
+    const outcome = await run([{ data: withUsage(toolCall("listFiles")) }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "unfinished" } });
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect(mocks.selfCheckWorker).not.toHaveBeenCalled();
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+  });
+
   it("writes its owned file, refuses an outside write, and reports what it wrote", async () => {
     const outcome = await run([
       { data: toolCall("writeFiles", { files: [{ path: "src/pages/home.tsx", content: "export default () => null;\n" }] }) },
@@ -124,6 +148,7 @@ describe("swarmWorker", () => {
     expect(more).toHaveLength(0);
     expect(shared).toMatchObject({ cache_control: { type: "ephemeral" } });
     expect(shared.text).toContain("[swarm-worker]");
+    expect(shared.text).not.toContain("scaffoldViteApp");
     expect(shared.text).toContain(`as few writeFiles calls as you can, each at most ${WRITE_BATCH_FILES} files and about ${WRITE_BATCH_LINES} lines in all`);
     expect(shared.text).toContain("is cut off and writes NOTHING. editFile stays right for changes to existing files.");
     expect(shared.text).toContain("Read only files you must import from; shared types and stubs are listed in the tree.");
@@ -795,7 +820,19 @@ describe("access changes while a worker runs", () => {
     const outcome = await run([WRITE, { data: text("Built it.") }]);
     expect(refusal).toMatchObject({ message: PLATFORM_UNAVAILABLE_MESSAGE });
     expect(outcome.inferenceBodies).toHaveLength(2);
-    expect(outcome.data).toMatchObject({ status: "done", summary: "Built it." });
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${PLATFORM_UNAVAILABLE_MESSAGE}` });
+  });
+
+  it("reports unfinished when the parent reply ends during self-check repair", async () => {
+    mocks.selfCheckWorker.mockImplementation(async ({ model, signal }) => {
+      mocks.reply.mockReturnValue({ status: "completed" });
+      await createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.").catch(() => undefined);
+      expect(signal.aborted).toBe(true);
+      return { selfCheck: "skipped (check unavailable)", filesChanged: [] };
+    });
+    const outcome = await run([WRITE, { data: text("Built it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringMatching(/^Unfinished:/) });
   });
 
   it("stays on its task's model when the plan lapses and the default changes", async () => {

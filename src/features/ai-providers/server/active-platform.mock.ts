@@ -7,15 +7,17 @@ import { getFunctionName } from "convex/server";
  * (`platformCatalog`) with null, so runs use the env provider's curated
  * catalog as before the admin saves one, unless `saved` returns a catalog.
  * The send's credit read (`credits`, ADR 0011) answers a fresh account (null)
- * unless `account` returns one.
+ * unless `account` returns one. The inference gate's read of the run's reply
+ * (`getMessageById`) answers one still processing, unless `reply` returns another.
  * Every other query goes to `query`, so existing call orders and expectations stay.
  */
 export const withEnvPlatform =
-  (query: (...args: never[]) => unknown, saved?: () => unknown, account?: () => unknown) =>
+  (query: (...args: never[]) => unknown, saved?: () => unknown, account?: () => unknown, reply?: () => unknown) =>
   async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     const name = getFunctionName(ref);
     if (name === "platformCatalog:getForServer") return saved?.() ?? null;
     if (name === "credits:getForServer") return account?.() ?? null;
+    if (name === "system:getMessageById") return reply ? reply() : { status: "processing" };
     return (query as (ref: unknown, args: unknown) => unknown)(ref, args);
   };
 

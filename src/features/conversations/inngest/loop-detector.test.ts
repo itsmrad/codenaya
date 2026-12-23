@@ -288,6 +288,18 @@ describe("detectLoop", () => {
     expect(detectLoop([failed, failedBuild("alpha"), failed, failedBuild("beta"), write(ID_A)])).toBeNull();
   });
 
+  it("counts identical unknown errors once per reply, but other errors per call", () => {
+    const batch = (data: string) => {
+      const calls = times(3, () => call("missingTool", data));
+      return { output: calls.flatMap((c) => c.output), toolCalls: calls.flatMap((c) => c.toolCalls) };
+    };
+    const unknown = batch('Error: There is no tool named "missingTool" in this run, so nothing was done.');
+    expect(detectLoop([unknown])).toBeNull();
+    expect(detectLoop([unknown, unknown])).toBeNull();
+    expect(detectLoop([unknown, unknown, unknown])).toMatchObject({ reason: "repeated-error" });
+    expect(detectLoop([batch("Error: service failed")])).toMatchObject({ reason: "repeated-error" });
+  });
+
   it("counts a turn's parallel calls one by one", () => {
     const calls = [
       ...["alpha", "beta", "gamma"].flatMap((what) => [write(ID_A), failedBuild(what)]),
