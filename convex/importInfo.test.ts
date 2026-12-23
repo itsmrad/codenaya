@@ -79,3 +79,22 @@ it("quietly ignores status updates while deletion is in progress", async () => {
   expect(project?.importInfo).toBeUndefined();
   expect(project?.updatedAt).toBe(0);
 });
+
+it("stores why an import failed, and clears it when the status changes", async () => {
+  const { t, projectId, args } = await setup();
+  const status = { internalKey: args.internalKey, projectId };
+  await t.mutation(api.system.updateImportStatus, { ...status, status: "failed", error: "No such repository" });
+  expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importError).toBe("No such repository");
+  await t.mutation(api.system.updateImportStatus, args);
+  expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importError).toBeUndefined();
+});
+
+it("keeps the skipped files, up to the listed cap", async () => {
+  const { t, projectId, args } = await setup();
+  const importInfo = { envVarNames: [], skippedFiles: ["data/big.json"], skippedCount: 1 };
+  await t.mutation(api.system.updateImportStatus, { ...args, importInfo });
+  expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importInfo).toEqual(importInfo);
+  await expect(t.mutation(api.system.updateImportStatus, {
+    ...args, importInfo: { envVarNames: [], skippedFiles: Array.from({ length: 51 }, (_, i) => `f${i}`) },
+  })).rejects.toThrow();
+});

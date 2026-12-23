@@ -57,6 +57,7 @@ import {
 } from "./activationEvents";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
+import { MAX_SKIPPED_FILES_LISTED } from "../src/features/projects/constants";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
@@ -686,6 +687,7 @@ export const updateImportStatus = mutation({
         v.literal("failed")
       )
     ),
+    error: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -695,9 +697,10 @@ export const updateImportStatus = mutation({
     if (project.deletingAt) return null; // deleting: a late status write must not fail the import
     if (args.importInfo && (
       args.importInfo.envVarNames.length > MAX_ENV_VARS ||
+      (args.importInfo.skippedFiles?.length ?? 0) > MAX_SKIPPED_FILES_LISTED ||
       args.importInfo.envVarNames.some((key) => !isValidEnvKey(key) || key.length > MAX_ENV_KEY_LENGTH)
     )) {
-      throw appError("INVALID_ARGUMENT", "Invalid imported environment variable names");
+      throw appError("INVALID_ARGUMENT", "Invalid import details");
     }
 
     await ctx.db.patch("projects", args.projectId, {
@@ -708,6 +711,7 @@ export const updateImportStatus = mutation({
         } : {}),
       } : {}),
       importStatus: args.status,
+      importError: args.error,
       updatedAt: Date.now(),
     });
     return null;

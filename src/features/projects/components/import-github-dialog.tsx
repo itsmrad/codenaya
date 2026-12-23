@@ -82,9 +82,19 @@ export const ImportGithubDialog = ({
       } catch (error) {
         if (error instanceof HTTPError) {
           // A proxy or a crash can answer with HTML; still fall through to the toast.
-          const body = await error.response.json<{ error?: string; code?: string }>().catch(() => null);
+          const body = await error.response
+            .json<{ error?: string; code?: string; projectId?: Id<"projects"> }>()
+            .catch(() => null);
           if (body?.code === GITHUB_NOT_LINKED) {
             setGithubNotLinked(true);
+            return;
+          }
+          // The project was made and says why it is empty: open it.
+          if (body?.code === "dispatch_failed" && body.projectId) {
+            toast.error(body.error);
+            onOpenChange(false);
+            form.reset();
+            router.push(`/projects/${body.projectId}`);
             return;
           }
         }

@@ -19,9 +19,11 @@ vi.mock("@/lib/convex-client", () => ({
     mutation: mocks.mutation,
   },
 }));
-// Expose the job handler directly; steps run inline.
+// Expose the job handler directly, with its config for `onFailure`; steps run inline.
 vi.mock("@/inngest/client", () => ({
-  inngest: { createFunction: (_config: unknown, handler: unknown) => handler },
+  inngest: {
+    createFunction: (config: unknown, handler: object) => Object.assign(handler, { config }),
+  },
 }));
 
 import { importGithubRepo } from "./import-github-repo";
@@ -66,6 +68,8 @@ const created = (name: string) =>
       args.files ? args.files.map((file: object) => [fn, { ...args, ...file }]) : [[fn, args]]
     )
     .filter(([, args]) => args.name === name);
+
+const completed = () => mocks.mutation.mock.calls.find(([, args]) => args.status === "completed")?.[1];
 
 const batches = () => mocks.mutation.mock.calls.filter(([, args]) => args.files).map(([, args]) => args);
 
@@ -189,6 +193,57 @@ describe("importGithubRepo", () => {
 
     expect(created("big.json")).toHaveLength(0);
     expect(created("README.md")).toHaveLength(1);
+    expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["big.json"], skippedCount: 1 });
+  });
+
+  it("lists only the first skipped files and counts them all", async () => {
+    const body = "x".repeat(901 * 1024);
+    fetchMock.mockResolvedValue(
+      new Response(tarball(Array.from({ length: 51 }, (_, i) => ({ path: `big${i}`, body }))))
+    );
+
+    await runJob();
+
+    expect(completed()?.importInfo.skippedFiles).toHaveLength(50);
+    expect(completed()?.importInfo.skippedCount).toBe(51);
+  }, 30_000);
+
+  it("fails the step when a binary can't be stored, so the retry re-imports from clean", async () => {
+    fetchMock.mockImplementation(async (input: string | Request) =>
+      input instanceof Request
+        ? new Response("no", { status: 400 })
+        : new Response(tarball([{ path: "logo.png", body: "\x89PNG\x00\x00\x01" }]))
+    );
+    mocks.mutation.mockImplementation(async (_fn, args) =>
+      args.name ? `id:${args.name}` : args.projectId ? { deleted: 0, done: true } : "https://upload.example/"
+    );
+
+    await expect(runJob()).rejects.toThrow("400");
+    expect(completed()).toBeUndefined();
+  });
+
+  it("fails a missing repository at once, naming it", async () => {
+    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
+
+    await expect(runJob()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("Couldn't find octocat/Hello-World on GitHub."),
+    });
+  });
+
+  it.each([
+    ["one of ours", Object.assign(new Error("Too big to import"), { name: "NonRetriableError" }), "Too big to import"],
+    ["anything else", new Error("socket hang up"), undefined],
+  ])("stores the reason the import failed when it is %s", async (_case, error, stored) => {
+    const { onFailure } = (importGithubRepo as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config;
+
+    await onFailure({
+      error,
+      event: { data: { event: { data: { projectId: "p1" } } } },
+      step: { run: (_name: string, fn: () => unknown) => fn() },
+    });
+
+    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "test-key", projectId: "p1", status: "failed", error: stored });
   });
 
   it("fails the step when a batch write fails, so the retry re-imports from clean", async () => {

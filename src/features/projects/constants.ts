@@ -7,3 +7,6 @@ export const GITHUB_SYNC_BRANCH = "codenaya-sync";
 
 /** Error code of a pull when both GitHub and the project changed since the last sync (#343). */
 export const GITHUB_SYNC_CONFLICT = "GITHUB_SYNC_CONFLICT";
+
+/** How many of the files an import leaves out are stored by path. */
+export const MAX_SKIPPED_FILES_LISTED = 50;

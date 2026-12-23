@@ -8,6 +8,7 @@ import { getJobGithubToken } from "@/features/projects/server/github-token";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
 import { planFolderCreation, splitPath } from "@/features/projects/utils/github-tree";
 import { inspectImportedProject, isRealEnvFile } from "@/features/projects/utils/inspect-imported-project";
+import { MAX_SKIPPED_FILES_LISTED } from "@/features/projects/constants";
 import { planSeedTree, type SeedFile } from "@/features/templates/seed-files";
 
 import { api } from "../../../../convex/_generated/api";
@@ -33,7 +34,7 @@ export const importGithubRepo = inngest.createFunction(
     // One import per user at a time; more wait in the queue (#242).
     concurrency: [{ key: "event.data.userId", limit: 1 }],
     triggers: [{ event: "github/import.repo" }],
-    onFailure: async ({ event, step }) => {
+    onFailure: async ({ event, error, step }) => {
       const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
       if (!internalKey) return;
 
@@ -44,6 +45,8 @@ export const importGithubRepo = inngest.createFunction(
           internalKey,
           projectId,
           status: "failed",
+          // Ours are written for the user; anything else stays in the logs.
+          error: error.name === "NonRetriableError" ? error.message : undefined,
         });
       });
     },
@@ -89,35 +92,31 @@ export const importGithubRepo = inngest.createFunction(
       }
 
       const textFiles: SeedFile[] = [];
+      const tooLarge: string[] = [];
 
+      // A file that can't be stored fails the step, so the retry starts clean.
       for (const file of files) {
-        try {
-          const buffer = file.content;
-          const isBinary = await isBinaryFile(buffer);
+        const buffer = file.content;
+        const { name, parentPath } = splitPath(file.path);
+        const parentId = parentPath ? folderIdMap[parentPath] : undefined;
 
-          const { name, parentPath } = splitPath(file.path);
-          const parentId = parentPath ? folderIdMap[parentPath] : undefined;
+        if (await isBinaryFile(buffer)) {
+          const storageId = await uploadBlob(internalKey, buffer);
 
-          if (isBinary) {
-            const storageId = await uploadBlob(internalKey, buffer);
-
-            await convex.mutation(api.system.createBinaryFile, {
-              internalKey,
-              projectId,
-              name,
-              storageId,
-              parentId,
-            });
+          await convex.mutation(api.system.createBinaryFile, {
+            internalKey,
+            projectId,
+            name,
+            storageId,
+            parentId,
+          });
+        } else {
+          const content = buffer.toString("utf-8");
+          if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) {
+            tooLarge.push(file.path);
           } else {
-            const content = buffer.toString("utf-8");
-            if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) {
-              console.error(`Failed to import file: ${file.path}`);
-            } else {
-              textFiles.push({ path: file.path, content });
-            }
+            textFiles.push({ path: file.path, content });
           }
-        } catch {
-          console.error(`Failed to import file: ${file.path}`);
         }
       }
 
@@ -133,10 +132,16 @@ export const importGithubRepo = inngest.createFunction(
           });
         }
       }
-      return inspectImportedProject([
-        ...textFiles,
-        ...folders.map((path) => ({ path, content: "" })),
-      ]);
+      return {
+        ...inspectImportedProject([
+          ...textFiles,
+          ...folders.map((path) => ({ path, content: "" })),
+        ]),
+        ...(tooLarge.length > 0 && {
+          skippedFiles: tooLarge.slice(0, MAX_SKIPPED_FILES_LISTED),
+          skippedCount: tooLarge.length,
+        }),
+      };
     });
 
     await step.run("set-completed-status", async () => {
