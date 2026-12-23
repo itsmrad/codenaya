@@ -32,31 +32,40 @@ test.describe("landing hero prompt", () => {
     await expectToolbarFitsAtWidths(page, page.locator("main section").last(), "Clear prompt");
   });
 
-  test("the hero composer row stays on one line inside the box at 360 to 1700 px", async ({ page }) => {
+  test("the hero composer controls fit the box at 360 to 1700 px", async ({ page }) => {
     await page.goto("/");
     const card = page.getByTestId("prompt-composer").first();
-    const row = [
-      card.getByRole("radiogroup", { name: "Message mode" }),
-      card.getByRole("button", { name: /^Model:/ }),
-      card.getByRole("button", { name: "Create project" }),
-    ];
-    await expect(row[1]).toBeVisible();
-    for (const width of [360, 390, 701, 768, 1280, 1700]) {
+    const modes = card.getByRole("radiogroup", { name: "Message mode" });
+    const model = card.getByRole("button", { name: /^Model:/ });
+    const start = card.getByRole("button", { name: "Start", exact: true });
+    // The longest name in the catalog is the hardest to fit.
+    await model.click();
+    const names = await card.getByRole("option").locator("span.truncate").allTextContents();
+    const longest = names.reduce((a, b) => (b.length > a.length ? b : a));
+    await card.getByRole("option", { name: longest }).click();
+    await expect(model).toHaveAccessibleName(`Model: ${longest}`);
+
+    for (const width of [360, 375, 390, 400, 701, 768, 1280, 1700]) {
       await page.setViewportSize({ width, height: 900 });
       for (const prompt of ["", "a kanban board app"]) {
         await card.getByRole("textbox").fill(prompt);
         await expect(async () => {
           const frame = (await card.boundingBox())!;
-          let left = frame.x;
-          const middles: number[] = [];
-          for (const item of row) {
-            const box = (await item.boundingBox())!;
-            expect(box.x, `${width}px: no overlap`).toBeGreaterThanOrEqual(left - 0.5);
-            left = box.x + box.width;
-            middles.push(box.y + box.height / 2);
+          const [m, n, s] = await Promise.all([modes, model, start].map(async (item) => (await item.boundingBox())!));
+          const middle = (box: typeof m) => box.y + box.height / 2;
+          expect(m.x, `${width}px: inside the box`).toBeGreaterThanOrEqual(frame.x);
+          expect(s.x + s.width, `${width}px: inside the box`).toBeLessThanOrEqual(frame.x + frame.width);
+          expect(n.x + n.width, `${width}px: no overlap`).toBeLessThanOrEqual(s.x + 0.5);
+          expect(Math.abs(middle(n) - middle(s)), `${width}px: model beside Start`).toBeLessThanOrEqual(1.5);
+          if (width <= 480) {
+            // Phones give the modes a row of their own, so the model is readable in full.
+            expect(m.y + m.height, `${width}px: modes above`).toBeLessThanOrEqual(s.y + 0.5);
+            const cut = await model.getByText(longest).evaluate((name) => name.scrollWidth > name.clientWidth);
+            expect(cut, `${width}px: ${longest} is cut`).toBe(false);
+          } else {
+            expect(m.x + m.width, `${width}px: no overlap`).toBeLessThanOrEqual(n.x + 0.5);
+            expect(Math.abs(middle(m) - middle(s)), `${width}px: one line`).toBeLessThanOrEqual(1.5);
           }
-          expect(left, `${width}px: inside the box`).toBeLessThanOrEqual(frame.x + frame.width);
-          expect(Math.max(...middles) - Math.min(...middles), `${width}px: one line`).toBeLessThanOrEqual(1.5);
         }).toPass({ timeout: 5_000 });
       }
     }
