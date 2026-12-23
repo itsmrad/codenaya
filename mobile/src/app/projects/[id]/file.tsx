@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderHeight } from "expo-router/react-navigation";
 
 import type { Id } from "../../../../../convex/_generated/dataModel";
-import { confirm } from "@/components/dialogs";
+import { confirm, toast } from "@/components/dialogs";
 import { monoLabel } from "@/components/grid";
 import { highlight } from "@/components/highlight";
 import { Check, Pencil } from "@/components/icons";
@@ -27,6 +27,8 @@ import { font, useColors } from "@/lib/theme";
 const CHAR_WIDTH = 7.5;
 /** Same autosave delay as the web editor (editor-view.tsx). */
 const DEBOUNCE_MS = 1500;
+/** How long leaving or Done waits for a save before saying it is still on its way. */
+const SAVE_WAIT_MS = 3000;
 
 type SaveState = "saved" | "unsaved" | "saving" | "error";
 
@@ -84,21 +86,32 @@ export default function FileView() {
     }
   };
 
+  // Offline, a Convex mutation stays queued instead of failing, so `save` alone
+  // can wait forever. Undefined means it is still on its way.
+  const saveWithinLimit = () =>
+    Promise.race([save(), new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), SAVE_WAIT_MS))]);
+
   usePreventRemove(!allowLeave && saveState !== "saved", async ({ repeat }) => {
     if (leaving.current) return;
     leaving.current = true;
     try {
-      const saved = await save();
-      if (
-        (!saved || pending.current !== undefined) &&
-        !(await confirm({
-          title: `Couldn't save ${file?.name ?? "file"}`,
-          message: "Leave without saving? Your latest edits will be lost.",
+      const saved = await saveWithinLimit();
+      if (saved !== true || pending.current !== undefined) {
+        const failed = saved === false;
+        const name = file?.name ?? "file";
+        const leave = await confirm({
+          title: failed ? `Couldn't save ${name}` : `Still saving ${name}`,
+          message: failed
+            ? "Leave without saving? Your latest edits will be lost."
+            : "Your edits aren't saved yet. If you leave, they are sent once you're online, as long as the app stays open.",
           cancelLabel: "Stay",
           confirmLabel: "Leave",
-          destructive: true,
-        }))
-      ) return;
+          destructive: failed,
+        });
+        if (!leave) return;
+        // Queues anything typed since, behind the save still on its way.
+        if (!failed) void save();
+      }
       clearTimeout(timer.current);
       setAllowLeave(true);
       repeat();
@@ -134,7 +147,9 @@ export default function FileView() {
 
   const toggle = async () => {
     if (editing) {
-      if (!(await save()) || pending.current !== undefined) return;
+      const saved = await saveWithinLimit();
+      if (saved === undefined) toast.error("Still saving", "Check your connection. Your edits are still here.");
+      if (!saved || pending.current !== undefined) return;
       setDraft(undefined);
     } else {
       setDraft(file.content ?? "");
