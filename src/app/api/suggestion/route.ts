@@ -116,6 +116,8 @@ export async function POST(request: Request) {
         output: "object",
         schema: suggestionSchema,
         prompt,
+        // The browser has given up by then.
+        abortSignal: AbortSignal.timeout(10_000),
       });
 
       return NextResponse.json({ suggestion: object.suggestion });
