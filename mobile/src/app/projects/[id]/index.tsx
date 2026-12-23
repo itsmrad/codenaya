@@ -198,7 +198,9 @@ export default function ProjectChat() {
 
   const stop = async () => {
     const failed = () => toast.error("Couldn't stop the run. Try again.");
-    await postApi("/api/messages/cancel", { projectId }, getToken).then(({ ok }) => !ok && failed(), failed);
+    // 504 is no answer in time, not a failure (as on the web): the message's status says whether it stopped.
+    await postApi("/api/messages/cancel", { projectId }, getToken)
+      .then(({ ok, status }) => !ok && status !== 504 && failed(), failed);
   };
 
   const newConversation = async () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import Link from "next/link";
 import { FaGithub } from "react-icons/fa";
 
@@ -37,6 +38,9 @@ const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
 ];
 
 const linkClassName = "hover:text-foreground transition-colors";
+
+// Cache Components treats `new Date()` in a Client Component as request-time.
+const CopyrightYear = () => new Date().getFullYear();
 
 const FooterLinkItem = ({ label, href }: FooterLink) =>
   href.startsWith("/") ? (
@@ -83,7 +87,13 @@ export const LandingFooter = () => (
     </div>
 
     <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4 text-xs text-muted-foreground md:px-8">
-      <span>© {new Date().getFullYear()} Codenaya</span>
+      <span>
+        ©{" "}
+        <Suspense fallback={null}>
+          <CopyrightYear />
+        </Suspense>{" "}
+        Codenaya
+      </span>
       <a
         href={GITHUB_REPO_URL}
         target="_blank"

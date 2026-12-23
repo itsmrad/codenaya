@@ -238,6 +238,41 @@ export const toolResultError = (
   return message ? sanitizeAgentText(message, pathOf).slice(0, MAX_ERROR) : undefined;
 };
 
+/** Errors that `closeOpenSteps` records on a step whose run ended before it finished. */
+const STOPPED_STEP = "Stopped";
+const INTERRUPTED_STEP = "Interrupted";
+
+/**
+ * An ended run's steps, with those still running closed as stopped, or as
+ * failed when the run `failed`. The ending stores the result; the chat applies
+ * it again for replies stored before that.
+ */
+export const closeOpenSteps = (steps: AgentStep[], failed: boolean, endedAt?: number): AgentStep[] =>
+  steps.map((step) =>
+    step.status === "running"
+      ? {
+          ...step,
+          status: "error",
+          error: failed ? INTERRUPTED_STEP : STOPPED_STEP,
+          ...(endedAt === undefined ? {} : { endedAt }),
+        }
+      : step,
+  );
+
+/** How a step its run left unfinished was closed; undefined for any other step. */
+export const unfinishedStep = ({ status, error }: AgentStep) =>
+  status !== "error"
+    ? undefined
+    : error === STOPPED_STEP
+      ? "stopped"
+      : error === INTERRUPTED_STEP
+        ? "failed"
+        : undefined;
+
+/** "Writing" as an unfinished step's label: "Stopped writing" or "Failed writing". */
+export const unfinishedLabel = (state: "stopped" | "failed", running: string) =>
+  `${state === "stopped" ? "Stopped" : "Failed"} ${running[0].toLowerCase()}${running.slice(1)}`;
+
 // First line of each passing checkBuild result; the run block shows it as the row label.
 export const BUILD_VERIFIED = "Build verified";
 export const STATIC_CHECKS_PASSED = "Static checks passed";
@@ -267,7 +302,7 @@ export const fixedBuildErrors = (steps: AgentStep[]) => {
   let pendingStatic = 0;
   let pendingBuild = 0;
   for (const step of steps) {
-    if (step.tool !== "checkBuild") continue;
+    if (step.tool !== "checkBuild" || unfinishedStep(step) === "stopped") continue;
     if (step.status === "error" && !step.error?.startsWith(BUILD_CHECK_UNFINISHED)) {
       if (step.error?.startsWith(STATIC_CHECKS_FAILED)) pendingStatic += 1;
       else pendingBuild += 1;
