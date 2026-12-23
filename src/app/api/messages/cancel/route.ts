@@ -4,10 +4,14 @@ import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
 
 import { convex } from "@/lib/convex-client";
-import { cancelProcessingMessage } from "@/lib/message-processor";
+import { dispatchCancelMessage, markMessageCancelled } from "@/lib/message-processor";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 
 import { api } from "../../../../../convex/_generated/api";
+import type { Id } from "../../../../../convex/_generated/dataModel";
+
+// Convex calls and the cancel event's retries. The client waits a little longer: CANCEL_TIMEOUT_MS.
+export const maxDuration = 60;
 
 const requestSchema = z.object({
   projectId: z.string(),
@@ -77,21 +81,25 @@ export async function POST(request: Request) {
   }
 
   // Cancel all processing messages
-  const cancelledIds = await Promise.all(
-    processingMessages.map(async (msg) => {
-      await cancelProcessingMessage({ internalKey, messageId: msg._id });
-
-      return msg._id;
-    })
+  const cancelledIds = processingMessages.map((msg) => msg._id);
+  await Promise.all(
+    cancelledIds.map((messageId) => markMessageCancelled({ internalKey, messageId }))
   );
 
-  const undoCheckpointId = undoMessage
-    ? await convex.mutation(api.checkpoints.restoreStoppedRun, {
+  // Restore before the cancel events: the composer is unlocked by now, so a new
+  // run could start while a slow backend answers, and block the restore.
+  let undoCheckpointId: Id<"checkpoints"> | null = null;
+  try {
+    if (undoMessage) {
+      undoCheckpointId = await convex.mutation(api.checkpoints.restoreStoppedRun, {
         internalKey,
         ownerId: userId,
         messageId: undoMessage._id,
-      })
-    : null;
+      });
+    }
+  } finally {
+    await Promise.all(cancelledIds.map((messageId) => dispatchCancelMessage({ messageId })));
+  }
 
   return NextResponse.json({
     undoCheckpointId,

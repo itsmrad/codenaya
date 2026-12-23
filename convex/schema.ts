@@ -353,6 +353,8 @@ export default defineSchema({
   users: defineTable({
     clerkUserId: v.string(),
     email: v.optional(v.string()),
+    /** Clerk's status for `email` itself, from the webhook. Unset: not known yet. */
+    emailVerified: v.optional(v.boolean()),
     name: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
@@ -1446,7 +1448,7 @@ export default defineSchema({
   /** "Notify me when Pro launches" sign-ups (#250), one row per email. */
   proWaitlist: defineTable({
     email: v.string(),
-    /** Clerk user id, when the visitor was signed in. */
+    /** Clerk user id, when `email` is one of that user's verified addresses. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
   })

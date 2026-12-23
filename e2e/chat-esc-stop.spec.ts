@@ -45,6 +45,14 @@ test.describe("chat: Esc twice stops a run", () => {
     await create("user", "Build a habit tracker");
     const runId = await create("assistant", "");
 
+    // Holds the cancel request, so the state between Stop and the status change shows.
+    let releaseCancel = () => {};
+    const held = new Promise<void>((resolve) => { releaseCancel = resolve; });
+    await page.route("**/api/messages/cancel", async (route) => {
+      await held;
+      await route.continue();
+    });
+
     const cancels: unknown[] = [];
     page.on("request", (request) => {
       if (request.url().includes("/api/messages/cancel")) cancels.push(request.postDataJSON());
@@ -65,6 +73,9 @@ test.describe("chat: Esc twice stops a run", () => {
       const cancel = page.waitForRequest((request) => request.url().includes("/api/messages/cancel"));
       await page.keyboard.press("Escape");
       expect((await cancel).postDataJSON()).toEqual({ projectId: project, source: "esc" });
+      await expect(page.getByRole("button", { name: "Stopping…", exact: true })).toHaveAttribute("aria-disabled", "true");
+      await expect(page.getByRole("status").filter({ hasText: "Stopping the run" })).toBeAttached();
+      releaseCancel();
       // A run with no steps has no run card once cancelled: the message shows
       // only its "Request cancelled" line and the composer is idle again.
       await expect(page.getByText("Request cancelled", { exact: true })).toBeVisible({
@@ -72,10 +83,11 @@ test.describe("chat: Esc twice stops a run", () => {
       });
       await expect(page.locator("[data-run-status]")).toHaveCount(0);
       await expect(page.getByText("Press Esc again to stop")).toBeHidden();
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeHidden();
+      await expect(page.getByRole("button", { name: /^Stop(ping…)?$/ })).toBeHidden();
       await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
       expect(cancels).toHaveLength(1);
     } finally {
+      releaseCancel();
       await system
         .mutation(api.system.updateMessageStatus, { internalKey, messageId: runId, status: "cancelled" })
         .catch(() => {});

@@ -51,6 +51,12 @@ jobs:
           # pk_test_ + base64("example.clerk.accounts.dev$")
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
 
+      - name: First-load JS budget
+        run: node scripts/first-load-js.mjs --check scripts/first-load-js-budget.json
+
+      - name: Public pages carry their text
+        run: node scripts/check-public-html.mjs
+
   mobile:
     name: Mobile typecheck and lint
     runs-on: ubuntu-latest
