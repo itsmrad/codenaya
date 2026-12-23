@@ -26,10 +26,40 @@ const submitHeroPrompt = async (page: Page, prompt: string) => {
 };
 
 test.describe("landing hero prompt", () => {
-  test("the hero composer toolbar fits the card at 375 to 1700 px", async ({ page }) => {
+  test("the closing composer toolbar fits the card at 375 to 1700 px", async ({ page }) => {
     await page.goto("/");
     // Signed out there is no Enhance, so Clear is the reference cell.
-    await expectToolbarFitsAtWidths(page, page.locator("body"), "Clear prompt");
+    await expectToolbarFitsAtWidths(page, page.locator("section").last(), "Clear prompt");
+  });
+
+  test("the hero composer row stays on one line inside the box at 360 to 1700 px", async ({ page }) => {
+    await page.goto("/");
+    const card = page.getByTestId("prompt-composer").first();
+    const row = [
+      card.getByRole("radiogroup", { name: "Message mode" }),
+      card.getByRole("button", { name: /^Model:/ }),
+      card.getByRole("button", { name: "Create project" }),
+    ];
+    await expect(row[1]).toBeVisible();
+    for (const width of [360, 390, 701, 768, 1280, 1700]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const prompt of ["", "a kanban board app"]) {
+        await card.getByRole("textbox").fill(prompt);
+        await expect(async () => {
+          const frame = (await card.boundingBox())!;
+          let left = frame.x;
+          const middles: number[] = [];
+          for (const item of row) {
+            const box = (await item.boundingBox())!;
+            expect(box.x, `${width}px: no overlap`).toBeGreaterThanOrEqual(left - 0.5);
+            left = box.x + box.width;
+            middles.push(box.y + box.height / 2);
+          }
+          expect(left, `${width}px: inside the box`).toBeLessThanOrEqual(frame.x + frame.width);
+          expect(Math.max(...middles) - Math.min(...middles), `${width}px: one line`).toBeLessThanOrEqual(1.5);
+        }).toPass({ timeout: 5_000 });
+      }
+    }
   });
 
   test("a signed-out prompt is kept and routes to sign-in on mobile", async ({ page }) => {

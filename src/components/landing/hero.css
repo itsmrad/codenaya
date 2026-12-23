@@ -47,6 +47,7 @@
 .dark .land-scene picture[data-theme="dark"] {
   display: inline;
 }
+.land-scene canvas,
 .land-scene picture img {
   position: absolute;
   top: 0;
@@ -55,8 +56,18 @@
   height: auto;
   pointer-events: none;
 }
-.land-scene img[data-land="front"] {
+.land-scene [data-land="front"] {
   z-index: 3;
+}
+/* The live print (land.js) fades in over the still one. */
+.land-scene canvas {
+  opacity: 0;
+  transition: opacity 0.9s ease-out;
+}
+
+/* The open model list reaches up to the headline's grass, which would print over it: only the box keeps its blades. */
+.land-scene:has([aria-expanded="true"]) [data-land="front"] {
+  clip-path: inset(calc(var(--B3) * var(--k) + 2em) 0 0);
 }
 
 /* The font's baseline sits .855em below the top of a 1em line. */
@@ -233,12 +244,12 @@
 
 @media (min-width: 1181px) and (min-aspect-ratio: 5/3) {
   .land-scene {
-    --dw: 1920; --dh: 1080; --F: 196.8; --B1: 290.4; --B2: 460.8; --x: 62.4; --cx: 720; --cy: 890.4; --cw: 672; --sf: 24;
+    --dw: 1920; --dh: 1080; --F: 196.8; --B1: 290.4; --B2: 460.8; --B3: 460.8; --x: 62.4; --cx: 720; --cy: 890.4; --cw: 672; --sf: 24;
   }
 }
 @media (max-width: 1180px) {
   .land-scene {
-    --dw: 1024; --dh: 768; --F: 121; --B1: 203; --B2: 308; --x: 36; --cx: 440; --cy: 644; --cw: 520;
+    --dw: 1024; --dh: 768; --F: 121; --B1: 203; --B2: 308; --B3: 308; --x: 36; --cx: 440; --cy: 644; --cw: 520;
   }
 }
 @media (max-width: 1180px), (max-height: 760px) {
@@ -304,6 +315,16 @@
   .land-say {
     margin: 0 6px 12px;
     font-size: 16.5px;
+  }
+}
+/* The hill is lower here: a shorter box keeps the sentence off its bright edge. */
+@media (max-width: 379px) {
+  .land-say {
+    margin-bottom: 8px;
+  }
+  .land-composer textarea {
+    min-height: 62px;
+    padding-block: 8px 4px;
   }
 }
 @media (max-width: 379px), (min-width: 701px) and (max-width: 767px) {

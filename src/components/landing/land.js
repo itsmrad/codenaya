@@ -501,18 +501,17 @@ export function mountLand(container, { printed, hour }) {
     front = pick("front"),
     now = HOURS.indexOf(hour),
     dead = new AbortController();
-  const sheet = (after, css) => {
+  // Styled by hero.css, like the picture each one covers.
+  const sheet = (still) => {
     const c = document.createElement("canvas");
     c.setAttribute("aria-hidden", "true");
-    c.style.cssText =
-      "position:absolute;left:0;top:0;width:100%;height:auto;pointer-events:none;opacity:0;transition:opacity .9s ease-out;" +
-      css;
-    after.insertAdjacentElement("afterend", c);
+    still.closest("picture").insertAdjacentElement("afterend", c);
     return c;
   };
-  const cFront = sheet(front.closest("picture"), `z-index:${getComputedStyle(front).zIndex}`),
-    cTree = sheet(back.closest("picture"), ""),
-    cBack = sheet(back.closest("picture"), "");
+  const cFront = sheet(front),
+    cTree = sheet(back),
+    cBack = sheet(back);
+  cFront.dataset.land = "front";
   let pr = null,
     src = "",
     shape = null,
