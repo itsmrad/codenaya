@@ -1,5 +1,6 @@
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { NonRetriableError } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -53,6 +54,7 @@ vi.mock("@/inngest/client", () => ({
 import { RequestError } from "octokit";
 
 import { exportToGithub } from "./export-to-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 type ProjectFile = {
   _id: string;
@@ -84,6 +86,20 @@ const runJob = () =>
       sleep: async () => {},
     },
   });
+
+/** Runs `onFailure` on `error` as the SDK delivers it, and returns the stored message. */
+const storedError = async (error: unknown, fromStep = true) => {
+  const { onFailure } = (exportToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config;
+  await onFailure({
+    error: asOnFailureReceives(error, { fromStep }),
+    event: { data: { event: { data: { projectId: "p1" } } } },
+    step: { run: (_name: string, fn: () => unknown) => fn() },
+  });
+  return mocks.mutation.mock.calls.at(-1)?.[1].error;
+};
+
+const failureOf = (run: Promise<unknown>) =>
+  run.then(() => { throw new Error("Expected a failure"); }, (error: Error) => error);
 
 const resetGithub = () => {
   vi.clearAllMocks();
@@ -172,17 +188,11 @@ describe("exportToGithub", () => {
 
   it("refuses an oversized project without publishing a partial tree and records the actionable message", async () => {
     mocks.query.mockRejectedValue(new ConvexError({ code: "LIMIT_EXCEEDED", message: "Too many files and folders to export. Remove generated or unused files before retrying." }));
-    const error: Error = await runJob().then(() => { throw new Error("Expected export refusal"); }, (failure: Error) => failure);
-    expect(error).toMatchObject({ name: "NonRetriableError", message: expect.stringMatching(/Too many files and folders to export/) });
-    expect(mocks.createBlob).not.toHaveBeenCalled();
-    expect(mocks.createTree).not.toHaveBeenCalled();
-    expect(mocks.createCommit).not.toHaveBeenCalled();
-    expect(mocks.updateRef).not.toHaveBeenCalled();
-    await (exportToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config.onFailure({
-      event: { data: { event: { data: { projectId: "p1" } } } }, error,
-      step: { run: (_name: string, fn: () => unknown) => fn() },
-    });
-    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ status: "failed", error: error.message });
+    const error = await failureOf(runJob());
+    expect(error.name).toBe("NonRetriableError");
+    expect(mocks.createRepo).not.toHaveBeenCalled();
+    expect(await storedError(error)).toMatch(/^Too many files and folders to export/);
+    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ status: "failed" });
   });
 
   it("sends 400 text files in one tree request and no blob requests", async () => {
@@ -219,11 +229,11 @@ describe("exportToGithub", () => {
   it("fails a taken repository name at once, naming the problem", async () => {
     mocks.createRepo.mockRejectedValue(unprocessable([{ field: "name", message: "name already exists on this account" }]));
 
-    await expect(runJob()).rejects.toMatchObject({
-      name: "NonRetriableError",
-      message: "You already have a repository named demo. Pick another name.",
-    });
+    const error = await failureOf(runJob());
+
+    expect(error.name).toBe("NonRetriableError");
     expect(mocks.createTree).not.toHaveBeenCalled();
+    expect(await storedError(error)).toBe("You already have a repository named demo. Pick another name.");
   });
 
   it.each([
@@ -253,18 +263,30 @@ describe("exportToGithub", () => {
     ]);
   });
 
-  it("refuses a project with no files", async () => {
-    projectFiles([{ _id: "src", name: "src", type: "folder" }]);
+  it.each<[string, ProjectFile[]]>([
+    ["no files", [{ _id: "src", name: "src", type: "folder" }]],
+    ["no file with content", [{ _id: "d", name: "lost.bin", type: "file", storageUrl: null }]],
+  ])("refuses a project with %s before creating a repository", async (_case, files) => {
+    projectFiles(files);
 
-    await expect(runJob()).rejects.toThrow("No files to export");
-    expect(mocks.createBlob).not.toHaveBeenCalled();
+    const error = await failureOf(runJob());
+
+    expect(mocks.createRepo).not.toHaveBeenCalled();
+    expect(await storedError(error)).toBe("No files to export");
   });
 
-  it("refuses when no file has content to commit", async () => {
-    projectFiles([{ _id: "d", name: "lost.bin", type: "file", storageUrl: null }]);
+  it("drops a second submit for the same project instead of failing the first", () => {
+    const { config } = exportToGithub as unknown as { config: { singleton: unknown; concurrency?: unknown } };
+    expect(config.singleton).toEqual({ key: "event.data.projectId", mode: "skip" });
+    expect(config.concurrency).toBeUndefined();
+  });
 
-    await expect(runJob()).rejects.toThrow("Failed to create any file blobs");
-    expect(mocks.createTree).not.toHaveBeenCalled();
+  it.each([
+    ["a GitHub or network error", new Error("socket hang up")],
+    ["an internal refusal", new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured")],
+  ])("keeps %s out of the UI", async (_case, error) => {
+    expect(await storedError(error, false)).toBeUndefined();
+    expect(await storedError(error, true)).toBeUndefined();
   });
 });
 

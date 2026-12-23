@@ -6,6 +6,7 @@ import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { userError, userMessage } from "@/features/projects/server/user-error";
 import { buildFilePaths } from "@/features/projects/utils/github-tree";
 import { getInstructionsExportFile } from "@/features/projects/instructions";
 
@@ -62,9 +63,38 @@ function isNameTaken(error: unknown) {
   );
 }
 
+/** The files an export commits; throws when there is nothing to send. */
+async function readExportFiles(internalKey: string, projectId: Id<"projects">) {
+  // Fetch all project files with storage URLs
+  const files = (await convex.query(api.files.getTransferFiles, {
+    internalKey,
+    projectId,
+  }).catch(error => {
+    const refusal = getAppError(error);
+    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
+    throw error;
+  })) as FileWithUrl[];
+
+  const filePaths = buildFilePaths(files);
+
+  // Only files with something to send; folders and lost blobs are left out.
+  const fileEntries = Object.entries(filePaths).filter(
+    ([, file]) => file.type === "file" && (file.content !== undefined || file.storageUrl)
+  );
+
+  if (fileEntries.length === 0) {
+    throw userError("No files to export");
+  }
+
+  return { files, filePaths, fileEntries };
+}
+
 export const exportToGithub = inngest.createFunction(
   {
     id: "export-to-github",
+    // A second submit is dropped, not queued: it would find the name taken and
+    // mark the first one's export as failed.
+    singleton: { key: "event.data.projectId", mode: "skip" },
     cancelOn: [
       {
         event: "github/export.cancel",
@@ -83,7 +113,7 @@ export const exportToGithub = inngest.createFunction(
           internalKey,
           projectId,
           status: "failed",
-          error: error.name === "NonRetriableError" ? error.message : undefined,
+          error: userMessage(error),
         });
       });
     }
@@ -120,6 +150,13 @@ export const exportToGithub = inngest.createFunction(
       return await octokit.rest.users.getAuthenticated();
     });
 
+    // Before the repository exists: a refusal after it would leave an empty one
+    // behind, and the retry would find its name taken. Returns nothing, as step
+    // output is persisted and capped.
+    await step.run("check-files", async () => {
+      await readExportFiles(internalKey, projectId);
+    });
+
     // Create the new repository with auto_init to have an initial commit
     const { data: repo } = await step.run("create-repo", async () => {
       // A lost response also reads as taken on retry: nothing on the repo
@@ -131,7 +168,7 @@ export const exportToGithub = inngest.createFunction(
         auto_init: true,
       }).catch(error => {
         if (isNameTaken(error)) {
-          throw new NonRetriableError(`You already have a repository named ${repoName}. Pick another name.`);
+          throw userError(`You already have a repository named ${repoName}. Pick another name.`);
         }
         throw error;
       });
@@ -153,26 +190,7 @@ export const exportToGithub = inngest.createFunction(
     // One step: a step's output is persisted and capped at 4 MiB, so file text
     // never leaves it. A retry makes new objects; the old ones are unreferenced.
     const commit = await step.run("commit-files", async () => {
-      // Fetch all project files with storage URLs
-      const files = (await convex.query(api.files.getTransferFiles, {
-        internalKey,
-        projectId,
-      }).catch(error => {
-        const refusal = getAppError(error);
-        if (refusal?.code === "LIMIT_EXCEEDED") throw new NonRetriableError(refusal.message);
-        throw error;
-      })) as FileWithUrl[];
-
-      const filePaths = buildFilePaths(files);
-
-      // Filter to only actual files (not folders)
-      const fileEntries = Object.entries(filePaths).filter(
-        ([, file]) => file.type === "file"
-      );
-
-      if (fileEntries.length === 0) {
-        throw new NonRetriableError("No files to export");
-      }
+      const { files, filePaths, fileEntries } = await readExportFiles(internalKey, projectId);
 
       // The project instructions ship as AGENTS.md when set (#299)
       const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
@@ -198,15 +216,10 @@ export const exportToGithub = inngest.createFunction(
           });
           entries.push({ path, mode: "100644", type: "blob", sha: blob.sha });
         }
-        // Files with no content are skipped
       }
 
       if (instructionsFile) {
         entries.push({ ...instructionsFile, mode: "100644", type: "blob" });
-      }
-
-      if (entries.length === 0) {
-        throw new NonRetriableError("Failed to create any file blobs");
       }
 
       let treeSha: string | undefined;
