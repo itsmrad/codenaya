@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Allotment } from "allotment";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -40,7 +41,6 @@ import { UserMenu } from "@/components/user-menu";
 import { useIsCompact, useIsMobile } from "@/hooks/use-mobile";
 import { ConversationSidebar } from "@/features/conversations/components/conversation-sidebar";
 import { ProjectSwarmBoard } from "@/features/conversations/components/project-swarm-board";
-import { EditorView } from "@/features/editor/components/editor-view";
 import { useEditorLeaveGuard } from "@/features/editor/hooks/use-editor-leave-guard";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import {
@@ -64,11 +64,9 @@ import { FileExplorer } from "./file-explorer";
 import { SourceControlPane } from "./source-control-pane";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
-import { PreviewView } from "./preview-view";
 import { ExportPopover } from "./export-popover";
 import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
-import { EnvVarsDialog } from "./env-vars-dialog";
 import { useDownloadZip } from "../hooks/use-download-zip";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
@@ -79,11 +77,9 @@ import { useBuildSignals } from "@/hooks/use-build-signals";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
 import { DeleteProjectDialog, ProjectActionsMenu } from "./project-actions";
-import { PublishDialog } from "@/features/showcase/components/publish-dialog";
 import { PublishedMenu } from "@/features/showcase/components/published-menu";
 import { useIsProjectPublished } from "@/features/showcase/hooks/use-showcase";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
-import { ProjectSkillsDialog } from "@/features/skills/components/project-skills-panel";
 import {
   type IdeView,
   loadIdeSession,
@@ -92,6 +88,32 @@ import {
 } from "../utils/ide-session";
 import { activeViewFor, buildMayOpenPreview, visibleViews } from "../utils/workspace-mode";
 import { useWorkspaceMode } from "@/features/settings/hooks/use-workspace-mode";
+
+const EditorView = dynamic(
+  () => import("@/features/editor/components/editor-view").then((mod) => mod.EditorView),
+  { ssr: false },
+);
+
+// Start the preview chunk as soon as this module runs, so a new project's
+// sandbox boot is not waiting on a later import.
+const loadPreviewView = () => import("./preview-view");
+if (typeof window !== "undefined") void loadPreviewView();
+const PreviewView = dynamic(() => loadPreviewView().then((mod) => mod.PreviewView), {
+  ssr: false,
+});
+
+const PublishDialog = dynamic(
+  () => import("@/features/showcase/components/publish-dialog").then((mod) => mod.PublishDialog),
+  { ssr: false },
+);
+const ProjectSkillsDialog = dynamic(
+  () => import("@/features/skills/components/project-skills-panel").then((mod) => mod.ProjectSkillsDialog),
+  { ssr: false },
+);
+const EnvVarsDialog = dynamic(
+  () => import("./env-vars-dialog").then((mod) => mod.EnvVarsDialog),
+  { ssr: false },
+);
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 800;
@@ -262,6 +284,11 @@ export const ProjectIdView = ({
   const [explorerView, setExplorerView] = useState("files");
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
+  const [publishMounted, setPublishMounted] = useState(false);
+  const [skillsMounted, setSkillsMounted] = useState(false);
+  const [envVarsMounted, setEnvVarsMounted] = useState(false);
+  if (publishDialogOpen && !publishMounted) setPublishMounted(true);
+  if (skillsDialogOpen && !skillsMounted) setSkillsMounted(true);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const pendingAction = useRef<(() => void) | null>(null);
@@ -275,6 +302,7 @@ export const ProjectIdView = ({
   const rename = useProjectRename(project);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [envVarsOpen, setEnvVarsOpen] = useState(false);
+  if (envVarsOpen && !envVarsMounted) setEnvVarsMounted(true);
   const zipExport = useDownloadZip(projectId);
   const { isHidden: isChatHidden, setHidden: setChatHidden } = useChatPanelStore();
   const router = useRouter();
@@ -322,22 +350,28 @@ export const ProjectIdView = ({
 
   return (
     <>
-      <PublishDialog
-        open={publishDialogOpen}
-        onOpenChange={setPublishDialogOpen}
-        projectId={projectId}
-        projectName={project?.name ?? ""}
-      />
-      <ProjectSkillsDialog
-        projectId={projectId}
-        open={skillsDialogOpen}
-        onOpenChange={setSkillsDialogOpen}
-      />
-      <EnvVarsDialog
-        projectId={projectId}
-        open={envVarsOpen}
-        onOpenChange={setEnvVarsOpen}
-      />
+      {publishMounted && (
+        <PublishDialog
+          open={publishDialogOpen}
+          onOpenChange={setPublishDialogOpen}
+          projectId={projectId}
+          projectName={project?.name ?? ""}
+        />
+      )}
+      {skillsMounted && (
+        <ProjectSkillsDialog
+          projectId={projectId}
+          open={skillsDialogOpen}
+          onOpenChange={setSkillsDialogOpen}
+        />
+      )}
+      {envVarsMounted && (
+        <EnvVarsDialog
+          projectId={projectId}
+          open={envVarsOpen}
+          onOpenChange={setEnvVarsOpen}
+        />
+      )}
       {/* The palette's Export ZIP; the Export popover's button has its own. */}
       <SecurityScanDialog pending={zipExport.gate.pending} onDismiss={zipExport.gate.dismiss} />
       {project && (
