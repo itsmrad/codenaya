@@ -29,7 +29,6 @@ const CELLS = [
 export const LandingProviders = () => (
   <section id="providers" className="border-b border-border">
     <SectionHeader
-      index={3}
       label="Your key or ours"
       title="Bring any key."
       accent="Or none"
@@ -51,7 +50,7 @@ export const LandingProviders = () => (
             <span className="text-base font-semibold text-foreground">{cell.name}</span>
             <span
               className={cn(
-                "rounded px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em]",
+                "rounded px-1.5 py-0.5 text-xs",
                 cell.highlight ? "bg-brand text-brand-foreground" : "bg-muted text-muted-foreground",
               )}
             >

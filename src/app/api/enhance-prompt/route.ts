@@ -96,6 +96,7 @@ export async function POST(request: Request) {
         output: "object",
         schema: specSchema,
         prompt: ENHANCE_PROMPT.replace("{prompt}", prompt),
+        abortSignal: AbortSignal.timeout(30_000),
       });
 
       return NextResponse.json({ prompt: formatSpec(object) });

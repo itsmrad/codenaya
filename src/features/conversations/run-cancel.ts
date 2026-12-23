@@ -1,11 +1,13 @@
-import ky from "ky";
+import ky, { HTTPError, TimeoutError } from "ky";
+
+import type { Id } from "../../../convex/_generated/dataModel";
 
 /** What stopped a run, logged by the cancel route (#608). */
 export type CancelSource = "esc" | "button";
 
 /**
- * Send turns into Stop in place, so a Stop this soon after the run began is
- * the second click (or Enter) of a double-click on Send, not a decision.
+ * Send turns into Stop in place, so a Stop this soon after the run began may
+ * be the second click of a double-click on Send, not a decision (#608).
  */
 export const STOP_GRACE_MS = 1500;
 
@@ -56,14 +58,41 @@ export const escapeToStop = () => {
   };
 };
 
-/** Stops the project's run unless it's a too-early Stop; resolves to whether it asked. */
-export const cancelRun = async (
-  projectId: string,
-  source: CancelSource,
-  startedAt: number,
-  now = Date.now(),
-) => {
-  if (source === "button" && now - startedAt < STOP_GRACE_MS) return false;
-  await ky.post("/api/messages/cancel", { json: { projectId, source } });
-  return true;
+/**
+ * The Stop button's presses during a run that began at `startedAt`. One within
+ * `STOP_GRACE_MS` returns "confirm" (ask for a second, as Esc does); any other
+ * press stops the run. Make one per run.
+ */
+export const pressToStop = (startedAt: number) => {
+  let asked = false;
+  return (now = Date.now()): "confirm" | "stop" => {
+    if (asked || now - startedAt >= STOP_GRACE_MS) return "stop";
+    asked = true;
+    return "confirm";
+  };
 };
+
+/** A little above the cancel route's `maxDuration`, so the server ends first. */
+export const CANCEL_TIMEOUT_MS = 65_000;
+
+/**
+ * Posts to the cancel route. Null when no answer came in time, from here or
+ * from the host (504): the stop may still have worked, so that is no failure
+ * to report. The message's status says whether the run stopped.
+ */
+const postCancel = async <T>(json: object): Promise<T | null> => {
+  try {
+    return await ky.post("/api/messages/cancel", { json, timeout: CANCEL_TIMEOUT_MS, retry: 0 }).json<T>();
+  } catch (error) {
+    if (error instanceof TimeoutError || (error instanceof HTTPError && error.response.status === 504)) return null;
+    throw error;
+  }
+};
+
+/** Asks the server to stop the project's run; resolves to whether it answered in time. */
+export const cancelRun = async (projectId: string, source: CancelSource) =>
+  (await postCancel({ projectId, source })) !== null;
+
+/** Stops the run and restores the files from before it. Null when no answer came in time. */
+export const stopAndUndoRun = (projectId: string, messageId: Id<"messages">) =>
+  postCancel<{ undoCheckpointId: Id<"checkpoints"> | null }>({ projectId, messageId, source: "button", undo: true });

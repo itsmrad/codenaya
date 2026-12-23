@@ -14,11 +14,12 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   catalog: vi.fn(),
   entitlement: vi.fn(),
+  reply: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
@@ -74,6 +75,7 @@ beforeEach(() => {
   mocks.mutation.mockResolvedValue(null);
   mocks.catalog.mockReturnValue(CATALOG);
   mocks.entitlement.mockReturnValue(view("pro"));
+  mocks.reply.mockReturnValue({ status: "processing" });
 });
 
 describe("access before each new inference", () => {
@@ -138,6 +140,49 @@ describe("access before each new inference", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
     expect(reply()).toMatchObject({ content, outcome: "error" });
+  });
+});
+
+describe("a reply that already ended", () => {
+  /** Ends the reply once the first call's usage is in. */
+  const endsAfterFirstCall = (reply: unknown) =>
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage") mocks.reply.mockReturnValue(reply);
+      return null;
+    });
+
+  it.each([
+    ["stopped", { status: "cancelled" }],
+    ["swept or failed", { status: "completed" }],
+    ["deleted", null],
+  ])("makes no more calls, keeps the usage and leaves a %s reply alone", async (_, ended) => {
+    endsAfterFirstCall(ended);
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    // Resolved, so Inngest neither retries nor runs onFailure.
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false } });
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("starts neither the title nor the coding call", async () => {
+    state.title = DEFAULT_CONVERSATION_TITLE;
+    mocks.reply.mockReturnValue({ status: "cancelled" });
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("replays a finished run without reading the reply", async () => {
+    const finished = await drive({ modelId: "big" }, TURNS);
+    mocks.reply.mockClear().mockReturnValue({ status: "completed" });
+
+    const replay = await drive({ modelId: "big" }, [], undefined, {}, { initialStepState: finished.stepState });
+    expect(replay.data).toEqual(finished.data);
+    expect(mocks.reply).not.toHaveBeenCalled();
   });
 });
 

@@ -1,36 +1,44 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Middleware, NonRetriableError } from "inngest";
 
+import { convex } from "@/lib/convex-client";
+
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { ModelChoiceError, ProviderKeyError, requireRunAllowed } from "./resolve-run-model";
 
 /**
  * Stops an admitted run right before its next new inference once the account may no longer run
- * (`requireRunAllowed`). A memoized inference replays without a check, so its usage still gets
- * recorded; requests already sent are not cancelled.
+ * (`requireRunAllowed`) or the run's reply has ended (stopped, swept or failed). A memoized
+ * inference replays without a check, so its usage still gets recorded; requests already sent are
+ * not cancelled.
  */
 
-/** How long one approval is reused. In memory only: a step would keep it past a hold. */
+/**
+ * How long one approval of the account is reused; the reply is read every time. In memory only: a
+ * step would keep it past a hold.
+ */
 export const APPROVAL_FRESH_MS = 30_000;
 
 /** Waits between reads of the account's access when one fails; a longer outage is Inngest's to retry. */
 const READ_RETRY_DELAYS_MS = [100, 400];
 
-/** The account may no longer run: the run ends with the message as its reply. */
+/** The run may make no more inferences. It ends with the message as its reply, unless `replyEnded`. */
 export class InferenceRefusedError extends Error {}
 
-/** Access couldn't be read, so nothing was sent or decided. Let it fail the function, so Inngest retries. */
+/** Access or the reply couldn't be read, so nothing was sent or decided. Let it fail the function, so Inngest retries. */
 export class AccessUnconfirmedError extends Error {}
 
-async function readAccess(args: Parameters<typeof requireRunAllowed>[0]) {
+async function confirmed<T>(read: () => Promise<T>) {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await requireRunAllowed(args);
+      return await read();
     } catch (error) {
       if (error instanceof ModelChoiceError || error instanceof ProviderKeyError) {
         throw new InferenceRefusedError(error.message, { cause: error });
       }
       const delay = READ_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined) throw new AccessUnconfirmedError("Could not confirm the account's access", { cause: error });
+      if (delay === undefined) throw new AccessUnconfirmedError("Could not confirm the run may go on", { cause: error });
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
@@ -61,13 +69,25 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
 }
 
 /** One gate for all of a run's agents: a refusal also stops its summary, title and repairs. */
-export function createInferenceGate(args: Parameters<typeof requireRunAllowed>[0]) {
+export function createInferenceGate({ messageId, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+  /** The assistant message the run answers in; a swarm worker's is its parent's. */
+  messageId: Id<"messages">;
+}) {
   const stop = new AbortController();
+  let ended = false;
   let approval: { at: number; check: Promise<unknown> } | undefined;
   const check = async () => {
     if (!stop.signal.aborted) {
+      const reply = await confirmed(() =>
+        convex.query(api.system.getMessageById, { internalKey: args.internalKey, messageId }));
+      if (reply?.status !== "processing") {
+        ended = true;
+        stop.abort("The reply has already ended.");
+      }
+    }
+    if (!stop.signal.aborted) {
       if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
-        approval = { at: Date.now(), check: readAccess(args) };
+        approval = { at: Date.now(), check: confirmed(() => requireRunAllowed(args)) };
       }
       const current = approval;
       try {
@@ -87,6 +107,8 @@ export function createInferenceGate(args: Parameters<typeof requireRunAllowed>[0
     signal: stop.signal,
     /** Why the run was stopped, for its reply. */
     refusal: () => (stop.signal.aborted ? String(stop.signal.reason) : undefined),
+    /** The reply ended without this run: nothing more may be written to it. */
+    replyEnded: () => ended,
     run: <T>(fn: () => Promise<T>) => activeCheck.run(check, fn),
   };
 }

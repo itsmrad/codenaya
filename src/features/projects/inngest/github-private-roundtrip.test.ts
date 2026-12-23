@@ -18,11 +18,21 @@ vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: 
 vi.mock("@/features/projects/server/github-token", () => ({ requireJobGithubToken: async () => "dummy-github-token", getJobGithubToken: async () => "dummy-github-token" }));
 vi.mock("@/features/security/server/scan-stored-project", () => ({ storedScanEnv: async () => [] }));
 vi.mock("@/inngest/client", () => ({ inngest: { createFunction: (_config: unknown, handler: unknown) => handler } }));
-vi.mock("octokit", () => ({ Octokit: class { rest = { git: mocks.github }; }, RequestError: class extends Error {} }));
+vi.mock("octokit", () => ({
+  Octokit: class {
+    rest = {
+      git: mocks.github,
+      users: { getAuthenticated: async () => ({ data: { login: "owner" } }) },
+      repos: { createForAuthenticatedUser: async () => ({ data: { full_name: "owner/repo", html_url: "https://github.com/owner/repo" } }) },
+    };
+  },
+  RequestError: class extends Error {},
+}));
 
 import { Octokit } from "octokit";
 import { currentFiles, gitBlobSha, pushToGithub } from "./push-to-github";
 import { differsFromCommit, pullFromGithub } from "./pull-from-github";
+import { exportToGithub } from "./export-to-github";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const internalKey = "dummy-roundtrip-key";
@@ -120,6 +130,41 @@ test("push then pull preserves local private canaries and never changes their re
   }
   for (const path of sourcePaths) expect(restored[path]).toBe(local[path]);
   expect(JSON.stringify(mocks.mutation.mock.calls)).not.toMatch(/LOCAL_CANARY|REMOTE_CANARY/);
+});
+
+test("export never sends private files to GitHub", async () => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", internalKey);
+  const t = convexTest(schema, modules);
+  mocks.query.mockImplementation(t.query);
+  mocks.mutation.mockImplementation(t.mutation);
+  const projectId = await t.run(async ctx => {
+    const id = await ctx.db.insert("projects", { name: "Export", ownerId: "owner", updatedAt: 0 });
+    const { folders, filesByFolder } = planSeedTree([...sourcePaths, ...privatePaths].map(path => ({ path, content: `CANARY ${path}` })));
+    const ids = new Map<string, Id<"files">>();
+    for (const path of folders) {
+      const slash = path.lastIndexOf("/");
+      ids.set(path, await ctx.db.insert("files", { projectId: id, name: path.slice(slash + 1), type: "folder", updatedAt: 0,
+        parentId: slash < 0 ? undefined : ids.get(path.slice(0, slash)) }));
+    }
+    for (const [folder, files] of filesByFolder) for (const file of files) await ctx.db.insert("files", {
+      projectId: id, name: file.name, parentId: ids.get(folder), type: "file", content: file.content, updatedAt: 0,
+    });
+    return id;
+  });
+  mocks.github = {
+    getRef: vi.fn(async () => ({ data: { object: { sha: "init" } } })),
+    createBlob: vi.fn(async () => ({ data: { sha: "blob" } })),
+    createTree: vi.fn(async () => ({ data: { sha: "tree" } })),
+    createCommit: vi.fn(async () => ({ data: { sha: "commit" } })),
+    updateRef: vi.fn(),
+  };
+
+  await (exportToGithub as unknown as (args: unknown) => Promise<unknown>)({
+    event: { data: { projectId, userId: "owner", repoName: "repo", visibility: "private" } },
+    step: { run: (_name: string, fn: () => unknown) => fn(), sleep: async () => {} },
+  });
+
+  expect(mocks.github.createTree.mock.calls[0][0].tree.map((entry: { path: string }) => entry.path).sort()).toEqual([...sourcePaths].sort());
 });
 
 test("an oversized project refuses push before any remote tree or ref can change", async () => {

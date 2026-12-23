@@ -41,7 +41,7 @@ test.describe("settings", () => {
       // The brand theme reaches the embedded card (shadcn theme variables).
       await expect(page.locator(".cl-cardBox")).toHaveCSS(
         "font-family",
-        /Inter/,
+        /Special Gothic/,
       );
       expect(errors).toEqual([]);
     });

@@ -89,8 +89,8 @@ export const OpenOnPhonePopover = ({
                   <SmartphoneIcon className="size-3.5 text-muted-foreground" />
                   Open on phone
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                  <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-success">
+                  <span className="size-1.5 rounded-full bg-success animate-pulse" />
                   Live
                 </span>
               </div>
@@ -119,7 +119,7 @@ export const OpenOnPhonePopover = ({
                   aria-label={copied ? "Copied" : "Copy preview URL"}
                 >
                   {copied ? (
-                    <CheckIcon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <CheckIcon className="size-3.5 text-success" />
                   ) : (
                     <CopyIcon className="size-3.5" />
                   )}

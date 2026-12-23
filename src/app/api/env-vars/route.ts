@@ -19,6 +19,7 @@ import {
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 import { killOutdatedPreviews } from "@/features/sandbox-preview/server/runtime-fence";
 import { convex } from "@/lib/convex-client";
+import { getAppError } from "@/lib/convex-error";
 import { parseJsonBody } from "@/lib/parse-json-body";
 
 import { api } from "../../../../convex/_generated/api";
@@ -163,8 +164,11 @@ export async function DELETE(request: Request) {
   try {
     await convex.mutation(api.envVars.deleteEnvVar, { internalKey, projectId, ownerId: userId, key: data.key });
   } catch (error) {
-    console.error("[env-vars] failed to delete variable", error);
-    return jsonError("Could not delete the variable", 500);
+    // Already gone is deleted: the client repeats a delete whose reply was lost.
+    if (getAppError(error)?.code !== "NOT_FOUND") {
+      console.error("[env-vars] failed to delete variable", error);
+      return jsonError("Could not delete the variable", 500);
+    }
   }
   await killOutdatedPreviews(internalKey, projectId);
   return Response.json({ ok: true });

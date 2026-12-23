@@ -5,8 +5,11 @@ export {
   BUILD_VERIFIED,
   STALLED_RUN_MS,
   buildPathIndex,
+  closeOpenSteps,
   lastRunActivity,
   sanitizeAgentText,
+  unfinishedLabel,
+  unfinishedStep,
 } from "../../../src/features/conversations/agent-steps";
 export {
   MAX_CHAT_IMAGE_BYTES,
@@ -42,6 +45,7 @@ export { parseGithubRepo } from "../../../src/features/projects/utils/github-rep
 export {
   buildFlatFileList,
   getChangedFiles,
+  getRemovedPaths,
   hasRootPackageJson,
 } from "../../../src/features/sandbox-preview/utils/file-tree";
 export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-preview/utils/boot-phase";

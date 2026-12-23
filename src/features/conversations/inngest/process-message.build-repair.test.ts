@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
   entitlement: vi.fn(),
+  reply: vi.fn(),
   createSandbox: vi.fn(),
   connectSandbox: vi.fn(),
   killSandbox: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock("e2b", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, undefined, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
 vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal) => ({
@@ -129,6 +130,7 @@ const scriptedRepair = (result: RepairResult) => async (options: VerifyAndFixOpt
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.reply.mockReturnValue({ status: "processing" });
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.stubEnv("E2B_API_KEY", "e2b_key");
@@ -231,6 +233,21 @@ describe("processMessage repair after the run", () => {
       content: expect.stringContaining(`${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}`),
       outcome: "error",
     });
+  });
+
+  it("makes no repair call and writes nothing once the reply was ended during the repair", async () => {
+    mocks.verifyAndFix.mockImplementation(async ({ model, signal }: VerifyAndFixOptions) => {
+      mocks.reply.mockReturnValue({ status: "completed" });
+      await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow("already ended");
+      expect(signal?.aborted).toBe(true);
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false } });
+    expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
   });
 
   it("makes the same E2B calls as before in the default env (E2B only, no fallbacks)", async () => {

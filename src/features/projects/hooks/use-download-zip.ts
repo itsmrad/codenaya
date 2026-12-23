@@ -5,11 +5,6 @@ import { toast } from "sonner";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
 
 import { useProject } from "./use-projects";
-import {
-  createProjectZip,
-  downloadBlob,
-  getZipFileName,
-} from "../utils/download-zip";
 
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -32,6 +27,7 @@ export const useDownloadZip = (projectId: Id<"projects">) => {
       const files = await convex.query(api.files.getFilesWithUrls, {
         projectId,
       });
+      const { createProjectZip, downloadBlob, getZipFileName } = await import("../utils/download-zip");
       const zip = await createProjectZip(files, undefined, project?.instructions);
       const blob = await zip.generateAsync({ type: "blob" });
       downloadBlob(blob, getZipFileName(project?.name ?? ""));

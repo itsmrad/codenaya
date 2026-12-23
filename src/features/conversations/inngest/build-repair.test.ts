@@ -30,7 +30,7 @@ vi.mock("@/features/sandbox-preview/server/provider/registry", async (importOrig
     ...(await importOriginal<typeof import("@/features/sandbox-preview/server/provider/registry")>()),
     getSandboxPool: () => state.providers.length ? {
       providers: state.providers,
-      health: { primary: "e2b", cooldown: state.cooldown },
+      health: { primary: "e2b", fallbacks: ["blaxel" as string as ProviderId], cooldown: state.cooldown },
       create: (opts: Parameters<SandboxProvider["create"]>[0]) =>
         createWithFailover(opts, { providers: state.providers, cooldown: state.cooldown }),
     } : null,
@@ -62,8 +62,9 @@ import { stopRepairSandboxes } from "./stop-repair-sandboxes";
 
 const BLAXEL = "blaxel" as string as ProviderId;
 
-const fakeSandbox = (provider: ProviderId, id: string) => ({
+const fakeSandbox = (provider: ProviderId, id: string, account?: string) => ({
   provider,
+  account,
   id,
   run: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })),
   writeFiles: vi.fn(async () => {}),
@@ -142,10 +143,49 @@ describe("build repair on any provider", () => {
     expect(blaxel.kill.mock.calls).toEqual([["blaxel_b", { requestTimeoutMs: 5_000 }]]);
   });
 
+  it("reaches and stops a sandbox on the account that made it, not on another of the same provider", async () => {
+    const theirs = { ...fakeProvider("e2b"), account: "conn1" };
+    state.providers = [e2b] as unknown as SandboxProvider[];
+    // Failover refuses a connected account, so it joins the pool once "its" sandbox exists.
+    e2b.create.mockImplementation(async () => {
+      state.providers.push(theirs as unknown as SandboxProvider);
+      return fakeSandbox("e2b", "same", "conn1");
+    });
+    e2b.list.mockRejectedValue(new Error("E2B down"));
+
+    await expect(repair()).resolves.toMatchObject({ ok: true });
+
+    expect(theirs.connect).toHaveBeenCalledExactlyOnceWith("same", { timeoutMs: 10 * 60_000 });
+    expect(theirs.kill).toHaveBeenCalledWith("same", { requestTimeoutMs: 5_000 });
+    expect(e2b.connect).not.toHaveBeenCalled();
+    expect(e2b.kill).not.toHaveBeenCalled();
+  });
+
   it("still fails closed when the primary's list fails", async () => {
     e2b.list.mockRejectedValue(new Error("E2B down"));
 
     await expect(killRepairSandboxes("run_7")).rejects.toThrow("E2B down");
+  });
+
+  it("bounds the direct kill on a fallback-created sandbox when the primary's list fails, and cools it", async () => {
+    vi.useFakeTimers();
+    try {
+      e2b.create.mockRejectedValue(new SandboxRateLimitError("quota"));
+      e2b.list.mockRejectedValue(new Error("E2B down"));
+      blaxel.kill.mockImplementation(() => new Promise<boolean>(() => {}));
+
+      let settled = false;
+      const done = repair().then((result) => { settled = true; return result; });
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(done).resolves.toMatchObject({ ok: true });
+      expect(blaxel.kill).toHaveBeenCalledWith("blaxel_new", { requestTimeoutMs: 5_000 });
+      expect(state.cooldown.isCoolingDown(BLAXEL)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops a cancelled run's sandboxes, skipping a failing fallback and cooling it", async () => {

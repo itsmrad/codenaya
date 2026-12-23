@@ -42,6 +42,7 @@ vi.mock("@/inngest/client", () => ({
 
 import { RequestError } from "octokit";
 import { gitBlobSha, pushToGithub } from "./push-to-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 /** A small in-memory GitHub: commits, trees as path → blob SHA, and refs. */
 function fakeGithub(files: Record<string, string>) {
@@ -454,11 +455,14 @@ describe("pushToGithub (#343)", () => {
     expect(gh.log("main")).toEqual([]);
     expect(mocks.github.createTree).not.toHaveBeenCalled();
     await (pushToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config.onFailure({
-      event: { data: { event: { data: { projectId: "p1" } } } }, error,
+      event: { data: { event: { data: { projectId: "p1" } } } },
+      error: asOnFailureReceives(error, { fromStep: true }),
       step: { run: (_name: string, fn: () => unknown) => fn() },
     });
-    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ status: "failed", error: error.message });
-
+    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      status: "failed",
+      error: expect.stringMatching(/^GitHub returned an incomplete file listing/),
+    });
   });
 
   it("downloads and uploads a binary used at two paths once", async () => {
@@ -496,19 +500,22 @@ describe("pushToGithub onFailure", () => {
   });
 
   it("shows the user why a push stopped", async () => {
-    const error = Object.assign(new Error("Merge its pull request"), { name: "NonRetriableError" });
-    await onFailure(error);
+    mocks.query.mockResolvedValue(null);
+    const error = await runJob().then(() => undefined, (failure: unknown) => failure);
+    mocks.mutation.mockClear();
+
+    await onFailure(asOnFailureReceives(error, { fromStep: true }));
 
     expect(mocks.mutation.mock.calls[0][1]).toEqual({
       internalKey: "test-key",
       projectId: "p1",
       status: "failed",
-      error: "Merge its pull request",
+      error: "Project is not linked to a GitHub repository",
     });
   });
 
   it("keeps other errors out of the UI", async () => {
-    await onFailure(new Error("socket hang up"));
+    await onFailure(asOnFailureReceives(new Error("socket hang up"), { fromStep: true }));
 
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ status: "failed", error: undefined });
   });

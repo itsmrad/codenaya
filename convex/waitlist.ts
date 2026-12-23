@@ -3,10 +3,13 @@ import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { validateInternalKey } from "./internalKey";
 
+/** The form in which `proWaitlist` stores and looks up an address. */
+export const normalizeWaitlistEmail = (email: string) => email.trim().toLowerCase();
+
 /**
  * Adds an email to the Pro launch waitlist (#250), once per address. Called
- * by /api/waitlist, which validates and rate-limits the request; a signed-in
- * caller's Clerk id is attached to the row.
+ * by /api/waitlist, which validates and rate-limits the request, and passes a
+ * signed-in caller's Clerk id only for one of their own verified addresses.
  */
 export const join = mutation({
   args: {
@@ -17,7 +20,7 @@ export const join = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    const email = args.email.trim().toLowerCase();
+    const email = normalizeWaitlistEmail(args.email);
 
     const existing = await ctx.db
       .query("proWaitlist")

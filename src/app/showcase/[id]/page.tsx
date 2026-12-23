@@ -69,7 +69,7 @@ const ShowcaseIdPage = (props: ShowcaseIdPageProps) => {
     <PublicShell>
       <Link
         href="/showcase"
-        className="flex h-11 items-center gap-2 border-b border-border px-6 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground md:px-8"
+        className="flex h-11 items-center gap-2 border-b border-border px-6 text-xs text-muted-foreground transition-colors hover:text-foreground md:px-8"
       >
         <ArrowLeftIcon className="size-3.5" />
         Community showcase

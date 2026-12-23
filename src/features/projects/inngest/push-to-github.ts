@@ -9,6 +9,7 @@ import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { runVerdict } from "@/features/conversations/run-verdict";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { userError, userMessage } from "@/features/projects/server/user-error";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
 import { type ScanEnvVar, scanProject } from "@/features/security/scan-project";
 import { storedScanEnv } from "@/features/security/server/scan-stored-project";
@@ -79,8 +80,7 @@ export const pushToGithub = inngest.createFunction(
           internalKey,
           projectId,
           status: "failed",
-          // Ours are written for the user; anything else stays in the logs.
-          error: error.name === "NonRetriableError" ? error.message : undefined,
+          error: userMessage(error),
         });
       });
     },
@@ -528,7 +528,7 @@ async function pushTarget(octokit: Octokit, owner: string, repo: string, sync: G
     const head = await branchHead(octokit, owner, repo, GITHUB_SYNC_BRANCH);
     // Changes made on GitHub would be reverted by our next snapshot.
     if (head && head !== sync.syncBranchSha) {
-      throw new NonRetriableError(SYNC_BRANCH_MOVED);
+      throw userError(SYNC_BRANCH_MOVED);
     }
     // Deleted, e.g. after its pull request was merged: recreate it.
     return { branch: GITHUB_SYNC_BRANCH, parent: sync.syncBranchSha, exists: head !== null };
@@ -566,7 +566,7 @@ async function moveBranch(
     // Not a fast-forward. Retrying re-reads the branch: a linked branch that
     // moved sends the push to the sync branch instead.
     if (error instanceof RequestError && error.status === 422 && target.branch === GITHUB_SYNC_BRANCH) {
-      throw new NonRetriableError(SYNC_BRANCH_MOVED);
+      throw userError(SYNC_BRANCH_MOVED);
     }
     throw error;
   }
@@ -575,7 +575,7 @@ async function moveBranch(
 export async function currentFiles(internalKey: string, projectId: Id<"projects">) {
   const files = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch(error => {
     const refusal = getAppError(error);
-    if (refusal?.code === "LIMIT_EXCEEDED") throw new NonRetriableError(refusal.message);
+    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
     throw error;
   });
   const byId = new Map(files.map((file) => [file._id, file]));

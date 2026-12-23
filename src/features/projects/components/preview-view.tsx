@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   useState,
   useSyncExternalStore,
@@ -32,7 +33,6 @@ import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webco
 import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
 import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
-import { PreviewTerminal } from "@/features/sandbox-preview/components/preview-terminal";
 import { logsAfterClear } from "@/features/sandbox-preview/utils/cleared-logs";
 import { PreviewBuilding } from "@/features/sandbox-preview/components/preview-building";
 import { liveStepLabel } from "@/features/conversations/components/agent-run";
@@ -149,6 +149,14 @@ const stripPlaceholder = (building: boolean, isLoading: boolean) => {
   if (isLoading) return "Starting...";
   return "No output yet";
 };
+
+const PreviewTerminal = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-terminal").then((mod) => mod.PreviewTerminal),
+  {
+    ssr: false,
+    loading: () => <div className="relative flex-1 min-h-0" />,
+  },
+);
 
 export const PreviewView = ({
   projectId,
@@ -621,11 +629,11 @@ export const PreviewView = ({
       {activeEngine === "webcontainer" && (withheldSecretCount ?? 0) > 0 && (
         <div
           role="status"
-          className="shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] text-xs"
+          className="shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-warning/30 bg-warning-surface text-xs"
         >
           <LockIcon
             aria-hidden="true"
-            className="size-3.5 mt-0.5 shrink-0 text-amber-500"
+            className="size-3.5 mt-0.5 shrink-0 text-warning"
           />
           <div className="min-w-0 flex-1">
             <p className="font-medium text-foreground">

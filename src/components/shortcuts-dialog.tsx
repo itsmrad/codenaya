@@ -67,7 +67,7 @@ export const ShortcutsDialog = () => {
             <section key={scope} aria-labelledby={`shortcuts-${scope}`}>
               <h3
                 id={`shortcuts-${scope}`}
-                className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground"
+                className="mb-1.5 text-xs font-medium text-muted-foreground"
               >
                 {scope}
               </h3>
