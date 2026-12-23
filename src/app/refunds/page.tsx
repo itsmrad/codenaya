@@ -11,10 +11,11 @@ export const metadata: Metadata = {
 
 const { pro } = PLANS;
 
-// PROPOSAL: the owner has not approved these refund terms yet. Dodo only accepts a customer's
-// request within 7 days of purchase: https://docs.dodopayments.com/features/transactions/refunds
+// Dodo only accepts a customer's request within 7 days of purchase:
+// https://docs.dodopayments.com/features/transactions/refunds
 const REFUND_REQUEST_DAYS = 7;
-const REFUND_MAX_CREDITS_USED = pro.monthlyCredits / 10;
+/** A refund needs fewer used credits than this: 10% of the period's credits. */
+const REFUND_CREDIT_LIMIT = pro.monthlyCredits / 10;
 
 const RefundsPage = () => {
   return (
@@ -38,14 +39,13 @@ const RefundsPage = () => {
       <section>
         <h2>When we give a refund</h2>
         <p>
-          We refund your first {pro.name} payment in full if you ask within {REFUND_REQUEST_DAYS} days
-          of paying and have used no more than {formatCredits(REFUND_MAX_CREDITS_USED)} of
-          the {formatCredits(pro.monthlyCredits)} credits that came with it.
+          We refund a {pro.name} payment in full if you ask within {REFUND_REQUEST_DAYS} days of paying
+          and have used less than 10% of that period&apos;s {formatCredits(pro.monthlyCredits)} credits,
+          which means fewer than {formatCredits(REFUND_CREDIT_LIMIT)} credits.
         </p>
         <p className="mt-3">
-          Otherwise, we do not refund a subscription period that has already started, including renewals
-          and unused credits, except where the law requires it. Nothing in this policy limits the rights
-          the law gives you.
+          Otherwise, we do not refund a subscription period that has already started, except where the
+          law requires it.
         </p>
       </section>
 
