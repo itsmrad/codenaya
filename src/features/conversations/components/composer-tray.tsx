@@ -85,13 +85,14 @@ export const QueuedRow = ({
   onEdit: () => void;
   onRemove: () => void;
 }) => (
-  <div role="status" className={cn(ROW, "flex-wrap gap-y-0")}>
+  <div role="status" className={cn(ROW, confirmLabel && "flex-wrap gap-y-0")}>
     <ListEndIcon className="size-4 shrink-0 text-brand" aria-hidden />
     <span className="shrink-0 font-medium">{confirmLabel ? "Queued earlier" : "Queued"}</span>
-    <span className="min-w-0 flex-1 truncate text-muted-foreground" title={followUp.text}>
+    <span className={cn("flex-1 truncate text-muted-foreground", confirmLabel ? "min-w-24" : "min-w-0")} title={followUp.text}>
       {followUp.text}
     </span>
-    <span className="flex shrink-0 items-center">
+    {/* After a reload the confirm button needs its own line, or the queued text shrinks to a letter. */}
+    <span className={cn("flex shrink-0 items-center", confirmLabel && "w-full justify-end")}>
       {confirmLabel && (
         <Button
           type="button"

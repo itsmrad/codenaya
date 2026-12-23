@@ -92,7 +92,7 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
     <ul
       aria-label="Attached to this message"
       data-testid="composer-attachments"
-      className="flex max-h-40 w-full flex-wrap gap-1.5 overflow-y-auto px-3 pt-3"
+      className="flex max-h-40 w-full flex-wrap gap-1.5 overflow-y-auto px-3 pt-3 max-md:max-h-52 pointer-coarse:max-h-52"
     >
       {files.map((file) => (
         <Chip
