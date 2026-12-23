@@ -64,13 +64,13 @@ test("enable-only authenticates without applying drafts or preparing another bui
   expect(mocks.prepare).not.toHaveBeenCalled();
 });
 
-const finding = { file: "src/pay.ts", line: 2, rule: "stripe", severity: "high" };
+const finding = { file: "src/pay.ts", line: 2, rule: "stripe", severity: "high", id: "a".repeat(32) };
 test("a refusal from the project check answers 409 with the findings", async () => {
   mocks.action.mockRejectedValue(new ConvexError({ code: "CONFLICT", message: "Found", reason: "secrets_found", findings: JSON.stringify([finding]) }));
   const response = await POST(request());
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ error: expect.any(String), code: "secrets_found", findings: [finding] });
-  mocks.action.mockRejectedValue(new ConvexError({ code: "LIMIT_EXCEEDED", message: "Too large", reason: "scan_too_large" }));
+  mocks.action.mockRejectedValue(new ConvexError({ code: "LIMIT_EXCEEDED", message: "Too large", reason: "scan_too_large", findings: "[]" }));
   expect(await (await POST(request())).json()).toMatchObject({ code: "scan_too_large", findings: [] });
   expect(mocks.prepare).not.toHaveBeenCalled();
 });
@@ -86,8 +86,23 @@ test("a stored secret value in the shared files is refused before saving, withou
   expect(mocks.query).toHaveBeenCalledWith(expect.anything(), { projectId: "project", options: { mode: "snapshot", minutes: 0, updateSnapshot: false } }, { token: "jwt" });
   expect(mocks.action).not.toHaveBeenCalled();
 });
-test("Continue anyway is passed on to the server-side check", async () => {
-  expect(await (await POST(request({ acknowledgeSecretFindings: true }))).json()).toEqual({ status: "saved" });
-  expect(mocks.query).not.toHaveBeenCalled();
-  expect(mocks.action).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ acknowledgeSecretFindings: true }), { token: "jwt" });
+test("Continue anyway passes on the reviewed ids, and a stored value that was not shown is refused", async () => {
+  const value = "correct-horse-battery";
+  mocks.env.mockResolvedValue([{ key: "DB_PASSWORD", value, visibility: "secret" }]);
+  mocks.query.mockResolvedValue([{ path: "src/db.ts", content: `connect("${value}");` }]);
+  // "Review" on a paused link is this same enable-only request.
+  const review = (extra = {}) => POST(new Request("http://localhost:3100/api/share-link", { method: "POST", body: JSON.stringify({ projectId: "project", enableOnly: true, ...extra }) }));
+  const { findings } = await (await review()).json();
+  expect(findings).toMatchObject([{ file: "src/db.ts", rule: "stored-secret" }]);
+  expect((await review({ acceptedFindings: { ids: ["b".repeat(32)], tooLarge: true } })).status).toBe(409);
+  expect(mocks.action).not.toHaveBeenCalled();
+  const acceptedFindings = { ids: [findings[0].id], tooLarge: false };
+  expect(await (await review({ acceptedFindings })).json()).toEqual({ status: "saved" });
+  expect(mocks.action).toHaveBeenCalledWith(expect.anything(), { projectId: "project", acceptedFindings }, { token: "jwt" });
+});
+test("a malformed acceptance is rejected", async () => {
+  for (const acceptedFindings of [true, null, { ids: [1], tooLarge: false }, { ids: [] }]) {
+    expect((await POST(request({ acceptedFindings }))).status).toBe(400);
+  }
+  expect(mocks.action).not.toHaveBeenCalled();
 });

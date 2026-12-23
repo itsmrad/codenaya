@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMemo, useState } from "react";
+import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { CopyIcon, Share2Icon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -15,9 +15,21 @@ import { useProject } from "@/features/projects/hooks/use-projects";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
 import type { SecurityGateState } from "@/features/security/hooks/use-security-gate";
 
+import type { AcceptedFindings, ShareFinding } from "../share-findings";
 import { sharePath } from "../utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+
+/** What the scan dialog says for a refused save. `savedVersion`: the scan read the snapshot, not the current files. */
+const reviewText = (tooLarge: boolean, savedVersion: boolean) => ({
+  ...(tooLarge ? { title: "Project too large to check" } : {}),
+  description: [
+    tooLarge
+      ? "This project is too large to check for exposed keys, so look for them yourself first. If you continue, visitors can Remix it without a check for as long as it stays this large."
+      : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it.",
+    ...(savedVersion ? ["This link shares a saved version: after fixing the files, update the shared version too."] : []),
+  ].join(" "),
+});
 
 /** Share only the running website, with owner-selected version and lifetime. */
 export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">; trigger?: React.ReactNode }) => {
@@ -39,8 +51,14 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
   const dirty = selectedMode !== (project?.shareMode ?? "snapshot") || minutes !== (project?.shareKeepLiveMinutes ?? 0) || refreshSnapshot;
   // The switch shows only the saved state: it never claims "on" before the link works.
   const enabled = project?.shareEnabled !== false;
-  // Only while open: the query scans the shared files.
-  const remixPaused = useQuery(api.shareCheck.remixPaused, open && token && enabled ? { projectId } : "skip");
+  // Only while open: the query scans the shared files. `useQueries` returns a
+  // failed check as an Error instead of throwing, so the link can still be turned off.
+  const checking = open && Boolean(token) && enabled;
+  const queries = useMemo(
+    (): RequestForQueries => (checking ? { paused: { query: api.shareCheck.remixPaused, args: { projectId } } } : {}),
+    [checking, projectId],
+  );
+  const remixPaused = useQueries(queries).paused as boolean | Error | undefined;
   const toggle = async (on: boolean) => {
     if (!token || saving) return;
     if (on) { await save(true); return; }
@@ -50,21 +68,28 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
     finally { setSaving(false); }
   };
 
-  const save = async (enableOnly = false, acknowledgeSecretFindings = false) => {
+  const save = async (enableOnly = false, accepted?: AcceptedFindings) => {
     setSaving(true);
     try {
       const response = await fetch("/api/share-link", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(enableOnly ? { projectId, enableOnly: true } : { projectId, mode: selectedMode, minutes, updateSnapshot: refreshSnapshot }),
-          ...(acknowledgeSecretFindings ? { acknowledgeSecretFindings } : {}),
+          ...(accepted ? { acceptedFindings: accepted } : {}),
         }),
       });
       const result = await response.json();
       if (result.code === "secrets_found" || result.code === "scan_too_large") {
+        const tooLarge = result.code === "scan_too_large";
+        const findings: ShareFinding[] = result.findings;
         setReview({
-          projectId, findings: result.findings, failed: result.code === "scan_too_large",
-          proceed: (acknowledged) => save(enableOnly, acknowledged),
+          projectId, findings, failed: tooLarge,
+          ...reviewText(tooLarge, enableOnly && project?.shareMode === "snapshot"),
+          // Only what was shown is accepted; anything newer opens the dialog again.
+          proceed: () => save(enableOnly, {
+            ids: [...new Set([...(accepted?.ids ?? []), ...findings.map(({ id }) => id)])],
+            tooLarge: tooLarge || accepted?.tooLarge === true,
+          }),
         });
         return;
       }
@@ -117,7 +142,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
             title={saving ? "Saving…" : enabled ? "Turn off link" : "Turn on link"}
           />}
         </label>
-        {remixPaused && (
+        {remixPaused === true && (
           <Alert>
             <AlertTitle>Remix is paused</AlertTitle>
             <AlertDescription className="text-xs">
@@ -126,15 +151,17 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
                 size="sm"
                 variant="outline"
                 disabled={saving}
-                onClick={() => setReview({
-                  projectId, findings: remixPaused.findings, failed: remixPaused.tooLarge,
-                  proceed: (acknowledged) => save(true, acknowledged),
-                })}
+                onClick={() => void save(true)}
               >
                 Review
               </Button>
             </AlertDescription>
           </Alert>
+        )}
+        {remixPaused instanceof Error && (
+          <p className="text-xs text-muted-foreground">
+            Security check unavailable. The site still works, but Remix may not.
+          </p>
         )}
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5 text-xs font-medium">

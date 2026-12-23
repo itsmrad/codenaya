@@ -9,6 +9,9 @@ export interface SecurityGateState {
   findings: ScanFinding[];
   /** The scan itself could not run. */
   failed: boolean;
+  /** Replace the dialog's own wording. */
+  title?: string;
+  description?: string;
   /** `acknowledged` is true when the user chose "Continue anyway". */
   proceed: (acknowledged: boolean) => unknown;
 }

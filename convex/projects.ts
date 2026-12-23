@@ -26,7 +26,14 @@ import {
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
 import { projectThemeValidator, shareOptionsValidator } from "./schema";
-import { assertCanRemixShared, assertShareChecked, shareChange, type ShareOptions } from "./shareCheck";
+import {
+  acceptedFindingsValidator,
+  assertCanRemixShared,
+  assertShareChecked,
+  shareChange,
+  type ShareOptions,
+} from "./shareCheck";
+import type { AcceptedFindings } from "../src/features/share/share-findings";
 import { countProjectBuilt } from "./stats";
 import { recordProjectEvent } from "./activationEvents";
 import { lastRunStatuses } from "../src/features/projects/utils/project-status";
@@ -381,8 +388,8 @@ export const createShareLink = action({
   args: {
     projectId: v.id("projects"),
     options: v.optional(shareOptionsValidator),
-    /** The owner chose "Continue anyway" in the secret scan dialog. */
-    acknowledgeSecretFindings: v.optional(v.boolean()),
+    /** What the owner was shown when they chose "Continue anyway" in the scan dialog. */
+    acceptedFindings: v.optional(acceptedFindingsValidator),
   },
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
@@ -405,7 +412,7 @@ export const createShareLink = action({
 async function saveShare(
   ctx: MutationCtx,
   project: Doc<"projects">,
-  { options, token, acknowledged = false }: { options?: ShareOptions; token?: string; acknowledged?: boolean },
+  { options, token, accepted }: { options?: ShareOptions; token?: string; accepted?: AcceptedFindings },
 ) {
   const { takesSnapshot, needsCheck } = shareChange(project, options, token !== undefined);
   const next: Partial<Doc<"projects">> = token ? { shareToken: token, shareEnabled: true } : {};
@@ -418,9 +425,7 @@ async function saveShare(
       : project.shareCheckpointId;
   }
   const shared = { ...project, ...next };
-  if (needsCheck || acknowledged) {
-    next.shareSecretScanAcknowledged = await assertShareChecked(ctx, shared, acknowledged);
-  }
+  if (needsCheck) next.shareSecretScanAcknowledged = await assertShareChecked(ctx, shared, accepted);
   await ctx.db.patch("projects", project._id, next);
   if (project.shareCheckpointId && shared.shareCheckpointId !== project.shareCheckpointId) {
     const old = await ctx.db.get("checkpoints", project.shareCheckpointId);
@@ -435,13 +440,13 @@ export const setShareToken = internalMutation({
     ownerId: v.string(),
     token: v.string(),
     options: v.optional(shareOptionsValidator),
-    acknowledgeSecretFindings: v.optional(v.boolean()),
+    acceptedFindings: v.optional(acceptedFindingsValidator),
   },
   returns: v.string(),
   handler: async (ctx, args) => {
     const project = await getOwnedProject(ctx, args.projectId, args.ownerId);
     const token = project.shareToken ?? args.token;
-    await saveShare(ctx, project, { options: args.options, token, acknowledged: args.acknowledgeSecretFindings });
+    await saveShare(ctx, project, { options: args.options, token, accepted: args.acceptedFindings });
     return token;
   },
 });
@@ -479,13 +484,13 @@ export const configureShare = mutation({
   args: {
     projectId: v.id("projects"),
     ...shareOptionsValidator.fields,
-    acknowledgeSecretFindings: v.optional(v.boolean()),
+    acceptedFindings: v.optional(acceptedFindingsValidator),
   },
   returns: v.null(),
-  handler: async (ctx, { projectId, acknowledgeSecretFindings, ...options }) => {
+  handler: async (ctx, { projectId, acceptedFindings, ...options }) => {
     const identity = await verifyAuth(ctx);
     const project = await getOwnedProject(ctx, projectId, identity.subject);
-    await saveShare(ctx, project, { options, acknowledged: acknowledgeSecretFindings });
+    await saveShare(ctx, project, { options, accepted: acceptedFindings });
     return null;
   },
 });
@@ -498,12 +503,13 @@ export const remixShared = mutation({
     const identity = await verifyAuth(ctx);
     const project = await getSharedProject(ctx, args.token);
     if (!project) throw appError("NOT_FOUND", "Project not found");
+    // Before the check, so a caller past the limit can't keep starting scans.
+    await assertCanCopy(ctx, identity.subject);
     // Checked here, not on save: saves are far more frequent than copies.
     await assertCanRemixShared(ctx, project);
     if (project.shareMode !== "snapshot" || !project.shareCheckpointId) {
       return await remixProject(ctx, project._id, identity.subject, `${project.name} (imported)`);
     }
-    await assertCanCopy(ctx, identity.subject);
     const id = await ctx.db.insert("projects", { name: `${project.name} (imported)`, ownerId: identity.subject, updatedAt: Date.now() });
     await countProjectBuilt(ctx);
     await copyCheckpointFiles(ctx, project.shareCheckpointId, id);

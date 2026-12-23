@@ -402,7 +402,7 @@ export default defineSchema({
     shareKeepLiveMinutes: v.optional(v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60))),
     shareKeepLiveUntil: v.optional(v.number()),
     // Set when the owner chose "Continue anyway" on the share link's secret scan:
-    // digests of the accepted findings, at most MAX_FINDINGS (convex/shareCheck.ts),
+    // digests of the accepted findings, at most MAX_FINDINGS (share-findings.ts),
     // or null when the project was too large to scan. Never the values.
     shareSecretScanAcknowledged: v.optional(
       v.object({ at: v.number(), findings: v.union(v.array(v.string()), v.null()) }),

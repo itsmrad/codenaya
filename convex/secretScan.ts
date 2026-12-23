@@ -14,6 +14,25 @@ import type { ScanEnvVar, ScanFile, ScanFinding } from "../src/features/security
  */
 const SCAN_BYTE_BUDGET = 4 * 1024 * 1024;
 
+/**
+ * The scan costs about 4 µs a line whatever its length, and Convex stops a
+ * function after 1 s of its own code. 4 MiB of 40-character lines still fits.
+ */
+export const SCAN_LINE_BUDGET = 100_000;
+
+/** `files`, or null when they have more lines than one function can scan. */
+function withinLineBudget(files: ScanFile[]) {
+  let lines = 0;
+  for (const { content } of files) {
+    if (content === undefined) continue;
+    lines++;
+    for (let at = content.indexOf("\n"); at !== -1; at = content.indexOf("\n", at + 1)) {
+      if (++lines > SCAN_LINE_BUDGET) return null;
+    }
+  }
+  return lines > SCAN_LINE_BUDGET ? null : files;
+}
+
 /** The project's current text files, or null when it is too large to scan in one function. */
 export async function projectTextFiles(ctx: QueryCtx, projectId: Id<"projects">): Promise<ScanFile[] | null> {
   const [fileRows, contentRows] = await Promise.all([
@@ -32,11 +51,13 @@ export async function projectTextFiles(ctx: QueryCtx, projectId: Id<"projects">)
 
   const contentOf = new Map(contentRows.page.map((row) => [row.fileId, row.content]));
   const pathOf = buildPathIndex(fileRows);
-  return fileRows.flatMap((file) =>
-    file.type === "file"
-      // A file whose folder is gone is still copied, by its name (`transferableTree`).
-      ? [{ path: pathOf(file._id) ?? file.name, content: contentOf.get(file._id) ?? file.content }]
-      : [],
+  return withinLineBudget(
+    fileRows.flatMap((file) =>
+      file.type === "file"
+        // A file whose folder is gone is still copied, by its name (`transferableTree`).
+        ? [{ path: pathOf(file._id) ?? file.name, content: contentOf.get(file._id) ?? file.content }]
+        : [],
+    ),
   );
 }
 
@@ -50,12 +71,12 @@ export async function checkpointTextFiles(
     .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpointId))
     .paginate({ cursor: null, numItems: MAX_CHECKPOINT_FILES + 1, maximumBytesRead: SCAN_BYTE_BUDGET });
   if (!rows.isDone || rows.page.length > MAX_CHECKPOINT_FILES) return null;
-  return rows.page.flatMap((row) =>
-    row.type === "file" ? [{ path: row.path, content: row.content }] : [],
+  return withinLineBudget(
+    rows.page.flatMap((row) => (row.type === "file" ? [{ path: row.path, content: row.content }] : [])),
   );
 }
 
-/** The project's public env vars. Secret values are sealed and can't be read here; the routes' scans cover them. */
+/** The project's public env vars. */
 export async function publicEnvVars(ctx: QueryCtx, projectId: Id<"projects">): Promise<ScanEnvVar[]> {
   const rows = await ctx.db
     .query("projectEnvVars")

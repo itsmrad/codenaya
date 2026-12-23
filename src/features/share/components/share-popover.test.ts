@@ -7,13 +7,24 @@ import { SharePopover } from "./share-popover";
 const mocks = vi.hoisted(() => ({ mutation: vi.fn(), query: vi.fn(), fetch: vi.fn(), states: [] as unknown[], cursor: 0,
   project: { shareToken: undefined as string | undefined, shareEnabled: true, shareMode: "snapshot", shareKeepLiveMinutes: 0 } }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(),
+  useMemo: (create: () => unknown) => create(),
   useState: (initial: unknown) => {
     const index = mocks.cursor++;
     if (!(index in mocks.states)) mocks.states[index] = initial;
     return [mocks.states[index], (value: unknown) => { mocks.states[index] = value; }];
   },
 }));
-vi.mock("convex/react", () => ({ useMutation: () => mocks.mutation, useQuery: mocks.query }));
+// Like Convex: `useQuery` throws a failed query, `useQueries` returns it.
+vi.mock("convex/react", () => ({
+  useMutation: () => mocks.mutation,
+  useQuery: (query: unknown, args: unknown) => {
+    const result = args === "skip" ? undefined : mocks.query(query, args);
+    if (result instanceof Error) throw result;
+    return result;
+  },
+  useQueries: (requests: Record<string, { query: unknown; args: unknown }>) =>
+    Object.fromEntries(Object.entries(requests).map(([name, { query, args }]) => [name, mocks.query(query, args)])),
+}));
 vi.mock("@/features/projects/hooks/use-projects", () => ({ useProject: () => mocks.project }));
 vi.mock("@/features/security/components/security-scan-dialog", () => ({ SecurityScanDialog: () => null }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
@@ -119,25 +130,48 @@ test("the switch stays off while enabling is in flight and after a failed save",
   expect(switchIn().props).toMatchObject({ checked: false, disabled: false });
 });
 
-const finding = { file: "src/pay.ts", line: 2, rule: "stripe", severity: "high" };
-type Pending = { findings: unknown[]; failed: boolean; proceed: (acknowledged: boolean) => Promise<void> };
+const finding = { file: "src/pay.ts", line: 2, rule: "stripe", severity: "high", id: "a".repeat(32) };
+const newer = { ...finding, line: 9, id: "b".repeat(32) };
+type Pending = { findings: unknown[]; failed: boolean; title?: string; description?: string; proceed: (acknowledged: boolean) => Promise<void> };
 const dialog = () => render().find(element => element.type === SecurityScanDialog)!.props as { pending: Pending | null; onDismiss: () => void };
 const refuse = (code: string, findings: unknown[]) =>
   mocks.fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Review", code, findings }) });
+const sent = () => mocks.fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+const click = async (label: string) => {
+  (render().find(element => element.props.children === label)!.props.onClick as () => void)();
+  await vi.waitFor(() => expect(mocks.states).not.toContain(true));
+};
+/** The popover of a link that is on. */
+const openPopover = () => {
+  mocks.project.shareToken = "a".repeat(32);
+  const popover = render().find(element => typeof element.props.onOpenChange === "function")!;
+  (popover.props.onOpenChange as (open: boolean) => void)(true);
+};
+const text = () => render().map(element => element.props.children).flat().filter(child => typeof child === "string").join(" ");
 
 test.each([
-  ["secrets_found", [finding], false],
-  ["scan_too_large", [], true],
-])("a %s refusal opens the review; continuing sends the same save as accepted", async (code, findings, failed) => {
+  ["secrets_found", [finding], false, undefined],
+  ["scan_too_large", [], true, "Project too large to check"],
+])("a %s refusal opens the review; continuing accepts exactly what was shown", async (code, findings, failed, title) => {
   refuse(code, findings);
-  const generate = render().find(element => element.props.children === "Generate link")!;
-  await (generate.props.onClick as () => Promise<void>)();
-  await vi.waitFor(() => expect(dialog().pending).toMatchObject({ findings, failed }));
-  expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  await click("Generate link");
+  expect(dialog().pending).toMatchObject({ findings, failed });
+  expect(dialog().pending!.title).toBe(title);
+  if (failed) expect(dialog().pending!.description).toContain("without a check for as long as it stays this large");
   await dialog().pending!.proceed(true);
-  const [first, second] = mocks.fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
-  expect(first).not.toHaveProperty("acknowledgeSecretFindings");
-  expect(second).toEqual({ ...first, acknowledgeSecretFindings: true });
+  const [first, second] = sent();
+  expect(first).not.toHaveProperty("acceptedFindings");
+  expect(second).toEqual({ ...first, acceptedFindings: { ids: findings.map(({ id }) => id), tooLarge: failed } });
+});
+
+test("a finding that appears during the review opens it again", async () => {
+  refuse("secrets_found", [finding]);
+  await click("Generate link");
+  refuse("secrets_found", [finding, newer]);
+  await dialog().pending!.proceed(true);
+  expect(dialog().pending).toMatchObject({ findings: [finding, newer] });
+  await dialog().pending!.proceed(true);
+  expect(sent()[2].acceptedFindings).toEqual({ ids: [finding.id, newer.id], tooLarge: false });
 });
 
 test("turning a link on can be refused and reviewed too; dismissing shares nothing", async () => {
@@ -152,21 +186,36 @@ test("turning a link on can be refused and reviewed too; dismissing shares nothi
   expect(mocks.fetch).toHaveBeenCalledTimes(1);
 });
 
-test("the owner sees that Remix is paused and can review it without applying drafts", async () => {
-  mocks.project.shareToken = "a".repeat(32);
-  mocks.query.mockReturnValue({ findings: [finding], tooLarge: false });
-  const review = render().find(element => element.props.children === "Review")!;
-  (review.props.onClick as () => void)();
-  expect(dialog().pending).toMatchObject({ findings: [finding], failed: false });
+test("Review on a paused link runs the check again without applying drafts", async () => {
+  mocks.query.mockReturnValue(true);
+  openPopover();
+  refuse("secrets_found", [finding]);
+  (render().find(element => element.props.children === "Review")!.props.onClick as () => void)();
+  await vi.waitFor(() => expect(dialog().pending).toMatchObject({ findings: [finding], failed: false }));
+  // The project shares a snapshot, so fixing the files alone changes nothing.
+  expect(dialog().pending!.description).toContain("update the shared version too");
   await dialog().pending!.proceed(true);
-  expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({ projectId: "project", enableOnly: true, acknowledgeSecretFindings: true });
+  expect(sent()).toEqual([
+    { projectId: "project", enableOnly: true },
+    { projectId: "project", enableOnly: true, acceptedFindings: { ids: [finding.id], tooLarge: false } },
+  ]);
+});
+
+test("a check that fails is reported, and the link can still be turned off", async () => {
+  mocks.query.mockReturnValue(new Error("Server Error"));
+  openPopover();
+  expect(text()).toContain("Security check unavailable");
+  expect(render().find(element => element.props.children === "Review")).toBeUndefined();
+  const toggle = render().find(element => typeof element.props.onCheckedChange === "function")!;
+  await (toggle.props.onCheckedChange as (on: boolean) => Promise<void>)(false);
+  expect(mocks.mutation).toHaveBeenCalledTimes(1);
 });
 
 test("the shared files are only checked while the popover is open", () => {
   mocks.project.shareToken = "a".repeat(32);
-  const popover = render().find(element => typeof element.props.onOpenChange === "function")!;
-  expect(mocks.query.mock.lastCall![1]).toBe("skip");
-  (popover.props.onOpenChange as (open: boolean) => void)(true);
+  render();
+  expect(mocks.query).not.toHaveBeenCalled();
+  openPopover();
   render();
   expect(mocks.query.mock.lastCall![1]).toEqual({ projectId: "project" });
 });
