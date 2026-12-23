@@ -9,6 +9,7 @@ import {
 export const BOT_REFUSALS = {
   bots_off: "Bots are turned off.",
   bot_disabled: "This bot is switched off.",
+  other_project: "Bots can only hand work to bots in the same project.",
   depth_limit: `Bots can hand work on at most ${MAX_BOT_DEPTH} times in a row.`,
   chain_limit: `A chain of bots can have at most ${MAX_RUNS_PER_CHAIN} runs.`,
   chain_stopped: "This chain of bots was stopped.",

@@ -6,7 +6,7 @@ import { verifyAuth } from "./auth";
 import { getOwnedBot } from "./bots";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
-import { botRunStoppedByValidator } from "./schema";
+import schema, { botRunStoppedByValidator } from "./schema";
 import {
   DEDUPE_KEY_MAX_LENGTH,
   FAILURES_TO_DISABLE,
@@ -43,7 +43,8 @@ const refuse = (reason: BotRefusal) => ({
  *
  * The caller names the owner it acts for: the signed-in user for a manual
  * start, the bot row's `ownerId` otherwise, never an id from an event payload.
- * `existing: true` means this key was admitted before; that run may be over.
+ * `existing: true` means this key was admitted before; `status` says whether
+ * that run is over.
  */
 export const admitBotRun = mutation({
   args: {
@@ -55,12 +56,18 @@ export const admitBotRun = mutation({
     parentRunId: v.optional(v.id("botRuns")),
   },
   returns: v.union(
-    v.object({ admitted: v.literal(true), runId: v.id("botRuns"), existing: v.boolean() }),
+    v.object({ admitted: v.literal(true), runId: v.id("botRuns"), existing: v.literal(false) }),
+    schema.tables.botRuns.validator.pick("status", "messageId").extend({
+      admitted: v.literal(true),
+      runId: v.id("botRuns"),
+      existing: v.literal(true),
+    }),
     v.object({
       admitted: v.literal(false),
       reason: v.union(
         v.literal("bots_off"),
         v.literal("bot_disabled"),
+        v.literal("other_project"),
         v.literal("depth_limit"),
         v.literal("chain_limit"),
         v.literal("chain_stopped"),
@@ -84,7 +91,10 @@ export const admitBotRun = mutation({
       .query("botRuns")
       .withIndex("by_botId_and_dedupeKey", (q) => q.eq("botId", botId).eq("dedupeKey", dedupeKey))
       .unique();
-    if (existing) return { admitted: true as const, runId: existing._id, existing: true };
+    if (existing) {
+      const { _id: runId, status, messageId } = existing;
+      return { admitted: true as const, runId, existing: true as const, status, messageId };
+    }
 
     if (!botsEnabled()) return refuse("bots_off");
     if (!bot.enabled) return refuse("bot_disabled");
@@ -92,6 +102,7 @@ export const admitBotRun = mutation({
     const parent = parentRunId && (await getOwnedRun(ctx, parentRunId, ownerId));
     const depth = parent ? parent.depth + 1 : 0;
     if (parent) {
+      if (parent.projectId !== bot.projectId) return refuse("other_project");
       const chain = await chainOf(ctx, parent);
       if (chain.some((run) => run.status === "stopped")) return refuse("chain_stopped");
       if (depth > MAX_BOT_DEPTH) return refuse("depth_limit");
@@ -130,7 +141,7 @@ export const admitBotRun = mutation({
       status: "running",
       reservedCredits: bot.creditsPerRun,
     });
-    return { admitted: true as const, runId, existing: false };
+    return { admitted: true as const, runId, existing: false as const };
   },
 });
 

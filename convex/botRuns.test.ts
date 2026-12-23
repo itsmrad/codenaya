@@ -13,6 +13,7 @@ import {
 } from "../src/features/bots/limits";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { CASCADE_BATCH_SIZE } from "./projectCascade";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -156,14 +157,22 @@ describe("admitBotRun", () => {
 
   test("a repeated key returns the first run, whatever has changed since", async () => {
     const { t, alice } = setup();
-    const { botId } = await addBot(t);
+    const { projectId, botId } = await addBot(t);
     const runId = await start(t, botId, { dedupeKey: "delivery-1" });
     const again = { admitted: true, runId, existing: true };
-    expect(await admit(t, botId, { dedupeKey: "delivery-1" })).toEqual(again);
+    expect(await admit(t, botId, { dedupeKey: "delivery-1" })).toEqual({ ...again, status: "running" });
+    const messageId = await t.run(async (ctx) => {
+      const message = await ctx.db.insert("messages", {
+        projectId, role: "assistant", content: "", status: "completed",
+        conversationId: await ctx.db.insert("conversations", { projectId, title: "Bot", updatedAt: 1 }),
+      });
+      await ctx.db.patch("botRuns", runId, { messageId: message });
+      return message;
+    });
     await end(t, runId);
     await alice.mutation(api.bots.update, { botId, enabled: false });
     vi.stubEnv("BOTS_ENABLED", "false");
-    expect(await admit(t, botId, { dedupeKey: "delivery-1" })).toEqual(again);
+    expect(await admit(t, botId, { dedupeKey: "delivery-1" })).toEqual({ ...again, status: "completed", messageId });
     expect(await allRuns(t)).toHaveLength(1);
   });
 
@@ -267,6 +276,18 @@ describe("admitBotRun", () => {
     await alice.mutation(api.botRuns.stopRun, { runId: other });
     expect(await admit(t, botId, { parentRunId: other })).toMatchObject({ reason: "chain_stopped" });
   });
+
+  test("a chain stays in its project", async () => {
+    const { t, alice } = setup();
+    const { projectId, botId } = await addBot(t);
+    const neighbour = await alice.mutation(api.bots.create, { projectId, ...FIELDS });
+    const elsewhere = await addBot(t);
+    const parentRunId = await start(t, botId);
+    await end(t, parentRunId);
+    expect(await admit(t, elsewhere.botId, { parentRunId })).toMatchObject({ admitted: false, reason: "other_project" });
+    expect(await allRuns(t)).toHaveLength(1);
+    await start(t, neighbour, { parentRunId });
+  });
 });
 
 describe("ending a run", () => {
@@ -335,11 +356,12 @@ describe("stopping", () => {
 
   test("stopChain reaches the chain from any of its runs and leaves other chains alone", async () => {
     const { t, alice } = setup();
-    const [first, second] = [await addBot(t), await addBot(t)];
-    const root = await start(t, first.botId);
+    const { projectId, botId } = await addBot(t);
+    const second = await alice.mutation(api.bots.create, { projectId, ...FIELDS });
+    const root = await start(t, botId);
     await end(t, root);
-    const child = await start(t, second.botId, { parentRunId: root });
-    const unrelated = await start(t, first.botId);
+    const child = await start(t, second, { parentRunId: root });
+    const unrelated = await start(t, (await addBot(t)).botId);
     expect(await alice.mutation(api.botRuns.stopChain, { runId: root })).toEqual([child]);
     expect(await getRun(t, root)).toMatchObject({ status: "completed" });
     expect(await getRun(t, unrelated)).toMatchObject({ status: "running" });
@@ -404,5 +426,33 @@ describe("deletion", () => {
 
     expect(await getBot(t, botId)).toBeNull();
     expect(await allRuns(t)).toMatchObject([{ _id: hisRun, status: "running" }]);
+  });
+
+  test("deleting an account with more than a page of projects stops every run and marks its sandbox connections", async () => {
+    vi.useFakeTimers(); // the scheduled step is run by hand below
+    vi.setSystemTime(NOON);
+    const { t } = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < CASCADE_BATCH_SIZE; i++) {
+        await ctx.db.insert("projects", { name: `p${i}`, ownerId: ALICE, updatedAt: 1 });
+      }
+    });
+    const { projectId, botId } = await addBot(t);
+    const before = await start(t, botId);
+    const connectionId = await t.mutation(api.sandboxConnections.create, {
+      internalKey: INTERNAL_KEY, userId: ALICE, provider: "e2b", label: "Mine", secretRef: "ref",
+      kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…",
+    });
+
+    await t.mutation(internal.users.markDeleted, { clerkUserId: ALICE });
+    expect(await getRun(t, before)).toMatchObject({ status: "stopped" });
+    expect(await t.run((ctx) => ctx.db.get("sandboxConnections", connectionId))).toMatchObject({ removingAt: NOON });
+
+    // The last project is still visible, so its bot can start once more.
+    const between = await start(t, botId);
+    const [step] = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    await t.mutation(internal.users.purgeUserData, step.args[0]);
+    expect(await t.run((ctx) => ctx.db.get("projects", projectId))).toMatchObject({ deletingAt: NOON });
+    expect(await getRun(t, between)).toMatchObject({ status: "stopped", stoppedBy: "owner" });
   });
 });
