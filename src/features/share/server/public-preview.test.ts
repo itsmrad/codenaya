@@ -115,7 +115,10 @@ test("a failed build stops automatic starts, frees capacity, and retries only on
   mocks.create.mockResolvedValue({ provider: "e2b", id: "failed-build", kill: mocks.kill });
   vi.mocked(startProductionSite).mockRejectedValue(new Error("Build failed"));
   expect(await (await POST(request(), context)).json()).toEqual({ status: "boot" });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   await mocks.after.mock.calls[0][0]();
+  expect(warn.mock.calls).toEqual([["[public-preview] boot failed:", "Error"]]);
+  warn.mockRestore();
   expect(mocks.create).toHaveBeenCalledTimes(1);
   expect(mocks.kill).toHaveBeenCalledTimes(1);
   for (let index = 0; index < 3; index++) {
@@ -183,4 +186,21 @@ test("an on-demand owner publication recovers a failed snapshot with the newly s
   await mocks.after.mock.calls[1][0]();
   expect(vi.mocked(startProductionSite).mock.calls.at(-1)![1]).toEqual([{ path: "index.html", data: "B" }]);
   expect(await (await POST(request(), context)).json()).toEqual({ status: "ready", url: "https://fixed.example" });
+});
+
+test("preview failures warn with the error name, never its message", async () => {
+  await running("latest");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  mocks.mutation.mockRejectedValue(new TypeError("API_KEY=CANARY"));
+  mocks.action.mockResolvedValue(token); // the saved link's slug
+  expect((await GET(request(), context)).status).toBe(503);
+  expect((await POST(request(), context)).status).toBe(503);
+  const share = new Request("https://example.com/api/share-link", { method: "POST", body: JSON.stringify({ projectId: "project", mode: "latest", minutes: 0 }) });
+  expect(await (await saveShare(share)).json()).toEqual({ status: "error" });
+  expect(warn.mock.calls).toEqual([
+    ["[public-preview] heartbeat failed:", "TypeError"],
+    ["[public-preview] start failed:", "TypeError"],
+    ["[share-link] preview start failed:", "TypeError"],
+  ]);
+  warn.mockRestore();
 });

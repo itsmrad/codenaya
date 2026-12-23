@@ -1,5 +1,6 @@
 import { Tooltip, showTooltip, keymap, EditorView } from "@codemirror/view";
 import { StateField, EditorState, StateEffect, Prec } from "@codemirror/state";
+import { toast } from "sonner";
 
 import { buttonVariants } from "@/components/ui/button";
 
@@ -106,22 +107,22 @@ const createQuickEditTooltip = (state: EditorState, fileName: string): readonly 
         form.onsubmit = async (e) => {
           e.preventDefault();
 
-          if (!editorView) return;
+          // `editorView` follows the open file, so keep the one this edit is for.
+          const view = editorView;
+          if (!view) return;
 
           const instruction = input.value.trim();
           if (!instruction) return;
 
-          const selection = editorView.state.selection.main;
-          const selectedCode = editorView.state.doc.sliceString(
-            selection.from,
-            selection.to
-          );
-          const fullCode = editorView.state.doc.toString();
+          const { doc, selection: { main: selection } } = view.state;
+          const selectedCode = doc.sliceString(selection.from, selection.to);
+          const fullCode = doc.toString();
 
           submitButton.disabled = true;
           submitButton.textContent = "Editing...";
 
-          currentAbortController = new AbortController();
+          const abortController = new AbortController();
+          currentAbortController = abortController;
           const editedCode = await fetcher(
             {
               fileName,
@@ -129,11 +130,11 @@ const createQuickEditTooltip = (state: EditorState, fileName: string): readonly 
               fullCode,
               instruction,
             },
-            currentAbortController.signal
+            abortController.signal
           );
 
-          if (editedCode) {
-            editorView.dispatch({
+          if (editedCode && view.dom.isConnected && view.state.doc.eq(doc)) {
+            view.dispatch({
               changes: {
                 from: selection.from,
                 to: selection.to,
@@ -143,11 +144,14 @@ const createQuickEditTooltip = (state: EditorState, fileName: string): readonly 
               effects: showQuickEditEffect.of(false),
             });
           } else {
+            if (editedCode) {
+              toast.info("The file was closed or changed, so the edit was not applied.");
+            }
             submitButton.disabled = !input.value.trim();
             submitButton.textContent = "Submit";
           }
 
-          currentAbortController = null;
+          if (currentAbortController === abortController) currentAbortController = null;
         };
 
         buttonContainer.appendChild(cancelButton);

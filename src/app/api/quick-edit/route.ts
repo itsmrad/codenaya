@@ -96,6 +96,7 @@ export async function POST(request: Request) {
             try {
               const result = await firecrawl.scrape(url, {
                 formats: ["markdown"],
+                timeout: 10_000,
               });
 
               if (result.markdown) {
@@ -127,6 +128,7 @@ export async function POST(request: Request) {
         output: "object",
         schema: quickEditSchema,
         prompt,
+        abortSignal: AbortSignal.timeout(30_000),
       });
 
       return NextResponse.json({ editedCode: object.editedCode });

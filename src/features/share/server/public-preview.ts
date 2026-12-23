@@ -74,7 +74,9 @@ export async function bootPreview(token: string, prepared: Awaited<ReturnType<ty
     }));
     const url = await startProductionSite(sandbox, files, manifest.env, allowedOrigins);
     if (!await update(token, state.lease, { ready: true, url })) await sandbox.kill();
-  } catch {
+  } catch (error) {
+    // The name only, as in the routes: a message can carry env values.
+    console.warn("[public-preview] boot failed:", error instanceof Error ? error.name : "unknown error");
     await update(token, state.lease, { failed: true });
     // A failed kill keeps the reservation until the provider's hard timeout.
     if (sandbox) {
