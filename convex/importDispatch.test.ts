@@ -2,9 +2,12 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
-import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
+import {
+  IMPORT_DISPATCH_FAILED,
+  IMPORT_STUCK_CHECK_MS,
+} from "../src/features/projects/constants";
 
 const modules = import.meta.glob("./**/*.ts");
 const INTERNAL_KEY = "import-dispatch-key";
@@ -106,4 +109,202 @@ it("rejects a wrong internal key", async () => {
   expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe(
     "importing",
   );
+});
+
+it("marks an import failed after the delay when nothing started", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+    expect(project?.importStatus).toBe("failed");
+    expect(project?.importError).toBe(IMPORT_DISPATCH_FAILED);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ["has a file", async (t: ReturnType<typeof convexTest>, projectId: string) => {
+    await t.run((ctx) =>
+      ctx.db.insert("files", {
+        projectId: projectId as never,
+        name: "README.md",
+        type: "file",
+        updatedAt: 0,
+      }),
+    );
+  }],
+  ["has a folder", async (t: ReturnType<typeof convexTest>, projectId: string) => {
+    await t.run((ctx) =>
+      ctx.db.insert("files", {
+        projectId: projectId as never,
+        name: "src",
+        type: "folder",
+        updatedAt: 0,
+      }),
+    );
+  }],
+  ["already completed", async (t: ReturnType<typeof convexTest>, projectId: string) => {
+    await t.run((ctx) => ctx.db.patch("projects", projectId as never, { importStatus: "completed" }));
+  }],
+  ["failed for its own reason", async (t: ReturnType<typeof convexTest>, projectId: string) => {
+    await t.run((ctx) =>
+      ctx.db.patch("projects", projectId as never, {
+        importStatus: "failed",
+        importError: "Couldn't find it.",
+      }),
+    );
+  }],
+  ["being deleted", async (t: ReturnType<typeof convexTest>, projectId: string) => {
+    await t.run((ctx) => ctx.db.patch("projects", projectId as never, { deletingAt: 1 }));
+  }],
+  ["removed", async (t: ReturnType<typeof convexTest>, projectId: string) => {
+    await t.run((ctx) => ctx.db.delete("projects", projectId as never));
+  }],
+] as const)("leaves the project alone when the delayed check finds it %s", async (_case, arrange) => {
+  const { t, projectId } = await setup("importing");
+  await arrange(t, projectId);
+
+  await expect(
+    t.mutation(internal.projects.failUnstartedImport, { projectId }),
+  ).resolves.toBeNull();
+
+  if (_case === "removed") return;
+  const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+  if (_case === "has a file" || _case === "has a folder" || _case === "being deleted") {
+    expect(project?.importStatus).toBe("importing");
+    expect(project?.importError).toBeUndefined();
+  } else if (_case === "already completed") {
+    expect(project?.importStatus).toBe("completed");
+  } else {
+    expect(project?.importStatus).toBe("failed");
+    expect(project?.importError).toBe("Couldn't find it.");
+  }
+});
+
+it("keeps a dispatch failure when a later completed write arrives", async () => {
+  const { t, projectId } = await setup("importing");
+  await t.mutation(api.projects.settleImportDispatch, {
+    internalKey: INTERNAL_KEY,
+    projectId,
+  });
+
+  await expect(
+    t.mutation(api.system.updateImportStatus, {
+      internalKey: INTERNAL_KEY,
+      projectId,
+      status: "completed",
+    }),
+  ).resolves.toBe("refused");
+
+  const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+  expect(project?.importStatus).toBe("failed");
+  expect(project?.importError).toBe(IMPORT_DISPATCH_FAILED);
+});
+
+it("keeps a completed import when settle runs afterwards", async () => {
+  const { t, projectId } = await setup("completed");
+
+  await expect(
+    t.mutation(api.projects.settleImportDispatch, {
+      internalKey: INTERNAL_KEY,
+      projectId,
+    }),
+  ).resolves.toEqual({ started: true });
+
+  expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe(
+    "completed",
+  );
+});
+
+it("keeps the dispatch message when onFailure writes a later failure", async () => {
+  const { t, projectId } = await setup("importing");
+  await t.mutation(api.projects.settleImportDispatch, {
+    internalKey: INTERNAL_KEY,
+    projectId,
+  });
+
+  await t.mutation(api.system.updateImportStatus, {
+    internalKey: INTERNAL_KEY,
+    projectId,
+    status: "failed",
+    error: "Couldn't find it.",
+  });
+
+  const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+  expect(project?.importStatus).toBe("failed");
+  expect(project?.importError).toBe(IMPORT_DISPATCH_FAILED);
+});
+
+it("does not fail a queued import before the delay", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+
+    await vi.advanceTimersByTimeAsync(IMPORT_STUCK_CHECK_MS - 1);
+
+    expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe(
+      "importing",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never fails an accepted import, however long it stays empty", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId, dispatchCheckId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+    await t.mutation(api.projects.confirmImportDispatch, {
+      internalKey: INTERNAL_KEY,
+      dispatchCheckId,
+    });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+    expect(project?.importStatus).toBe("importing");
+    expect(project?.importError).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not cancel the check for a wrong internal key", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId, dispatchCheckId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+    await expect(
+      t.mutation(api.projects.confirmImportDispatch, { internalKey: "wrong", dispatchCheckId }),
+    ).rejects.toThrow();
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe("failed");
+  } finally {
+    vi.useRealTimers();
+  }
 });

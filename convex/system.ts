@@ -2,8 +2,9 @@ import { compareValues, v } from "convex/values";
 
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features/integrations/env-keys";
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   aiProviderValidator,
   importInfoValidator,
@@ -57,6 +58,8 @@ import {
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
 import {
+  IMPORT_DISPATCH_FAILED,
+  IMPORT_STUCK_CHECK_MS,
   MAX_IMPORT_ERROR_LENGTH,
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
@@ -683,12 +686,20 @@ export const updateImportStatus = mutation({
     ),
     error: v.optional(v.string()),
   },
-  returns: v.null(),
+  // "refused": the import already ended as a dispatch failure, so nothing was written.
+  returns: v.union(v.null(), v.literal("refused")),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const project = await ctx.db.get("projects", args.projectId);
     if (!project) throw appError("NOT_FOUND", "Project not found");
     if (project.deletingAt) return null; // deleting: a late status write must not fail the import
+    // A lost reply or the stuck-import check already ended this as a dispatch failure.
+    if (
+      project.importStatus === "failed" &&
+      project.importError === IMPORT_DISPATCH_FAILED
+    ) {
+      return "refused" as const;
+    }
     if (args.importInfo && (
       args.importInfo.envVarNames.length > MAX_ENV_VARS ||
       (args.importInfo.skippedFiles?.length ?? 0) > MAX_SKIPPED_FILES_LISTED ||
@@ -887,6 +898,25 @@ export const getProjectFilesWithUrls = query({
   },
 });
 
+const insertImportingProject = async (
+  ctx: MutationCtx,
+  { name, ownerId }: { name: string; ownerId: string },
+) => {
+  const projectId = await ctx.db.insert("projects", {
+    name,
+    ownerId,
+    updatedAt: Date.now(),
+    importStatus: "importing",
+  });
+  await countProjectBuilt(ctx);
+  await recordProjectEvent(ctx, projectId, {
+    name: "project_created",
+    props: { source: "import" },
+  });
+  return projectId;
+};
+
+/** Kept for app versions released before `createImportProject`. */
 export const createProject = mutation({
   args: {
     internalKey: v.string(),
@@ -895,20 +925,35 @@ export const createProject = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    return await insertImportingProject(ctx, args);
+  },
+});
 
-    const projectId = await ctx.db.insert("projects", {
-      name: args.name,
-      ownerId: args.ownerId,
-      updatedAt: Date.now(),
-      importStatus: "importing",
-    });
-    await countProjectBuilt(ctx);
-    await recordProjectEvent(ctx, projectId, {
-      name: "project_created",
-      props: { source: "import" },
-    });
-
-    return projectId;
+/**
+ * Creates the project and schedules the check that ends it if its import is
+ * never dispatched. Convex may be unreachable from the route after send
+ * throws, so the check is scheduled here; `confirmImportDispatch` cancels it.
+ */
+export const createImportProject = mutation({
+  args: {
+    internalKey: v.string(),
+    name: v.string(),
+    ownerId: v.string(),
+  },
+  returns: v.object({
+    projectId: v.id("projects"),
+    dispatchCheckId: v.id("_scheduled_functions"),
+  }),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const projectId = await insertImportingProject(ctx, args);
+    // Annotated: the reference to `internal` makes the inferred type circular.
+    const dispatchCheckId: Id<"_scheduled_functions"> = await ctx.scheduler.runAfter(
+      IMPORT_STUCK_CHECK_MS,
+      internal.projects.failUnstartedImport,
+      { projectId },
+    );
+    return { projectId, dispatchCheckId };
   },
 });
 
