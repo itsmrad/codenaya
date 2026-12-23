@@ -14,7 +14,7 @@ const requestSchema = z.object({
 /**
  * POST /api/waitlist: "Notify me when Pro launches" (#250). Signed-out
  * visitors can join, so it is rate-limited by client IP; a signed-in user's
- * id is stored with the email.
+ * id is passed on, and stored if the email is their own.
  */
 export async function POST(request: Request) {
   // The first `x-forwarded-for` hop is the client, as the platform's proxy sets it.

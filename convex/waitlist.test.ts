@@ -28,13 +28,41 @@ describe("waitlist.join (#250)", () => {
     expect(await rows(t)).toEqual([expect.objectContaining({ email: "ada@example.com" })]);
   });
 
-  test("learns the account of a signed-out sign-up later, and keeps the first one", async () => {
-    const t = convexTest(schema, modules);
-    await t.mutation(api.waitlist.join, { internalKey: INTERNAL_KEY, email: "ada@example.com" });
-    await t.mutation(api.waitlist.join, { internalKey: INTERNAL_KEY, email: "ada@example.com", userId: "user_1" });
-    await t.mutation(api.waitlist.join, { internalKey: INTERNAL_KEY, email: "ada@example.com", userId: "user_2" });
+  const addUser = (t: ReturnType<typeof convexTest>, email: string, emailVerified?: boolean) =>
+    t.run((ctx) => ctx.db.insert("users", { clerkUserId: "user_1", email, emailVerified, updatedAt: 0 }));
+  const join = { internalKey: INTERNAL_KEY, email: "ada@example.com" };
 
-    expect(await rows(t)).toEqual([expect.objectContaining({ userId: "user_1" })]);
+  test("stores the account whose verified address it is, on a new row or a signed-out one", async () => {
+    const fresh = convexTest(schema, modules);
+    await addUser(fresh, "Ada@Example.com", true);
+    await fresh.mutation(api.waitlist.join, { ...join, userId: "user_1" });
+    expect(await rows(fresh)).toEqual([expect.objectContaining({ userId: "user_1" })]);
+
+    const later = convexTest(schema, modules);
+    await addUser(later, "Ada@Example.com", true);
+    await later.mutation(api.waitlist.join, join);
+    expect((await rows(later))[0].userId).toBeUndefined();
+    await later.mutation(api.waitlist.join, { ...join, userId: "user_1" });
+    expect(await rows(later)).toEqual([expect.objectContaining({ userId: "user_1" })]);
+  });
+
+  test.each([
+    ["another address", "other@example.com", true],
+    ["an unverified address", "ada@example.com", false],
+    ["an address of unknown status", "ada@example.com", undefined],
+    ["no profile yet", undefined, undefined],
+  ])("stores no account for a caller with %s", async (_, email, emailVerified) => {
+    const t = convexTest(schema, modules);
+    if (email) await addUser(t, email, emailVerified);
+
+    // Once as a new row, once as an existing one.
+    for (let i = 0; i < 2; i++) {
+      await t.mutation(api.waitlist.join, { ...join, userId: "user_1" });
+      const [row, ...rest] = await rows(t);
+      expect(rest).toEqual([]);
+      expect(row.email).toBe("ada@example.com");
+      expect(row.userId).toBeUndefined();
+    }
   });
 
   test("refuses a call without the internal key", async () => {
