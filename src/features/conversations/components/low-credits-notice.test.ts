@@ -10,6 +10,9 @@ import { LowCreditsNotice } from "./low-credits-notice";
 const SONNET_ID = "anthropic/claude-sonnet-5.5";
 
 const harness = vi.hoisted(() => ({
+  loading: false,
+  blocked: false,
+  paid: false,
   usage: {
     isLow: false,
     day: { left: 20, total: 60, percentLeft: 33 },
@@ -41,7 +44,17 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("@/features/billing/hooks/use-credit-usage", () => ({
-  useCreditUsage: () => harness.usage,
+  useCreditUsage: () => {
+    if (harness.loading) return undefined;
+    const { day, month } = harness.usage;
+    const today = day.left <= month.left;
+    return {
+      blocked: harness.blocked,
+      left: today ? day.left : month.left,
+      period: harness.paid ? null : today ? "today" : "this month",
+      ...harness.usage,
+    };
+  },
 }));
 
 vi.mock("@/features/ai-providers/hooks/use-ai-providers", () => ({
@@ -56,6 +69,9 @@ const render = (modelId?: string) =>
   renderToStaticMarkup(createElement(LowCreditsNotice, { modelId }));
 
 beforeEach(() => {
+  harness.loading = false;
+  harness.blocked = false;
+  harness.paid = false;
   harness.usage = {
     isLow: false,
     day: { left: 20, total: 60, percentLeft: 33 },
@@ -64,6 +80,26 @@ beforeEach(() => {
 });
 
 describe("LowCreditsNotice", () => {
+  it("says nothing while usage loads, even for a moment at a reset", () => {
+    harness.loading = true;
+    expect(render(SONNET_ID)).toBe("");
+  });
+
+  it("tells a held user platform AI is unavailable, whatever their balance", () => {
+    harness.blocked = true;
+    expect(render(SONNET_ID)).toContain("Platform AI is unavailable for this account.");
+    // A hold stops the run too, so don't promise the swarm finishes.
+    const swarm = renderToStaticMarkup(createElement(LowCreditsNotice, { continuingSwarm: true }));
+    expect(swarm).toContain("Platform AI is unavailable");
+    expect(swarm).not.toContain("let it finish");
+  });
+
+  it("names no period for paid credits, which don't renew at a reset", () => {
+    harness.paid = true;
+    harness.usage.day = { left: 7, total: 30, percentLeft: 23 };
+    expect(render(SONNET_ID)).toContain("Only 7 credits left (~12 needed to start).");
+  });
+
   it("stays hidden when not low and remaining credits cover minRunCredits(model.pricing)", () => {
     expect(render(SONNET_ID)).toBe("");
   });

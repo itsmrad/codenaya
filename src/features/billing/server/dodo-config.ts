@@ -18,6 +18,8 @@ export type DodoNextConfig = DodoCommonConfig & {
   returnUrl: string;
 } & ({ topUpsEnabled: false } | { topUpsEnabled: true; topUpProductId: string });
 
+export type DodoManagementConfig = DodoCommonConfig & { apiKey: string; proProductId: string };
+
 export type DodoReceiverConfig = DodoCommonConfig & {
   webhookKey: string;
   webhookKeyPrevious?: string;
@@ -40,8 +42,15 @@ function required(env: Env, name: string): string {
   return value;
 }
 
+const DEPLOYMENTS: readonly string[] = ["development", "preview", "staging", "production"] satisfies DodoDeployment[];
+
+/** The trusted deployment from `CODENAYA_DEPLOYMENT`; null when absent or invalid (fail closed). */
+export function parseDeployment(value: string | undefined): DodoDeployment | null {
+  return value !== undefined && DEPLOYMENTS.includes(value) ? value as DodoDeployment : null;
+}
+
 function readEnvironment(env: Env, deployment: DodoDeployment): DodoEnvironment {
-  if (!["development", "preview", "staging", "production"].includes(deployment)) {
+  if (!parseDeployment(deployment)) {
     throw new Error("Billing configuration requires an explicit deployment.");
   }
   const environment = required(env, "DODO_PAYMENTS_ENVIRONMENT");
@@ -94,6 +103,9 @@ function readReturnUrl(env: Env, deployment: DodoDeployment): string {
  * so reversals and already settled money are still processed.
  */
 export function readDodoConfig(
+  consumer: "next-management", deployment: DodoDeployment, env?: Env,
+): DodoManagementConfig;
+export function readDodoConfig(
   consumer: "next", deployment: DodoDeployment, env?: Env,
 ): DodoNextConfig | null;
 export function readDodoConfig(
@@ -103,10 +115,10 @@ export function readDodoConfig(
   consumer: "convex-reconciler", deployment: DodoDeployment, env?: Env,
 ): DodoReconcilerConfig;
 export function readDodoConfig(
-  consumer: "next" | "convex-receiver" | "convex-reconciler", deployment: DodoDeployment, env: Env = process.env,
-): DodoNextConfig | DodoReceiverConfig | DodoReconcilerConfig | null {
-  if (consumer === "next" && typeof window !== "undefined") throw new Error("Billing configuration is server-only.");
-  if (consumer !== "next" && consumer !== "convex-receiver" && consumer !== "convex-reconciler") {
+  consumer: "next" | "next-management" | "convex-receiver" | "convex-reconciler", deployment: DodoDeployment, env: Env = process.env,
+): DodoNextConfig | DodoManagementConfig | DodoReceiverConfig | DodoReconcilerConfig | null {
+  if ((consumer === "next" || consumer === "next-management") && typeof window !== "undefined") throw new Error("Billing configuration is server-only.");
+  if (consumer !== "next" && consumer !== "next-management" && consumer !== "convex-receiver" && consumer !== "convex-reconciler") {
     throw new Error("Unknown billing configuration consumer.");
   }
   if (consumer === "next" && !billingRolloutEnabled(env)) return null;
@@ -129,6 +141,9 @@ export function readDodoConfig(
       topUpProductId: configured(env, "DODO_PAYMENTS_TOP_UP_PRODUCT_ID"),
     };
   }
+  if (consumer === "next-management") return {
+    ...common, apiKey: required(env, "DODO_PAYMENTS_API_KEY"), proProductId: required(env, "DODO_PAYMENTS_PRO_PRODUCT_ID"),
+  };
   if (env.CREDIT_LIMITS_ENFORCED !== "true") {
     throw new Error("Billing requires CREDIT_LIMITS_ENFORCED=true.");
   }

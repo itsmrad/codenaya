@@ -120,6 +120,20 @@ describe("createProject failure contract and submission lock", () => {
     expect(await createProject("A blog")).toBe(true);
   });
 
+  it("shows why a model off the plan was refused, and lets the user try again", async () => {
+    const message = "This model isn't available on your plan.";
+    const error = new HTTPError(
+      new Response(JSON.stringify({ code: "plan_model_unavailable", error: message }), { status: 403 }),
+      new Request("https://example.test"),
+      {} as never,
+    );
+    mocks.post.mockReturnValueOnce({ json: async () => { throw error; } });
+    const { createProject } = useCreateProjectFromPrompt();
+    expect(await createProject("A blog")).toBe(false);
+    expect(mocks.toast.error).toHaveBeenCalledWith(message);
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
   it("counts dispatch failure with an existing project as success", async () => {
     const error = new HTTPError(
       new Response(JSON.stringify({ code: "dispatch_failed", projectId: "project-1" }), { status: 502 }),

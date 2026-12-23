@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   catalog: vi.fn(),
   account: vi.fn(),
+  entitlement: vi.fn(),
   selfCheckWorker: vi.fn(),
 }));
 
@@ -24,9 +25,12 @@ vi.mock("../swarm-sandbox", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
 });
 
+import { createAgent } from "@inngest/agent-kit";
+
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
@@ -53,7 +57,8 @@ const MUTATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
   "system:createFiles": ({ files }) => (files as { name: string }[]).map(({ name }) => ({ name, fileId: `f_${name}` })),
 };
 
-const run = (inferences: Parameters<typeof drive>[1], extra: Record<string, unknown> = {}, invokeResults: unknown[] = []) =>
+const run = (inferences: Parameters<typeof drive>[1], extra: Record<string, unknown> = {}, invokeResults: unknown[] = [],
+  retry: Pick<NonNullable<Parameters<typeof drive>[4]>, "initialStepState" | "attempt"> = {}) =>
   drive({ modelId: "x-ai/grok-4.7" }, inferences, "", {
     parentMessageId: "m1",
     agentTaskId: "t1",
@@ -61,7 +66,7 @@ const run = (inferences: Parameters<typeof drive>[1], extra: Record<string, unkn
     siblingOwnedPaths: ["src/components/nav.tsx"],
     planOverview: "## Plan\n- pages: home page\n- nav: navigation",
     ...extra,
-  }, { fn: swarmWorker, invokeResults });
+  }, { fn: swarmWorker, invokeResults, ...retry });
 
 const mutationArgs = (name: string) =>
   mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === name).map(([, args]) => args);
@@ -426,8 +431,8 @@ describe("swarmWorker", () => {
   });
 
   it.each(["worker", "sub-orchestrator"])("meters %s repair turns cumulatively in separate durable steps and stops at its cost cap", async (role) => {
-    MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role });
     const modelId = role === "worker" ? "anthropic/claude-haiku-5.5" : "anthropic/claude-sonnet-5.5";
+    MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role, modelId });
     mocks.catalog.mockReturnValue({
       models: [modelId, "x-ai/grok-4.7"].map((id) => ({
         id, name: id, vendor: "a", provider: "openrouter", providerModelId: id, vision: false, tools: "reported",
@@ -477,7 +482,7 @@ describe("swarmWorker", () => {
 });
 
 describe("swarmWorker as a sub-orchestrator", () => {
-  const SUB = { ...TASK, taskId: "shop", title: "Shop", brief: "Build the shop.", ownedPaths: ["src/shop/"], role: "sub-orchestrator" };
+  const SUB = { ...TASK, taskId: "shop", title: "Shop", brief: "Build the shop.", ownedPaths: ["src/shop/"], role: "sub-orchestrator", modelId: "anthropic/claude-sonnet-5.5" };
   const CHILDREN = {
     tasks: [
       { id: "cart", title: "Cart", brief: "Build the cart.", ownedPaths: ["src/shop/cart/"] },
@@ -661,6 +666,7 @@ it.each(["processing", "completed", "cancelled"])("reconstructs an old finished 
   expect(outcome.data).toEqual({ status: "unfinished", summary: "Unfinished (step or cost cap): Original result.", writtenPaths: ["src/pages/home.tsx"], selfCheck: "scoped-ok" });
   expect(outcome.inferenceBodies).toEqual([]);
   expect(mocks.catalog).not.toHaveBeenCalled();
+  expect(mocks.entitlement).not.toHaveBeenCalled();
 });
 it("does not reconstruct a legacy terminal result without a memoized finish", async () => {
   vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
@@ -724,4 +730,91 @@ it("retains persisted self-check repair paths after sync failure while excluding
   expect(outcome.data).toEqual({ status: "done", summary: "Original result.", selfCheck: "scoped-failed", writtenPaths: ["src/pages/repaired.tsx"] });
   expect(outcome.inferenceBodies).toEqual([]);
   expect(mocks.catalog).not.toHaveBeenCalled();
+});
+
+describe("access changes while a worker runs", () => {
+  const ALLOWED = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
+  const HOLD = { ...ALLOWED, platformAllowed: false, reason: "on_hold", creditsLeft: 0 };
+  const WRITE = { data: withUsage(toolCall("writeFiles", { files: [{ path: "src/pages/home.tsx", content: "export default () => null;\n" }] })) };
+  const catalog = (defaultModelId: string, pricing?: object) => ({
+    models: ["anthropic/claude-haiku-5.5", "x-ai/grok-4.7", "other"].map((id) => ({
+      id, name: id, vendor: "a", provider: "openrouter", providerModelId: id, vision: false, tools: "reported",
+      pricing, access: "everyone", hidden: false,
+    })),
+    defaultModelId, utilityModelId: "x-ai/grok-4.7",
+  });
+  const PRICE = { mode: "blended", usdPerMTok: 1 };
+
+  it("stops before its next call on a hold, and reports what it wrote and used", async () => {
+    mocks.entitlement.mockReturnValueOnce(ALLOWED).mockReturnValue(HOLD);
+    const outcome = await run([WRITE, { data: text("Built it.") }]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    const summary = `Unfinished: ${PLATFORM_UNAVAILABLE_MESSAGE}`;
+    expect(outcome.data).toEqual({ status: "unfinished", summary, writtenPaths: ["src/pages/home.tsx"] });
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ agentTaskId: "t1", inputTokens: 1_000, outputTokens: 1_000 });
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ status: "done", summary })]);
+    expect(mocks.selfCheckWorker).not.toHaveBeenCalled();
+  });
+
+  it("fails for a retry when access can't be read, and the retry reports once", async () => {
+    mocks.entitlement.mockReturnValueOnce(ALLOWED).mockImplementation(() => { throw new Error("Policy unavailable"); });
+    const failed = await run([WRITE, { data: text("Built it.") }]);
+    expect(failed).toMatchObject({ finalType: "function-rejected", retriable: true });
+    expect(failed.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([]);
+
+    mocks.entitlement.mockReset().mockReturnValue(ALLOWED);
+    const retried = await run([{ data: text("Built it.") }], {}, [], { initialStepState: failed.stepState, attempt: 1 });
+    expect(retried.data).toEqual({ status: "done", summary: "Built it.", writtenPaths: ["src/pages/home.tsx"] });
+    expect(retried.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ status: "done", summary: "Built it." })]);
+  });
+
+  it("makes no call for a swarm admitted before the hold", async () => {
+    vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+    mocks.catalog.mockReturnValue(catalog("x-ai/grok-4.7", PRICE));
+    mocks.entitlement.mockReturnValue(HOLD);
+    mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "credits:workerAdmission"
+      ? { allowed: true, continuation: true, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+    const outcome = await run([{ data: text("Built it.") }]);
+
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${PLATFORM_UNAVAILABLE_MESSAGE}` });
+  });
+
+  it("refuses the self-check's repair call and tells the check to stop", async () => {
+    let refusal: unknown;
+    mocks.selfCheckWorker.mockImplementation(async ({ model, signal }) => {
+      mocks.entitlement.mockReturnValue(HOLD);
+      refusal = await createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.").catch((error: unknown) => error);
+      expect(signal.aborted).toBe(true);
+      return { selfCheck: "skipped (check unavailable)", filesChanged: [] };
+    });
+    const outcome = await run([WRITE, { data: text("Built it.") }]);
+    expect(refusal).toMatchObject({ message: PLATFORM_UNAVAILABLE_MESSAGE });
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(outcome.data).toMatchObject({ status: "done", summary: "Built it." });
+  });
+
+  it("stays on its task's model when the plan lapses and the default changes", async () => {
+    vi.stubEnv("CODENAYA_BILLING_ENABLED", "true");
+    mocks.catalog.mockReturnValue(catalog("other", PRICE));
+    mocks.entitlement.mockReturnValue({ ...ALLOWED, plan: "free" });
+    const outcome = await run([WRITE, { data: text("Built it.") }]);
+
+    expect(outcome.data).toMatchObject({ status: "done" });
+    expect((outcome.inferenceBodies as Array<{ model: string }>).map(({ model }) => model)).toEqual([TASK.modelId, TASK.modelId]);
+  });
+
+  it("fails for good, without a retry, when its model is refused", async () => {
+    vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+    mocks.catalog.mockReturnValue(catalog("x-ai/grok-4.7")); // No price: refused while credits are enforced.
+    mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "credits:workerAdmission"
+      ? { allowed: true, continuation: true, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+    const outcome = await run([{ data: text("Built it.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-rejected", retriable: false, inferenceBodies: [] });
+  });
 });

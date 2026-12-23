@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AUTO_MODEL_ID, autoMinRunCredits } from "@/features/ai-providers/auto-route";
 import { usePlatformModelsOrCatalog } from "@/features/ai-providers/hooks/use-ai-providers";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
-import { minRunCredits, MIN_SWARM_CREDITS } from "@/features/billing/credits";
+import { minRunCredits, MIN_SWARM_CREDITS, PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { useCreditUsage } from "@/features/billing/hooks/use-credit-usage";
 import { formatCredits } from "@/features/billing/plans";
 import { USAGE_SETTINGS_URL } from "@/features/settings/nav";
@@ -18,9 +18,14 @@ export const LowCreditsNotice = ({ modelId, continuingSwarm = false, swarmMode =
   const usage = useCreditUsage();
   const platform = usePlatformModelsOrCatalog();
   if (!usage) return null;
-  const { day, month } = usage;
-  const today = day !== null && day.left <= month.left;
-  const left = today ? day.left : month.left;
+  const { left, period } = usage;
+  if (usage.blocked) {
+    return (
+      <p role="status" aria-live="polite" className="mt-2 px-1 text-xs text-muted-foreground">
+        {PLATFORM_UNAVAILABLE_MESSAGE}
+      </p>
+    );
+  }
   if (continuingSwarm) {
     if (!usage.isLow && left >= MIN_SWARM_CREDITS) return null;
     return (
@@ -41,8 +46,8 @@ export const LowCreditsNotice = ({ modelId, continuingSwarm = false, swarmMode =
 
   return (
     <p role="status" aria-live="polite" className="mt-2 px-1 text-xs text-muted-foreground">
-      {left === 0 ? "No" : `Only ${formatCredits(left)}`} {left === 1 ? "credit" : "credits"} left{" "}
-      {today ? "today" : "this month"}
+      {left === 0 ? "No" : `Only ${formatCredits(left)}`} {left === 1 ? "credit" : "credits"} left
+      {period && ` ${period}`}
       {left > 0 && shortForModel ? ` (~${formatCredits(needed)} needed to start)` : ""}.{" "}
       <Link href={USAGE_SETTINGS_URL} className="text-foreground underline underline-offset-2">
         See usage
