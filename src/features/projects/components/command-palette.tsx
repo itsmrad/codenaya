@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useAuth } from "@clerk/nextjs";
 import { Authenticated } from "convex/react";
 import { useTheme } from "next-themes";
@@ -50,14 +51,16 @@ import {
 import { isCommandPaletteKey } from "@/lib/shortcuts";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { confirmLeaveEditor } from "@/features/editor/hooks/use-editor-leave-guard";
-import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
 import { SETTINGS_NAV } from "@/features/settings/nav";
 
 import { useProjects } from "../hooks/use-projects";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
-import { ImportGithubDialog } from "./import-github-dialog";
-import { NewProjectDialog } from "./new-project-dialog";
 import { Doc } from "../../../../convex/_generated/dataModel";
+
+const CommandPaletteDialogs = dynamic(
+  () => import("./command-palette-dialogs").then((m) => m.CommandPaletteDialogs),
+  { ssr: false },
+);
 
 const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "show-code": CodeIcon,
@@ -134,6 +137,9 @@ export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
   const openShortcuts = useShortcutsDialog((state) => state.setOpen);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  // Fetched when the palette first opens, so a dialog picked from it opens at once.
+  const [dialogsWanted, setDialogsWanted] = useState(false);
+  if (open && !dialogsWanted) setDialogsWanted(true);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -252,15 +258,15 @@ export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
           <span className="ml-auto flex items-center gap-1.5"><Kbd>Esc</Kbd> Close</span>
         </div>
       </CommandDialog>
-      {/* Mounted only while open: the composer subscribes to model queries. */}
-      <Authenticated>
-        {newProjectOpen && (
-          <PlanLimitsProvider restrictFree={restrictFree}>
-            <NewProjectDialog open onOpenChange={setNewProjectOpen} />
-          </PlanLimitsProvider>
-        )}
-        {importOpen && <ImportGithubDialog open onOpenChange={setImportOpen} />}
-      </Authenticated>
+      {dialogsWanted && (
+        <CommandPaletteDialogs
+          restrictFree={restrictFree}
+          newProjectOpen={newProjectOpen}
+          onNewProjectOpenChange={setNewProjectOpen}
+          importOpen={importOpen}
+          onImportOpenChange={setImportOpen}
+        />
+      )}
     </>
   );
 };
