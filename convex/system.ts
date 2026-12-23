@@ -932,7 +932,8 @@ export const createImportProject = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const projectId = await insertImportingProject(ctx, args);
-    const dispatchCheckId = await ctx.scheduler.runAfter(
+    // Annotated: the reference to `internal` makes the inferred type circular.
+    const dispatchCheckId: Id<"_scheduled_functions"> = await ctx.scheduler.runAfter(
       IMPORT_STUCK_CHECK_MS,
       internal.projects.failUnstartedImport,
       { projectId },
