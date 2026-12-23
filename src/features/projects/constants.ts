@@ -20,3 +20,6 @@ export const MAX_IMPORT_ERROR_LENGTH = 500;
 /** Stored when Inngest never accepted the import event. The job matches this exact text. */
 export const IMPORT_DISPATCH_FAILED =
   "The import service is unavailable, so nothing was imported. Please import the repository again.";
+
+// Queued imports also have no files, so a shorter delay would fail healthy waits.
+export const IMPORT_STUCK_CHECK_MS = 60 * 60 * 1000;

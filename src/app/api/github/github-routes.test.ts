@@ -314,6 +314,21 @@ describe("POST /api/github/import when Inngest accepts the event but the reply i
     });
   });
 
+  it("still returns 502 when send and settle both throw", async () => {
+    mocks.createProject.mockImplementation(async (_fn, args) => {
+      if (args.name) return "p1";
+      throw new Error("convex unreachable");
+    });
+
+    const res = await importRepo();
+
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "dispatch_failed",
+      projectId: "p1",
+    });
+  });
+
   it("sends the same event id for the same project", async () => {
     mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
     mocks.createProject.mockResolvedValue("p1");

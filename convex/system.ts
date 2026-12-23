@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features/integrations/env-keys";
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import {
@@ -57,6 +58,8 @@ import {
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
 import {
+  IMPORT_DISPATCH_FAILED,
+  IMPORT_STUCK_CHECK_MS,
   MAX_IMPORT_ERROR_LENGTH,
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
@@ -689,6 +692,13 @@ export const updateImportStatus = mutation({
     const project = await ctx.db.get("projects", args.projectId);
     if (!project) throw appError("NOT_FOUND", "Project not found");
     if (project.deletingAt) return null; // deleting: a late status write must not fail the import
+    // A lost reply or the stuck-import check already ended this as a dispatch failure.
+    if (
+      project.importStatus === "failed" &&
+      project.importError === IMPORT_DISPATCH_FAILED
+    ) {
+      return null;
+    }
     if (args.importInfo && (
       args.importInfo.envVarNames.length > MAX_ENV_VARS ||
       (args.importInfo.skippedFiles?.length ?? 0) > MAX_SKIPPED_FILES_LISTED ||
@@ -892,6 +902,12 @@ export const createProject = mutation({
       name: "project_created",
       props: { source: "import" },
     });
+    // Convex may be unreachable from the route after send throws, so the check is scheduled here.
+    await ctx.scheduler.runAfter(
+      IMPORT_STUCK_CHECK_MS,
+      internal.projects.failUnstartedImport,
+      { projectId },
+    );
 
     return projectId;
   },

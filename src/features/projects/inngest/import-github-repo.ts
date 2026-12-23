@@ -202,6 +202,10 @@ export const importGithubRepo = inngest.createFunction(
       });
     });
 
+    if (await dispatchMarkedFailed()) {
+      return { success: false, projectId };
+    }
+
     return { success: true, projectId };
   }
 );
