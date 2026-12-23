@@ -115,10 +115,11 @@ export const LandingHero = () => {
 
   return (
     <section className="land">
-      {/* `/` streams its page into a hidden block that a script reveals; without JavaScript, CSS does. */}
+      {/* `/` streams its page into a hidden block that a script reveals; without JavaScript, CSS does.
+          In the theme layer, whose !important beats the one Preflight puts on [hidden]. */}
       <noscript>
         <style>
-          {'[hidden][id^="S:"]{display:block!important}template[id^="B:"]+*{display:none!important}main [style*="opacity:0"]{opacity:1!important}'}
+          {'@layer theme{[hidden][id^="S:"]{display:block!important}template[id^="B:"]+*{display:none!important}main [style*="opacity:0"]{opacity:1!important}}'}
         </style>
       </noscript>
       <div ref={scene} className="land-scene">

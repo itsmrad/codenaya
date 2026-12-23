@@ -29,7 +29,7 @@ test.describe("landing hero prompt", () => {
   test("the closing composer toolbar fits the card at 375 to 1700 px", async ({ page }) => {
     await page.goto("/");
     // Signed out there is no Enhance, so Clear is the reference cell.
-    await expectToolbarFitsAtWidths(page, page.locator("section").last(), "Clear prompt");
+    await expectToolbarFitsAtWidths(page, page.locator("main section").last(), "Clear prompt");
   });
 
   test("the hero composer row stays on one line inside the box at 360 to 1700 px", async ({ page }) => {
