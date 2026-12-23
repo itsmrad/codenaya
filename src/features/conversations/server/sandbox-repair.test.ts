@@ -388,6 +388,29 @@ describe("verifyAndFix", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("lets the repair continue after a known tool call whose arguments parse to null", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(
+      {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_writeFiles", type: "function", function: { name: "writeFiles", arguments: "null" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+      ...fixApp(),
+    );
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[1].messages)).toContain("Name the files to change by path");
+    expect(convexFiles.get("src/App.tsx")).toBe(FIXED_APP);
+  });
+
   it("lets the repair continue after a call to a tool it does not have", async () => {
     const sandbox = fakeSandbox();
     const requests = modelReplies(toolCall("missingTool", {}), ...fixApp());

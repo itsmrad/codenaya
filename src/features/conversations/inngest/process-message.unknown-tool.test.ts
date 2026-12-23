@@ -105,6 +105,35 @@ describe("a call to a tool the run doesn't have", () => {
   });
 });
 
+const nullArgsCall = (name: string) => ({
+  choices: [{
+    message: {
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: `call_${name}`, type: "function", function: { name, arguments: "null" } }],
+    },
+    finish_reason: "tool_calls",
+  }],
+});
+
+describe("a tool call whose arguments parse to null", () => {
+  it("lets a known tool's validation answer the model, and the run finishes", async () => {
+    const outcome = await drive(MODEL, [{ data: nullArgsCall("readFiles") }, { data: text("Done.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: true } });
+    expect(toolResult(outcome.inferenceBodies[1] as ChatBody)).toContain("Provide at least one path");
+    expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: "Done." })]);
+  });
+
+  it.each(["missingTool", "functions.readFiles"])("refuses %s with null input and keeps the run going", async (name) => {
+    const outcome = await drive(MODEL, [{ data: nullArgsCall(name) }, { data: text("Done.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: true } });
+    expect(toolResult(outcome.inferenceBodies[1] as ChatBody)).toContain("so nothing was done");
+    expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: "Done." })]);
+  });
+});
+
 const mcpTools = (names: string[]) => ({
   tools: names.map((name) => createTool({ name, description: name, parameters: z.object({}), handler: mocks.executeMcp })),
   connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],

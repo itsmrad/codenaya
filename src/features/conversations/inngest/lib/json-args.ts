@@ -87,7 +87,12 @@ export const decodeToolInput = (name: string, input: unknown) => {
  */
 export const decodeToolCalls = (output: Message[]) => {
   for (const message of output) {
-    if (message.type === "tool_call") for (const tool of message.tools) decodeToolInput(tool.name, tool.input);
+    if (message.type !== "tool_call") continue;
+    for (const tool of message.tools) {
+      // Callers read fields off the input; null or a scalar would throw and end the run.
+      if (typeof tool.input !== "object" || tool.input === null) tool.input = {};
+      decodeToolInput(tool.name, tool.input);
+    }
   }
 };
 
