@@ -9,6 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { useAiPreferences } from "@/features/ai-providers/hooks/use-ai-providers";
 import { useCreditUsage } from "@/features/billing/hooks/use-credit-usage";
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { formatCredits } from "@/features/billing/plans";
 import { type Allowance, formatResetTime } from "@/features/billing/usage";
 
@@ -27,6 +28,18 @@ const AllowanceRow = ({ label, allowance, resetsAt }: { label: string; allowance
     <p className="text-xs text-muted-foreground">
       Resets <time dateTime={new Date(resetsAt).toISOString()}>{formatResetTime(resetsAt)}</time>
     </p>
+  </div>
+);
+
+const BalanceRow = ({ label, credits, note }: { label: string; credits: number; note?: string }) => (
+  <div className="space-y-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
+      <span className="font-medium">{label}</span>
+      <span className="tabular-nums text-muted-foreground">
+        <span className="text-foreground">{formatCredits(credits)}</span> {credits === 1 ? "credit" : "credits"}
+      </span>
+    </div>
+    {note && <p className="text-xs text-muted-foreground">{note}</p>}
   </div>
 );
 
@@ -65,7 +78,26 @@ export const UsageSettings = () => {
           ) : (
             <>
               {usage.day && <AllowanceRow label="Today" allowance={usage.day} resetsAt={usage.dayResetsAt} />}
-              <AllowanceRow label="This month" allowance={usage.month} resetsAt={usage.monthResetsAt} />
+              {usage.blocked && (
+                <Alert variant="destructive">
+                  <AlertDescription>{PLATFORM_UNAVAILABLE_MESSAGE}</AlertDescription>
+                </Alert>
+              )}
+              {usage.month && <AllowanceRow label="This month" allowance={usage.month} resetsAt={usage.monthResetsAt} />}
+              {!usage.blocked && (usage.paid > 0 || !usage.month) && (
+                <BalanceRow
+                  label="Paid credits"
+                  credits={usage.paid}
+                  note={usage.paidThroughMs === null ? undefined : `Paid through ${formatResetTime(usage.paidThroughMs)}`}
+                />
+              )}
+              {usage.debt > 0 && (
+                <BalanceRow
+                  label="Credits owed"
+                  credits={usage.debt}
+                  note={`Taken from your credits first, which leaves ${formatCredits(usage.left)} to use now.`}
+                />
+              )}
             </>
           )}
         </CardContent>

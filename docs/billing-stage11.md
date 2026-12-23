@@ -2,9 +2,9 @@
 
 Stage 11 decides plan, permission and spendable credits from settled Convex
 state (ADR 0016), never from stored `creditAccounts.plan`, a provider status,
-or a caller's clock. This covers the shared rule, the server reads, and the
-send and run-start gates; the per-inference gate and the billing/Usage display
-switch build on them in later parts.
+or a caller's clock. This covers the shared rule, the server reads, the send
+and run-start gates, and what the app displays; the per-inference gate builds
+on them in a later part.
 
 ## Rule (`src/features/billing/entitlement.ts`)
 
@@ -98,7 +98,17 @@ summary, title, build repair, swarm workers and their self-checks.
 - After a refusal the reply says why the run stopped; a worker reports its task
   as unfinished.
 
-## Remaining gates
+## Display
 
-- The billing page summary delegates to `readAccountEntitlement` and the Usage
-  display switches to it for enabled accounts once the billing page lands.
+- `billingSummary.mine` gives the signed-in user their own view, with the same
+  consistent-mode rule as the gates. The Usage tab and the composer's credit
+  notice (`usageView`) read it, so a hold shows no spendable credits. While it
+  loads, nothing shows as blocked or used up.
+- With `CODENAYA_BILLING_ENABLED` exactly `true`, the web pickers list what
+  `planCatalog` allows a user known to be on Free. The switch reaches them from
+  the server (`PlanLimitsProvider`). A saved pick the plan leaves out stays
+  unselected until the user picks another. Models on their own keys are
+  unchanged.
+- The mobile app and the signed-out landing picker still list every model, and
+  the mobile settings screen still reads `credits.getMine`; the send routes
+  enforce the plan for both.

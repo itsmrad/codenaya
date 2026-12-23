@@ -16,7 +16,7 @@ import {
 import { PLATFORM_PROVIDER, keyGroupLabel, keyModels, pickerKeys } from "../registry";
 import { resolveCatalogModel } from "../platform";
 import { fromChoiceValue, toChoiceValue } from "../model-choice";
-import { usePlatformModelsOrCatalog, useSetAiPreferences } from "../hooks/use-ai-providers";
+import { isUnsavedLockedDefault, usePlatformModelsOrCatalog, useSetAiPreferences } from "../hooks/use-ai-providers";
 import type { AiProviderKeySummary } from "../../../../convex/aiProviders";
 import { Id } from "../../../../convex/_generated/dataModel";
 
@@ -45,6 +45,11 @@ export const DefaultModelSelect = ({
   const modelId = defaultKeyId
     ? defaultModelId
     : resolveCatalogModel(platform, defaultModelId).id;
+  // A saved default the plan leaves out asks for another instead.
+  const isLocked =
+    !defaultKeyId &&
+    platform.lockedModelIds.includes(defaultModelId) &&
+    !isUnsavedLockedDefault({ defaultKeyId, defaultModelId }, platform);
 
   const handleChange = async (value: string) => {
     setSaving(true);
@@ -67,15 +72,12 @@ export const DefaultModelSelect = ({
   return (
     <div className="space-y-2">
       <Select
-        value={toChoiceValue({
-          keyId: defaultKeyId ?? undefined,
-          modelId,
-        })}
-        onValueChange={(value) => void handleChange(value)}
+        value={isLocked ? "" : toChoiceValue({ keyId: defaultKeyId ?? undefined, modelId })}
+        onValueChange={(value) => value && void handleChange(value)}
         disabled={saving}
       >
-        <SelectTrigger aria-label="Default model" className="w-full sm:w-80">
-          <SelectValue />
+        <SelectTrigger aria-label="Default model" aria-invalid={isLocked || undefined} className="w-full sm:w-80">
+          <SelectValue placeholder="Pick a model your plan includes" />
         </SelectTrigger>
         <SelectContent position="popper" className="max-h-80">
           <SelectGroup>

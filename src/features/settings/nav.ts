@@ -15,6 +15,7 @@ export const ACCOUNT_SETTINGS_URL = "/settings/account";
 export const AI_PROVIDERS_SETTINGS_URL = "/settings/ai-providers";
 export const SKILLS_SETTINGS_URL = "/settings/skills";
 export const USAGE_SETTINGS_URL = "/settings/usage";
+export const BILLING_SETTINGS_URL = "/settings/billing";
 export const WORKSPACE_SETTINGS_URL = "/settings/workspace";
 
 

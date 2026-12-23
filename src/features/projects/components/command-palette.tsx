@@ -50,6 +50,7 @@ import {
 import { isCommandPaletteKey } from "@/lib/shortcuts";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { confirmLeaveEditor } from "@/features/editor/hooks/use-editor-leave-guard";
+import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
 import { SETTINGS_NAV } from "@/features/settings/nav";
 
 import { useProjects } from "../hooks/use-projects";
@@ -125,7 +126,7 @@ const ProjectItems = ({ onSelect }: { onSelect: (href: string) => void }) => {
  * the theme, and, in the IDE, run the toolbar's actions. Mounted once in the
  * root layout for signed-in users.
  */
-export const CommandPalette = () => {
+export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
   const { isSignedIn } = useAuth();
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
@@ -253,7 +254,11 @@ export const CommandPalette = () => {
       </CommandDialog>
       {/* Mounted only while open: the composer subscribes to model queries. */}
       <Authenticated>
-        {newProjectOpen && <NewProjectDialog open onOpenChange={setNewProjectOpen} />}
+        {newProjectOpen && (
+          <PlanLimitsProvider restrictFree={restrictFree}>
+            <NewProjectDialog open onOpenChange={setNewProjectOpen} />
+          </PlanLimitsProvider>
+        )}
         {importOpen && <ImportGithubDialog open onOpenChange={setImportOpen} />}
       </Authenticated>
     </>

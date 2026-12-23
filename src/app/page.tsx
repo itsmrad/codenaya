@@ -5,6 +5,8 @@ import { AppNavbar } from "@/components/app-navbar";
 import { LandingPage } from "@/components/landing/landing-page";
 import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 import { ConvexAuthBoundary } from "@/features/auth/components/convex-auth-boundary";
+import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
+import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ProjectsView } from "@/features/projects/components/projects-view";
 import { parseGithubRepo } from "@/features/projects/utils/github-repo";
 
@@ -27,7 +29,9 @@ const HomeContent = async ({ searchParams }: HomeProps) => {
       {/* The page itself scrolls, like the public pages, under a sticky navbar. */}
       <div className="flex min-h-screen flex-col">
         <AppNavbar framed />
-        <ProjectsView linkedRepo={typeof repo === "string" ? parseGithubRepo(repo) : null} />
+        <PlanLimitsProvider restrictFree={billingRolloutEnabled()}>
+          <ProjectsView linkedRepo={typeof repo === "string" ? parseGithubRepo(repo) : null} />
+        </PlanLimitsProvider>
       </div>
     </ConvexAuthBoundary>
   );
