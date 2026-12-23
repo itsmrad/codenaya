@@ -1,7 +1,7 @@
 import { useEffect, useContext, useRef, useState } from "react";
 
 import { ChevronRightIcon } from "lucide-react";
-import { FileIcon, FolderIcon } from "@react-symbols/icons/utils";
+import { FileTypeIcon, FolderTypeIcon } from "@/components/file-type-icon";
 
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -235,7 +235,7 @@ export const Tree = ({
         onRename={() => setIsRenaming(true)}
         onDelete={() => { deleteFocus.current = undefined; setConfirmingDelete(true); }}
       >
-        <FileIcon fileName={fileName} autoAssign className="size-4" />
+        <FileTypeIcon fileName={fileName} autoAssign className="size-4" />
         <span className="truncate text-sm" title={fileName}>{fileName}</span>
       </TreeItemWrapper>
       {deleteDialog}
@@ -254,7 +254,7 @@ export const Tree = ({
             isOpen && "rotate-90"
           )}
         />
-        <FolderIcon folderName={folderName} className="size-4" />
+        <FolderTypeIcon folderName={folderName} className="size-4" />
       </div>
       <span className="truncate text-sm" title={folderName}>{folderName}</span>
     </>
