@@ -35,8 +35,9 @@ import type { Id } from "../../../convex/_generated/dataModel";
 const BLAXEL: ProviderId = "blaxel";
 const ids = { internalKey: "key", projectId: "p1" as Id<"projects">, messageId: "m1" as Id<"messages"> };
 
-const fakeSandbox = (provider: ProviderId, id: string) => ({
+const fakeSandbox = (provider: ProviderId, id: string, account?: string) => ({
   provider,
+  account,
   id,
   run: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })),
   writeFiles: vi.fn(async () => {}),
@@ -102,6 +103,25 @@ describe("swarm sandboxes on any provider", () => {
     expect(e2b.snapshot).not.toHaveBeenCalled();
   });
 
+  it("stores the account of the sandbox it snapshotted in the snapshot id", async () => {
+    e2b.create.mockResolvedValue(fakeSandbox("e2b", "e2b_foundation", "conn1"));
+
+    expect(await seedSwarmSnapshot(ids)).toBe("e2b~conn1:e2b_snap");
+    expect(mutated("agentTasks:setSeedSnapshot")).toEqual([{ internalKey: "key", messageId: "m1", snapshotId: "e2b~conn1:e2b_snap" }]);
+  });
+
+  it("never reaches or kills a connected account's worker on ours", async () => {
+    claimReturns("e2b_snap");
+    e2b.createFromSnapshot.mockResolvedValue(fakeSandbox("e2b", "same", "conn1"));
+
+    await expect(selfCheck()).rejects.toThrow("not configured");
+    mocks.verifyAndFix.mockResolvedValue({ ok: false, status: "scoped-ok", errors: [], filesChanged: [], attempts: 0 });
+    await selfCheck();
+
+    expect(e2b.connect).not.toHaveBeenCalled();
+    expect(e2b.kill).not.toHaveBeenCalled();
+  });
+
   it("starts, reaches and stops a worker on the provider that made the snapshot", async () => {
     claimReturns("blaxel:blaxel_snap");
 
@@ -151,6 +171,19 @@ describe("swarm sandboxes on any provider", () => {
     expect(blaxel.kill.mock.calls).toEqual([["blaxel_b", { requestTimeoutMs: 5_000 }]]);
     expect(blaxel.deleteSnapshot).toHaveBeenCalledExactlyOnceWith("blaxel_snap");
     expect(e2b.deleteSnapshot).not.toHaveBeenCalled();
+  });
+
+  it.each(["e2b~conn1:snap", "e2b~:snap", "blaxel:"])("refuses the snapshot id %j: nothing starts from it or is deleted on ours", async (ref) => {
+    claimReturns(ref);
+
+    expect(await selfCheck()).toEqual({ selfCheck: "skipped (sandbox unavailable)", filesChanged: [] });
+    await cleanupSwarmSandboxes({ messageId: "m1", snapshotId: ref });
+
+    for (const provider of [e2b, blaxel]) {
+      expect(provider.createFromSnapshot).not.toHaveBeenCalled();
+      expect(provider.deleteSnapshot).not.toHaveBeenCalled();
+    }
+    expect(console.error).toHaveBeenCalledWith("[swarm-sandbox] no configured account holds the snapshot", "m1", ref);
   });
 
   it.each([

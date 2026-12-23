@@ -22,6 +22,7 @@ import {
   projectFileEntries,
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { listAll } from "@/features/sandbox-preview/server/provider/fanout";
+import { findProvider } from "@/features/sandbox-preview/server/provider/ids";
 import { listCommands, remove, runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { getSandboxPool, type SandboxPool, singleProviderPool } from "@/features/sandbox-preview/server/provider/registry";
 import {
@@ -357,15 +358,14 @@ const connectWarmSandbox = async ({ providers, health }: SandboxPool, { projectI
     requestTimeoutMs: within(deadline, SHORT_CALL_MS),
   }, health && { ...health, skip: "failing" });
   // Connect only through a provider in the pool; a preview tagged with any other is skipped.
-  const byId = new Map(providers.map((provider) => [provider.id, provider]));
   const info = running.find(
     (sandbox) =>
-      byId.has(sandbox.provider) &&
+      findProvider(providers, sandbox) &&
       sandbox.metadata.userId === ownerId &&
       sandbox.metadata.projectId === projectId &&
       sandbox.endAt.getTime() - Date.now() > WARM_MIN_TIME_LEFT_MS,
   );
-  const provider = info && byId.get(info.provider);
+  const provider = info && findProvider(providers, info);
   if (!info || !provider) return null;
 
   const sandbox = await provider.connect(info.id, {

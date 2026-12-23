@@ -82,7 +82,7 @@ export const killProjectPreviews = async (
 ) => {
   const running = await listAll(providers, { metadata: { userId, projectId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "failing" });
   const killed = await killListed(providers, running, health, "preview");
-  return running.filter((_, index) => killed[index]).map(({ provider, id }) => toPublicSandboxId(provider, id));
+  return running.filter((_, index) => killed[index]).map((sandbox) => toPublicSandboxId(sandbox));
 };
 
 /** `files` under `dir`, as one `writeFiles` batch for the provider seam. */

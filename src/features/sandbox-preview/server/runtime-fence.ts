@@ -43,7 +43,7 @@ export async function admitSecretRuntime(args: {
   const handleId = await convex.mutation(api.runtimeHandles.registerRuntime, {
     internalKey,
     ...rest,
-    sandboxId: toPublicSandboxId(sandbox.provider, sandbox.id),
+    sandboxId: toPublicSandboxId(sandbox),
   });
   const admission = await convex.mutation(api.runtimeHandles.admitRuntime, { internalKey, handleId });
   if (admission !== "admitted") throw new RuntimeAdmissionError(admission);
@@ -54,16 +54,18 @@ const BLAXEL_EXPIRED_MS = BLAXEL_MAX_SESSION_MS + 5 * 60_000;
 
 /**
  * Kills one sandbox by public id. A sandbox already gone counts as killed, and so does a
- * Blaxel one past its maximum life once the keys are removed: no kill can reach it then,
- * and its handle would block the project's secret previews for good.
+ * Blaxel one of ours past its maximum life once the keys are removed: no kill can reach it
+ * then, and its handle would block the project's secret previews for good. Any other id
+ * that can't be read or opened throws, since what it names may still be running.
  */
 const killSandbox = async (publicId: string, registeredAt: number) => {
   const parsed = parsePublicSandboxIdOrNull(publicId);
-  // Registered from a live sandbox's own id, so a malformed one never booted.
-  if (!parsed) return;
+  if (!parsed) throw new Error("Unreadable sandbox id");
+  // Our keys and our session limit say nothing about a connected account's sandbox.
+  const unkeyed = parsed.account === undefined && parsed.provider === "blaxel" && !isProviderConfigured("blaxel");
   // Registered after the create, so the sandbox is at least as old as its handle.
-  if (parsed.provider === "blaxel" && !isProviderConfigured("blaxel") && Date.now() - registeredAt > BLAXEL_EXPIRED_MS) return;
-  await getProvider(parsed.provider).kill(parsed.nativeId);
+  if (unkeyed && Date.now() - registeredAt > BLAXEL_EXPIRED_MS) return;
+  await getProvider(parsed.provider, parsed.account).kill(parsed.nativeId);
 };
 
 /**

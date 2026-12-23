@@ -62,8 +62,9 @@ import { stopRepairSandboxes } from "./stop-repair-sandboxes";
 
 const BLAXEL = "blaxel" as string as ProviderId;
 
-const fakeSandbox = (provider: ProviderId, id: string) => ({
+const fakeSandbox = (provider: ProviderId, id: string, account?: string) => ({
   provider,
+  account,
   id,
   run: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })),
   writeFiles: vi.fn(async () => {}),
@@ -140,6 +141,24 @@ describe("build repair on any provider", () => {
     expect(blaxel.list).toHaveBeenCalledWith(QUERY("run_7"));
     expect(e2b.kill.mock.calls).toEqual([["e2b_a"]]);
     expect(blaxel.kill.mock.calls).toEqual([["blaxel_b", { requestTimeoutMs: 5_000 }]]);
+  });
+
+  it("reaches and stops a sandbox on the account that made it, not on another of the same provider", async () => {
+    const theirs = { ...fakeProvider("e2b"), account: "conn1" };
+    state.providers = [e2b] as unknown as SandboxProvider[];
+    // Failover refuses a connected account, so it joins the pool once "its" sandbox exists.
+    e2b.create.mockImplementation(async () => {
+      state.providers.push(theirs as unknown as SandboxProvider);
+      return fakeSandbox("e2b", "same", "conn1");
+    });
+    e2b.list.mockRejectedValue(new Error("E2B down"));
+
+    await expect(repair()).resolves.toMatchObject({ ok: true });
+
+    expect(theirs.connect).toHaveBeenCalledExactlyOnceWith("same", { timeoutMs: 10 * 60_000 });
+    expect(theirs.kill).toHaveBeenCalledWith("same", { requestTimeoutMs: 5_000 });
+    expect(e2b.connect).not.toHaveBeenCalled();
+    expect(e2b.kill).not.toHaveBeenCalled();
   });
 
   it("still fails closed when the primary's list fails", async () => {

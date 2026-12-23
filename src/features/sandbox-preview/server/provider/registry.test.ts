@@ -98,7 +98,7 @@ describe("sandbox provider registry", () => {
     // createSandbox's own path, with a fresh cooldown so later tests still reach E2B.
     const config = parseProviderConfig();
     const cooldown = createProviderCooldown();
-    const providers = selectProviders(config, cooldown).map(getProvider);
+    const providers = selectProviders(config, cooldown).map((id) => getProvider(id));
 
     const sandbox = await createWithFailover({ timeoutMs: 1, metadata: {} }, { providers, cooldown, onNotice });
     expect(sandbox).toBe(blaxelSandbox);

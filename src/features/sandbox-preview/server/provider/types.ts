@@ -7,6 +7,12 @@
 export const PROVIDER_IDS = ["e2b", "blaxel"] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
+/** An account at a provider: `account` is the id of a user's saved connection; absent means ours. */
+export interface AccountRef {
+  readonly provider: ProviderId;
+  readonly account?: string;
+}
+
 /**
  * Tags set at create and filtered on by `list` ({ userId, projectId, messageId, ... }).
  * Ownership is checked against `userId`, so every adapter must store it.
@@ -43,6 +49,8 @@ export interface SandboxInfo {
 
 export interface ListedSandbox extends SandboxInfo {
   id: string;
+  /** The connection it runs on; absent means ours. */
+  account?: string;
 }
 
 /** A command started with `run` or `start` that is still running. */
@@ -55,9 +63,8 @@ export interface SandboxCommand {
   cwd?: string;
 }
 
-export interface Sandbox {
-  readonly provider: ProviderId;
-  /** The provider's own id; the public id is `toPublicSandboxId(provider, id)`. */
+export interface Sandbox extends AccountRef {
+  /** The provider's own id; the public id is `toPublicSandboxId(sandbox)`. */
   readonly id: string;
   /** Resolves with the exit code instead of throwing on a non-zero exit. */
   run(command: string, opts?: RunOptions): Promise<RunResult>;
@@ -92,6 +99,8 @@ export interface CreateOptions extends RequestOptions {
 
 export interface SandboxProvider {
   readonly id: ProviderId;
+  /** The connection whose account this opens; absent means ours. */
+  readonly account?: string;
   /** Longest sandbox lifetime the account allows. */
   readonly maxSessionMs: number;
   create(opts: CreateOptions): Promise<Sandbox>;

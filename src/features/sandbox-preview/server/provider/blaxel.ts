@@ -15,6 +15,7 @@ import {
 
 import { PREVIEW_PROXY_PORT } from "../dev-server";
 import { BLAXEL_MAX_SESSION_MS } from "./config";
+import { accountKey } from "./ids";
 import {
   type ListedSandbox,
   type RequestOptions,
@@ -337,7 +338,8 @@ export const createBlaxelProvider = (): SandboxProvider => ({
    * workspace without the snapshot feature answers 403, a SandboxConfigError.
    */
   snapshot: async (sandbox, { requestTimeoutMs = BLAXEL_REQUEST_TIMEOUT_MS } = {}) => {
-    if (sandbox.provider !== "blaxel") throw new Error(`Not a Blaxel sandbox: ${sandbox.provider}`);
+    const account = accountKey(sandbox.provider, sandbox.account);
+    if (account !== "blaxel") throw new Error(`Not a Blaxel sandbox of ours: ${account}`);
     const deadline = requestTimeoutMs ? Date.now() + requestTimeoutMs : Infinity;
     let pending: ReturnType<typeof Snapshot.create> | undefined;
     let snapshot = await call(() => (pending = Snapshot.create({ source: { name: sandbox.id } })), requestTimeoutMs, "sandbox").catch(
