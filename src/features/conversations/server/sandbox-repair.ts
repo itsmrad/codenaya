@@ -1,5 +1,6 @@
 import { type Tool, createAgent, createNetwork } from "@inngest/agent-kit";
 
+import { AccessUnconfirmedError } from "@/features/ai-providers/server/inference-gate";
 import {
   BUILD_CHECK_UNFINISHED,
   BUILD_VERIFIED,
@@ -449,7 +450,7 @@ const mirror = async (
   { projectId, internalKey }: { projectId: Id<"projects">; internalKey: string },
   paths: string[],
 ) => {
-  const rows = await convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId });
+  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
   const pathOf = buildPathIndex(rows);
   const byPath = new Map(rows.map((row) => [pathOf(row._id), row]));
   const opts = { requestTimeoutMs: SHORT_CALL_MS };
@@ -570,6 +571,8 @@ export const verifyAndFix = async ({
         signal, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
       });
     } catch (error) {
+      // No verdict on the repair: the whole run is retried, this turn included.
+      if (error instanceof AccessUnconfirmedError) throw error;
       console.error("[sandbox-repair] repair failed", projectId, error);
       const reason = failure("Repair could not run", error);
       if (!canEscalate) {

@@ -17,6 +17,8 @@ import {
   deleteShowcaseBatch,
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
+import { markBillingDeleted } from "./billingDeletion";
+import { bumpEnvGeneration } from "./runtimeHandles";
 
 /**
  * Users mirrored from Clerk.
@@ -152,6 +154,8 @@ export const markDeleted = internalMutation({
       });
     }
 
+    await markBillingDeleted(ctx, clerkUserId, now);
+
     // Hide the first page of projects (and their share links) in this same
     // transaction; a larger account continues from a cursor in the purge.
     const cursor = await hideProjects(ctx, clerkUserId, null);
@@ -181,6 +185,7 @@ async function hideProjects(
   for (const project of page.page) {
     if (project.deletingAt === undefined) {
       await ctx.db.patch("projects", project._id, { deletingAt: now });
+      await bumpEnvGeneration(ctx, project._id);
     }
     for (const status of ["published", "unlisted"] as const) {
       const entry = await ctx.db

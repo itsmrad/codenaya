@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork } from "@inngest/agent-kit";
 import { NonRetriableError } from "inngest";
 
@@ -6,7 +7,8 @@ import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
 import { INNGEST_PLAN_CONCURRENCY_LIMIT, inngest } from "@/inngest/client";
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
-import { resolveWorkerModel } from "@/features/ai-providers/server/resolve-run-model";
+import { ModelChoiceError, ProviderKeyError, resolveRunModel } from "@/features/ai-providers/server/resolve-run-model";
+import { InferenceGateMiddleware, createInferenceGate } from "@/features/ai-providers/server/inference-gate";
 import { withoutToolCalls, withPromptCache } from "@/features/ai-providers/server/agentkit-model";
 import { costUsd, creditsForCost, usageOfResponse } from "@/features/billing/credits";
 import { api } from "../../../../convex/_generated/api";
@@ -77,6 +79,7 @@ const lastHeartbeat = new Map<string, number>();
 export const swarmWorker = inngest.createFunction(
   {
     id: "swarm-worker",
+    middleware: [InferenceGateMiddleware],
     // Room for every agent of processMessage's 2 runs per owner: step.invoke's timeout counts queue time.
     // The limit counts executing steps, and a sub-orchestrator waiting on step.invoke holds none.
     // shortcut: capped at the plan limit, so extra workers queue; raise it with the Inngest plan.
@@ -102,12 +105,14 @@ export const swarmWorker = inngest.createFunction(
       }));
     },
   },
-  async ({ event, step }): Promise<SwarmWorkerResult> => {
+  async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
     const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
+    let startedNow = false;
     const task = await step.run("start-worker", async () => {
+      startedNow = true;
       try {
         return await convex.mutation(api.agentTasks.startTask, { internalKey, agentTaskId, parentMessageId, projectId });
       } catch (error) {
@@ -118,12 +123,38 @@ export const swarmWorker = inngest.createFunction(
     });
     if (!task) return { status: "error", summary: "The task no longer exists.", writtenPaths: [] };
 
+    const admission = creditLimitsEnforced() ? await convex.mutation(api.credits.workerAdmission, {
+      internalKey, messageId: parentMessageId, projectId, agentTaskId, runId,
+      legacyStarted: !startedNow && task.status === "running",
+    }) : null;
+    if (admission?.legacyResult) {
+      // A new execution cannot manufacture either cached step. Never resolve a model on this path.
+      await step.run("finish-worker", () => { throw new NonRetriableError("The legacy worker has no saved finish result."); });
+      const { summary, steps, selfCheck } = admission.legacyResult;
+      // Repair targets come from persisted filesChanged even if later sandbox sync/verification failed.
+      const repairedPaths = steps.filter(step => step.id.startsWith("self-check:") && step.kind === "tool" &&
+        step.tool === "editFile" && step.status === "error").flatMap(step => step.targets ?? []);
+      return { status: summary.startsWith("Unfinished (step or cost cap):") || summary.startsWith(OUT_OF_CREDITS_REPLY) ? "unfinished" : "done",
+        summary, writtenPaths: [...new Set([...runWrittenPaths(steps), ...repairedPaths])], ...(selfCheck ? { selfCheck } : {}) };
+    }
+    if ((admission && !admission.allowed) || (!admission && (task.status === "done" || task.status === "error"))) {
+      return { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] };
+    }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
-    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: model, role: task.role });
-    // shortcut: each worker snapshots the full balance, so a swarm can overshoot ~9x; add shared reservations to bound aggregate spend.
+    // The task's own model, picked when it was created: a later plan or default change can't swap it.
+    const runModel = await resolveRunModel({ internalKey, projectId, choice: admission?.runModel ?? model }, [task.modelId])
+      .catch((error: unknown) => {
+        // A refused model or key is final: a retry would get the same answer.
+        if (error instanceof ModelChoiceError || error instanceof ProviderKeyError) {
+          throw new NonRetriableError(error.message, { cause: error });
+        }
+        throw error;
+      });
+    const gate = createInferenceGate({ internalKey, projectId, source: runModel.metering.source });
+    // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
-    const outOfCredits = () => creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
+    const outOfCredits = () => !admission?.continuation && creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
     let creditStopped = false;
     if (runModel.checkKey) {
       const { rejected } = await step.run("check-worker-key", runModel.checkKey);
@@ -225,7 +256,7 @@ export const swarmWorker = inngest.createFunction(
             staticChecked = true;
             const problems = await step.run("worker-static-check", async () => {
               try {
-                const rows = await convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId });
+                const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
                 const pathOf = buildPathIndex(rows);
                 const paths = new Set<string>();
                 const files: { path: string; content: string }[] = [];
@@ -304,8 +335,16 @@ export const swarmWorker = inngest.createFunction(
       },
     });
 
-    const result = await network.run(task.brief);
-    const raw = result.state.results.at(-1)?.output.flatMap((m) => m.type === "text" && m.role === "assistant"
+    let result;
+    try {
+      result = await gate.run(() => network.run(task.brief));
+    } catch (error) {
+      // Refused mid-task: what it wrote is real and its usage is recorded, so it still reports.
+      if (!gate.refusal()) throw error;
+      unfinished = true;
+    }
+    const refused = gate.refusal();
+    const raw = result?.state.results.at(-1)?.output.flatMap((m) => m.type === "text" && m.role === "assistant"
       ? [typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("")] : []).join("\n").trim() ?? "";
     // The shared prompt asks for follow-up chips (#256); a worker's are never shown.
     let reply = splitSuggestions(raw).content || "The worker finished without a summary.";
@@ -313,13 +352,13 @@ export const swarmWorker = inngest.createFunction(
     const repairBudget = new AbortController();
     if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
     let repairTurn = 0;
-    const check = await selfCheckWorker({
+    const check = refused ? null : await gate.run(() => selfCheckWorker({
       step, internalKey, projectId, messageId: parentMessageId, agentTaskId, ownedPaths: task.ownedPaths,
       // step.invoke's timeout runs from this event; read only inside a memoized step.
       invokedAt: event.ts ?? Date.now(),
       timeoutMs: depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
       model: codingModel, onEvent: (event) => recordSteps("worker-self-check", [selfCheckStep(event, Date.now())]),
-      signal: repairBudget.signal,
+      signal: AbortSignal.any([repairBudget.signal, gate.signal]),
       onResponse: async (raw) => {
         await recordUsage(raw, `worker-self-check-usage-${++repairTurn}`);
         if (outOfCredits()) {
@@ -328,9 +367,9 @@ export const swarmWorker = inngest.createFunction(
         }
         if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
       },
-    });
+    }));
     // Stored as done: what it wrote is real; the orchestrator reads the prefix.
-    const summary = creditStopped ? `${OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
+    const summary = refused ? `Unfinished: ${refused}` : creditStopped ? `${OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
     lastHeartbeat.delete(agentTaskId);
     await step.run("finish-worker", () => convex.mutation(api.agentTasks.finishTask, {
       internalKey, agentTaskId, status: "done", summary, selfCheck: check?.selfCheck,

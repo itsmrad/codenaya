@@ -9,6 +9,7 @@ import {
 } from "@/features/ai-providers/platform";
 import {
   type PlatformModels,
+  isUnsavedLockedDefault,
   useAiPreferences,
   useAiProviderKeys,
   usePlatformModels,
@@ -93,7 +94,9 @@ export function setModel(model: AgentModelChoice) {
 /**
  * Whether a choice can still be sent: one of the platform models the user may
  * pick, or a model of one of the user's keys. While any of the lists is
- * loading the choice is kept; the server validates it either way.
+ * loading the choice is kept; the server validates it either way. A model the
+ * user's plan leaves out is kept too: the picker asks for another one, rather
+ * than switching the user to a model or key they didn't choose.
  */
 function isAvailable(
   choice: AgentModelChoice,
@@ -102,7 +105,7 @@ function isAvailable(
 ) {
   if (!choice.keyId) {
     if (!platform) return true;
-    return platform.models.some((m) => m.id === choice.modelId);
+    return platform.models.some((m) => m.id === choice.modelId) || platform.lockedModelIds.includes(choice.modelId);
   }
   if (!keys) return true;
   const key = keys.find((k) => k._id === choice.keyId);
@@ -125,12 +128,13 @@ export function useAgentModel() {
   const preferences = useAiPreferences();
   const platform = usePlatformModels();
 
-  const preferred: AgentModelChoice | null = preferences
-    ? {
-        ...(preferences.defaultKeyId ? { keyId: preferences.defaultKeyId } : {}),
-        modelId: preferences.defaultModelId,
-      }
-    : null;
+  const preferred: AgentModelChoice | null =
+    preferences && !isUnsavedLockedDefault(preferences, platform)
+      ? {
+          ...(preferences.defaultKeyId ? { keyId: preferences.defaultKeyId } : {}),
+          modelId: preferences.defaultModelId,
+        }
+      : null;
 
   const model =
     [stored, preferred].find(

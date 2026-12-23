@@ -1,3 +1,4 @@
+import { decideReversal } from "../src/features/billing/reversals";
 import { DodoReadError, fetchPayment, fetchSubscription } from "../src/features/billing/server/dodo-reads";
 import { decideSettlement, type ProviderPayment, type ProviderSubscription } from "../src/features/billing/settlement";
 import { internal } from "./_generated/api";
@@ -9,8 +10,8 @@ import type { Claim } from "./billingQueue";
 
 /** 20 × the 15 s read timeout stays well inside the 10-minute action limit and the 11-minute lease. */
 export const MAX_PROVIDER_READS_PER_CLAIM = 20;
-const PROVIDER_EVENT = /^(payment|subscription)\./;
-const NEGATIVE_EVENT = /^(refund|dispute)\./;
+// Refunds and disputes carry their payment's id and resolve from the same fresh read.
+const PROVIDER_EVENT = /^(payment|subscription|refund|dispute)\./;
 
 type Receipt = Claim["receipts"][number];
 type Read = "read" | "failed" | "over_budget";
@@ -32,7 +33,7 @@ export const reconcileClaim = async (ctx: ActionCtx, customerRef: Id<"billingCus
   if (customerId === null) return;
 
   const payments = new Map<string, ProviderPayment>();
-  const subscriptions = new Map<string, ProviderSubscription>();
+  const subscriptions = new Map<string, ProviderSubscription & { readStartedAt?: number }>();
   const failed = new Set<string>();
   let budget = MAX_PROVIDER_READS_PER_CLAIM;
   async function read<T>(reads: Map<string, T>, kind: "payment" | "subscription", id: string, fetchOne: () => Promise<T>): Promise<Read> {
@@ -58,16 +59,18 @@ export const reconcileClaim = async (ctx: ActionCtx, customerRef: Id<"billingCus
       if (result !== "read") return result;
     }
     for (const id of new Set([subscriptionId, paymentId && payments.get(paymentId)?.subscriptionId])) {
-      const result = id ? await read(subscriptions, "subscription", id, () => fetchSubscription(config, id)) : "read";
+      const result = id ? await read(subscriptions, "subscription", id, async () => {
+        const readStartedAt = Date.now();
+        return { ...await fetchSubscription(config, id), readStartedAt };
+      }) : "read";
       if (result !== "read") return result;
     }
     return "read";
   };
 
-  // Sequential, in claim order; refunds and disputes stay pending (stage 8).
+  // Sequential, in claim order.
   const covered: Receipt[] = [];
   for (const receipt of claim.receipts) {
-    if (NEGATIVE_EVENT.test(receipt.eventType)) continue;
     const result = await readAll(receipt);
     if (result === "over_budget") break;
     if (result === "read") covered.push(receipt);
@@ -82,7 +85,8 @@ export const reconcileClaim = async (ctx: ActionCtx, customerRef: Id<"billingCus
     const decision = decideSettlement({ payment, subscription, customerId, catalog: config });
     const { currency, totalMinor, taxMinor } = payment;
     paymentFacts.set(payment.paymentId, {
-      paymentId: payment.paymentId, decision, sessionId: payment.sessionId ?? sessionId, currency: currency || undefined, totalMinor, taxMinor,
+      paymentId: payment.paymentId, decision, sessionId: payment.sessionId ?? sessionId, purchaseIdHint: payment.purchaseIdHint, currency: currency || undefined, totalMinor, taxMinor,
+      reversal: decideReversal(payment),
     });
   }
 

@@ -13,8 +13,9 @@ test.describe("pricing page (signed out)", () => {
     await expect(page).toHaveURL(/\/pricing$/, { timeout: 30_000 });
     const free = page.getByTestId("plan-free");
     const pro = page.getByTestId("plan-pro");
-    await expect(free.getByText("300 credits a month")).toBeVisible();
+    await expect(free.getByText("20 credits a month")).toBeVisible();
     await expect(pro.getByText("$20", { exact: true })).toBeVisible();
+    await expect(pro.getByText("/month, plus tax")).toBeVisible();
     await expect(pro.getByText("2,000 credits a month")).toBeVisible();
     await expect(page.getByText(/BYOK/).first()).toBeVisible();
 
@@ -22,14 +23,23 @@ test.describe("pricing page (signed out)", () => {
       "href",
       "/sign-up",
     );
-    // #250: Pro can't be bought yet, so it offers a waitlist instead of a dead button.
     await expect(pro.getByText("Best value")).toBeVisible();
-    await pro.getByRole("button", { name: "Notify me when Pro launches" }).click();
-    await expect(pro.getByRole("textbox", { name: "Email address" })).toBeVisible();
-    await expect(pro.getByRole("button", { name: "Notify me", exact: true })).toBeEnabled();
+    await expect(pro.getByRole("link", { name: "Get Pro" })).toHaveAttribute(
+      "href",
+      "/settings/billing",
+    );
 
     await page.waitForLoadState("networkidle");
     expect(errors).toEqual([]);
+  });
+
+  test("Get Pro sends a signed-out visitor to sign-in, then back to billing", async ({ page }) => {
+    await page.goto("/pricing");
+
+    await page.getByTestId("plan-pro").getByRole("link", { name: "Get Pro" }).click();
+
+    await expect(page).toHaveURL(/\/sign-in\?redirect_url=/, { timeout: 30_000 });
+    expect(new URL(page.url()).searchParams.get("redirect_url")).toContain("/settings/billing");
   });
 
   test("FAQ items expand", async ({ page }) => {

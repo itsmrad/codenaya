@@ -2,7 +2,9 @@ import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { queueDeletionRecovery } from "./billingDeletion";
 import { scheduleCustomer } from "./billingQueue";
+import { hasActiveHold } from "./billingReversals";
 import { appError } from "./errors";
 import { billingModeValidator, billingPurchaseTermsValidator, billingResourceIdsValidator } from "./schema";
 
@@ -76,8 +78,10 @@ export async function bindCustomerRow(ctx: MutationCtx, { customerRef, customerI
     .withIndex("by_mode_and_customerId", q => q.eq("mode", customer.mode).eq("customerId", customerId)).unique();
   if ((existing && existing._id !== customerRef) || (customer.customerId && customer.customerId !== customerId)) throw conflict();
   // A late ID for a deleted or held owner is kept for recovery but never reopens the customer.
-  const live = !customer.hold && !(await ownerDeleted(ctx, customer));
+  const deleted = await ownerDeleted(ctx, customer);
+  const live = !customer.hold && !deleted;
   await ctx.db.patch("billingCustomers", customerRef, live ? { customerId, creationState: "ready" } : { customerId });
+  if (deleted && customer.customerId !== customerId) await queueDeletionRecovery(ctx, customerRef);
   // Also for a deleted or held owner: its early receipts still need processing for suppression and recovery.
   await associateUnmappedReceipts(ctx, customer, { providerCustomerId: customerId });
   return null;
@@ -101,6 +105,8 @@ export async function reservePurchaseRow(ctx: MutationCtx, args: Infer<typeof re
   }
   const customer = await requireCustomer(ctx, args.customerRef);
   await requireActiveOwner(ctx, customer);
+  // A dispute or support hold refuses new checkouts; it never blocks grants of settled money.
+  if (await hasActiveHold(ctx, customer._id)) throw appError("FORBIDDEN", "Billing is on hold");
   if (customer.creationState !== "ready" || !customer.customerId) throw conflict();
   const existing = await ctx.db.query("billingPurchases")
     .withIndex("by_mode_and_intentId", q => q.eq("mode", customer.mode).eq("intentId", args.intentId)).unique();
@@ -135,9 +141,9 @@ export async function bindSubscriptionRow(ctx: MutationCtx, args: Infer<typeof b
     .withIndex("by_mode_and_subscriptionId", q => q.eq("mode", args.mode).eq("subscriptionId", args.subscriptionId)).unique();
   if (existing) {
     if (existing.customerRef !== args.customerRef || existing.productId !== args.productId) throw conflict();
-    if (late) await ctx.db.patch("billingSubscriptions", existing._id, { cancellationRecoveryRequired: true });
     return existing._id;
   }
+  if (late) await queueDeletionRecovery(ctx, customer._id);
   return await ctx.db.insert("billingSubscriptions", { ...args, status: "pending", ...(late ? { cancellationRecoveryRequired: true } : {}) });
 }
 
@@ -176,9 +182,13 @@ export async function bindPurchaseRow(ctx: MutationCtx, { purchaseRef, mode, ...
       .withIndex("by_mode_and_subscriptionId", q => q.eq("mode", purchase.mode).eq("subscriptionId", ids.subscriptionId!)).unique();
     if (!subscription || subscription.customerRef !== customer._id || subscription.productId !== purchase.terms.productId) throw conflict();
   }
+  const deleted = await ownerDeleted(ctx, customer);
+  const newIds = (["sessionId", "paymentId", "subscriptionId"] as const)
+    .some(field => ids[field] !== undefined && ids[field] !== purchase[field]);
+  if (deleted && newIds) await queueDeletionRecovery(ctx, customer._id);
   await ctx.db.patch("billingPurchases", purchaseRef, {
     ...ids,
-    ...(await ownerDeleted(ctx, customer) ? { cancellationRecoveryRequired: true } : {}),
+    ...(deleted && newIds ? { cancellationRecoveryRequired: true } : {}),
   });
   if (ids.paymentId !== undefined) await associateUnmappedReceipts(ctx, customer, { paymentId: ids.paymentId });
   return null;
@@ -206,61 +216,66 @@ async function receiptParent(ctx: QueryCtx, mode: Doc<"billingCustomers">["mode"
   return purchase && await ctx.db.get("billingCustomers", purchase.customerRef);
 }
 
-export const recordReceipt = internalMutation({
-  args: {
-    customerRef: v.optional(v.id("billingCustomers")), mode: billingModeValidator, webhookId: v.string(), eventType: v.string(),
-    bodyDigest: v.string(), occurredAt: v.number(), ...billingResourceIdsValidator.fields,
-    // The payload's provider customer: mapped here, else stored on the unmapped receipt for a later binding.
-    providerCustomerId: v.optional(v.string()),
-    // Authenticated but unsupported event types: stored for dedupe, never processed or counted.
-    ignored: v.optional(v.boolean()),
-  },
-  returns: v.id("billingEvents"),
-  handler: async (ctx, { ignored, providerCustomerId, customerRef, ...args }) => {
-    requireText(args.webhookId);
-    requireText(args.eventType);
-    if (!/^[a-f0-9]{64}$/.test(args.bodyDigest) || !Number.isFinite(args.occurredAt)) {
-      throw appError("INVALID_ARGUMENT", "Invalid normalized billing receipt");
-    }
-    const parent = customerRef !== undefined ? await requireCustomer(ctx, customerRef)
-      : await receiptParent(ctx, args.mode, providerCustomerId, args.paymentId);
-    if (parent) requireMode(parent.mode, args.mode);
-    const existing = await ctx.db.query("billingEvents")
-      .withIndex("by_mode_and_webhookId", q => q.eq("mode", args.mode).eq("webhookId", args.webhookId)).unique();
-    if (existing) {
-      const unmapped = existing.state === "quarantined" && existing.customerRef === undefined;
-      if (unmapped) {
-        // A replay after mapping (same digest) attaches the row; a differing one stays unmapped for an operator.
-        if (existing.bodyDigest !== args.bodyDigest) {
-          if (existing.quarantineReason !== "digest_mismatch") await ctx.db.patch("billingEvents", existing._id, { quarantineReason: "digest_mismatch" });
-        } else if (parent) {
-          await attachReceipts(ctx, parent._id, [existing]);
-        }
-      } else if (existing.bodyDigest !== args.bodyDigest && existing.state !== "quarantined") {
-        await ctx.db.patch("billingEvents", existing._id, { state: "quarantined", quarantineReason: "digest_mismatch" });
-        if (existing.customerRef) {
-          const originalParent = await requireCustomer(ctx, existing.customerRef);
-          await ctx.db.patch("billingCustomers", originalParent._id, {
-            inputRevision: originalParent.inputRevision + 1,
-            unresolvedReceipts: originalParent.unresolvedReceipts + (existing.state === "processed" || existing.state === "ignored" ? 1 : 0),
-          });
-        }
+const recordReceiptArgs = v.object({
+  customerRef: v.optional(v.id("billingCustomers")), mode: billingModeValidator, webhookId: v.string(), eventType: v.string(),
+  bodyDigest: v.string(), occurredAt: v.number(), ...billingResourceIdsValidator.fields,
+  // The payload's provider customer: mapped here, else stored on the unmapped receipt for a later binding.
+  providerCustomerId: v.optional(v.string()),
+  // Authenticated but unsupported event types: stored for dedupe, never processed or counted.
+  ignored: v.optional(v.boolean()),
+});
+
+/** Shared by `recordReceipt` and polling's synthetic receipts; deduped by (mode, webhookId). */
+export async function recordReceiptRow(ctx: MutationCtx, { ignored, providerCustomerId, customerRef, ...args }: Infer<typeof recordReceiptArgs>) {
+  requireText(args.webhookId);
+  requireText(args.eventType);
+  if (!/^[a-f0-9]{64}$/.test(args.bodyDigest) || !Number.isFinite(args.occurredAt)) {
+    throw appError("INVALID_ARGUMENT", "Invalid normalized billing receipt");
+  }
+  const parent = customerRef !== undefined ? await requireCustomer(ctx, customerRef)
+    : await receiptParent(ctx, args.mode, providerCustomerId, args.paymentId);
+  if (parent) requireMode(parent.mode, args.mode);
+  const existing = await ctx.db.query("billingEvents")
+    .withIndex("by_mode_and_webhookId", q => q.eq("mode", args.mode).eq("webhookId", args.webhookId)).unique();
+  if (existing) {
+    const unmapped = existing.state === "quarantined" && existing.customerRef === undefined;
+    if (unmapped) {
+      // A replay after mapping (same digest) attaches the row; a differing one stays unmapped for an operator.
+      if (existing.bodyDigest !== args.bodyDigest) {
+        if (existing.quarantineReason !== "digest_mismatch") await ctx.db.patch("billingEvents", existing._id, { quarantineReason: "digest_mismatch" });
+      } else if (parent) {
+        await attachReceipts(ctx, parent._id, [existing]);
       }
-      return existing._id;
+    } else if (existing.bodyDigest !== args.bodyDigest && existing.state !== "quarantined") {
+      await ctx.db.patch("billingEvents", existing._id, { state: "quarantined", quarantineReason: "digest_mismatch" });
+      if (existing.customerRef) {
+        const originalParent = await requireCustomer(ctx, existing.customerRef);
+        await ctx.db.patch("billingCustomers", originalParent._id, {
+          inputRevision: originalParent.inputRevision + 1,
+          unresolvedReceipts: originalParent.unresolvedReceipts + (existing.state === "processed" || existing.state === "ignored" ? 1 : 0),
+        });
+      }
     }
-    const now = Date.now();
-    // An unmapped verified receipt is never discarded: it waits quarantined for reconciliation.
-    const eventRef = await ctx.db.insert("billingEvents", {
-      ...args, ...(parent ? { customerRef: parent._id } : {}), receivedAt: now, state: ignored ? "ignored" : parent ? "pending" : "quarantined", attempts: 0,
-      nextAttemptAt: now, generation: parent?.generation ?? 0,
-      ...(parent || ignored ? {} : { quarantineReason: "unmapped" as const, ...(providerCustomerId ? { providerCustomerId } : {}) }),
-    });
-    if (parent && !ignored) {
-      await ctx.db.patch("billingCustomers", parent._id, { inputRevision: parent.inputRevision + 1, unresolvedReceipts: parent.unresolvedReceipts + 1 });
-      await scheduleCustomer(ctx, parent._id);
-    }
-    return eventRef;
-  },
+    return existing._id;
+  }
+  const now = Date.now();
+  // An unmapped verified receipt is never discarded: it waits quarantined for reconciliation.
+  const eventRef = await ctx.db.insert("billingEvents", {
+    ...args, ...(parent ? { customerRef: parent._id } : {}), receivedAt: now, state: ignored ? "ignored" : parent ? "pending" : "quarantined", attempts: 0,
+    nextAttemptAt: now, generation: parent?.generation ?? 0,
+    ...(parent || ignored ? {} : { quarantineReason: "unmapped" as const, ...(providerCustomerId ? { providerCustomerId } : {}) }),
+  });
+  if (parent && !ignored) {
+    await ctx.db.patch("billingCustomers", parent._id, { inputRevision: parent.inputRevision + 1, unresolvedReceipts: parent.unresolvedReceipts + 1 });
+    await scheduleCustomer(ctx, parent._id);
+  }
+  return eventRef;
+}
+
+export const recordReceipt = internalMutation({
+  args: recordReceiptArgs,
+  returns: v.id("billingEvents"),
+  handler: recordReceiptRow,
 });
 
 export const MAX_ASSOCIATE_BATCH = 50;
@@ -271,13 +286,13 @@ type AssociateBy = Infer<typeof associateByValidator>;
  * Attaches unmapped quarantined receipts to the customer. An unmapped row becomes pending; a
  * digest_mismatch row stays quarantined for an operator. Both are counted for support, and an
  * attached refund or dispute fences the customer's grants. A row whose stored provider customer
- * differs from the customer's never attaches.
+ * differs from the customer's only attaches with an operator-reviewed force override.
  */
-async function attachReceipts(ctx: MutationCtx, customerRef: Id<"billingCustomers">, rows: Doc<"billingEvents">[]) {
+export async function attachReceipts(ctx: MutationCtx, customerRef: Id<"billingCustomers">, rows: Doc<"billingEvents">[], force = false) {
   // Re-read: callers such as bindCustomer may have just patched the customer.
   const customer = await requireCustomer(ctx, customerRef);
   const owned = rows.filter(row => row.customerRef === undefined && row.state === "quarantined" && row.mode === customer.mode &&
-    (row.providerCustomerId === undefined || row.providerCustomerId === customer.customerId));
+    (force || row.providerCustomerId === undefined || row.providerCustomerId === customer.customerId));
   if (!owned.length) return 0;
   const now = Date.now();
   let pending = 0;

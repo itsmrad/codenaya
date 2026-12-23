@@ -13,8 +13,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
 // A small budget keeps the replayed run fast; the routing is the same at 40.
@@ -33,7 +33,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => [],
-  "system:getProjectFilesWithUrls": () => [],
+  "files:getBuildFiles": () => [],
   "system:getProjectSkills": () => [],
   // The deleteFiles calls below must succeed: a failed write doesn't count for the build-check gate.
   "system:getFileById": () => ({ _id: "f1", name: "old.ts", type: "file" }),

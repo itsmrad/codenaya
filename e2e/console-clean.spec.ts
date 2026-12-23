@@ -12,6 +12,7 @@ const PUBLIC_PATHS = [
   "/showcase",
   "/privacy",
   "/terms",
+  "/refunds",
 ];
 
 /**

@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 // The Anthropic case runs on a user's key; only the unsealing is faked.
 vi.mock("@/features/ai-providers/server/sealed-key", () => ({
@@ -37,7 +37,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => [],
-  "system:getProjectFilesWithUrls": () => [],
+  "files:getBuildFiles": () => [],
   "system:getProjectSkills": () => [],
   "system:getAiProviderKeyForRun": () => ({
     _id: "key_1",

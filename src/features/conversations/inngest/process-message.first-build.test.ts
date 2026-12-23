@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -37,7 +37,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => projectFiles,
-  "system:getProjectFilesWithUrls": () => projectFiles,
+  "files:getBuildFiles": () => projectFiles,
   "system:getProjectSkills": () => [],
   "projects:conversationNeedsFirstBuildForServer": () => needsFirstBuild,
   "swarm:getSwarmSettings": () => ({ enabled: true, platformMaxDepth: 1 }),
