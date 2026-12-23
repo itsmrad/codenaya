@@ -42,6 +42,7 @@ export { parseGithubRepo } from "../../../src/features/projects/utils/github-rep
 export {
   buildFlatFileList,
   getChangedFiles,
+  getRemovedPaths,
   hasRootPackageJson,
 } from "../../../src/features/sandbox-preview/utils/file-tree";
 export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-preview/utils/boot-phase";

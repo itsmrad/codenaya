@@ -1,4 +1,6 @@
-import { Doc, Id } from "../../../../convex/_generated/dataModel";
+// Relative: the mobile app imports this file, and Metro has no "@/" alias.
+import { normalizePath } from "../../conversations/agent-steps";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 
 type FileDoc = Doc<"files">;
 
@@ -60,6 +62,19 @@ export const buildFlatFileList = (
  */
 export const getChangedFiles = (
   files: { path: string; content: string }[],
-  synced: ReadonlyMap<string, string>
+  synced: ReadonlyMap<string, string | undefined>
 ): { path: string; content: string }[] =>
   files.filter((file) => synced.get(file.path) !== file.content);
+
+/** A project file path safe to delete: relative, canonical and on one line. */
+export const isRemovablePath = (path: string) =>
+  path.length <= 4096 && !/[\n\0]/.test(path) && normalizePath(path) === path;
+
+/** Paths synced earlier that the project no longer has: deleted or renamed files. */
+export const getRemovedPaths = (
+  files: { path: string }[],
+  synced: { keys(): Iterable<string> }
+): string[] => {
+  const present = new Set(files.map((file) => file.path));
+  return [...synced.keys()].filter((path) => !present.has(path) && isRemovablePath(path));
+};
