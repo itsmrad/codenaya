@@ -128,6 +128,22 @@ const scriptedRepair = (result: RepairResult) => async (options: VerifyAndFixOpt
   return result;
 };
 
+/** The run is a bot's that has every tool the repair uses. */
+const asBot = (isRunning: () => boolean) => {
+  const bot: Record<string, () => unknown> = {
+    "system:getConversationById": () => ({ title: "Tidy", botId: "bot1" }),
+    "botPolicy:getForRun": () => ({
+      allowed: true,
+      policy: {
+        name: "Tidy", instructions: "Tidy up", skillKeys: [], connectionIds: [],
+        toolNames: ["readFiles", "writeFiles", "editFile", "deleteFiles", "createFiles"],
+      },
+    }),
+    "botPolicy:isRunning": isRunning,
+  };
+  mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.reply.mockReturnValue({ status: "processing" });
@@ -248,6 +264,34 @@ describe("processMessage repair after the run", () => {
     expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false } });
     expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
     expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("doesn't let a bot's verified run end the user's first build", async () => {
+    asBot(() => true);
+    mocks.verifyAndFix.mockImplementation(
+      scriptedRepair({ ok: true, status: "verified", errors: [], filesChanged: ["main.ts"], attempts: 1 }),
+    );
+    await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: `${NOTES}\n\n${BUILD_REPAIRED_NOTE}` });
+    expect(update).not.toHaveProperty("firstBuild");
+    expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
+  });
+
+  it("makes no repair call for a bot whose run was stopped", async () => {
+    let running = true;
+    asBot(() => running);
+    mocks.verifyAndFix.mockImplementation(async ({ model, signal }: VerifyAndFixOptions) => {
+      running = false;
+      await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow("This run was stopped.");
+      expect(signal?.aborted).toBe(true);
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+    expect(mocks.verifyAndFix).toHaveBeenCalled();
+    expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
   });
 
   it("makes the same E2B calls as before in the default env (E2B only, no fallbacks)", async () => {

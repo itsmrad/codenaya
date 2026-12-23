@@ -53,8 +53,11 @@ export async function startBotRun({ internalKey, ...args }: {
   } catch (error) {
     // Anything else is an outage: a retry goes on with this run, or `closeUnstarted` ends it.
     if (!(error instanceof ModelChoiceError)) throw error;
-    await fail(error.message);
-    return refused(error.code ?? "model_unavailable", error.message, error.status);
+    const reason = error.code === "key_not_found"
+      ? "The API key this bot runs on was deleted. Pick another model or key for this bot."
+      : error.message;
+    await fail(reason);
+    return refused(error.code ?? "model_unavailable", reason, error.status);
   }
 
   const opened = await convex.mutation(api.botRuns.openRun, { internalKey, runId, runModel });

@@ -237,7 +237,7 @@ export async function POST(request: Request) {
     );
 
     // Again: a bot may have started since the first stop. From here on none can, because the
-    // project has a processing message. If this fails, neither run may go on beside the other.
+    // project has a processing message. If this fails, the send must not run beside that bot.
     await stopBotRunsForUserMessage({ internalKey, projectId }).catch(async (error: unknown) => {
       await markMessageCancelled({ internalKey, messageId: assistantMessageId });
       throw error;

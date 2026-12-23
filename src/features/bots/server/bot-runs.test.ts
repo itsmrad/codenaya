@@ -1,0 +1,323 @@
+/// <reference types="vite/client" />
+/**
+ * Bot runs end to end (ADR 0017): the routes and the real `processMessage`
+ * against the real Convex functions. Inngest never delivers a cancel here, so
+ * every stop below is also a lost cancel event.
+ */
+import { convexTest } from "convex-test";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn() }));
+vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+
+import { DELETE as deleteBot } from "@/app/api/bots/[botId]/route";
+import { POST as runBot } from "@/app/api/bots/[botId]/run/route";
+import { POST as stopBots } from "@/app/api/bots/stop/route";
+import { POST as cancelMessages } from "@/app/api/messages/cancel/route";
+import { POST as sendMessage } from "@/app/api/messages/route";
+import { drive, text, toolCall } from "@/features/conversations/inngest/process-message.driver";
+import { inngest } from "@/inngest/client";
+import { PROMO_ENDS_AT } from "@/features/promotions/github-promo";
+import { resetRateLimits } from "@/lib/rate-limit";
+
+import { api, internal } from "../../../../convex/_generated/api";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import schema from "../../../../convex/schema";
+import { startBotRun } from "./start-bot-run";
+
+const modules = import.meta.glob("../../../../convex/**/*.ts");
+const KEY = "ik";
+const ALICE = "user_alice";
+const BOB = "user_bob";
+const MODEL = { modelId: "x-ai/grok-4.7" };
+
+type AnyRef = FunctionReference<"query" | "mutation">;
+let t: ReturnType<typeof convexTest>;
+let projectId: Id<"projects">;
+let chatId: Id<"conversations">;
+let botId: Id<"bots">;
+let send: ReturnType<typeof vi.spyOn>;
+/** Runs once, right after the Convex function of that name. */
+let after: Record<string, (() => Promise<unknown>) | undefined>;
+
+const call = (kind: "query" | "mutation") => async (ref: AnyRef, args: Record<string, unknown>) => {
+  const result = await (t[kind] as (ref: AnyRef, args: unknown) => Promise<unknown>)(ref, args);
+  const name = getFunctionName(ref);
+  const hook = after[name];
+  after[name] = undefined;
+  await hook?.();
+  return result;
+};
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  resetRateLimits();
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", KEY);
+  vi.stubEnv("BOTS_ENABLED", "true");
+  vi.stubEnv("OPENROUTER_API_KEY", "sk-or-dummy");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  send = vi.spyOn(inngest, "send").mockResolvedValue({ ids: ["e1"] });
+  mocks.auth.mockResolvedValue({ userId: ALICE });
+  mocks.query.mockImplementation(call("query"));
+  mocks.mutation.mockImplementation(call("mutation"));
+  after = {};
+  t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    projectId = await ctx.db.insert("projects", { name: "App", ownerId: ALICE, updatedAt: 1 });
+    chatId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    botId = await ctx.db.insert("bots", {
+      projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: MODEL, toolNames: ["listFiles"],
+      skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 50, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+    });
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+const post = (body: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
+const params = (id: string = botId) => ({ params: Promise.resolve({ botId: id }) });
+const run = (requestId = "click-1", id?: string) => runBot(post({ requestId }), params(id));
+const message = () => sendMessage(post({ conversationId: chatId, message: "hi", model: MODEL }));
+const start = async () => (await (await run()).json()) as { runId: Id<"botRuns">; messageId: Id<"messages"> };
+
+const rows = <T extends "botRuns" | "messages">(table: T) => t.run((ctx) => ctx.db.query(table).collect()) as Promise<Doc<T>[]>;
+const runs = () => rows("botRuns");
+const events = (name: string) =>
+  send.mock.calls.map(([event]) => event as { name: string; data: Record<string, unknown> })
+    .filter((event) => event.name === name).map(({ data }) => data);
+const patchBot = (change: Partial<Doc<"bots">>) => t.run((ctx) => ctx.db.patch("bots", botId, change));
+
+/** The engine on the event the start sent. */
+const engine = () => {
+  const [{ model, message: sent, ...ids }] = events("message/sent");
+  return drive(model as never, [{ data: toolCall("listFiles") }, { data: text("Done.") }], sent as string, ids);
+};
+
+describe("starting a bot by hand", () => {
+  it("runs the bot in a conversation of its own and completes the run", async () => {
+    const res = await run();
+    expect(res.status).toBe(200);
+    const [row] = await runs();
+    expect(await res.json()).toEqual({ success: true, runId: row._id, messageId: row.messageId });
+    expect(events("message/sent")).toEqual([expect.objectContaining({
+      messageId: row.messageId, conversationId: row.conversationId, projectId, ownerId: ALICE, model: MODEL, mode: undefined,
+    })]);
+    const outcome = await engine();
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(await runs()).toMatchObject([{ status: "completed" }]);
+    expect((await rows("messages")).at(-1)).toMatchObject({ status: "completed", content: "Done." });
+  });
+
+  it("starts once for one key: together, and again later", async () => {
+    const [a, b] = await Promise.all([start(), start()]);
+    expect(b).toEqual(a);
+    expect(await start()).toEqual(a);
+    expect(await runs()).toHaveLength(1);
+    expect(events("message/sent")).toHaveLength(1);
+  });
+
+  it("goes on with a run whose first start died before it had a message", async () => {
+    after["botRuns:admitBotRun"] = async () => { throw new Error("connection lost"); };
+    await expect(run()).rejects.toThrow("connection lost");
+    expect((await run()).status).toBe(200);
+    expect(await runs()).toHaveLength(1);
+    expect(events("message/sent")).toHaveLength(1);
+  });
+
+  it("sends nothing when the run is stopped before it has a message", async () => {
+    after["botRuns:admitBotRun"] = () => stopBots(post({ scope: "all" }));
+    expect((await run()).status).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+    expect(await rows("messages")).toEqual([]);
+  });
+
+  it("fails the run, and unblocks the project, when the send fails", async () => {
+    send.mockRejectedValue(new Error("down"));
+    const res = await run();
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "dispatch_failed" });
+    expect(await runs()).toMatchObject([{ status: "failed", error: expect.stringContaining("agent service is unavailable") }]);
+    expect((await rows("messages")).at(-1)).toMatchObject({ status: "completed" });
+    // The retry of that click says so again; a new click starts.
+    send.mockResolvedValue({ ids: ["e2"] });
+    expect((await run()).status).toBe(409);
+    expect((await run("click-2")).status).toBe(200);
+  });
+
+  it("refuses a bot whose own key was deleted instead of using the platform's", async () => {
+    const keyId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("aiProviderKeys", {
+        userId: ALICE, provider: "openrouter", label: "Mine", secretRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d",
+        ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status: "active", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.delete("aiProviderKeys", id);
+      return id;
+    });
+    await patchBot({ model: { keyId, ...MODEL } });
+    const res = await run();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: expect.stringContaining("API key"), code: "key_not_found" });
+    expect(send).not.toHaveBeenCalled();
+    expect(await rows("messages")).toEqual([]);
+    expect(await runs()).toMatchObject([{ status: "failed", error: expect.stringContaining("API key") }]);
+  });
+
+  it("refuses a promo model, even with a claim", async () => {
+    const promo = {
+      id: "opus", name: "Opus", vendor: "x", provider: "openrouter" as const, providerModelId: "opus", vision: false,
+      tools: "confirmed" as const, access: "promo_unlimited" as const, hidden: false, pricing: { mode: "blended" as const, usdPerMTok: 1 },
+    };
+    const answer = call("query");
+    mocks.query.mockImplementation(async (ref, args) => {
+      const name = getFunctionName(ref);
+      if (name === "platformCatalog:getForServer") return { models: [promo], defaultModelId: "opus", utilityModelId: "opus" };
+      return name === "promoClaims:getForServer" ? { opusRunsUsed: 0 } : answer(ref, args);
+    });
+    await patchBot({ model: { modelId: "opus" } });
+    vi.useFakeTimers({ toFake: ["Date"], now: PROMO_ENDS_AT - 1 });
+    const res = await run();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "bot_promo_model" });
+    expect(send).not.toHaveBeenCalled();
+    expect(await runs()).toMatchObject([{ status: "failed" }]);
+  });
+
+  it("says why admission refused, and starts nothing", async () => {
+    vi.stubEnv("BOTS_ENABLED", "");
+    const res = await run();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "Bots are turned off.", code: "bots_off" });
+    expect(await runs()).toEqual([]);
+  });
+});
+
+describe("access", () => {
+  const routes = () => [
+    run("x"), run("x", "malformed"), stopBots(post({ scope: "run", runId: "malformed" })),
+    deleteBot(new Request("http://localhost/api"), params()),
+  ];
+
+  it("answers a signed-out caller with 401 and touches nothing", async () => {
+    mocks.auth.mockResolvedValue({ userId: null });
+    for (const res of await Promise.all(routes())) expect(res.status).toBe(401);
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("answers another user with 404, whatever owner the body names", async () => {
+    const { runId } = await start();
+    mocks.auth.mockResolvedValue({ userId: BOB });
+    const named = { runId, ownerId: ALICE, userId: ALICE };
+    for (const res of await Promise.all([
+      ...routes(), stopBots(post({ scope: "run", ...named })), stopBots(post({ scope: "chain", ...named })),
+    ])) expect(res.status).toBe(404);
+    expect(await (await stopBots(post({ scope: "all", ...named }))).json()).toEqual({ success: true, runIds: [] });
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+  });
+
+  it("refuses a malformed body", async () => {
+    for (const body of [null, {}, { requestId: "" }, { requestId: "x".repeat(101) }]) {
+      expect((await runBot(post(body), params())).status).toBe(400);
+    }
+    for (const body of [null, {}, { scope: "run" }, { scope: "everyone" }]) expect((await stopBots(post(body))).status).toBe(400);
+  });
+});
+
+describe("ending a run while it works", () => {
+  it.each<[string, () => Promise<unknown>]>([
+    ["stopping the run", async () => stopBots(post({ scope: "run", runId: (await runs())[0]._id }))],
+    ["stopping its chain", async () => stopBots(post({ scope: "chain", runId: (await runs())[0]._id }))],
+    ["stopping everything", () => stopBots(post({ scope: "all" }))],
+    ["the chat's Stop", () => cancelMessages(post({ projectId }))],
+    ["deleting the bot", () => deleteBot(new Request("http://localhost/api"), params())],
+    ["deleting the project", () => t.withIdentity({ subject: ALICE }).mutation(api.projects.remove, { id: projectId })],
+    ["deleting the account", () => t.mutation(internal.users.markDeleted, { clerkUserId: ALICE })],
+    ["ending only its run row", async () => t.mutation(api.botRuns.endRun, {
+      internalKey: KEY, runId: (await runs())[0]._id, end: { status: "stopped", stoppedBy: "limit" },
+    })],
+    ["losing its run row", async () => {
+      const [{ _id }] = await runs();
+      await t.run((ctx) => ctx.db.delete("botRuns", _id));
+    }],
+  ])("%s makes no further model call", async (_name, end) => {
+    await start();
+    // After the first answer, before the second call.
+    after["credits:recordRunUsage"] = end;
+    const outcome = await engine();
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    for (const row of await runs()) expect(row.status).toBe("stopped");
+    expect((await rows("messages")).filter(({ status }) => status === "processing")).toEqual([]);
+  });
+
+  it("tells Inngest to cancel the stopped run", async () => {
+    const { runId, messageId } = await start();
+    expect(await (await stopBots(post({ scope: "run", runId }))).json()).toEqual({ success: true, runIds: [runId] });
+    expect(events("message/cancel")).toEqual([{ messageId }]);
+  });
+});
+
+describe("a user's message and a bot in one project", () => {
+  const stoppedByMessage = { status: "stopped", stoppedBy: "user_message" };
+
+  it("stops a bot that is already running", async () => {
+    const { messageId } = await start();
+    expect((await message()).status).toBe(200);
+    expect(await runs()).toMatchObject([stoppedByMessage]);
+    expect(events("message/cancel")).toContainEqual({ messageId });
+  });
+
+  it.each([
+    // The run found by the first read, its message created after the processing messages were read.
+    ["after the route read the processing messages", "system:getProcessingMessages"],
+    // Not found by the first read: only the second one sees it.
+    ["after the route looked for running bots", "botPolicy:listRunning"],
+  ])("stops a bot that starts %s", async (_name, read) => {
+    after[read] = start;
+    const res = await message();
+    expect(res.status).toBe(200);
+    const [row] = await runs();
+    expect(row).toMatchObject(stoppedByMessage);
+    expect(events("message/cancel")).toContainEqual({ messageId: row.messageId });
+    const { messageId } = (await res.json()) as { messageId: string };
+    expect((await rows("messages")).filter(({ status }) => status === "processing").map(({ _id }) => _id)).toEqual([messageId]);
+  });
+
+  it("refuses a bot that comes after the user's message", async () => {
+    expect((await message()).status).toBe(200);
+    const res = await run();
+    expect(await res.json()).toMatchObject({ code: "project_busy" });
+    expect(await runs()).toEqual([]);
+  });
+
+  it("starts no run beside a bot it couldn't stop", async () => {
+    after["botPolicy:listRunning"] = async () => {
+      await start();
+      after["botPolicy:listRunning"] = async () => { throw new Error("connection lost"); };
+    };
+    send.mockClear();
+    await expect(message()).rejects.toThrow("connection lost");
+    expect(events("message/sent").filter(({ conversationId }) => conversationId === chatId)).toEqual([]);
+    expect((await rows("messages")).filter(({ conversationId, status }) => conversationId === chatId && status === "processing")).toEqual([]);
+  });
+
+  it("refuses a reply into a bot's conversation before writing anything", async () => {
+    await start();
+    const [{ conversationId }] = await runs();
+    const before = await rows("messages");
+    mocks.mutation.mockClear();
+    const res = await sendMessage(post({ conversationId, message: "hi", model: MODEL }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: expect.stringContaining("bot's conversation"), code: "bot_conversation" });
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref)).filter((name) => name !== "billingEntitlement:getForServer")).toEqual([]);
+    expect(await rows("messages")).toEqual(before);
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+  });
+});
+
+it("startBotRun throws NOT_FOUND for a bot that isn't the owner's", async () => {
+  await expect(startBotRun({ internalKey: KEY, botId, ownerId: BOB, dedupeKey: "k" })).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+});

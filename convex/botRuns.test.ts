@@ -10,6 +10,7 @@ import {
   MAX_RUNS_PER_BOT_PER_DAY,
   MAX_RUNS_PER_CHAIN,
   RUN_ERROR_MAX_LENGTH,
+  RUN_START_TIMEOUT_MS,
 } from "../src/features/bots/limits";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -81,6 +82,23 @@ const end = (t: T, runId: Id<"botRuns">, how: End = { status: "completed" }) =>
   t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId, end: how });
 const fail = (t: T, runId: Id<"botRuns">) => end(t, runId, { status: "failed", error: "boom" });
 
+const owned = { internalKey: INTERNAL_KEY, ownerId: ALICE };
+const ids = (stopped: { runId: Id<"botRuns"> }[]) => stopped.map(({ runId }) => runId);
+const stopRun = async (t: T, runId: Id<"botRuns">) => ids(await t.mutation(api.botRuns.stopRun, { ...owned, runId }));
+const stopChain = async (t: T, runId: Id<"botRuns">) => ids(await t.mutation(api.botRuns.stopChain, { ...owned, runId }));
+const stopAll = async (t: T) => ids(await t.mutation(api.botRuns.stopAll, owned));
+const removeBot = (t: T, botId: Id<"bots">) => t.mutation(api.bots.remove, { ...owned, botId });
+
+const RUN_MODEL = { modelId: "m", label: "M" };
+const open = (t: T, runId: Id<"botRuns">) =>
+  t.mutation(api.botRuns.openRun, { internalKey: INTERNAL_KEY, runId, runModel: RUN_MODEL });
+/** Admits a run and gives it its messages, as a start does. */
+const begin = async (t: T, botId: Id<"bots">) => {
+  const runId = await start(t, botId);
+  return { runId, ...(await open(t, runId))! };
+};
+const getMessage = (t: T, id: Id<"messages">) => t.run((ctx) => ctx.db.get("messages", id));
+
 const getRun = (t: T, runId: Id<"botRuns">) => t.run((ctx) => ctx.db.get("botRuns", runId)) as Promise<Doc<"botRuns">>;
 const getBot = (t: T, botId: Id<"bots">) => t.run((ctx) => ctx.db.get("bots", botId)) as Promise<Doc<"bots">>;
 const allRuns = (t: T) => t.run((ctx) => ctx.db.query("botRuns").collect());
@@ -97,15 +115,17 @@ afterEach(() => {
 });
 
 describe("access", () => {
-  test("another user is refused on every run function, and so is a signed-out one", async () => {
-    const { t, bob } = setup();
+  test("another user's, a missing and a malformed run or bot are all refused alike", async () => {
+    const { t } = setup();
     const { botId } = await addBot(t);
     const runId = await start(t, botId);
+    const bob = { internalKey: INTERNAL_KEY, ownerId: BOB };
     for (const stop of [api.botRuns.stopRun, api.botRuns.stopChain]) {
-      await expect(bob.mutation(stop, { runId })).rejects.toMatchObject(code("NOT_FOUND"));
-      await expect(t.mutation(stop, { runId })).rejects.toMatchObject(code("UNAUTHENTICATED"));
+      await expect(t.mutation(stop, { ...bob, runId })).rejects.toMatchObject(code("NOT_FOUND"));
+      await expect(t.mutation(stop, { ...owned, runId: "nope" })).rejects.toMatchObject(code("NOT_FOUND"));
     }
-    await expect(t.mutation(api.botRuns.stopAll, {})).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    expect(await t.mutation(api.botRuns.stopAll, bob)).toEqual([]);
+    await expect(t.mutation(api.bots.remove, { ...bob, botId })).rejects.toMatchObject(code("NOT_FOUND"));
     await expect(admit(t, botId, { ownerId: BOB })).rejects.toMatchObject(code("NOT_FOUND"));
     // Bob can't hang his bot's run off Alice's either.
     const his = await addBot(t, BOB);
@@ -115,15 +135,22 @@ describe("access", () => {
 
   test("the server functions need the internal key", async () => {
     const { t } = setup();
-    const { botId } = await addBot(t);
-    const runId = await start(t, botId);
-    const internalKey = "wrong";
-    await expect(
-      t.mutation(api.botRuns.admitBotRun, { internalKey, botId, ownerId: ALICE, dedupeKey: "k" }),
-    ).rejects.toMatchObject(code("UNAUTHENTICATED"));
-    await expect(
-      t.mutation(api.botRuns.endRun, { internalKey, runId, end: { status: "completed" } }),
-    ).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    const { projectId, botId } = await addBot(t);
+    const { runId, messageId } = await begin(t, botId);
+    const wrong = { internalKey: "wrong", ownerId: ALICE };
+    const { internalKey } = wrong;
+    for (const call of [
+      () => t.mutation(api.botRuns.admitBotRun, { ...wrong, botId, dedupeKey: "k" }),
+      () => t.mutation(api.botRuns.openRun, { internalKey, runId, runModel: RUN_MODEL }),
+      () => t.mutation(api.botRuns.endRun, { internalKey, runId, end: { status: "completed" } }),
+      () => t.mutation(api.botRuns.stopForUserMessage, { internalKey, projectId }),
+      () => t.mutation(api.botRuns.stopRun, { ...wrong, runId }),
+      () => t.mutation(api.botRuns.stopChain, { ...wrong, runId }),
+      () => t.mutation(api.botRuns.stopAll, wrong),
+      () => t.mutation(api.bots.remove, { ...wrong, botId }),
+      () => t.query(api.botPolicy.isRunning, { internalKey, messageId }),
+    ]) await expect(call()).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    expect(await getRun(t, runId)).toMatchObject({ status: "running" });
   });
 });
 
@@ -159,7 +186,7 @@ describe("admitBotRun", () => {
     const { t, alice } = setup();
     const { projectId, botId } = await addBot(t);
     const runId = await start(t, botId, { dedupeKey: "delivery-1" });
-    const again = { admitted: true, runId, existing: true };
+    const again = { admitted: true, runId, existing: true, model: FIELDS.model };
     expect(await admit(t, botId, { dedupeKey: "delivery-1" })).toEqual({ ...again, status: "running" });
     const messageId = await t.run(async (ctx) => {
       const message = await ctx.db.insert("messages", {
@@ -265,7 +292,7 @@ describe("admitBotRun", () => {
   });
 
   test("a chain has at most MAX_RUNS_PER_CHAIN runs, and none after one was stopped", async () => {
-    const { t, alice } = setup();
+    const { t } = setup();
     const { botId } = await addBot(t);
     const root = await start(t, botId);
     await end(t, root);
@@ -273,7 +300,7 @@ describe("admitBotRun", () => {
     expect(await admit(t, botId, { parentRunId: root })).toMatchObject({ reason: "chain_limit" });
 
     const other = await start(t, botId);
-    await alice.mutation(api.botRuns.stopRun, { runId: other });
+    await stopRun(t, other);
     expect(await admit(t, botId, { parentRunId: other })).toMatchObject({ reason: "chain_stopped" });
   });
 
@@ -297,7 +324,7 @@ describe("ending a run", () => {
     { status: "stopped", stoppedBy: "user_message" },
     { status: "stopped", stoppedBy: "limit" },
   ])("$status is final", async (first) => {
-    const { t, alice } = setup();
+    const { t } = setup();
     const { botId } = await addBot(t);
     const runId = await start(t, botId);
     expect(await end(t, runId, first)).toBe(true);
@@ -307,8 +334,8 @@ describe("ending a run", () => {
     vi.setSystemTime(NOON + 1);
     expect(await end(t, runId)).toBe(false);
     expect(await fail(t, runId)).toBe(false);
-    for (const stop of [api.botRuns.stopRun, api.botRuns.stopChain]) expect(await alice.mutation(stop, { runId })).toEqual([]);
-    expect(await alice.mutation(api.botRuns.stopAll, {})).toEqual([]);
+    for (const stop of [stopRun, stopChain]) expect(await stop(t, runId)).toEqual([]);
+    expect(await stopAll(t)).toEqual([]);
     expect(await getRun(t, runId)).toEqual(ended);
   });
 
@@ -325,7 +352,7 @@ describe("ending a run", () => {
     for (let i = 1; i < FAILURES_TO_DISABLE; i++) await fail(t, await start(t, botId));
     // Reporting a failure twice counts once, a stop counts neither way, and a success resets.
     const stopped = await start(t, botId);
-    await alice.mutation(api.botRuns.stopRun, { runId: stopped });
+    await stopRun(t, stopped);
     await fail(t, stopped);
     expect(await getBot(t, botId)).toMatchObject({ enabled: true, consecutiveFailures: FAILURES_TO_DISABLE - 1 });
     await end(t, await start(t, botId));
@@ -343,14 +370,14 @@ describe("ending a run", () => {
 
 describe("stopping", () => {
   test("stopRun stops the named run and never a newer one", async () => {
-    const { t, alice } = setup();
+    const { t } = setup();
     const { botId } = await addBot(t);
     const old = await start(t, botId);
     await end(t, old);
     const current = await start(t, botId);
-    expect(await alice.mutation(api.botRuns.stopRun, { runId: old })).toEqual([]);
+    expect(await stopRun(t, old)).toEqual([]);
     expect(await getRun(t, current)).toMatchObject({ status: "running" });
-    expect(await alice.mutation(api.botRuns.stopRun, { runId: current })).toEqual([current]);
+    expect(await stopRun(t, current)).toEqual([current]);
     expect(await getRun(t, current)).toMatchObject({ status: "stopped", stoppedBy: "owner" });
   });
 
@@ -362,18 +389,98 @@ describe("stopping", () => {
     await end(t, root);
     const child = await start(t, second, { parentRunId: root });
     const unrelated = await start(t, (await addBot(t)).botId);
-    expect(await alice.mutation(api.botRuns.stopChain, { runId: root })).toEqual([child]);
+    expect(await stopChain(t, root)).toEqual([child]);
     expect(await getRun(t, root)).toMatchObject({ status: "completed" });
     expect(await getRun(t, unrelated)).toMatchObject({ status: "running" });
   });
 
   test("stopAll stops every run of the caller's and nobody else's", async () => {
-    const { t, alice } = setup();
+    const { t } = setup();
     const mine = [await start(t, (await addBot(t)).botId), await start(t, (await addBot(t)).botId)];
     const his = await start(t, (await addBot(t, BOB)).botId, { ownerId: BOB });
-    expect((await alice.mutation(api.botRuns.stopAll, {})).sort()).toEqual([...mine].sort());
+    expect((await stopAll(t)).sort()).toEqual([...mine].sort());
     for (const runId of mine) expect(await getRun(t, runId)).toMatchObject({ status: "stopped" });
     expect(await getRun(t, his)).toMatchObject({ status: "running" });
+  });
+});
+
+describe("a run and its message", () => {
+  test("openRun creates the bot's conversation and messages once", async () => {
+    const { t } = setup();
+    const { projectId, botId } = await addBot(t);
+    const { runId, created, conversationId, messageId } = await begin(t, botId);
+    expect(created).toBe(true);
+    expect(await getRun(t, runId)).toMatchObject({ status: "running", conversationId, messageId });
+    expect(await t.run((ctx) => ctx.db.get("conversations", conversationId))).toMatchObject({ projectId, botId, title: "Tidy" });
+    expect(await getMessage(t, messageId)).toMatchObject({ role: "assistant", status: "processing", runModel: RUN_MODEL });
+    expect(await open(t, runId)).toEqual({ created: false, projectId, conversationId, messageId });
+    expect(await t.run((ctx) => ctx.db.query("messages").collect())).toHaveLength(2);
+  });
+
+  test("openRun after a stop returns null and creates nothing", async () => {
+    const { t } = setup();
+    const runId = await start(t, (await addBot(t)).botId);
+    await stopRun(t, runId);
+    expect(await open(t, runId)).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query("messages").collect())).toEqual([]);
+  });
+
+  test("a run without a message fails after the timeout; a started one is left alone", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOON);
+    const { t } = setup();
+    const unstarted = await start(t, (await addBot(t)).botId);
+    const { runId } = await begin(t, (await addBot(t)).botId);
+    vi.advanceTimersByTime(RUN_START_TIMEOUT_MS - 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(await getRun(t, unstarted)).toMatchObject({ status: "running" });
+    vi.advanceTimersByTime(1);
+    await t.finishInProgressScheduledFunctions();
+    expect(await getRun(t, unstarted)).toMatchObject({ status: "failed", error: expect.any(String) });
+    expect(await getRun(t, runId)).toMatchObject({ status: "running" });
+  });
+
+  test("every stop cancels the message and says which one", async () => {
+    const { t } = setup();
+    const { projectId, botId } = await addBot(t);
+    const byOwner = { status: "stopped", stoppedBy: "owner" };
+    for (const [stop, how] of [
+      [(runId: Id<"botRuns">) => t.mutation(api.botRuns.stopRun, { ...owned, runId }), byOwner],
+      [(runId: Id<"botRuns">) => t.mutation(api.botRuns.stopChain, { ...owned, runId }), byOwner],
+      [() => t.mutation(api.botRuns.stopAll, owned), byOwner],
+      [() => t.mutation(api.botRuns.stopForUserMessage, { internalKey: INTERNAL_KEY, projectId }), { status: "stopped", stoppedBy: "user_message" }],
+      [() => removeBot(t, botId), byOwner],
+    ] as const) {
+      const { runId, messageId } = await begin(t, botId);
+      expect(await stop(runId)).toEqual([{ runId, messageId }]);
+      expect(await getRun(t, runId)).toMatchObject(how);
+      expect(await getMessage(t, messageId)).toMatchObject({ status: "cancelled" });
+    }
+  });
+
+  test("the run ends with its message, however that ends", async () => {
+    const { t } = setup();
+    const { botId } = await addBot(t);
+    const content = (messageId: Id<"messages">, outcome?: "error") =>
+      t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "x", outcome });
+    for (const [finish, how] of [
+      [(id: Id<"messages">) => content(id), { status: "completed" }],
+      // The engine's refusal and onFailure both end it this way.
+      [(id: Id<"messages">) => content(id, "error"), { status: "failed", error: expect.any(String) }],
+      // /api/messages/cancel
+      [(messageId: Id<"messages">) => t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" }),
+        { status: "stopped", stoppedBy: "owner" }],
+      // The sweep of runs that went silent.
+      [async () => {
+        vi.setSystemTime(Date.now() + DAY_MS);
+        await t.mutation(internal.maintenance.failLostMessageRuns, {});
+      }, { status: "failed" }],
+    ] as const) {
+      const { runId, messageId } = await begin(t, botId);
+      await finish(messageId);
+      expect(await getRun(t, runId)).toMatchObject(how);
+      expect(await t.query(api.botPolicy.isRunning, { internalKey: INTERNAL_KEY, messageId })).toBe(false);
+    }
   });
 });
 
@@ -383,9 +490,9 @@ describe("deletion", () => {
     const { projectId, botId } = await addBot(t);
     const other = await alice.mutation(api.bots.create, { projectId, ...FIELDS });
     const runId = await start(t, botId);
-    await alice.mutation(api.bots.remove, { botId: other });
+    await removeBot(t, other);
     expect(await getRun(t, runId)).toMatchObject({ status: "running" });
-    await alice.mutation(api.bots.remove, { botId });
+    await removeBot(t, botId);
     expect(await getRun(t, runId)).toMatchObject({ status: "stopped", stoppedBy: "owner", botName: "Tidy" });
     // The run reports back after its bot is gone.
     expect(await fail(t, runId)).toBe(false);
@@ -398,7 +505,7 @@ describe("deletion", () => {
     const { projectId, botId } = await addBot(t);
     const kept = await addBot(t);
     const runId = await start(t, botId);
-    const keptRun = await start(t, kept.botId);
+    const { runId: keptRun } = await begin(t, kept.botId);
 
     await alice.mutation(api.projects.remove, { id: projectId });
     expect(await getRun(t, runId)).toMatchObject({ status: "stopped" });
@@ -418,6 +525,7 @@ describe("deletion", () => {
     const his = await addBot(t, BOB);
     const runId = await start(t, botId);
     const hisRun = await start(t, his.botId, { ownerId: BOB });
+    await open(t, hisRun);
 
     await t.mutation(internal.users.markDeleted, { clerkUserId: ALICE });
     expect(await getRun(t, runId)).toMatchObject({ status: "stopped" });
@@ -450,8 +558,9 @@ describe("deletion", () => {
 
     // The last project is still visible, so its bot can start once more.
     const between = await start(t, botId);
-    const [step] = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
-    await t.mutation(internal.users.purgeUserData, step.args[0]);
+    const scheduled = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const step = scheduled.find(({ name }) => name.includes("purgeUserData"));
+    await t.mutation(internal.users.purgeUserData, step!.args[0]);
     expect(await t.run((ctx) => ctx.db.get("projects", projectId))).toMatchObject({ deletingAt: NOON });
     expect(await getRun(t, between)).toMatchObject({ status: "stopped", stoppedBy: "owner" });
   });
