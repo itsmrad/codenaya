@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { getProvider, offeredAuthModes } from "../catalog";
 import type { CustomServerPrefill } from "../community-catalog";
 import {
@@ -311,6 +312,7 @@ export const ConnectApiKeyForm = ({
               serverUrl: isCustom ? value.serverUrl.trim() : undefined,
               projectId,
             },
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<ConnectSuccess & { ok: true }>();
 

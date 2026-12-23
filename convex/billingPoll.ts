@@ -278,22 +278,27 @@ async function blocksRelease(ctx: MutationCtx, finding: Finding, purchase: Doc<"
 
 /**
  * Releases the lock on evidence only, after a fully read window with no blocker: the held purchase is
- * unchanged (open or terminal, same session, no payment), the window ends past the session's documented
- * lifetime (so every payment of the session was listed), and the session shows no live payment. A late
- * payment still settles the released purchase by its session.
+ * unchanged (open or terminal, same session, no payment), the session shows no live payment, and either
+ * the window ends past the session's documented lifetime (so every payment of the session was listed) or
+ * the session's payment failed and was itself listed. Dodo sessions are single use, "a fresh session for
+ * each customer and payment attempt", so a declined one takes no second payment (seen in test mode: its
+ * link only redirects back). A late payment still settles the released purchase by its session.
  */
 async function releaseExpiredCheckout(
   ctx: MutationCtx, customer: Doc<"billingCustomers">, checkout: Infer<typeof checkoutValidator>,
-  session: Infer<typeof sessionValidator>, until: number,
+  session: Infer<typeof sessionValidator>, until: number, findings: Finding[],
 ) {
   if (customer.pendingPurchaseRef !== checkout.purchaseRef) return;
   const purchase = await ctx.db.get("billingPurchases", checkout.purchaseRef);
   if (!purchase || !["open", "terminal"].includes(purchase.state) || purchase.sessionId !== checkout.sessionId || purchase.paymentId) return;
-  if (until <= Math.max(purchase.expiresAt ?? 0, session.createdAt + CHECKOUT_SESSION_TTL_MS) + PROVIDER_CLOCK_SKEW_MS) return;
-  if ((session.paymentId !== undefined || session.paymentStatus !== undefined) && !DEAD_PAYMENT.has(session.paymentStatus ?? "")) return;
+  const dead = DEAD_PAYMENT.has(session.paymentStatus ?? "");
+  if ((session.paymentId !== undefined || session.paymentStatus !== undefined) && !dead) return;
+  // Unlisted, the failed payment may be newer than the window, and so may its subscription: wait for the next one.
+  const declined = dead && findings.some(finding => finding.kind === "payment" && finding.id === session.paymentId);
+  if (!declined && until <= Math.max(purchase.expiresAt ?? 0, session.createdAt + CHECKOUT_SESSION_TTL_MS) + PROVIDER_CLOCK_SKEW_MS) return;
   await ctx.db.patch("billingPurchases", purchase._id, { state: "terminal" });
   await ctx.db.patch("billingCustomers", customer._id, { pendingPurchaseRef: undefined });
-  console.info("[billingPoll] expired checkout released", { customerRef: customer._id, purchaseRef: purchase._id });
+  console.info("[billingPoll] unpaid checkout released", { customerRef: customer._id, purchaseRef: purchase._id });
 }
 
 export const recordPollFindings = internalMutation({
@@ -320,7 +325,7 @@ export const recordPollFindings = internalMutation({
     if (capped) console.error("[billingPoll] page cap reached; lock kept", { customerRef, pages: MAX_POLL_PAGES });
     const remaining = LISTS.some(list => pages[list] !== undefined);
     if (current && !remaining && !failed && !blocked && checkout && session) {
-      await releaseExpiredCheckout(ctx, customer, checkout, session, window.until);
+      await releaseExpiredCheckout(ctx, customer, checkout, session, window.until, findings);
     }
     if (remaining && LISTS.some(list => (pages[list] ?? 0) > (window.pages[list] ?? 0))) {
       console.warn("[billingPoll] page full; paging on", { customerRef, pages });
