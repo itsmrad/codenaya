@@ -19,6 +19,9 @@ import { parseGithubRepo } from "@/features/projects/utils/github-repo";
 
 import { api } from "../../../../../convex/_generated/api";
 
+const IMPORT_DISPATCH_FAILED =
+  "The import service is unavailable, so nothing was imported. Please import the repository again.";
+
 const requestSchema = z.object({
   url: z.url(),
 });
@@ -76,15 +79,35 @@ export async function POST(request: Request) {
     ownerId: userId,
   });
 
-  const event = await inngest.send({
-    name: "github/import.repo",
-    data: {
-      owner,
-      repo,
-      projectId,
-      userId,
-    },
-  });
+  let event;
+  try {
+    event = await inngest.send({
+      name: "github/import.repo",
+      data: {
+        owner,
+        repo,
+        projectId,
+        userId,
+      },
+    });
+  } catch (error) {
+    // No job will ever run, so the project must not stay "importing".
+    console.error("[github-import] Failed to dispatch the import", error);
+    await convex
+      .mutation(api.system.updateImportStatus, {
+        internalKey,
+        projectId,
+        status: "failed",
+        error: IMPORT_DISPATCH_FAILED,
+      })
+      .catch((updateError) => {
+        console.error("[github-import] Failed to mark the import failed", updateError);
+      });
+    return NextResponse.json(
+      { error: IMPORT_DISPATCH_FAILED, code: "dispatch_failed", projectId },
+      { status: 502 },
+    );
+  }
 
   return NextResponse.json({ 
     success: true, 

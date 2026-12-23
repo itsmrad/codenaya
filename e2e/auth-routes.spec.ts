@@ -18,10 +18,10 @@ const VIEWPORTS = [
 // looked up.
 const PROJECT_PATH = "/projects/k57abc123def456ghi789jkl0mn1pqr2";
 
-/** Resolves `var(--brand)` to the computed `rgb(...)` the browser paints. */
-const brandColor = () => {
+/** Resolves `var(--primary)` to the computed `rgb(...)` the browser paints. */
+const primaryColor = () => {
   const probe = document.createElement("div");
-  probe.style.color = "var(--brand)";
+  probe.style.color = "var(--primary)";
   document.body.appendChild(probe);
   const color = getComputedStyle(probe).color;
   probe.remove();
@@ -54,7 +54,7 @@ test.describe("auth routes", () => {
         await expect(primary).toBeVisible();
         await expect(primary).toHaveCSS(
           "background-color",
-          await page.evaluate(brandColor),
+          await page.evaluate(primaryColor),
         );
 
         expect(errors).toEqual([]);

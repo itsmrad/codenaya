@@ -60,7 +60,7 @@ export const ProjectsGrid = ({ projects, onNewProject, onImport }: ProjectsGridP
             </span>
             {hasProjects && (
               <span className="font-mono text-xs font-normal tabular-nums tracking-normal text-muted-foreground">
-                [ {projects!.length} ]
+                {projects!.length}
               </span>
             )}
           </h2>
@@ -85,7 +85,7 @@ export const ProjectsGrid = ({ projects, onNewProject, onImport }: ProjectsGridP
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button className="flex shrink-0 items-center gap-1.5 border-l border-border bg-muted/40 px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted data-[state=open]:bg-muted data-[state=open]:text-foreground">
+                <button className="flex shrink-0 items-center gap-1.5 border-l border-border bg-muted/40 px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted data-[state=open]:bg-muted data-[state=open]:text-foreground">
                   <ArrowUpDownIcon className="size-3.5" />
                   {SORTS[sort].label}
                 </button>
@@ -175,7 +175,7 @@ export const ProjectsGrid = ({ projects, onNewProject, onImport }: ProjectsGridP
           {!query && filtered.length > COLLAPSED_COUNT && (
             <button
               onClick={() => setShowAll((v) => !v)}
-              className="flex w-full items-center justify-center border-t border-border py-4 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+              className="flex w-full items-center justify-center border-t border-border py-4 text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
             >
               {showAll ? "Show less" : `Show all ${filtered.length}`}
             </button>

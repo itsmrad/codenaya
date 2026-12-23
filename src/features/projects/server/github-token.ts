@@ -7,6 +7,7 @@ import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_NOT_LINKED } from "../constants";
+import { userError } from "./user-error";
 
 /**
  * Returns the user's GitHub OAuth token from their linked Clerk account, or
@@ -36,7 +37,7 @@ export async function requireJobGithubToken(
 ): Promise<string> {
   const token = await getJobGithubToken(opts);
   if (!token) {
-    throw new NonRetriableError("GitHub account not connected");
+    throw userError("GitHub account not connected");
   }
   return token;
 }

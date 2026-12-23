@@ -4,3 +4,6 @@
  * first, the server still finishes and the user's retry does the work twice.
  */
 export const SERVER_ROUTE_TIMEOUT_MS = 310_000;
+
+/** How long the editor waits for a quick edit; the route has to answer sooner. */
+export const QUICK_EDIT_TIMEOUT_MS = 30_000;

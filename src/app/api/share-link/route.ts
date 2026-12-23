@@ -6,7 +6,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AcceptedFindings, ShareFinding } from "@/features/share/share-findings";
 import { bootPreview, heartbeatPreview, preparePreview, previewState } from "@/features/share/server/public-preview";
 import { highRiskShareFindings } from "@/features/share/server/share-check";
-import { getAppError } from "@/lib/convex-error";
+import { errorLabel, getAppError } from "@/lib/convex-error";
 import { checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 
 export const maxDuration = 300;
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     const state = prepared.state.sandboxId ? await heartbeatPreview(slug, prepared.state) : prepared.state;
     return Response.json({ status: state.status });
   } catch (error) {
-    console.warn("[share-link] preview start failed:", error instanceof Error ? error.name : "unknown error");
+    console.warn("[share-link] preview start failed:", errorLabel(error));
     return Response.json({ status: "error" });
   }
 }

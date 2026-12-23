@@ -28,3 +28,13 @@ export const getAppError = (error: unknown): AppErrorData | null => {
  */
 export const convexErrorMessage = (error: unknown, fallback: string) =>
   getAppError(error)?.message || fallback;
+
+/**
+ * What a log may say about an error whose message can carry env values: its
+ * name and, when a Convex function threw it, the app error code.
+ */
+export const errorLabel = (error: unknown) => {
+  if (!(error instanceof Error)) return "unknown error";
+  const code = getAppError(error)?.code;
+  return code ? `${error.name} ${code}` : error.name;
+};

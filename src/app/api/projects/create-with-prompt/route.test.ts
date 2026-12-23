@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   mutation: vi.fn(),
-  seed: vi.fn(),
+  refund: vi.fn(),
   takePromoRun: vi.fn(),
   requireModelChoice: vi.fn(),
   dispatch: vi.fn(),
@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/convex-client", () => ({ convex: { mutation: mocks.mutation } }));
-vi.mock("@/features/templates/server/seed-template", () => ({ seedTemplateFiles: mocks.seed }));
 vi.mock("@/features/ai-providers/server/resolve-run-model", () => ({
   modelChoiceSchema: z.any(),
   requireModelChoice: mocks.requireModelChoice,
@@ -28,7 +27,9 @@ import { resetRateLimits } from "@/lib/rate-limit";
 import { NEXT_APP_STARTER } from "@/features/conversations/inngest/next-starter";
 import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstack-start-starter";
 import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
-import { STARTER_TEMPLATE_IDS } from "@/features/templates/templates";
+import { getTemplateSeedFiles } from "@/features/templates/seed-files";
+import { readTemplateSource } from "@/features/templates/server/template-source";
+import { STARTER_TEMPLATE_IDS, getStarterTemplate } from "@/features/templates/templates";
 import { POST } from "./route";
 
 const post = (body: unknown) =>
@@ -44,14 +45,9 @@ beforeEach(() => {
   resetRateLimits();
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
   mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
-  mocks.mutation.mockImplementation(async (ref) =>
-    getFunctionName(ref) === "system:createProjectWithConversation"
-      ? { projectId: "p1", conversationId: "c1" }
-      : "m1",
-  );
-  mocks.takePromoRun.mockResolvedValue({ promoRun: { refund: vi.fn() } });
+  mocks.mutation.mockResolvedValue({ projectId: "p1", conversationId: "c1", assistantMessageId: "m1" });
+  mocks.takePromoRun.mockResolvedValue({ promoRun: { refund: mocks.refund } });
   mocks.dispatch.mockResolvedValue(true);
-  mocks.seed.mockResolvedValue(true);
   mocks.requireModelChoice.mockResolvedValue({ runModel: { kind: "auto" } });
 });
 
@@ -66,17 +62,26 @@ describe("POST /api/projects/create-with-prompt", () => {
     [{ prompt: "Build a dashboard", framework: "tanstack-start" }, TANSTACK_START_STARTER],
     [{ prompt: "Use TanStack Start", framework: "next" }, NEXT_APP_STARTER],
     [{ prompt: "Use TanStack Query for a dashboard" }, VITE_REACT_STARTER],
-  ])("selects the starter for %j", async (body, starter) => {
+  ])("writes the whole project in one Convex call, with the starter for %j", async (body, starter) => {
     const res = await POST(post(body));
+
     expect(res.status).toBe(200);
-    expect(mocks.seed).toHaveBeenCalledWith(expect.objectContaining({ starter }));
+    // Was 12 to 15 calls in series.
+    expect(calledMutations()).toEqual(["projectCreate:createSeededProject"]);
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({
+      files: starter,
+      message: { content: body.prompt, runModel: { kind: "auto" } },
+      nameSource: "generated",
+    });
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: "p1", conversationId: "c1", messageId: "m1" }),
+    );
   });
 
   it.each(["invalid", "Next", null, 15])("rejects invalid framework %j before creating a project", async (framework) => {
     const res = await POST(post({ framework }));
     expect(res.status).toBe(400);
     expect(mocks.mutation).not.toHaveBeenCalled();
-    expect(mocks.seed).not.toHaveBeenCalled();
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
 
@@ -85,24 +90,44 @@ describe("POST /api/projects/create-with-prompt", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ projectId: "p1" });
-    expect(calledMutations()).toEqual(["system:createProjectWithConversation"]);
-    expect(mocks.mutation.mock.calls[0][1]).not.toHaveProperty("firstBuildPending");
-    expect(mocks.seed).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: "p1", template: expect.objectContaining({ id: templateId }) }),
+    expect(calledMutations()).toEqual(["projectCreate:createSeededProject"]);
+    const args = mocks.mutation.mock.calls[0][1];
+    expect(args).not.toHaveProperty("message");
+    expect(args.files).toEqual(
+      getTemplateSeedFiles(getStarterTemplate(templateId)!, await readTemplateSource(templateId)),
     );
     expect(mocks.requireModelChoice).not.toHaveBeenCalled();
     expect(mocks.takePromoRun).not.toHaveBeenCalled();
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
 
-  it("answers 502 when an instant template's seed stops partway", async () => {
-    mocks.seed.mockResolvedValue(false);
+  it("answers 502 when an instant template can't be written", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.mutation.mockRejectedValue(new Error("Convex down"));
 
     const res = await POST(post({ templateId: "admin-crud" }));
 
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ code: "seed_failed" });
-    expect(calledMutations()).not.toContain("system:createMessage");
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("gives the promo run back when the write fails", async () => {
+    mocks.mutation.mockRejectedValue(new Error("Convex down"));
+
+    await expect(POST(post({}))).rejects.toThrow("Convex down");
+
+    expect(mocks.refund).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns the project when dispatch fails, and gives the promo run back", async () => {
+    mocks.dispatch.mockResolvedValue(null);
+
+    const res = await POST(post({}));
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "dispatch_failed", projectId: "p1" });
+    expect(mocks.refund).toHaveBeenCalledTimes(1);
   });
 });

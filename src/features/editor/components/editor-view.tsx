@@ -1,3 +1,5 @@
+"use client";
+
 import { useFile } from "@/features/projects/hooks/use-files";
 
 import { FileEditor } from "./file-editor";
@@ -32,7 +34,7 @@ export const EditorView = ({ projectId }: { projectId: Id<"projects"> }) => {
         {isActiveFileBinary && (
           <div className="size-full flex items-center justify-center">
             <div className="flex flex-col items-center gap-2.5 max-w-md text-center">
-              <AlertTriangleIcon className="size-10 text-yellow-500" />
+              <AlertTriangleIcon className="size-10 text-warning" />
               <p className="text-sm">
                 The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.
               </p>

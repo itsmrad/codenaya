@@ -240,3 +240,26 @@ describe("POST /api/github/import with a non-GitHub URL (#235)", () => {
     expect(mocks.createProject).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/github/import when the job can't be started", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+    mocks.getUserOauthAccessToken.mockResolvedValue({ data: [{ token: "gho_test" }] });
+    mocks.createProject.mockResolvedValue("p1");
+    mocks.inngestSend.mockRejectedValue(new Error("unreachable"));
+  });
+
+  it("marks the new project's import failed instead of leaving it importing", async () => {
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets" }));
+
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({ code: "dispatch_failed", projectId: "p1" });
+    expect(mocks.createProject.mock.calls.at(-1)?.[1]).toMatchObject({
+      projectId: "p1",
+      status: "failed",
+      error: expect.stringContaining("import the repository again"),
+    });
+  });
+});

@@ -17,6 +17,7 @@ vi.mock("@/features/integrations/server/crypto", () => ({
 }));
 
 import { resetRateLimits } from "@/lib/rate-limit";
+import { appError } from "../../../../convex/errors";
 import { DELETE, POST } from "./route";
 
 const call = (handler: typeof POST, body: unknown) =>
@@ -75,5 +76,26 @@ describe("DELETE /api/env-vars", () => {
 
     expect(res.status).toBe(400);
     expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("DELETE /api/env-vars, repeated", () => {
+  const body = { projectId: "proj_1", key: "API_KEY" };
+
+  it("succeeds for a key that is already gone, and still kills old previews", async () => {
+    mocks.mutation.mockRejectedValueOnce(appError("NOT_FOUND", "Environment variable not found"));
+
+    const res = await call(DELETE, body);
+
+    expect(res.status).toBe(200);
+    expect(mocks.kill).toHaveBeenCalledWith("sbx_running");
+  });
+
+  it("still fails on any other error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.mutation.mockRejectedValueOnce(new Error("Convex down"));
+
+    expect((await call(DELETE, body)).status).toBe(500);
+    expect(mocks.kill).not.toHaveBeenCalled();
   });
 });
