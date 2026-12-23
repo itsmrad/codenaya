@@ -54,7 +54,8 @@ export function createDodoCheckout(
     customer: { customer_id: input.customerId },
     return_url: config.returnUrl,
     metadata: { purchaseId: input.intentId, purpose: input.sku },
-    feature_flags: { allow_discount_code: false },
+    // Settlement grants a discounted Pro payment, never a discounted top-up.
+    feature_flags: { allow_discount_code: input.sku === "pro_monthly" },
   };
   return create(config, "/checkouts", body, fetchImpl, response => {
     const sessionId = providerId(response.session_id);

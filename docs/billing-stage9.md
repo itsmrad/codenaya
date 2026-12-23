@@ -72,7 +72,7 @@ top-ups are off → 404. Then at most two `prepareCheckout` steps:
 - `create_checkout`: `POST /checkouts` with the server-chosen product,
   quantity 1, the bound customer, the fixed `DODO_PAYMENTS_RETURN_URL`,
   `metadata { purchaseId: intentId, purpose: sku }` and
-  `feature_flags.allow_discount_code: false`. Created with an allowed URL →
+  `feature_flags.allow_discount_code` (`true` for Pro, `false` for a top-up). Created with an allowed URL →
   200; created without one → 502 `checkout_unavailable`; lost → 502
   `checkout_unknown`; definite 4xx → 502 `checkout_failed`.
 - `resume` → 200; `pending` → 409 `checkout_pending`; `refused` → 409 with its
