@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next";
 
 import { Toaster } from "@/components/ui/sonner";
 import { Providers } from "@/components/providers";
+import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SetupQuestionsDialog } from "@/features/conversations/components/setup-questions-dialog";
 import { CommandPalette } from "@/features/projects/components/command-palette";
@@ -94,7 +95,8 @@ export default function RootLayout({
             <Toaster />
             <ShortcutsDialog />
             <SetupQuestionsDialog />
-            <CommandPalette />
+            {/* Read at build on static pages, which keeps them static; the send routes read it per request. */}
+            <CommandPalette restrictFree={billingRolloutEnabled()} />
           </Providers>
         </Suspense>
         {/* Outside production it loads a cross-origin debug script that the

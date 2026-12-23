@@ -68,11 +68,153 @@ CI on the exact pushed head is the gate. Local typecheck, lint, tests, build,
 install, servers and deployment were prohibited. Added mocked adapter/routes,
 pure rule and convex-test cases cover claims, ownership and settled-money safety.
 
+## 10c deletion executor
+
+`billingCancellation` runs independently of checkout enablement. A 15-minute sweep
+selects at most five due obligations in the deployment mode. Each action makes at
+most 20 sequential external requests, including the immediate adapter's nested
+ownership GETs, PATCH and confirmation GETs. Every retry starts with a fresh read;
+unknown user controls never replay an uncancel. No deploy or provider operation
+was performed while implementing this executor.
+
+The separate optional `cancellationLeaseId`/`cancellationLeaseExpiresAt` fields do
+not change the receipt lease. Claims last ten minutes and fence commits by lease,
+generation and input revision. Crashes consume an attempt; eight failures move
+the obligation to indexed support. Backoff starts at 15 minutes, caps at one day,
+and honors Retry-After up to that cap. Successful chunks preserve the failed-pass budget; temporary blockers retry a fresh pass and eventually require support.
+
+`cancellationProgress` stores a fixed discovery window, phase, page, within-page
+offset and local cursor; it never stores an unbounded resource list. Discovery
+covers subscriptions since epoch, then every known local subscription, then
+payments through the end of subscription cancellation, then every local purchase.
+Full lists continue; the existing page cap requires support, never completion.
+Findings use the existing synthetic-receipt queue. A new receipt invalidates the
+proof and requires a fresh pass; it never creates a second grant path.
+
+Completion requires exhausted discovery and local pages, ended owned subscriptions,
+expired unpaid checkouts with fresh failure/no-payment evidence, no uncertain
+creates, no unresolved receipts or checkout lock, and no processing/unmatched
+charge. Any succeeded charge created at or after deletedAt minus provider clock skew requires support/refund review, even when already settled locally; no refund occurs. A verified late-bound customer ID can recover independently of the creation-state flag; completion then sets that flag to `ready` so retention can expire the row, while the owner stays deleted and held. An outstanding creation lease blocks completion: a fresh one retries and a stale one requires support.
+Periods, lots, entitlements, tombstones and financial dedupe are never shortened
+or deleted here. Hard support cases require new evidence or operator recovery: missing customer ID, unresolved creates without resource IDs, ownership mismatch, page caps and exhausted attempts. Open sessions, processing payments, unresolved receipts and checkout locks retry with backoff.
+
+New evidence alone calls `queueDeletionRecovery`: reset attempts/outcome, mark due,
+and increment input revision. Keep the live cancellation lease and old progress;
+the next claim resets mismatched progress. Retention must additionally enforce all
+its existing resource-marker, receipt, hold, watch and pending-control blockers,
+require `cancellationRecoveryRequired === false` and outcome `complete`, and refuse
+a live cancellation lease. All new schema fields are optional; no backfill/deploy
+is included. Verification is exact-head CI only, per lane rules.
+## Durable deletion obligations (10b)
+
+The signed Clerk deletion path tombstones each mode's existing billing customer
+in the same transaction as the user, sets a recovery obligation, and invalidates
+in-flight reconciliation via generation/inputRevision. Resource markers are
+paged in batches of 20 using existing customer index prefixes; a customer
+obligation covers work before these pages finish. Financial rows survive
+`purgeUserData`; retention is separate (10d).
+
+Late customer/session/payment/subscription evidence is retained without granting
+benefits. New evidence reopens recovery (including support/complete), resets its
+attempt budget and advances inputRevision. Bindings compare stored IDs, payment
+application compares its stored state, and ended subscription facts do not reopen
+recovery. A renewable subscription fact still requires recovery if its marker was
+cleared; it is fresh evidence that stopping future charges is not yet proven. This invalidates 10c's pinned evidence without releasing its live
+cancellation lease, so opposing provider writes remain serialized. Duplicate
+Clerk deletion preserves the first deletedAt and support/complete unless resource
+markers reopen the obligation. Unknown creates remain pending for recovery or
+support; deletion never creates a remote customer.
+
+Credit charges can update existing usage rows after a tombstone, but cannot
+insert missing per-user credit/spend rows. Only the tombstone blocks that insert:
+Clerk deletion writes one even when no `users` row existed, and a user whose
+mirror never arrived is metered normally. Site-wide model spend still records
+incurred costs. Billing holds alone do not block charging. No deletion helper
+shrinks paid periods, credit lots or refunds money. This PR records obligations;
+10c executes provider cancellation. Billing enablement requires 10b–10d together.
+
+### 10c review fixes and remaining limits
+
+The sweep preserves the live lease-expiry wakeup when new evidence arrives.
+Completion persists provider-proven ended subscriptions and terminal purchases in
+the same fenced transaction as marker clearance. It rechecks child markers,
+nonterminal states and pending controls before completing. This final check reads
+at most 101 rows from each existing customer index; more than 100 subscriptions
+or purchases requires support, never inferred completion. Paid periods remain
+unchanged. Receipt and reconciliation leases remain owned by their existing paths.
+Support obligations alone do not keep the active poll cadence; customers without
+provider IDs stop polling. Ownership GET uses the shared bounded reader and
+MAX_PROVIDER_BODY_BYTES, including error-body cleanup.
+
+Deferred review findings:
+- P2-5: provider offset pages still assume stable ordering. A persisted page-ID
+  digest/restart contract needs a separate progress-schema change and pagination
+  regression coverage. Until then, provider reordering can skip discovery entries;
+  the bounded local-resource check does not prove remote list stability.
+- P2-9: newly recorded receipts advance inputRevision and restart discovery. This
+  preserves fencing but can require quadratic work for large histories. Progress
+  reconciliation with newly ingested evidence is deferred; attempts never imply
+  completion. The full-page test deliberately seeds dedupe receipts to isolate
+  pagination and does not establish efficient discovery with new receipts.
+
+Regression tests cover late settled charges in both payment and purchase phases,
+clock-skew boundary, live-lease sweep wakeups, capped numeric/date Retry-After,
+late-bound customer IDs, retry exhaustion, leftover markers/states/controls and
+atomic terminal state persistence. Existing billingFulfill coverage verifies no
+grant or credit account after owner deletion. Tests are authored for CI only.
+
 Authorization follows the existing feature-local billingCheckout convention:
 validateInternalKey first, then verifyAuth and both ownerTokenIdentifier/subject
 checks against the resource's customer. The small domain helper is intentionally
 local; broad admin/auth consolidation would change unrelated trust boundaries.
 Same-origin and JSON guards are the identical established shared request helpers.
+
+### Recovery completion contract (10b → 10c)
+
+Before clearing a resource marker, 10c MUST persist the confirmed local terminal
+purchase state or ended subscription status in that same fenced transaction.
+It MUST NOT complete while a purchase is processing/open/unknown or a subscription
+is renewable, or while a control claim can still dispatch. Discovery must retain
+all resource IDs. This lets duplicate deletion batches and canonical ended-state
+replays preserve completion instead of cycling complete → pending. Duplicate
+Clerk deliveries do not advance generation/inputRevision; new resource evidence
+advances only inputRevision and never releases a live receipt/recovery lease.
+Existing usage rows remain chargeable after deletion.
+
+## 10d: deleted billing record retention
+
+`BILLING_RECORD_RETENTION_MONTHS = 18` in `src/features/billing/retention.ts`
+means UTC calendar months after deletion, clamped to month end and preserving the
+UTC time of day. The daily 03:00 UTC retention cron pages ten customers and deletes
+at most 190 financial children plus ten customers per transaction. Destructive
+child pagination drains indexed prefixes in order: grants, adjustments, receipts,
+purchases, subscriptions, customer last. A surviving customer is the resume marker;
+the next daily sweep can recover a lost continuation. Customer pagination keeps a
+fixed `deletedAt > undefined` index range across continuations; retention age is
+checked separately using each transaction's clock. Every deletion transaction
+rechecks explicit recovery completion (`required === false`, outcome `complete`),
+resource markers, uncertain customer creation, unfinished recovery progress, pending
+controls, active adjustment holds, pending/review/unknown refunds, open purchases,
+unresolved counts and actual receipt states (including unmapped quarantines for
+the same mode and provider customer), reversal watch and receipt/cancellation leases.
+Financial disputes in opened/challenged/expired/other states block purge using
+`disputeHolds` semantics even if an operator released the access hold. Deletion's permanent
+customer `hold` flag does not itself prevent retention expiry. Blocked customers stay
+available for support; no obligation is created or forced complete by this purge.
+A support obligation becomes eligible only after the audited `closeDeletionSupport`
+(docs/billing-operator.md). A customer without a provider ID is eligible only when that
+closure recorded that none was ever created.
+
+User tombstones are never deleted. After the customer and payment mappings are gone,
+late/replayed financial events are unmapped and quarantined without grants; no email
+rebinding is attempted. No provider calls are made. New indexes support bounded
+blocker checks and child deletion; there are no required fields or data backfills.
+Existing rows missing explicit cancellation completion remain ineligible. Index
+backfill must complete before enabling the new cron; deployment is outside this PR.
+
+Review regressions exercise advancing-clock page-two/partial continuations,
+operator-released but unresolved disputes, and provider-customer quarantine scope.
+These use convex-test; real backend query-bound cursor validation is not yet proven.
 
 ## Stage 10a2: owned portal
 

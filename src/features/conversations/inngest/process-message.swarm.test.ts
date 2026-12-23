@@ -11,15 +11,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
+  entitlement: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
 import { withEnvPlatform } from "@/features/ai-providers/server/active-platform.mock";
 
+import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { inngest } from "@/inngest/client";
 import { mergeMessageSteps } from "../../../../convex/messageSteps";
 import type { AgentStep } from "../agent-steps";
@@ -498,6 +500,31 @@ describe("processMessage swarm mode", () => {
       const steps = mutationArgs("system:upsertMessageSteps")
         .reduce<AgentStep[]>((all, { steps }) => mergeMessageSteps(all, steps as AgentStep[]), []);
       expect(swarmSoloReason(steps)).toMatch(/^delegation failed \(.*tool_choice/);
+    });
+
+    it("stops instead of building solo when the forced turn is refused", async () => {
+      const allowed = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
+      // Run start and the two foundation turns, then a hold.
+      for (let i = 0; i < 3; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
+      mocks.entitlement.mockReturnValue({ ...allowed, platformAllowed: false, reason: "on_hold" });
+      const outcome = await swarm([{ data: FOUNDATION }, { data: PAGE }, { data: PAGE }], []);
+
+      expect(outcome.data).toMatchObject({ success: false });
+      expect(outcome.inferenceBodies).toHaveLength(2);
+      expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
+      expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    });
+
+    it("fails for a retry instead of building solo when the forced turn's access can't be read", async () => {
+      const allowed = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
+      for (let i = 0; i < 3; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
+      mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
+      const outcome = await swarm([{ data: FOUNDATION }, { data: PAGE }, { data: PAGE }], []);
+
+      expect(outcome).toMatchObject({ finalType: "function-rejected", retriable: true });
+      expect(outcome.inferenceBodies).toHaveLength(2);
+      expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
+      expect(mutationArgs("system:updateMessageContent")).toEqual([]);
     });
 
     it("refuses a placeholder over a file that already exists", async () => {

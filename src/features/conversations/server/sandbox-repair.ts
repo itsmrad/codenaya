@@ -1,5 +1,6 @@
 import { type Tool, createAgent, createNetwork } from "@inngest/agent-kit";
 
+import { AccessUnconfirmedError } from "@/features/ai-providers/server/inference-gate";
 import {
   BUILD_CHECK_UNFINISHED,
   BUILD_VERIFIED,
@@ -570,6 +571,8 @@ export const verifyAndFix = async ({
         signal, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
       });
     } catch (error) {
+      // No verdict on the repair: the whole run is retried, this turn included.
+      if (error instanceof AccessUnconfirmedError) throw error;
       console.error("[sandbox-repair] repair failed", projectId, error);
       const reason = failure("Repair could not run", error);
       if (!canEscalate) {

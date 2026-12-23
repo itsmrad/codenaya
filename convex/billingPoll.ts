@@ -90,7 +90,7 @@ async function pollDelay(ctx: MutationCtx, customer: Doc<"billingCustomers">, no
     q.eq("customerRef", customer._id).gte("controlPendingAt", 0)).first();
   // A poll inside a control's write window cannot clear it: stay due for the selection scheduled after it.
   if (pending?.controlWriteUntil !== undefined && pending.controlWriteUntil >= now) return pending.controlWriteUntil + 1 - now;
-  if (pending || customer.pendingPurchaseRef || customer.pollWindow) return ACTIVE_POLL_MS;
+  if (customer.cancellationRecoveryRequired && customer.cancellationLastOutcome !== "support" || pending || customer.pendingPurchaseRef || customer.pollWindow) return ACTIVE_POLL_MS;
   const subscription = customer.activeSubscriptionRef && await ctx.db.get("billingSubscriptions", customer.activeSubscriptionRef);
   if (subscription?.status === "active") return (subscription.paidThrough ?? 0) - now < NEAR_EXPIRY_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
   return (customer.watchUntil ?? 0) > now ? IDLE_POLL_MS : undefined;
@@ -131,7 +131,7 @@ export const selectPollTargets = internalMutation({
     if (due.length > POLL_BATCH) console.error("[billingPoll] poll backlog", { mode: config.environment });
     for (const customer of due.slice(0, POLL_BATCH)) {
       // Pushed first, so an overlapping run never selects it twice; the poll's record sets the real cadence.
-      await ctx.db.patch("billingCustomers", customer._id, { nextPollAt: customer.customerId ? now + ACTIVE_POLL_MS : undefined });
+      await ctx.db.patch("billingCustomers", customer._id, { nextPollAt: customer.customerId ? now + ((customer.cancellationRecoveryRequired && customer.cancellationLastOutcome === "support") ? IDLE_POLL_MS : ACTIVE_POLL_MS) : undefined });
       if (!customer.customerId) continue;
       const purchase = customer.pendingPurchaseRef && await ctx.db.get("billingPurchases", customer.pendingPurchaseRef);
       const checkout = purchase && (purchase.state === "open" || purchase.state === "terminal") && purchase.sessionId

@@ -1,5 +1,8 @@
 // Server consumers only. Read per request; never return this config to a client or log it.
 type Env = Readonly<Record<string, string | undefined>>;
+export const billingRolloutEnabled = (env: Env = process.env) =>
+  env.CODENAYA_BILLING_ENABLED === "true";
+
 export type DodoDeployment = "development" | "preview" | "staging" | "production";
 export type DodoEnvironment = "test_mode" | "live_mode";
 
@@ -39,8 +42,15 @@ function required(env: Env, name: string): string {
   return value;
 }
 
+const DEPLOYMENTS: readonly string[] = ["development", "preview", "staging", "production"] satisfies DodoDeployment[];
+
+/** The trusted deployment from `CODENAYA_DEPLOYMENT`; null when absent or invalid (fail closed). */
+export function parseDeployment(value: string | undefined): DodoDeployment | null {
+  return value !== undefined && DEPLOYMENTS.includes(value) ? value as DodoDeployment : null;
+}
+
 function readEnvironment(env: Env, deployment: DodoDeployment): DodoEnvironment {
-  if (!["development", "preview", "staging", "production"].includes(deployment)) {
+  if (!parseDeployment(deployment)) {
     throw new Error("Billing configuration requires an explicit deployment.");
   }
   const environment = required(env, "DODO_PAYMENTS_ENVIRONMENT");
@@ -111,7 +121,7 @@ export function readDodoConfig(
   if (consumer !== "next" && consumer !== "next-management" && consumer !== "convex-receiver" && consumer !== "convex-reconciler") {
     throw new Error("Unknown billing configuration consumer.");
   }
-  if (consumer === "next" && env.CODENAYA_BILLING_ENABLED !== "true") return null;
+  if (consumer === "next" && !billingRolloutEnabled(env)) return null;
   const common: DodoCommonConfig = {
     environment: readEnvironment(env, deployment),
     businessId: required(env, "DODO_PAYMENTS_BUSINESS_ID"),
