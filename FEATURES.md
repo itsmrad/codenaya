@@ -304,8 +304,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 **F25. Marketing, docs, pricing and legal pages**: Works
 - Steps: shared marketing navbar (Showcase, Pricing, Docs) on public pages → `/docs`
   (getting started through BYOK, Skills and shortcuts), `/pricing`, `/privacy`, `/terms`,
-  and a themed 404.
-- Code: `src/components/marketing-navbar.tsx`, `src/app/{docs,pricing,privacy,terms}/page.tsx`,
+  `/refunds`, and a themed 404.
+- Code: `src/components/marketing-navbar.tsx`, `src/app/{docs,pricing,privacy,refunds,terms}/page.tsx`,
   `src/app/not-found.tsx`, `features/billing/plans.ts` (display only).
 - E2E: `docs-help.spec.ts`, `pricing.spec.ts`, `footer-legal.spec.ts`,
   `marketing-navbar.spec.ts`, `not-found.spec.ts`, `branding.spec.ts`.
