@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
-import { FileIcon, FolderIcon } from "@react-symbols/icons/utils";
+import { FileTypeIcon, FolderTypeIcon } from "@/components/file-type-icon";
 import { getItemPadding } from "./constants";
 import { onEntryKeyDown } from "./input-keys";
 import { cn } from "@/lib/utils";
@@ -39,10 +39,10 @@ export const RenameInput = ({
           )} />
         )}
         {type === "file" && (
-          <FileIcon fileName={value} autoAssign className="size-4" />
+          <FileTypeIcon fileName={value} autoAssign className="size-4" />
         )}
         {type === "folder" && (
-          <FolderIcon className="size-4" folderName={value} />
+          <FolderTypeIcon className="size-4" folderName={value} />
         )}
       </div>
       <input

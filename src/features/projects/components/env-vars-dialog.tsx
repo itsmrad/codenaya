@@ -23,6 +23,7 @@ import {
   useSetPublicEnvVar,
 } from "@/features/integrations/hooks/use-integrations";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -98,6 +99,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
         } else {
           await ky.post("/api/env-vars", {
             json: { projectId, key, value: value.value },
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           });
         }
         toast.success(`Saved ${key}`);
@@ -127,7 +129,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
   const handleDelete = async (key: string) => {
     try {
       // Through the route, which also stops previews still holding the value.
-      await ky.delete("/api/env-vars", { json: { projectId, key } });
+      await ky.delete("/api/env-vars", { json: { projectId, key }, timeout: SERVER_ROUTE_TIMEOUT_MS });
       toast.success(`Deleted ${key}`);
     } catch {
       toast.error(`Unable to delete ${key}`);
@@ -190,7 +192,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                       document.getElementById("env-var-value")?.focus();
                     }}>Set value</Button>
                     {publicNameLooksSecret(name) && (
-                      <p id={`${warningIdBase}-detected-${name}`} role="note" className="w-full text-amber-700 dark:text-amber-400">
+                      <p id={`${warningIdBase}-detected-${name}`} role="note" className="w-full text-warning">
                         {PUBLIC_NAME_WARNING}
                       </p>
                     )}
@@ -324,7 +326,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                       autoComplete="off"
                     />
                     {publicNameLooksSecret(key) && (
-                      <p id={keyWarningId} role="note" className="text-xs text-amber-700 dark:text-amber-400">
+                      <p id={keyWarningId} role="note" className="text-xs text-warning">
                         {PUBLIC_NAME_WARNING}
                       </p>
                     )}

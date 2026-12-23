@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Allotment } from "allotment";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -40,7 +41,6 @@ import { UserMenu } from "@/components/user-menu";
 import { useIsCompact, useIsMobile } from "@/hooks/use-mobile";
 import { ConversationSidebar } from "@/features/conversations/components/conversation-sidebar";
 import { ProjectSwarmBoard } from "@/features/conversations/components/project-swarm-board";
-import { EditorView } from "@/features/editor/components/editor-view";
 import { useEditorLeaveGuard } from "@/features/editor/hooks/use-editor-leave-guard";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import {
@@ -64,8 +64,8 @@ import { FileExplorer } from "./file-explorer";
 import { SourceControlPane } from "./source-control-pane";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
-import { PreviewView } from "./preview-view";
 import { ExportPopover } from "./export-popover";
+import { PreviewView } from "./preview-view";
 import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
 import { EnvVarsDialog } from "./env-vars-dialog";
@@ -92,6 +92,11 @@ import {
 } from "../utils/ide-session";
 import { activeViewFor, buildMayOpenPreview, visibleViews } from "../utils/workspace-mode";
 import { useWorkspaceMode } from "@/features/settings/hooks/use-workspace-mode";
+
+const EditorView = dynamic(
+  () => import("@/features/editor/components/editor-view").then((mod) => mod.EditorView),
+  { ssr: false },
+);
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 800;
@@ -351,7 +356,7 @@ export const ProjectIdView = ({
     <div className="@container/ide h-full flex flex-col gap-2">
       {project && <ImportNotice project={project} onAddVariables={() => setEnvVarsOpen(true)} />}
       {/* ─── Unified Navbar ─── */}
-      <nav className="shrink-0 h-11 flex items-center gap-1.5 px-2 @3xl:gap-3 @3xl:px-3 rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]">
+      <nav className="shrink-0 h-11 flex items-center gap-1.5 px-2 @3xl:gap-3 @3xl:px-3 rounded-xl bg-card border border-border/60 shadow-card">
         {/* Left: Brand + Project Name + Save */}
         <div className="flex items-center gap-1.5 @3xl:gap-2.5 min-w-0 flex-1 max-w-[60%] @3xl:max-w-none">
           {/* Brings back the desktop chat panel after "Toggle chat panel". */}
@@ -594,7 +599,7 @@ export const ProjectIdView = ({
               activeView !== "chat" && "invisible"
             )}
           >
-            <div className="h-full rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex flex-col overflow-hidden relative">
+            <div className="h-full rounded-xl bg-card border border-border/60 shadow-card flex flex-col overflow-hidden relative">
               <ConversationSidebar projectId={projectId} actionsInSheet />
             </div>
           </div>
@@ -619,7 +624,7 @@ export const ProjectIdView = ({
               preferredSize={DEFAULT_SIDEBAR_WIDTH}
             >
               <div className={cn("h-full box-border", isMobile ? "pb-1" : "pr-1")}>
-                <div className="h-full rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] overflow-hidden flex flex-col">
+                <div className="h-full rounded-xl bg-card border border-border/60 shadow-card overflow-hidden flex flex-col">
                   <Tabs value={explorerView} onValueChange={setExplorerView} className="min-h-0 flex-1 gap-0">
                     <TabsList aria-label="Explorer views" className="m-1 h-8 w-auto shrink-0">
                       <TabsTrigger value="files" className="text-xs">Files</TabsTrigger>
@@ -637,7 +642,7 @@ export const ProjectIdView = ({
             </Allotment.Pane>
             <Allotment.Pane>
               <div className={cn("h-full box-border", isMobile ? "pt-1" : "pl-1")}>
-                <div className="h-full rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] overflow-hidden flex flex-col relative">
+                <div className="h-full rounded-xl bg-card border border-border/60 shadow-card overflow-hidden flex flex-col relative">
                   <EditorView projectId={projectId} />
                 </div>
               </div>
@@ -679,7 +684,7 @@ export const ProjectIdView = ({
           role="tablist"
           aria-label="Workspace views"
           className={cn(
-            "shrink-0 grid gap-1 p-1 mb-[env(safe-area-inset-bottom)] rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)]",
+            "shrink-0 grid gap-1 p-1 mb-[env(safe-area-inset-bottom)] rounded-xl bg-card border border-border/60 shadow-card",
             viewTabs.length === 2 ? "grid-cols-2" : "grid-cols-3"
           )}
         >

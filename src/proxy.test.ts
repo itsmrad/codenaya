@@ -17,6 +17,13 @@ describe("proxy matcher", () => {
     expect(runsMiddleware("/api/inngest")).toBe(false);
   });
 
+  it("skips Sentry's tunnel path, and only that path", () => {
+    expect(runsMiddleware("/monitoring")).toBe(false);
+    for (const path of ["/monitoring-x", "/monitoring/x", "/projects/monitoring", "/api/monitoring"]) {
+      expect(runsMiddleware(path), path).toBe(true);
+    }
+  });
+
   it("still runs for other API routes and pages", () => {
     expect(runsMiddleware("/api/sandbox")).toBe(true);
     expect(runsMiddleware("/api/sandbox/abc")).toBe(true);

@@ -13,7 +13,7 @@ export const LandingModelMarquee = () => {
 
   return (
     <section aria-label="Supported models" className="grid border-b border-border md:grid-cols-[220px_1fr]">
-      <p className="flex items-center border-b border-border px-6 py-4 font-mono text-[11px] uppercase leading-relaxed tracking-[0.14em] text-muted-foreground md:border-r md:border-b-0">
+      <p className="flex items-center border-b border-border px-6 py-4 text-xs leading-relaxed text-muted-foreground md:border-r md:border-b-0">
         Works with the models you already use
       </p>
       <div className="relative overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)] motion-reduce:overflow-x-auto motion-reduce:[mask-image:none]">
@@ -33,7 +33,7 @@ export const LandingModelMarquee = () => {
               )}
             >
               <span className="text-sm font-medium text-foreground">{model.label}</span>
-              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 {model.provider}
               </span>
             </li>

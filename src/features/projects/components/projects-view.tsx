@@ -42,7 +42,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** A dashboard tab as a cell of the grid. */
 const TAB_CELL =
-  "h-full flex-none rounded-none border-0 border-r border-border px-6 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground data-[state=active]:bg-brand/[0.07] data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-border dark:data-[state=active]:bg-brand/[0.07]";
+  "h-full flex-none rounded-none border-0 border-r border-border px-6 text-xs text-muted-foreground data-[state=active]:bg-brand/[0.07] data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-border dark:data-[state=active]:bg-brand/[0.07]";
 
 interface ProjectsViewProps {
   /** A validated `owner/repo` from an "Open in Codenaya" link (`/?import=`). */

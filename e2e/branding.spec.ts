@@ -22,7 +22,7 @@ const fontOf = (page: Page, selector: string) =>
 
 test.describe("typography", () => {
   for (const viewport of VIEWPORTS) {
-    test(`applies Inter and IBM Plex Mono on ${viewport.name} (${viewport.width}px)`, async ({ page }) => {
+    test(`applies Special Gothic and IBM Plex Mono on ${viewport.name} (${viewport.width}px)`, async ({ page }) => {
       // Three pages per test; the first visit compiles each route in dev.
       test.setTimeout(90_000);
       await page.setViewportSize(viewport);
@@ -34,7 +34,7 @@ test.describe("typography", () => {
 
         await expect
           .poll(() => fontOf(page, "body"), { message: `body font on ${name}` })
-          .toMatch(/^"?Inter/);
+          .toMatch(/^"?Special Gothic/);
       }
 
       await page.goto("/");

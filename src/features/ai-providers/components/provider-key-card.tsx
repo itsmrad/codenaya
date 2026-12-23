@@ -43,12 +43,12 @@ const STATUS_BADGES: Record<
   active: {
     label: "Active",
     className:
-      "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+      "border-success/30 bg-success-surface text-success",
   },
   invalid: {
     label: "Invalid",
     className:
-      "border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+      "border-destructive/30 bg-destructive-surface text-destructive",
   },
 };
 

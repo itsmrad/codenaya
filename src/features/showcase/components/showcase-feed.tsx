@@ -101,7 +101,7 @@ export const ShowcaseFeed = () => {
           <div className="mb-4 p-3 rounded-xl border border-border/40 bg-card/50 space-y-3">
             {/* Category */}
             <div className="space-y-1.5">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Category</p>
+              <p className="text-xs text-muted-foreground">Category</p>
               <div className="flex flex-wrap gap-1">
                 {CATEGORY_OPTIONS.map((cat) => (
                   <Badge
@@ -117,7 +117,7 @@ export const ShowcaseFeed = () => {
             </div>
             {/* Tech */}
             <div className="space-y-1.5">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Tech Stack</p>
+              <p className="text-xs text-muted-foreground">Tech Stack</p>
               <div className="flex flex-wrap gap-1">
                 {TECH_STACK_OPTIONS.map((tag) => (
                   <Badge
@@ -133,7 +133,7 @@ export const ShowcaseFeed = () => {
             </div>
             {/* Design */}
             <div className="space-y-1.5">
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">Design Style</p>
+              <p className="text-xs text-muted-foreground">Design Style</p>
               <div className="flex flex-wrap gap-1">
                 {DESIGN_STYLE_OPTIONS.map((tag) => (
                   <Badge

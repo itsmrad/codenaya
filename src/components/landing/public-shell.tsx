@@ -28,7 +28,7 @@ export const PublicShell = ({ children }: { children: ReactNode }) => {
           href="/docs"
           className="group flex h-9 items-center justify-center gap-2 border-b border-border px-4 text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
-          <span className="rounded bg-brand/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-brand-text">
+          <span className="rounded bg-brand/15 px-1.5 py-0.5 text-xs text-brand-text">
             BYOK
           </span>
           <span className="truncate">

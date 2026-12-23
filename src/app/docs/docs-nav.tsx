@@ -120,13 +120,13 @@ export const DocsNav = ({ sections }: { sections: DocsSection[] }) => {
       {/* Phones: a one-line disclosure naming the current section instead of ten wrapped links (#251). */}
       <details className="md:hidden">
         <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
-          <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">On this page:</span>
+          <span className="text-xs text-muted-foreground">On this page:</span>
           <span className="truncate text-foreground">{sections.find(({ id }) => id === active)?.title}</span>
         </summary>
         <div className="pt-3">{links}</div>
       </details>
       <div className="max-md:hidden">
-        <h2 className="mb-4 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">On this page</h2>
+        <h2 className="mb-4 text-xs text-muted-foreground">On this page</h2>
         {links}
       </div>
     </nav>

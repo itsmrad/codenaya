@@ -7,6 +7,7 @@ import { SandboxNotFoundError } from "@/features/sandbox-preview/server/provider
 import { publicPreviewOrigins } from "./frame-origins";
 import { startProductionSite } from "./production-site";
 import { api } from "../../../../convex/_generated/api";
+import { errorLabel } from "@/lib/convex-error";
 
 const key = () => process.env.CODENAYA_CONVEX_INTERNAL_KEY!;
 export const previewState = (token: string, revision?: string, retry?: boolean) => convex.mutation(api.publicPreviews.claim, { internalKey: key(), token, lease: randomUUID(), revision, retry });
@@ -78,7 +79,9 @@ export async function bootPreview(token: string, prepared: Awaited<ReturnType<ty
     }));
     const url = await startProductionSite(sandbox, files, manifest.env, allowedOrigins);
     if (!await update(token, state.lease, { ready: true, url })) await sandbox.kill();
-  } catch {
+  } catch (error) {
+    // Never the message, as in the routes: it can carry env values.
+    console.warn("[public-preview] boot failed:", errorLabel(error));
     await update(token, state.lease, { failed: true });
     // A failed kill keeps the reservation until the provider's hard timeout.
     if (sandbox) {

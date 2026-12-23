@@ -30,6 +30,10 @@ npx convex env set --prod NAME value   # production deployment
 ```
 
 
+## First-load JS budget
+
+CI fails when a route's first-load JS (brotli KiB) passes its limit in `scripts/first-load-js-budget.json`, so load the new code on demand (`next/dynamic`, `import()`), and raise the limit only when a route needs the extra code to render, saying why in the PR.
+
 ## Running e2e tests
 
 End-to-end tests use [Playwright](https://playwright.dev) and live in `e2e/`.

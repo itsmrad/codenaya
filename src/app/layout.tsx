@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, Inter } from "next/font/google";
+import { IBM_Plex_Mono, Special_Gothic } from "next/font/google";
 import { Suspense } from "react";
 import { Analytics } from "@vercel/analytics/next";
 
@@ -14,9 +14,12 @@ import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 import "allotment/dist/style.css";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
+// Next has no metrics for this family, so the size-matched fallback face lives in globals.css.
+const specialGothic = Special_Gothic({
+  variable: "--font-special-gothic",
   subsets: ["latin"],
+  adjustFontFallback: false,
+  fallback: ["Special Gothic Fallback", "system-ui", "sans-serif"],
 });
 
 const plexMono = IBM_Plex_Mono({
@@ -72,8 +75,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
-    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+    { media: "(prefers-color-scheme: light)", color: "#fbfcfd" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b1326" },
   ],
 };
 
@@ -85,7 +88,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${inter.variable} ${plexMono.variable} ${nerdMono.variable} font-sans antialiased`}
+        className={`${specialGothic.variable} ${plexMono.variable} ${nerdMono.variable} font-sans antialiased`}
       >
         {/* Clerk's keyless mode (no publishable key) reads route segments in
             ClerkProvider, which Cache Components requires under <Suspense>. */}

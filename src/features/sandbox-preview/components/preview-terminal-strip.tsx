@@ -19,9 +19,9 @@ export const usePreviewTerminal = createStoredChoice<TerminalChoice>(
 
 const STATUSES: Record<string, { label: string; dot: string }> = {
   idle: { label: "Idle", dot: "bg-muted-foreground/50" },
-  booting: { label: "Starting", dot: "bg-amber-500 animate-pulse" },
-  installing: { label: "Installing", dot: "bg-amber-500 animate-pulse" },
-  running: { label: "Running", dot: "bg-emerald-500" },
+  booting: { label: "Starting", dot: "bg-warning animate-pulse" },
+  installing: { label: "Installing", dot: "bg-warning animate-pulse" },
+  running: { label: "Running", dot: "bg-success" },
   error: { label: "Error", dot: "bg-destructive" },
 };
 

@@ -8,6 +8,7 @@ import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { userError, userMessage } from "@/features/projects/server/user-error";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
 import { scanProject } from "@/features/security/scan-project";
 import { storedScanEnv } from "@/features/security/server/scan-stored-project";
@@ -60,8 +61,7 @@ export const pushToGithub = inngest.createFunction(
           internalKey,
           projectId,
           status: "failed",
-          // Ours are written for the user; anything else stays in the logs.
-          error: error.name === "NonRetriableError" ? error.message : undefined,
+          error: userMessage(error),
         });
       });
     },
@@ -110,7 +110,7 @@ async function pushCommits(
 ) {
   const plan = await convex.query(api.system.getGithubPushPlan, { internalKey, projectId });
   if (!plan) {
-    throw new NonRetriableError("Project is not linked to a GitHub repository");
+    throw userError("Project is not linked to a GitHub repository");
   }
   const sync = plan.githubSync;
   const [owner, repo] = sync.repo.split("/");
@@ -163,7 +163,7 @@ async function pushCommits(
   });
   // Missing remote paths cannot be preserved safely from a partial listing.
   if (remoteTree.truncated) {
-    throw new NonRetriableError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
+    throw userError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
   }
   let base = {
     tree: parentCommit.tree.sha,
@@ -274,7 +274,7 @@ async function pushTarget(octokit: Octokit, owner: string, repo: string, sync: G
     const head = await branchHead(octokit, owner, repo, GITHUB_SYNC_BRANCH);
     // Changes made on GitHub would be reverted by our next snapshot.
     if (head && head !== sync.syncBranchSha) {
-      throw new NonRetriableError(SYNC_BRANCH_MOVED);
+      throw userError(SYNC_BRANCH_MOVED);
     }
     // Deleted, e.g. after its pull request was merged: recreate it.
     return { branch: GITHUB_SYNC_BRANCH, parent: sync.syncBranchSha, exists: head !== null };
@@ -323,7 +323,7 @@ async function moveBranch(
     // Not a fast-forward. Retrying re-reads the branch: a linked branch that
     // moved sends the push to the sync branch instead.
     if (error instanceof RequestError && error.status === 422 && target.branch === GITHUB_SYNC_BRANCH) {
-      throw new NonRetriableError(SYNC_BRANCH_MOVED);
+      throw userError(SYNC_BRANCH_MOVED);
     }
     throw error;
   }
@@ -332,7 +332,7 @@ async function moveBranch(
 export async function currentFiles(internalKey: string, projectId: Id<"projects">) {
   const files = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch(error => {
     const refusal = getAppError(error);
-    if (refusal?.code === "LIMIT_EXCEEDED") throw new NonRetriableError(refusal.message);
+    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
     throw error;
   });
   const byId = new Map(files.map((file) => [file._id, file]));

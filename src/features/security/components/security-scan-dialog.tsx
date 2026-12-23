@@ -58,12 +58,12 @@ export const SecurityScanDialog = ({ pending, onDismiss }: SecurityScanDialogPro
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ShieldAlertIcon className="size-4 text-destructive" />
-            {pending?.failed ? "Security check didn't run" : "Possible security issues found"}
+            {pending?.title ?? (pending?.failed ? "Security check didn't run" : "Possible security issues found")}
           </DialogTitle>
           <DialogDescription>
-            {pending?.failed
+            {pending?.description ?? (pending?.failed
               ? "We couldn't check this project for exposed keys. You can try again later or continue without the check."
-              : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it."}
+              : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it.")}
           </DialogDescription>
         </DialogHeader>
 
