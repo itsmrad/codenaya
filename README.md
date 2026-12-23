@@ -309,6 +309,7 @@ For real previews and build checks, build the E2B template once with `npm run e2
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run test:e2e` | Playwright end-to-end tests |
 | `npm run e2b:template` | Build the E2B sandbox template |
+| `npm run e2b:template:check` | Check the built template for anything private; starts a paid sandbox |
 | `npm run eval:agent` | Live agent evaluation; spends real model credits, see [docs/EVAL.md](docs/EVAL.md) |
 
 ## Testing
