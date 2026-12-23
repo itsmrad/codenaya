@@ -77,18 +77,16 @@ describe("createSendOnce", () => {
           rejectFirst = reject;
         }),
     );
-    expect(gate.busy()).toBe(true);
     expect(await gate.run(() => {})).toBe("skipped");
     rejectFirst(new Error("network"));
     expect(await first).toBe("error");
-    expect(gate.busy()).toBe(false);
     expect(await gate.run(() => {})).toBe("ok");
   });
 
-  it("lets a later answer through after a successful send", async () => {
+  it("skips a second answer after one was accepted", async () => {
     const gate = createSendOnce();
     expect(await gate.run(() => {})).toBe("ok");
-    expect(await gate.run(() => {})).toBe("ok");
+    expect(await gate.run(() => {})).toBe("skipped");
   });
 });
 

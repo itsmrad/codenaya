@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { Glyph } from "@/components/glyph/glyph";
@@ -52,21 +53,19 @@ export function trimmedTextAnswer(value: string): string | null {
   return text ? text : null;
 }
 
-/** One in-flight send. A second call while the first is pending is skipped. */
+/** Sends one answer. Calls while it is pending or after it was accepted are skipped; a failed one can be sent again. */
 export function createSendOnce() {
-  let inFlight = false;
+  let taken = false;
   return {
-    busy: () => inFlight,
     async run(fn: () => void | Promise<void>): Promise<"skipped" | "ok" | "error"> {
-      if (inFlight) return "skipped";
-      inFlight = true;
+      if (taken) return "skipped";
+      taken = true;
       try {
         await fn();
         return "ok";
       } catch {
+        taken = false;
         return "error";
-      } finally {
-        inFlight = false;
       }
     },
   };
@@ -75,6 +74,7 @@ export function createSendOnce() {
 const sourceText = (source: NonNullable<NeedsYouCardProps["source"]>) =>
   [source.botName, source.projectName].filter(Boolean).join(" · ");
 
+/** Stays locked once an answer is accepted, so give each question its own React `key`. */
 export function NeedsYouCard({
   question,
   detail,
@@ -87,22 +87,25 @@ export function NeedsYouCard({
 }: NeedsYouCardProps) {
   const questionId = useId();
   const sendOnce = useRef(createSendOnce());
-  const [pending, setPending] = useState(false);
+  const card = useRef<HTMLElement>(null);
+  const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
-  const locked = Boolean(closed) || pending;
+  const locked = Boolean(closed) || sent;
   const sourceLine = source ? sourceText(source) : "";
 
   const send = async (answer: { optionId: string } | { text: string }) => {
     if (closed) return;
     const result = await sendOnce.current.run(async () => {
       setFailed(false);
-      setPending(true);
+      setSent(true);
       await onAnswer(answer);
     });
-    if (result === "skipped") return;
-    setPending(false);
-    if (result === "error") setFailed(true);
+    if (result !== "error") return;
+    setSent(false);
+    setFailed(true);
+    // Disabling the pressed button dropped focus, and the number keys only work inside the card.
+    if (document.activeElement === document.body) card.current?.focus();
   };
 
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -130,6 +133,7 @@ export function NeedsYouCard({
 
   return (
     <section
+      ref={card}
       aria-labelledby={questionId}
       tabIndex={-1}
       onKeyDown={onCardKeyDown}
@@ -142,9 +146,9 @@ export function NeedsYouCard({
         </div>
         {sourceLine ? (
           source?.href ? (
-            <a href={source.href} className="text-sm break-words text-muted-foreground underline-offset-4 hover:underline">
+            <Link href={source.href} className="text-sm break-words text-muted-foreground underline-offset-4 hover:underline">
               {sourceLine}
-            </a>
+            </Link>
           ) : (
             <p className="text-sm break-words text-muted-foreground">{sourceLine}</p>
           )
