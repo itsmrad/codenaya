@@ -43,5 +43,8 @@ export async function POST(request: Request) {
     if (prepared.state.status === "boot") after(() => bootPreview(slug, prepared));
     const state = prepared.state.sandboxId ? await heartbeatPreview(slug, prepared.state) : prepared.state;
     return Response.json({ status: state.status });
-  } catch { return Response.json({ status: "error" }); }
+  } catch (error) {
+    console.warn("[share-link] preview start failed:", error instanceof Error ? error.name : "unknown error");
+    return Response.json({ status: "error" });
+  }
 }
