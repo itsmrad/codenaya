@@ -141,7 +141,7 @@ async function readPlan(octokit: Octokit, internalKey: string, projectId: Id<"pr
   const read = async () => {
     const plan = await convex.query(api.system.getGithubPushPlan, { internalKey, projectId });
     if (!plan) {
-      throw new NonRetriableError("Project is not linked to a GitHub repository");
+      throw userError("Project is not linked to a GitHub repository");
     }
     return plan;
   };
@@ -188,7 +188,7 @@ async function readCommitBase(
   });
   // Missing remote paths cannot be preserved safely from a partial listing.
   if (remoteTree.truncated) {
-    throw new NonRetriableError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
+    throw userError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
   }
   return {
     tree: commit.tree.sha,
@@ -338,7 +338,7 @@ async function pushCommits(
   const sync = plan.githubSync;
   if (sync.pullRequest) {
     // Pushing now would put the changes under review straight on the branch.
-    throw new NonRetriableError(
+    throw userError(
       `Pull request #${sync.pullRequest.number} is still open with your changes. Update it, or merge or close it on GitHub before pushing to ${sync.branch}.`
     );
   }
@@ -461,7 +461,7 @@ async function openPullRequest(
   }
   const started = sync.pullRequest ? sync : { ...sync, opening: sent };
   if (!isOurs(stored.opening) && !(await saveGithubSync(internalKey, projectId, started, sync))) {
-    throw new NonRetriableError("The project was synced meanwhile. Try again.");
+    throw userError("The project was synced meanwhile. Try again.");
   }
 
   const pull = await publishPullRequest(octokit, prepared).catch((error) => {
@@ -474,7 +474,7 @@ async function openPullRequest(
     // The draft or pull route may have found the new pull request first.
     !isOurs((await readGithubSync(internalKey, projectId)).pullRequest)
   ) {
-    throw new NonRetriableError(
+    throw userError(
       `Pull request #${pull.number} was ${sync.pullRequest ? "updated" : "opened"}, but the project was synced meanwhile, so it is no longer followed here: ${pull.url}`
     );
   }
@@ -505,13 +505,13 @@ function assertNoSecrets(
   env: ScanEnvVar[]
 ) {
   if (textHoldsSecret(`${title}\n${body}`, env)) {
-    throw new NonRetriableError(
+    throw userError(
       "The pull request title or description contains what looks like a secret. Remove it, then try again."
     );
   }
   const names = files.map(({ path }) => path).join("\n");
   if (!acknowledged && (holdsSecrets(files, env) || textHoldsSecret(names, env))) {
-    throw new NonRetriableError(
+    throw userError(
       "The secret check found possible secrets in this project, so nothing was sent. Remove them, then try again."
     );
   }

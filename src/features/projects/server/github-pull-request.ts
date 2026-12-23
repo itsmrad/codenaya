@@ -4,10 +4,10 @@
  * merge, never a force-push.
  */
 import { RequestError, type Octokit } from "octokit";
-import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
+import { userError } from "./user-error";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
@@ -17,7 +17,7 @@ import { PR_BODY_MAX } from "../pull-request";
 export type GithubSync = NonNullable<Doc<"projects">["githubSync"]>;
 
 export const nothingToSend = (where: string) =>
-  new NonRetriableError(`Nothing to send: ${where} already has these files.`);
+  userError(`Nothing to send: ${where} already has these files.`);
 
 /** The branch's head commit, or null when there is no such branch. */
 export async function branchHead(octokit: Octokit, owner: string, repo: string, branch: string) {
@@ -49,7 +49,7 @@ export async function saveGithubSync(
 export async function readGithubSync(internalKey: string, projectId: Id<"projects">) {
   const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
   if (!project?.githubSync) {
-    throw new NonRetriableError("Project is not linked to a GitHub repository");
+    throw userError("Project is not linked to a GitHub repository");
   }
   return project.githubSync;
 }
@@ -118,17 +118,17 @@ export async function assertCanOpenPullRequest(octokit: Octokit, sync: GithubSyn
   const [owner, repo] = sync.repo.split("/");
   const { data } = await octokit.rest.repos.get({ owner, repo });
   if (data.archived) {
-    throw new NonRetriableError(
+    throw userError(
       `${sync.repo} is archived, so GitHub won't accept changes. Unarchive it on GitHub, then try again.`
     );
   }
   if (data.permissions && !data.permissions.push) {
-    throw new NonRetriableError(
+    throw userError(
       `Your GitHub account can't write to ${sync.repo}. Ask for write access, then try again.`
     );
   }
   if ((await branchHead(octokit, owner, repo, sync.branch)) === null) {
-    throw new NonRetriableError(
+    throw userError(
       `The ${sync.branch} branch no longer exists on ${sync.repo}, so there is nothing to open a pull request against.`
     );
   }
@@ -136,7 +136,7 @@ export async function assertCanOpenPullRequest(octokit: Octokit, sync: GithubSyn
   if (!sync.pullRequest && sync.syncBranchSha) {
     const open = await findOpenPullRequest(octokit, owner, repo, GITHUB_SYNC_BRANCH, sync.branch);
     if (open) {
-      throw new NonRetriableError(
+      throw userError(
         `A pull request from ${GITHUB_SYNC_BRANCH} already exists: ${open.html_url}. Use Push changes to add to it, or merge or close it first.`
       );
     }
@@ -188,7 +188,7 @@ export async function publishPullRequest(octokit: Octokit, prepared: PreparedPul
   if (record) {
     const { data: pull } = await octokit.rest.pulls.get({ owner, repo, pull_number: record.number });
     if (pull.state !== "open") {
-      throw new NonRetriableError(
+      throw userError(
         `Pull request #${record.number} was closed while sending. Try again to open a new one.`
       );
     }
@@ -233,7 +233,7 @@ async function moveOwnBranch(
   if (current === head) return;
 
   if (!record) {
-    const taken = new NonRetriableError(
+    const taken = userError(
       `The branch name ${branch} is already taken on GitHub. Try again to use a new one.`
     );
     if (current !== null) throw taken;
@@ -246,7 +246,7 @@ async function moveOwnBranch(
     return;
   }
 
-  const moved = new NonRetriableError(
+  const moved = userError(
     `The ${branch} branch has commits made on GitHub. Merge or close pull request #${record.number}, pull, then try again.`
   );
   if (current !== record.headSha) throw moved;
@@ -264,7 +264,7 @@ async function moveOwnBranch(
  */
 export function explainGithubError(error: unknown, repo: string): unknown {
   if (!(error instanceof RequestError)) return error;
-  const final = (message: string) => new NonRetriableError(message);
+  const final = (message: string) => userError(message);
 
   if (error.status === 401) {
     return final("GitHub rejected your sign-in. Reconnect GitHub in your account settings.");

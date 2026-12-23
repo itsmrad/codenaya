@@ -56,6 +56,7 @@ import { POST as pullPOST } from "@/app/api/github/pull/route";
 import { resetRateLimits } from "@/lib/rate-limit";
 import { pullFromGithub } from "./pull-from-github";
 import { gitBlobSha, pushToGithub } from "./push-to-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const newBackend = () => convexTest(schema, modules);
@@ -434,7 +435,7 @@ describe("another job in between", () => {
     vi.advanceTimersByTime(1000);
     return () => send({}, step);
   }
-  const syncedMeanwhile = { name: "NonRetriableError", message: "The project was synced meanwhile. Try again." };
+  const syncedMeanwhile = { name: "NonRetriableError", message: "[for user] The project was synced meanwhile. Try again." };
 
   it("that opened a pull request stops the retry, so there is one", async () => {
     const retry = await waiting();
@@ -496,7 +497,7 @@ describe("another job in between", () => {
 
     await expect(send()).rejects.toMatchObject({
       name: "NonRetriableError",
-      message: expect.stringMatching(/Pull request #1 was opened, but the project was synced meanwhile.*pull\/1/),
+      message: expect.stringMatching(/^\[for user\] Pull request #1 was opened, but the project was synced meanwhile.*pull\/1/),
     });
     expect(await sync()).toEqual(pulled);
   });
@@ -722,11 +723,14 @@ describe("refusals say what to do", () => {
     [
       "GitHub refuses the pull request for another reason",
       () => { gh.pulls.create.mockRejectedValue(refuse(422, "Validation Failed: base is not allowed")); },
-      /^GitHub refused these changes on acme\/app\. Check/,
+      /GitHub refused these changes on acme\/app\. Check/,
     ],
   ])("when %s", async (_, arrange, message) => {
     arrange();
-    await expect(send()).rejects.toMatchObject({ name: "NonRetriableError", message: expect.stringMatching(message) });
+    await expect(send()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringMatching(new RegExp(`^\\[for user\\][\\s\\S]*${message.source}`)),
+    });
     expect(gh.opened).toHaveLength(0);
     expect((await sync()).pullRequest).toBeUndefined();
   });
@@ -870,5 +874,40 @@ describe("another user", () => {
       name: "github/sync.push",
       data: { projectId, userId: "owner", pullRequest: { title: "T" }, acknowledged: true },
     });
+  });
+});
+
+describe("a failed pull request job", () => {
+  it("stores its readable reason", async () => {
+    await setFiles({ "index.html": "v1" });
+    const error = await send().then(
+      () => { throw new Error("Expected a failure"); },
+      (failure: Error) => failure,
+    );
+    mocks.mutation.mockClear();
+
+    await (pushToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config.onFailure({
+      event: { data: { event: { data: { projectId } } } },
+      error: asOnFailureReceives(error, { fromStep: true }),
+      step: { run: (_name: string, fn: () => unknown) => fn() },
+    });
+
+    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      status: "failed",
+      error: "Nothing to send: main already has these files.",
+    });
+  });
+});
+
+describe("POST /api/github/push/draft", () => {
+  it("answers with the readable reason and no mark", async () => {
+    await setFiles({ "index.html": "v1" });
+
+    const res = await post(draftPOST);
+    const { error } = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(error).toBe("Nothing to send: main already has these files.");
+    expect(error).not.toContain("[for user]");
   });
 });
