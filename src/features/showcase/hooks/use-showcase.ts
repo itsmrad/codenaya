@@ -41,18 +41,22 @@ export const useShowcaseFeed = ({
 
 /** Refresh the rolling window even when no new events arrive; only ticks while the weekly view is open. */
 export const useShowcaseRankingTime = (enabled: boolean) => {
-  const [now, setNow] = useState(() => Date.now());
+  // Date.now() during render is a Cache Components prerender error; fill it after mount.
+  const [now, setNow] = useState<number>();
   useEffect(() => {
-    if (!enabled) return;
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
+    const first = setTimeout(() => setNow((current) => current ?? Date.now()), 0);
+    const timer = enabled ? setInterval(() => setNow(Date.now()), 60_000) : undefined;
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
   }, [enabled]);
   return now;
 };
 
 /** Skipped unless the weekly view is open: each run reads up to 500 events. */
-export const useShowcaseTopCreators = (now: number, enabled: boolean) =>
-  useQuery(api.showcase.getTopCreators, enabled ? { now, limit: 5 } : "skip");
+export const useShowcaseTopCreators = (now: number | undefined, enabled: boolean) =>
+  useQuery(api.showcase.getTopCreators, enabled && now !== undefined ? { now, limit: 5 } : "skip");
 
 export const useShowcaseById = (id: Id<"showcaseProjects"> | undefined) => {
   return useQuery(api.showcase.getById, id ? { id } : "skip");
