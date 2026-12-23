@@ -39,8 +39,9 @@ export default clerkMiddleware(
 
 export const config = {
   matcher: [
-    // Skip Next.js internals and all static files (unless found in search params)
-    '/((?!_next|api/inngest|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+    // Skip Next.js internals, Sentry's tunnel (`tunnelRoute` in next.config.ts,
+    // one request per browser event) and all static files (unless found in search params)
+    '/((?!_next|api/inngest|monitoring$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
     // Always run for API routes, except /api/inngest: Inngest signs its own
     // calls (serve() verifies INNGEST_SIGNING_KEY), so skipping Clerk saves a
     // middleware run per step.
