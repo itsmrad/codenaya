@@ -1,7 +1,7 @@
 /**
  * What must not be in the E2B template. e2b/check-template.mts uploads this file
- * and runs it inside the sandbox, so matched values never leave it: it may
- * import only Node built-ins and use only syntax Node can strip.
+ * and its metadata companion and runs them inside the sandbox, so matched
+ * values never leave it. Runtime dependencies are Node built-ins only.
  *
  * A finding is a path and a kind, never the matched value.
  */
@@ -60,16 +60,22 @@ const tokenKinds = (text: string, patterns: TokenPattern[]) =>
     .filter(({ pattern }) => new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text))
     .map(({ label }) => label);
 
+/** Compile once when checking many individual JSON strings. */
+const contentScanner = (patterns: TokenPattern[]) => {
+  const tokens = [...patterns, ...EXTRA_PATTERNS].map(({ label, pattern }) => ({ label,
+    pattern: new RegExp(pattern.source, pattern.flags.replace("g", "")) }));
+  return (text: string) => [...(PRIVATE_KEY.test(text) ? ["private-key"] : []),
+    ...tokens.filter(({ pattern }) => pattern.test(text)).map(({ label }) => `token:${label}`)];
+};
+
 /** Every kind of finding in one file. Gzip content, such as npm's cached tarballs, is unpacked first. */
 export const scanFile = (path: string, content: Buffer, patterns: TokenPattern[]): string[] => {
   const gzipped = content[0] === 0x1f && content[1] === 0x8b;
   const text = (gzipped ? gunzipSync(content) : content).toString("latin1");
-  const tokens = tokenKinds(text, patterns);
   return [
     ...PATH_RULES.filter(([, rule]) => rule.test(path)).map(([kind]) => kind),
     ...(isLeftover(path) ? ["leftover"] : []),
-    ...(PRIVATE_KEY.test(text) ? ["private-key"] : []),
-    ...tokens.map((label) => `token:${label}`),
+    ...contentScanner(patterns)(text),
   ];
 };
 
@@ -171,7 +177,7 @@ export const newestCacheCtime = (dir = "/home/user/.npm"): number | null => {
 };
 
 /** `node scan.mts --scan <dir>`, as root, with config.json and user.env in `<dir>`. Prints JSON. */
-const main = (dir: string) => {
+const main = async (dir: string) => {
   const config: Array<{ label: string; source: string; flags: string }> = JSON.parse(
     readFileSync(`${dir}/config.json`, "utf8"),
   );
@@ -189,15 +195,20 @@ const main = (dir: string) => {
       findings.push({ path: file, kind: "unreadable" });
     }
   }
+  const { enrichFindings, readImageFacts }: typeof import("./template-metadata") =
+    await import(new URL("./template-metadata.mts", import.meta.url).href);
+  const { facts, findings: factFindings } = readImageFacts();
+  findings.push(...factFindings);
   const unique = new Map(findings.map((finding) => [`${finding.kind}\t${finding.path}`, finding]));
-  console.log(JSON.stringify({ scanned, findings: [...unique.keys()].sort() }));
+  console.log(JSON.stringify({ scanned, facts, findings: enrichFindings([...unique.values()], [...patterns, ...EXTRA_PATTERNS], contentScanner(patterns)) }));
 };
 
 if (process.argv[2] === "--cache-time") {
   try {
     console.log(JSON.stringify({ ctimeMs: newestCacheCtime() }));
-  } catch {
-    console.log(JSON.stringify({ ctimeMs: null, error: "cache-unreadable" }));
+  } catch (error) {
+    const name = error instanceof Error ? error.constructor.name : "UnknownError";
+    console.log(JSON.stringify({ ctimeMs: null, errorClass: /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(name) ? name : "UnknownError" }));
   }
 }
-if (process.argv[2] === "--scan") main(process.argv[3]);
+if (process.argv[2] === "--scan") await main(process.argv[3]);
