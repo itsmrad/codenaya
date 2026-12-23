@@ -1,5 +1,5 @@
 import ky from "ky";
-import { Octokit } from "octokit";
+import { Octokit, RequestError } from "octokit";
 import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
@@ -23,6 +23,44 @@ interface ExportToGithubEvent {
 type FileWithUrl = Doc<"files"> & {
   storageUrl: string | null;
 };
+
+type TreeEntry = {
+  path: string;
+  mode: "100644";
+  type: "blob";
+  content?: string;
+  sha?: string;
+};
+
+// GitHub ends a request that takes over 10 s, so a large project goes up as
+// several trees, each built on the one before.
+const MAX_TREE_ENTRIES = 500;
+const MAX_TREE_BYTES = 4_000_000;
+
+function treeBatches(entries: TreeEntry[]) {
+  const batches: TreeEntry[][] = [];
+  let bytes = 0;
+  for (const entry of entries) {
+    const size = Buffer.byteLength(JSON.stringify(entry));
+    const batch = batches.at(-1);
+    if (!batch || batch.length === MAX_TREE_ENTRIES || bytes + size > MAX_TREE_BYTES) {
+      batches.push([entry]);
+      bytes = size;
+    } else {
+      batch.push(entry);
+      bytes += size;
+    }
+  }
+  return batches;
+}
+
+function isNameTaken(error: unknown) {
+  if (!(error instanceof RequestError) || error.status !== 422) return false;
+  const body = error.response?.data as { errors?: { field?: string; message?: string }[] } | undefined;
+  return !!body?.errors?.some(
+    ({ field, message }) => field === "name" && message?.includes("already exists")
+  );
+}
 
 export const exportToGithub = inngest.createFunction(
   {
@@ -84,11 +122,18 @@ export const exportToGithub = inngest.createFunction(
 
     // Create the new repository with auto_init to have an initial commit
     const { data: repo } = await step.run("create-repo", async () => {
+      // A lost response also reads as taken on retry: nothing on the repo
+      // proves this run made it, so it is not reused.
       return await octokit.rest.repos.createForAuthenticatedUser({
         name: repoName,
         description: description || `Exported from Codenaya`,
         private: visibility === "private",
         auto_init: true,
+      }).catch(error => {
+        if (isNameTaken(error)) {
+          throw new NonRetriableError(`You already have a repository named ${repoName}. Pick another name.`);
+        }
+        throw error;
       });
     });
 
@@ -105,9 +150,11 @@ export const exportToGithub = inngest.createFunction(
       return ref.object.sha;
     });
 
-    // Fetch all project files with storage URLs
-    const files = await step.run("fetch-project-files", async () => {
-      return (await convex.query(api.files.getTransferFiles, {
+    // One step: a step's output is persisted and capped at 4 MiB, so file text
+    // never leaves it. A retry makes new objects; the old ones are unreferenced.
+    const commit = await step.run("commit-files", async () => {
+      // Fetch all project files with storage URLs
+      const files = (await convex.query(api.files.getTransferFiles, {
         internalKey,
         projectId,
       }).catch(error => {
@@ -115,102 +162,80 @@ export const exportToGithub = inngest.createFunction(
         if (refusal?.code === "LIMIT_EXCEEDED") throw new NonRetriableError(refusal.message);
         throw error;
       })) as FileWithUrl[];
-    });
 
-    const filePaths = buildFilePaths(files);
+      const filePaths = buildFilePaths(files);
 
-    // Filter to only actual files (not folders)
-    const fileEntries = Object.entries(filePaths).filter(
-      ([, file]) => file.type === "file"
-    );
+      // Filter to only actual files (not folders)
+      const fileEntries = Object.entries(filePaths).filter(
+        ([, file]) => file.type === "file"
+      );
 
-    if (fileEntries.length === 0) {
-      throw new NonRetriableError("No files to export");
-    }
+      if (fileEntries.length === 0) {
+        throw new NonRetriableError("No files to export");
+      }
 
-    // The project instructions ship as AGENTS.md when set (#299)
-    const instructionsFile = await step.run("fetch-project-instructions", async () => {
+      // The project instructions ship as AGENTS.md when set (#299)
       const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
-      return getInstructionsExportFile(project?.instructions, Object.keys(filePaths));
-    });
+      const instructionsFile = getInstructionsExportFile(project?.instructions, Object.keys(filePaths));
 
-    // Create blobs for each file
-    const treeItems = await step.run("create-blobs", async () => {
-      const items: {
-        path: string;
-        mode: "100644";
-        type: "blob";
-        sha: string;
-      }[] = [];
-
+      // Text goes inline in the tree: GitHub takes one write per second, so
+      // only binaries get a blob request of their own.
+      // shortcut: a few hundred binaries still outlast one request; upload them
+      // in batched steps if that happens.
+      const entries: TreeEntry[] = [];
       for (const [path, file] of fileEntries) {
-        let content: string;
-        let encoding: "utf-8" | "base64" = "utf-8";
-
         if (file.content !== undefined) {
-          // Text file
-          content = file.content;
+          entries.push({ path, mode: "100644", type: "blob", content: file.content });
         } else if (file.storageUrl) {
           // Binary file - fetch and base64 encode
           const response = await ky.get(file.storageUrl);
           const buffer = Buffer.from(await response.arrayBuffer());
-          content = buffer.toString("base64");
-          encoding = "base64";
-        } else {
-          // Skip files with no content
-          continue;
+          const { data: blob } = await octokit.rest.git.createBlob({
+            owner: user.login,
+            repo: repoName,
+            content: buffer.toString("base64"),
+            encoding: "base64",
+          });
+          entries.push({ path, mode: "100644", type: "blob", sha: blob.sha });
         }
-
-        const { data: blob } = await octokit.rest.git.createBlob({
-          owner: user.login,
-          repo: repoName,
-          content,
-          encoding,
-        });
-
-        items.push({
-          path,
-          mode: "100644",
-          type: "blob",
-          sha: blob.sha,
-        });
+        // Files with no content are skipped
       }
 
       if (instructionsFile) {
-        const { data: blob } = await octokit.rest.git.createBlob({
-          owner: user.login,
-          repo: repoName,
-          content: instructionsFile.content,
-          encoding: "utf-8",
-        });
-        items.push({ path: instructionsFile.path, mode: "100644", type: "blob", sha: blob.sha });
+        entries.push({ ...instructionsFile, mode: "100644", type: "blob" });
       }
 
-      return items;
-    });
+      if (entries.length === 0) {
+        throw new NonRetriableError("Failed to create any file blobs");
+      }
 
-    if (treeItems.length === 0) {
-      throw new NonRetriableError("Failed to create any file blobs");
-    }
+      let treeSha: string | undefined;
+      for (const batch of treeBatches(entries)) {
+        const { data: tree } = await octokit.rest.git.createTree({
+          owner: user.login,
+          repo: repoName,
+          base_tree: treeSha,
+          tree: batch,
+        });
+        treeSha = tree.sha;
+      }
 
-    // Create the tree
-    const { data: tree } = await step.run("create-tree", async () => {
-      return await octokit.rest.git.createTree({
-        owner: user.login,
-        repo: repoName,
-        tree: treeItems,
-      });
-    });
-
-    // Create the commit with the initial commit as parent
-    const { data: commit } = await step.run("create-commit", async () => {
-      return await octokit.rest.git.createCommit({
+      // Create the commit with the initial commit as parent
+      const { data: created } = await octokit.rest.git.createCommit({
         owner: user.login,
         repo: repoName,
         message: "Initial commit from Codenaya",
-        tree: tree.sha,
+        tree: treeSha!,
         parents: [initialCommitSha],
       });
+
+      return {
+        sha: created.sha,
+        filesExported: entries.length,
+        // On Convex's clock, like the runs it is compared with. Runs after
+        // the newest file write are left for the next push.
+        lastSyncedAt: Math.max(0, ...files.map((file) => file.updatedAt)),
+      };
     });
 
     // Fast-forward main to our commit, which builds on the auto_init one
@@ -233,9 +258,7 @@ export const exportToGithub = inngest.createFunction(
           repo: repo.full_name,
           branch: "main",
           lastSyncedSha: commit.sha,
-          // On Convex's clock, like the runs it is compared with. Runs after
-          // the newest file write are left for the next push.
-          lastSyncedAt: Math.max(0, ...files.map((file) => file.updatedAt)),
+          lastSyncedAt: commit.lastSyncedAt,
         },
       });
       await convex.mutation(api.system.updateExportStatus, {
@@ -249,7 +272,7 @@ export const exportToGithub = inngest.createFunction(
     return {
       success: true,
       repoUrl: repo.html_url,
-      filesExported: treeItems.length,
+      filesExported: commit.filesExported,
     };
   }
 );

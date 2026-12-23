@@ -10,23 +10,28 @@ const mocks = vi.hoisted(() => ({
   createTree: vi.fn(),
   createCommit: vi.fn(),
   updateRef: vi.fn(),
+  createRepo: vi.fn(),
+  requireToken: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", () => ({
   convex: { query: mocks.query, mutation: mocks.mutation },
 }));
 vi.mock("@/features/projects/server/github-token", () => ({
-  requireJobGithubToken: async () => "gho_test",
+  requireJobGithubToken: mocks.requireToken,
 }));
 vi.mock("ky", () => ({ default: { get: mocks.kyGet } }));
 vi.mock("octokit", () => ({
+  RequestError: class extends Error {
+    constructor(message: string, public status: number, public response?: { data: unknown }) {
+      super(message);
+    }
+  },
   Octokit: class {
     rest = {
       users: { getAuthenticated: async () => ({ data: { login: "octocat" } }) },
       repos: {
-        createForAuthenticatedUser: async () => ({
-          data: { html_url: "https://github.com/octocat/demo", full_name: "octocat/demo" },
-        }),
+        createForAuthenticatedUser: mocks.createRepo,
       },
       git: {
         getRef: async () => ({ data: { object: { sha: "init" } } }),
@@ -45,6 +50,8 @@ vi.mock("@/inngest/client", () => ({
   },
 }));
 
+import { RequestError } from "octokit";
+
 import { exportToGithub } from "./export-to-github";
 
 type ProjectFile = {
@@ -57,13 +64,38 @@ type ProjectFile = {
   updatedAt?: number;
 };
 
+type TreeCall = { base_tree?: string; tree: { path: string; content?: string; sha?: string }[] };
+const trees = () => mocks.createTree.mock.calls.map(([args]) => args as TreeCall);
+
+/** What Inngest would persist, per step. */
+let stepOutputs: unknown[] = [];
+
 const runJob = () =>
   (exportToGithub as unknown as (ctx: unknown) => Promise<unknown>)({
     event: {
       data: { projectId: "p1", repoName: "demo", visibility: "private", userId: "user_1" },
     },
-    step: { run: (_name: string, fn: () => unknown) => fn(), sleep: async () => {} },
+    step: {
+      run: async (_name: string, fn: () => unknown) => {
+        const output = await fn();
+        stepOutputs.push(output);
+        return output;
+      },
+      sleep: async () => {},
+    },
   });
+
+const resetGithub = () => {
+  vi.clearAllMocks();
+  stepOutputs = [];
+  mocks.requireToken.mockResolvedValue("gho_test");
+  mocks.createRepo.mockResolvedValue({
+    data: { html_url: "https://github.com/octocat/demo", full_name: "octocat/demo" },
+  });
+  mocks.createBlob.mockImplementation(async ({ content }) => ({ data: { sha: `sha:${content}` } }));
+  mocks.createTree.mockResolvedValue({ data: { sha: "tree" } });
+  mocks.createCommit.mockResolvedValue({ data: { sha: "commit" } });
+};
 
 const projectFiles = (files: ProjectFile[], instructions?: string) =>
   mocks.query.mockImplementation(async (ref) =>
@@ -74,32 +106,25 @@ const projectFiles = (files: ProjectFile[], instructions?: string) =>
 
 describe("exportToGithub", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    resetGithub();
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
-    mocks.createBlob.mockImplementation(async ({ content }) => ({ data: { sha: `sha:${content}` } }));
-    mocks.createTree.mockResolvedValue({ data: { sha: "tree" } });
-    mocks.createCommit.mockResolvedValue({ data: { sha: "commit" } });
   });
 
   it("commits the project instructions as AGENTS.md, unless the project has its own", async () => {
     projectFiles([{ _id: "a", name: "README.md", type: "file", content: "# hi" }], "Use green.");
     await runJob();
-    expect(mocks.createBlob.mock.calls.map(([a]) => a.content)).toEqual(["# hi", "Use green.\n"]);
-    expect(mocks.createTree.mock.calls[0][0].tree.map((i: { path: string }) => i.path)).toEqual([
-      "README.md",
-      "AGENTS.md",
+    expect(trees()[0].tree.map((i) => [i.path, i.content])).toEqual([
+      ["README.md", "# hi"],
+      ["AGENTS.md", "Use green.\n"],
     ]);
 
-    vi.clearAllMocks();
-    mocks.createBlob.mockImplementation(async ({ content }) => ({ data: { sha: `sha:${content}` } }));
-    mocks.createTree.mockResolvedValue({ data: { sha: "tree" } });
-    mocks.createCommit.mockResolvedValue({ data: { sha: "commit" } });
+    resetGithub();
     projectFiles([{ _id: "a", name: "AGENTS.md", type: "file", content: "mine" }], "Use green.");
     await runJob();
-    expect(mocks.createBlob.mock.calls.map(([a]) => a.content)).toEqual(["mine"]);
+    expect(trees()[0].tree.map((i) => i.content)).toEqual(["mine"]);
   });
 
-  it("commits text as UTF-8 and binary as base64 at their full paths", async () => {
+  it("commits text inline and binaries as base64 blobs at their full paths", async () => {
     mocks.kyGet.mockResolvedValue({ arrayBuffer: async () => Uint8Array.from([0x89, 0x50, 0x00]).buffer });
     projectFiles([
       { _id: "src", name: "src", type: "folder" },
@@ -117,16 +142,13 @@ describe("exportToGithub", () => {
     });
 
     expect(mocks.kyGet).toHaveBeenCalledWith("https://storage/logo");
-    expect(mocks.createBlob.mock.calls.map(([a]) => [a.content, a.encoding])).toEqual([
-      ["# hi", "utf-8"],
+    const logo = Buffer.from([0x89, 0x50, 0x00]).toString("base64");
+    expect(mocks.createBlob.mock.calls.map(([a]) => [a.content, a.encoding])).toEqual([[logo, "base64"]]);
+    expect(trees()[0].tree.map((i) => [i.path, i.content, i.sha])).toEqual([
+      ["README.md", "# hi", undefined],
       // An empty text file is still exported, not skipped as missing content.
-      ["", "utf-8"],
-      [Buffer.from([0x89, 0x50, 0x00]).toString("base64"), "base64"],
-    ]);
-    expect(mocks.createTree.mock.calls[0][0].tree.map((i: { path: string }) => i.path)).toEqual([
-      "README.md",
-      "src/ui/button.tsx",
-      "src/logo.png",
+      ["src/ui/button.tsx", "", undefined],
+      ["src/logo.png", undefined, `sha:${logo}`],
     ]);
     expect(mocks.createCommit.mock.calls[0][0]).toMatchObject({ tree: "tree", parents: ["init"] });
     expect(mocks.updateRef.mock.calls[0][0]).toMatchObject({ ref: "heads/main", sha: "commit" });
@@ -161,6 +183,74 @@ describe("exportToGithub", () => {
       step: { run: (_name: string, fn: () => unknown) => fn() },
     });
     expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ status: "failed", error: error.message });
+  });
+
+  it("sends 400 text files in one tree request and no blob requests", async () => {
+    projectFiles(Array.from({ length: 400 }, (_, i) => ({ _id: `f${i}`, name: `f${i}.ts`, type: "file" as const, content: `text ${i}` })));
+
+    await expect(runJob()).resolves.toMatchObject({ filesExported: 400 });
+
+    expect(mocks.createBlob).not.toHaveBeenCalled();
+    expect(mocks.createTree).toHaveBeenCalledTimes(1);
+    expect(trees()[0].tree).toHaveLength(400);
+    // File text stays inside its step: step output is persisted and capped.
+    expect(JSON.stringify(stepOutputs)).not.toContain("text 399");
+  });
+
+  it.each([
+    ["many files", 1201, "x", [500, 500, 201]],
+    ["large files", 6, "x".repeat(900_000), [4, 2]],
+  ])("splits the tree for %s, each part built on the one before", async (_case, count, content, sizes) => {
+    mocks.createTree.mockImplementation(async () => ({ data: { sha: `tree${mocks.createTree.mock.calls.length}` } }));
+    projectFiles(Array.from({ length: count }, (_, i) => ({ _id: `f${i}`, name: `f${i}`, type: "file" as const, content })));
+
+    await runJob();
+
+    expect(trees().map((call) => call.tree.length)).toEqual(sizes);
+    expect(trees().map((call) => call.base_tree)).toEqual(sizes.map((_, i) => (i ? `tree${i}` : undefined)));
+    expect(mocks.createCommit.mock.calls[0][0].tree).toBe(`tree${sizes.length}`);
+  });
+
+  const unprocessable = (errors: { field: string; message: string }[]) =>
+    new (RequestError as unknown as new (message: string, status: number, response: unknown) => Error)(
+      "Repository creation failed.", 422, { data: { errors } },
+    );
+
+  it("fails a taken repository name at once, naming the problem", async () => {
+    mocks.createRepo.mockRejectedValue(unprocessable([{ field: "name", message: "name already exists on this account" }]));
+
+    await expect(runJob()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: "You already have a repository named demo. Pick another name.",
+    });
+    expect(mocks.createTree).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another problem with the name", [{ field: "name", message: "name is too long (maximum is 100 characters)" }]],
+    ["another field", [{ field: "visibility", message: "already exists" }]],
+    ["no details", []],
+  ])("does not report a 422 with %s as a taken name", async (_case, errors) => {
+    const refusal = unprocessable(errors);
+    mocks.createRepo.mockRejectedValue(refusal);
+
+    await expect(runJob()).rejects.toBe(refusal);
+  });
+
+  it("stops before touching anything when the user does not own the project", async () => {
+    mocks.requireToken.mockRejectedValue(new Error("Project not found"));
+
+    await expect(runJob()).rejects.toThrow("Project not found");
+    expect(mocks.requireToken).toHaveBeenCalledWith({ internalKey: "test-key", userId: "user_1", projectId: "p1" });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.createRepo).not.toHaveBeenCalled();
+  });
+
+  it("is still cancelled by the export cancel event", () => {
+    const { config } = exportToGithub as unknown as { config: { cancelOn: unknown } };
+    expect(config.cancelOn).toEqual([
+      { event: "github/export.cancel", if: "event.data.projectId == async.data.projectId" },
+    ]);
   });
 
   it("refuses a project with no files", async () => {
