@@ -8,13 +8,10 @@ import { LandingTrust } from "./trust";
 import { LandingFaq } from "./faq";
 import { LandingCTA } from "./cta-section";
 import { PublicShell } from "./public-shell";
-import { getGithubStars } from "./server/github-stars";
 
-export const LandingPage = async () => {
-  const githubStars = await getGithubStars();
+export const LandingPage = () => {
   return (
-    <PublicShell>
-      <LandingHero githubStars={githubStars} />
+    <PublicShell hero={<LandingHero />}>
       <LandingModelMarquee />
       <LandingHowItWorks />
       <LandingFeatures />

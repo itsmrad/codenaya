@@ -102,7 +102,7 @@ test.describe("dashboard prompt composer", () => {
     await expectToolbarFits(dialog, "Enhance prompt");
 
     await input.fill(SMOKE_PROMPT);
-    await dialog.getByRole("button", { name: "Create project" }).click();
+    await dialog.getByRole("button", { name: "Start", exact: true }).click();
 
     await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
   });
