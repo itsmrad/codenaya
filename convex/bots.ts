@@ -1,0 +1,158 @@
+import { v } from "convex/values";
+
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { assertModelChoice } from "./aiProviders";
+import { verifyAuth } from "./auth";
+import { stopRunsOfBot } from "./botRuns";
+import { appError } from "./errors";
+import { MAX_PROJECT_CONNECTIONS } from "./integrations";
+import { getOwnedProject } from "./projects";
+import schema, { botFieldsValidator } from "./schema";
+import { resolveProjectSkills } from "./skills";
+import { MAX_BOTS_PER_PROJECT, validateBot } from "../src/features/bots/limits";
+
+/** The bots an owner sets up in a project (ADR 0017). Their runs are in `botRuns.ts`. */
+
+const botValidator = schema.tables.bots.validator.extend({
+  _id: v.id("bots"),
+  _creationTime: v.number(),
+});
+
+/** The owner's bot and its project; a bot whose project is being deleted counts as gone. */
+export async function getOwnedBot(ctx: QueryCtx | MutationCtx, botId: Id<"bots">, ownerId: string) {
+  const bot = await ctx.db.get("bots", botId);
+  if (!bot || bot.ownerId !== ownerId) throw appError("NOT_FOUND", "Bot not found");
+  return { bot, project: await getOwnedProject(ctx, bot.projectId, ownerId) };
+}
+
+type BotFields = typeof botFieldsValidator.type;
+
+/** `fields`, trimmed and without repeated names, or an error naming what is wrong. */
+function parseFields(fields: BotFields): BotFields {
+  const parsed = {
+    ...fields,
+    name: fields.name.trim(),
+    instructions: fields.instructions.trim(),
+    toolNames: [...new Set(fields.toolNames)],
+    skillKeys: [...new Set(fields.skillKeys)],
+    connectionIds: [...new Set(fields.connectionIds)],
+  };
+  const error = validateBot(parsed);
+  if (error) throw appError("INVALID_ARGUMENT", error);
+  return parsed;
+}
+
+/** Refuses a model, skill or connection the project's owner can't use there. */
+async function assertPicks(
+  ctx: MutationCtx,
+  project: Doc<"projects">,
+  picks: Partial<Pick<BotFields, "model" | "skillKeys" | "connectionIds">>,
+) {
+  if (picks.model) await assertModelChoice(ctx, picks.model, project.ownerId);
+  if (picks.skillKeys?.length) {
+    const known = new Set<string>((await resolveProjectSkills(ctx, project)).map((skill) => skill.key));
+    if (picks.skillKeys.some((key) => !known.has(key))) {
+      throw appError("INVALID_ARGUMENT", "A selected skill isn't available in this project");
+    }
+  }
+  if (picks.connectionIds?.length) {
+    const links = await ctx.db
+      .query("projectConnections")
+      .withIndex("by_project", (q) => q.eq("projectId", project._id))
+      .take(MAX_PROJECT_CONNECTIONS);
+    const known = new Set(links.map((link) => link._id));
+    if (picks.connectionIds.some((id) => !known.has(id))) {
+      throw appError("INVALID_ARGUMENT", "A selected connection isn't linked to this project");
+    }
+  }
+}
+
+/** The project's bots, oldest first. */
+export const list = query({
+  args: { projectId: v.id("projects") },
+  returns: v.array(botValidator),
+  handler: async (ctx, { projectId }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    return await ctx.db
+      .query("bots")
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+      .take(MAX_BOTS_PER_PROJECT);
+  },
+});
+
+export const get = query({
+  args: { botId: v.id("bots") },
+  returns: botValidator,
+  handler: async (ctx, { botId }) => {
+    const identity = await verifyAuth(ctx);
+    return (await getOwnedBot(ctx, botId, identity.subject)).bot;
+  },
+});
+
+export const create = mutation({
+  args: botFieldsValidator.extend({ projectId: v.id("projects") }).fields,
+  returns: v.id("bots"),
+  handler: async (ctx, { projectId, ...input }) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, projectId, identity.subject);
+    const fields = parseFields(input);
+    await assertPicks(ctx, project, fields);
+
+    const existing = await ctx.db
+      .query("bots")
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+      .take(MAX_BOTS_PER_PROJECT);
+    if (existing.length === MAX_BOTS_PER_PROJECT) {
+      throw appError("LIMIT_EXCEEDED", `A project can have at most ${MAX_BOTS_PER_PROJECT} bots`);
+    }
+
+    return await ctx.db.insert("bots", {
+      ...fields,
+      projectId,
+      ownerId: project.ownerId,
+      consecutiveFailures: 0,
+      updatedAt: Date.now(),
+    });
+  },
+});
+
+/**
+ * Changes the given fields. Only the picks being changed are checked against
+ * the project, so a skill or connection removed since doesn't block a rename.
+ */
+export const update = mutation({
+  args: botFieldsValidator.partial().extend({ botId: v.id("bots") }).fields,
+  returns: v.null(),
+  handler: async (ctx, { botId, ...changes }) => {
+    const identity = await verifyAuth(ctx);
+    const { bot, project } = await getOwnedBot(ctx, botId, identity.subject);
+    const { name, mark, instructions, model, toolNames, skillKeys, connectionIds, creditsPerRun, creditsPerDay, enabled } = bot;
+    const fields = parseFields({
+      name, mark, instructions, model, toolNames, skillKeys, connectionIds, creditsPerRun, creditsPerDay, enabled,
+      ...changes,
+    });
+    await assertPicks(ctx, project, changes);
+
+    await ctx.db.patch("bots", botId, {
+      ...fields,
+      ...(fields.enabled && !bot.enabled ? { consecutiveFailures: 0 } : {}),
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
+/** Deletes a bot and stops its run. Its past runs stay, so a chain's limits still count them. */
+export const remove = mutation({
+  args: { botId: v.id("bots") },
+  returns: v.null(),
+  handler: async (ctx, { botId }) => {
+    const identity = await verifyAuth(ctx);
+    const { bot } = await getOwnedBot(ctx, botId, identity.subject);
+    await stopRunsOfBot(ctx, bot);
+    await ctx.db.delete("bots", botId);
+    return null;
+  },
+});

@@ -18,6 +18,7 @@ import {
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
+import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { normalizeWaitlistEmail } from "./waitlist";
 import { markConnectionsRemoving } from "./sandboxConnections";
@@ -179,6 +180,7 @@ export const markDeleted = internalMutation({
     }
 
     await markBillingDeleted(ctx, clerkUserId, now);
+    await stopOwnerBotRuns(ctx, clerkUserId);
     await markConnectionsRemoving(ctx, clerkUserId, now);
 
     // Hide the first page of projects (and their share links) in this same
@@ -211,6 +213,8 @@ async function hideProjects(
     if (project.deletingAt === undefined) {
       await ctx.db.patch("projects", project._id, { deletingAt: now });
       await bumpEnvGeneration(ctx, project._id);
+      // `markDeleted` stopped the owner's runs, but one may have started here since.
+      await stopProjectBotRuns(ctx, project._id);
     }
     for (const status of ["published", "unlisted"] as const) {
       const entry = await ctx.db
