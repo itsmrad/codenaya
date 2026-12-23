@@ -82,7 +82,7 @@ const ShowcasePage = () => {
           <li className="flex items-center p-6 md:p-8">
             <Link
               href="/"
-              className="group inline-flex h-10 items-center gap-2 rounded-md bg-brand px-5 text-sm font-medium whitespace-nowrap text-brand-foreground shadow-[inset_0_-4px_8px_rgb(0_0_0/0.12),0_1px_2px_rgb(232_130_79/0.4)] transition-colors hover:bg-brand/90"
+              className="group inline-flex h-10 items-center gap-2 rounded-md bg-primary px-5 text-sm font-medium whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary/90"
             >
               Start building
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />

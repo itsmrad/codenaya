@@ -25,7 +25,7 @@ import {
 } from "@/components/icons";
 import { monoLabel } from "@/components/grid";
 import { fadeUp, staggerDelay } from "@/lib/motion";
-import { type AgentStep, BUILD_VERIFIED, formatDuration } from "@/lib/shared";
+import { type AgentStep, BUILD_VERIFIED, closeOpenSteps, formatDuration, unfinishedLabel, unfinishedStep } from "@/lib/shared";
 import { type Colors, font, useColors } from "@/lib/theme";
 
 // ponytail: labels and row merging are ported from the web's agent-run.tsx
@@ -107,7 +107,12 @@ const toRows = (steps: AgentStep[]): Row[] => {
 
 const rowLabel = (row: Row, live: boolean) => {
   const meta = toolMeta(row.step.tool);
-  const verb = live ? meta.running : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
+  const unfinished = unfinishedStep(row.step);
+  const verb = live
+    ? meta.running
+    : unfinished
+      ? unfinishedLabel(unfinished, meta.running)
+      : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
   if (row.step.tool === "readFiles" && row.targets.length > 1) {
     return `${verb} ${row.targets.length} files`;
   }
@@ -255,7 +260,8 @@ function StepRow({
   const Icon = meta.icon;
   const tool = row.step.tool ?? "";
   const running = live && row.step.status === "running";
-  const failed = row.step.status === "error";
+  const stopped = unfinishedStep(row.step) === "stopped";
+  const failed = row.step.status === "error" && !stopped;
   const verified = tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   const tint = failed ? c.destructive : verified ? c.success : toolTint(tool, c);
   // A file step reads as its path (the renamed-to one for a rename); others as their label.
@@ -263,7 +269,8 @@ function StepRow({
   const more = path && tool !== "renameFile" ? row.targets.length - 1 : 0;
   const open = path && tool !== "deleteFiles" && onOpenFile ? () => onOpenFile(path) : undefined;
   const result =
-    tool === "checkBuild" ? (failed ? "failed" : verified ? "passed" : row.step.text || "checked")
+    stopped ? (path ? "stopped" : undefined)
+    : tool === "checkBuild" ? (failed ? "failed" : verified ? "passed" : row.step.text || "checked")
     : path ? (running ? meta.running : meta.done).toLowerCase()
     : undefined;
 
@@ -313,7 +320,7 @@ function StepRow({
  * timer while running, then a one-line summary that expands to every step.
  */
 export function AgentRun({
-  steps,
+  steps: recordedSteps,
   status,
   stalled = false,
   defaultOpen,
@@ -329,6 +336,8 @@ export function AgentRun({
 }) {
   const c = useColors();
   const live = status === "processing" && !stalled;
+  // Replies stored before endings closed their steps can still have open ones.
+  const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, false);
   const [open, setOpen] = useState(defaultOpen ?? false);
   // Mounted mid-run: the summary settles in when it ends. History stays still.
   const [startedLive] = useState(live);
@@ -341,7 +350,7 @@ export function AgentRun({
     setBatch({ count: rows.length, start: Math.min(batch.count, rows.length) });
   }
   const toolSteps = steps.filter((step) => step.kind === "tool");
-  const errors = toolSteps.filter((step) => step.status === "error").length;
+  const errors = toolSteps.filter((step) => step.status === "error" && unfinishedStep(step) !== "stopped").length;
   const changed = new Set(
     toolSteps
       .filter((step) => toolMeta(step.tool).writes && step.status === "done")

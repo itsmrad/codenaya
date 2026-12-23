@@ -18,7 +18,10 @@ import {
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
+import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
 import { bumpEnvGeneration } from "./runtimeHandles";
+import { normalizeWaitlistEmail } from "./waitlist";
+import { markConnectionsRemoving } from "./sandboxConnections";
 
 /**
  * Users mirrored from Clerk.
@@ -30,6 +33,7 @@ import { bumpEnvGeneration } from "./runtimeHandles";
 
 const profileFields = {
   email: v.optional(v.string()),
+  emailVerified: v.optional(v.boolean()),
   name: v.optional(v.string()),
   imageUrl: v.optional(v.string()),
 };
@@ -61,6 +65,7 @@ export const ensureCurrent = mutation({
     const existing = await getByClerkUserId(ctx, identity.subject);
     if (existing) return existing._id;
 
+    // The webhook sets `emailVerified`.
     return await ctx.db.insert("users", {
       clerkUserId: identity.subject,
       email: identity.email,
@@ -99,6 +104,16 @@ export const upsertFromClerk = internalMutation({
       // Replace, not patch, so a field cleared in Clerk is cleared here too.
       await ctx.db.replace("users", existing._id, { clerkUserId, ...profile });
     } else {
+      // A row from ensureCurrent is newer than the sign-up event that follows
+      // it, but the event still knows the status of the same address.
+      if (
+        !existing.deletedAt &&
+        existing.emailVerified === undefined &&
+        profile.emailVerified &&
+        profile.email === existing.email
+      ) {
+        await ctx.db.patch("users", existing._id, { emailVerified: true });
+      }
       return;
     }
 
@@ -141,6 +156,16 @@ export const markDeleted = internalMutation({
     const existing = await getByClerkUserId(ctx, clerkUserId);
 
     if (existing) {
+      // Here, not in the purge: the tombstone keeps no email. The row goes
+      // whichever account it names, since the address belongs to this user.
+      const { email, emailVerified } = existing;
+      if (email && emailVerified) {
+        const waitlist = await ctx.db
+          .query("proWaitlist")
+          .withIndex("by_email", (q) => q.eq("email", normalizeWaitlistEmail(email)))
+          .take(CASCADE_BATCH_SIZE);
+        await deleteRows(ctx, "proWaitlist", waitlist);
+      }
       await ctx.db.replace("users", existing._id, {
         clerkUserId,
         deletedAt: existing.deletedAt ?? now,
@@ -155,6 +180,8 @@ export const markDeleted = internalMutation({
     }
 
     await markBillingDeleted(ctx, clerkUserId, now);
+    await stopOwnerBotRuns(ctx, clerkUserId);
+    await markConnectionsRemoving(ctx, clerkUserId, now);
 
     // Hide the first page of projects (and their share links) in this same
     // transaction; a larger account continues from a cursor in the purge.
@@ -186,6 +213,8 @@ async function hideProjects(
     if (project.deletingAt === undefined) {
       await ctx.db.patch("projects", project._id, { deletingAt: now });
       await bumpEnvGeneration(ctx, project._id);
+      // `markDeleted` stopped the owner's runs, but one may have started here since.
+      await stopProjectBotRuns(ctx, project._id);
     }
     for (const status of ["published", "unlisted"] as const) {
       const entry = await ctx.db
@@ -205,7 +234,9 @@ async function hideProjects(
 /**
  * Deletes everything a user owns, one bounded batch per run, rescheduling
  * itself until nothing is left. Tables that store user-owned data must be
- * added here (project-scoped tables belong in `projectCascade.ts`).
+ * added here (project-scoped tables belong in `projectCascade.ts`). Not here on
+ * purpose: `sandboxConnections`, whose rows `markDeleted` marks for removal and
+ * which must outlive this purge until their sandboxes are stopped.
  */
 export const purgeUserData = internalMutation({
   // `cursor` is set while the projects are still being hidden (see `hideProjects`).
@@ -359,6 +390,19 @@ async function purgeUserDataBatch(
     .withIndex("by_userId_and_name_and_at", (q) => q.eq("userId", userId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "activationEvents", activationEvents)) return false;
+
+  // Matched by user ID.
+  const waitlist = await ctx.db
+    .query("proWaitlist")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "proWaitlist", waitlist)) return false;
+
+  const promoClaims = await ctx.db
+    .query("promoClaims")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "promoClaims", promoClaims)) return false;
 
   return true;
 }

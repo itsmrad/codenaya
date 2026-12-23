@@ -19,13 +19,19 @@ vi.mock("@/lib/convex-client", () => ({
     mutation: mocks.mutation,
   },
 }));
-// Expose the job handler directly; steps run inline.
+// Expose the job handler directly, with its config for `onFailure`; steps run inline.
 vi.mock("@/inngest/client", () => ({
-  inngest: { createFunction: (_config: unknown, handler: unknown) => handler },
+  inngest: {
+    createFunction: (config: unknown, handler: object) => Object.assign(handler, { config }),
+  },
 }));
 
+import { NonRetriableError } from "inngest";
+
 import { importGithubRepo } from "./import-github-repo";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 import { MAX_IMPORT_BYTES } from "../server/github-archive";
+import { userError } from "../server/user-error";
 
 type Entry = { path: string; body?: string; type?: "File" | "Directory"; size?: number };
 
@@ -66,6 +72,8 @@ const created = (name: string) =>
       args.files ? args.files.map((file: object) => [fn, { ...args, ...file }]) : [[fn, args]]
     )
     .filter(([, args]) => args.name === name);
+
+const completed = () => mocks.mutation.mock.calls.find(([, args]) => args.status === "completed")?.[1];
 
 const batches = () => mocks.mutation.mock.calls.filter(([, args]) => args.files).map(([, args]) => args);
 
@@ -189,6 +197,153 @@ describe("importGithubRepo", () => {
 
     expect(created("big.json")).toHaveLength(0);
     expect(created("README.md")).toHaveLength(1);
+    expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["big.json"], skippedCount: 1 });
+  });
+
+  it("lists only the first skipped files and counts them all", async () => {
+    const body = "x".repeat(901 * 1024);
+    fetchMock.mockResolvedValue(
+      new Response(tarball(Array.from({ length: 51 }, (_, i) => ({ path: `big${i}`, body }))))
+    );
+
+    await runJob();
+
+    expect(completed()?.importInfo.skippedFiles).toHaveLength(50);
+    expect(completed()?.importInfo.skippedCount).toBe(51);
+  }, 30_000);
+
+  const png = "\x89PNG\x00\x00\x01";
+  const binaryArchive = (paths = ["logo.png"]) =>
+    new Response(tarball([...paths.map((path) => ({ path, body: png })), { path: "README.md", body: "# hi" }]));
+
+  const stubBinaryUpload = (
+    upload: (attempt: number) => Response | Promise<Response>,
+    paths?: string[],
+  ) => {
+    let attempts = 0;
+    fetchMock.mockImplementation(async (input: string | Request) =>
+      input instanceof Request ? upload(++attempts) : binaryArchive(paths)
+    );
+    mocks.mutation.mockImplementation(async (_fn, args) =>
+      args.name ? `id:${args.name}` : args.projectId ? { deleted: 0, done: true } : "https://upload.example/"
+    );
+    return () => attempts;
+  };
+
+  const settleJob = async () => {
+    let outcome: { value?: unknown; error?: unknown } | undefined;
+    const pending = runJob().then(
+      (value) => { outcome = { value }; },
+      (error) => { outcome = { error }; },
+    );
+    for (let i = 0; i < 600 && !outcome; i++) await vi.advanceTimersByTimeAsync(1_000);
+    await pending;
+    if (!outcome) throw new Error("import did not finish");
+    return outcome;
+  };
+
+  it("stores a binary whose upload takes longer than ky's 10 s default", async () => {
+    vi.useFakeTimers();
+    try {
+      stubBinaryUpload(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 11_000));
+        return Response.json({ storageId: "storage_1" });
+      });
+
+      const pending = runJob();
+      await vi.advanceTimersByTimeAsync(11_000);
+      await expect(pending).resolves.toMatchObject({ success: true });
+      expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a failed binary upload without restarting the import", async () => {
+    const attempts = stubBinaryUpload((attempt) =>
+      attempt < 2 ? new Response("no", { status: 400 }) : Response.json({ storageId: "storage_1" })
+    );
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(attempts()).toBe(2);
+    expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
+    expect(fetchMock.mock.calls.filter(([input]) => !(input instanceof Request))).toHaveLength(1);
+  });
+
+  it("skips a binary that still fails after retries, and names it", async () => {
+    stubBinaryUpload(() => new Response("no", { status: 400 }));
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(created("logo.png")).toHaveLength(0);
+    expect(created("README.md")).toHaveLength(1);
+    expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["logo.png"], skippedCount: 1 });
+  });
+
+  it("skips one stuck binary and still imports the rest", async () => {
+    vi.useFakeTimers();
+    try {
+      stubBinaryUpload(() => new Promise(() => {}));
+      const outcome = await settleJob();
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.value).toMatchObject({ success: true });
+      expect(created("logo.png")).toHaveLength(0);
+      expect(created("README.md")).toHaveLength(1);
+      expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["logo.png"], skippedCount: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the import when stuck binaries use up the upload budget", async () => {
+    vi.useFakeTimers();
+    try {
+      stubBinaryUpload(() => new Promise(() => {}), ["a.png", "b.png", "c.png"]);
+      const started = Date.now();
+      const outcome = await settleJob();
+      expect(Date.now() - started).toBeLessThan(300_000);
+      expect(outcome.error).toMatchObject({
+        message: expect.stringContaining("could not be stored in time"),
+      });
+      expect(completed()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15_000);
+
+  it("fails a missing repository at once, naming it", async () => {
+    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
+
+    await expect(runJob()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("Couldn't find octocat/Hello-World on GitHub."),
+    });
+  });
+
+  const storedError = async (error: unknown, fromStep = true) => {
+    const { onFailure } = (importGithubRepo as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config;
+    await onFailure({
+      error: asOnFailureReceives(error, { fromStep }),
+      event: { data: { event: { data: { projectId: "p1" } } } },
+      step: { run: (_name: string, fn: () => unknown) => fn() },
+    });
+    return mocks.mutation.mock.calls.at(-1)?.[1].error;
+  };
+
+  it.each([
+    ["a missing repository", userError("Couldn't find octocat/Hello-World on GitHub. Check the address, and that your GitHub account can read it."), "Couldn't find octocat/Hello-World on GitHub. Check the address, and that your GitHub account can read it."],
+    ["an oversized repository", userError("Repositories over 5000 files or 100 MB can't be imported"), "Repositories over 5000 files or 100 MB can't be imported"],
+  ])("stores the reason the import failed for %s", async (_case, error, stored) => {
+    expect(await storedError(error, false)).toBe(stored);
+    expect(await storedError(error, true)).toBe(stored);
+  });
+
+  it.each([
+    ["missing config", new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured")],
+    ["a GitHub download error", new Error("GitHub archive download failed: 403")],
+    ["a network error", new Error("socket hang up")],
+  ])("keeps %s out of the UI", async (_case, error) => {
+    expect(await storedError(error, false)).toBeUndefined();
+    expect(await storedError(error, true)).toBeUndefined();
   });
 
   it("fails the step when a batch write fails, so the retry re-imports from clean", async () => {

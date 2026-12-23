@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getChangedFiles } from "./file-tree";
+import { getChangedFiles, getRemovedPaths, isRemovablePath } from "./file-tree";
 
 describe("getChangedFiles", () => {
   const synced = new Map([
@@ -29,4 +29,20 @@ describe("getChangedFiles", () => {
       { path: "src/new.ts", content: "" },
     ]);
   });
+});
+
+describe("getRemovedPaths", () => {
+  it("returns synced paths the project no longer has, and never one it did not sync", () => {
+    const synced = new Map([["a.ts", "a"], ["b.ts", "b"], ["failed.ts", undefined]]);
+    expect(getRemovedPaths([{ path: "a.ts" }, { path: "new.ts" }], synced)).toEqual(["b.ts", "failed.ts"]);
+  });
+
+  it.each(["", ".", "./", "/", "/etc/passwd", "..", "../x", "a/../b", "a//b", "a/", "a\nb", "a\0b"])(
+    "refuses %j",
+    (path) => expect(isRemovablePath(path)).toBe(false),
+  );
+
+  it.each(["a.ts", "src/app/[id]/page.tsx", "it's $(here).ts", "-rf", ".env"])("accepts %j", (path) =>
+    expect(isRemovablePath(path)).toBe(true),
+  );
 });

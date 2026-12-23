@@ -46,11 +46,14 @@ import {
   FILE_WRITE_TOOLS,
   STALLED_RUN_MS,
   TURN_HEARTBEAT_ID,
+  closeOpenSteps,
   fixedBuildErrors,
   lastRunActivity,
   previewErrorsNote,
   runWaitHint,
   runWrittenPaths,
+  unfinishedLabel,
+  unfinishedStep,
 } from "../agent-steps";
 import { useRunChanges } from "../hooks/use-checkpoints";
 import { LineDelta, RunDiffDialog, totalDelta } from "./run-diff-dialog";
@@ -136,8 +139,13 @@ const toRows = (steps: AgentStep[]): Row[] => {
 
 const rowLabel = (row: Row, live: boolean) => {
   const meta = toolMeta(row.step.tool);
+  const unfinished = unfinishedStep(row.step);
   // A passing check records what it verified ("Static checks passed").
-  const verb = live ? meta.running : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
+  const verb = live
+    ? meta.running
+    : unfinished
+      ? unfinishedLabel(unfinished, meta.running)
+      : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
   if (row.step.tool === "delegateTasks") {
     const count = row.targets.length;
     return `${verb} ${count} ${count === 1 ? "task" : "tasks"}`;
@@ -308,7 +316,7 @@ const StepRow = ({
   }
   const { icon: Icon } = toolMeta(row.step.tool);
   const running = live && row.step.status === "running";
-  const failed = row.step.status === "error";
+  const failed = row.step.status === "error" && unfinishedStep(row.step) !== "stopped";
   const verified = row.step.tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   return (
     <div className={cn(entryClass)} style={entry}>
@@ -358,14 +366,17 @@ const StepRow = ({
 export const AgentRunLog = ({
   steps,
   live,
+  failed = false,
   onOpenFile,
 }: {
   steps: AgentStep[];
   live: boolean;
+  /** The task failed, so a step it left open failed too. */
+  failed?: boolean;
   onOpenFile?: (path: string) => void;
 }) => (
   <div className="relative before:absolute before:inset-y-1 before:left-[12.5px] before:w-px before:bg-border">
-    {toRows(steps).map((row) => (
+    {toRows(live ? steps : closeOpenSteps(steps, failed)).map((row) => (
       <StepRow key={row.key} row={row} live={live} onOpenFile={onOpenFile} />
     ))}
   </div>
@@ -510,6 +521,8 @@ interface AgentRunProps {
   model?: string;
   /** Processing, but silent for too long (see `useRunStalled`). */
   stalled?: boolean;
+  /** The run failed rather than answering, so a step it left open failed too. */
+  failed?: boolean;
   onOpenFile?: (path: string) => void;
   /**
    * What the open preview reports, for the latest run only (#223). `sending`:
@@ -534,12 +547,13 @@ interface AgentRunProps {
  * the run is going and collapsed to a one-line summary once it finishes.
  */
 export const AgentRun = ({
-  steps,
+  steps: recordedSteps,
   status,
   startedAt,
   completedAt,
   model,
   stalled = false,
+  failed = false,
   onOpenFile,
   previewErrors,
   checkpointId,
@@ -549,6 +563,8 @@ export const AgentRun = ({
   messageId,
 }: AgentRunProps) => {
   const live = status === "processing" && !stalled;
+  // Replies stored before endings closed their steps can still have open ones.
+  const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, failed);
   const [open, setOpen] = useState(live);
   const [showAll, setShowAll] = useState(false);
   const toggled = useRef(false);
@@ -575,7 +591,8 @@ export const AgentRun = ({
   const toolSteps = steps.filter((step) => step.kind === "tool");
   // Failed checks the agent later fixed are reported as a fixed build, not as errors.
   const fixed = fixedBuildErrors(toolSteps);
-  const errors = toolSteps.filter((step) => step.status === "error").length - fixed;
+  const errors =
+    toolSteps.filter((step) => step.status === "error" && unfinishedStep(step) !== "stopped").length - fixed;
   const changed = new Set(
     toolSteps
       .filter((step) => FILE_WRITE_TOOLS.has(step.tool ?? "") && step.status === "done")

@@ -43,7 +43,6 @@ export const LandingFaq = () => (
     <div className="grid lg:grid-cols-[2fr_3fr]">
       <div className="border-border lg:border-r">
         <SectionHeader
-          index={5}
           label="FAQ"
           title="Before your"
           accent="first prompt"

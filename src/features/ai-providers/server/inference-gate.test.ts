@@ -1,9 +1,9 @@
 import type { Middleware } from "inngest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ requireRunAllowed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireRunAllowed: vi.fn(), query: vi.fn() }));
 
-vi.mock("@/lib/convex-client", () => ({ convex: {} }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query } }));
 vi.mock("./resolve-run-model", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./resolve-run-model")>()),
   requireRunAllowed: mocks.requireRunAllowed,
@@ -18,13 +18,15 @@ import {
 } from "./inference-gate";
 import { ModelChoiceError } from "./resolve-run-model";
 
-const RUN = { internalKey: "ik", projectId: "p1" as never, source: "platform" as const };
+const ACCOUNT = { internalKey: "ik", projectId: "p1" as never, source: "platform" as const };
+const RUN = { ...ACCOUNT, messageId: "m1" as never };
 const middleware = new InferenceGateMiddleware({ client: {} as never });
 const start = (stepType: Middleware.StepType = "ai.infer", memoized = false) =>
   middleware.transformStepInput({ stepInfo: { stepType, memoized } } as Middleware.TransformStepInputArgs);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.query.mockResolvedValue({ status: "processing" });
   vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
@@ -42,13 +44,37 @@ describe("inference gate", () => {
     await gate.run(() => Promise.all([start(), start()]));
     vi.advanceTimersByTime(APPROVAL_FRESH_MS - 1);
     await gate.run(start);
-    expect(mocks.requireRunAllowed.mock.calls).toEqual([[RUN]]);
+    expect(mocks.requireRunAllowed.mock.calls).toEqual([[ACCOUNT]]);
 
     mocks.requireRunAllowed.mockRejectedValue(new ModelChoiceError("On hold.", 402));
     vi.advanceTimersByTime(1);
     await expect(gate.run(start)).rejects.toThrow(new InferenceRefusedError("On hold."));
     expect(gate.refusal()).toBe("On hold.");
     expect(gate.signal.aborted).toBe(true);
+  });
+
+  it("reads the reply before every inference, also inside a fresh approval, and refuses once it ended", async () => {
+    const gate = createInferenceGate(RUN);
+    await gate.run(start);
+    await gate.run(() => start("ai.infer", true));
+    expect(mocks.query).toHaveBeenCalledOnce();
+    expect(gate.replyEnded()).toBe(false);
+
+    mocks.query.mockResolvedValue({ status: "cancelled" });
+    await expect(gate.run(start)).rejects.toBeInstanceOf(InferenceRefusedError);
+    expect(gate.replyEnded()).toBe(true);
+    expect(gate.signal.aborted).toBe(true);
+    expect(mocks.requireRunAllowed).toHaveBeenCalledOnce();
+  });
+
+  it("decides nothing when the reply can't be read", async () => {
+    const gate = createInferenceGate(RUN);
+    mocks.query.mockRejectedValue(new Error("Convex down"));
+    const failed = Promise.allSettled([gate.run(start)]);
+    await vi.runAllTimersAsync();
+    expect(await failed).toMatchObject([{ status: "rejected", reason: expect.any(AccessUnconfirmedError) }]);
+    expect(gate.replyEnded()).toBe(false);
+    expect(gate.signal.aborted).toBe(false);
   });
 
   it("waits out a brief failed read", async () => {

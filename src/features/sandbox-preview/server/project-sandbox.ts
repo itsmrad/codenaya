@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { killTreeCommand, SHORT_CALL_MS, stopDevServers } from "./dev-server";
 import { DEFAULT_E2B_TEMPLATE } from "./provider/e2b";
 import { type FanoutHealth, killListed, listAll } from "./provider/fanout";
-import { listCommands } from "./provider/helpers";
+import { listCommands, runOrThrow } from "./provider/helpers";
 import { toPublicSandboxId } from "./provider/ids";
 import type { Sandbox as SeamSandbox, SandboxProvider } from "./provider/types";
 
@@ -87,6 +88,22 @@ export const killProjectPreviews = async (
 /** `files` under `dir`, as one `writeFiles` batch for the provider seam. */
 export const projectFileEntries = (files: ProjectFile[], dir = WORK_DIR) =>
   files.map((file) => ({ path: `${dir}/${file.path}`, data: file.content }));
+
+// Files only: a directory is left alone, and only parents this emptied go (never recursively).
+const REMOVE_LISTED =
+  'while IFS= read -r p; do if [ ! -d "$p" ] || [ -L "$p" ]; then rm -f -- "$p" || exit 1; fi; ' +
+  'case "$p" in */*) rmdir -p --ignore-fail-on-non-empty -- "${p%/*}" 2>/dev/null || true;; esac; ' +
+  'done < "$REMOVED_LIST"; rm -f -- "$REMOVED_LIST"';
+
+/**
+ * Deletes project files from `dir`. The paths travel as data in a list file, so
+ * none is ever part of a shell string. Callers check them with `isRemovablePath`.
+ */
+export const removeProjectFiles = async (sandbox: SeamSandbox, paths: string[], dir = WORK_DIR) => {
+  const list = `/tmp/codenaya-removed-${randomUUID()}`;
+  await sandbox.writeFiles([{ path: list, data: `${paths.join("\n")}\n` }]);
+  await runOrThrow(sandbox, REMOVE_LISTED, { cwd: dir, envs: { REMOVED_LIST: list }, timeoutMs: 60_000 });
+};
 
 /**
  * Stops every command an earlier boot left running (install, dev server,

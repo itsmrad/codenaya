@@ -22,7 +22,7 @@ export const customTheme = EditorView.theme({
   },
   ".cm-scroller": {
     scrollbarWidth: "thin",
-    scrollbarColor: "#3f3f46 transparent",
+    scrollbarColor: "var(--input) transparent",
   },
   // Tooltips (selection actions, quick edit, autocomplete) use the app's popover tokens.
   ".cm-tooltip": {
@@ -32,77 +32,98 @@ export const customTheme = EditorView.theme({
   },
 })
 
-// Brand caret in the dark theme only: --brand is too faint on the light
-// background, where lightEditorTheme's accessible cursor colour applies.
-export const darkCursorTheme = EditorView.theme({
-  ".cm-cursor, .cm-dropCursor": {
-    borderLeftColor: "var(--brand) !important",
+// Day and night palettes derived from the scene colours. Every token colour is at
+// least 4.5:1 on the card and well surfaces, the active line and the selection
+// (theme-contrast.test.ts).
+export const EDITOR_PALETTES = {
+  day: {
+    ink: "#0e1526",
+    stone: "#55617a",
+    coral: "#a8341f",
+    malibu: "#1f5fbf",
+    whiskey: "#8a4b00",
+    chalky: "#7a5c00",
+    cyan: "#0b6a83",
+    sage: "#2f5d3a",
+    violet: "#7a4e7d",
+    invalid: "#b32b17",
+    cursor: "#1f6fd0",
+    selection: "#d6e7fa",
+    highlight: "#edf2f8",
   },
-}, { dark: true });
+  night: {
+    ink: "#dce8ff",
+    stone: "#93a4c7",
+    coral: "#e9a7a0",
+    malibu: "#7db8f4",
+    whiskey: "#ffb27a",
+    chalky: "#ffd23f",
+    cyan: "#7fd3d9",
+    sage: "#a8cf6a",
+    violet: "#cfa8d2",
+    invalid: "#ff8a75",
+    cursor: "#6fb1f2",
+    selection: "#213a61",
+    highlight: "#172445",
+  },
+};
 
-// One Dark's palette, darkened for light backgrounds: every token colour
-// reaches WCAG AA (>= 4.5:1) on the app background, active line and selection.
-const ink = "#383a42",
-  stone = "#5f626c",
-  coral = "#b02f37",
-  malibu = "#2c58bb",
-  whiskey = "#9c4800",
-  chalky = "#7a5c00",
-  cyan = "#0b6a83",
-  sage = "#2f6f1c",
-  violet = "#a0229e",
-  invalid = "#c4001a",
-  cursor = "#2563eb",
-  selection = "#dce5f5",
-  highlight = "#efebe5";
+type Palette = typeof EDITOR_PALETTES.day;
 
-const lightEditorTheme = EditorView.theme({
-  "&": { color: ink },
-  ".cm-content": { caretColor: cursor },
-  ".cm-cursor, .cm-dropCursor": { borderLeftColor: cursor },
+const editorColors = (p: Palette, dark: boolean) => EditorView.theme({
+  "&": { color: p.ink },
+  ".cm-content": { caretColor: p.cursor },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: p.cursor },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-    backgroundColor: selection,
+    backgroundColor: p.selection,
   },
-  ".cm-panels": { backgroundColor: highlight, color: ink },
-  ".cm-searchMatch": { backgroundColor: "#f5d76e66", outline: "1px solid #c9a227" },
-  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: "#f5d76e33" },
-  ".cm-activeLine": { backgroundColor: "#7a5c0010" },
-  ".cm-selectionMatch": { backgroundColor: "#2f6f1c1a" },
+  ".cm-panels": { backgroundColor: p.highlight, color: p.ink },
+  ".cm-searchMatch": { backgroundColor: `${p.chalky}33`, outline: `1px solid ${p.chalky}` },
+  ".cm-searchMatch.cm-searchMatch-selected": { backgroundColor: `${p.chalky}1a` },
+  ".cm-activeLine": { backgroundColor: `${p.malibu}10` },
+  ".cm-selectionMatch": { backgroundColor: `${p.sage}1a` },
   "&.cm-focused .cm-matchingBracket, &.cm-focused .cm-nonmatchingBracket": {
-    backgroundColor: "#2c58bb26",
+    backgroundColor: `${p.malibu}26`,
   },
-  ".cm-gutters": { color: stone, border: "none" },
-  ".cm-activeLineGutter": { backgroundColor: highlight },
-  ".cm-foldPlaceholder": { backgroundColor: "transparent", border: "none", color: stone },
+  ".cm-gutters": { color: p.stone, border: "none" },
+  ".cm-activeLineGutter": { backgroundColor: p.highlight },
+  ".cm-foldPlaceholder": { backgroundColor: "transparent", border: "none", color: p.stone },
   ".cm-tooltip-autocomplete": {
-    "& > ul > li[aria-selected]": { backgroundColor: highlight, color: ink },
+    "& > ul > li[aria-selected]": { backgroundColor: p.highlight, color: p.ink },
   },
-}, { dark: false });
+}, { dark });
 
-// Same tag-to-colour mapping as One Dark, so code reads alike in both themes.
-const lightHighlightStyle = HighlightStyle.define([
-  { tag: tags.keyword, color: violet },
-  { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: coral },
-  { tag: [tags.function(tags.variableName), tags.labelName], color: malibu },
-  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: whiskey },
-  { tag: [tags.definition(tags.name), tags.separator], color: ink },
+// One tag-to-colour mapping, so code reads alike in both themes.
+const highlightStyle = (p: Palette) => HighlightStyle.define([
+  { tag: tags.keyword, color: p.violet },
+  { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: p.coral },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: p.malibu },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: p.whiskey },
+  { tag: [tags.definition(tags.name), tags.separator], color: p.ink },
   {
     tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace],
-    color: chalky,
+    color: p.chalky,
   },
   {
     tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link, tags.special(tags.string)],
-    color: cyan,
+    color: p.cyan,
   },
-  { tag: [tags.meta, tags.comment], color: stone },
+  { tag: [tags.meta, tags.comment], color: p.stone },
   { tag: tags.strong, fontWeight: "bold" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
-  { tag: tags.link, color: stone, textDecoration: "underline" },
-  { tag: tags.heading, fontWeight: "bold", color: coral },
-  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: whiskey },
-  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: sage },
-  { tag: tags.invalid, color: invalid },
+  { tag: tags.link, color: p.stone, textDecoration: "underline" },
+  { tag: tags.heading, fontWeight: "bold", color: p.coral },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: p.whiskey },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: p.sage },
+  { tag: tags.invalid, color: p.invalid },
 ]);
 
-export const lightTheme = [lightEditorTheme, syntaxHighlighting(lightHighlightStyle)];
+export const lightTheme = [
+  editorColors(EDITOR_PALETTES.day, false),
+  syntaxHighlighting(highlightStyle(EDITOR_PALETTES.day)),
+];
+export const darkTheme = [
+  editorColors(EDITOR_PALETTES.night, true),
+  syntaxHighlighting(highlightStyle(EDITOR_PALETTES.night)),
+];

@@ -4,6 +4,7 @@ import type { EsbuildRecoveryStatus } from "../utils/esbuild-recovery";
 import {
   buildFlatFileList,
   getChangedFiles,
+  getRemovedPaths,
 } from "@/features/sandbox-preview/utils/file-tree";
 import {
   isBootPhase,
@@ -97,8 +98,11 @@ export const useSandbox = ({
   const syncPromiseRef = useRef<Promise<void>>(Promise.resolve());
   // Runs a debounced or retrying file sync now, so recovery can queue behind it (#776).
   const flushSyncRef = useRef<(() => void) | null>(null);
-  /** Path → content the sandbox already has, so a sync only sends real edits. */
-  const syncedContentRef = useRef(new Map<string, string>());
+  /**
+   * Path → content the sandbox already has, so a sync only sends real edits.
+   * Undefined after a failed sync: the write or removal may or may not have landed.
+   */
+  const syncedContentRef = useRef(new Map<string, string | undefined>());
   const bootFrameworkRef = useRef<ReturnType<typeof detectFrameworkFromFiles>>(null);
 
   /**
@@ -142,7 +146,7 @@ export const useSandbox = ({
 
         const flatFiles = buildFlatFileList(files);
         bootFrameworkRef.current = detectFrameworkFromFiles(flatFiles);
-        syncedContentRef.current = new Map(
+        syncedContentRef.current = new Map<string, string | undefined>(
           flatFiles.map((file) => [file.path, file.content]),
         );
 
@@ -344,7 +348,8 @@ export const useSandbox = ({
           return;
         }
         const changedFiles = getChangedFiles(flatFiles, syncedContentRef.current);
-        if (changedFiles.length === 0) {
+        const removed = getRemovedPaths(flatFiles, syncedContentRef.current);
+        if (changedFiles.length === 0 && removed.length === 0) {
           setSyncedFiles(files);
           return;
         }
@@ -358,6 +363,7 @@ export const useSandbox = ({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               files: changedFiles,
+              removed: removed.length > 0 ? removed : undefined,
             }),
             signal,
           });
@@ -374,6 +380,7 @@ export const useSandbox = ({
           for (const file of changedFiles) {
             syncedContentRef.current.set(file.path, file.content);
           }
+          for (const path of removed) syncedContentRef.current.delete(path);
 
           // After the boot stream ends, a failed reinstall reaches only this (#497).
           const failure = readInstallFailure(body, "npm install");
@@ -385,9 +392,12 @@ export const useSandbox = ({
           const { error } = failure;
           if (error) setAppError((prev) => mergeAppError(prev, error));
         } catch {
-          // The write may have landed anyway, so a revert must still be resent.
+          // The sync may have landed anyway, so a revert or a re-created file must
+          // still be sent, and an unacknowledged removal sent again.
           if (sandboxIdRef.current === sandboxId) {
-            for (const file of changedFiles) syncedContentRef.current.delete(file.path);
+            for (const path of [...changedFiles.map((file) => file.path), ...removed]) {
+              syncedContentRef.current.set(path, undefined);
+            }
           }
           if (cancelled || !isCurrent()) return;
           if (failures < 3) {
