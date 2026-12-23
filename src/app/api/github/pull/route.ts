@@ -11,6 +11,7 @@ import {
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import { settleStoredSync } from "@/features/projects/server/github-pull-request";
 import { currentFiles } from "@/features/projects/inngest/push-to-github";
 import { differsFromCommit } from "@/features/projects/inngest/pull-from-github";
 import { GITHUB_SYNC_CONFLICT } from "@/features/projects/constants";
@@ -61,8 +62,7 @@ export async function POST(request: Request) {
     return notFound;
   }
 
-  const sync = project.githubSync;
-  if (!sync) {
+  if (!project.githubSync) {
     return NextResponse.json(
       { error: "Export this project to GitHub first" },
       { status: 400 }
@@ -83,10 +83,13 @@ export async function POST(request: Request) {
   }
 
   const octokit = new Octokit({ auth: token });
+  let sync = project.githubSync;
   const [owner, repo] = sync.repo.split("/");
   let sha: string;
   let conflict: "unmerged" | "changed" | null = null;
   try {
+    // A merged or closed pull request changes what counts as already synced.
+    sync = await settleStoredSync(octokit, internalKey, project._id, sync);
     const { data: ref } = await octokit.rest.git.getRef({
       owner,
       repo,
@@ -138,24 +141,26 @@ async function pullConflict(
   sync: GithubSync,
   files: () => ReturnType<typeof currentFiles>
 ) {
-  // Changes pushed to the sync branch but not merged yet would be replaced.
+  // What was sent off the linked branch: to a pull request, or the sync branch.
+  const sent = sync.pullRequest?.headSha ?? sync.syncBranchSha;
+  // Changes sent but not merged yet would be replaced.
   // shortcut: a squash-merged sync branch reads as unmerged; the dialog's
   // overwrite still pulls. Compare trees if that confuses users.
-  if (sync.syncBranchSha) {
+  if (sent) {
     const { data: compare } = await octokit.rest.repos.compareCommitsWithBasehead({
       owner,
       repo,
-      basehead: `${sync.syncBranchSha}...${sha}`,
+      basehead: `${sent}...${sha}`,
       per_page: 1,
     });
     if (compare.status !== "ahead" && compare.status !== "identical") return "unmerged";
   }
-  // Compared with what was last pushed, the sync branch when it was used.
+  // Compared with what was last sent, wherever it went.
   const changed = await differsFromCommit(
     octokit,
     owner,
     repo,
-    sync.syncBranchSha ?? sync.lastSyncedSha,
+    sent ?? sync.lastSyncedSha,
     await files()
   );
   return changed ? "changed" : null;
