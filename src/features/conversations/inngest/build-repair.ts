@@ -229,7 +229,8 @@ export const repairBuild = async ({
     await killRepairSandboxes(options.runId).catch(async (error) => {
       console.error("[build-repair] could not stop the repair sandboxes", error);
       // At least the one this run knows; best effort, its provider reaps it anyway.
-      await provider.kill(target.nativeId).catch(() => {});
+      const known = [{ provider: provider.id, id: target.nativeId }];
+      await killListed(pool.providers, known, pool.health, "repair sandbox").catch(() => {});
     });
     return null;
   });
