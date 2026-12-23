@@ -4,11 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export type BuildSignalStatus = "idle" | "building" | "done";
 
-export interface ActiveRun {
-  steps?: unknown[];
-  status?: "processing" | "completed" | "cancelled" | string;
-  _id?: string;
-}
+/** The run going, whatever is known of it: only its presence counts. */
+export type ActiveRun = object;
 
 export const BUILD_SIGNAL_STORAGE_KEYS = {
   SOUND: "codenaya:build-sound-signal",
