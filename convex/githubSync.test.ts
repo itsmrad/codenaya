@@ -143,6 +143,27 @@ describe("GitHub sync state (#343)", () => {
     });
   });
 
+  test("moves the sync point only from the value the caller read", async () => {
+    const { t } = setup();
+    const { projectId } = await seedProject(t);
+    await link(t, projectId, 1);
+    const at = (lastSyncedSha: string) => ({ repo: "octocat/app", branch: "main", lastSyncedSha, lastSyncedAt: 1 });
+    const move = (to: string, expected: object) =>
+      t.mutation(api.system.setGithubSync, {
+        internalKey: INTERNAL_KEY,
+        projectId,
+        githubSync: at(to),
+        expected: expected as ReturnType<typeof at>,
+      });
+
+    // Key order is not a difference.
+    await move("s1", { lastSyncedAt: 1, lastSyncedSha: "s0", branch: "main", repo: "octocat/app" });
+    for (const stale of [at("s0"), { ...at("s1"), syncBranchSha: "x" }]) {
+      await expect(move("s2", stale)).rejects.toMatchObject({ data: expect.objectContaining({ code: "CONFLICT" }) });
+    }
+    expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.githubSync).toEqual(at("s1"));
+  });
+
   test("stores why a GitHub job failed until the next status", async () => {
     const { t } = setup();
     const { projectId } = await seedProject(t);

@@ -11,7 +11,7 @@ import {
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
-import { settlePullRequest } from "@/features/projects/server/github-pull-request";
+import { settleStoredSync } from "@/features/projects/server/github-pull-request";
 import { currentFiles } from "@/features/projects/inngest/push-to-github";
 import { differsFromCommit } from "@/features/projects/inngest/pull-from-github";
 import { GITHUB_SYNC_CONFLICT } from "@/features/projects/constants";
@@ -89,15 +89,7 @@ export async function POST(request: Request) {
   let conflict: "unmerged" | "changed" | null = null;
   try {
     // A merged or closed pull request changes what counts as already synced.
-    const settled = await settlePullRequest(octokit, sync);
-    if (settled !== sync) {
-      sync = settled;
-      await convex.mutation(api.system.setGithubSync, {
-        internalKey,
-        projectId: project._id,
-        githubSync: sync,
-      });
-    }
+    sync = await settleStoredSync(octokit, internalKey, project._id, sync);
     const { data: ref } = await octokit.rest.git.getRef({
       owner,
       repo,

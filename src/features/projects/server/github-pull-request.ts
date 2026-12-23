@@ -6,7 +6,11 @@
 import { RequestError, type Octokit } from "octokit";
 import { NonRetriableError } from "inngest";
 
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import { convex } from "@/lib/convex-client";
+import { getAppError } from "@/lib/convex-error";
+
+import { api } from "../../../../convex/_generated/api";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_SYNC_BRANCH } from "../constants";
 import { PR_BODY_MAX } from "../pull-request";
 
@@ -26,14 +30,67 @@ export async function branchHead(octokit: Octokit, owner: string, repo: string, 
   }
 }
 
+/** Saves the sync state unless it is no longer `expected`; false when it isn't. */
+export async function saveGithubSync(
+  internalKey: string,
+  projectId: Id<"projects">,
+  githubSync: GithubSync,
+  expected: GithubSync
+) {
+  try {
+    await convex.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync, expected });
+    return true;
+  } catch (error) {
+    if (getAppError(error)?.code === "CONFLICT") return false;
+    throw error;
+  }
+}
+
+export async function readGithubSync(internalKey: string, projectId: Id<"projects">) {
+  const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+  if (!project?.githubSync) {
+    throw new NonRetriableError("Project is not linked to a GitHub repository");
+  }
+  return project.githubSync;
+}
+
+/**
+ * Settles the stored sync state and saves the outcome. When something else
+ * saved first, that state is read and settled instead. The same object when
+ * nothing changed.
+ */
+export async function settleStoredSync(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">,
+  sync: GithubSync
+): Promise<GithubSync> {
+  const settled = await settlePullRequest(octokit, sync);
+  if (settled === sync || (await saveGithubSync(internalKey, projectId, settled, sync))) return settled;
+  return settleStoredSync(octokit, internalKey, projectId, await readGithubSync(internalKey, projectId));
+}
+
 /**
  * The sync state once GitHub's answer about the open pull request is known.
  * The same object while there is none or it is still open.
  */
-export async function settlePullRequest(octokit: Octokit, sync: GithubSync): Promise<GithubSync> {
+async function settlePullRequest(octokit: Octokit, sync: GithubSync): Promise<GithubSync> {
+  const [owner, repo] = sync.repo.split("/");
+  const { opening, ...rest } = sync;
+  if (opening) {
+    const { data } = await octokit.rest.pulls.list({
+      owner,
+      repo,
+      head: `${owner}:${opening.branch}`,
+      state: "all",
+      per_page: 1,
+    });
+    // Not there (yet): the job may still be at it, so its note stays.
+    if (data.length === 0) return sync;
+    sync = { ...rest, pullRequest: { number: data[0].number, url: data[0].html_url, ...opening } };
+  }
   const record = sync.pullRequest;
   if (!record) return sync;
-  const [owner, repo] = sync.repo.split("/");
   const { data: pull } = await octokit.rest.pulls.get({ owner, repo, pull_number: record.number });
   if (pull.state === "open") return sync;
 

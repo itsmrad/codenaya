@@ -26,7 +26,9 @@ import {
   explainGithubError,
   nothingToSend,
   publishPullRequest,
-  settlePullRequest,
+  readGithubSync,
+  saveGithubSync,
+  settleStoredSync,
 } from "../server/github-pull-request";
 
 interface PushToGithubEvent {
@@ -156,12 +158,11 @@ async function readPlan(octokit: Octokit, internalKey: string, projectId: Id<"pr
     })),
   });
   const plan = await read();
-  const settled = await settlePullRequest(octokit, plan.githubSync).catch((error) => {
-    throw explainGithubError(error, plan.githubSync.repo);
+  const sync = plan.githubSync;
+  const settled = await settleStoredSync(octokit, internalKey, projectId, sync).catch((error) => {
+    throw explainGithubError(error, sync.repo);
   });
-  if (settled === plan.githubSync) return clean(plan);
-  await convex.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync: settled });
-  return clean(await read());
+  return clean(settled === sync ? plan : await read());
 }
 
 type Plan = Awaited<ReturnType<typeof readPlan>>;
@@ -360,7 +361,7 @@ async function pushCommits(
     githubSync:
       target.branch === sync.branch
         ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
-        : { ...sync, syncBranchSha: head, syncBranchAt: plan.planAt },
+        : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
   });
 
   return { repo: sync.repo, branch: target.branch, commits: committed };
@@ -437,7 +438,11 @@ async function buildPullRequest(
   }
 }
 
-/** Publishes the prepared commit and records the pull request beside the old sync point. */
+/**
+ * Publishes the prepared commit and records the pull request beside the old
+ * sync point. Another push, pull or pull request may have run since the commit
+ * was prepared, or since a failed attempt; then this stops.
+ */
 async function openPullRequest(
   octokit: Octokit,
   internalKey: string,
@@ -445,15 +450,34 @@ async function openPullRequest(
   prepared: PreparedPullRequest
 ) {
   const { sync, branch, head, headAt, baseMoved } = prepared;
+  const sent = { branch, headSha: head, headAt, baseMoved };
+  const isOurs = (saved?: { branch: string; headSha: string }) =>
+    saved?.branch === branch && saved.headSha === head;
+
+  // An earlier attempt may have saved either of its two states.
+  const stored = await readGithubSync(internalKey, projectId);
+  if (stored.pullRequest && isOurs(stored.pullRequest)) {
+    return { repo: sync.repo, branch, url: stored.pullRequest.url };
+  }
+  const started = sync.pullRequest ? sync : { ...sync, opening: sent };
+  if (!isOurs(stored.opening) && !(await saveGithubSync(internalKey, projectId, started, sync))) {
+    throw new NonRetriableError("The project was synced meanwhile. Try again.");
+  }
+
   const pull = await publishPullRequest(octokit, prepared).catch((error) => {
     throw explainGithubError(error, sync.repo);
   });
 
-  await convex.mutation(api.system.setGithubSync, {
-    internalKey,
-    projectId,
-    githubSync: { ...sync, pullRequest: { ...pull, branch, headSha: head, headAt, baseMoved } },
-  });
+  const done = { ...sync, opening: undefined, pullRequest: { ...pull, ...sent } };
+  if (
+    !(await saveGithubSync(internalKey, projectId, done, started)) &&
+    // The draft or pull route may have found the new pull request first.
+    !isOurs((await readGithubSync(internalKey, projectId)).pullRequest)
+  ) {
+    throw new NonRetriableError(
+      `Pull request #${pull.number} was ${sync.pullRequest ? "updated" : "opened"}, but the project was synced meanwhile, so it is no longer followed here: ${pull.url}`
+    );
+  }
 
   return { repo: sync.repo, branch, url: pull.url };
 }
