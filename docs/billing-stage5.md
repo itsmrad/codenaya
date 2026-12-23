@@ -43,7 +43,10 @@ receipts stay pending until stage 8. Event names and order are never trusted: on
   A payment matching another customer's purchase is final and alerted: it never writes that
   purchase and never holds this customer's fence.
 - **Subscriptions.** Cancelled, expired and failed statuses end the row, `cancelAt` follows the
-  provider, `paidThrough` never shrinks, and a replay never reactivates an ended row.
+  provider, `paidThrough` never shrinks, and a replay never reactivates an ended row. An active
+  subscription to our Pro product in the customer's mode gets its row even when its first payment
+  settled nothing (a $0 total, say), so its later renewals are owned. That row is `pending`: it
+  grants no credits or Pro access, and it refuses a second Pro checkout.
 - **Receipts.** A receipt is processed when all its resources reached a final outcome. Other
   mismatches quarantine it as `unsupported`: counted unresolved for support, but only a refund or
   dispute blocks grants.
