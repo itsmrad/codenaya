@@ -30,7 +30,7 @@ vi.mock("@/features/sandbox-preview/server/provider/registry", async (importOrig
     ...(await importOriginal<typeof import("@/features/sandbox-preview/server/provider/registry")>()),
     getSandboxPool: () => state.providers.length ? {
       providers: state.providers,
-      health: { primary: "e2b", cooldown: state.cooldown },
+      health: { primary: "e2b", fallbacks: ["blaxel" as string as ProviderId], cooldown: state.cooldown },
       create: (opts: Parameters<SandboxProvider["create"]>[0]) =>
         createWithFailover(opts, { providers: state.providers, cooldown: state.cooldown }),
     } : null,

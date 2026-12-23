@@ -31,7 +31,8 @@ export const DEFAULT_BLAXEL_IMAGE = "codenaya-node22";
 export const DEFAULT_BLAXEL_REGION = "us-was-1";
 /** 4096 MB also gets 2 CPUs (memory / 2048). */
 const MEMORY_MB = 4096;
-const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
+/** Blaxel has no hard cap of its own; `create` and `connect` enforce this one. */
+export const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
 /** The SDK has no HTTP timeout at all; E2B's default is 30 s. Long waits pass their own. */
 const BLAXEL_REQUEST_TIMEOUT_MS = 30_000;
 const LIST_PAGE_SIZE = 200;
@@ -277,7 +278,7 @@ export const createBlaxelProvider = (): SandboxProvider => ({
             region: process.env.BL_REGION?.trim() || DEFAULT_BLAXEL_REGION,
             ports: [{ name: "preview", target: PREVIEW_PROXY_PORT }],
             labels: metadata,
-            lifecycle: lifecycle(Date.now() + timeoutMs),
+            lifecycle: lifecycle(Date.now() + Math.min(timeoutMs, BLAXEL_MAX_SESSION_MS)),
           },
           { timeout: requestTimeoutMs ? Math.min(MAX_CREATION_TIMEOUT_SECONDS, Math.ceil(requestTimeoutMs / 1000)) : undefined },
         )),

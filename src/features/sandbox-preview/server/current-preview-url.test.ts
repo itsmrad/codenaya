@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ list: vi.fn(), inspect: vi.fn(), dev: vi.fn(), url: vi.fn() }));
 vi.mock("./provider/fanout", () => ({ listAll: mocks.list }));
 vi.mock("./provider/registry", () => ({
-  fanoutHealth: () => ({ primary: "e2b", cooldown: "cooldown" }),
+  fanoutHealth: () => ({ primary: "e2b", fallbacks: [], cooldown: "cooldown" }),
   getConfiguredProviders: () => [],
   getProvider: () => ({ inspect: mocks.inspect }),
 }));
@@ -26,7 +26,7 @@ it("uses the editor's proxy URL for the owner's existing running preview", async
   expect(mocks.list).toHaveBeenCalledWith(
     [],
     { metadata: { userId: "owner", projectId: "project" }, limit: 2, requestTimeoutMs: 10_000 },
-    { primary: "e2b", cooldown: "cooldown", skip: "failing" },
+    { primary: "e2b", fallbacks: [], cooldown: "cooldown", skip: "failing" },
   );
   expect(mocks.url).toHaveBeenCalledWith(4000);
 });

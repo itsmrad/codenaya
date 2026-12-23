@@ -688,7 +688,7 @@ describe("POST /api/sandbox replaces the project's earlier preview (#492)", () =
     expect(mocks.sandboxKill).toHaveBeenCalledWith("sbx_orphan", { apiKey: "e2b-test" });
     expect(mocks.sandboxCreate).toHaveBeenCalled();
     // The fan-out policy is wired: without it, a failing fallback would fail every boot.
-    const health = { primary: "e2b", cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
+    const health = { primary: "e2b", fallbacks: [], cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
     expect(killProjectPreviews).toHaveBeenCalledWith(expect.any(Array), "user_1", "proj_1", health);
     expect(atLiveSandboxCap).toHaveBeenCalledWith(expect.any(Array), "user_1", health);
   });

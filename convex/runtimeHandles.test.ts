@@ -150,7 +150,7 @@ describe("runtime admission fence", () => {
     const old = await register(0, "e2b:sbx_old");
     await admit(old);
     await setSecret();
-    expect(await revoked({ projectId })).toEqual([{ _id: old, sandboxId: "e2b:sbx_old" }]);
+    expect(await revoked({ projectId })).toEqual([{ _id: old, _creationTime: expect.any(Number), sandboxId: "e2b:sbx_old" }]);
     expect(await revoked({ sandboxId: "e2b:sbx_old" })).toHaveLength(1);
     expect(await revoked({ sandboxId: "e2b:sbx_new" })).toEqual([]);
 
@@ -160,7 +160,7 @@ describe("runtime admission fence", () => {
     expect(await admit(blocked)).toBe("blocked");
 
     // The sweep finds it again; a kill that succeeds (or finds it gone) removes it.
-    expect(await revoked()).toEqual(expect.arrayContaining([{ _id: old, sandboxId: "e2b:sbx_old" }]));
+    expect(await revoked()).toEqual(expect.arrayContaining([expect.objectContaining({ _id: old, sandboxId: "e2b:sbx_old" })]));
     await recordKill(old, true);
     expect(await state(old)).toBeNull();
     expect(await admit(await register((await read())!.generation, "e2b:sbx_new"))).toBe("admitted");

@@ -51,7 +51,7 @@ export const isMultiProvider = (config = parseProviderConfig()) => config.fallba
 const cooldown = createProviderCooldown();
 
 /** What the cap, kill and lookup fan-outs need to tolerate a failing non-primary provider. */
-export const fanoutHealth = (config = parseProviderConfig()): FanoutHealth => ({ primary: config.primary, cooldown });
+export const fanoutHealth = (config = parseProviderConfig()): FanoutHealth => ({ primary: config.primary, fallbacks: config.fallbacks, cooldown });
 
 /**
  * A new sandbox on SANDBOX_PROVIDER. With SANDBOX_PROVIDER_FALLBACKS set, through
