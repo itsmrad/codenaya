@@ -68,6 +68,14 @@ describe("bots", () => {
     await expect(alice.query(api.bots.get, { botId })).rejects.toMatchObject(code("NOT_FOUND"));
   });
 
+  test("remove keeps its result validator when botRuns.ts, which it imports in a circle, loads first", async () => {
+    vi.resetModules();
+    await import("./botRuns");
+    const { remove } = await import("./bots");
+    const returns = (remove as unknown as { exportReturns: () => string }).exportReturns();
+    expect(JSON.parse(returns)).toMatchObject({ type: "array", value: { type: "object" } });
+  });
+
   // `remove` is server only; its owner check is tested with the stops in botRuns.test.ts.
   test("another user is refused on every bot function, and so is a signed-out one", async () => {
     const { t, bob } = setup();

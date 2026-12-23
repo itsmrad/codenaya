@@ -4,7 +4,6 @@ import type { Id } from "../../../convex/_generated/dataModel";
 import { LOST_RUN_MESSAGE } from "./agent-steps";
 import { AGENT_FAILURE_MESSAGE, DISPATCH_FAILED_MESSAGE, KEY_FAILURE_SUFFIX } from "./failed-run-reply";
 import { composerSubmitAction, followUpAction } from "./follow-up";
-import { useChatStore } from "./store/use-chat-store";
 
 const runId = "run" as Id<"messages">;
 const followUp = { text: "Now add a footer", afterMessageId: runId };
@@ -63,19 +62,5 @@ describe("composerSubmitAction", () => {
 
   test("sends when no run is going", () => {
     expect(composerSubmitAction({ ...during, running: false })).toBe("send");
-  });
-});
-
-describe("follow-ups in the chat store", () => {
-  test("are kept per conversation and taken once", () => {
-    const { setFollowUp, takeFollowUp } = useChatStore.getState();
-    setFollowUp("a", { text: "for A", afterMessageId: runId, mode: "plan" });
-    setFollowUp("b", { text: "for B", afterMessageId: runId });
-
-    expect(useChatStore.getState().followUps.a.text).toBe("for A");
-    // Sent with the mode it was queued in.
-    expect(takeFollowUp("a")).toMatchObject({ text: "for A", mode: "plan" });
-    expect(takeFollowUp("a")).toBeNull();
-    expect(useChatStore.getState().followUps.b.text).toBe("for B");
   });
 });

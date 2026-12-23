@@ -3,7 +3,7 @@ import { EditorView, showTooltip } from "@codemirror/view";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const { addContext, toast } = vi.hoisted(() => ({ addContext: vi.fn(), toast: { error: vi.fn() } }));
-vi.mock("../../conversations/store/use-chat-store", () => ({ useChatStore: { getState: () => ({ addContext }) } }));
+vi.mock("../../conversations/store/chat-drafts", () => ({ addChatContext: addContext }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/lib/hooks/use-is-mac", () => ({ isMacPlatform: () => false }));
 

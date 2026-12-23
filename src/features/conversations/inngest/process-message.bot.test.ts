@@ -41,6 +41,8 @@ const POLICY = {
 let conversation: Record<string, unknown>;
 let bot: unknown;
 let running: boolean;
+const answerMutation = async (ref: Parameters<typeof getFunctionName>[0]): Promise<unknown> =>
+  getFunctionName(ref) === "botRuns:admitModelCall" ? running : null;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => conversation,
@@ -51,7 +53,6 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectFiles": () => FILES,
   "system:getProjectSkills": () => [skill("seo"), skill("ads")],
   "botPolicy:getForRun": () => bot,
-  "botPolicy:isRunning": () => running,
 };
 
 interface ChatBody { messages: Array<{ role: string; content: unknown }>; tools?: Array<{ function: { name: string } }> }
@@ -76,7 +77,7 @@ beforeEach(() => {
   bot = undefined;
   running = true;
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
-  mocks.mutation.mockResolvedValue(null);
+  mocks.mutation.mockImplementation(answerMutation);
   mocks.buildMcp.mockImplementation(async ({ entries }: { entries: unknown[] }) => ({
     tools: entries.length ? [createTool({ name: "supabase__list_tables", description: "List", handler: async () => "none" })] : [],
     connectedSummaries: entries.length ? ["Supabase (read-only): supabase__list_tables"] : [],
@@ -110,7 +111,7 @@ describe("a run without a policy", () => {
       buildProjectTreePromptSection(FILES as never),
     ].join(""));
     expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);
-    expect(called(mocks.query).filter((name) => name.startsWith("botPolicy:"))).toEqual([]);
+    expect([...called(mocks.query), ...called(mocks.mutation)].filter((name) => name.startsWith("bot"))).toEqual([]);
     expect(mocks.buildMcp).toHaveBeenCalledWith(expect.objectContaining({ entries: [link("pc1"), link("pc2")] }));
   });
 });
@@ -183,12 +184,12 @@ describe("a bot's run", () => {
     const list = { data: toolCall("listFiles") };
     const whole = await drive(MODEL, [list, list, DONE], "");
     expect(whole.inferenceBodies).toHaveLength(3);
-    expect(called(mocks.query).filter((name) => name === "botPolicy:isRunning")).toHaveLength(3);
+    expect(called(mocks.mutation).filter((name) => name === "botRuns:admitModelCall")).toHaveLength(3);
 
     mocks.mutation.mockClear();
     mocks.mutation.mockImplementation(async (ref) => {
       if (getFunctionName(ref) === "credits:recordRunUsage") running = false;
-      return null;
+      return answerMutation(ref);
     });
     const stopped = await drive(MODEL, [list, DONE], "");
     expect(stopped.inferenceBodies).toHaveLength(1);

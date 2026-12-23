@@ -2,7 +2,7 @@ import { Tooltip, showTooltip, EditorView } from "@codemirror/view";
 import { StateField, EditorState } from "@codemirror/state";
 import { toast } from "sonner";
 import { showQuickEditEffect, quickEditState } from "./quick-edit";
-import { useChatStore } from "../../conversations/store/use-chat-store";
+import { addChatContext } from "../../conversations/store/chat-drafts";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { isSecretPath } from "../../../../convex/secretFiles";
 
@@ -47,7 +47,7 @@ const createTooltipForSelection = (
             const startLine = editorView.state.doc.lineAt(selection.from).number;
             const endLine = editorView.state.doc.lineAt(selection.to).number;
             const selectedText = editorView.state.doc.sliceString(selection.from, selection.to);
-            useChatStore.getState().addContext({
+            addChatContext({
               fileName,
               startLine,
               endLine,

@@ -610,4 +610,15 @@ describe("POST /api/messages with a preview fix prompt", () => {
     expect(stored()).toBe(`Use ${CANARY} as the title`);
     expect(mocks.resolveEnv).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["typed text in front", `please look\n\n${fix}`],
+    ["a code chip in front", `File: App.tsx (Lines 1-2)\n\`\`\`\nconst a = 1;\n\`\`\`\n\n${fix}`],
+  ])("still redacts a fix prompt with %s", async (_label, message) => {
+    expect((await send(message)).status).toBe(200);
+    for (const text of [stored(), dispatched()]) {
+      expect(text).toContain("bad DSN [redacted]");
+      for (const form of forms) expect(text).not.toContain(form);
+    }
+  });
 });

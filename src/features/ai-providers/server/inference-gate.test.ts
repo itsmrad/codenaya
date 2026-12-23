@@ -67,6 +67,19 @@ describe("inference gate", () => {
     expect(mocks.requireRunAllowed).toHaveBeenCalledOnce();
   });
 
+  it("asks a run's own check last, so its yes is always followed by the inference", async () => {
+    const refusalOf = vi.fn(async (): Promise<string | null> => null);
+    mocks.requireRunAllowed.mockRejectedValueOnce(new ModelChoiceError("On hold.", 402));
+    await expect(createInferenceGate({ ...RUN, refusalOf }).run(start)).rejects.toThrow("On hold.");
+    expect(refusalOf).not.toHaveBeenCalled();
+
+    const gate = createInferenceGate({ ...RUN, refusalOf });
+    await gate.run(start);
+    refusalOf.mockResolvedValue("Stopped.");
+    await expect(gate.run(start)).rejects.toThrow(new InferenceRefusedError("Stopped."));
+    expect(refusalOf).toHaveBeenCalledTimes(2);
+  });
+
   it("decides nothing when the reply can't be read", async () => {
     const gate = createInferenceGate(RUN);
     mocks.query.mockRejectedValue(new Error("Convex down"));

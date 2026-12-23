@@ -126,8 +126,9 @@ describe("processMessage step budget", () => {
       "botPolicy:getForRun": () => ({
         allowed: true, policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: [], connectionIds: [] },
       }),
-      "botPolicy:isRunning": () => ++asked < MAX_AGENT_STEPS,
     };
+    mocks.mutation.mockImplementation(async (ref) =>
+      getFunctionName(ref) === "botRuns:admitModelCall" ? ++asked < MAX_AGENT_STEPS : null);
     mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }]);
 
