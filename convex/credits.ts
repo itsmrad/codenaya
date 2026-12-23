@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 
 import {
   creditsForCost, currentUsage, MIN_SWARM_CREDITS,
-  SWARM_CREDIT_MESSAGE, CREDIT_REFUSAL_MESSAGES, PLATFORM_UNAVAILABLE_MESSAGE,
+  platformCreditRefusal, SWARM_CREDIT_MESSAGE, PLATFORM_UNAVAILABLE_MESSAGE,
 } from "../src/features/billing/credits";
 import { currentFreeAllocation, freeRemaining } from "../src/features/billing/free-allocation";
 import { isInPaidPeriod } from "../src/features/billing/grants";
@@ -291,7 +291,7 @@ export const claimExecution = mutation({
     const left = availability?.creditsLeft ?? 0;
     const grandfathered = args.legacyStarted === true;
     if (!byok && !grandfathered && left < (swarm ? MIN_SWARM_CREDITS : 1)) {
-      return refused(swarm ? SWARM_CREDIT_MESSAGE : CREDIT_REFUSAL_MESSAGES.month_used_up);
+      return refused(swarm ? SWARM_CREDIT_MESSAGE : (availability && platformCreditRefusal(availability)) ?? undefined);
     }
     let otherLiveSwarm = false;
     if (swarm && account?.activeSwarmMessageId && account.activeSwarmMessageId !== message._id) {

@@ -46,7 +46,7 @@ test("terminal pointers can be replaced; project and conversation mismatches can
 });
 test("a queued ordinary run at zero is refused, an already-started legacy swarm continues", async () => {
   const t = setup(); const ordinary = await seed(t, 20, "plan");
-  expect(await t.mutation(api.credits.claimExecution, ordinary)).toMatchObject({ allowed: false, reason: expect.any(String) });
+  expect(await t.mutation(api.credits.claimExecution, ordinary)).toMatchObject({ allowed: false, reason: expect.stringContaining("Your credits are used up.") });
   const swarm = await seed(t);
   expect((await t.mutation(api.credits.claimExecution, swarm)).allowed).toBe(false);
   expect(await t.mutation(api.credits.claimExecution, { ...swarm, legacyStarted: true })).toMatchObject({ allowed: true, limit: null });
