@@ -244,6 +244,14 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       updatedAt: now,
     });
     await ctx.db.insert("proWaitlist", { email: `${ownerId}@example.com`, userId: ownerId, createdAt: now });
+    await ctx.db.insert("promoClaims", {
+      userId: ownerId,
+      githubUserId: ownerId === ALICE ? 1 : 2,
+      githubLogin: ownerId,
+      githubCreatedAt: 0,
+      opusRunsUsed: 0,
+      claimedAt: now,
+    });
     const skillId = await ctx.db.insert("skills", {
       ownerId,
       name: "my-skill",
@@ -286,6 +294,7 @@ const OWNED_TABLES = [
   "modelSpend",
   "activationEvents",
   "proWaitlist",
+  "promoClaims",
 ] as const;
 
 const countRows = (t: TestConvex) =>
