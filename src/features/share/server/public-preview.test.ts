@@ -10,11 +10,13 @@ import { bootPreview, readPreviewInputs } from "./public-preview";
 import { startProductionSite } from "./production-site";
 import { checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn(), connect: vi.fn(), create: vi.fn(), after: vi.fn(), auth: vi.fn(), action: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn(), connect: vi.fn(), create: vi.fn(), after: vi.fn(), auth: vi.fn(), action: vi.fn(), ownerQuery: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
-vi.mock("convex/nextjs", () => ({ fetchAction: mocks.action }));
+vi.mock("convex/nextjs", () => ({ fetchAction: mocks.action, fetchQuery: mocks.ownerQuery }));
 vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
 vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({ createSandbox: mocks.create, getProvider: () => ({ kill: mocks.kill, connect: mocks.connect }) }));
+// The project has no env vars; opening stored secrets needs a key-encryption key.
+vi.mock("@/features/security/server/scan-stored-project", () => ({ storedScanEnv: async () => [] }));
 vi.mock("./production-site", () => ({ startProductionSite: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after }));
 const modules = import.meta.glob("../../../../convex/**/*.ts");
@@ -39,6 +41,7 @@ async function running(mode: "latest" | "snapshot") {
   const projectId = await t.run(ctx => ctx.db.insert("projects", { name: "Site", ownerId: "owner", updatedAt: 1, shareToken: token }));
   const owner = t.withIdentity({ subject: "owner" });
   mocks.action.mockImplementation(owner.action);
+  mocks.ownerQuery.mockImplementation(owner.query);
   const fileId = await owner.mutation(api.files.createFile, { projectId, name: "index.html", content: "A" });
   await owner.mutation(api.projects.configureShare, { projectId, mode, minutes: 0 });
   const inputs = (await readPreviewInputs(token))!;

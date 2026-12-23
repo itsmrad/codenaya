@@ -3,10 +3,17 @@ import { fetchAction } from "convex/nextjs";
 import { after } from "next/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import type { ScanFinding } from "@/features/security/scan-project";
 import { bootPreview, heartbeatPreview, preparePreview, previewState } from "@/features/share/server/public-preview";
+import { highRiskShareFindings } from "@/features/share/server/share-check";
+import { getAppError } from "@/lib/convex-error";
 import { checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 
 export const maxDuration = 300;
+
+/** The owner has to review the project check first: locations and rules only, never a matched value. */
+const refused = (code: "secrets_found" | "scan_too_large", findings: ScanFinding[]) =>
+  Response.json({ error: "Review the security check before sharing", code, findings }, { status: 409 });
 
 /** One owner request saves the options, preserves the slug and optionally warms the site. */
 export async function POST(request: Request) {
@@ -32,9 +39,22 @@ export async function POST(request: Request) {
     mode: body.mode as "snapshot" | "latest", minutes: body.minutes as 0 | 15 | 30 | 60,
     updateSnapshot: "updateSnapshot" in body ? body.updateSnapshot as boolean : false,
   } : undefined;
-  const slug = await fetchAction(api.projects.createShareLink, {
-    projectId: body.projectId as Id<"projects">, ...(options ? { options } : {}),
-  }, { token });
+  const share = { projectId: body.projectId as Id<"projects">, ...(options ? { options } : {}) };
+  const acknowledged = "acknowledgeSecretFindings" in body && body.acknowledgeSecretFindings === true;
+  let slug: string;
+  try {
+    // Also looks for stored secret values, which Convex can't read; Convex runs its own check either way.
+    const findings = acknowledged ? [] : await highRiskShareFindings(share, token);
+    if (findings.length > 0) return refused("secrets_found", findings);
+    slug = await fetchAction(api.projects.createShareLink, {
+      ...share, ...(acknowledged ? { acknowledgeSecretFindings: true } : {}),
+    }, { token });
+  } catch (error) {
+    const data = getAppError(error);
+    if (data?.reason === "secrets_found") return refused("secrets_found", JSON.parse(data.findings) as ScanFinding[]);
+    if (data?.reason === "scan_too_large") return refused("scan_too_large", []);
+    throw error;
+  }
   if (enableOnly) return Response.json({ status: "saved" });
   try {
     const current = await previewState(slug);

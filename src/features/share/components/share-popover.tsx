@@ -1,16 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { CopyIcon, Share2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { useProject } from "@/features/projects/hooks/use-projects";
+import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
+import type { SecurityGateState } from "@/features/security/hooks/use-security-gate";
 
 import { sharePath } from "../utils";
 import { api } from "../../../../convex/_generated/api";
@@ -26,6 +29,8 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
   const selectedMode = mode ?? project?.shareMode ?? "snapshot";
   const [refreshSnapshot, setRefreshSnapshot] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [review, setReview] = useState<SecurityGateState | null>(null);
+  const [open, setOpen] = useState(false);
 
   const token = project?.shareToken;
   // Only set client side: the token arrives with the live project query.
@@ -34,6 +39,8 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
   const dirty = selectedMode !== (project?.shareMode ?? "snapshot") || minutes !== (project?.shareKeepLiveMinutes ?? 0) || refreshSnapshot;
   // The switch shows only the saved state: it never claims "on" before the link works.
   const enabled = project?.shareEnabled !== false;
+  // Only while open: the query scans the shared files.
+  const remixPaused = useQuery(api.shareCheck.remixPaused, open && token && enabled ? { projectId } : "skip");
   const toggle = async (on: boolean) => {
     if (!token || saving) return;
     if (on) { await save(true); return; }
@@ -43,14 +50,24 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
     finally { setSaving(false); }
   };
 
-  const save = async (enableOnly = false) => {
+  const save = async (enableOnly = false, acknowledgeSecretFindings = false) => {
     setSaving(true);
     try {
       const response = await fetch("/api/share-link", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(enableOnly ? { projectId, enableOnly: true } : { projectId, mode: selectedMode, minutes, updateSnapshot: refreshSnapshot }),
+        body: JSON.stringify({
+          ...(enableOnly ? { projectId, enableOnly: true } : { projectId, mode: selectedMode, minutes, updateSnapshot: refreshSnapshot }),
+          ...(acknowledgeSecretFindings ? { acknowledgeSecretFindings } : {}),
+        }),
       });
       const result = await response.json();
+      if (result.code === "secrets_found" || result.code === "scan_too_large") {
+        setReview({
+          projectId, findings: result.findings, failed: result.code === "scan_too_large",
+          proceed: (acknowledged) => save(enableOnly, acknowledged),
+        });
+        return;
+      }
       if (!response.ok) { toast.error("Couldn't save the share link. Try again."); return; }
       if (!enableOnly) setRefreshSnapshot(false);
       if (result.status === "busy") toast.error("Preview is busy. Try again shortly.");
@@ -70,7 +87,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
   };
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         {trigger ?? <button
           type="button"
@@ -83,6 +100,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
         </button>}
       </PopoverTrigger>
       <PopoverContent className="w-80 max-w-[calc(100vw-1.5rem)] flex flex-col gap-4" align="end">
+        <SecurityScanDialog pending={review} onDismiss={() => setReview(null)} />
         <label className="flex items-center justify-between gap-3 text-sm">
           <span>
             <span className="block font-medium">Anyone with the link can view</span>
@@ -99,6 +117,25 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
             title={saving ? "Saving…" : enabled ? "Turn off link" : "Turn on link"}
           />}
         </label>
+        {remixPaused && (
+          <Alert>
+            <AlertTitle>Remix is paused</AlertTitle>
+            <AlertDescription className="text-xs">
+              The site still works, but visitors can’t copy its code until you review the security check.
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setReview({
+                  projectId, findings: remixPaused.findings, failed: remixPaused.tooLarge,
+                  proceed: (acknowledged) => save(true, acknowledged),
+                })}
+              >
+                Review
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5 text-xs font-medium">
             What to share
