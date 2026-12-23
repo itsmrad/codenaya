@@ -57,6 +57,7 @@ import type * as publicPreviews from "../publicPreviews.js";
 import type * as projects from "../projects.js";
 import type * as promoClaims from "../promoClaims.js";
 import type * as runtimeHandles from "../runtimeHandles.js";
+import type * as sandboxConnections from "../sandboxConnections.js";
 import type * as secretScan from "../secretScan.js";
 import type * as shareCheck from "../shareCheck.js";
 import type * as showcase from "../showcase.js";
@@ -124,6 +125,7 @@ declare const fullApi: ApiFromModules<{
   publicPreviews: typeof publicPreviews;
   promoClaims: typeof promoClaims;
   runtimeHandles: typeof runtimeHandles;
+  sandboxConnections: typeof sandboxConnections;
   secretScan: typeof secretScan;
   shareCheck: typeof shareCheck;
   showcase: typeof showcase;

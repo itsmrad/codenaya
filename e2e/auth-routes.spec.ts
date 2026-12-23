@@ -97,7 +97,10 @@ test.describe("auth routes", () => {
 
     // `+clerk_test` emails accept the fixed code 424242 on development instances.
     await page.getByLabel("Email address").fill(E2E_EMAIL);
+    // The code screen shows before Clerk has sent the code; typing earlier fails the attempt.
+    const codeSent = page.waitForResponse((response) => response.url().includes("/prepare_first_factor"));
     await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await codeSent;
     await expect(page.getByText("Check your email")).toBeVisible();
     await page.keyboard.type("424242");
 

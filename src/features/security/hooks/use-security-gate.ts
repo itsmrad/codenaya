@@ -1,6 +1,8 @@
 import { useState } from "react";
 import ky from "ky";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
+
 import type { ScanFinding } from "../scan-project";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -28,7 +30,7 @@ export function useSecurityGate(projectId: Id<"projects">) {
     setChecking(true);
     try {
       const { findings } = await ky
-        .post("/api/projects/security-scan", { json: { projectId } })
+        .post("/api/projects/security-scan", { json: { projectId }, timeout: SERVER_ROUTE_TIMEOUT_MS })
         .json<{ findings: ScanFinding[] }>();
       if (findings.length === 0) {
         await proceed(false);
