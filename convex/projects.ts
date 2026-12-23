@@ -645,7 +645,21 @@ export const settleImportDispatch = mutation({
 });
 
 /**
- * Fires after IMPORT_STUCK_CHECK_MS if createProject's import never started.
+ * Inngest has the import event, so the job owns the end state from here.
+ * Without this, a queued or still downloading import would be failed.
+ */
+export const confirmImportDispatch = mutation({
+  args: { internalKey: v.string(), dispatchCheckId: v.id("_scheduled_functions") },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, dispatchCheckId }) => {
+    validateInternalKey(internalKey);
+    await ctx.scheduler.cancel(dispatchCheckId);
+    return null;
+  },
+});
+
+/**
+ * Fires after IMPORT_STUCK_CHECK_MS unless the route confirmed the dispatch.
  * Same end state as settleImportDispatch, including when the route could not
  * reach Convex after send threw.
  */

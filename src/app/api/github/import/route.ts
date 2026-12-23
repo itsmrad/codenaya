@@ -71,11 +71,20 @@ export async function POST(request: Request) {
     );
   }
 
-  const projectId = await convex.mutation(api.system.createProject, {
+  const { projectId, dispatchCheckId } = await convex.mutation(api.system.createImportProject, {
     internalKey,
     name: repo,
     ownerId: userId,
   });
+
+  // Best effort: if this fails, the check still leaves a project with files alone.
+  const confirmDispatch = async () => {
+    try {
+      await convex.mutation(api.projects.confirmImportDispatch, { internalKey, dispatchCheckId });
+    } catch (error) {
+      console.error("[github-import] Failed to cancel the dispatch check", error);
+    }
+  };
 
   // Same id on a resend: Inngest drops the duplicate instead of starting a second job.
   const eventId = `github-import-${projectId}`;
@@ -105,6 +114,7 @@ export async function POST(request: Request) {
       console.error("[github-import] Failed to settle the import dispatch", settleError);
     }
     if (started) {
+      await confirmDispatch();
       return NextResponse.json({
         success: true,
         projectId,
@@ -116,6 +126,8 @@ export async function POST(request: Request) {
       { status: 502 },
     );
   }
+
+  await confirmDispatch();
 
   return NextResponse.json({ 
     success: true, 

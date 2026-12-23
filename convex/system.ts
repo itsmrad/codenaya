@@ -4,7 +4,7 @@ import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   aiProviderValidator,
   importInfoValidator,
@@ -883,6 +883,25 @@ export const getProjectFilesWithUrls = query({
   },
 });
 
+const insertImportingProject = async (
+  ctx: MutationCtx,
+  { name, ownerId }: { name: string; ownerId: string },
+) => {
+  const projectId = await ctx.db.insert("projects", {
+    name,
+    ownerId,
+    updatedAt: Date.now(),
+    importStatus: "importing",
+  });
+  await countProjectBuilt(ctx);
+  await recordProjectEvent(ctx, projectId, {
+    name: "project_created",
+    props: { source: "import" },
+  });
+  return projectId;
+};
+
+/** Kept for app versions released before `createImportProject`. */
 export const createProject = mutation({
   args: {
     internalKey: v.string(),
@@ -891,26 +910,34 @@ export const createProject = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    return await insertImportingProject(ctx, args);
+  },
+});
 
-    const projectId = await ctx.db.insert("projects", {
-      name: args.name,
-      ownerId: args.ownerId,
-      updatedAt: Date.now(),
-      importStatus: "importing",
-    });
-    await countProjectBuilt(ctx);
-    await recordProjectEvent(ctx, projectId, {
-      name: "project_created",
-      props: { source: "import" },
-    });
-    // Convex may be unreachable from the route after send throws, so the check is scheduled here.
-    await ctx.scheduler.runAfter(
+/**
+ * Creates the project and schedules the check that ends it if its import is
+ * never dispatched. Convex may be unreachable from the route after send
+ * throws, so the check is scheduled here; `confirmImportDispatch` cancels it.
+ */
+export const createImportProject = mutation({
+  args: {
+    internalKey: v.string(),
+    name: v.string(),
+    ownerId: v.string(),
+  },
+  returns: v.object({
+    projectId: v.id("projects"),
+    dispatchCheckId: v.id("_scheduled_functions"),
+  }),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const projectId = await insertImportingProject(ctx, args);
+    const dispatchCheckId = await ctx.scheduler.runAfter(
       IMPORT_STUCK_CHECK_MS,
       internal.projects.failUnstartedImport,
       { projectId },
     );
-
-    return projectId;
+    return { projectId, dispatchCheckId };
   },
 });
 

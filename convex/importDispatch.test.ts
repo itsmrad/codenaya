@@ -115,7 +115,7 @@ it("marks an import failed after the delay when nothing started", async () => {
   vi.useFakeTimers();
   try {
     const t = convexTest(schema, modules);
-    const projectId = await t.mutation(api.system.createProject, {
+    const { projectId } = await t.mutation(api.system.createImportProject, {
       internalKey: INTERNAL_KEY,
       name: "repo",
       ownerId: "alice",
@@ -248,7 +248,7 @@ it("does not fail a queued import before the delay", async () => {
   vi.useFakeTimers();
   try {
     const t = convexTest(schema, modules);
-    const projectId = await t.mutation(api.system.createProject, {
+    const { projectId } = await t.mutation(api.system.createImportProject, {
       internalKey: INTERNAL_KEY,
       name: "repo",
       ownerId: "alice",
@@ -259,6 +259,51 @@ it("does not fail a queued import before the delay", async () => {
     expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe(
       "importing",
     );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never fails an accepted import, however long it stays empty", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId, dispatchCheckId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+    await t.mutation(api.projects.confirmImportDispatch, {
+      internalKey: INTERNAL_KEY,
+      dispatchCheckId,
+    });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+    expect(project?.importStatus).toBe("importing");
+    expect(project?.importError).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not cancel the check for a wrong internal key", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId, dispatchCheckId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+    await expect(
+      t.mutation(api.projects.confirmImportDispatch, { internalKey: "wrong", dispatchCheckId }),
+    ).rejects.toThrow();
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe("failed");
   } finally {
     vi.useRealTimers();
   }
