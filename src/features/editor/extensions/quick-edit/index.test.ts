@@ -20,7 +20,7 @@ type FakeElement = {
 /** An open editor with real CodeMirror state; only the DOM is faked. */
 const openEditor = (doc: string) => {
   const view = {
-    state: EditorState.create({ doc, extensions: quickEdit() }),
+    state: EditorState.create({ doc, extensions: quickEdit("math.ts") }),
     dom: { isConnected: true },
     dispatch(spec: TransactionSpec) {
       view.state = view.state.update(spec).state;
