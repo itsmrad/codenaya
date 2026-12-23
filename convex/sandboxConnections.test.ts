@@ -74,7 +74,7 @@ describe("who may call", () => {
       () => bob.mutation(api.sandboxConnections.setDefault, { connectionId }),
       () => bob.mutation(api.sandboxConnections.setProjectChoice, { projectId: bobsProject, choice: connectionId }),
       () => t.mutation(api.sandboxConnections.update, { ...asBob, label: "x", key: KEY }),
-      () => t.mutation(api.sandboxConnections.markTested, { ...asBob, status: "invalid" }),
+      () => t.mutation(api.sandboxConnections.markTested, { ...asBob, secretRef: KEY.secretRef, status: "invalid" }),
       () => t.mutation(api.sandboxConnections.markUsed, asBob),
       () => t.mutation(api.sandboxConnections.beginRemoval, asBob),
       () => t.mutation(api.sandboxConnections.finishRemoval, asBob),
@@ -110,7 +110,7 @@ describe("who may call", () => {
       () => alice.mutation(api.sandboxConnections.update, { ...args, label: "x" }),
       () => alice.query(api.sandboxConnections.getSealed, args),
       () => alice.query(api.sandboxConnections.resolve, { internalKey: wrong, userId }),
-      () => alice.mutation(api.sandboxConnections.markTested, { ...args, status: "active" }),
+      () => alice.mutation(api.sandboxConnections.markTested, { ...args, secretRef: KEY.secretRef, status: "active" }),
       () => alice.mutation(api.sandboxConnections.markUsed, args),
       () => alice.mutation(api.sandboxConnections.beginRemoval, args),
       () => alice.mutation(api.sandboxConnections.finishRemoval, args),
@@ -126,7 +126,7 @@ describe("connections", () => {
     const connectionId = await connect();
     await t.mutation(api.sandboxConnections.markUsed, { internalKey, userId: ALICE, connectionId });
     await t.mutation(api.sandboxConnections.markTested, {
-      internalKey, userId: ALICE, connectionId, status: "invalid", errorCode: "key_rejected",
+      internalKey, userId: ALICE, connectionId, secretRef: KEY.secretRef, status: "invalid", errorCode: "key_rejected",
     });
     await t.mutation(api.sandboxConnections.update, {
       internalKey, userId: ALICE, connectionId, label: "Renamed",
@@ -147,7 +147,7 @@ describe("connections", () => {
     const { t, connect } = setup();
     const connectionId = await connect();
     await expect(t.mutation(api.sandboxConnections.markTested, {
-      internalKey, userId: ALICE, connectionId, status: "invalid", errorCode: "Invalid key e2b_123abc",
+      internalKey, userId: ALICE, connectionId, secretRef: KEY.secretRef, status: "invalid", errorCode: "Invalid key e2b_123abc",
     })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
   });
 
@@ -155,7 +155,11 @@ describe("connections", () => {
     const { t, connect, row } = setup();
     const connectionId = await connect();
     const args = { internalKey, userId: ALICE, connectionId };
-    await t.mutation(api.sandboxConnections.markTested, { ...args, status: "invalid", errorCode: "key_rejected" });
+    await t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, workspace: "old-team" } });
+    expect((await row(connectionId))?.workspace).toBe("old-team");
+    await t.mutation(api.sandboxConnections.markTested, {
+      ...args, secretRef: KEY.secretRef, status: "invalid", errorCode: "key_rejected",
+    });
 
     const key = { ...KEY, secretRef: "ref-2", ciphertext: "ct-2", fingerprint: undefined };
     await t.mutation(api.sandboxConnections.update, { ...args, key });
@@ -163,8 +167,31 @@ describe("connections", () => {
     const updated = await t.query(api.sandboxConnections.getSealed, args);
     expect(updated).toMatchObject({ secretRef: "ref-2", ciphertext: "ct-2", label: "Mine", status: "active" });
     expect(updated).toEqual(await row(connectionId));
+    expect(updated?.workspace).toBeUndefined();
     expect(updated?.fingerprint).toBeUndefined();
     expect(updated?.errorCode).toBeUndefined();
+  });
+
+  test("a late test result for a replaced key changes nothing", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    const args = { internalKey, userId: ALICE, connectionId };
+    const tested = (await t.query(api.sandboxConnections.getSealed, args))!.secretRef;
+    await t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, secretRef: "ref-2" } });
+
+    const active = await row(connectionId);
+    await t.mutation(api.sandboxConnections.markTested, {
+      ...args, secretRef: tested, status: "invalid", errorCode: "key_rejected",
+    });
+    expect(await row(connectionId)).toEqual(active);
+
+    await t.mutation(api.sandboxConnections.markTested, {
+      ...args, secretRef: "ref-2", status: "invalid", errorCode: "key_rejected",
+    });
+    const rejected = await row(connectionId);
+    expect(rejected).toMatchObject({ status: "invalid", errorCode: "key_rejected" });
+    await t.mutation(api.sandboxConnections.markTested, { ...args, secretRef: tested, status: "active" });
+    expect(await row(connectionId)).toEqual(rejected);
   });
 
   test("a malformed id is null or NOT_FOUND, not a validation error", async () => {
@@ -242,11 +269,18 @@ describe("resolve", () => {
     expect(await resolve(projectId)).toEqual({ kind: "unavailable" });
   });
 
-  test("a rejected key still resolves to its connection, never to ours", async () => {
-    const { t, connect, project, resolve } = setup();
+  test("a rejected key still resolves to its connection, pinned or default, never to ours", async () => {
+    const { t, alice, connect, project, resolve } = setup();
     const connectionId = await connect();
-    await t.mutation(api.sandboxConnections.markTested, { internalKey, userId: ALICE, connectionId, status: "invalid" });
-    expect(await resolve(await project(ALICE, connectionId))).toMatchObject({ kind: "connection", status: "invalid" });
+    await t.mutation(api.sandboxConnections.markTested, {
+      internalKey, userId: ALICE, connectionId, secretRef: KEY.secretRef, status: "invalid",
+    });
+    const rejected = { kind: "connection", connectionId, provider: "e2b", status: "invalid" };
+    expect(await resolve(await project(ALICE, connectionId))).toEqual(rejected);
+
+    await alice.mutation(api.sandboxConnections.setDefault, { connectionId });
+    expect(await resolve(await project())).toEqual(rejected);
+    expect(await resolve()).toEqual(rejected);
   });
 });
 
@@ -260,9 +294,11 @@ describe("removal", () => {
     await alice.mutation(api.sandboxConnections.setDefault, { connectionId });
     await expect(t.mutation(api.sandboxConnections.finishRemoval, args)).rejects.toMatchObject(code("CONFLICT"));
 
-    await t.mutation(api.sandboxConnections.beginRemoval, args);
+    const other = { ...args, connectionId: await connect() };
+    expect(await t.mutation(api.sandboxConnections.beginRemoval, other)).toEqual({ wasDefault: false });
+    expect(await t.mutation(api.sandboxConnections.beginRemoval, args)).toEqual({ wasDefault: true });
     vi.setSystemTime(9_000);
-    await t.mutation(api.sandboxConnections.beginRemoval, args);
+    expect(await t.mutation(api.sandboxConnections.beginRemoval, args)).toEqual({ wasDefault: false });
     expect(await row(connectionId)).toMatchObject({ removingAt: 1_000, isDefault: false, ciphertext: KEY.ciphertext });
 
     // Out of use at once.
@@ -273,7 +309,7 @@ describe("removal", () => {
       () => alice.mutation(api.sandboxConnections.setDefault, { connectionId }),
       () => alice.mutation(api.sandboxConnections.setProjectChoice, { projectId, choice: connectionId }),
       () => t.mutation(api.sandboxConnections.update, { ...args, key: KEY }),
-      () => t.mutation(api.sandboxConnections.markTested, { ...args, status: "active" }),
+      () => t.mutation(api.sandboxConnections.markTested, { ...args, secretRef: KEY.secretRef, status: "active" }),
       () => t.mutation(api.sandboxConnections.markUsed, args),
     ]) {
       await expect(call()).rejects.toMatchObject(code("NOT_FOUND"));

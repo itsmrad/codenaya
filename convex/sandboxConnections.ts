@@ -231,16 +231,26 @@ export const resolve = query({
   },
 });
 
-/** Records a test result, or that the provider rejected the key ("invalid"). */
+/**
+ * Records a test result, or that the provider rejected the key ("invalid").
+ * `secretRef` is the tested key's, from `getSealed`: a result that arrives after
+ * the key was replaced is dropped, because it says nothing about the new key.
+ */
 export const markTested = mutation({
-  args: { ...connectionArgs, status: keyStatusValidator, errorCode: v.optional(v.string()) },
+  args: {
+    ...connectionArgs,
+    secretRef: v.string(),
+    status: keyStatusValidator,
+    errorCode: v.optional(v.string()),
+  },
   returns: v.null(),
-  handler: async (ctx, { internalKey, connectionId, userId, status, errorCode }) => {
+  handler: async (ctx, { internalKey, connectionId, userId, secretRef, status, errorCode }) => {
     validateInternalKey(internalKey);
     if (errorCode !== undefined && !ERROR_CODE.test(errorCode)) {
       throw appError("INVALID_ARGUMENT", "errorCode must be a snake_case code");
     }
     const row = assertFound(await getLiveConnectionOrNull(ctx, connectionId, userId));
+    if (row.secretRef !== secretRef) return null;
 
     const now = Date.now();
     await ctx.db.patch("sandboxConnections", row._id, { status, errorCode, lastTestedAt: now, updatedAt: now });
@@ -264,10 +274,12 @@ export const markUsed = mutation({
  * Takes the connection out of use. The row, and so the key, stays until its
  * sandboxes are stopped and `finishRemoval` runs. Safe to repeat: the first
  * `removingAt` is kept, because the cleanup deadline counts from it.
+ * `wasDefault` means this call took away the owner's default, so projects
+ * without their own choice now run on Codenaya's account; a repeat says false.
  */
 export const beginRemoval = mutation({
   args: connectionArgs,
-  returns: v.null(),
+  returns: v.object({ wasDefault: v.boolean() }),
   handler: async (ctx, { internalKey, connectionId, userId }) => {
     validateInternalKey(internalKey);
     const row = assertFound(await getOwnedConnectionOrNull(ctx, connectionId, userId));
@@ -275,7 +287,7 @@ export const beginRemoval = mutation({
       const now = Date.now();
       await ctx.db.patch("sandboxConnections", row._id, { removingAt: now, isDefault: false, updatedAt: now });
     }
-    return null;
+    return { wasDefault: row.isDefault };
   },
 });
 
