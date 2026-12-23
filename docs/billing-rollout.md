@@ -233,3 +233,22 @@ Convex logs carry IDs and fixed codes only. Watch for:
 Also check in the Convex tables: the oldest `pending` row in `billingEvents`, purchases left in
 `preparing`, `unknown` or `processing`, total credit debt, `cancellationRecoveryRequired` purchases,
 and paid periods that differ from Dodo's. Portal links last 24 hours, so never log or share one.
+
+**Deleted accounts that need support.** Nothing alerts anyone yet when deletion recovery gives up, and a
+customer charged after deleting their account ends up there. Check for `billingCustomers` rows with
+`cancellationLastOutcome: "support"` daily after launch, and weekly once stable. This query is read-only
+and returns internal row IDs, times and counters, with no name, email, user ID or Dodo ID (the table view
+in the dashboard shows user and Dodo IDs):
+
+```bash
+npx convex run --prod --inline-query '
+const rows = await ctx.db.query("billingCustomers")
+  .withIndex("by_mode_and_cancellationRecoveryRequired_and_nextAttemptAt",
+    q => q.eq("mode", "live_mode").eq("cancellationRecoveryRequired", true)).collect();
+return rows.filter(row => row.cancellationLastOutcome === "support").map(row => ({
+  customerRef: row._id, deletedAt: row.deletedAt, generation: row.generation, inputRevision: row.inputRevision,
+}));'
+```
+
+An empty list means nothing is waiting. For each row, follow the `closeDeletionSupport` steps in
+[billing-operator.md](billing-operator.md).

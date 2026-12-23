@@ -59,8 +59,24 @@ Rows keep the latest operator audit with fresh `previousState`, rather than an a
     that second case yet, so it stays in support.
     Resolve those first with the functions above or in the dashboard, then let
     reconciliation record the result.
-  - Before closing, check in the dashboard that every subscription has ended and any
-    charge taken after the deletion was reviewed for a refund.
+  - Steps, in order:
+    1. Confirm in the Dodo dashboard that every subscription has ended. `support` does not
+       prove it: recovery also stops there without cancelling, for example when no provider
+       customer is bound or the subscription is for another product.
+    2. Look for a late charge. If it granted no credits, refund it in full: closing is
+       refused until the full refund is recorded. If it granted credits, closing does not
+       need a refund, so refunding is a judgement call.
+    3. Wait until the refund is processed locally (the purchase's `reversedMinor` has reached
+       `totalMinor`, and the customer's `unresolvedReceipts` is 0) and the outcome is
+       `support`. Release any support hold you placed for the refund.
+    4. Read the current `generation` and `inputRevision` with the query in
+       [What to monitor](billing-rollout.md#what-to-monitor), then run `closeDeletionSupport`
+       with an evidence reference. Production needs the owner's explicit approval.
+  - Timing: the first successful pass cancels in Dodo (up to three subscriptions a pass), but
+    the local outcome can stay `pending` or `retry` for hours: a new receipt makes a pass
+    discard its progress, and failed passes back off from 30 minutes to 24 hours, so eight
+    failures take over two days to reach `support`. A payment made up to 5 minutes before the
+    deletion also counts as a late charge and ends in `support`, even if it granted credits.
   - `noProviderCustomer: true` is required when no provider customer is bound, and
     refused otherwise. It records that the dashboard shows none was created for this
     owner. A creation still inside its two-minute lease, or any purchase or
