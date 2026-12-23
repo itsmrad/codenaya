@@ -66,9 +66,9 @@ const period = (paymentId: string, range = P1) =>
   ({ kind: "period", paymentId, subscriptionId: "sub_1", productId: PRO, ...range, credits: 2000, settledAt: range.serviceStart });
 const topUp = (paymentId: string) => ({ kind: "top_up", paymentId, productId: TOP_UP, credits: 1000, settledAt: NOW });
 /** "missing": the provider sent no usable lists. */
-const fact = (decision: { paymentId: string }, adjustments: Adjustments | "missing" = { refunds: [], disputes: [] }, sessionId?: string) => ({
-  paymentId: decision.paymentId, decision, currency: "USD", totalMinor: TOTAL, taxMinor: 0, ...(sessionId ? { sessionId } : {}),
-  reversal: decideReversal({ totalMinor: TOTAL, currency: "USD", adjustments: adjustments === "missing" ? undefined : adjustments }),
+const fact = (decision: { paymentId: string }, adjustments: Adjustments | "missing" = { refunds: [], disputes: [] }, sessionId?: string, totalMinor = TOTAL) => ({
+  paymentId: decision.paymentId, decision, currency: "USD", totalMinor, taxMinor: 0, ...(sessionId ? { sessionId } : {}),
+  reversal: decideReversal({ totalMinor, currency: "USD", adjustments: adjustments === "missing" ? undefined : adjustments }),
 });
 const refunds = (...items: ProviderRefund[]): Adjustments => ({ refunds: items, disputes: [] });
 const disputes = (...items: ProviderDispute[]): Adjustments => ({ refunds: [], disputes: items });
@@ -118,6 +118,24 @@ describe("refunds", () => {
     expect(await reconcile(t, alice, [fact(topUp("pay_2"), undefined, "cks_2")])).toBe("committed");
     expect(await all(t, "billingGrants")).toHaveLength(2);
     expect((await t.run(ctx => ctx.db.get("billingCustomers", alice)))?.unresolvedReceipts).toBe(0);
+  });
+
+  test("a discounted $0.20 Pro payment revokes pro rata, then all 2,000 credits on a full refund", async () => {
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await checkout(t, alice, "pro_monthly");
+    const cheap = (adjustments?: Adjustments) => fact(period("pay_1"), adjustments, "cks_1", 20);
+    await receive(t, alice, "payment.succeeded", "pay_1");
+    await reconcile(t, alice, [cheap()], [sub]);
+    await receive(t, alice, "refund.succeeded", "pay_1");
+    await reconcile(t, alice, [cheap(refunds(refund("rfd_1", 5)))]);
+    expect((await lots(t))[0]).toMatchObject({ revoked: 500 });
+    expect(await paidPeriod(t)).toBe(true);
+    await receive(t, alice, "refund.succeeded", "pay_1");
+    await reconcile(t, alice, [cheap(refunds(refund("rfd_1", 5), refund("rfd_2", 15)))]);
+    expect((await lots(t))[0]).toMatchObject({ revoked: 2000, fullyReversed: true });
+    expect(await t.run(ctx => ctx.db.get("billingPurchases", purchaseRef))).toMatchObject({ reversedMinor: 20, totalMinor: 20, revokedCredits: 2000 });
+    expect(await paidPeriod(t)).toBe(false);
   });
 
   test("partial refunds revoke cumulatively, flooring once, and a replay writes nothing", async () => {

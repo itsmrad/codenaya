@@ -92,9 +92,16 @@ Dodo dashboard, in test mode first. The live dashboard needs the owner's explici
 - [ ] "Allow Immediate Cancellation" switched **off**. It is on by default, and cancellation here
       is only at period end.
 - [ ] Subscription pause and plan updates still off (their default).
-- [ ] "Offer a Discount When a Customer Cancels" still off (its default). A discounted renewal is
-      charged but quarantined, so the customer pays and gets no credits.
-- [ ] No discount codes. A discounted payment is quarantined, not granted.
+- [ ] "Offer a Discount When a Customer Cancels" still off (its default). Those renewals would
+      be granted in full, at a price nobody here chose.
+- [ ] Discount codes, for Pro only: the Pro checkout shows the code box, and a discounted Pro payment
+      gets the full period and credits. Anyone who has a code can use it, so for each code:
+      - Never 100% off, alone or stacked: a zero total grants no credits, and the subscription still starts.
+      - Restrict it to the Pro product. A discounted top-up is quarantined.
+      - Set a usage limit and an expiry date.
+      - Set "Subscription Cycle Limit" to 1 for a first-month offer. Left empty, every renewal is discounted.
+      - Deploy Convex before Next, and disable every code before rolling Convex back: older Convex code
+        quarantines a discounted payment, so the customer pays and gets no credits.
 - [ ] API key limited to the scopes the merged code uses.
 - [ ] After the live purchase (turn-on step 7) and before step 8: open a real live portal link with
       "Manage billing" and confirm its host is `customer.dodopayments.com`. On any other host the page

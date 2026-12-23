@@ -43,7 +43,7 @@ describe("createDodoCustomer", () => {
 });
 
 describe("createDodoCheckout", () => {
-  it("sends only server-chosen fields: product, quantity 1, customer, fixed return URL, metadata, no discount codes", async () => {
+  it("sends only server-chosen fields: product, quantity 1, customer, fixed return URL, metadata, discount codes on for Pro", async () => {
     const fetchImpl = fetchReturning(json({ session_id: "cks_1", checkout_url: CHECKOUT_URL }));
     const result = await createDodoCheckout(config, checkoutInput, fetchImpl);
     expect(result).toEqual({ kind: "created", value: { sessionId: "cks_1", checkoutUrl: CHECKOUT_URL } });
@@ -53,8 +53,14 @@ describe("createDodoCheckout", () => {
       customer: { customer_id: "cus_1" },
       return_url: config.returnUrl,
       metadata: { purchaseId: "intent_1", purpose: "pro_monthly" },
-      feature_flags: { allow_discount_code: false },
+      feature_flags: { allow_discount_code: true },
     });
+  });
+
+  it("keeps discount codes off for a top-up", async () => {
+    const fetchImpl = fetchReturning(json({ session_id: "cks_1", checkout_url: CHECKOUT_URL }));
+    await createDodoCheckout(config, { ...checkoutInput, productId: "prod_top_up", sku: "top_up" }, fetchImpl);
+    expect(sentBody(fetchImpl)).toMatchObject({ feature_flags: { allow_discount_code: false } });
   });
 
   it.each([400, 401, 403, 404, 422])("a definite %i means not created", async status => {
