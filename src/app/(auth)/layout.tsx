@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import { Check } from "lucide-react";
 
 import { PublicShell } from "@/components/landing/public-shell";
 import { Reveal } from "@/components/landing/reveal";
 import { GridCross } from "@/components/landing/section-header";
+import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 import { PendingStartNote } from "@/features/auth/components/pending-start-note";
 
 const POINTS = [
@@ -12,7 +14,7 @@ const POINTS = [
 ];
 
 /** Sign in and sign up: a short pitch beside the Clerk card, on the landing grid. */
-const AuthLayout = ({ children }: { children: React.ReactNode }) => {
+const AuthPage = ({ children }: { children: React.ReactNode }) => {
   return (
     <PublicShell>
       <div className="grid border-b border-border lg:min-h-[calc(100vh-8rem)] lg:grid-cols-[1fr_1.1fr]">
@@ -56,6 +58,16 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
         </div>
       </div>
     </PublicShell>
+  );
+};
+
+// The navbar, the note and Clerk's form read the pathname, unknown while
+// prerendering these catch-all routes.
+const AuthLayout = (props: { children: React.ReactNode }) => {
+  return (
+    <Suspense fallback={<AuthLoadingView />}>
+      <AuthPage {...props} />
+    </Suspense>
   );
 };
 

@@ -12,6 +12,10 @@ import { ShowcaseDetail } from "@/features/showcase/components/showcase-detail";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
+// The navbar reads the pathname, unknown while prerendering this route. Render the
+// page per request instead of hiding all of it behind a <Suspense> fallback.
+export const instant = false;
+
 type ShowcaseIdPageProps = {
   params: Promise<{ id: string }>;
 };
