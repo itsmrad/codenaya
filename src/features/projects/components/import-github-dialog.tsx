@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { GITHUB_NOT_LINKED } from "../constants";
 import { parseGithubRepo } from "../utils/github-repo";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
@@ -67,6 +68,7 @@ export const ImportGithubDialog = ({
         const { projectId } = await ky
           .post("/api/github/import", {
             json: { url: value.url },
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ 
             success: boolean; 

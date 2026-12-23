@@ -18,6 +18,7 @@ import {
 } from "@/features/conversations/setup-questions";
 import type { StarterTemplateId } from "@/features/templates/templates";
 import { isSendRefusal } from "@/features/conversations/send-refusal";
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 
 import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
@@ -99,6 +100,7 @@ export const useCreateProjectFromPrompt = () => {
         const { projectId } = await ky
           .post("/api/projects/create-with-prompt", {
             json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework),
+            timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ projectId: Id<"projects"> }>();
 
