@@ -6,6 +6,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { recordRunStarted } from "./activationEvents";
 import { closeRun, finishRun, runOfMessage, stoppedRunValidator, stoppedRunsValidator } from "./botRunEnd";
 import { getOwnedBot } from "./bots";
+import { creditsOfRun } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { endRun as endMessage } from "./runEndings";
@@ -60,14 +61,14 @@ const runOfKey = (ctx: QueryCtx | MutationCtx, botId: Id<"bots">, dedupeKey: str
     .withIndex("by_botId_and_dedupeKey", (q) => q.eq("botId", botId).eq("dedupeKey", dedupeKey))
     .unique();
 
-/** The model to check before a start writes anything; null when the start has a run already. */
+/** The model and limit to check before a start writes anything; null when the start has a run already. */
 export const modelForStart = query({
   args: { internalKey: v.string(), botId: v.string(), ownerId: v.string(), dedupeKey: v.string() },
-  returns: v.union(v.null(), botFieldsValidator.fields.model),
+  returns: v.union(v.null(), botFieldsValidator.fields.model.extend(botFieldsValidator.pick("creditsPerRun").fields)),
   handler: async (ctx, { internalKey, botId, ownerId, dedupeKey }) => {
     validateInternalKey(internalKey);
     const { bot } = await getOwnedBot(ctx, botId, ownerId);
-    return (await runOfKey(ctx, bot._id, dedupeKey)) ? null : bot.model;
+    return (await runOfKey(ctx, bot._id, dedupeKey)) ? null : { ...bot.model, creditsPerRun: bot.creditsPerRun };
   },
 });
 
@@ -90,7 +91,7 @@ export const admitBotRun = mutation({
     parentRunId: v.optional(v.id("botRuns")),
   },
   returns: v.union(
-    schema.tables.botRuns.validator.pick("status", "error").extend({
+    schema.tables.botRuns.validator.pick("status", "error", "reservedCredits").extend({
       admitted: v.literal(true),
       runId: v.id("botRuns"),
       existing: v.boolean(),
@@ -126,9 +127,9 @@ export const admitBotRun = mutation({
     // First, so a retry gets its run back whatever has changed since.
     const existing = await runOfKey(ctx, botId, dedupeKey);
     if (existing) {
-      const { _id: runId, status, error } = existing;
+      const { _id: runId, status, error, reservedCredits } = existing;
       const opened = await openedRun(ctx, existing);
-      return { admitted: true as const, runId, existing: true, status, error, opened, model: bot.model };
+      return { admitted: true as const, runId, existing: true, status, error, reservedCredits, opened, model: bot.model };
     }
 
     if (!botsEnabled()) return refuse("bots_off");
@@ -164,8 +165,13 @@ export const admitBotRun = mutation({
       .withIndex("by_botId_and_startedAt", (q) => q.eq("botId", botId).gte("startedAt", now - (now % DAY_MS)))
       .take(MAX_RUNS_PER_BOT_PER_DAY);
     if (today.length === MAX_RUNS_PER_BOT_PER_DAY) return refuse("daily_runs");
-    const reserved = today.reduce((sum, run) => sum + run.reservedCredits, 0);
-    if (reserved + bot.creditsPerRun > bot.creditsPerDay) return refuse("daily_credits");
+    // Read now, because usage can arrive after a run ended. A run can pass its own limit by its last calls.
+    let counted = 0;
+    for (const run of today) {
+      const charged = run.messageId ? await creditsOfRun(ctx, run.messageId, ownerId) : null;
+      counted += Math.max(run.reservedCredits, charged ?? 0);
+    }
+    if (counted + bot.creditsPerRun > bot.creditsPerDay) return refuse("daily_credits");
 
     const runId = await ctx.db.insert("botRuns", {
       botId,
@@ -180,7 +186,10 @@ export const admitBotRun = mutation({
     });
     // A starter that dies before the run has a message would block the project for good.
     await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botRuns.closeUnstarted, { runId });
-    return { admitted: true as const, runId, existing: false, status: "running" as const, model: bot.model };
+    return {
+      admitted: true as const, runId, existing: false, status: "running" as const,
+      reservedCredits: bot.creditsPerRun, model: bot.model,
+    };
   },
 });
 
