@@ -20,6 +20,7 @@ import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { normalizeWaitlistEmail } from "./waitlist";
+import { markConnectionsRemoving } from "./sandboxConnections";
 
 /**
  * Users mirrored from Clerk.
@@ -179,6 +180,7 @@ export const markDeleted = internalMutation({
     }
 
     await markBillingDeleted(ctx, clerkUserId, now);
+    await markConnectionsRemoving(ctx, clerkUserId, now);
 
     // Hide the first page of projects (and their share links) in this same
     // transaction; a larger account continues from a cursor in the purge.
@@ -229,7 +231,9 @@ async function hideProjects(
 /**
  * Deletes everything a user owns, one bounded batch per run, rescheduling
  * itself until nothing is left. Tables that store user-owned data must be
- * added here (project-scoped tables belong in `projectCascade.ts`).
+ * added here (project-scoped tables belong in `projectCascade.ts`). Not here on
+ * purpose: `sandboxConnections`, whose rows `markDeleted` marks for removal and
+ * which must outlive this purge until their sandboxes are stopped.
  */
 export const purgeUserData = internalMutation({
   // `cursor` is set while the projects are still being hidden (see `hideProjects`).
