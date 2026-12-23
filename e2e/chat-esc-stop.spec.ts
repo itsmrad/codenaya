@@ -73,7 +73,8 @@ test.describe("chat: Esc twice stops a run", () => {
       const cancel = page.waitForRequest((request) => request.url().includes("/api/messages/cancel"));
       await page.keyboard.press("Escape");
       expect((await cancel).postDataJSON()).toEqual({ projectId: project, source: "esc" });
-      await expect(page.getByRole("button", { name: "Stopping…", exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Stopping…", exact: true })).toHaveAttribute("aria-disabled", "true");
+      await expect(page.getByRole("status").filter({ hasText: "Stopping the run" })).toBeAttached();
       releaseCancel();
       // A run with no steps has no run card once cancelled: the message shows
       // only its "Request cancelled" line and the composer is idle again.

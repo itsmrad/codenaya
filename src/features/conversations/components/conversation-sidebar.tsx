@@ -957,6 +957,7 @@ export const ConversationSidebar = ({
                     {stoppingAndUndoing ? "Restoring…" : "Stop & undo"}
                   </InputGroupButton>
                 )}
+                <span role="status" className="sr-only">{stopping && "Stopping the run"}</span>
                 {isProcessing && (
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -965,9 +966,10 @@ export const ConversationSidebar = ({
                         variant="default"
                         size={stopping ? "sm" : "icon-sm"}
                         aria-label={stopping ? undefined : "Stop"}
-                        disabled={stopping}
-                        onClick={() => void handleCancel("button")}
-                        className={stopping ? "rounded-lg" : "size-8 rounded-lg"}
+                        // Not `disabled`, which would drop keyboard focus.
+                        aria-disabled={stopping || undefined}
+                        onClick={() => { if (!stopping) void handleCancel("button"); }}
+                        className={stopping ? "cursor-default rounded-lg opacity-50" : "size-8 rounded-lg"}
                       >
                         {stopping ? (
                           "Stopping…"
