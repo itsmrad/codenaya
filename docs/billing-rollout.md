@@ -97,6 +97,10 @@ Dodo dashboard, in test mode first. The live dashboard needs the owner's explici
 - [ ] Discount codes, for Pro only: the Pro checkout shows the code box, and a discounted Pro payment
       gets the full period and credits. Anyone who has a code can use it, so for each code:
       - Never 100% off, alone or stacked: a zero total grants no credits, and the subscription still starts.
+      - Keep it at 95% off or less on the $20 plan. Dodo refuses any payment under $1.00 including tax,
+        or the same value in another currency, and only when the customer clicks Pay: the code box
+        accepts the code and shows the low total. Seen in test mode on 2026-12-23: 99% and 96% were
+        refused, 95% was paid.
       - Restrict it to the Pro product. A discounted top-up is quarantined.
       - Set a usage limit and an expiry date.
       - Set "Subscription Cycle Limit" to 1 for a first-month offer. Left empty, every renewal is discounted.
