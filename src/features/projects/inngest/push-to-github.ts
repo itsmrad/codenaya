@@ -7,6 +7,7 @@ import { NonRetriableError } from "inngest";
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
+import { runVerdict } from "@/features/conversations/run-verdict";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
 import { scanProject } from "@/features/security/scan-project";
@@ -374,7 +375,7 @@ export async function draftPullRequest(
     const { blobs } = await diffFiles(base, await currentFiles(internalKey, projectId), new Map());
     const files = changedFiles(base.blobs, blobs);
     if (files.length === 0 && !sync.syncBranchSha) throw nothingToSend(sync.branch);
-    const runs = await withoutSecretPrompts(internalKey, projectId, plan.runs);
+    const runs = await describedRuns(internalKey, projectId, plan.runs);
     const facts = { runs, more: plan.more, files, fromSyncBranch: !!sync.syncBranchSha };
     return { title: pullRequestTitle(facts), body: pullRequestBody(facts) };
   } catch (error) {
@@ -402,7 +403,7 @@ async function buildPullRequest(
       throw nothingToSend(record ? `Pull request #${record.number}` : sync.branch);
     }
 
-    const runs = await withoutSecretPrompts(internalKey, projectId, plan.runs);
+    const runs = await describedRuns(internalKey, projectId, plan.runs);
     const facts = { runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
     const title = input.title ?? pullRequestTitle(facts);
     // An update appends its own facts; the description may have been edited.
@@ -445,20 +446,23 @@ async function openPullRequest(
 }
 
 /**
- * Runs as the description may quote them. Nobody can edit the text an update
- * adds, so a prompt holding a secret is left out rather than refused.
+ * Runs as the description states them, each with its own build check. Nobody
+ * can edit the text an update adds, so a prompt holding a secret is left out
+ * rather than refused.
  */
-async function withoutSecretPrompts<T extends PlannedRun>(
+async function describedRuns(
   internalKey: string,
   projectId: Id<"projects">,
-  runs: T[]
+  runs: Plan["runs"]
 ) {
   const env = await storedScanEnv(internalKey, projectId);
-  return runs.map((run) =>
-    scanProject([{ path: "pull-request.md", content: run.prompt }], env).length > 0
-      ? { ...run, prompt: "Prompt left out: it looks like it holds a secret" }
-      : run
-  );
+  return runs.map(({ prompt, summary, status, mode, steps, stuck }) => ({
+    prompt:
+      scanProject([{ path: "pull-request.md", content: prompt }], env).length > 0
+        ? "Prompt left out: it looks like it holds a secret"
+        : prompt,
+    verdict: runVerdict({ content: summary, status, mode, steps, stuck }),
+  }));
 }
 
 /**
