@@ -6,6 +6,7 @@ import { PROVIDER_KEY_ERROR_CODE } from "@/features/ai-providers/registry";
 import { AI_PROVIDERS_SETTINGS_URL } from "@/features/settings/nav";
 
 const editRequestSchema = z.object({
+  fileName: z.string(),
   selectedCode: z.string(),
   fullCode: z.string(),
   instruction: z.string(),

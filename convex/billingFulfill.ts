@@ -10,6 +10,7 @@ import { internalMutation, type MutationCtx } from "./_generated/server";
 import { assertGrantFence, associateUnmappedReceipts, bindPurchaseRow, bindSubscriptionRow, ownerDeleted } from "./billing";
 import { insertGrant, rollOverIntoPeriod } from "./billingGrants";
 import { queueDeletionRecovery } from "./billingDeletion";
+import { readConvexBillingConfig } from "./billingEnv";
 import { markPollDue } from "./billingPoll";
 import { MAX_RECEIPTS_PER_CLAIM } from "./billingQueue";
 import { applyPurchaseReversal, queuePaymentRead, recordAdjustments, reversalDecisionValidator } from "./billingReversals";
@@ -392,12 +393,21 @@ async function applyReversal(ctx: Ctx, customer: Customer, fact: PaymentFact, de
 
 const ENDED_STATUS = new Map([["cancelled", "cancelled"], ["expired", "expired"], ["failed", "expired"]] as const);
 
+/** An active subscription to this deployment's own Pro product, in the customer's mode. */
+function isLivePro(customer: Customer, fact: SubscriptionFact) {
+  if (fact.status !== "active") return false;
+  const config = readConvexBillingConfig("convex-reconciler");
+  return config?.environment === customer.mode && config.proProductId === fact.productId;
+}
+
 async function applySubscription(ctx: Ctx, customer: Customer, { fact, outcome }: SubscriptionPlan, now: number) {
   // Re-read: fulfillment in this commit may have just bound the row.
   if (outcome !== "processed") return;
   let row = await subscriptionRow(ctx, customer.mode, fact.subscriptionId);
   const deleted = await ownerDeleted(ctx, customer);
-  if (!row && deleted) {
+  // A live owner's row is bound even when the first payment settled nothing (a $0 total, say): Dodo still
+  // renews it, and an unbound renewal is quarantined. It stays `pending` and grants nothing until a payment settles.
+  if (!row && (deleted || isLivePro(customer, fact))) {
     const ref = await bindSubscriptionRow(ctx, {
       customerRef: customer._id, mode: customer.mode, subscriptionId: fact.subscriptionId, productId: fact.productId,
     });

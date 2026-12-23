@@ -2,7 +2,8 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { Parser, type ReadEntry } from "tar";
-import { NonRetriableError } from "inngest";
+
+import { userError } from "./user-error";
 
 // Matches MAX_COPY_FILES (convex/projectCopy.ts): a bigger project couldn't be copied.
 export const MAX_IMPORT_FILES = 5000;
@@ -54,7 +55,7 @@ export async function readRepoArchive(
   const parser = new Parser({
     onReadEntry: (entry: ReadEntry) => {
       if (entry.path.startsWith("/") || entry.path.split("/").includes("..")) {
-        parser.abort(new NonRetriableError(`Unsafe path in archive: ${entry.path}`));
+        parser.abort(userError(`Unsafe path in archive: ${entry.path}`));
         return;
       }
       // GitHub nests everything under "<owner>-<repo>-<sha>/".
@@ -75,7 +76,7 @@ export async function readRepoArchive(
       totalBytes += entry.size;
       if (fileCount > MAX_IMPORT_FILES || totalBytes > MAX_IMPORT_BYTES) {
         parser.abort(
-          new NonRetriableError(
+          userError(
             `Repositories over ${MAX_IMPORT_FILES} files or ${MAX_IMPORT_BYTES / 1024 / 1024} MB can't be imported`
           )
         );
