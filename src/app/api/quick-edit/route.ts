@@ -2,11 +2,12 @@ import { z } from "zod";
 import { generateObject } from "ai";
 import { NextResponse } from "next/server";
 import { requireUserId } from "@/features/auth/server/require-user-id";
-import { codeText, parseJsonBody, promptText } from "@/lib/parse-json-body";
+import { MAX_FILE_NAME_LENGTH, codeText, parseJsonBody, promptText } from "@/lib/parse-json-body";
 
 import { getFirecrawl } from "@/lib/firecrawl";
 import { MAX_SCRAPED_CHARS, MAX_SCRAPE_URLS } from "@/lib/scrape-limits";
 import { withEditorModel } from "@/features/ai-providers/server/editor-model";
+import { isSecretPath } from "../../../../convex/secretFiles";
 import {
   QUICK_EDIT_RATE_LIMIT,
   checkRateLimit,
@@ -22,6 +23,7 @@ const quickEditSchema = z.object({
 });
 
 const quickEditRequestSchema = z.object({
+  fileName: z.string().trim().min(1, "fileName is required").max(MAX_FILE_NAME_LENGTH),
   selectedCode: codeText.min(1, "selectedCode is required"),
   fullCode: codeText.optional(),
   instruction: promptText.min(1, "instruction is required"),
@@ -72,7 +74,15 @@ export async function POST(request: Request) {
       return invalid;
     }
 
-    const { selectedCode, fullCode, instruction } = data;
+    const { fileName, selectedCode, fullCode, instruction } = data;
+
+    // The same files autocomplete skips. The user asked for this edit, so say why.
+    if (isSecretPath(fileName)) {
+      return NextResponse.json(
+        { error: "AI editing is off for files that hold secrets.", code: "secret_file" },
+        { status: 403 },
+      );
+    }
 
     return await withEditorModel({ userId }, async (model) => {
       const urls = (instruction.match(URL_REGEX) || []).slice(0, MAX_SCRAPE_URLS);
