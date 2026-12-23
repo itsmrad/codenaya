@@ -1399,5 +1399,7 @@ export default defineSchema({
     /** Clerk user id, when the visitor was signed in. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_email", ["email"]),
+  })
+    .index("by_email", ["email"])
+    .index("by_userId", ["userId"]),
 });

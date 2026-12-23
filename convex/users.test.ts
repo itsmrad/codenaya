@@ -243,6 +243,7 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       workspaceMode: "chat",
       updatedAt: now,
     });
+    await ctx.db.insert("proWaitlist", { email: `${ownerId}@example.com`, userId: ownerId, createdAt: now });
     const skillId = await ctx.db.insert("skills", {
       ownerId,
       name: "my-skill",
@@ -284,6 +285,7 @@ const OWNED_TABLES = [
   "creditAccounts",
   "modelSpend",
   "activationEvents",
+  "proWaitlist",
 ] as const;
 
 const countRows = (t: TestConvex) =>
@@ -451,6 +453,9 @@ describe("POST /clerk-users-webhook", () => {
       expect(await ctx.db.system.get(bob.storageId)).not.toBeNull();
       expect(await ctx.db.get(bob.showcaseId)).toMatchObject({ upvotes: 1 });
     });
+
+    // Running it again changes nothing.
+    await t.mutation(internal.users.purgeUserData, { clerkUserId: ALICE });
 
     // Bob still has exactly his own seed: one of each, plus his 2 files.
     expect(await countRows(t)).toEqual({
