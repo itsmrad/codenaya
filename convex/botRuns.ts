@@ -2,9 +2,9 @@ import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { internalMutation, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordRunStarted } from "./activationEvents";
-import { closeRun, finishRun } from "./botRunEnd";
+import { closeRun, finishRun, runOfMessage, stoppedRunValidator, stoppedRunsValidator } from "./botRunEnd";
 import { getOwnedBot } from "./bots";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -39,6 +39,38 @@ const refuse = (reason: BotRefusal) => ({
   message: BOT_REFUSALS[reason],
 });
 
+/** A run's conversation and message, and the model the message was given: what a start sends to the agent. */
+const openedRunValidator = v.object({
+  projectId: v.id("projects"),
+  conversationId: v.id("conversations"),
+  messageId: v.id("messages"),
+  runModel: runModelValidator,
+});
+
+async function openedRun(ctx: MutationCtx, { messageId }: Doc<"botRuns">) {
+  const message = messageId && (await ctx.db.get("messages", messageId));
+  if (!message?.runModel) return undefined;
+  const { _id, projectId, conversationId, runModel } = message;
+  return { messageId: _id, projectId, conversationId, runModel };
+}
+
+const runOfKey = (ctx: QueryCtx | MutationCtx, botId: Id<"bots">, dedupeKey: string) =>
+  ctx.db
+    .query("botRuns")
+    .withIndex("by_botId_and_dedupeKey", (q) => q.eq("botId", botId).eq("dedupeKey", dedupeKey))
+    .unique();
+
+/** The model to check before a start writes anything; null when the start has a run already. */
+export const modelForStart = query({
+  args: { internalKey: v.string(), botId: v.string(), ownerId: v.string(), dedupeKey: v.string() },
+  returns: v.union(v.null(), botFieldsValidator.fields.model),
+  handler: async (ctx, { internalKey, botId, ownerId, dedupeKey }) => {
+    validateInternalKey(internalKey);
+    const { bot } = await getOwnedBot(ctx, botId, ownerId);
+    return (await runOfKey(ctx, bot._id, dedupeKey)) ? null : bot.model;
+  },
+});
+
 /**
  * Decides whether a bot may run now and, if so, records the run. One mutation,
  * so of two starts at the same moment the second sees the first one's row.
@@ -46,7 +78,7 @@ const refuse = (reason: BotRefusal) => ({
  * The caller names the owner it acts for: the signed-in user for a manual
  * start, the bot row's `ownerId` otherwise, never an id from an event payload.
  * `existing: true` means this key was admitted before; that run may be over, or
- * still without a message (no `messageId`) because its first start didn't get that far.
+ * still without a message (no `opened`) because its first start didn't get that far.
  */
 export const admitBotRun = mutation({
   args: {
@@ -58,10 +90,11 @@ export const admitBotRun = mutation({
     parentRunId: v.optional(v.id("botRuns")),
   },
   returns: v.union(
-    schema.tables.botRuns.validator.pick("status", "messageId", "error").extend({
+    schema.tables.botRuns.validator.pick("status", "error").extend({
       admitted: v.literal(true),
       runId: v.id("botRuns"),
       existing: v.boolean(),
+      opened: v.optional(openedRunValidator),
       /** The bot's pick, not yet checked. */
       model: botFieldsValidator.fields.model,
     }),
@@ -91,13 +124,11 @@ export const admitBotRun = mutation({
     }
 
     // First, so a retry gets its run back whatever has changed since.
-    const existing = await ctx.db
-      .query("botRuns")
-      .withIndex("by_botId_and_dedupeKey", (q) => q.eq("botId", botId).eq("dedupeKey", dedupeKey))
-      .unique();
+    const existing = await runOfKey(ctx, botId, dedupeKey);
     if (existing) {
-      const { _id: runId, status, messageId, error } = existing;
-      return { admitted: true as const, runId, existing: true, status, messageId, error, model: bot.model };
+      const { _id: runId, status, error } = existing;
+      const opened = await openedRun(ctx, existing);
+      return { admitted: true as const, runId, existing: true, status, error, opened, model: bot.model };
     }
 
     if (!botsEnabled()) return refuse("bots_off");
@@ -125,10 +156,12 @@ export const admitBotRun = mutation({
       return refuse("project_busy");
     }
 
+    // Only runs that started count. Nothing is missed: this bot has no run in
+    // progress (checked above), and one that ended can't start any more.
     const now = Date.now();
     const today = await ctx.db
       .query("botRuns")
-      .withIndex("by_botId", (q) => q.eq("botId", botId).gte("_creationTime", now - (now % DAY_MS)))
+      .withIndex("by_botId_and_startedAt", (q) => q.eq("botId", botId).gte("startedAt", now - (now % DAY_MS)))
       .take(MAX_RUNS_PER_BOT_PER_DAY);
     if (today.length === MAX_RUNS_PER_BOT_PER_DAY) return refuse("daily_runs");
     const reserved = today.reduce((sum, run) => sum + run.reservedCredits, 0);
@@ -164,29 +197,18 @@ export const closeUnstarted = internalMutation({
 
 /**
  * Gives an admitted run its conversation and messages, in one transaction, so
- * a message in a bot's conversation always has its run. Null when the run ended
- * before it got here. `created: false` means another start of it was first.
+ * a message in a bot's conversation always has its run. Returns the first
+ * start's when another start of it was first, and null when the run is over.
  */
 export const openRun = mutation({
   args: { internalKey: v.string(), runId: v.id("botRuns"), runModel: runModelValidator },
-  returns: v.union(
-    v.null(),
-    v.object({
-      created: v.boolean(),
-      projectId: v.id("projects"),
-      conversationId: v.id("conversations"),
-      messageId: v.id("messages"),
-    }),
-  ),
+  returns: v.union(v.null(), openedRunValidator),
   handler: async (ctx, { internalKey, runId, runModel }) => {
     validateInternalKey(internalKey);
     const run = await ctx.db.get("botRuns", runId);
-    if (!run) return null;
+    if (run?.status !== "running") return null;
+    if (run.messageId) return (await openedRun(ctx, run)) ?? null;
     const { projectId, botId, botName } = run;
-    if (run.messageId && run.conversationId) {
-      return { created: false, projectId, conversationId: run.conversationId, messageId: run.messageId };
-    }
-    if (run.status !== "running") return null;
 
     const conversationId = await ctx.db.insert("conversations", {
       projectId, botId, title: botName, updatedAt: Date.now(),
@@ -195,9 +217,46 @@ export const openRun = mutation({
     const messageId = await ctx.db.insert("messages", {
       conversationId, projectId, role: "assistant", content: "", status: "processing", runModel,
     });
-    await recordRunStarted(ctx, projectId);
+    await recordRunStarted(ctx, projectId, { byBot: true });
     await ctx.db.patch("botRuns", runId, { conversationId, messageId });
-    return { created: true, projectId, conversationId, messageId };
+    return { projectId, conversationId, messageId, runModel };
+  },
+});
+
+/**
+ * Asked before every model call of a bot's run: whether the run behind
+ * `messageId` is still going. The first yes is what starts the run (`startedAt`).
+ */
+export const admitModelCall = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    const run = await runOfMessage(ctx, messageId);
+    if (run?.status !== "running") return false;
+    if (run.startedAt === undefined) await ctx.db.patch("botRuns", run._id, { startedAt: Date.now() });
+    return true;
+  },
+});
+
+/**
+ * Fails a run that couldn't be sent to the agent, and its message with `reply`.
+ * False when an earlier send did arrive and the run has started: nothing changes.
+ * Otherwise it can't start any more, even if the agent gets the event after all.
+ */
+export const failUnsentRun = mutation({
+  args: { internalKey: v.string(), runId: v.id("botRuns"), error: v.string(), reply: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, runId, error, reply }) => {
+    validateInternalKey(internalKey);
+    const run = await ctx.db.get("botRuns", runId);
+    if (run?.startedAt !== undefined) return false;
+    if (run?.status !== "running") return true;
+    // The run first, so it records this reason and not its message's general one.
+    await finishRun(ctx, run, { status: "failed", error });
+    const message = run.messageId && (await ctx.db.get("messages", run.messageId));
+    if (message?.status === "processing") await endMessage(ctx, message, "error", { content: reply });
+    return true;
   },
 });
 
@@ -234,9 +293,6 @@ export const runningInProject = (ctx: QueryCtx | MutationCtx, projectId: Id<"pro
     .query("botRuns")
     .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId).eq("status", "running"))
     .collect();
-
-const stoppedRunValidator = v.object({ runId: v.id("botRuns"), messageId: v.optional(v.id("messages")) });
-export const stoppedRunsValidator = v.array(stoppedRunValidator);
 
 /**
  * Stops the runs that are still going, cancels their messages and returns them.

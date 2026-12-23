@@ -72,7 +72,7 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
 export function createInferenceGate({ messageId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
-  /** One more reason the run may have to end, read before every inference (a bot's run). */
+  /** One more reason the run may have to end, asked right before every inference (a bot's run). */
   refusalOf?: () => Promise<string | null>;
 }) {
   const stop = new AbortController();
@@ -86,10 +86,6 @@ export function createInferenceGate({ messageId, refusalOf, ...args }: Parameter
         ended = true;
         stop.abort("The reply has already ended.");
       }
-    }
-    if (refusalOf && !stop.signal.aborted) {
-      const reason = await confirmed(refusalOf);
-      if (reason) stop.abort(reason);
     }
     if (!stop.signal.aborted) {
       if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
@@ -106,6 +102,11 @@ export function createInferenceGate({ messageId, refusalOf, ...args }: Parameter
         }
         stop.abort(error.message);
       }
+    }
+    // Last, so its yes means the inference is made.
+    if (refusalOf && !stop.signal.aborted) {
+      const reason = await confirmed(refusalOf);
+      if (reason) stop.abort(reason);
     }
     if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
   };

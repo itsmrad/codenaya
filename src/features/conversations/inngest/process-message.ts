@@ -38,6 +38,7 @@ import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
 import {
   BUILD_CHECK_RESERVE_STEPS,
+  BUILD_FAILED_NOTE,
   BUILD_REPAIR_NUDGE,
   createBuildCheckGate,
   needsBuildRepair,
@@ -1211,7 +1212,8 @@ export const processMessage = inngest.createFunction(
         internalKey,
         messageId,
         content: buildNote && !stuck ? `${reply}\n\n${buildNote}` : reply,
-        ...(stuck ? { stuck } : verified || creditStopped ? {} : { outcome: "error" as const }),
+        // A bot's failures switch it off, so only a build that really failed is one.
+        ...(stuck ? { stuck } : verified || creditStopped || (policy && buildNote !== BUILD_FAILED_NOTE) ? {} : { outcome: "error" as const }),
         ...(suggestions.length ? { suggestions } : {}),
         ...(firstBuild ? { firstBuild: true } : {}),
       })
