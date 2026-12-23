@@ -70,10 +70,9 @@ export async function setDodoCancellation(
   }
 }
 
-// test_mode: documented test portal host, session link not yet observed (docs/billing-stage10.md).
-// live_mode: empty until stage 13 proves its session host AND permitted merchant actions.
+// Dodo's documented portal hosts, one per mode; session links not yet observed (docs/billing-stage10.md).
 export const DODO_PORTAL_HOSTS: Record<DodoEnvironment, readonly string[]> = {
-  test_mode: ["test.customer.dodopayments.com"], live_mode: [],
+  test_mode: ["test.customer.dodopayments.com"], live_mode: ["customer.dodopayments.com"],
 };
 
 /** Implements the pinned 2.63.0 portal contract, after checking the customer's business; never log or persist the session link. */

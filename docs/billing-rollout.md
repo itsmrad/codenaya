@@ -76,8 +76,7 @@ Code. Each item requires the named PR, merged and deployed; none is on `main` to
 - [ ] Checkout route: requires #925. Billing page: requires #928.
 - [ ] Polling for missed events and abandoned checkouts: requires #927.
 - [ ] Unknown-checkout and operator recovery: requires #936 and #939.
-- [ ] Cancel and uncancel: requires #942. Customer portal: requires #950, plus a reviewed change
-      adding the confirmed portal host (it ships with no allowed host, so it stays unavailable).
+- [ ] Cancel and uncancel: requires #942. Customer portal: requires #950 and #957.
 - [ ] Deletion obligations and recovery: requires #941 and #943. Retention: requires #944.
 - [ ] Entitlement at send and at every platform inference: requires #949 and #951. Without them
       a dispute hold does not freeze spending.
@@ -92,8 +91,14 @@ Dodo dashboard, in test mode first. The live dashboard needs the owner's explici
 - [ ] "Allow Immediate Cancellation" switched **off**. It is on by default, and cancellation here
       is only at period end.
 - [ ] Subscription pause and plan updates still off (their default).
+- [ ] "Offer a Discount When a Customer Cancels" still off (its default). A discounted renewal is
+      charged but quarantined, so the customer pays and gets no credits.
 - [ ] No discount codes. A discounted payment is quarantined, not granted.
 - [ ] API key limited to the scopes the merged code uses.
+- [ ] After the live purchase (turn-on step 7) and before step 8: open a real live portal link with
+      "Manage billing" and confirm its host is `customer.dodopayments.com`. On any other host the page
+      says the portal isn't available, and the Next log names the host. In the portal, confirm no
+      immediate cancellation is offered, also once a period-end cancellation is scheduled.
 
 Business. The owner confirms each:
 

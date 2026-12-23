@@ -23,25 +23,35 @@ afterEach(() => {
   expect(console.error).not.toHaveBeenCalled();
   vi.restoreAllMocks(); vi.useRealTimers();
 });
-it("ships live mode empty and refuses there before any provider call", async () => {
-  expect(SHIPPED).toEqual({ test_mode: ["test.customer.dodopayments.com"], live_mode: [] });
-  Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
-  const fetchImpl = vi.fn<typeof fetch>();
-  expect(await createDodoPortal({ ...config, environment: "live_mode" }, "cus_alice", fetchImpl)).toBeNull();
-  expect(fetchImpl).not.toHaveBeenCalled();
-});
-it("accepts the documented test host in test mode", async () => {
-  Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
-  const url = "https://test.customer.dodopayments.com/session/dummy-canary";
-  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toEqual({ url });
+it("ships exactly one documented host per mode", () => {
+  expect(SHIPPED).toEqual({ test_mode: ["test.customer.dodopayments.com"], live_mode: ["customer.dodopayments.com"] });
 });
 it.each([
-  "customer.dodopayments.com", "test.customer.dodopayments.com.evil.invalid",
-  "evil.test.customer.dodopayments.com", "eviltest.customer.dodopayments.com",
-])("refuses the live portal host and lookalikes in test mode: %s", async host => {
+  ["test_mode", "test.customer.dodopayments.com"], ["live_mode", "customer.dodopayments.com"],
+] as const)("in %s accepts %s, over HTTPS only", async (environment, host) => {
+  Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
+  const open = (url: string) =>
+    createDodoPortal({ ...config, environment }, "cus_alice", provider(async () => Response.json({ link: url })));
+  const url = `https://${host}/session/dummy-canary`;
+  expect(await open(url)).toEqual({ url });
+  expect(await open(url.replace("https:", "http:"))).toBeNull();
+});
+it.each([
+  ["test_mode", "customer.dodopayments.com"],
+  ["test_mode", "test.customer.dodopayments.com.evil.invalid"],
+  ["test_mode", "evil.test.customer.dodopayments.com"],
+  ["test_mode", "eviltest.customer.dodopayments.com"],
+  ["live_mode", "test.customer.dodopayments.com"],
+  ["live_mode", "customer.dodopayments.com.evil.invalid"],
+  ["live_mode", "evil.customer.dodopayments.com"],
+  ["live_mode", "evilcustomer.dodopayments.com"],
+  ["live_mode", "customer-dodopayments.com"],
+  ["live_mode", "customer.dodopayments.com."],
+] as const)("in %s refuses the other mode's host and lookalikes: %s", async (environment, host) => {
   Object.assign(DODO_PORTAL_HOSTS, SHIPPED);
   const url = `https://${host}/session/dummy-canary`;
-  expect(await createDodoPortal(config, "cus_alice", provider(async () => Response.json({ link: url })))).toBeNull();
+  expect(await createDodoPortal({ ...config, environment }, "cus_alice",
+    provider(async () => Response.json({ link: url })))).toBeNull();
   expect(vi.mocked(console.error).mock.calls).toEqual([["[billingPortal] portal host not approved", host]]);
   vi.mocked(console.error).mockClear();
 });
