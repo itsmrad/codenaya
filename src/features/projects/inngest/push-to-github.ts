@@ -10,16 +10,35 @@ import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
 import { scanProject } from "@/features/security/scan-project";
-import { storedScanEnv } from "@/features/security/server/scan-stored-project";
+import {
+  scanStoredProject,
+  storedScanEnv,
+} from "@/features/security/server/scan-stored-project";
 
 import { api } from "../../../../convex/_generated/api";
-import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { isPrivatePath } from "../../../../convex/projectTransfer";
 import { GITHUB_SYNC_BRANCH } from "../constants";
+import { changedFiles, pullRequestBody, pullRequestTitle } from "../pull-request";
+import {
+  type GithubSync,
+  type PreparedPullRequest,
+  assertCanOpenPullRequest,
+  branchHead,
+  explainGithubError,
+  nothingToSend,
+  publishPullRequest,
+  settlePullRequest,
+} from "../server/github-pull-request";
 
 interface PushToGithubEvent {
   projectId: Id<"projects">;
   userId: string;
+  // Set to send the changes to a pull request instead of the linked branch.
+  // Title and description are written from the runs when left out.
+  pullRequest?: { title?: string; body?: string };
+  // The user saw the secret check's findings and chose to continue.
+  acknowledged?: boolean;
 }
 
 /** A file as one commit's tree holds it. Binary files carry a download URL. */
@@ -30,12 +49,12 @@ interface SnapshotFile {
   storageUrl?: string | null;
 }
 
-type GithubSync = NonNullable<Doc<"projects">["githubSync"]>;
-
 /**
  * "Push changes" (#343): commits the agent runs since the last sync on top of
  * the linked branch, one commit per run, and moves the branch by fast-forward
  * only. If the branch moved elsewhere, the commits go to GITHUB_SYNC_BRANCH.
+ * With `pullRequest`, the same commits go to a branch of their own with a pull
+ * request instead, and the linked branch is not written (ADR 0017).
  */
 export const pushToGithub = inngest.createFunction(
   {
@@ -67,7 +86,7 @@ export const pushToGithub = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { projectId, userId } = event.data as PushToGithubEvent;
+    const { projectId, userId, pullRequest, acknowledged } = event.data as PushToGithubEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) {
@@ -84,11 +103,22 @@ export const pushToGithub = inngest.createFunction(
       });
     });
 
-    // One step: the trees are too big to persist between steps. A retry makes
-    // its commits again; the ones a failed attempt left are never referenced.
-    const result = await step.run("push-commits", () =>
-      pushCommits(new Octokit({ auth: githubToken }), internalKey, projectId)
-    );
+    const octokit = new Octokit({ auth: githubToken });
+    let result: { repo: string; branch: string };
+    if (pullRequest) {
+      // Two steps, so a retry publishes the commit it already made instead of
+      // opening a second pull request.
+      const prepared = await step.run("build-pull-request", () =>
+        buildPullRequest(octokit, internalKey, projectId, { ...pullRequest, acknowledged })
+      );
+      result = await step.run("open-pull-request", () =>
+        openPullRequest(octokit, internalKey, projectId, prepared)
+      );
+    } else {
+      // One step: the trees are too big to persist between steps. A retry makes
+      // its commits again; the ones a failed attempt left are never referenced.
+      result = await step.run("push-commits", () => pushCommits(octokit, internalKey, projectId));
+    }
 
     await step.run("set-completed-status", async () => {
       await convex.mutation(api.system.updateExportStatus, {
@@ -103,19 +133,114 @@ export const pushToGithub = inngest.createFunction(
   }
 );
 
-async function pushCommits(
+/** What to commit, after finding out what became of an open pull request. */
+async function readPlan(octokit: Octokit, internalKey: string, projectId: Id<"projects">) {
+  const read = async () => {
+    const plan = await convex.query(api.system.getGithubPushPlan, { internalKey, projectId });
+    if (!plan) {
+      throw new NonRetriableError("Project is not linked to a GitHub repository");
+    }
+    return plan;
+  };
+  const plan = await read();
+  const settled = await settlePullRequest(octokit, plan.githubSync).catch((error) => {
+    throw explainGithubError(error, plan.githubSync.repo);
+  });
+  if (settled === plan.githubSync) return plan;
+  await convex.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync: settled });
+  return read();
+}
+
+type Plan = Awaited<ReturnType<typeof readPlan>>;
+
+/** A commit's tree as the next one is compared with it. */
+type CommitBase = { tree: string; blobs: Map<string, string> };
+
+/** Binaries already downloaded, by storage id. */
+type Binaries = Map<string, { bytes: Buffer; sha: string; uploaded: boolean }>;
+
+async function readCommitBase(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  sha: string
+): Promise<CommitBase> {
+  const { data: commit } = await octokit.rest.git.getCommit({ owner, repo, commit_sha: sha });
+  const { data: remoteTree } = await octokit.rest.git.getTree({
+    owner,
+    repo,
+    tree_sha: commit.tree.sha,
+    recursive: "true",
+  });
+  // Missing remote paths cannot be preserved safely from a partial listing.
+  if (remoteTree.truncated) {
+    throw new NonRetriableError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
+  }
+  return {
+    tree: commit.tree.sha,
+    blobs: new Map(remoteTree.tree.flatMap(item =>
+      item.type === "blob" && item.path && item.sha ? [[item.path, item.sha] as const] : [])),
+  };
+}
+
+/** What committing `files` on `base` changes, and the resulting path → blob SHA. */
+async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Binaries) {
+  const blobs = new Map([...base.blobs].filter(([path]) => isPrivatePath(path)));
+  const changes: {
+    path: string;
+    mode: "100644";
+    type: "blob";
+    content?: string;
+    sha?: string | null;
+  }[] = [];
+  // Binaries the changes point at, which GitHub needs before the tree.
+  const uploads = new Set<NonNullable<ReturnType<Binaries["get"]>>>();
+
+  for (const file of files) {
+    if (isPrivatePath(file.path)) continue;
+    if (file.content !== undefined) {
+      const sha = gitBlobSha(Buffer.from(file.content));
+      blobs.set(file.path, sha);
+      if (base.blobs.get(file.path) !== sha) {
+        changes.push({ path: file.path, mode: "100644", type: "blob", content: file.content });
+      }
+    } else if (file.storageId && file.storageUrl) {
+      // shortcut: each push downloads every binary once to hash it; store
+      // the SHA on the file if projects with many large assets get slow.
+      let binary = binaries.get(file.storageId);
+      if (!binary) {
+        const bytes = Buffer.from(await (await ky.get(file.storageUrl)).arrayBuffer());
+        binary = { bytes, sha: gitBlobSha(bytes), uploaded: false };
+        binaries.set(file.storageId, binary);
+      }
+      blobs.set(file.path, binary.sha);
+      if (base.blobs.get(file.path) !== binary.sha) {
+        uploads.add(binary);
+        changes.push({ path: file.path, mode: "100644", type: "blob", sha: binary.sha });
+      }
+    } else {
+      // A blob we can't read: leave the remote copy alone, never delete it.
+      const kept = base.blobs.get(file.path);
+      if (kept) blobs.set(file.path, kept);
+    }
+  }
+  for (const path of base.blobs.keys()) {
+    if (!blobs.has(path)) {
+      changes.push({ path, mode: "100644", type: "blob", sha: null });
+    }
+  }
+  return { blobs, changes, uploads };
+}
+
+/** The plan's commits on top of `from`. Creates them; moves no branch. */
+async function buildCommits(
   octokit: Octokit,
   internalKey: string,
-  projectId: Id<"projects">
+  projectId: Id<"projects">,
+  plan: Plan,
+  from: string
 ) {
-  const plan = await convex.query(api.system.getGithubPushPlan, { internalKey, projectId });
-  if (!plan) {
-    throw new NonRetriableError("Project is not linked to a GitHub repository");
-  }
-  const sync = plan.githubSync;
-  const [owner, repo] = sync.repo.split("/");
-
-  const target = await pushTarget(octokit, owner, repo, sync);
+  const [owner, repo] = plan.githubSync.repo.split("/");
 
   // The tree of run i is the checkpoint taken before run i + 1; the last
   // run's is the project as it is now, manual edits included.
@@ -149,83 +274,26 @@ async function pushCommits(
     ? snapshots
     : [{ message: summaryMessage(plan.runs, plan.more), files: current }];
 
-  let { parent } = target;
-  const { data: parentCommit } = await octokit.rest.git.getCommit({
-    owner,
-    repo,
-    commit_sha: parent,
-  });
-  const { data: remoteTree } = await octokit.rest.git.getTree({
-    owner,
-    repo,
-    tree_sha: parentCommit.tree.sha,
-    recursive: "true",
-  });
-  // Missing remote paths cannot be preserved safely from a partial listing.
-  if (remoteTree.truncated) {
-    throw new NonRetriableError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
-  }
-  let base = {
-    tree: parentCommit.tree.sha,
-    blobs: new Map(remoteTree.tree.flatMap(item =>
-      item.type === "blob" && item.path && item.sha ? [[item.path, item.sha] as const] : [])),
-  };
+  let parent = from;
+  let base = await readCommitBase(octokit, owner, repo, parent);
+  const original = base.blobs;
 
-  const binaries = new Map<string, { bytes: Buffer; sha: string; uploaded: boolean }>();
+  const binaries: Binaries = new Map();
   let committed = 0;
   for (const commit of commits) {
-    const blobs = new Map([...base.blobs].filter(([path]) => isPrivatePath(path)));
-    const changes: {
-      path: string;
-      mode: "100644";
-      type: "blob";
-      content?: string;
-      sha?: string | null;
-    }[] = [];
-
-    for (const file of commit.files) {
-      if (isPrivatePath(file.path)) continue;
-      if (file.content !== undefined) {
-        const sha = gitBlobSha(Buffer.from(file.content));
-        blobs.set(file.path, sha);
-        if (base.blobs.get(file.path) !== sha) {
-          changes.push({ path: file.path, mode: "100644", type: "blob", content: file.content });
-        }
-      } else if (file.storageId && file.storageUrl) {
-        // shortcut: each push downloads every binary once to hash it; store
-        // the SHA on the file if projects with many large assets get slow.
-        let binary = binaries.get(file.storageId);
-        if (!binary) {
-          const bytes = Buffer.from(await (await ky.get(file.storageUrl)).arrayBuffer());
-          binary = { bytes, sha: gitBlobSha(bytes), uploaded: false };
-          binaries.set(file.storageId, binary);
-        }
-        blobs.set(file.path, binary.sha);
-        if (base.blobs.get(file.path) !== binary.sha) {
-          if (!binary.uploaded) {
-            await octokit.rest.git.createBlob({
-              owner,
-              repo,
-              content: binary.bytes.toString("base64"),
-              encoding: "base64",
-            });
-            binary.uploaded = true;
-          }
-          changes.push({ path: file.path, mode: "100644", type: "blob", sha: binary.sha });
-        }
-      } else {
-        // A blob we can't read: leave the remote copy alone, never delete it.
-        const kept = base.blobs.get(file.path);
-        if (kept) blobs.set(file.path, kept);
-      }
-    }
-    for (const path of base.blobs.keys()) {
-      if (!blobs.has(path)) {
-        changes.push({ path, mode: "100644", type: "blob", sha: null });
-      }
-    }
+    const { blobs, changes, uploads } = await diffFiles(base, commit.files, binaries);
     if (changes.length === 0) continue;
 
+    for (const binary of uploads) {
+      if (binary.uploaded) continue;
+      await octokit.rest.git.createBlob({
+        owner,
+        repo,
+        content: binary.bytes.toString("base64"),
+        encoding: "base64",
+      });
+      binary.uploaded = true;
+    }
     const { data: tree } = await octokit.rest.git.createTree({
       owner,
       repo,
@@ -244,8 +312,29 @@ async function pushCommits(
     committed++;
   }
 
+  return { head: parent, committed, files: changedFiles(original, base.blobs) };
+}
+
+async function pushCommits(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">
+) {
+  const plan = await readPlan(octokit, internalKey, projectId);
+  const sync = plan.githubSync;
+  if (sync.pullRequest) {
+    // Pushing now would put the changes under review straight on the branch.
+    throw new NonRetriableError(
+      `Pull request #${sync.pullRequest.number} is still open with your changes. Update it, or merge or close it on GitHub before pushing to ${sync.branch}.`
+    );
+  }
+  const [owner, repo] = sync.repo.split("/");
+
+  const target = await pushTarget(octokit, owner, repo, sync);
+  const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, target.parent);
+
   if (committed > 0) {
-    await moveBranch(octokit, owner, repo, target, parent);
+    await moveBranch(octokit, owner, repo, target, head);
   }
 
   // shortcut: a crash between moving the branch and saving it here makes the
@@ -256,11 +345,125 @@ async function pushCommits(
     projectId,
     githubSync:
       target.branch === sync.branch
-        ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: parent, lastSyncedAt: plan.planAt }
-        : { ...sync, syncBranchSha: parent, syncBranchAt: plan.planAt },
+        ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
+        : { ...sync, syncBranchSha: head, syncBranchAt: plan.planAt },
   });
 
   return { repo: sync.repo, branch: target.branch, commits: committed };
+}
+
+/**
+ * The title and description a new pull request starts with, or the one already
+ * open. Creates nothing on GitHub.
+ */
+export async function draftPullRequest(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">
+) {
+  const plan = await readPlan(octokit, internalKey, projectId);
+  const sync = plan.githubSync;
+  if (sync.pullRequest) {
+    const { number, url } = sync.pullRequest;
+    return { open: { number, url } };
+  }
+  const [owner, repo] = sync.repo.split("/");
+  try {
+    await assertCanOpenPullRequest(octokit, sync);
+    const base = await readCommitBase(octokit, owner, repo, sync.syncBranchSha ?? sync.lastSyncedSha);
+    const { blobs } = await diffFiles(base, await currentFiles(internalKey, projectId), new Map());
+    const files = changedFiles(base.blobs, blobs);
+    if (files.length === 0 && !sync.syncBranchSha) throw nothingToSend(sync.branch);
+    const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !!sync.syncBranchSha };
+    return { title: pullRequestTitle(facts), body: pullRequestBody(facts) };
+  } catch (error) {
+    throw explainGithubError(error, sync.repo);
+  }
+}
+
+/** Commits for a new or open pull request. Writes no branch. */
+async function buildPullRequest(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">,
+  input: { title?: string; body?: string; acknowledged?: boolean }
+): Promise<PreparedPullRequest> {
+  const plan = await readPlan(octokit, internalKey, projectId);
+  const sync = plan.githubSync;
+  const record = sync.pullRequest;
+  const [owner, repo] = sync.repo.split("/");
+  try {
+    await assertCanOpenPullRequest(octokit, sync);
+    const parent = record?.headSha ?? sync.syncBranchSha ?? sync.lastSyncedSha;
+    const { head, committed, files } = await buildCommits(octokit, internalKey, projectId, plan, parent);
+    // A diverged project may have nothing new and still nothing under review.
+    if (committed === 0 && (record || !sync.syncBranchSha)) {
+      throw nothingToSend(record ? `Pull request #${record.number}` : sync.branch);
+    }
+
+    const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
+    const title = input.title ?? pullRequestTitle(facts);
+    // An update appends its own facts; the description may have been edited.
+    const body = (!record && input.body) || pullRequestBody(facts);
+    await assertNoSecrets(internalKey, projectId, `${title}\n${body}`, input.acknowledged);
+
+    return {
+      sync,
+      branch: record?.branch ?? `codenaya-pr-${Date.now().toString(36)}`,
+      head,
+      headAt: plan.planAt,
+      title,
+      body,
+      baseMoved: (await branchHead(octokit, owner, repo, sync.branch)) !== sync.lastSyncedSha,
+    };
+  } catch (error) {
+    throw explainGithubError(error, sync.repo);
+  }
+}
+
+/** Publishes the prepared commit and records the pull request beside the old sync point. */
+async function openPullRequest(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">,
+  prepared: PreparedPullRequest
+) {
+  const { sync, branch, head, headAt, baseMoved } = prepared;
+  const pull = await publishPullRequest(octokit, prepared).catch((error) => {
+    throw explainGithubError(error, sync.repo);
+  });
+
+  await convex.mutation(api.system.setGithubSync, {
+    internalKey,
+    projectId,
+    githubSync: { ...sync, pullRequest: { ...pull, branch, headSha: head, headAt, baseMoved } },
+  });
+
+  return { repo: sync.repo, branch, url: pull.url };
+}
+
+/**
+ * The secret check for a pull request, run in the job so every caller gets it.
+ * Findings in the files can be acknowledged, as for a push; a secret in the
+ * title or description cannot.
+ */
+async function assertNoSecrets(
+  internalKey: string,
+  projectId: Id<"projects">,
+  text: string,
+  acknowledged?: boolean
+) {
+  const env = await storedScanEnv(internalKey, projectId);
+  if (scanProject([{ path: "pull-request.md", content: text }], env).length > 0) {
+    throw new NonRetriableError(
+      "The pull request title or description contains what looks like a secret. Remove it, then try again."
+    );
+  }
+  if (!acknowledged && (await scanStoredProject(internalKey, projectId)).length > 0) {
+    throw new NonRetriableError(
+      "The secret check found possible secrets in this project, so nothing was sent. Remove them, then try again."
+    );
+  }
 }
 
 /**
@@ -288,17 +491,6 @@ async function pushTarget(octokit: Octokit, owner: string, repo: string, sync: G
 const SYNC_BRANCH_MOVED =
   `The ${GITHUB_SYNC_BRANCH} branch has commits made on GitHub. ` +
   `Delete the branch (merge its pull request first to keep those changes), then push again.`;
-
-/** The branch's head commit, or null when there is no such branch. */
-async function branchHead(octokit: Octokit, owner: string, repo: string, branch: string) {
-  try {
-    const { data: ref } = await octokit.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
-    return ref.object.sha;
-  } catch (error) {
-    if (error instanceof RequestError && error.status === 404) return null;
-    throw error;
-  }
-}
 
 /** Fast-forward only. A branch that moved meanwhile fails the attempt. */
 async function moveBranch(

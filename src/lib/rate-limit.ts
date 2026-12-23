@@ -274,6 +274,13 @@ export const SECURITY_SCAN_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Reads the linked repository to write a pull request's starting text. */
+export const GITHUB_PR_DRAFT_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-pr-draft",
+  limit: 10,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",

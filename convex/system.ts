@@ -58,6 +58,7 @@ import {
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
+import { runVerdict } from "../src/features/conversations/run-verdict";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -797,6 +798,8 @@ export const getGithubPushPlan = query({
             createdAt: run._creationTime,
             prompt: checkpoint?.label ?? "",
             summary: run.content,
+            // What the run's own build check showed, for pull request text.
+            verdict: runVerdict(run),
             checkpointId: checkpoint?._id ?? null,
           };
         }),

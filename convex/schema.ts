@@ -295,6 +295,20 @@ export const githubSyncValidator = v.object({
   // instead, continuing from this commit and time.
   syncBranchSha: v.optional(v.string()),
   syncBranchAt: v.optional(v.number()),
+  // The pull request holding changes `branch` doesn't have yet (ADR 0017).
+  // The fields above stay as they were until GitHub says it was merged.
+  pullRequest: v.optional(
+    v.object({
+      number: v.number(),
+      url: v.string(),
+      branch: v.string(),
+      // The commit on `branch` above that matches the project as of `headAt`.
+      headSha: v.string(),
+      headAt: v.number(),
+      // The linked branch had moved past the last sync when this was sent.
+      baseMoved: v.boolean(),
+    }),
+  ),
 });
 
 export const importInfoValidator = v.object({

@@ -23,7 +23,7 @@ export const MAX_PUSH_RUNS = MAX_CHECKPOINTS_PER_PROJECT;
 
 /** When the commits the next push builds on were made. */
 export const syncedAt = (sync: NonNullable<Doc<"projects">["githubSync"]>) =>
-  sync.syncBranchAt ?? sync.lastSyncedAt;
+  sync.pullRequest?.headAt ?? sync.syncBranchAt ?? sync.lastSyncedAt;
 
 /**
  * Finished agent runs that may have written files since `since`, oldest

@@ -9,12 +9,25 @@ import {
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import { PR_BODY_MAX, PR_TITLE_MAX } from "@/features/projects/pull-request";
 
 const requestSchema = z.object({
   projectId: z.string(),
+  // Set to open or update a pull request instead of pushing to the branch.
+  pullRequest: z
+    .object({
+      title: z.string().trim().min(1).max(PR_TITLE_MAX).optional(),
+      body: z.string().max(PR_BODY_MAX).optional(),
+    })
+    .optional(),
+  // Set once the user chose to continue past the secret check's findings.
+  acknowledged: z.boolean().optional(),
 });
 
-/** POST /api/github/push: pushes the project's changes to its linked repo (#343). */
+/**
+ * POST /api/github/push: pushes the project's changes to its linked repo (#343),
+ * or with `pullRequest` to a pull request against it (ADR 0017).
+ */
 export async function POST(request: Request) {
   const { userId, unauthorized } = await requireUserId();
 
@@ -61,7 +74,12 @@ export async function POST(request: Request) {
 
   const event = await inngest.send({
     name: "github/sync.push",
-    data: { projectId: project._id, userId },
+    data: {
+      projectId: project._id,
+      userId,
+      pullRequest: data.pullRequest,
+      acknowledged: data.acknowledged,
+    },
   });
 
   return NextResponse.json({ success: true, eventId: event.ids[0] });
