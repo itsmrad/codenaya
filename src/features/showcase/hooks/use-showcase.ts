@@ -44,10 +44,12 @@ export const useShowcaseRankingTime = (enabled: boolean) => {
   // Date.now() during render is a Cache Components prerender error; fill it after mount.
   const [now, setNow] = useState<number>();
   useEffect(() => {
-    setNow(Date.now());
-    if (!enabled) return;
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
+    const first = setTimeout(() => setNow((current) => current ?? Date.now()), 0);
+    const timer = enabled ? setInterval(() => setNow(Date.now()), 60_000) : undefined;
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
   }, [enabled]);
   return now;
 };
