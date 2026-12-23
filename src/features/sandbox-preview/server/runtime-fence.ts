@@ -3,8 +3,7 @@ import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull, toPublicSandboxId } from "./provider/ids";
-import { BLAXEL_MAX_SESSION_MS } from "./provider/blaxel";
-import { isProviderConfigured } from "./provider/config";
+import { BLAXEL_MAX_SESSION_MS, isProviderConfigured } from "./provider/config";
 import { getProvider } from "./provider/registry";
 import type { Sandbox } from "./provider/types";
 

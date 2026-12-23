@@ -14,6 +14,7 @@ import {
 } from "@blaxel/core";
 
 import { PREVIEW_PROXY_PORT } from "../dev-server";
+import { BLAXEL_MAX_SESSION_MS } from "./config";
 import {
   type ListedSandbox,
   type RequestOptions,
@@ -31,8 +32,6 @@ export const DEFAULT_BLAXEL_IMAGE = "codenaya-node22";
 export const DEFAULT_BLAXEL_REGION = "us-was-1";
 /** 4096 MB also gets 2 CPUs (memory / 2048). */
 const MEMORY_MB = 4096;
-/** Blaxel has no hard cap of its own; `create` and `connect` enforce this one. */
-export const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
 /** The SDK has no HTTP timeout at all; E2B's default is 30 s. Long waits pass their own. */
 const BLAXEL_REQUEST_TIMEOUT_MS = 30_000;
 const LIST_PAGE_SIZE = 200;
