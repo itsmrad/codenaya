@@ -508,6 +508,78 @@ describe("reconcileClaim", () => {
     expect(await read(t, eventRef)).toMatchObject({ state: "processed" });
   });
 
+  /** A Pro checkout as the app leaves it: its session is bound, its subscription still unknown. */
+  const openPro = async (t: T, customerRef: Id<"billingCustomers">) => {
+    const purchaseRef = await t.mutation(internal.billing.reservePurchase, {
+      customerRef, intentId: "intent_1", terms: { sku: "pro_monthly", catalogVersion: "2026-11-17", productId: PRO, quantity: 1, credits: 2000 },
+    });
+    await t.mutation(internal.billing.bindPurchase, { purchaseRef, mode: "test_mode", sessionId: "cks_1" });
+    await t.run(ctx => ctx.db.patch("billingPurchases", purchaseRef, { state: "open" }));
+    return purchaseRef;
+  };
+
+  test("a $0 first payment grants nothing, and its $20 renewal grants exactly once", async () => {
+    withEnv({ CODENAYA_CONVEX_INTERNAL_KEY: INTERNAL_KEY });
+    const t = setup();
+    const alice = await customer(t);
+    await openPro(t, alice);
+    const plan = async () => (await t.mutation(api.billingEntitlement.permissionForServer, { internalKey: INTERNAL_KEY, userId: "user_alice" })).plan;
+    stubFetch(path => path === "/payments/pay_zero" ? paymentBody("pay_zero", { checkout_session_id: "cks_1", total_amount: 0, tax: 0, discount_id: "dsc_1" })
+      : path === "/payments/pay_renewal" ? paymentBody("pay_renewal", {
+        charge_type: "renewal", service_periods: [{ subscription_id: "sub_1", starts_at: iso(P2.serviceStart), ends_at: iso(P2.serviceEnd), proration_factor: "1" }],
+      }) : subscriptionBody);
+    await receive(t, alice, "payment.succeeded", { paymentId: "pay_zero", subscriptionId: "sub_1" });
+    await run(t, alice);
+    const [bound] = await rows(t, "billingSubscriptions");
+    expect(bound).toMatchObject({ customerRef: alice, subscriptionId: "sub_1", status: "pending" });
+    expect(bound.paidThrough).toBeUndefined();
+    expect(await grants(t)).toEqual([]);
+    expect(await account(t)).toBeNull();
+    expect(await plan()).toBe("free");
+
+    vi.setSystemTime(P2.serviceStart + 60_000);
+    for (let delivery = 0; delivery < 2; delivery++) {
+      await receive(t, alice, "payment.succeeded", { paymentId: "pay_renewal", subscriptionId: "sub_1" });
+      await run(t, alice);
+    }
+    expect(await grants(t)).toEqual([["current_period", `period:sub_1:${P2.serviceStart}:${P2.serviceEnd}`, 2000, P2.serviceEnd]]);
+    expect((await rows(t, "billingSubscriptions")).map(s => [s.status, s.paidThrough])).toEqual([["active", P2.serviceEnd]]);
+    expect(await plan()).toBe("pro");
+  });
+
+  test.each([
+    ["before", ["subscription.active", "payment.succeeded"]],
+    ["after", ["payment.succeeded", "subscription.active"]],
+  ])("subscription.active %s the payment settles the checkout once", async (_name, order) => {
+    withEnv();
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await openPro(t, alice);
+    stubFetch(path => path.startsWith("/payments/") ? paymentBody("pay_1", { checkout_session_id: "cks_1" }) : subscriptionBody);
+    for (const eventType of order) {
+      await receive(t, alice, eventType, eventType === "payment.succeeded" ? { paymentId: "pay_1" } : { subscriptionId: "sub_1" });
+      await run(t, alice);
+      if (eventType === order[0]) expect(await grants(t)).toHaveLength(eventType === "payment.succeeded" ? 1 : 0);
+    }
+    expect(await grants(t)).toEqual([["current_period", `period:sub_1:${P1.serviceStart}:${P1.serviceEnd}`, 2000, P1.serviceEnd]]);
+    expect((await rows(t, "billingPurchases")).map(p => [p._id, p.state, p.subscriptionId])).toEqual([[purchaseRef, "settled", "sub_1"]]);
+    expect((await rows(t, "billingSubscriptions")).map(s => [s.status, s.paidThrough])).toEqual([["active", P1.serviceEnd]]);
+    expect((await read(t, alice))!.pendingPurchaseRef).toBeUndefined();
+  });
+
+  test.each([
+    ["another product", { productId: "pdt_other" }, "test_mode"],
+    ["another mode", {}, "live_mode"],
+    ["a subscription that is not active", { status: "on_hold" }, "test_mode"],
+  ] as const)("%s binds no subscription", async (_name, extra, mode) => {
+    withEnv();
+    const t = setup();
+    const alice = await customer(t, "user_alice", mode);
+    await receive(t, alice, "subscription.active", { subscriptionId: "sub_1" }, mode);
+    expect(await reconcile(t, alice, { subscriptions: [sub(extra)] })).toBe("committed");
+    expect(await rows(t, "billingSubscriptions")).toEqual([]);
+  });
+
   test("a refund receipt reads its payment and revokes in the same commit that grants it", async () => {
     withEnv();
     vi.spyOn(console, "warn").mockImplementation(() => {});

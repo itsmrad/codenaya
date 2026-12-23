@@ -535,6 +535,44 @@ describe("checkout lock release", () => {
     expect((await read(t, alice))!.pendingPurchaseRef).toBeUndefined();
   });
 
+  const declinedSession = { id: "cks_1", created_at: iso(NOW), payment_id: "pay_1", payment_status: "failed" };
+  const declinedPayment = listed({ payment_id: "pay_1", status: "failed" });
+
+  test("Pro: a declined card releases the lock at the next poll, so a new checkout can start", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "synthetic-internal-key");
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await openCheckout(t, alice, "pro_monthly");
+    await t.run(ctx => ctx.db.patch("billingPurchases", purchaseRef, { checkoutUrl: "https://test.checkout.dodopayments.com/session/cks_1" }));
+    const prepare = () => t.withIdentity({ subject: "user_alice", tokenIdentifier: "https://clerk.synthetic|user_alice" }).mutation(api.billingCheckout.prepareCheckout, {
+      internalKey: "synthetic-internal-key", mode: "test_mode", sku: "pro_monthly", productId: PRO,
+    });
+    expect(await prepare()).toMatchObject({ kind: "resume" });
+    stubProvider({ session: declinedSession, payments: [declinedPayment], subscriptions: [listed({ subscription_id: "sub_1", status: "failed" })] });
+    later(ACTIVE_POLL_MS);
+    await poll(t);
+    expect(await read(t, purchaseRef)).toMatchObject({ state: "terminal", sessionId: "cks_1" });
+    expect(await prepare()).toMatchObject({ kind: "create_checkout" });
+  });
+
+  test.each([
+    ["another payment is processing", { payments: [declinedPayment, listed({ payment_id: "pay_2", status: "processing" })] }],
+    ["another payment succeeded", { payments: [declinedPayment, listed({ payment_id: "pay_2", status: "succeeded" })] }],
+    ["its subscription is still pending", { payments: [declinedPayment], subscriptions: [listed({ subscription_id: "sub_1", status: "pending" })] }],
+    ["the failed payment is not listed yet", {}],
+    ["a read failed", { payments: [declinedPayment], failing: "subscriptions" }],
+  ] as const)("a declined session keeps the lock when %s", async (_name, provider) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await openCheckout(t, alice, "pro_monthly");
+    stubProvider({ session: declinedSession, ...provider });
+    later(ACTIVE_POLL_MS);
+    await poll(t);
+    expect((await read(t, alice))!.pendingPurchaseRef).toBe(purchaseRef);
+    expect((await read(t, purchaseRef))!.state).toBe("open");
+  });
+
   test.each([
     ["pending", true], ["on_hold", true], ["past_due", true], ["Not A Status", true], ["cancelled", false],
   ] as const)("Pro: a %s subscription created since the purchase keeps the lock: %s", async (status, kept) => {
