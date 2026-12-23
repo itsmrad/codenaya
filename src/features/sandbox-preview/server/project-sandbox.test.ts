@@ -154,7 +154,7 @@ describe("an E2B boot while a fallback provider's list fails", () => {
     const e2b = fakeProvider("e2b", async () => [listed("a1")]);
     const failing = fakeProvider(fallback, failingList);
     const providers = [e2b, failing];
-    const health = { primary: "e2b" as ProviderId, cooldown: createProviderCooldown() };
+    const health = { primary: "e2b" as ProviderId, fallbacks: [fallback], cooldown: createProviderCooldown() };
 
     expect(await settled(killProjectPreviews(providers, "u1", "p1", health))).toEqual(["e2b:a1"]);
     expect(e2b.kill).toHaveBeenCalledWith("a1");
@@ -174,7 +174,7 @@ describe("an E2B boot while a fallback provider's list fails", () => {
     const e2b = fakeProvider("e2b", async () => [listed("a1")]);
     const failing = fakeProvider(fallback, async () => [listed("x1")]);
     vi.mocked(failing.kill).mockImplementation(failingKill);
-    const health = { primary: "e2b" as ProviderId, cooldown: createProviderCooldown() };
+    const health = { primary: "e2b" as ProviderId, fallbacks: [fallback], cooldown: createProviderCooldown() };
 
     expect(await settled(killProjectPreviews([e2b, failing], "u1", "p1", health))).toEqual(["e2b:a1"]);
     expect(failing.kill).toHaveBeenCalledWith("x1", { requestTimeoutMs: FALLBACK_LIST_TIMEOUT_MS });
@@ -186,7 +186,7 @@ describe("an E2B boot while a fallback provider's list fails", () => {
     const error = new Error("e2b delete failed");
     const e2b = fakeProvider("e2b", async () => [listed("a1")]);
     vi.mocked(e2b.kill).mockRejectedValue(error);
-    const health = { primary: "e2b" as ProviderId, cooldown: createProviderCooldown() };
+    const health = { primary: "e2b" as ProviderId, fallbacks: [fallback], cooldown: createProviderCooldown() };
     await expect(killProjectPreviews([e2b, fakeProvider(fallback, async () => [])], "u1", "p1", health)).rejects.toBe(error);
   });
 });

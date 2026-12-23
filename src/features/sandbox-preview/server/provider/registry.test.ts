@@ -12,6 +12,7 @@ vi.mock("./blaxel", () => ({ createBlaxelProvider: mocks.createBlaxelProvider })
 
 import { RateLimitError } from "e2b";
 
+import { atLiveSandboxCap } from "../project-sandbox";
 import { PROVIDER_KEYS, parseProviderConfig } from "./config";
 import { createProviderCooldown, createWithFailover } from "./failover";
 import { countLive, listAll } from "./fanout";
@@ -124,23 +125,37 @@ describe("sandbox provider registry", () => {
     expect(blaxel.list).toHaveBeenCalledWith({ metadata: { userId: "u1" } });
   });
 
-  it("fails the cap closed on a failing Blaxel list until Blaxel is cooling, while kill and lookup skip it", async () => {
+  it("fails the cap closed on a failing Blaxel fallback until it is cooling, while kill and lookup skip it", async () => {
     stubKeys("e2b", "blaxel");
+    vi.stubEnv("SANDBOX_PROVIDER_FALLBACKS", "blaxel");
     const blaxel = fakeBlaxel();
     vi.mocked(blaxel.list).mockRejectedValue(new Error("blaxel down"));
     mocks.createBlaxelProvider.mockReturnValue(blaxel);
     mocks.list.mockReturnValue({ nextItems: async () => [{ sandboxId: "sbx_1", metadata: { userId: "u1" }, endAt: new Date(0) }] });
     const providers = getConfiguredProviders();
     // Fresh cooldowns, so the registry's shared one doesn't leak into later tests.
-    const cap = { ...fanoutHealth(), cooldown: createProviderCooldown(), skip: "cooling" as const };
+    const cap = { ...fanoutHealth(), cooldown: createProviderCooldown() };
 
-    await expect(countLive(providers, { userId: "u1" }, cap)).rejects.toThrow("blaxel down");
+    await expect(atLiveSandboxCap(providers, "u1", cap)).rejects.toThrow("blaxel down");
     expect(cap.cooldown.isCoolingDown("blaxel")).toBe(true);
-    expect(await countLive(providers, { userId: "u1" }, cap)).toBe(1);
+    expect(await atLiveSandboxCap(providers, "u1", cap)).toBe(false);
 
     const killOrLookup = { ...fanoutHealth(), cooldown: createProviderCooldown(), skip: "failing" as const };
     expect((await listAll(providers, { metadata: { userId: "u1" } }, killOrLookup)).map(({ provider }) => provider)).toEqual(["e2b"]);
     expect(killOrLookup.cooldown.isCoolingDown("blaxel")).toBe(true);
+  });
+
+  it("passes the cap when a failing Blaxel hosts no new sandboxes, and fails it when Blaxel is primary", async () => {
+    stubKeys("e2b", "blaxel");
+    const blaxel = fakeBlaxel();
+    vi.mocked(blaxel.list).mockRejectedValue(new Error("blaxel down"));
+    mocks.createBlaxelProvider.mockReturnValue(blaxel);
+    mocks.list.mockReturnValue({ nextItems: async () => [] });
+    const cap = () => atLiveSandboxCap(getConfiguredProviders(), "u1", { ...fanoutHealth(), cooldown: createProviderCooldown() });
+
+    expect(await cap()).toBe(false);
+    vi.stubEnv("SANDBOX_PROVIDER", "blaxel");
+    await expect(cap()).rejects.toThrow("blaxel down");
   });
 
   describe("with one provider and no fallbacks (today's production)", () => {

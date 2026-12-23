@@ -194,9 +194,11 @@ The boot path is wired for more than one provider:
     it lists a sandbox but then fails: a non-primary `kill` gets 5 s and a failure is
     logged and cools the provider (its id is not reported as killed), and a
     non-primary `inspect` error reads as "no preview";
-  - the cap skips it only while it is cooling down, and otherwise fails closed. A boot
-    with a project runs the kill first, which already cools a failing provider, so
-    only a project-less boot can fail on a failure not yet seen;
+  - the cap skips a fallback only while it is cooling down, and otherwise fails closed.
+    A boot with a project runs the kill first, which already cools a failing provider,
+    so only a project-less boot can fail on a failure not yet seen. A provider that is
+    neither the primary nor a fallback cannot host new sandboxes, so the cap always
+    skips it;
   - the primary (`SANDBOX_PROVIDER`, E2B by default) always fails closed, as before.
 
   **Accepted risk: bounded over-cap.** While a non-primary provider's list is failing,

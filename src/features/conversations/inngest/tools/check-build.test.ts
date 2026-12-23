@@ -1579,7 +1579,7 @@ describe("checkProjectBuild on any provider", () => {
     const other = fakeProvider(blaxel, warm, [live("bx_preview")]);
     const create = vi.fn();
 
-    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", cooldown: createProviderCooldown() }, create });
+    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", fallbacks: [blaxel], cooldown: createProviderCooldown() }, create });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     expect(primary.list).toHaveBeenCalledWith(expect.objectContaining({ metadata: owned }));
@@ -1596,7 +1596,7 @@ describe("checkProjectBuild on any provider", () => {
     const create = vi.fn(async () => made);
     fanout.listAll = async () => [{ ...live("gone_preview"), provider: "test-gone" as ProviderId }];
 
-    const result = await checkOn({ providers: [primary], health: { primary: "e2b", cooldown: createProviderCooldown() }, create });
+    const result = await checkOn({ providers: [primary], health: { primary: "e2b", fallbacks: [blaxel], cooldown: createProviderCooldown() }, create });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     expect(primary.connect).not.toHaveBeenCalled();
@@ -1612,7 +1612,7 @@ describe("checkProjectBuild on any provider", () => {
     other.list.mockRejectedValue(new Error("blaxel down"));
     const cooldown = createProviderCooldown();
 
-    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", cooldown }, create: vi.fn() });
+    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", fallbacks: [blaxel], cooldown }, create: vi.fn() });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     expect(primary.connect).toHaveBeenCalledTimes(1);
@@ -1627,7 +1627,7 @@ describe("checkProjectBuild on any provider", () => {
     const cooldown = createProviderCooldown();
     const providers = [primary, other];
 
-    const result = await checkOn({ providers, health: { primary: "e2b", cooldown }, create: (opts) => createWithFailover(opts, { providers, cooldown }) });
+    const result = await checkOn({ providers, health: { primary: "e2b", fallbacks: [blaxel], cooldown }, create: (opts) => createWithFailover(opts, { providers, cooldown }) });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     for (const provider of providers) {
