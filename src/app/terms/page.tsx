@@ -93,6 +93,17 @@ const TermsPage = () => {
       </section>
 
       <section>
+        <h2>Our right to act</h2>
+        <p>
+          We may review, limit, suspend or close any account, remove content, withhold or reverse
+          credits, or refuse or cancel a subscription, at our discretion. We may do this when we see
+          unusual activity, suspected fraud, abuse, a payment dispute or a breach of these terms, and
+          also when we have not found a specific problem. We may act without notice where we think it is
+          needed. Nothing here removes rights the law gives you.
+        </p>
+      </section>
+
+      <section>
         <h2>Disclaimer and liability</h2>
         <p>
           The service is provided &ldquo;as is&rdquo;, without warranties of any kind. To the
@@ -104,8 +115,9 @@ const TermsPage = () => {
       <section>
         <h2>Changes and termination</h2>
         <p>
-          We may update these terms or suspend accounts that break them. If we make material
-          changes, we will update the date at the top of this page.
+          We may update these terms, and we may suspend or close accounts as described in &ldquo;Our
+          right to act&rdquo;. If we make material changes, we will update the date at the top of this
+          page.
         </p>
       </section>
 
