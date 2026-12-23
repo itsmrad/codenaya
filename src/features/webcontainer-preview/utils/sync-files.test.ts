@@ -46,4 +46,10 @@ describe("WebContainer file sync", () => {
     expect(disk.has("lib/old.ts")).toBe(false);
     expect(written.has("lib/old.ts")).toBe(false);
   });
+
+  it("forgets a file that is already gone", async () => {
+    fs.rm.mockRejectedValueOnce(new Error("ENOENT: no such file or directory, unlink 'lib/old.ts'"));
+    await sync({ "App.tsx": "app" });
+    expect(written.has("lib/old.ts")).toBe(false);
+  });
 });

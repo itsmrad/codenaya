@@ -14,7 +14,9 @@ export const removeStaleFiles = async (fs: ContainerFs, files: { path: string }[
   for (const path of getRemovedPaths(files, written)) {
     try {
       // Not recursive: a path that is now a directory is left alone.
-      await fs.rm(path, { force: true });
+      await fs.rm(path).catch((error) => {
+        if (!String(error).includes("ENOENT")) throw error; // Already gone is fine.
+      });
       written.delete(path);
       // Parents this emptied go too, so a folder can become a file.
       for (let dir = parentOf(path); dir; dir = parentOf(dir)) {
