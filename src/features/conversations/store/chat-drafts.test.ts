@@ -15,6 +15,7 @@ class FakeStorage {
   setItem = (key: string, value: string) => void this.items.set(key, value);
   removeItem = (key: string) => void this.items.delete(key);
   clear = () => this.items.clear();
+  key = (index: number) => [...this.items.keys()][index] ?? null;
 }
 
 /** A fresh copy of the module, as after a reload: storage stays, memory goes. */
@@ -51,6 +52,11 @@ describe("chat drafts", () => {
     expect(drafts.readChatDraft(b).text).toBe("");
     expect(drafts.readChatDraft(drafts.chatDraftKey("project_a", "other")).text).toBe("");
     expect(drafts.readChatDraft(a).text).toBe("for A");
+  });
+
+  it("keep an unanswered send marked across a reload", async () => {
+    drafts.updateChatDraft(a, { text: "make it blue", unconfirmed: true });
+    expect((await load()).readChatDraft(a)).toMatchObject({ text: "make it blue", unconfirmed: true });
   });
 
   it("survive a reload, with code, elements and how many images were lost", async () => {
@@ -121,6 +127,45 @@ describe("stored drafts", () => {
     const restored = (await load()).readChatDraft(a);
     expect(restored.text).toBe("clean");
     expect(restored.followUp).toBeUndefined();
+  });
+
+  it("drops only the picked element that holds a key-like string", async () => {
+    drafts.updateChatDraft(a, {
+      text: "make it blue",
+      elements: [
+        { ...element, key: "ok" },
+        { ...element, key: "secret", outerHTML: `<button data-key="${secret}">Save</button>` },
+      ],
+    });
+    expect(drafts.readChatDraft(a).elements).toHaveLength(2);
+    const stored = JSON.parse(localStorage.getItem(a)!);
+    expect(stored.elements).toEqual([{ ...element, key: "ok" }]);
+    expect(stored.text).toBe("make it blue");
+    expect((await load()).readChatDraft(a).elements).toEqual([{ ...element, key: "ok" }]);
+  });
+
+  it("ignores and deletes a draft older than 30 days", async () => {
+    drafts.updateChatDraft(a, { text: "fresh" });
+    const stored = JSON.parse(localStorage.getItem(a)!);
+    localStorage.setItem(a, JSON.stringify({ ...stored, savedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 }));
+    localStorage.setItem(b, JSON.stringify({ text: "also old", savedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 }));
+    const restored = await load();
+    expect(restored.readChatDraft(a)).toEqual(restored.EMPTY_DRAFT);
+    expect(localStorage.getItem(a)).toBeNull();
+    expect(restored.readChatDraft(b).text).toBe("");
+    expect(localStorage.getItem(b)).toBeNull();
+  });
+
+  it("clears every draft under the shared prefix, in memory and in storage", () => {
+    drafts.updateChatDraft(a, { text: "for A" });
+    drafts.updateChatDraft(b, { text: "for B" });
+    localStorage.setItem("other", "keep");
+    drafts.clearAllChatDrafts();
+    expect(drafts.readChatDraft(a).text).toBe("");
+    expect(drafts.readChatDraft(b).text).toBe("");
+    expect(localStorage.getItem(a)).toBeNull();
+    expect(localStorage.getItem(b)).toBeNull();
+    expect(localStorage.getItem("other")).toBe("keep");
   });
 
   it("work in memory when storage is full, without leaving an older copy", () => {
@@ -199,5 +244,29 @@ describe("two tabs", () => {
     fromOtherTab(null, null);
     expect(host.textContent).toBe("|none");
     act(() => root.unmount());
+  });
+
+  it("still hears another tab after the composer unmounts, and never adds a second listener", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const Probe = () => {
+      const draft = drafts.useChatDraft(a);
+      return createElement("p", null, draft.followUp?.text ?? "none");
+    };
+    act(() => root.render(createElement(Probe)));
+    act(() => drafts.setFollowUp(a, followUp));
+    expect(host.textContent).toBe("Add a footer");
+    act(() => root.unmount());
+
+    fromOtherTab(a, JSON.stringify({ text: "" }));
+    expect(drafts.readChatDraft(a).followUp).toBeUndefined();
+
+    const again = createRoot(host);
+    act(() => again.render(createElement(Probe)));
+    expect(host.textContent).toBe("none");
+    expect(add.mock.calls.filter(([type]) => type === "storage")).toHaveLength(0);
+    act(() => again.unmount());
   });
 });

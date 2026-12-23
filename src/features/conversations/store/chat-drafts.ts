@@ -40,11 +40,15 @@ export interface ChatDraft {
   imageCount: number;
   /** The one message typed during a run, sent when it ends (#257). */
   followUp?: QueuedFollowUp;
+  /** The last send got no answer, so this text may already be in the chat. */
+  unconfirmed?: true;
 }
 
 export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], imageCount: 0 };
 
-const KEY_PREFIX = "codenaya:chat-draft:";
+export const CHAT_DRAFT_KEY_PREFIX = "codenaya:chat-draft:";
+const KEY_PREFIX = CHAT_DRAFT_KEY_PREFIX;
+const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** `null`: the project has no conversation yet (or its list is still loading). */
 export const chatDraftKey = (projectId: string, conversationId: string | null) =>
@@ -87,31 +91,35 @@ const storedDraftSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  unconfirmed: z.literal(true).optional().catch(undefined),
+  savedAt: z.number().optional().catch(undefined),
 });
 
 const parseStored = (raw: string | null): ChatDraft => {
   if (!raw) return EMPTY_DRAFT;
   try {
     const parsed = storedDraftSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? (parsed.data as ChatDraft) : EMPTY_DRAFT;
+    if (!parsed.success) return EMPTY_DRAFT;
+    const { savedAt, ...draft } = parsed.data;
+    if (savedAt !== undefined && Date.now() - savedAt > DRAFT_MAX_AGE_MS) return EMPTY_DRAFT;
+    return draft as ChatDraft;
   } catch {
     return EMPTY_DRAFT;
   }
 };
 
-const hasContent = ({ text, contexts, elements, imageCount, followUp }: ChatDraft) =>
-  Boolean(text || contexts.length || elements.length || imageCount || followUp);
+const hasContent = ({ text, contexts, elements, imageCount, followUp, unconfirmed }: ChatDraft) =>
+  Boolean(text || contexts.length || elements.length || imageCount || followUp || unconfirmed);
 
 /** The draft without what the credential guard would refuse to send, so no secret is written to disk. */
 const storable = (draft: ChatDraft): ChatDraft => {
-  const body = [
-    draft.text,
-    ...draft.contexts.map((context) => context.content),
-    ...draft.elements.flatMap((element) => Object.values(element).flat()),
-  ].join("\n");
   const refused = (text: string) => detectCredential(text).detected;
+  const textAndCode = [draft.text, ...draft.contexts.map((context) => context.content)].join("\n");
+  const elements = draft.elements.filter(
+    (element) => !refused(Object.values(element).flat().join("\n")),
+  );
   return {
-    ...(refused(body) ? EMPTY_DRAFT : draft),
+    ...(refused(textAndCode) ? EMPTY_DRAFT : { ...draft, elements }),
     followUp: draft.followUp && !refused(draft.followUp.text) ? draft.followUp : undefined,
   };
 };
@@ -124,7 +132,9 @@ export const readChatDraft = (key: string): ChatDraft => {
   let draft = drafts.get(key);
   if (!draft) {
     try {
-      draft = parseStored(localStorage.getItem(key));
+      const raw = localStorage.getItem(key);
+      draft = parseStored(raw);
+      if (raw && draft === EMPTY_DRAFT) localStorage.removeItem(key);
     } catch {
       draft = EMPTY_DRAFT;
     }
@@ -140,7 +150,7 @@ export const updateChatDraft = (key: string, patch: Partial<ChatDraft>) => {
   drafts.set(key, draft);
   try {
     const stored = storable(draft);
-    if (hasContent(stored)) localStorage.setItem(key, JSON.stringify(stored));
+    if (hasContent(stored)) localStorage.setItem(key, JSON.stringify({ ...stored, savedAt: Date.now() }));
     else localStorage.removeItem(key);
   } catch {
     // Storage is full or blocked: the in-memory draft still works for this session. Drop the
@@ -166,6 +176,7 @@ const merge = (first: ChatDraft, second: ChatDraft): ChatDraft => ({
   elements: [...first.elements, ...second.elements].slice(0, MAX_SELECTED_ELEMENTS),
   imageCount: Math.max(first.imageCount, second.imageCount),
   followUp: first.followUp ?? second.followUp,
+  unconfirmed: first.unconfirmed ?? second.unconfirmed,
 });
 
 /** Puts a message that was not sent back, before anything typed since. */
@@ -220,13 +231,33 @@ const onStorage = (event: StorageEvent) => {
   notify();
 };
 
+// One listener for as long as the cache lives: unmounting the composer must not
+// leave this tab holding a draft another tab already sent or removed.
+if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  if (listeners.size === 1) window.addEventListener("storage", onStorage);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener("storage", onStorage);
   };
+};
+
+export const isChatComposerMounted = () => activeKey !== null;
+
+/** Drops every saved chat draft, e.g. on sign-out or a user switch. */
+export const clearAllChatDrafts = () => {
+  drafts.clear();
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(KEY_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) localStorage.removeItem(key);
+  } catch {
+    // No storage at all.
+  }
+  notify();
 };
 
 export const useChatDraft = (key: string) =>
@@ -236,3 +267,7 @@ export const useChatDraft = (key: string) =>
 /** Only the follow-up, so its reader does not re-render as the user types. */
 export const useFollowUp = (key: string) =>
   useSyncExternalStore(subscribe, () => readChatDraft(key).followUp, () => undefined);
+
+/** Only the unanswered-send flag, so its reader does not re-render as the user types. */
+export const useUnconfirmed = (key: string) =>
+  useSyncExternalStore(subscribe, () => Boolean(readChatDraft(key).unconfirmed), () => false);

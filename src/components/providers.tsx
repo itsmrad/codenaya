@@ -15,6 +15,7 @@ import {
 } from "@/features/auth/constants";
 import { useEnsureCurrentUser } from "@/features/auth/hooks/use-ensure-current-user";
 import { clearPendingStartsOnUserChange } from "@/features/auth/utils/clear-pending-starts";
+import { clearAllChatDrafts } from "@/features/conversations/store/chat-drafts";
 import { clearAllProjectSessions } from "@/features/editor/editor-session";
 
 import { SpotlightTracker } from "./spotlight";
@@ -66,7 +67,10 @@ const ClearDraftsOnSignOut = () => {
   const previous = useRef(userId);
   useEffect(() => {
     if (userId === undefined) return;
-    if (previous.current && previous.current !== userId) clearAllProjectSessions();
+    if (previous.current && previous.current !== userId) {
+      clearAllProjectSessions();
+      clearAllChatDrafts();
+    }
     clearPendingStartsOnUserChange(previous.current, userId);
     previous.current = userId;
   }, [userId]);
