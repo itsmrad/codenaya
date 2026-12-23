@@ -6,6 +6,7 @@ import {
   FILE_WRITE_TOOLS,
   fixedBuildErrors,
   runWrittenPaths,
+  unfinishedStep,
 } from "./agent-steps";
 import { isFailedRunReply } from "./failed-run-reply";
 
@@ -43,6 +44,8 @@ export const runVerdict = ({ status = "completed", content = "", mode, steps, st
     const keys = writes && step.targets?.length
       ? step.targets
       : [`${step.tool}:${JSON.stringify(step.targets ?? [])}`];
+    // Stopped, not failed: it leaves the paths as the steps before it did.
+    if (unfinishedStep(step) === "stopped") continue;
     // shortcut: partial batches lack per-path results; require every target to be rewritten until per-path results are recorded.
     if (step.status === "error" || step.error) keys.forEach((key) => pending.add(key));
     else if (step.status === "done") {
@@ -50,7 +53,7 @@ export const runVerdict = ({ status = "completed", content = "", mode, steps, st
     }
   }
   const failedChecks = tools.filter((step) =>
-    step.tool === "checkBuild" && step.status === "error" &&
+    step.tool === "checkBuild" && step.status === "error" && unfinishedStep(step) !== "stopped" &&
     !step.error?.startsWith(BUILD_CHECK_UNFINISHED),
   ).length;
   if (pending.size || failedChecks > fixedBuildErrors(tools)) return "errors";

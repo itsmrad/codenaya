@@ -79,7 +79,7 @@ const SwarmRow = ({
       </CollapsibleTrigger>
       <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
         <div className="space-y-2 px-2 pb-3 pt-1">
-          {children ?? <AgentRunLog steps={task.steps} live={status === "running"} onOpenFile={onOpenFile} />}
+          {children ?? <AgentRunLog steps={task.steps} live={status === "running"} failed={status === "error"} onOpenFile={onOpenFile} />}
           {task.steps.length === 0 && <p className="px-7 text-xs text-muted-foreground">{status === "queued" || status === "running" ? (task.role === "worker" ? "Starting…" : "Planning…") : "No activity recorded"}</p>}
           {selfCheck && <p className="px-7 text-xs text-muted-foreground [overflow-wrap:anywhere]">Self-check: {task.selfCheck}</p>}
           {task.summary && <p className="px-7 text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.summary}</p>}

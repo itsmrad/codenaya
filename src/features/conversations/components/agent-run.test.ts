@@ -104,3 +104,59 @@ describe("delegateTasks row", () => {
     expect(log("done")).toContain("Delegated 3 tasks");
   });
 });
+
+// A step still open when its run ended never finished, so it never gets its finished label.
+describe("an unfinished step in an ended run", () => {
+  const open = (tool: string, targets: string[]) =>
+    step("w", tool, "running", { targets, endedAt: undefined });
+  // An ended run renders collapsed, so its rows are read from the log it shares them with.
+  const run = (props: Partial<Parameters<typeof AgentRun>[0]>, steps = [open("writeFiles", ["src/App.tsx"])]) => ({
+    header: renderToStaticMarkup(
+      createElement(AgentRun, { steps, status: "cancelled", startedAt: 0, completedAt: 1_000, ...props }),
+    ),
+    rows: renderToStaticMarkup(createElement(AgentRunLog, { steps, live: false, failed: props.failed })),
+  });
+
+  it("reads as stopped when the run was stopped, including in old messages", () => {
+    const { header, rows } = run({});
+    expect(rows).toContain("Stopped writing");
+    expect(rows).toContain("App.tsx");
+    expect(rows).not.toContain("Wrote");
+    expect(rows).not.toContain("animate-spin");
+    expect(rows).not.toContain("text-destructive");
+    expect(header).toContain("Stopped after 1 step");
+    expect(header).not.toContain("1 error");
+  });
+
+  it("reads as failed when the run failed", () => {
+    const { header, rows } = run({ status: "completed", failed: true });
+    expect(rows).toContain("Failed writing");
+    expect(rows).not.toContain("Wrote");
+    expect(rows).toContain("text-destructive");
+    expect(header).toContain("1 error");
+  });
+
+  it("reads the same once the ending has closed the step", () => {
+    const closed = (error: string) => [step("w", "writeFiles", "error", { targets: ["src/App.tsx"], error })];
+    const stopped = run({}, closed("Stopped"));
+    expect(stopped.rows).toContain("Stopped writing");
+    expect(stopped.rows).not.toContain("text-destructive");
+    expect(stopped.header).not.toContain("1 error");
+    expect(run({ status: "completed", failed: true }, closed("Interrupted")).rows).toContain("Failed writing");
+  });
+
+  it("covers every kind of tool label", () => {
+    expect(run({}, [open("delegateTasks", ["Hero", "Footer"])]).rows).toContain("Stopped delegating 2 tasks");
+    expect(run({}, [open("github__create_issue", ["create_issue"])]).rows).toContain("Stopped calling github");
+    expect(run({}, [open("checkBuild", [])]).rows).toContain("Stopped checking build");
+  });
+
+  it("keeps finished steps and ordinary tool errors as they were", () => {
+    const { rows } = run({}, [
+      step("a", "updateFile", "done", { targets: ["a.ts"] }),
+      step("b", "updateFile", "error", { targets: ["b.ts"], error: "Error: Patch failed" }),
+    ]);
+    expect(rows.match(/>Edited</g)).toHaveLength(2);
+    expect(rows).toContain("Error: Patch failed");
+  });
+});

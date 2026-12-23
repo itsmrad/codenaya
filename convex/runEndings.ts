@@ -1,0 +1,32 @@
+import { closeOpenSteps } from "../src/features/conversations/agent-steps";
+import type { Doc } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { recordRunFinished } from "./activationEvents";
+import { closeOpenTasks } from "./agentTasks";
+
+/**
+ * The one place a reply ends: completed, failed, stopped or lost. In the
+ * caller's transaction it records the run's outcome, closes the steps still
+ * open and stores the final status with whatever `fields` the ending writes.
+ * Callers skip a reply that is already cancelled.
+ */
+export async function endRun(
+  ctx: MutationCtx,
+  message: Doc<"messages">,
+  outcome: "ok" | "error" | "cancelled",
+  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt">> = {},
+) {
+  const completedAt = fields.completedAt ?? Date.now();
+  // Before the patch: it only counts a reply that is still processing.
+  await recordRunFinished(ctx, message, outcome);
+  await ctx.db.patch("messages", message._id, {
+    ...fields,
+    status: outcome === "cancelled" ? "cancelled" : "completed",
+    completedAt,
+    ...(message.steps
+      ? { steps: closeOpenSteps(message.steps, outcome === "error", completedAt) }
+      : {}),
+  });
+  // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
+  if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
+}

@@ -1,0 +1,106 @@
+// @vitest-environment edge-runtime
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { LOST_RUN_MS } from "../src/features/conversations/agent-steps";
+import { api, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import schema from "./schema";
+
+const modules = import.meta.glob("./**/*.ts");
+const INTERNAL_KEY = "test-internal-key";
+const START = 1_000;
+const END = 5_000;
+
+const setup = () => convexTest(schema, modules);
+type TestConvex = ReturnType<typeof setup>;
+
+const read = { id: "read", kind: "tool" as const, tool: "readFiles", targets: ["a.ts"], status: "done" as const, startedAt: START, endedAt: START + 1 };
+const write = { id: "write", kind: "tool" as const, tool: "writeFiles", targets: ["src/App.tsx"], status: "running" as const, startedAt: START + 2 };
+
+/** A reply with one finished and one open step. */
+const seedReply = (t: TestConvex, fields: Partial<Doc<"messages">> = {}) =>
+  t.run(async (ctx) => {
+    const projectId = await ctx.db.insert("projects", { name: "App", ownerId: "user_alice", updatedAt: 1 });
+    const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    return await ctx.db.insert("messages", {
+      conversationId, projectId, role: "assistant", content: "", status: "processing", steps: [read, write], ...fields,
+    });
+  });
+const get = (t: TestConvex, messageId: Id<"messages">) => t.run((ctx) => ctx.db.get("messages", messageId));
+
+beforeEach(() => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", INTERNAL_KEY);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(START);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe("a reply's ending closes its open steps", () => {
+  const stopped = { ...write, status: "error", error: "Stopped", endedAt: END };
+  const interrupted = { ...write, status: "error", error: "Interrupted", endedAt: END };
+  const content = (t: TestConvex, messageId: Id<"messages">, fields: object = {}) =>
+    t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Reply", ...fields });
+  const status = (t: TestConvex, messageId: Id<"messages">, value: "completed" | "cancelled") =>
+    t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: value });
+
+  test.each([
+    { name: "cancelled", end: (t: TestConvex, id: Id<"messages">) => status(t, id, "cancelled"), step: stopped, outcome: "cancelled" },
+    { name: "completed by status", end: (t: TestConvex, id: Id<"messages">) => status(t, id, "completed"), step: stopped, outcome: "ok" },
+    { name: "completed with a reply", end: (t: TestConvex, id: Id<"messages">) => content(t, id), step: stopped, outcome: "ok" },
+    { name: "failed", end: (t: TestConvex, id: Id<"messages">) => content(t, id, { outcome: "error" }), step: interrupted, outcome: "error" },
+    { name: "stuck", end: (t: TestConvex, id: Id<"messages">) => content(t, id, { stuck: { reason: "repeated-write" } }), step: interrupted, outcome: "error" },
+  ])("$name", async ({ end, step, outcome }) => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    vi.setSystemTime(END);
+    await end(t, messageId);
+
+    const message = await get(t, messageId);
+    expect(message).toMatchObject({ status: outcome === "cancelled" ? "cancelled" : "completed", completedAt: END });
+    // The finished step keeps its own result and times.
+    expect(message?.steps).toEqual([read, step]);
+    expect(await t.run((ctx) => ctx.db.query("activationEvents").collect())).toMatchObject([
+      { name: "run_finished", props: { outcome } },
+    ]);
+  });
+
+  test("lost, as of its last activity", async () => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    vi.setSystemTime(START + LOST_RUN_MS + 60_000);
+    await t.mutation(internal.maintenance.failLostMessageRuns, {});
+    expect((await get(t, messageId))?.steps).toEqual([read, { ...interrupted, endedAt: write.startedAt }]);
+  });
+
+  test("a reply without steps gets none", async () => {
+    const t = setup();
+    const messageId = await seedReply(t, { steps: undefined });
+    await status(t, messageId, "cancelled");
+    expect(await get(t, messageId)).not.toHaveProperty("steps");
+  });
+});
+
+describe("upsertMessageSteps", () => {
+  const finished = { ...write, status: "done" as const, endedAt: END };
+  const upsert = (t: TestConvex, messageId: Id<"messages">) =>
+    t.mutation(api.system.upsertMessageSteps, { internalKey: INTERNAL_KEY, messageId, steps: [finished] });
+
+  test("records progress while the reply is processing", async () => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    await upsert(t, messageId);
+    expect((await get(t, messageId))?.steps).toEqual([read, finished]);
+  });
+
+  test.each(["cancelled", "completed", undefined] as const)("ignores a late write onto a reply with status %s", async (status) => {
+    const t = setup();
+    const messageId = await seedReply(t, { status });
+    expect(await upsert(t, messageId)).toBeNull();
+    expect((await get(t, messageId))?.steps).toEqual([read, write]);
+  });
+});

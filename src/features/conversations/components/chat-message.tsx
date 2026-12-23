@@ -35,6 +35,7 @@ import { useChatSendBlock } from "../hooks/use-queue-chat-message";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
 import { buildPlanMessage, isPlanReply } from "../plan-mode";
 import { userMessageBlocks } from "../user-message";
+import { isFailedRunReply } from "../failed-run-reply";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
 import { AgentRun, useRunStalled } from "./agent-run";
 import { ForkCheckpointButton } from "./checkpoint-dialogs";
@@ -342,6 +343,7 @@ export const AssistantMessage = ({
       completedAt={message.completedAt}
       model={message.runModel?.label}
       stalled={stalled}
+      failed={Boolean(message.stuck) || isFailedRunReply(message.content)}
       onOpenFile={onOpenFile}
       previewErrors={isLast ? { ...previewErrors, sending: fixSending } : undefined}
       onStopAndUndo={onStopAndUndo}

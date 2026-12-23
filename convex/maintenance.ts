@@ -2,8 +2,7 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
-import { recordRunFinished } from "./activationEvents";
-import { closeOpenTasks } from "./agentTasks";
+import { endRun } from "./runEndings";
 import {
   LOST_RUN_MESSAGE,
   LOST_RUN_MS,
@@ -236,18 +235,10 @@ export const failLostMessageRuns = internalMutation({
       const lastActivity = lastRunActivity(message._creationTime, steps);
       if (now - lastActivity < LOST_RUN_MS) continue;
 
-      await recordRunFinished(ctx, message, "error");
-      await ctx.db.patch("messages", message._id, {
+      await endRun(ctx, message, "error", {
         content: LOST_RUN_MESSAGE,
-        status: "completed" as const,
         completedAt: lastActivity,
-        steps: steps.map((step) =>
-          step.status === "running"
-            ? { ...step, status: "error" as const, error: "Interrupted", endedAt: lastActivity }
-            : step,
-        ),
       });
-      await closeOpenTasks(ctx, message._id);
       failed += 1;
     }
 
