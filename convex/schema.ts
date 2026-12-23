@@ -372,6 +372,7 @@ export default defineSchema({
   activationEvents: defineTable(activationEventValidator)
     .index("by_userId_and_name_and_at", ["userId", "name", "at"])
     .index("by_projectId_and_name_and_at", ["projectId", "name", "at"])
+    .index("by_projectId_and_name_and_firstBuild", ["projectId", "name", "props.firstBuild"])
     .index("by_name_and_at", ["name", "at"]),
 
   /**
@@ -667,13 +668,16 @@ export default defineSchema({
     stoppedBy: v.optional(botRunStoppedByValidator),
     error: v.optional(v.string()),
     endedAt: v.optional(v.number()),
+    // When its first model call was let through. A run without it cost nothing,
+    // so it counts toward neither the day's limits nor the failures in a row.
+    startedAt: v.optional(v.number()),
     // The bot's per-run cap at admission; counts toward its daily credits.
     reservedCredits: v.number(),
     // Set once the run's conversation and assistant message exist.
     conversationId: v.optional(v.id("conversations")),
     messageId: v.optional(v.id("messages")),
   })
-    .index("by_botId", ["botId"])
+    .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
     .index("by_ownerId_and_status", ["ownerId", "status"])
     .index("by_projectId_and_status", ["projectId", "status"])

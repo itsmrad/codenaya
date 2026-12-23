@@ -73,13 +73,3 @@ export const listRunning = query({
     return (await runningInProject(ctx, projectId)).map((run) => run._id);
   },
 });
-
-/** Whether the bot run behind `messageId` is still going; asked before each of its model calls. */
-export const isRunning = query({
-  args: { internalKey: v.string(), messageId: v.id("messages") },
-  returns: v.boolean(),
-  handler: async (ctx, { internalKey, messageId }) => {
-    validateInternalKey(internalKey);
-    return (await runOfMessage(ctx, messageId))?.status === "running";
-  },
-});

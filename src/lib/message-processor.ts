@@ -20,6 +20,8 @@ interface ProcessMessageDispatchInput {
   model?: AgentModelChoice;
   /** Plan mode (#120): no write tools. Swarm: an orchestrator with parallel workers. Omitted means build. */
   mode?: MessageMode;
+  /** Inngest runs an event id once per 24 hours, so a send that may be a repeat names its own. */
+  eventId?: string;
 }
 
 interface DispatchResult {
@@ -34,6 +36,7 @@ export async function dispatchProcessMessage(
 ): Promise<DispatchResult> {
   const event = await inngest.send({
     name: "message/sent",
+    ...(input.eventId ? { id: input.eventId } : {}),
     data: {
       messageId: input.messageId,
       conversationId: input.conversationId,
