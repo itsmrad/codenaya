@@ -29,7 +29,8 @@ It only exists after a divergence, and there is one per repository.
   next push, pull or draft looks for a pull request from that branch.
 - The job's two steps leave room for another job. A save names the state it was
   read from and is refused when the stored one differs; the job then stops, and
-  the routes read again.
+  the routes read again. An ordinary push's last save is not checked: its branch
+  has moved by then, and a refusal would make the retry send the commits twice.
 - There are no webhooks. The next push, pull or new pull request asks GitHub
   what became of it:
 
@@ -71,6 +72,15 @@ It only exists after a divergence, and there is one per repository.
   squashed commits again until a pull. Git merges the identical changes.
 - If a later run edits the same lines after such a squash merge, the next pull
   request conflicts until a pull.
+- A job that ends after moving an open pull request's branch, but before saving,
+  makes the next update say the branch has commits made on GitHub, though nobody
+  made any. Merging or closing that pull request, as the message says, gets out
+  of it.
+- Cancelling does not stop a GitHub request already on its way. A push or pull
+  request started in that moment may not see the first pull request, which
+  leaves two, or one the app no longer follows.
+- A pull request GitHub refuses after its branch was made leaves an unused
+  `codenaya-pr-*` branch there.
 - The draft route downloads every binary to list the changed files.
 - `getGithubPushPlan` returns more tool-step data than the build check needs.
 - A branch whose rules require it to be up to date gets a merge commit from
