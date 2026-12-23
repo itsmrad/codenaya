@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
   entitlement: vi.fn(),
+  mcp: vi.fn(),
+  executeMcp: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
@@ -19,7 +21,15 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
+vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/integrations/server/mcp/build-agent-tools")>()),
+  buildMcpAgentTools: mocks.mcp,
+}));
+
 import { withEnvPlatform } from "@/features/ai-providers/server/active-platform.mock";
+
+import { createTool } from "@inngest/agent-kit";
+import { z } from "zod";
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { inngest } from "@/inngest/client";
@@ -100,6 +110,10 @@ beforeEach(() => {
   vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
   mocks.mutation.mockImplementation(async (ref, args) => MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+  mocks.executeMcp.mockResolvedValue("Ran MCP tool.");
+  mocks.mcp.mockImplementation(async () => ({
+    tools: [], connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+  }));
 });
 
 describe("processMessage swarm mode", () => {
@@ -513,6 +527,41 @@ describe("processMessage swarm mode", () => {
       expect(outcome.inferenceBodies).toHaveLength(2);
       expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
       expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    });
+
+    it("retries a missing admitted MCP tool on the delegation turn instead of building solo", async () => {
+      mocks.query.mockImplementation(async (ref) =>
+        getFunctionName(ref) === "system:getProjectMcpConnections"
+          ? [{ connection: { authType: "none" }, link: {} }]
+          : QUERIES[getFunctionName(ref)]?.());
+      mocks.mcp.mockResolvedValue({
+        tools: [createTool({ name: "mcp_existing", description: "mcp_existing", parameters: z.object({}), handler: mocks.executeMcp })],
+        connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+      });
+      const pauseAfterCall = () => mutationArgs("system:upsertMessageSteps")
+        .some(({ steps }) => steps.some((step: { id: string; status: string }) =>
+          step.id === "call_mcp_existing" && (step.status === "error" || step.status === "done")));
+      const first = await drive(
+        { modelId: "x-ai/grok-4.7" },
+        [{ data: FOUNDATION }, { data: PAGE }, { data: toolCall("mcp_existing") }],
+        PIZZERIA,
+        { mode: "swarm", ownerId: "user_1" },
+        { invokeResults: [], cancelWhen: pauseAfterCall },
+      );
+      expect(first.finalType).toBe("cancelled");
+      expect(mocks.executeMcp).toHaveBeenCalled();
+      mocks.mcp.mockResolvedValue({
+        tools: [], connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+      });
+      const replay = await drive(
+        { modelId: "x-ai/grok-4.7" },
+        [{ data: text("Done.") }],
+        PIZZERIA,
+        { mode: "swarm", ownerId: "user_1" },
+        { invokeResults: [], initialStepState: first.stepState },
+      );
+      expect(replay).toMatchObject({ finalType: "function-rejected", retriable: true });
+      expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
     });
 
     it("fails for a retry instead of building solo when the forced turn's access can't be read", async () => {

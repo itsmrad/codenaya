@@ -388,6 +388,18 @@ describe("verifyAndFix", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("lets the repair continue after a call to a tool it does not have", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(toolCall("missingTool", {}), ...fixApp());
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[1].messages)).toContain("so nothing was done");
+    expect(JSON.stringify(requests[1].messages)).toContain("missingTool");
+    expect(convexFiles.get("src/App.tsx")).toBe(FIXED_APP);
+  });
+
   it("mirrors a repair's deletes into the sandbox", async () => {
     const sandbox = fakeSandbox({ extra: { "src/App.tsx": FIXED_APP, "src/Old.tsx": "// BROKEN" } });
     modelReplies(toolCall("deleteFiles", { paths: ["src/Old.tsx"] }), text("Deleted the stale file."));

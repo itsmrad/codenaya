@@ -10,6 +10,7 @@ import {
   toolResultError,
 } from "@/features/conversations/agent-steps";
 import { decodeJsonArgs } from "@/features/conversations/inngest/lib/json-args";
+import { refuseUnknownTools } from "@/features/conversations/inngest/lib/unknown-tools";
 import { checkProjectBuild, isSafeProjectPath, projectFramework } from "@/features/conversations/inngest/tools/check-build";
 import { createDeleteFilesTool } from "@/features/conversations/inngest/tools/delete-files";
 import { createEditFileTool } from "@/features/conversations/inngest/tools/edit-file";
@@ -403,7 +404,7 @@ const repair = async ({
   /** The caller's: holds what was written even when the repair throws. */
   written: string[];
 }) => {
-  const agent = createAgent({
+  const agent = refuseUnknownTools(createAgent({
     name,
     system: repairSystem(framework),
     model,
@@ -414,7 +415,7 @@ const repair = async ({
         return result;
       },
     },
-  });
+  }));
   const network = createNetwork({
     name,
     agents: [agent],

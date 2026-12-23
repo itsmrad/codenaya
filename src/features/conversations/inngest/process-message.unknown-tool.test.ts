@@ -231,6 +231,21 @@ it("bounds an oversized tool name in the next provider request", async () => {
   expect(renamed).not.toBe(name);
 });
 
+it.each([`custom__${"a".repeat(60)}`, "custom__tool.with.dot"])(
+  "runs an admitted MCP tool whose name is over 64 characters or has a dot: %s",
+  async (name) => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools([name]));
+    const outcome = await drive(MODEL, [{ data: toolCall(name) }, { data: text("Done.") }]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(mocks.executeMcp).toHaveBeenCalled();
+    const body = outcome.inferenceBodies[1] as ChatBody;
+    expect(toolNames(body)).toContain(name);
+    expect(body.messages.flatMap((message) => message.tool_calls ?? []).map((call) => call.function.name)).toEqual([name]);
+    expect(toolResult(body)).not.toContain("so nothing was done");
+  },
+);
+
 it.each(["functions.readFiles", "x".repeat(65)])("keeps aliases unknown despite executable MCP collisions: %s", async (name) => {
   connectMcp();
   const base = `unknown_${name.replace(/[^\w-]/g, "_")}`.slice(0, 64);

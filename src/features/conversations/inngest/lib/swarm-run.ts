@@ -20,6 +20,7 @@ import { createDelegateTasksTool } from "../tools/delegate-tasks";
 import { getProjectFiles, indexProjectFiles, normalizePath } from "../tools/paths";
 import { UNFINISHED_REPLY } from "./conversation-history";
 import { FOUNDATION_REFUSAL, guardFoundation } from "./ownership-guard";
+import { AdmittedMcpUnavailableError } from "./unknown-tools";
 
 /** The orchestrator's forced turn: the same agent with tool_choice set to delegateTasks. */
 export const SWARM_DELEGATE_AGENT_NAME = "codenaya-delegate";
@@ -131,7 +132,7 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
         } catch (error) {
           // Workers already run: a later error in this turn is the run's, not a failed delegation.
           // A refused run may not go on solo either, and unread access is the function's to retry.
-          if (state.delegated || error instanceof InferenceRefusedError || error instanceof AccessUnconfirmedError) throw error;
+          if (state.delegated || error instanceof InferenceRefusedError || error instanceof AccessUnconfirmedError || error instanceof AdmittedMcpUnavailableError) throw error;
           // A provider that refuses the forced call (or any error in this turn) must not fail the run.
           fellBack = true;
           const raw = String((error as { message?: unknown } | null)?.message ?? error);
