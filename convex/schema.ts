@@ -628,7 +628,6 @@ export default defineSchema({
   runLive: defineTable({
     messageId: v.id("messages"),
     projectId: v.id("projects"),
-    conversationId: v.id("conversations"),
     // Bounded: see MAX_MESSAGE_STEPS.
     steps: v.array(messageStepValidator),
     // The last step write, for the lost-run sweep.

@@ -92,7 +92,7 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
       role: "user",
       content: "hi",
     });
-    await ctx.db.insert("runLive", { messageId, conversationId, projectId, steps: [], heartbeatAt: now });
+    await ctx.db.insert("runLive", { messageId, projectId, steps: [], heartbeatAt: now });
     await ctx.db.insert("projectEnvVars", {
       projectId,
       ownerId,

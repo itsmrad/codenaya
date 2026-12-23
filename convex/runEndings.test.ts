@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { LOST_RUN_MS } from "../src/features/conversations/agent-steps";
+import { LOST_RUN_MS, STALLED_RUN_MS, lastRunActivity, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -147,7 +147,7 @@ describe("upsertMessageSteps", () => {
     vi.setSystemTime(END);
     await upsert(t, messageId);
     expect(await liveRows(t)).toMatchObject([
-      { messageId, projectId: message!.projectId, conversationId: message!.conversationId, steps: [read, finished], heartbeatAt: END },
+      { messageId, projectId: message!.projectId, steps: [read, finished], heartbeatAt: END },
     ]);
     expect(await get(t, messageId)).toEqual(message);
     expect(message).not.toHaveProperty("steps");
@@ -166,6 +166,44 @@ describe("upsertMessageSteps", () => {
     await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
     expect(await get(t, messageId)).toMatchObject({ status: "completed", content: "Done", steps: [finished] });
     expect(await liveRows(t)).toEqual([]);
+  });
+
+  test("a long run never reads as stalled from its message alone, for clients from before runLive", async () => {
+    const MINUTE = 60_000;
+    const t = setup();
+    const messageId = await seedReply(t, { steps: undefined });
+    // The clock has whole milliseconds; a creation time can have a fraction.
+    const start = Math.floor((await get(t, messageId))!._creationTime);
+    const steps = Array.from({ length: 12 }, (_, i) => ({ ...read, id: `read-${i}`, startedAt: start + (i + 1) * MINUTE, endedAt: start + (i + 1) * MINUTE }));
+    let saved = JSON.stringify(await get(t, messageId));
+    let messageWrites = 0;
+    for (const step of steps) {
+      vi.setSystemTime(step.endedAt);
+      await t.mutation(api.system.upsertMessageSteps, { internalKey: INTERNAL_KEY, messageId, steps: [step] });
+      const message = (await get(t, messageId))!;
+      expect(Date.now() - lastRunActivity(message._creationTime, message.steps ?? [])).toBeLessThan(STALLED_RUN_MS / 2);
+      if (JSON.stringify(message) !== saved) messageWrites++;
+      saved = JSON.stringify(message);
+    }
+    // Steps a minute apart: at 4, 8 and 12 minutes, not on each of the 12 steps.
+    expect(messageWrites).toBe(3);
+    expect((await get(t, messageId))?.steps).toEqual([{ ...turnHeartbeat(start + 4 * MINUTE), endedAt: start + 12 * MINUTE }]);
+
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    expect((await get(t, messageId))?.steps).toEqual(steps);
+    expect(await liveRows(t)).toEqual([]);
+  });
+
+  test("the heartbeat keeps the steps already on a message without a live row", async () => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    const now = START + STALLED_RUN_MS / 3 + 1_000;
+    vi.setSystemTime(now);
+    await upsert(t, messageId);
+    expect((await get(t, messageId))?.steps).toEqual([read, write, turnHeartbeat(now)]);
+    expect(await liveRows(t)).toMatchObject([{ steps: [read, finished] }]);
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "completed" });
+    expect((await get(t, messageId))?.steps).toEqual([read, finished]);
   });
 
   test("a run in flight during the deploy keeps the steps already on its message", async () => {
