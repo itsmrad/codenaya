@@ -16,6 +16,8 @@ export const MAX_RUNS_PER_BOT_PER_DAY = 20;
 export const MAX_BOTS_PER_PROJECT = 10;
 /** Failed runs in a row that switch a bot off. */
 export const FAILURES_TO_DISABLE = 3;
+/** An admitted run without a message after this long failed to start. */
+export const RUN_START_TIMEOUT_MS = 5 * 60_000;
 
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;

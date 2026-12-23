@@ -1,12 +1,13 @@
 import { v } from "convex/values";
 
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertModelChoice } from "./aiProviders";
 import { verifyAuth } from "./auth";
-import { stopRunsOfBot } from "./botRuns";
+import { stopRunsOfBot, stoppedRunsValidator } from "./botRuns";
 import { appError } from "./errors";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
+import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 import schema, { botFieldsValidator } from "./schema";
 import { resolveProjectSkills } from "./skills";
@@ -20,8 +21,9 @@ const botValidator = schema.tables.bots.validator.extend({
 });
 
 /** The owner's bot and its project; a bot whose project is being deleted counts as gone. */
-export async function getOwnedBot(ctx: QueryCtx | MutationCtx, botId: Id<"bots">, ownerId: string) {
-  const bot = await ctx.db.get("bots", botId);
+export async function getOwnedBot(ctx: QueryCtx | MutationCtx, botId: string, ownerId: string) {
+  const id = ctx.db.normalizeId("bots", botId);
+  const bot = id && (await ctx.db.get("bots", id));
   if (!bot || bot.ownerId !== ownerId) throw appError("NOT_FOUND", "Bot not found");
   return { bot, project: await getOwnedProject(ctx, bot.projectId, ownerId) };
 }
@@ -144,15 +146,18 @@ export const update = mutation({
   },
 });
 
-/** Deletes a bot and stops its run. Its past runs stay, so a chain's limits still count them. */
+/**
+ * Deletes a bot and stops its run. Its past runs stay, so a chain's limits still
+ * count them. Server only, like the stops in `botRuns.ts`; returns what it stopped.
+ */
 export const remove = mutation({
-  args: { botId: v.id("bots") },
-  returns: v.null(),
-  handler: async (ctx, { botId }) => {
-    const identity = await verifyAuth(ctx);
-    const { bot } = await getOwnedBot(ctx, botId, identity.subject);
-    await stopRunsOfBot(ctx, bot);
-    await ctx.db.delete("bots", botId);
-    return null;
+  args: { internalKey: v.string(), ownerId: v.string(), botId: v.string() },
+  returns: stoppedRunsValidator,
+  handler: async (ctx, { internalKey, ownerId, botId }) => {
+    validateInternalKey(internalKey);
+    const { bot } = await getOwnedBot(ctx, botId, ownerId);
+    const stopped = await stopRunsOfBot(ctx, bot);
+    await ctx.db.delete("bots", bot._id);
+    return stopped;
   },
 });

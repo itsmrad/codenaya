@@ -3,11 +3,13 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
+import { endRunOfMessage } from "./botRunEnd";
 
 /**
  * The one place a reply ends: completed, failed, stopped or lost. In the
  * caller's transaction it records the run's outcome, closes the steps still
  * open and stores the final status with whatever `fields` the ending writes.
+ * A bot's run ends with its reply (ADR 0017).
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
@@ -19,6 +21,7 @@ export async function endRun(
   const completedAt = fields.completedAt ?? Date.now();
   // Before the patch: it only counts a reply that is still processing.
   await recordRunFinished(ctx, message, outcome);
+  await endRunOfMessage(ctx, message._id, outcome);
   await ctx.db.patch("messages", message._id, {
     ...fields,
     status: outcome === "cancelled" ? "cancelled" : "completed",

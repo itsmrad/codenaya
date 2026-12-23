@@ -56,8 +56,8 @@ test.describe("dashboard prompt composer", () => {
     await composer.press("Enter");
 
     await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
-    // The prompt is the first message of the project's conversation.
-    await expect(page.getByText(SMOKE_PROMPT)).toBeVisible({ timeout: 30_000 });
+    // The prompt is the first message of the project's conversation. The hidden dashboard keeps a copy in the DOM.
+    await expect(page.getByTestId("chat-panel").getByText(SMOKE_PROMPT)).toBeVisible({ timeout: 30_000 });
   });
 
   test("the Swarm toggle starts the new project in swarm mode", async ({ page }) => {

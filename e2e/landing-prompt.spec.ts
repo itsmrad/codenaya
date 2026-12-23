@@ -127,7 +127,8 @@ test.describe("landing hero prompt", () => {
       await expect(page.getByRole("heading", { name: "Start from a template" })).toHaveCount(0);
       release();
       await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });
-      await expect(page.getByText(SMOKE_PROMPT)).toBeVisible({ timeout: 30_000 });
+      // Next keeps the dashboard's "Starting your build" screen in the DOM, hidden, with the same text.
+      await expect(page.getByTestId("chat-panel").getByText(SMOKE_PROMPT)).toBeVisible({ timeout: 30_000 });
       expect(await pendingPrompt(page)).toBeNull();
 
       const projectId = page.url().split("/").pop() as Id<"projects">;
