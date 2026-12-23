@@ -157,7 +157,8 @@ export const updateMessageContent = mutation({
     validateInternalKey(args.internalKey);
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
-    if (message.status === "cancelled") return;
+    // The first ending stands: a late reply or failure must not replace it.
+    if (message.status !== "processing") return;
 
     // A run the loop guard stopped (#452) did not succeed either.
     await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
@@ -213,7 +214,10 @@ export const updateMessageStatus = mutation({
     if (message.status === "cancelled") return;
 
     if (args.status !== "processing") {
-      await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
+      // The first ending stands: a late Stop must not hide a finished reply.
+      if (message.status === "processing") {
+        await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
+      }
       return;
     }
     await ctx.db.patch("messages", args.messageId, { status: "processing", completedAt: undefined });

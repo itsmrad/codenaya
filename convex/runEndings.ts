@@ -8,7 +8,7 @@ import { closeOpenTasks } from "./agentTasks";
  * The one place a reply ends: completed, failed, stopped or lost. In the
  * caller's transaction it records the run's outcome, closes the steps still
  * open and stores the final status with whatever `fields` the ending writes.
- * Callers skip a reply that is already cancelled.
+ * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
   ctx: MutationCtx,

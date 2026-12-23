@@ -85,6 +85,42 @@ describe("a reply's ending closes its open steps", () => {
   });
 });
 
+describe("the first ending stands", () => {
+  const content = (t: TestConvex, messageId: Id<"messages">, fields: object) =>
+    t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Built it.", ...fields });
+  const stop = (t: TestConvex, messageId: Id<"messages">) =>
+    t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" });
+
+  test.each([
+    { name: "a Stop after the reply", first: (t: TestConvex, id: Id<"messages">) => content(t, id, {}), late: stop },
+    {
+      name: "a failure after the reply",
+      first: (t: TestConvex, id: Id<"messages">) => content(t, id, {}),
+      late: (t: TestConvex, id: Id<"messages">) => content(t, id, { content: "Something went wrong.", outcome: "error" }),
+    },
+    {
+      name: "a reply after the run was given up as lost",
+      first: (t: TestConvex) => {
+        vi.setSystemTime(START + LOST_RUN_MS + 60_000);
+        return t.mutation(internal.maintenance.failLostMessageRuns, {});
+      },
+      late: (t: TestConvex, id: Id<"messages">) => content(t, id, {}),
+    },
+  ])("$name changes nothing", async ({ first, late }) => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    vi.setSystemTime(END);
+    await first(t, messageId);
+    const ended = await get(t, messageId);
+    expect(ended?.status).toBe("completed");
+
+    vi.setSystemTime(Date.now() + 1_000);
+    await late(t, messageId);
+    expect(await get(t, messageId)).toEqual(ended);
+    expect(await t.run((ctx) => ctx.db.query("activationEvents").collect())).toHaveLength(1);
+  });
+});
+
 describe("upsertMessageSteps", () => {
   const finished = { ...write, status: "done" as const, endedAt: END };
   const upsert = (t: TestConvex, messageId: Id<"messages">) =>
