@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkBuildEvidence } from "./template-build";
+import { checkBuildEvidence, type TemplateDetails } from "./template-build";
 
 const details = {
   templateID: "template-id",
@@ -10,7 +10,7 @@ const details = {
   ],
 };
 const time = Date.parse("2026-12-23T20:00:30Z");
-const check = (ctime: number | null, data = details, selector = "template-id:new", template = "template-id") =>
+const check = (ctime: number | null, data: TemplateDetails = details, selector = "template-id:new", template = "template-id") =>
   checkBuildEvidence(selector, template, data, ctime);
 
 describe("cache-time build evidence", () => {
