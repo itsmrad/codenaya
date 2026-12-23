@@ -81,23 +81,33 @@ export const decodeToolInput = (name: string, input: unknown) => {
   }
 };
 
+/** Stands in for a scalar input. Handlers refuse it by identity; it serializes as `{}`. */
+const INVALID_ARGS_INPUT: Record<string, never> = Object.freeze({});
+
 /**
  * Decodes a reply's tool calls before anything reads them. AgentKit records
  * these inputs (steps, history) and hands the same objects to the handlers.
+ * Null means no arguments. A scalar is marked so the tool does not run.
  */
 export const decodeToolCalls = (output: Message[]) => {
   for (const message of output) {
     if (message.type !== "tool_call") continue;
     for (const tool of message.tools) {
-      // Callers read fields off the input; null or a scalar would throw and end the run.
-      if (typeof tool.input !== "object" || tool.input === null) tool.input = {};
+      if (tool.input === null) tool.input = {};
+      else if (typeof tool.input !== "object") tool.input = INVALID_ARGS_INPUT;
       decodeToolInput(tool.name, tool.input);
     }
   }
 };
 
 /** Decodes before every guard and handler wrapped inside, whoever calls it. Apply it outermost. */
-export const decodeJsonArgs = (tool: Tool.Any): Tool.Any =>
-  JSON_ARGS[tool.name]
-    ? { ...tool, handler: (input, opts) => (decodeToolInput(tool.name, input), tool.handler(input, opts)) }
-    : tool;
+export const decodeJsonArgs = (tool: Tool.Any): Tool.Any => ({
+  ...tool,
+  handler: (input, opts) => {
+    if ((input as unknown) === INVALID_ARGS_INPUT) {
+      return `Error: Tool arguments must be an object, so "${tool.name}" did not run.`;
+    }
+    if (JSON_ARGS[tool.name]) decodeToolInput(tool.name, input);
+    return tool.handler(input, opts);
+  },
+});

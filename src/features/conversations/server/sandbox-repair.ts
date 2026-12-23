@@ -10,7 +10,7 @@ import {
   toolResultError,
 } from "@/features/conversations/agent-steps";
 import { decodeJsonArgs, decodeToolCalls } from "@/features/conversations/inngest/lib/json-args";
-import { refuseUnknownTools } from "@/features/conversations/inngest/lib/unknown-tools";
+import { refuseUnknownTools, renameInvalidCalls } from "@/features/conversations/inngest/lib/unknown-tools";
 import { checkProjectBuild, isSafeProjectPath, projectFramework } from "@/features/conversations/inngest/tools/check-build";
 import { createDeleteFilesTool } from "@/features/conversations/inngest/tools/delete-files";
 import { createEditFileTool } from "@/features/conversations/inngest/tools/edit-file";
@@ -410,7 +410,8 @@ const repair = async ({
     model,
     tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, written }),
     lifecycle: {
-      onResponse: async ({ result }) => {
+      onResponse: async ({ agent, result }) => {
+        renameInvalidCalls(result.output, agent.tools.keys());
         decodeToolCalls(result.output);
         await onResponse?.(result.raw);
         return result;
