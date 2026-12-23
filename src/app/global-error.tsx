@@ -3,6 +3,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 
+import { CodenayaLogo } from "@/components/codenaya-logo";
+
 // Replaces the root layout, so no providers, fonts or globals.css are loaded:
 // plain elements with the app's light/dark tokens copied into a <style> tag.
 // Mirrors `ErrorRetryView` (headline, one line, Try again + Back to home).
@@ -13,6 +15,7 @@ const STYLES = `
   }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, system-ui, sans-serif; }
   main { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 0 1rem; text-align: center; }
+  .mark { display: flex; padding: .5rem; border-radius: .75rem; background: #0e1526; color: #fbfcfd; }
   h1 { margin: 0 0 .5rem; font-size: 1.25rem; font-weight: 600; }
   p { margin: 0; max-width: 28rem; font-size: .875rem; color: var(--muted); }
   .actions { display: flex; gap: .5rem; }
@@ -40,6 +43,9 @@ export default function GlobalError({
       </head>
       <body>
         <main>
+          <span className="mark">
+            <CodenayaLogo size={32} />
+          </span>
           <div>
             <h1>Something went wrong</h1>
             <p>Codenaya hit an unexpected error. Try again, or head back home.</p>
