@@ -25,6 +25,11 @@ describe("visibleH1Text", () => {
     expect(visibleH1Text(html)).toBe("");
   });
 
+  it("ignores an h1 inside a later hidden div", () => {
+    const html = `<body><div hidden id="S:0"><div>Late</div></div><div hidden id="S:1"><h1>Start free.</h1></div></body>`;
+    expect(visibleH1Text(html)).toBe("");
+  });
+
   it("reads an h1 that follows a hidden div", () => {
     const html = `<body><div hidden id="S:0"><div>Late</div></div><h1 class="hidden-none">Start free.</h1></body>`;
     expect(visibleH1Text(html)).toBe("Start free.");

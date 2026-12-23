@@ -1,22 +1,20 @@
 import { auth } from "@clerk/nextjs/server";
+import { Suspense } from "react";
 
 import { AppNavbar } from "@/components/app-navbar";
 import { LandingPage } from "@/components/landing/landing-page";
+import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 import { ConvexAuthBoundary } from "@/features/auth/components/convex-auth-boundary";
 import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
 import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ProjectsView } from "@/features/projects/components/projects-view";
 import { parseGithubRepo } from "@/features/projects/utils/github-repo";
 
-// Wait for the session instead of streaming under <Suspense>: streamed HTML stays
-// hidden behind the fallback until JS runs, so visitors would see a spinner first.
-export const instant = false;
-
 type HomeProps = {
   searchParams: Promise<{ import?: string | string[] }>;
 };
 
-const Home = async ({ searchParams }: HomeProps) => {
+const HomeContent = async ({ searchParams }: HomeProps) => {
   const { userId } = await auth();
 
   if (!userId) {
@@ -36,6 +34,14 @@ const Home = async ({ searchParams }: HomeProps) => {
         </PlanLimitsProvider>
       </div>
     </ConvexAuthBoundary>
+  );
+};
+
+const Home = (props: HomeProps) => {
+  return (
+    <Suspense fallback={<AuthLoadingView />}>
+      <HomeContent {...props} />
+    </Suspense>
   );
 };
 
