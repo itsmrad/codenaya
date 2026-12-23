@@ -829,6 +829,18 @@ describe("the secret check", () => {
   });
 });
 
+describe("POST /api/github/push", () => {
+  it("answers 429 past the per-user rate limit without starting a job", async () => {
+    for (let i = 0; i < 10; i++) expect((await post(pushPOST)).status).toBe(200);
+
+    const res = await post(pushPOST);
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBeTruthy();
+    expect(mocks.send).toHaveBeenCalledTimes(10);
+  });
+});
+
 describe("another user", () => {
   it("is refused by both routes and by the job", async () => {
     await addRun("One", { "index.html": "v2" });

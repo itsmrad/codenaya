@@ -274,6 +274,13 @@ export const SECURITY_SCAN_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Each push reads the whole project and writes to GitHub on the user's token. */
+export const GITHUB_PUSH_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-push",
+  limit: 10,
+  windowMs: 60_000,
+};
+
 /** Reads the linked repository to write a pull request's starting text. */
 export const GITHUB_PR_DRAFT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-pr-draft",
