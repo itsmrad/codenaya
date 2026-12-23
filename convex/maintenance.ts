@@ -147,7 +147,7 @@ export const pruneMcpApprovals = internalMutation({
 /** Delete audit entries past the retention window. */
 export const pruneMcpAuditLog = internalMutation({
   args: {},
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ deleted: number }> => {
     const cutoff = Date.now() - AUDIT_LOG_TTL_MS;
 
     const old = await ctx.db
@@ -157,6 +157,11 @@ export const pruneMcpAuditLog = internalMutation({
 
     for (const row of old) {
       await ctx.db.delete("mcpToolAuditLog", row._id);
+    }
+
+    // The cron runs daily; one batch a day falls behind a busy project.
+    if (old.length === BATCH_SIZE) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.pruneMcpAuditLog, {});
     }
 
     return { deleted: old.length };
