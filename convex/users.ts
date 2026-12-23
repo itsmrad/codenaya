@@ -384,5 +384,18 @@ async function purgeUserDataBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "activationEvents", activationEvents)) return false;
 
+  // Rows joined while signed out carry only an email, and the tombstone keeps none to match.
+  const waitlist = await ctx.db
+    .query("proWaitlist")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "proWaitlist", waitlist)) return false;
+
+  const promoClaims = await ctx.db
+    .query("promoClaims")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "promoClaims", promoClaims)) return false;
+
   return true;
 }

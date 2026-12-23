@@ -1401,5 +1401,7 @@ export default defineSchema({
     /** Clerk user id, when `email` is that user's own verified address. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_email", ["email"]),
+  })
+    .index("by_email", ["email"])
+    .index("by_userId", ["userId"]),
 });
