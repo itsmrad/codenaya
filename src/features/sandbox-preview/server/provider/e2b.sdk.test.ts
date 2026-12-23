@@ -2,31 +2,107 @@ import { inspect } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createUserE2bProvider } from "./e2b";
+import { openUserE2bProvider } from "./e2b";
 import {
-  SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxKeyRejectedError,
-  SandboxNotFoundError, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
+  type Sandbox, SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxKeyRejectedError,
+  SandboxNotFoundError, type SandboxProvider, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
 } from "./types";
 
-// The real SDK over a faked network: what a user's key is sent with, and where to, is the
-// SDK's doing, so a mocked SDK could not show it.
+// The real SDK over a faked network: what a user's key is sent with, where to, and what
+// becomes of a failed response is the SDK's doing, so a mocked SDK could not show it.
 
 const KEY = "e2b_users_own_key";
 const fetchMock = vi.fn<(request: Request | URL | string, init?: RequestInit) => Promise<Response>>();
+const asRequest = (input: Request | URL | string, init?: RequestInit) => (input instanceof Request ? input : new Request(input, init));
 
 /** Every request made, whichever way the SDK passed it to fetch. */
-const requests = () => fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)));
-const answer = (status: number, body: unknown) =>
-  fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status }));
+const requests = () => fetchMock.mock.calls.map(([input, init]) => asRequest(input, init));
 
 const running = {
-  sandboxID: "sbx1", templateID: "t", envdVersion: "0.5.2", envdAccessToken: "envd", state: "running", metadata: { a: "1" },
+  sandboxID: "sbx1", templateID: "t", envdVersion: "0.5.2", envdAccessToken: "envd", state: "running",
+  metadata: { a: "1", codenayaConnection: "conn1" },
   startedAt: new Date().toISOString(), endAt: new Date(Date.now() + 60_000).toISOString(),
 };
+const json = (status: number, body: unknown) => () => new Response(JSON.stringify(body), { status });
+/** A failure the SDK's client drops: no body, and a Content-Length that says so. */
+const empty = (status: number) => () => new Response(null, { status, headers: { "Content-Length": "0" } });
+
+type Reply = () => Response | Promise<Response>;
+/** E2B with one sandbox, tagged as ours, that a kill ends. `replies` go over that, by method and path. */
+const serve = (replies: Record<string, Reply> = {}) => {
+  let isKilled = false;
+  const routes: Record<string, Reply> = {
+    "GET /sandboxes/sbx1": () => (isKilled ? json(404, { code: 404, message: "not found" }) : json(200, running))(),
+    "DELETE /sandboxes/sbx1": () => { isKilled = true; return new Response(null, { status: 204 }); },
+    "POST /sandboxes": json(201, running),
+    "POST /sandboxes/sbx1/connect": json(200, running),
+    "POST /sandboxes/sbx1/snapshots": json(201, { snapshotID: "snap:1" }),
+    "GET /v2/sandboxes": json(200, [running]),
+    "GET /snapshots": json(200, [{ snapshotID: "snap:1" }]),
+    "DELETE /templates/snap%3A1": () => new Response(null, { status: 204 }),
+    "GET /files": () => new Response("text"),
+    "POST /files": json(200, [{ path: "/a" }]),
+    ...replies,
+  };
+  fetchMock.mockImplementation(async (input, init) => {
+    const { method, url } = asRequest(input, init);
+    const route = `${method} ${new URL(url).pathname}`;
+    if (!routes[route]) throw new Error(`unexpected request: ${route}`);
+    return routes[route]();
+  });
+};
+
 const create = { timeoutMs: 60_000, metadata: {} };
 /** With a build id, which must arrive as it is. */
 const template = "theirtemplate:0b1c2d3e";
-const open = (apiKey = KEY) => createUserE2bProvider({ apiKey, template });
+const open = (apiKey = KEY) => openUserE2bProvider("conn1", { apiKey, template });
+
+const thrown = async (request: () => Promise<unknown>) => {
+  try {
+    await request();
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("did not throw");
+};
+
+/** Every call that reaches E2B's API, with the request it fails on. */
+const API_CALLS: [string, string, (provider: SandboxProvider, sandbox: Sandbox) => Promise<unknown>][] = [
+  ["create", "POST /sandboxes", (provider) => provider.create(create)],
+  ["createFromSnapshot", "POST /sandboxes", (provider) => provider.createFromSnapshot!("snap:1", create)],
+  ["connect's tag read", "GET /sandboxes/sbx1", (provider) => provider.connect("sbx1")],
+  ["connect", "POST /sandboxes/sbx1/connect", (provider) => provider.connect("sbx1")],
+  ["inspect", "GET /sandboxes/sbx1", (provider) => provider.inspect!("sbx1")],
+  ["list", "GET /v2/sandboxes", (provider) => provider.list({})],
+  ["kill's tag read", "GET /sandboxes/sbx1", (provider) => provider.kill("sbx1")],
+  ["kill", "DELETE /sandboxes/sbx1", (provider) => provider.kill("sbx1")],
+  ["info", "GET /sandboxes/sbx1", (_provider, sandbox) => sandbox.info()],
+  ["the handle's kill", "DELETE /sandboxes/sbx1", (_provider, sandbox) => sandbox.kill()],
+  ["snapshot", "POST /sandboxes/sbx1/snapshots", (provider, sandbox) => provider.snapshot!(sandbox)],
+  ["deleteSnapshot's lookup", "GET /snapshots", (provider) => provider.deleteSnapshot!("snap:1")],
+  ["deleteSnapshot", "DELETE /templates/snap%3A1", (provider) => provider.deleteSnapshot!("snap:1")],
+];
+/** Every call that reaches the sandbox itself. */
+const COMMANDS: [string, string, (sandbox: Sandbox) => Promise<unknown>][] = [
+  ["run", "POST /process.Process/Start", (sandbox) => sandbox.run("true")],
+  ["start", "POST /process.Process/Start", (sandbox) => sandbox.start("true")],
+  ["listCommands", "POST /process.Process/List", (sandbox) => sandbox.listCommands!()],
+  ["killCommand", "POST /process.Process/SendSignal", (sandbox) => sandbox.killCommand!(1)],
+];
+const FILES: typeof COMMANDS = [
+  ["readFile", "GET /files", (sandbox) => sandbox.readFile("/a", "text")],
+  ["readFile as bytes", "GET /files", (sandbox) => sandbox.readFile("/a", "bytes")],
+  ["writeFiles", "POST /files", (sandbox) => sandbox.writeFiles([{ path: "/a", data: "text" }])],
+];
+
+/** What `call` throws when E2B answers `route` with `reply`, on a sandbox opened before that. */
+const failureOf = async (route: string, reply: Reply, call: (provider: SandboxProvider, sandbox: Sandbox) => Promise<unknown>) => {
+  serve();
+  const provider = open();
+  const sandbox = await provider.connect("sbx1");
+  serve({ [route]: reply });
+  return thrown(() => call(provider, sandbox));
+};
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -44,37 +120,37 @@ afterEach(() => {
 
 describe("a user's key in the real E2B SDK", () => {
   it("goes only to E2B's public API, alone, whatever our environment says", async () => {
-    answer(200, running);
+    serve();
     const provider = open(` ${KEY}\n`);
     const created = await provider.create(create);
     await created.info();
-    await created.kill();
-    await (await provider.connect("sbx1")).info();
-    await (await provider.inspect("sbx1")).kill();
-    await provider.readMetadata("sbx1");
-    await provider.kill("sbx1");
-    answer(200, { snapshotID: "snap:1" });
     await provider.snapshot!(created);
-    await provider.createFromSnapshot!("snap:1", create).catch(() => {});
-    answer(200, [{ snapshotID: "snap:1" }]);
-    await provider.list({ metadata: { a: "1" } }).catch(() => {});
-    await provider.deleteSnapshot!("snap:1");
+    await (await provider.connect("sbx1")).info();
+    await (await provider.inspect!("sbx1")).info();
+    expect(await provider.list({})).toHaveLength(1);
+    expect(await provider.deleteSnapshot!("snap:1")).toBe(true);
+    await provider.createFromSnapshot!("snap:1", create);
+    expect(await provider.kill("sbx1")).toBe(true);
+    await created.kill();
 
     expect(requests().map(({ method, url }) => `${method} ${url.replace(/\?.*/, "")}`)).toEqual([
       "POST https://api.e2b.app/sandboxes",
       "GET https://api.e2b.app/sandboxes/sbx1",
-      "DELETE https://api.e2b.app/sandboxes/sbx1",
+      "POST https://api.e2b.app/sandboxes/sbx1/snapshots",
+      "GET https://api.e2b.app/sandboxes/sbx1",
       "POST https://api.e2b.app/sandboxes/sbx1/connect",
       "GET https://api.e2b.app/sandboxes/sbx1",
       "GET https://api.e2b.app/sandboxes/sbx1",
-      "DELETE https://api.e2b.app/sandboxes/sbx1",
       "GET https://api.e2b.app/sandboxes/sbx1",
-      "DELETE https://api.e2b.app/sandboxes/sbx1",
-      "POST https://api.e2b.app/sandboxes/sbx1/snapshots",
-      "POST https://api.e2b.app/sandboxes",
       "GET https://api.e2b.app/v2/sandboxes",
       "GET https://api.e2b.app/snapshots",
       "DELETE https://api.e2b.app/templates/snap%3A1",
+      "POST https://api.e2b.app/sandboxes",
+      "GET https://api.e2b.app/sandboxes/sbx1",
+      "DELETE https://api.e2b.app/sandboxes/sbx1",
+      "GET https://api.e2b.app/sandboxes/sbx1",
+      "DELETE https://api.e2b.app/sandboxes/sbx1",
+      "GET https://api.e2b.app/sandboxes/sbx1",
     ]);
     expect(await requests()[0].json()).toMatchObject({ templateID: template });
     for (const { headers } of requests()) {
@@ -84,12 +160,11 @@ describe("a user's key in the real E2B SDK", () => {
   });
 
   it("never reaches the sandbox itself, which is on E2B's public domain", async () => {
-    answer(200, running);
+    serve();
     const sandbox = await open().connect("sbx1");
-    fetchMock.mockReset();
-    answer(200, "text");
+    fetchMock.mockClear();
 
-    await sandbox.readFile("/a", "text");
+    expect(await sandbox.readFile("/a", "text")).toBe("text");
 
     const [request] = requests();
     expect(new URL(request.url).host).toBe("49983-sbx1.e2b.app");
@@ -102,99 +177,172 @@ describe("a user's key in the real E2B SDK", () => {
     expect(() => open(key)).toThrow(/^The connected E2B account's key is empty or malformed$/);
   });
 
-  it.each([["E2B_ACCESS_TOKEN", "our-token"], ["E2B_SANDBOX_URL", "https://ours.example"], ["E2B_DEBUG", "True"]])(
-    "is not opened while %s is set, which no option can turn off", (name, value) => {
-      vi.stubEnv(name, value);
-      expect(() => open()).toThrow(SandboxConfigError);
-      expect(() => open()).toThrow(name);
+  describe.each([["E2B_ACCESS_TOKEN", "our-token"], ["E2B_SANDBOX_URL", "https://ours.example"], ["E2B_DEBUG", "True"]])(
+    "while %s is set, which no option can turn off", (name, value) => {
+      it("opens nothing", () => {
+        vi.stubEnv(name, value);
+        expect(() => open()).toThrow(SandboxConfigError);
+        expect(() => open()).toThrow(name);
+      });
+
+      it("sends nothing from an account or a sandbox opened before that", async () => {
+        serve();
+        const provider = open();
+        const sandbox = await provider.connect("sbx1");
+        fetchMock.mockClear();
+        vi.stubEnv(name, value);
+
+        for (const [, , call] of API_CALLS) expect((await thrown(() => call(provider, sandbox))).constructor).toBe(SandboxConfigError);
+        for (const [, , call] of [...COMMANDS, ...FILES]) expect((await thrown(() => call(sandbox))).constructor).toBe(SandboxConfigError);
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
     },
   );
 });
 
 describe("a user's account's failures, as the real E2B SDK reports them", () => {
-  // Opened inside each test, after the environment is stubbed.
-  const provider = () => open();
-  const byId = {
-    connect: () => provider().connect("sbx1"),
-    readMetadata: () => provider().readMetadata("sbx1"),
-    inspect: () => provider().inspect("sbx1"),
-  };
-  const all = { create: () => provider().create(create), list: () => provider().list({}), kill: () => provider().kill("sbx1"), ...byId };
+  describe.each(API_CALLS)("%s", (_name, route, call) => {
+    it.each([
+      [401, SandboxKeyRejectedError],
+      [403, SandboxAccountBlockedError],
+      [429, SandboxRateLimitError],
+      [500, SandboxUnreachableError],
+      [502, SandboxUnreachableError],
+      [503, SandboxUnreachableError],
+      [504, SandboxUnreachableError],
+    ])("types a %i, with or without a body, and never repeats the key it echoes", async (status, Expected) => {
+      const told = await failureOf(route, json(status, { code: status, message: `no: ${KEY}` }), call);
+      expect(told.constructor).toBe(Expected);
+      expect(told.message).toContain("no: [key]");
+      expect(inspect(told, { depth: null, showHidden: true })).not.toContain(KEY);
 
-  const thrown = async (request: () => Promise<unknown>) => {
-    try {
-      await request();
-    } catch (error) {
-      return error as Error;
-    }
-    throw new Error("did not throw");
-  };
-
-  it.each([
-    [401, SandboxKeyRejectedError],
-    [403, SandboxAccountBlockedError],
-    [429, SandboxRateLimitError],
-    [502, SandboxUnreachableError],
-    [503, SandboxUnreachableError],
-    [504, SandboxUnreachableError],
-    [500, Error],
-  ])("types a %i from every call, and never repeats the key it echoes", async (status, Expected) => {
-    answer(status, { code: status, message: `no: ${KEY}` });
-
-    for (const request of Object.values(all)) {
-      const error = await thrown(request);
-      expect(error.constructor).toBe(Expected);
-      expect(error.message).toContain("no: [key]");
-      expect(inspect(error, { depth: null, showHidden: true })).not.toContain(KEY);
-    }
-  });
-
-  it("tells a missing image from a missing sandbox, with or without a code in the body", async () => {
-    for (const body of [{ code: 404, message: "not found" }, "not found"]) {
-      answer(404, body);
-      expect((await thrown(all.create)).constructor).toBe(SandboxImageNotFoundError);
-      expect((await thrown(() => provider().createFromSnapshot!("snap:1", create))).constructor).toBe(SandboxImageNotFoundError);
-      for (const request of Object.values(byId)) expect((await thrown(request)).constructor).toBe(SandboxNotFoundError);
-    }
-  });
-
-  it.each([
-    ["timed out", () => AbortSignal.timeout(0), SandboxTimeoutError],
-    ["never connected", null, SandboxUnreachableError],
-  ])("types a request that %s", async (_what, signal, Expected) => {
-    fetchMock.mockImplementation(async () => {
-      // What fetch itself rejects with, and a cause that has the key in it.
-      if (!signal) throw new TypeError("fetch failed", { cause: new Error(`connect ${KEY}`) });
-      const aborted = signal();
-      await new Promise((resolve) => aborted.addEventListener("abort", resolve));
-      throw aborted.reason;
+      const silent = await failureOf(route, empty(status), call);
+      expect(silent.constructor).toBe(Expected);
+      expect(silent.message).toBe(`${status}: E2B gave no reason`);
     });
 
-    for (const request of Object.values(all)) {
-      const error = await thrown(request);
+    it.each([
+      ["timed out", () => AbortSignal.timeout(0), SandboxTimeoutError],
+      ["never connected", null, SandboxUnreachableError],
+    ])("types a request that %s", async (_what, signal, Expected) => {
+      const error = await failureOf(route, async () => {
+        // What fetch itself rejects with, and a cause that has the key in it.
+        if (!signal) throw new TypeError("fetch failed", { cause: new Error(`connect ${KEY}`) });
+        const aborted = signal();
+        await new Promise((resolve) => aborted.addEventListener("abort", resolve));
+        throw aborted.reason;
+      }, call);
       expect(error.constructor).toBe(Expected);
       expect(inspect(error, { depth: null, showHidden: true })).not.toContain(KEY);
-    }
+    });
   });
 
-  it("types the same failures inside the sandbox, where a 401 or 403 says nothing about the key", async () => {
-    answer(200, running);
-    const sandbox = await provider().connect("sbx1");
-    const inside = [() => sandbox.readFile("/a", "text"), () => sandbox.run("true"), () => sandbox.listCommands!()];
-    const typesOf = (fake: () => Promise<Response>) => {
-      fetchMock.mockImplementation(fake);
-      return Promise.all(inside.map(async (request) => (await thrown(request)).constructor));
-    };
+  it.each([["a code", json(404, { code: 404, message: "not found" })], ["text", json(404, "not found")], ["nothing", empty(404)]])(
+    "tells a missing image from a missing sandbox by a 404 with %s", async (_body, reply) => {
+      const typeOf = async (name: string) => {
+        const [, route, call] = API_CALLS.find(([each]) => each === name)!;
+        return (await failureOf(route, reply, call)).constructor;
+      };
+      for (const name of ["create", "createFromSnapshot"]) expect(await typeOf(name)).toBe(SandboxImageNotFoundError);
+      for (const name of ["connect's tag read", "connect", "inspect", "info", "snapshot"]) expect(await typeOf(name)).toBe(SandboxNotFoundError);
 
-    expect(await typesOf(async () => { throw new TypeError("fetch failed"); })).toEqual(inside.map(() => SandboxUnreachableError));
-    expect(await typesOf(async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }))
-      .toEqual(inside.map(() => SandboxTimeoutError));
-    answer(401, { message: "bad envd token" });
-    expect((await thrown(inside[0])).constructor).toBe(SandboxConfigError);
-    answer(403, { message: "no" });
-    expect((await thrown(inside[0])).constructor).toBe(Error);
-    answer(429, { message: "slow down" });
-    expect((await thrown(inside[0])).constructor).toBe(SandboxRateLimitError);
+      // Already gone is not a failure to kill, and not a kill either.
+      serve({ "DELETE /sandboxes/sbx1": reply });
+      const sandbox = await open().connect("sbx1");
+      expect(await open().kill("sbx1")).toBe(false);
+      await sandbox.kill();
+    },
+  );
+
+  it("does not take a 404 in the body of another failure for one", async () => {
+    const error = await failureOf("DELETE /sandboxes/sbx1", json(503, { code: 404, message: "no" }), (provider) => provider.kill("sbx1"));
+    expect(error.constructor).toBe(SandboxUnreachableError);
+  });
+
+  it.each([
+    ["still finds the sandbox", json(200, running), SandboxUnreachableError],
+    ["fails without a reason", empty(503), SandboxUnreachableError],
+    ["is refused", json(403, { code: 403, message: "blocked" }), SandboxAccountBlockedError],
+  ])("does not report a kill when the read after it %s", async (_what, reply, Expected) => {
+    let isKilled = false;
+    const provider = open();
+    serve({
+      "GET /sandboxes/sbx1": () => (isKilled ? reply : json(200, running))(),
+      "DELETE /sandboxes/sbx1": () => { isKilled = true; return new Response(null, { status: 204 }); },
+    });
+    const sandbox = await provider.connect("sbx1");
+
+    expect((await thrown(() => provider.kill("sbx1"))).constructor).toBe(Expected);
+    expect((await thrown(() => sandbox.kill())).constructor).toBe(Expected);
+  });
+
+  it("keeps the failure of one request out of another running beside it", async () => {
+    serve();
+    const sandbox = await open().connect("sbx1");
+    let answer = (_response: Response) => {};
+    serve({ "GET /files": () => new Promise((resolve) => { answer = resolve; }) });
+
+    const read = sandbox.readFile("/a", "text");
+    await vi.waitFor(() => expect(requests().at(-1)!.url).toContain("/files"));
+    serve({ "POST /files": empty(503) });
+    expect((await thrown(() => sandbox.writeFiles([{ path: "/a", data: "text" }]))).constructor).toBe(SandboxUnreachableError);
+    answer(new Response("text"));
+    expect(await read).toBe("text");
   });
 });
 
+describe("failures inside a user's sandbox, which never prove that it is gone", () => {
+  const inside = [...COMMANDS, ...FILES];
+  const commandFailure = (route: string, reply: Reply, call: (sandbox: Sandbox) => Promise<unknown>) =>
+    failureOf(route, reply, (_provider, sandbox) => call(sandbox));
+
+  it.each(inside)("types what %s fails with", async (name, route, call) => {
+    const isStream = name === "run" || name === "start";
+    for (const reply of [empty, (status: number) => json(status, { message: "no" })]) {
+      for (const status of [502, 503, 504]) {
+        const error = await commandFailure(route, reply(status), call);
+        expect(error.constructor).toBe(SandboxUnreachableError);
+        expect(error.message).not.toContain("not running");
+      }
+      // For run and start the SDK replaces the 429 with its own "not running" error.
+      expect((await commandFailure(route, reply(429), call)).constructor).toBe(isStream ? SandboxUnreachableError : SandboxRateLimitError);
+      // The sandbox's own refusal says nothing about the key or the account.
+      for (const status of [401, 403]) {
+        expect([Error, SandboxConfigError]).toContain((await commandFailure(route, reply(status), call)).constructor);
+      }
+    }
+    expect((await commandFailure(route, async () => { throw new TypeError("fetch failed"); }, call)).constructor).toBe(SandboxUnreachableError);
+    expect((await commandFailure(route, async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }, call)).constructor)
+      .toBe(SandboxTimeoutError);
+  });
+
+  /** envd's reply to a command: length-prefixed JSON messages, the last one flagged as the end. */
+  const stream = (end: unknown, ...messages: unknown[]) => () => new Response(
+    Buffer.concat([...messages, end].map((message, index) => {
+      const data = Buffer.from(JSON.stringify(message));
+      const head = Buffer.alloc(5);
+      head.writeUInt8(index === messages.length ? 2 : 0);
+      head.writeUInt32BE(data.length, 1);
+      return Buffer.concat([head, data]);
+    })),
+    { headers: { "Content-Type": "application/connect+json" } },
+  );
+  const started = { event: { start: { pid: 7 } } };
+
+  it("still runs a command, and reports its exit code", async () => {
+    serve({
+      "POST /process.Process/Start": stream({}, started,
+        { event: { data: { stdout: Buffer.from("hi").toString("base64") } } }, { event: { end: { exitCode: 3, exited: true } } }),
+    });
+    const sandbox = await open().connect("sbx1");
+    expect(await sandbox.run("echo hi")).toEqual({ exitCode: 3, stdout: "hi", stderr: "" });
+    expect(await sandbox.start("echo hi")).toEqual({ pid: 7 });
+  });
+
+  it.each([["unavailable", SandboxUnreachableError], ["resource_exhausted", SandboxRateLimitError]])(
+    "types a command cut off as %s", async (code, Expected) => {
+      const reply = stream({ error: { code, message: "no" } }, started);
+      expect((await commandFailure("POST /process.Process/Start", reply, (sandbox) => sandbox.run("true"))).constructor).toBe(Expected);
+    },
+  );
+});

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import {
   AuthenticationError,
   CommandExitError,
@@ -7,6 +9,7 @@ import {
   TimeoutError,
 } from "e2b";
 
+import { forAccount } from "./account";
 import { sharedTimeout } from "./helpers";
 import { accountKey } from "./ids";
 import {
@@ -45,32 +48,35 @@ export const fromE2bError = (error: unknown): unknown => {
 type Scope = "create" | "sandbox" | "envd";
 type Call = <T>(request: () => Promise<T>, scope?: Scope) => Promise<T>;
 
-const callWith = (translate: (error: unknown, scope?: Scope) => unknown): Call => async (request, scope) => {
+/** For our own account. */
+const callOurs: Call = async (request) => {
   try {
     return await request();
   } catch (error) {
-    throw translate(error, scope);
+    throw fromE2bError(error);
   }
 };
 
-/** For our own account. */
-const callOurs: Call = callWith(fromE2bError);
-
-/** E2B's API errors carry their status only as a "403: ..." message. */
-const userErrorFor = (error: unknown, message: string, scope?: Scope) => {
-  if (scope !== "envd") {
-    if (error instanceof AuthenticationError) return SandboxKeyRejectedError;
-    const status = /^(\d{3}): /.exec(message)?.[1];
-    if (status === "403") return SandboxAccountBlockedError;
-    if (status === "404" && scope === "create") return SandboxImageNotFoundError;
-    if (status === "404" && scope === "sandbox") return SandboxNotFoundError;
-    if (status === "502" || status === "503" || status === "504") return SandboxUnreachableError;
+/** `status` is the failed response's; a command's is missing, as its client doesn't log it. */
+const userErrorFor = (error: unknown, message: string, scope?: Scope, status = 0) => {
+  if (status === 429) return SandboxRateLimitError;
+  if (scope === "envd") {
+    if (message.startsWith("[unavailable] HTTP 429") || message.includes("[resource_exhausted]")) return SandboxRateLimitError;
+    // E2B reads a 429, 502, 503 or 504 as a sandbox that is gone or timed out, which none of them proves.
+    if ([502, 503, 504].includes(status) || message.startsWith("[unavailable]") || error instanceof E2bSandboxNotFoundError) {
+      return SandboxUnreachableError;
+    }
+  } else {
+    if (status === 401) return SandboxKeyRejectedError;
+    if (status === 403) return SandboxAccountBlockedError;
+    if (status === 404 && scope === "create") return SandboxImageNotFoundError;
+    if (status === 404 && scope === "sandbox") return SandboxNotFoundError;
+    if (status >= 500) return SandboxUnreachableError;
   }
   const known = seamErrorFor(error);
   if (known) return known;
-  // envd's 429, then a request that ran out of time or never connected: fetch's own errors,
-  // which envd's client passes on only as text.
-  if (message.endsWith("The requests are being rate limited.")) return SandboxRateLimitError;
+  // A request that ran out of time or never connected: fetch's own errors, which envd's
+  // client passes on only as text.
   if (message.endsWith("The operation was aborted due to timeout")) return SandboxTimeoutError;
   if (message.endsWith("fetch failed")) return SandboxUnreachableError;
   return Error;
@@ -80,11 +86,56 @@ const userErrorFor = (error: unknown, message: string, scope?: Scope) => {
  * For a user's account. No `cause`: E2B's error text is the server's, so it could echo the
  * key, and callers log whole errors.
  */
-const fromUserE2bError = (apiKey: string) => (error: unknown, scope?: Scope) => {
+const fromUserE2bError = (apiKey: string, error: unknown, scope?: Scope, status?: number) => {
   // A command's exit, which `run` turns into its result.
   if (error instanceof CommandExitError) return error;
-  const message = error instanceof Error ? error.message : String(error);
-  return new (userErrorFor(error, message, scope))(message.replaceAll(apiKey, "[key]"));
+  let message = error instanceof Error ? error.message : String(error);
+  const SeamError = userErrorFor(error, message, scope, status);
+  // Without a body the SDK fails later, on the data it expected.
+  if (status && scope !== "envd" && !seamErrorFor(error) && !message.startsWith(`${status}: `)) message = noReason(status);
+  // E2B's own text here is that the sandbox is probably not running.
+  if (scope === "envd" && error instanceof E2bSandboxNotFoundError) message = "E2B did not answer the command";
+  return new SeamError(message.replaceAll(apiKey, "[key]"));
+};
+
+const noReason = (status: number) => `${status}: E2B gave no reason`;
+
+/**
+ * The status of the user's request now running, if it failed. The SDK drops an error whose
+ * response has no body, so a failed kill, list or read would pass for a success; its logger is
+ * the only thing it always tells. Kept per request, since one sandbox's requests share a logger.
+ */
+const failedRequest = new AsyncLocalStorage<{ status?: number }>();
+const statusLogger = {
+  error: (_message: string, status: number) => {
+    const request = failedRequest.getStore();
+    if (request) request.status = status;
+  },
+};
+
+/**
+ * The SDK reads these on every request, and no option turns them off: our token would go out
+ * with the user's key, or their sandbox's traffic to our URL or to localhost.
+ */
+const assertNothingAmbient = () => {
+  if (process.env.E2B_ACCESS_TOKEN || process.env.E2B_SANDBOX_URL || process.env.E2B_DEBUG?.toLowerCase() === "true") {
+    throw new SandboxConfigError("A connected E2B account can't be used while E2B_ACCESS_TOKEN, E2B_SANDBOX_URL or E2B_DEBUG is set");
+  }
+};
+
+/** For a user's account. */
+const callAs = (apiKey: string): Call => async (request, scope) => {
+  assertNothingAmbient();
+  const failed: { status?: number } = {};
+  try {
+    const result = await failedRequest.run(failed, request);
+    // `false` is how the SDK reports a 404 on a delete, the one failure it means to resolve on.
+    const isMissing = failed.status === 404 && (result as unknown) === false;
+    if (failed.status && !isMissing) throw new Error(noReason(failed.status));
+    return result;
+  } catch (error) {
+    throw fromUserE2bError(apiKey, error, scope, failed.status);
+  }
 };
 
 /** Snapshots need envd 0.5.0 or later in the template. */
@@ -147,7 +198,7 @@ export const DEFAULT_E2B_TEMPLATE = "codenaya-node22";
 /** Which account an E2B provider opens, and what differs between ours and a user's. */
 interface E2bAccount {
   /** Sent with every request, over anything the caller passes. */
-  connection: { apiKey: string; domain?: string; apiUrl?: string };
+  connection: { apiKey: string; domain?: string; apiUrl?: string; logger?: typeof statusLogger };
   call: Call;
   imageFor(image?: string): string;
   /** Whether `deleteSnapshot` may go ahead; absent means always. */
@@ -180,10 +231,10 @@ const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): Ta
     inspect: async (id, opts) => {
       const info = await fullInfo(id, opts);
       if (info.state !== "running" || info.endAt.getTime() <= Date.now()) throw new SandboxNotFoundError("Preview is not running");
-      const sandbox = wrap(new E2bSandbox({ ...opts, ...connection, sandboxId: id,
+      const sandbox = await call(async () => new E2bSandbox({ ...opts, ...connection, sandboxId: id,
         envdVersion: info.envdVersion, envdAccessToken: info.envdAccessToken, sandboxDomain: info.sandboxDomain,
       }));
-      return { ...sandbox, metadata: info.metadata };
+      return { ...wrap(sandbox), metadata: info.metadata };
     },
     list: async ({ metadata, limit, requestTimeoutMs }) => {
       const running = await call(() =>
@@ -228,20 +279,17 @@ export interface UserE2bConnection {
 }
 
 /**
- * The adapter for a user's own key; `forAccount` puts it behind the seam. The SDK fills
- * every empty option from our environment, so nothing here may be left for it to fill.
+ * The adapter for a user's own key. Not exported: its sandboxes name no account, so they would
+ * pass for ours. The SDK fills every empty option from our environment, so nothing here may be
+ * left for it to fill.
  */
-export const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): TaggedProvider => {
+const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): TaggedProvider => {
   const apiKey = key.trim();
   // Without a key the SDK uses E2B_API_KEY, ours. fetch quotes a header it can't send, key included, in its error.
   if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new SandboxConfigError("The connected E2B account's key is empty or malformed");
-  // These have no value that means "off", so a set one can't be overridden: our token would go
-  // out with the user's key, or their sandbox's traffic to our URL or to localhost.
-  if (process.env.E2B_ACCESS_TOKEN || process.env.E2B_SANDBOX_URL || process.env.E2B_DEBUG?.toLowerCase() === "true") {
-    throw new SandboxConfigError("A connected E2B account can't be opened while E2B_ACCESS_TOKEN, E2B_SANDBOX_URL or E2B_DEBUG is set");
-  }
-  const connection = { apiKey, ...E2B_PUBLIC };
-  const call = callWith(fromUserE2bError(apiKey));
+  assertNothingAmbient();
+  const connection = { apiKey, ...E2B_PUBLIC, logger: statusLogger };
+  const call = callAs(apiKey);
 
   return e2bProvider({
     connection,
@@ -256,11 +304,19 @@ export const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnecti
     isSnapshot: async (id, timeout) => {
       let nextToken: string | undefined;
       do {
-        const page = E2bSandbox.listSnapshots({ ...connection, requestTimeoutMs: timeout(), nextToken });
-        if ((await call(() => page.nextItems())).some(({ snapshotId }) => snapshotId === id)) return true;
+        const requestTimeoutMs = timeout();
+        const page = await call(async () => {
+          const pages = E2bSandbox.listSnapshots({ ...connection, requestTimeoutMs, nextToken });
+          return { snapshots: await pages.nextItems(), nextToken: pages.nextToken };
+        });
+        if (page.snapshots.some(({ snapshotId }) => snapshotId === id)) return true;
         nextToken = page.nextToken;
       } while (nextToken);
       return false;
     },
   });
 };
+
+/** A user's own E2B account, as their saved connection `connectionId`. */
+export const openUserE2bProvider = (connectionId: string, connection: UserE2bConnection): SandboxProvider =>
+  forAccount(createUserE2bProvider(connection), connectionId);

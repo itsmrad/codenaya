@@ -152,7 +152,7 @@ export class SandboxImageNotFoundError extends Error {
   name = "SandboxImageNotFoundError";
 }
 
-/** No answer from the provider: the network, or its gateway, failed. */
+/** No answer from the provider, or none that says the request worked: the network, its gateway or its API failed. */
 export class SandboxUnreachableError extends Error {
   name = "SandboxUnreachableError";
 }

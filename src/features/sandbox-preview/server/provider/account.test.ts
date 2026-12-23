@@ -63,18 +63,18 @@ vi.mock("e2b", () => ({
   TimeoutError: class extends Error {}, CommandExitError: class extends Error {},
 }));
 
-import { CONNECTION_TAG, forAccount } from "./account";
-import { createE2bProvider, createUserE2bProvider } from "./e2b";
+import { CONNECTION_TAG } from "./account";
+import { createE2bProvider, openUserE2bProvider } from "./e2b";
 import { toPublicSandboxId } from "./ids";
-import { type Sandbox, SandboxConfigError, SandboxNotFoundError, SandboxTimeoutError } from "./types";
+import { type Sandbox, SandboxConfigError, SandboxNotFoundError, SandboxTimeoutError, SandboxUnreachableError } from "./types";
 
 const TTL = { timeoutMs: 60_000 };
 const row = (metadata: Record<string, string>, state: "running" | "paused" = "running") =>
   ({ metadata, state, endAt: new Date(Date.now() + 60_000) });
 const rowsOf = (key: string) => e2b.accounts.get(key)!;
 
-const conn1 = (template?: string) => forAccount(createUserE2bProvider({ apiKey: "key1", template }), "conn1");
-const conn2 = () => forAccount(createUserE2bProvider({ apiKey: "key2" }), "conn2");
+const conn1 = (template?: string) => openUserE2bProvider("conn1", { apiKey: "key1", template });
+const conn2 = () => openUserE2bProvider("conn2", { apiKey: "key2" });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -93,7 +93,7 @@ beforeEach(() => {
   e2b.accounts.set("key2", new Map([["same", row({ [CONNECTION_TAG]: "conn2" })]]));
 });
 
-describe("forAccount", () => {
+describe("a user's account", () => {
   it.each<[string, () => Promise<Sandbox>, string]>([
     ["create", () => conn1("tpl").create({ ...TTL, metadata: {} }), "new"],
     ["connect", () => conn1().connect("same"), "same"],
@@ -110,7 +110,7 @@ describe("forAccount", () => {
   });
 
   it.each(["", "a:b", "a~b", " "])("refuses the connection id %j, which would read as ours or as none", (id) => {
-    expect(() => forAccount(createUserE2bProvider({ apiKey: "key1" }), id)).toThrow(SandboxConfigError);
+    expect(() => openUserE2bProvider(id, { apiKey: "key1" })).toThrow(SandboxConfigError);
   });
 
   it("tags every create, over a caller's own value", async () => {
@@ -148,12 +148,12 @@ describe("forAccount", () => {
     expect(rowsOf("key1")).toEqual(before);
   });
 
-  it("checks the tag first, with one read for connect and kill and none extra for inspect", async () => {
+  it("checks the tag first, and that a killed sandbox is gone, with no extra read for inspect", async () => {
     await conn1().connect("same", TTL);
     await conn1().inspect!("same");
     expect(await conn1().kill("same")).toBe(true);
 
-    expect(e2b.calls).toEqual(["get key1 same", "connect key1 same", "get key1 same", "get key1 same", "kill key1 same"]);
+    expect(e2b.calls).toEqual(["get key1 same", "connect key1 same", "get key1 same", "get key1 same", "kill key1 same", "get key1 same"]);
   });
 
   it("kills a tagged sandbox the user has paused, rather than calling it gone", async () => {
@@ -174,6 +174,18 @@ describe("forAccount", () => {
     expect(await conn1().kill("same")).toBe(false);
   });
 
+  it("does not report a kill, by id or on the handle, while the sandbox is still there", async () => {
+    const sandbox = await conn1().connect("same");
+    e2b.Sandbox.kill.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+
+    await expect(conn1().kill("same")).rejects.toBeInstanceOf(SandboxUnreachableError);
+    await expect(sandbox.kill()).rejects.toBeInstanceOf(SandboxUnreachableError);
+    await sandbox.kill();
+    expect(rowsOf("key1").has("same")).toBe(false);
+    // Already gone, as E2B's own handle treats it.
+    await sandbox.kill();
+  });
+
   it("keeps two accounts with the same native id apart", async () => {
     await conn1().kill("same");
     expect(e2b.calls.every((call) => call.includes("key1"))).toBe(true);
@@ -181,12 +193,25 @@ describe("forAccount", () => {
     expect(toPublicSandboxId(await conn2().connect("same"))).toBe("e2b~conn2:same");
   });
 
-  it.each(["connect", "kill"] as const)("gives %s's two requests one shared budget", async (method) => {
+  it("gives the requests of a handle's kill one shared budget", async () => {
+    const sandbox = await conn1().connect("same");
+    vi.useFakeTimers();
+    e2b.timeouts.length = e2b.calls.length = 0;
+    e2b.Sandbox.kill.mockImplementationOnce(async () => { vi.advanceTimersByTime(400); return true; });
+    await expect(sandbox.kill({ requestTimeoutMs: 1_000 })).rejects.toBeInstanceOf(SandboxUnreachableError);
+    expect(e2b.timeouts).toEqual([600]);
+
+    // Nothing left to check with is not a kill either.
+    e2b.Sandbox.kill.mockImplementationOnce(async () => { vi.advanceTimersByTime(1_000); return true; });
+    await expect(sandbox.kill({ requestTimeoutMs: 1_000 })).rejects.toBeInstanceOf(SandboxTimeoutError);
+  });
+
+  it.each(["connect", "kill"] as const)("gives %s's requests one shared budget", async (method) => {
     vi.useFakeTimers();
     const getFullInfo = e2b.Sandbox.getFullInfo.getMockImplementation()!;
     e2b.Sandbox.getFullInfo.mockImplementationOnce(async (id, opts) => { vi.advanceTimersByTime(400); return getFullInfo(id, opts); });
     await conn1()[method]("same", { requestTimeoutMs: 1_000 });
-    expect(e2b.timeouts).toEqual([1_000, 600]);
+    expect(e2b.timeouts).toEqual(method === "kill" ? [1_000, 600, 600] : [1_000, 600]);
 
     if (method === "kill") rowsOf("key1").set("same", row({ [CONNECTION_TAG]: "conn1" }));
     e2b.calls.length = 0;
