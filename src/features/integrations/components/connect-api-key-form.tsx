@@ -213,7 +213,7 @@ const OAuthConnectPanel = ({
               Authorise with {displayName}
             </p>
             {isRecommended && (
-              <span className="inline-flex items-center rounded-md bg-success-surface px-1.5 py-0.5 text-[10px] font-medium text-success">
+              <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 Recommended
               </span>
             )}

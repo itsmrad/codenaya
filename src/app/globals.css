@@ -59,6 +59,8 @@
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
   --color-well: var(--well);
+  /* The scrim behind dialogs and sheets, the same in both themes. */
+  --color-overlay: rgb(7 13 30 / 0.55);
   --shadow-card: var(--elevation-card);
   --shadow-float: var(--elevation-float);
 }
