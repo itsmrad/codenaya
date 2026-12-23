@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type RefObject, useState } from "react";
 import { ExternalLinkIcon } from "lucide-react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -61,11 +62,15 @@ export const PullRequestStatus = ({
 /** The title and description of a new pull request, filled in and editable. */
 export const PullRequestDialog = ({
   draft,
+  error,
+  sending,
   returnFocusRef,
   onClose,
   onSubmit,
 }: {
   draft: PullRequestDraft | null;
+  error: string | null;
+  sending: boolean;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onSubmit: (value: PullRequestDraft) => void;
@@ -84,7 +89,15 @@ export const PullRequestDialog = ({
           Your changes go to a new branch. Nothing is merged for you.
         </DialogDescription>
       </DialogHeader>
-      {draft && <PullRequestForm draft={draft} onClose={onClose} onSubmit={onSubmit} />}
+      {draft && (
+        <PullRequestForm
+          draft={draft}
+          error={error}
+          sending={sending}
+          onClose={onClose}
+          onSubmit={onSubmit}
+        />
+      )}
     </DialogContent>
   </Dialog>
 );
@@ -92,10 +105,14 @@ export const PullRequestDialog = ({
 // Mounted with the draft, so its state starts from it.
 const PullRequestForm = ({
   draft,
+  error,
+  sending,
   onClose,
   onSubmit,
 }: {
   draft: PullRequestDraft;
+  error: string | null;
+  sending: boolean;
   onClose: () => void;
   onSubmit: (value: PullRequestDraft) => void;
 }) => {
@@ -131,12 +148,17 @@ const PullRequestForm = ({
           onChange={(event) => setBody(event.target.value)}
         />
       </Field>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!title.trim()}>
-          Create pull request
+        <Button type="submit" disabled={sending || !title.trim()}>
+          {sending ? "Sending..." : "Create pull request"}
         </Button>
       </DialogFooter>
     </form>

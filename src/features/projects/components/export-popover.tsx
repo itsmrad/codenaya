@@ -12,6 +12,7 @@ import {
   XCircleIcon,
 } from "lucide-react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -37,6 +38,7 @@ import { SecurityScanDialog } from "@/features/security/components/security-scan
 
 import { useProject, useUnpushedRuns } from "../hooks/use-projects";
 import { GITHUB_NOT_LINKED, GITHUB_SYNC_BRANCH, GITHUB_SYNC_CONFLICT } from "../constants";
+import { githubReplyMessage } from "../utils/github-reply";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 import { PullConflictDialog } from "./pull-conflict-dialog";
 import {
@@ -80,6 +82,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const [pullConflict, setPullConflict] = React.useState<"changed" | "unmerged" | null>(null);
   const [drafting, setDrafting] = React.useState(false);
   const [draft, setDraft] = React.useState<PullRequestDraft | null>(null);
+  const [sendingPullRequest, setSendingPullRequest] = React.useState(false);
+  // Shown in the popover (draft, or an update with no dialog) or in the dialog.
+  const [popoverError, setPopoverError] = React.useState<{ message: string; retry: boolean } | null>(null);
+  const [dialogError, setDialogError] = React.useState<string | null>(null);
   // Where focus returns after the dialog: the reopened popover would put it on
   // "Push changes", one Enter away from pushing to the branch.
   const pullRequestButton = React.useRef<HTMLButtonElement>(null);
@@ -92,6 +98,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     }
     if (!nextOpen) {
       setGithubNotLinked(false);
+      setPopoverError(null);
     }
     setOpen(nextOpen);
   };
@@ -118,7 +125,12 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   });
 
   /** Posts to a GitHub route, showing why it failed. Undefined when it did. */
-  const postGithub = async <T,>(url: string, json: object, failed: string) => {
+  const postGithub = async <T,>(
+    url: string,
+    json: object,
+    failed: string,
+    onFail?: (fail: { message: string; status: number }) => void
+  ) => {
     setGithubNotLinked(false);
     try {
       return await ky.post(url, { json, timeout: SERVER_ROUTE_TIMEOUT_MS }).json<T>();
@@ -130,18 +142,30 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           .catch(() => null);
         if (body?.code === GITHUB_NOT_LINKED) {
           setGithubNotLinked(true);
+          if (onFail) {
+            onFail({
+              message: "Connect your GitHub account in your account settings, then try again.",
+              status: error.response.status,
+            });
+          }
           return;
         }
         if (body?.code === GITHUB_SYNC_CONFLICT) {
           setPullConflict(body.unmerged ? "unmerged" : "changed");
           return;
         }
-        if (body?.error) {
-          toast.error(body.error);
-          return;
-        }
+        const message = githubReplyMessage({
+          status: error.response.status,
+          body,
+          retryAfter: error.response.headers.get("Retry-After"),
+          fallback: failed,
+        });
+        if (onFail) onFail({ message, status: error.response.status });
+        else toast.error(message);
+        return;
       }
-      toast.error(failed);
+      if (onFail) onFail({ message: failed, status: 0 });
+      else toast.error(failed);
     }
   };
 
@@ -173,26 +197,45 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       { started: "Push started...", failed: "Unable to push changes" }
     );
 
-  const sendPullRequest = (json: { title?: string; body?: string }, acknowledged: boolean) =>
-    startJob(
+  const sendPullRequest = async (
+    json: { title?: string; body?: string },
+    acknowledged: boolean,
+    where: "dialog" | "popover"
+  ) => {
+    if (where === "dialog") setDialogError(null);
+    else setPopoverError(null);
+    const result = await postGithub<{ upToDate?: boolean }>(
       "/api/github/push",
       { projectId, pullRequest: json, acknowledged },
-      { started: "Sending to the pull request...", failed: "Unable to send the pull request" }
+      "Unable to send the pull request",
+      ({ message, status }) => {
+        if (where === "dialog") setDialogError(message);
+        else setPopoverError({ message, retry: status === 502 });
+      }
     );
+    if (!result) return false;
+    toast.success(result.upToDate ? "Already up to date" : "Sending to the pull request...");
+    return true;
+  };
 
   // Asks the server first: an open pull request is updated as it is, and a new
   // one gets a title and description to edit.
   const startPullRequest = async (acknowledged: boolean) => {
     setDrafting(true);
+    setPopoverError(null);
     const result = await postGithub<{ open: object } | { title: string; body: string }>(
       "/api/github/push/draft",
       { projectId },
-      "Unable to prepare the pull request"
+      "Unable to prepare the pull request",
+      ({ message, status }) => setPopoverError({ message, retry: status === 502 })
     );
     setDrafting(false);
     if (!result) return;
-    if ("open" in result) await sendPullRequest({}, acknowledged);
-    else setDraft({ ...result, acknowledged });
+    if ("open" in result) await sendPullRequest({}, acknowledged, "popover");
+    else {
+      setDialogError(null);
+      setDraft({ ...result, acknowledged });
+    }
   };
 
   const startPull = (overwrite?: boolean) =>
@@ -276,7 +319,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           <p className="text-sm font-medium">
             {githubSync ? "Unable to sync" : "Unable to export"}
           </p>
-          <p className="text-xs text-muted-foreground text-center">
+          <p className="text-xs text-muted-foreground text-center" role="alert">
             {project?.exportError ?? "Something went wrong. Please try again."}
           </p>
           <Button
@@ -338,6 +381,24 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
             </p>
           )}
           {githubNotLinked && <GithubNotLinkedAlert />}
+          {popoverError && (
+            <Alert variant="destructive">
+              <AlertDescription>
+                <p>{popoverError.message}</p>
+                {popoverError.retry && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    disabled={gate.checking || drafting}
+                    onClick={() => gate.guard(startPullRequest)}
+                  >
+                    Try again
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
           <div className="flex flex-col w-full gap-2">
             {/* The open pull request's own action comes first. */}
             <div className={pullRequest ? "flex flex-col-reverse gap-2" : "flex flex-col gap-2"}>
@@ -571,16 +632,22 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       )}
       <PullRequestDialog
         draft={draft}
+        error={dialogError}
+        sending={sendingPullRequest}
         returnFocusRef={pullRequestButton}
         // Reopened either way, so the user is back where they were.
         onClose={() => {
           setDraft(null);
+          setDialogError(null);
           handleOpenChange(true);
         }}
-        onSubmit={({ title, body, acknowledged }) => {
+        onSubmit={async ({ title, body, acknowledged }) => {
+          setSendingPullRequest(true);
+          const sent = await sendPullRequest({ title, body }, acknowledged, "dialog");
+          setSendingPullRequest(false);
+          if (!sent) return;
           setDraft(null);
           handleOpenChange(true);
-          void sendPullRequest({ title, body }, acknowledged);
         }}
       />
     </Popover>
