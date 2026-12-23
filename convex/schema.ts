@@ -282,6 +282,9 @@ export const shareOptionsValidator = v.object({
   updateSnapshot: v.optional(v.boolean()),
 });
 
+/** The findings shown in a share review, plus explicit consent for a too-large project. */
+export const acceptedFindingsValidator = v.object({ ids: v.array(v.string()), tooLarge: v.boolean() });
+
 /** A project's brand theme (#302). `font` is a `THEME_FONTS` id; colours are `#rrggbb`. */
 export const projectThemeValidator = v.object({
   primary: v.string(),

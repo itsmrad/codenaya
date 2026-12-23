@@ -25,9 +25,8 @@ import {
 } from "../src/features/projects/utils/project-name";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
-import { projectThemeValidator, shareOptionsValidator } from "./schema";
+import { acceptedFindingsValidator, projectThemeValidator, shareOptionsValidator } from "./schema";
 import {
-  acceptedFindingsValidator,
   assertCanRemixShared,
   assertShareChecked,
   shareChange,

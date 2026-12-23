@@ -19,9 +19,6 @@ import { MAX_FINDINGS, shareFindings, type AcceptedFindings } from "../src/featu
 
 export type ShareOptions = Infer<typeof shareOptionsValidator>;
 
-/** The findings an owner was shown and accepted: `ShareFinding` ids, and whether the project was too large to scan. */
-export const acceptedFindingsValidator = v.object({ ids: v.array(v.string()), tooLarge: v.boolean() });
-
 const FINDING_ID = /^[0-9a-f]{32}$/;
 
 type SharedVersion = Pick<Doc<"projects">, "_id" | "shareMode" | "shareCheckpointId">;

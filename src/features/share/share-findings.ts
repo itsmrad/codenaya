@@ -16,50 +16,29 @@ export const MAX_FINDINGS = 500;
 const NOT_FOR_SHARING = "supabase-no-rls";
 
 const GOOGLE = CREDENTIAL_TOKEN_PATTERNS.find(({ label }) => label === "google")!;
-const TOKENS = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[\w$]+|[^\s]/g;
+// Plain configuration literals only: at most 16 fields, 64 whitespace characters,
+// 64 characters per name, and 512 per string value.
+const SPACE = String.raw`[ \t\r\n]{0,64}`;
+const IDENTIFIER = String.raw`[A-Za-z_$][\w$]{0,63}`;
+const NAME = String.raw`(?:${IDENTIFIER}|"${IDENTIFIER}"|'${IDENTIFIER}')`;
+const VALUE = String.raw`(?:"[^"\\\r\n{}$]{0,512}"|'[^'\\\r\n{}$]{0,512}'|\x60[^\x60\\\r\n{}$]{0,512}\x60|${IDENTIFIER}(?:\.${IDENTIFIER}){1,7})`;
+const PAIR = String.raw`${NAME}${SPACE}:${SPACE}${VALUE}`;
+const PLAIN_OBJECT = new RegExp(String.raw`\{${SPACE}${PAIR}(?:${SPACE},${SPACE}${PAIR}){0,15}${SPACE}(?:,${SPACE})?\}`, "g");
+const FIELD = new RegExp(String.raw`(${NAME})${SPACE}:${SPACE}(${VALUE})`, "g");
 const WEB_API_KEY = /^(["'`])AIza[\w-]*\1$/;
 
-/**
- * Blanks the `apiKey` of a Firebase web config, which every visitor's browser
- * gets anyway. Any other Google key stays: those can be billable.
- */
+/** Blanks the public web key only in a complete, plain Firebase configuration. */
 function withoutFirebaseWebKey(content: string) {
-  if (!content.includes("apiKey") || (!content.includes("authDomain") && !content.includes("projectId"))) return content;
-  const tokens = content.matchAll(TOKENS);
-  const nextToken = (): RegExpExecArray | undefined => {
-    for (const token of tokens) {
-      if (!token[0].startsWith("//") && !token[0].startsWith("/*")) return token;
-    }
-  };
-  type ObjectFrame = { open: string; config: boolean; keys: RegExpExecArray[] };
-  const stack: ObjectFrame[] = [];
-  const omitted: RegExpExecArray[] = [];
-  let previous = "";
-  let token = nextToken(), next = nextToken(), value = nextToken();
-  while (token) {
-    const text = token[0];
-    if ("{[(".includes(text)) stack.push({ open: text, config: false, keys: [] });
-    else if ("}])".includes(text)) {
-      const frame = stack.pop();
-      if (frame?.open === "{" && text === "}" && frame.config) omitted.push(...frame.keys);
-    } else {
-      const frame = stack.at(-1);
-      if (frame?.open === "{" && (previous === "{" || previous === ",") && next?.[0] === ":") {
-        const name = text.replace(/^(["'])(.*)\1$/, "$2");
-        if (name === "authDomain" || name === "projectId") frame.config = true;
-        if (name === "apiKey" && value && WEB_API_KEY.test(value[0])) frame.keys.push(value);
-      }
-    }
-    previous = text;
-    token = next; next = value; value = nextToken();
-  }
-  let at = 0;
-  const parts: string[] = [];
-  for (const token of omitted.sort((a, b) => a.index - b.index)) {
-    parts.push(content.slice(at, token.index), " ".repeat(token[0].length));
-    at = token.index + token[0].length;
-  }
-  return parts.length ? parts.join("") + content.slice(at) : content;
+  return content.replace(PLAIN_OBJECT, (object) => {
+    const fields = [...object.matchAll(FIELD)];
+    const nameOf = (name: string) => name.replace(/["']/g, "");
+    if (!fields.some(([, name]) => ["authDomain", "projectId"].includes(nameOf(name)))) return object;
+    return object.replace(FIELD, (pair, name: string, value: string) =>
+      nameOf(name) === "apiKey" && WEB_API_KEY.test(value)
+        ? pair.slice(0, pair.length - value.length) + " ".repeat(value.length)
+        : pair,
+    );
+  });
 }
 
 /**
