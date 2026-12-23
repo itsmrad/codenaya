@@ -24,7 +24,7 @@ import {
   CASCADE_BATCH_SIZE,
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
-import { getOwnedProject } from "./projects";
+import { getOwnedProject, touchProject } from "./projects";
 import { isSecretPath, withoutSecretFiles } from "./secretFiles";
 import schema from "./schema";
 import { transferableTree } from "./projectTransfer";
@@ -352,7 +352,7 @@ export const createFile = mutation({
   returns: v.id("files"),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    await getOwnedProject(ctx, args.projectId, identity.subject);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -371,10 +371,7 @@ export const createFile = mutation({
     });
     await insertFileContent(ctx, fileId, args.projectId, args.content);
     await recordPackageJsonReady(ctx, args);
-
-    await ctx.db.patch("projects", args.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
 
     return fileId;
   },
@@ -388,7 +385,7 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    await getOwnedProject(ctx, args.projectId, identity.subject);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -406,9 +403,7 @@ export const createFolder = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch("projects", args.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
   },
 });
 
@@ -419,7 +414,7 @@ export const renameFile = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     // Check if a file with the new name already exists in the same parent folder
     if (await findSibling(ctx, { ...file, name: args.newName }, args.id)) {
@@ -437,9 +432,7 @@ export const renameFile = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
   }
 });
 
@@ -449,13 +442,11 @@ export const deleteFile = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     await deleteFileTree(ctx, file);
 
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: Date.now(),
-    });
+    await touchProject(ctx, project);
   }
 });
 
@@ -468,7 +459,7 @@ export const updateFile = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     if (args.expectedContent !== undefined && (
       file.type !== "file" || file.storageId ||
@@ -479,10 +470,7 @@ export const updateFile = mutation({
 
     // Doesn't touch the `files` doc, so file lists don't re-run on every autosave.
     await writeFileContent(ctx, file, args.content);
-
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: Date.now(),
-    });
+    await touchProject(ctx, project);
     return null;
   },
 });

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
   internalMutation,
@@ -63,6 +63,17 @@ export async function getOwnedProject(
   }
 
   return project;
+}
+
+/**
+ * Marks the project edited, at most once a minute: every project query reads
+ * this row, so each patch re-runs all of them (ADR 0008).
+ */
+export async function touchProject(ctx: MutationCtx, project: Doc<"projects">) {
+  const now = Date.now();
+  if (now - project.updatedAt >= 60_000) {
+    await ctx.db.patch("projects", project._id, { updatedAt: now });
+  }
 }
 
 function assertValidName(name: string) {

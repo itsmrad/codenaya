@@ -95,6 +95,28 @@ describe("public preview reservations", () => {
     expect(await t.mutation(api.publicPreviews.update, { internalKey, token, lease: "first", heartbeat: true })).toBe(now + PREVIEW_IDLE_MS);
   });
 
+  test("a heartbeat writes only when it extends the deadline by a minute, or shortens it", async () => {
+    const { t, id } = await seed();
+    const start = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const heartbeat = () => t.mutation(api.publicPreviews.update, { internalKey, token, lease: "first", heartbeat: true });
+    const stored = () => t.run(async ctx => (await ctx.db.get("projects", id))!.publicPreview!.until);
+    await t.mutation(api.publicPreviews.claim, args);
+
+    now.mockReturnValue(start + 59_999);
+    expect(await heartbeat()).toBe(start + PREVIEW_IDLE_MS);
+    expect(await stored()).toBe(start + PREVIEW_IDLE_MS);
+
+    now.mockReturnValue(start + 60_000);
+    expect(await heartbeat()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+    expect(await stored()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+
+    // A shorter keep-live choice applies at once, however small the change.
+    await t.run(ctx => ctx.db.patch("projects", id, { publicPreview: { lease: "first", revision: "v1", ready: true, until: start + 60_000 + PREVIEW_IDLE_MS + 1 } }));
+    expect(await heartbeat()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+    expect(await stored()).toBe(start + 60_000 + PREVIEW_IDLE_MS);
+  });
+
   test("missing, malformed, disabled and deleting links cannot boot, and internal key is enforced", async () => {
     const { t, id } = await seed();
     await expect(t.mutation(api.publicPreviews.claim, { ...args, internalKey: "wrong" })).rejects.toThrow();
