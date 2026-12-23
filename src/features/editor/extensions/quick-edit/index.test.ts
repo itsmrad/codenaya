@@ -128,3 +128,50 @@ test("a late reply leaves the next file's request cancellable", async () => {
   expect(signal.aborted).toBe(true);
   await secondReply(null);
 });
+
+/** The open tooltip, and the widget parts CodeMirror would show for it. */
+const widgetOf = (view: ReturnType<typeof openEditor>) => {
+  const [tooltip] = view.state.facet(showTooltip).filter((entry) => entry !== null);
+  const { dom } = tooltip.create(view as unknown as EditorView);
+  const [input, buttons] = (dom as unknown as FakeElement).children[0].children;
+  const submitButton = buttons.children[1] as FakeElement & { disabled: boolean; textContent: string };
+  return { create: tooltip.create, input: input as FakeElement & { oninput: () => void }, submitButton };
+};
+
+test("keeps the widget and its instruction when the text or selection changes while waiting", async () => {
+  const view = openEditor("const a = 1;");
+  const reply = submit(view, 6, 7);
+  const before = widgetOf(view);
+
+  view.dispatch({ changes: { from: 0, insert: "// note\n" } });
+  view.dispatch({ selection: { anchor: 0, head: 2 } });
+  // CodeMirror reuses the DOM only for the same `create`.
+  expect(widgetOf(view).create).toBe(before.create);
+
+  // A click elsewhere closes the widget; reopening shows the same request.
+  view.dispatch({ selection: { anchor: 0 } });
+  view.dispatch({ selection: { anchor: 0, head: 2 }, effects: showQuickEditEffect.of(true) });
+  const after = widgetOf(view);
+  expect(after.input.value).toBe("Rename it");
+  expect(after.submitButton).toMatchObject({ disabled: true, textContent: "Editing..." });
+
+  await reply("total");
+
+  expect(after.input.value).toBe("Rename it");
+  expect(after.submitButton).toMatchObject({ disabled: false, textContent: "Submit" });
+});
+
+test("one file's pending request leaves another file's Submit usable", async () => {
+  const first = openEditor("const a = 1;");
+  const firstReply = submit(first, 6, 7);
+  first.dom.isConnected = false;
+  const second = openEditor("const b = 2;");
+  second.dispatch({ selection: { anchor: 6, head: 7 }, effects: showQuickEditEffect.of(true) });
+  const { input, submitButton } = widgetOf(second);
+
+  input.value = "Rename it";
+  input.oninput();
+
+  expect(submitButton.disabled).toBe(false);
+  await firstReply(null);
+});

@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { errorLabel } from "@/lib/convex-error";
 import { checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 import { validShareToken } from "@/features/share/preview-policy";
 import { bootPreview, heartbeatPreview, preparePreview, previewState, readPreviewInputs } from "@/features/share/server/public-preview";
@@ -20,7 +21,7 @@ export async function GET(_request: Request, { params }: Context) {
     if (state.status === "retire") return json({ status: "boot" });
     return json(state.status === "ready" ? await heartbeatPreview(token, state) : state);
   } catch (error) {
-    console.warn("[public-preview] heartbeat failed:", error instanceof Error ? error.name : "unknown error");
+    console.warn("[public-preview] heartbeat failed:", errorLabel(error));
     return Response.json({ status: "error" }, { status: 503 });
   }
 }
@@ -49,7 +50,7 @@ export async function POST(request: Request, { params }: Context) {
     if (prepared.state.status === "boot") after(() => bootPreview(token, prepared));
     return json(prepared.state.sandboxId ? await heartbeatPreview(token, prepared.state) : prepared.state);
   } catch (error) {
-    console.warn("[public-preview] start failed:", error instanceof Error ? error.name : "unknown error");
+    console.warn("[public-preview] start failed:", errorLabel(error));
     return Response.json({ status: "error" }, { status: 503 });
   }
 }
