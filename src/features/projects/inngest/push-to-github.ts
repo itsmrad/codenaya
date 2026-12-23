@@ -374,7 +374,8 @@ export async function draftPullRequest(
     const { blobs } = await diffFiles(base, await currentFiles(internalKey, projectId), new Map());
     const files = changedFiles(base.blobs, blobs);
     if (files.length === 0 && !sync.syncBranchSha) throw nothingToSend(sync.branch);
-    const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !!sync.syncBranchSha };
+    const runs = await withoutSecretPrompts(internalKey, projectId, plan.runs);
+    const facts = { runs, more: plan.more, files, fromSyncBranch: !!sync.syncBranchSha };
     return { title: pullRequestTitle(facts), body: pullRequestBody(facts) };
   } catch (error) {
     throw explainGithubError(error, sync.repo);
@@ -401,7 +402,8 @@ async function buildPullRequest(
       throw nothingToSend(record ? `Pull request #${record.number}` : sync.branch);
     }
 
-    const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
+    const runs = await withoutSecretPrompts(internalKey, projectId, plan.runs);
+    const facts = { runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
     const title = input.title ?? pullRequestTitle(facts);
     // An update appends its own facts; the description may have been edited.
     const body = (!record && input.body) || pullRequestBody(facts);
@@ -440,6 +442,23 @@ async function openPullRequest(
   });
 
   return { repo: sync.repo, branch, url: pull.url };
+}
+
+/**
+ * Runs as the description may quote them. Nobody can edit the text an update
+ * adds, so a prompt holding a secret is left out rather than refused.
+ */
+async function withoutSecretPrompts<T extends PlannedRun>(
+  internalKey: string,
+  projectId: Id<"projects">,
+  runs: T[]
+) {
+  const env = await storedScanEnv(internalKey, projectId);
+  return runs.map((run) =>
+    scanProject([{ path: "pull-request.md", content: run.prompt }], env).length > 0
+      ? { ...run, prompt: "Prompt left out: it looks like it holds a secret" }
+      : run
+  );
 }
 
 /**
