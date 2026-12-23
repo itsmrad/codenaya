@@ -554,7 +554,9 @@ export default defineSchema({
     updatedAt: v.number(),
     // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
     botId: v.optional(v.id("bots")),
-  }).index("by_project", ["projectId"]),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_projectId_and_botId", ["projectId", "botId"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),
