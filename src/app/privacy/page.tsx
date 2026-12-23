@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { LegalContact, LegalPage } from "@/components/legal-page";
+import { BILLING_RECORD_RETENTION_MONTHS } from "@/features/billing/retention";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Codenaya",
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 // Public: Google OAuth consent and Clerk production need a reachable privacy URL.
 const PrivacyPage = () => {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="October 7, 2026">
+    <LegalPage title="Privacy Policy" lastUpdated="December 23, 2026">
       <section>
         <p>
           This policy explains what Codenaya (&ldquo;we&rdquo;, &ldquo;us&rdquo;) collects when you
@@ -34,6 +35,11 @@ const PrivacyPage = () => {
             <strong>Secrets</strong> — environment variables marked secret and integration tokens
             are encrypted before they are stored.
           </li>
+          <li>
+            <strong>Billing records</strong> — if you start a purchase: what you bought, amounts, dates,
+            the status of payments, subscriptions, refunds and disputes, and the matching Dodo Payments
+            reference numbers. We do not store your card details.
+          </li>
         </ul>
       </section>
 
@@ -51,6 +57,30 @@ const PrivacyPage = () => {
         <p>
           Live previews and the terminal run your project code in isolated sandboxes hosted by
           E2B. Sandboxes are temporary and are shut down when they are no longer in use.
+        </p>
+      </section>
+
+      <section>
+        <h2>Payments</h2>
+        <p>
+          Dodo Payments processes payments for us as merchant of record. When you start a purchase, we
+          send it your name (or your username, or the first part of your email address, if you have not
+          set a name), your email address, the product you chose and a reference number for the purchase.
+          You enter your payment details on Dodo Payments&apos; own checkout page, and it handles them
+          under its{" "}
+          <a href="https://dodopayments.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">
+            privacy policy
+          </a>
+          .
+        </p>
+      </section>
+
+      <section>
+        <h2>Billing records after you delete your account</h2>
+        <p>
+          We keep billing records for {BILLING_RECORD_RETENTION_MONTHS} months after your account is
+          deleted, then delete them. If a payment, refund, dispute or cancellation is still unresolved
+          at that point, we keep them until it is settled. Dodo Payments keeps its own records.
         </p>
       </section>
 

@@ -14,7 +14,7 @@ type LegalPageProps = {
   children: ReactNode;
 };
 
-/** Shared shell for the public legal pages (/terms, /privacy). */
+/** Shared shell for the public legal pages (/terms, /privacy, /refunds). */
 export const LegalPage = ({ title, lastUpdated, children }: LegalPageProps) => {
   return (
     <PublicShell>
