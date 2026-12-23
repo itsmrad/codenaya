@@ -53,11 +53,11 @@ export const forAccount = (provider: TaggedProvider, connectionId: string): Sand
       const timeout = sharedTimeout(opts?.requestTimeoutMs);
       try {
         assertTagged(await provider.readMetadata(id, { requestTimeoutMs: timeout() }));
+        return await provider.kill(id, { ...opts, requestTimeoutMs: timeout() });
       } catch (error) {
         if (error instanceof SandboxNotFoundError) return false;
         throw error;
       }
-      return provider.kill(id, { ...opts, requestTimeoutMs: timeout() });
     },
     snapshot: snapshot && (async (sandbox, opts) => {
       if (sandbox.provider !== provider.id || sandbox.account !== connectionId) throw new Error("Not a sandbox of this connection");

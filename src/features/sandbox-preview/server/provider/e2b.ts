@@ -220,11 +220,18 @@ export const createE2bProvider = (apiKey: string): SandboxProvider =>
 /** E2B's public defaults, which the SDK would otherwise take from E2B_DOMAIN and E2B_API_URL. */
 const E2B_PUBLIC = { domain: "e2b.app", apiUrl: "https://api.e2b.app" };
 
+/** What a user's connection holds. */
+export interface UserE2bConnection {
+  apiKey: string;
+  /** The template built in their account, as `<template id>` or `<template id>:<build id>`; absent until it is. */
+  template?: string;
+}
+
 /**
  * The adapter for a user's own key; `forAccount` puts it behind the seam. The SDK fills
  * every empty option from our environment, so nothing here may be left for it to fill.
  */
-export const createUserE2bProvider = (key: string): TaggedProvider => {
+export const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): TaggedProvider => {
   const apiKey = key.trim();
   // Without a key the SDK uses E2B_API_KEY, ours. fetch quotes a header it can't send, key included, in its error.
   if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new SandboxConfigError("The connected E2B account's key is empty or malformed");
@@ -240,8 +247,10 @@ export const createUserE2bProvider = (key: string): TaggedProvider => {
     connection,
     call,
     imageFor: (image) => {
-      if (!image?.trim()) throw new SandboxConfigError("A connected E2B account needs an explicit image");
-      return image;
+      // An image a caller names is one of ours, which this account doesn't have.
+      if (image !== undefined) throw new SandboxConfigError("A connected E2B account creates only from its own template");
+      if (!template?.trim()) throw new SandboxConfigError("The connected E2B account has no template yet");
+      return template;
     },
     // E2B deletes a snapshot as a template, so an id that is not a snapshot could be a template of the user's.
     isSnapshot: async (id, timeout) => {

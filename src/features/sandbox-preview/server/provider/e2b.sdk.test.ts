@@ -15,7 +15,7 @@ const KEY = "e2b_users_own_key";
 const fetchMock = vi.fn<(request: Request | URL | string, init?: RequestInit) => Promise<Response>>();
 
 /** Every request made, whichever way the SDK passed it to fetch. */
-const requests = () => fetchMock.mock.calls.map(([input, init]) => new Request(input, init));
+const requests = () => fetchMock.mock.calls.map(([input, init]) => (input instanceof Request ? input : new Request(input, init)));
 const answer = (status: number, body: unknown) =>
   fetchMock.mockImplementation(async () => new Response(JSON.stringify(body), { status }));
 
@@ -23,7 +23,10 @@ const running = {
   sandboxID: "sbx1", templateID: "t", envdVersion: "0.5.2", envdAccessToken: "envd", state: "running", metadata: { a: "1" },
   startedAt: new Date().toISOString(), endAt: new Date(Date.now() + 60_000).toISOString(),
 };
-const create = { image: "their-image", timeoutMs: 60_000, metadata: {} };
+const create = { timeoutMs: 60_000, metadata: {} };
+/** With a build id, which must arrive as it is. */
+const template = "theirtemplate:0b1c2d3e";
+const open = (apiKey = KEY) => createUserE2bProvider({ apiKey, template });
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -31,6 +34,7 @@ beforeEach(() => {
   vi.stubEnv("E2B_API_KEY", "e2b_our_key");
   vi.stubEnv("E2B_DOMAIN", "ours.example");
   vi.stubEnv("E2B_API_URL", "https://api.ours.example");
+  vi.stubEnv("E2B_TEMPLATE", "our-private-template");
   for (const unset of ["E2B_ACCESS_TOKEN", "E2B_SANDBOX_URL", "E2B_DEBUG"]) vi.stubEnv(unset, "");
 });
 afterEach(() => {
@@ -41,7 +45,7 @@ afterEach(() => {
 describe("a user's key in the real E2B SDK", () => {
   it("goes only to E2B's public API, alone, whatever our environment says", async () => {
     answer(200, running);
-    const provider = createUserE2bProvider(` ${KEY}\n`);
+    const provider = open(` ${KEY}\n`);
     const created = await provider.create(create);
     await created.info();
     await created.kill();
@@ -72,6 +76,7 @@ describe("a user's key in the real E2B SDK", () => {
       "GET https://api.e2b.app/snapshots",
       "DELETE https://api.e2b.app/templates/snap%3A1",
     ]);
+    expect(await requests()[0].json()).toMatchObject({ templateID: template });
     for (const { headers } of requests()) {
       expect(headers.get("X-API-KEY")).toBe(KEY);
       expect(headers.get("Authorization")).toBeNull();
@@ -80,7 +85,7 @@ describe("a user's key in the real E2B SDK", () => {
 
   it("never reaches the sandbox itself, which is on E2B's public domain", async () => {
     answer(200, running);
-    const sandbox = await createUserE2bProvider(KEY).connect("sbx1");
+    const sandbox = await open().connect("sbx1");
     fetchMock.mockReset();
     answer(200, "text");
 
@@ -93,22 +98,22 @@ describe("a user's key in the real E2B SDK", () => {
   });
 
   it.each(["", "   ", "\n", "e2b_a\nb", "e2b_é"])("is refused as %j before any request, never replaced with ours", (key) => {
-    expect(() => createUserE2bProvider(key)).toThrow(SandboxConfigError);
-    expect(() => createUserE2bProvider(key)).toThrow(/^The connected E2B account's key is empty or malformed$/);
+    expect(() => open(key)).toThrow(SandboxConfigError);
+    expect(() => open(key)).toThrow(/^The connected E2B account's key is empty or malformed$/);
   });
 
   it.each([["E2B_ACCESS_TOKEN", "our-token"], ["E2B_SANDBOX_URL", "https://ours.example"], ["E2B_DEBUG", "True"]])(
     "is not opened while %s is set, which no option can turn off", (name, value) => {
       vi.stubEnv(name, value);
-      expect(() => createUserE2bProvider(KEY)).toThrow(SandboxConfigError);
-      expect(() => createUserE2bProvider(KEY)).toThrow(name);
+      expect(() => open()).toThrow(SandboxConfigError);
+      expect(() => open()).toThrow(name);
     },
   );
 });
 
 describe("a user's account's failures, as the real E2B SDK reports them", () => {
   // Opened inside each test, after the environment is stubbed.
-  const provider = () => createUserE2bProvider(KEY);
+  const provider = () => open();
   const byId = {
     connect: () => provider().connect("sbx1"),
     readMetadata: () => provider().readMetadata("sbx1"),

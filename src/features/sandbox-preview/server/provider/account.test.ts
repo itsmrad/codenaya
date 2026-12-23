@@ -73,8 +73,8 @@ const row = (metadata: Record<string, string>, state: "running" | "paused" = "ru
   ({ metadata, state, endAt: new Date(Date.now() + 60_000) });
 const rowsOf = (key: string) => e2b.accounts.get(key)!;
 
-const conn1 = () => forAccount(createUserE2bProvider("key1"), "conn1");
-const conn2 = () => forAccount(createUserE2bProvider("key2"), "conn2");
+const conn1 = (template?: string) => forAccount(createUserE2bProvider({ apiKey: "key1", template }), "conn1");
+const conn2 = () => forAccount(createUserE2bProvider({ apiKey: "key2" }), "conn2");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -95,7 +95,7 @@ beforeEach(() => {
 
 describe("forAccount", () => {
   it.each<[string, () => Promise<Sandbox>, string]>([
-    ["create", () => conn1().create({ ...TTL, image: "img", metadata: {} }), "new"],
+    ["create", () => conn1("tpl").create({ ...TTL, metadata: {} }), "new"],
     ["connect", () => conn1().connect("same"), "same"],
     ["inspect", () => conn1().inspect!("same"), "same"],
     ["createFromSnapshot", () => conn1().createFromSnapshot!("snap:1", { ...TTL, metadata: {} }), "new"],
@@ -110,16 +110,16 @@ describe("forAccount", () => {
   });
 
   it.each(["", "a:b", "a~b", " "])("refuses the connection id %j, which would read as ours or as none", (id) => {
-    expect(() => forAccount(createUserE2bProvider("key1"), id)).toThrow(SandboxConfigError);
+    expect(() => forAccount(createUserE2bProvider({ apiKey: "key1" }), id)).toThrow(SandboxConfigError);
   });
 
   it("tags every create, over a caller's own value", async () => {
     const metadata = { userId: "u1", [CONNECTION_TAG]: "conn2" };
-    await conn1().create({ ...TTL, image: "img", metadata });
+    await conn1("tpl").create({ ...TTL, metadata });
     await conn1().createFromSnapshot!("snap:1", { ...TTL, metadata });
 
     expect(e2b.Sandbox.create.mock.calls.map(([from, opts]) => [from, opts.metadata])).toEqual([
-      ["img", { userId: "u1", [CONNECTION_TAG]: "conn1" }],
+      ["tpl", { userId: "u1", [CONNECTION_TAG]: "conn1" }],
       ["snap:1", { userId: "u1", [CONNECTION_TAG]: "conn1" }],
     ]);
   });
@@ -167,6 +167,11 @@ describe("forAccount", () => {
     await expect(conn1().kill("same")).rejects.toThrow("403: blocked");
     expect(e2b.Sandbox.kill).not.toHaveBeenCalled();
     e2b.Sandbox.getFullInfo.mockReset();
+  });
+
+  it("reports a sandbox that ends between the check and the kill as already gone", async () => {
+    e2b.Sandbox.kill.mockRejectedValueOnce(new e2b.NotFound("not found"));
+    expect(await conn1().kill("same")).toBe(false);
   });
 
   it("keeps two accounts with the same native id apart", async () => {
@@ -217,9 +222,22 @@ describe("snapshots on a user's account", () => {
   });
 });
 
-describe("the image on a user's account", () => {
-  it.each([undefined, "", "  "])("is never defaulted (%j)", async (image) => {
-    await expect(conn1().create({ ...TTL, image, metadata: {} })).rejects.toBeInstanceOf(SandboxConfigError);
+// E2B_TEMPLATE is set throughout: ours must never be what a user's account creates from.
+describe("the template on a user's account", () => {
+  it.each(["theirtemplate", "theirtemplate:0b1c2d3e"])("is the connection's own, unchanged (%s)", async (template) => {
+    await conn1(template).create({ ...TTL, metadata: {} });
+    expect(e2b.Sandbox.create).toHaveBeenCalledWith(template, expect.anything());
+  });
+
+  it.each([undefined, "", "  "])("is never defaulted (%j)", async (template) => {
+    await expect(conn1(template).create({ ...TTL, metadata: {} })).rejects.toBeInstanceOf(SandboxConfigError);
+    expect(e2b.calls).toEqual([]);
+  });
+
+  it("is never the caller's", async () => {
+    for (const provider of [conn1(), conn1("tpl")]) {
+      await expect(provider.create({ ...TTL, image: "our-private-template", metadata: {} })).rejects.toBeInstanceOf(SandboxConfigError);
+    }
     expect(e2b.calls).toEqual([]);
   });
 });
