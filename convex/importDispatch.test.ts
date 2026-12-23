@@ -40,6 +40,21 @@ it("leaves a completed import unchanged and reports that the job started", async
   expect(project?.importError).toBeUndefined();
 });
 
+it("keeps the job's own failure reason", async () => {
+  const { t, projectId } = await setup("failed");
+  await t.run((ctx) => ctx.db.patch("projects", projectId, { importError: "Couldn't find it." }));
+
+  await expect(
+    t.mutation(api.projects.settleImportDispatch, {
+      internalKey: INTERNAL_KEY,
+      projectId,
+    }),
+  ).resolves.toEqual({ started: true });
+
+  const project = await t.run((ctx) => ctx.db.get("projects", projectId));
+  expect(project?.importError).toBe("Couldn't find it.");
+});
+
 it("leaves an importing project that already has a file unchanged", async () => {
   const { t, projectId } = await setup("importing");
   await t.run((ctx) =>

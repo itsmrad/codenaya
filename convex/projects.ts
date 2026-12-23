@@ -608,7 +608,7 @@ export const completeFirstBuild = mutation({
 });
 
 /**
- * After `inngest.send` throws: if the job already finished or wrote a file,
+ * After `inngest.send` throws: if the job already ended or wrote a file,
  * leave the project alone. Otherwise mark the dispatch failed so a late job
  * can stop. One mutation, so a completed import cannot be overwritten.
  */
@@ -620,7 +620,8 @@ export const settleImportDispatch = mutation({
     const project = await ctx.db.get("projects", projectId);
     if (!project) throw appError("NOT_FOUND", "Project not found");
     if (project.deletingAt) return { started: true };
-    if (project.importStatus === "completed") return { started: true };
+    // Completed or failed: only the job sets those before this runs.
+    if (project.importStatus !== "importing") return { started: true };
 
     const file = await ctx.db
       .query("files")
