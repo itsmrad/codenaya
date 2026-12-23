@@ -21,13 +21,14 @@ import {
   SUBORCH_MAX_STEPS, SUBORCH_TIMEOUT_MS, WORKER_MAX_STEPS, WORKER_TIMEOUT_MS,
 } from "../swarm";
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
-import { CODING_AGENT_SYSTEM_PROMPT, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
+import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
 import { splitSuggestions } from "../suggestions";
 import { runCreditLimit } from "./lib/run-credit-limit";
 import { decodeJsonArgs, decodeToolCalls } from "./lib/json-args";
 import { guardOwnedPaths } from "./lib/ownership-guard";
 import { hitOutputLimit, markCutOffCalls, refuseCutOffCalls } from "./lib/output-limit";
 import { trimFileHistory } from "./lib/trim-file-history";
+import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 import { createDeleteFilesTool } from "./tools/delete-files";
 import { createEditFileTool } from "./tools/edit-file";
@@ -150,7 +151,7 @@ export const swarmWorker = inngest.createFunction(
         }
         throw error;
       });
-    const gate = createInferenceGate({ internalKey, projectId, source: runModel.metering.source });
+    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, source: runModel.metering.source });
     // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
@@ -189,7 +190,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_SYSTEM_PROMPT, subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE, tree, planOverview,
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE, tree, planOverview,
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const codingModel = withPromptCache(runModel.coding(0.3), sharedSystem);
     const maxSteps = subOrchestrator ? SUBORCH_MAX_STEPS : WORKER_MAX_STEPS;
@@ -237,6 +238,7 @@ export const swarmWorker = inngest.createFunction(
           return { prompt, history: [...trimFileHistory(history ?? []), ...note, ...fix], stop: false };
         },
         onResponse: async ({ agent, result }) => {
+          renameInvalidCalls(result.output);
           decodeToolCalls(result.output);
           turn += 1;
           await recordUsage(result.raw, `worker-usage-${turn}`);
@@ -307,7 +309,7 @@ export const swarmWorker = inngest.createFunction(
         },
       },
     };
-    const worker = createAgent(agentOptions);
+    const worker = refuseUnknownTools(createAgent(agentOptions));
     // Same tools so the history's tool calls stay valid; the model is barred from calling them.
     const summaryAgent = createAgent({ ...agentOptions, name: SUMMARY_AGENT_NAME, model: withoutToolCalls(codingModel) });
     const network = createNetwork({

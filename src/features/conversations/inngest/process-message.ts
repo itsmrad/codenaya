@@ -7,6 +7,7 @@ import { NonRetriableError } from "inngest";
 import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import {
+  CODING_AGENT_PROMPT_NO_SCAFFOLD,
   CODING_AGENT_SYSTEM_PROMPT,
   TANSTACK_START_NOTE,
   MAX_AGENT_STEPS,
@@ -98,6 +99,7 @@ import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
 import { withSelectedElements } from '../selected-elements';
 import { trimFileHistory } from "./lib/trim-file-history";
+import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import {
   MAX_CUT_OFF_RETRIES,
   OUTPUT_LIMIT_NOTE,
@@ -270,7 +272,7 @@ export const processMessage = inngest.createFunction(
     }
 
     // Every agent of the run makes its inferences inside this gate.
-    const gate = createInferenceGate({ internalKey, projectId, source: runModel.metering.source });
+    const gate = createInferenceGate({ internalKey, projectId, messageId, source: runModel.metering.source });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
@@ -657,8 +659,11 @@ export const processMessage = inngest.createFunction(
         console.error("[env-vars] could not read the project's variable names", error);
         return undefined;
       });
+    // Only Vite projects get scaffoldViteApp, so only their prompt names it. By framework alone:
+    // plan mode shares a build run's prompt prefix, and says itself which tools it has.
+    const basePrompt = app === "vite" ? CODING_AGENT_SYSTEM_PROMPT : CODING_AGENT_PROMPT_NO_SCAFFOLD;
     const systemPrompt = [
-      CODING_AGENT_SYSTEM_PROMPT,
+      basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
       buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme),
       buildSkillsPromptSection(skills),
@@ -788,8 +793,8 @@ export const processMessage = inngest.createFunction(
 
     // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
-    // The base prompt is the same for every run, so runs share its cache.
-    const codingModel = withPromptCache(runModel.coding(0.3), CODING_AGENT_SYSTEM_PROMPT);
+    // The base prompt is the same for every run on the same framework, so runs share its cache.
+    const codingModel = withPromptCache(runModel.coding(0.3), basePrompt);
 
     // Create the coding agent with file tools
     const agentOptions: Parameters<typeof createAgent>[0] = {
@@ -839,6 +844,7 @@ export const processMessage = inngest.createFunction(
           };
         },
         onResponse: async ({ agent, result, network }) => {
+          renameInvalidCalls(result.output);
           decodeToolCalls(result.output);
           await recordUsage(result.raw, runModel.metering.coding);
           // The last step must not write without a build check left to run;
@@ -942,7 +948,7 @@ export const processMessage = inngest.createFunction(
         },
       },
     };
-    const codingAgent = createAgent(agentOptions);
+    const codingAgent = refuseUnknownTools(createAgent(agentOptions));
     // The run's last step: the same agent with tools off, so it ends with a summary.
     const summaryAgent = createAgent({
       ...agentOptions,
@@ -950,11 +956,11 @@ export const processMessage = inngest.createFunction(
       model: withoutToolCalls(codingModel),
     });
     // Swarm mode's forced turn: the same agent, made to call delegateTasks.
-    const delegateAgent = swarm.catchDelegation(createAgent({
+    const delegateAgent = swarm.catchDelegation(refuseUnknownTools(createAgent({
       ...agentOptions,
       name: SWARM_DELEGATE_AGENT_NAME,
       model: forceToolCall(codingModel, "delegateTasks"),
-    }));
+    })));
 
     const network = createNetwork({
       name: "codenaya-network",
@@ -1048,6 +1054,7 @@ export const processMessage = inngest.createFunction(
         throw error;
       }
       await settleRun("record-usage-on-error");
+      if (gate.replyEnded()) return { success: false, messageId, conversationId };
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
@@ -1109,6 +1116,7 @@ export const processMessage = inngest.createFunction(
       : null;
 
     await settleRun("record-usage-final");
+    if (gate.replyEnded()) return { success: false, messageId, conversationId };
 
     // Changes that did not end on a verified build are not a working build.
     const noteBefore = unverifiedBuildNote(result.state.results);
