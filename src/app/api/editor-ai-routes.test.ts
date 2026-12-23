@@ -21,6 +21,7 @@ vi.mock("@/features/ai-providers/server/sealed-key", () => ({
 vi.mock("@/lib/firecrawl", () => ({ getFirecrawl: mocks.getFirecrawl }));
 
 import { fakeTimeoutSignal, neverAnswers } from "./model-timeout.mock";
+import { QUICK_EDIT_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/ai-providers/server/platform-model";
 import { POST as suggestionPOST } from "./suggestion/route";
 import { POST as quickEditPOST } from "./quick-edit/route";
@@ -62,7 +63,7 @@ const routes = [
     call: () =>
       quickEditPOST(post({ fileName: "index.ts", selectedCode: "let a = 1", instruction: "use const" })),
     result: { editedCode: "const a = 1" },
-    timeoutMs: 30_000,
+    timeoutMs: QUICK_EDIT_TIMEOUT_MS - 2_000,
   },
 ];
 
