@@ -3,6 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { CONTROL_WRITE_WINDOW_MS } from "../src/features/billing/subscription-controls";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -598,7 +599,7 @@ test("deleted support customer without a provider ID stops poll scheduling", asy
 });
 
 describe("pending control recovery", () => {
-  test.each(["route_crash", "unknown", "refused_result_lost"])("%s: poll → unique receipt → reconciliation clears claim without changing money", async outcome => {
+  async function subscribed() {
     const t = setup();
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "dummy-internal");
     const alice = await customer(t);
@@ -609,12 +610,17 @@ describe("pending control recovery", () => {
       await ctx.db.patch(subscriptionRef, { status: "active", paidThrough: NOW + 10 * DAY, serviceEnd: NOW + 10 * DAY, controlRenewable: true });
       await ctx.db.patch(alice, { activeSubscriptionRef: subscriptionRef });
     });
+    const caller = t.withIdentity({ subject: "user_alice", tokenIdentifier: "https://clerk.synthetic|user_alice" });
+    return { t, alice, subscriptionRef, caller };
+  }
+
+  test.each(["route_crash", "unknown", "refused_result_lost"])("%s: poll → unique receipt → reconciliation clears claim without changing money", async outcome => {
+    const { t, alice, subscriptionRef, caller } = await subscribed();
     stubProvider({ subscriptions: [listed({ subscription_id: "sub_1", status: "active" })] });
     // The old status-only receipt is already processed; another active read must not dedupe to it.
     await t.mutation(internal.billing.recordReceipt, { customerRef: alice, mode: "test_mode", webhookId: "poll:subscription:sub_1:active",
       eventType: "subscription.poll", bodyDigest: "a".repeat(64), occurredAt: NOW, subscriptionId: "sub_1" });
     await processCustomer(t, alice);
-    const caller = t.withIdentity({ subject: "user_alice", tokenIdentifier: "https://clerk.synthetic|user_alice" });
     for (let revision = 1; revision <= 2; revision++) {
       expect(await caller.mutation(api.billingLifecycle.prepareControl, { internalKey: "dummy-internal", mode: "test_mode", operation: "cancel" }))
         .toMatchObject({ kind: "call", revision });
@@ -634,6 +640,72 @@ describe("pending control recovery", () => {
       expect(row).toMatchObject({ paidThrough: NOW + 10 * DAY, serviceEnd: NOW + 10 * DAY });
     }
     expect(await grants(t)).toEqual([]);
+  });
+
+  describe("early poll after the write window", () => {
+    const WINDOW_END = NOW + CONTROL_WRITE_WINDOW_MS;
+    async function claimed() {
+      const { t, alice, subscriptionRef, caller } = await subscribed();
+      const prepare = () => caller.mutation(api.billingLifecycle.prepareControl, { internalKey: "dummy-internal", mode: "test_mode", operation: "cancel" });
+      const record = (outcome: "confirmed" | "unknown") => caller.mutation(api.billingLifecycle.recordControlResult, {
+        internalKey: "dummy-internal", subscriptionRef, revision: 1, outcome,
+      });
+      const pendingAt = async () => (await t.run(ctx => ctx.db.get(subscriptionRef)))?.controlPendingAt;
+      /** Runs the one selection the claim scheduled, at its own time. */
+      async function earlyPoll() {
+        const runs = await pendingRuns(t, "selectPollTargets");
+        expect(runs).toHaveLength(1);
+        expect(runs[0].scheduledTime).toBeGreaterThan(WINDOW_END);
+        expect(runs[0].scheduledTime).toBeLessThan(WINDOW_END + 5_000);
+        await t.run(ctx => ctx.scheduler.cancel(runs[0]._id));
+        vi.setSystemTime(Math.ceil(runs[0].scheduledTime));
+        return await poll(t);
+      }
+      stubProvider({ subscriptions: [listed({ subscription_id: "sub_1", status: "active" })] });
+      return { t, alice, prepare, record, pendingAt, earlyPoll };
+    }
+
+    test.each(["confirmed", "route_crash"] as const)("%s clears after the early read, and only then", async outcome => {
+      const { t, alice, prepare, record, pendingAt, earlyPoll } = await claimed();
+      expect(await prepare()).toMatchObject({ kind: "call", revision: 1 });
+      later(5_000);
+      if (outcome === "confirmed") await record(outcome);
+      expect(await prepare()).toEqual({ kind: "refused", code: "control_pending" });
+      expect(await earlyPoll()).toBe(1);
+      expect(await prepare()).toEqual({ kind: "refused", code: "control_pending" }); // Time alone never clears.
+      await processCustomer(t, alice);
+      expect(await pendingAt()).toBeUndefined();
+    });
+
+    test("unknown stays pending when the early read fails, until the cron's read proves it", async () => {
+      const { t, alice, prepare, record, pendingAt, earlyPoll } = await claimed();
+      await prepare();
+      await record("unknown");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      stubProvider({ failing: "subscriptions" });
+      expect(await earlyPoll()).toBe(1);
+      await processCustomer(t, alice);
+      expect(await pendingAt()).toBe(NOW);
+      stubProvider({ subscriptions: [listed({ subscription_id: "sub_1", status: "active" })] });
+      later(ACTIVE_POLL_MS);
+      expect(await poll(t)).toBe(1);
+      await processCustomer(t, alice);
+      expect(await pendingAt()).toBeUndefined();
+    });
+
+    test("a poll inside the window clears nothing and does not postpone the early one", async () => {
+      const { t, alice, prepare, pendingAt, earlyPoll } = await claimed();
+      await t.run(ctx => ctx.db.patch(alice, { nextPollAt: NOW }));
+      await prepare();
+      later(30_000);
+      expect(await poll(t)).toBe(1);
+      await processCustomer(t, alice);
+      expect(await pendingAt()).toBe(NOW);
+      expect((await read(t, alice))!.nextPollAt).toBe(WINDOW_END + 1);
+      expect(await earlyPoll()).toBe(1);
+      await processCustomer(t, alice);
+      expect(await pendingAt()).toBeUndefined();
+    });
   });
 
   test("pending+active rereads are unique before applying the three-resource budget", async () => {

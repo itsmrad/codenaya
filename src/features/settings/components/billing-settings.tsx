@@ -1,25 +1,27 @@
 "use client";
 
 import type { FunctionReturnType } from "convex/server";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { type CheckoutSku, startCheckout } from "@/features/billing/checkout";
+import { useBillingManagement } from "@/features/billing/hooks/use-billing-management";
 import { useBillingSummary } from "@/features/billing/hooks/use-billing-summary";
+import { usePendingRequest } from "@/features/billing/hooks/use-pending-request";
 import { formatCredits, PLANS, TOP_UP } from "@/features/billing/plans";
+import { formatBillingDate } from "@/features/billing/usage";
 
 import type { api } from "../../../../convex/_generated/api";
-
-const formatDate = (at: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(at);
+import { BillingManagement } from "./billing-management";
 
 type Summary = FunctionReturnType<typeof api.billingSummary.mine>;
 
 const planLabel = (summary: Summary | undefined) => {
   if (summary === undefined) return "Loading...";
-  if (summary.plan === "pro" && summary.paidThroughMs !== null) return `Pro — paid through ${formatDate(summary.paidThroughMs)}`;
+  if (summary.plan === "pro" && summary.paidThroughMs !== null) return `Pro — paid through ${formatBillingDate(summary.paidThroughMs)}`;
   return "Free";
 };
 
@@ -82,23 +84,19 @@ const BillingSummaryCard = ({ summary }: { summary: Summary | undefined }) => (
 export const BillingSummary = () => <BillingSummaryCard summary={useBillingSummary()} />;
 
 export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; topUpsEnabled: boolean }) => {
-  const summary = useBillingSummary(enabled);
-  const [pending, setPending] = useState(false);
+  const management = useBillingManagement();
+  const hasBillingAccount = management?.hasBillingAccount === true;
+  const summary = useBillingSummary(enabled || hasBillingAccount);
+  const [pending, setPending] = usePendingRequest();
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    // Back from checkout, the browser can restore this page as it was left: still pending.
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) setPending(false);
-    };
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
-
-  if (!enabled) {
+  // The flag turns off buying only: whoever has a billing account can still manage it.
+  if (!enabled && !hasBillingAccount) {
     return (
       <Alert>
-        <AlertDescription>Billing isn&apos;t enabled yet.</AlertDescription>
+        <AlertDescription>
+          {management === undefined ? "Loading billing..." : <>Billing isn&apos;t enabled yet.</>}
+        </AlertDescription>
       </Alert>
     );
   }
@@ -124,20 +122,23 @@ export const BillingSettings = ({ enabled, topUpsEnabled }: { enabled: boolean; 
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-3 empty:hidden">
         {/* No buying while blocked: checkout refuses held and deleted accounts. */}
-        {summary?.platformAllowed && summary.plan !== "pro" && (
+        {enabled && summary?.platformAllowed && summary.plan !== "pro" && (
           <Button disabled={pending} onClick={() => void checkout("pro_monthly")}>
             Subscribe to Pro
           </Button>
         )}
         {/* Top-ups are Pro-only: checkout refuses Free with `not_pro`. */}
-        {topUpsEnabled && summary?.platformAllowed && summary.plan === "pro" && (
+        {enabled && topUpsEnabled && summary?.platformAllowed && summary.plan === "pro" && (
           <Button variant="outline" disabled={pending} onClick={() => void checkout("top_up")}>
             Buy {formatCredits(TOP_UP.credits)} credits
           </Button>
         )}
       </div>
+      {management?.hasBillingAccount && (
+        <BillingManagement state={management} proUntilMs={summary?.platformAllowed ? summary.paidThroughMs : null} />
+      )}
     </div>
   );
 };

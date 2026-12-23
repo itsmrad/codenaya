@@ -1,6 +1,7 @@
 /**
- * Starting a Dodo checkout from the Billing tab: `POST /api/billing/checkout`
- * answers `{ url }` or `{ error, code? }`, which the UI shows as short copy.
+ * The Billing tab's requests. `POST /api/billing/{checkout,portal}` answer
+ * `{ url }`, `{cancel,uncancel}` a status; each fails with `{ code? }`, which
+ * the UI shows as short copy.
  */
 
 export type CheckoutSku = "pro_monthly" | "top_up";
@@ -13,45 +14,74 @@ const CODE_MESSAGES: Record<string, string> = {
   on_hold: ON_HOLD_MESSAGE,
   checkout_unknown:
     "We couldn't confirm the checkout was created. Please wait a minute before trying again — if it keeps happening, contact support.",
-  checkout_pending: "You already have a checkout open. Finish that one first. If you left it unfinished, it can take about a day to clear.",
+  // Only provider evidence releases an unfinished checkout, never time alone.
+  checkout_pending:
+    "You already have a checkout open. Finish that one first. An unfinished one can take a day or more to clear; if it still blocks you after that, contact support.",
   already_subscribed: "You're already on Pro.",
   not_pro: "Credit top-ups are for Pro subscribers.",
   top_up_cap: "You've reached the limit of active top-ups.",
   support_required: "Your account needs a quick check first. Contact support.",
   email_required: "Add a verified email to your account first.",
   checkout_unavailable: "Checkout is unavailable right now. Try again shortly.",
+  checkout_failed: "Checkout is unavailable right now. Try again shortly.",
   billing_unavailable: "Billing is temporarily unavailable. Try again shortly.",
+  unavailable: "Billing is temporarily unavailable. Try again shortly.",
+  portal_unavailable: "The billing portal isn't available right now. Try again later, or contact support.",
+  not_subscribed: "You don't have a subscription to change.",
+  control_pending: "A change to your subscription is already being confirmed.",
+  expired: "This subscription can't be resumed. You can subscribe again once it has ended.",
+  provider_refused:
+    "The change wasn't accepted, so your subscription is the same as before. Try again, or contact support if it keeps happening.",
 };
 
 const STATUS_MESSAGES: Record<number, string> = {
   401: "Your session expired. Sign in again to continue.",
   404: "Billing isn't available right now.",
   429: "Too many attempts. Wait a minute and try again.",
-  502: CODE_MESSAGES.checkout_unavailable,
+  502: CODE_MESSAGES.billing_unavailable,
   503: CODE_MESSAGES.billing_unavailable,
 };
 
 const GENERIC_MESSAGE = "Couldn't start checkout. Try again.";
 
-/** The copy for a failed checkout: by its code, else its status, else generic. */
-export const checkoutErrorMessage = (status: number, code?: unknown) =>
+/** The copy for a failed request: by its code, else its status, else `generic`. */
+export const checkoutErrorMessage = (status: number, code?: unknown, generic = GENERIC_MESSAGE) =>
   (typeof code === "string" && Object.hasOwn(CODE_MESSAGES, code) ? CODE_MESSAGES[code] : undefined) ??
-  (Object.hasOwn(STATUS_MESSAGES, status) ? STATUS_MESSAGES[status] : GENERIC_MESSAGE);
+  (Object.hasOwn(STATUS_MESSAGES, status) ? STATUS_MESSAGES[status] : generic);
 
-/** Asks for a checkout URL. Only an https URL is returned for navigation. */
-export async function startCheckout(sku: CheckoutSku): Promise<{ url: string } | { error: string }> {
+async function post(path: string, payload: object, generic: string): Promise<{ fields: Record<string, unknown> } | { error: string }> {
   let res: Response;
   try {
-    res = await fetch("/api/billing/checkout", {
+    res = await fetch(`/api/billing/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sku }),
+      body: JSON.stringify(payload),
     });
   } catch {
-    return { error: GENERIC_MESSAGE };
+    return { error: generic };
   }
   const body: unknown = await res.json().catch(() => null);
   const fields = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
-  if (res.ok && typeof fields.url === "string" && fields.url.startsWith("https://")) return { url: fields.url };
-  return { error: res.ok ? GENERIC_MESSAGE : checkoutErrorMessage(res.status, fields.code) };
+  return res.ok ? { fields } : { error: checkoutErrorMessage(res.status, fields.code, generic) };
+}
+
+/** Asks for a hosted page's URL. Only an https URL is returned for navigation. */
+async function postForUrl(path: string, payload: object, generic: string): Promise<{ url: string } | { error: string }> {
+  const result = await post(path, payload, generic);
+  if ("error" in result) return result;
+  const { url } = result.fields;
+  return typeof url === "string" && url.startsWith("https://") ? { url } : { error: generic };
+}
+
+export const startCheckout = (sku: CheckoutSku) => postForUrl("checkout", { sku }, GENERIC_MESSAGE);
+
+export const openPortal = () => postForUrl("portal", {}, "Couldn't open the billing portal. Try again.");
+
+/**
+ * Asks to cancel at the period's end, or to resume renewal. Returns the error
+ * copy, or null once accepted: accepted isn't done, only the live query says so.
+ */
+export async function changeSubscription(operation: "cancel" | "uncancel"): Promise<string | null> {
+  const result = await post(operation, {}, "We couldn't confirm that change went through. Check its status here before trying again.");
+  return "error" in result ? result.error : null;
 }

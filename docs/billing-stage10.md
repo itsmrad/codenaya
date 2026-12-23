@@ -19,7 +19,11 @@ pending controls in every local status, with an indexed bounded read and active
 cadence. Pending findings emit claim/read-specific receipt IDs, including repeated
 active provider status, so every fresh recovery read can reach reconciliation.
 Reread IDs are deduplicated before applying the resource limit. A route crash after
-claiming or lost result is covered by the same post-window poll wakeup.
+claiming or lost result is covered by the same post-window poll wakeup. The claim
+itself makes the customer due just after `controlWriteUntil` and schedules one
+selection for that moment, so a change normally clears within a minute or two. A
+poll inside the window keeps that due time. If the early read fails, or the result
+is recorded after it, the claim stays pending until a later cron poll proves it.
 
 Only canonical reconciliation writes cancelAt (settled paidThrough when scheduled,
 absent otherwise). Controls never change settled periods, lots, credits or recovery
@@ -212,7 +216,7 @@ Review regressions exercise advancing-clock page-two/partial continuations,
 operator-released but unresolved disputes, and provider-customer quarantine scope.
 These use convex-test; real backend query-bound cursor validation is not yet proven.
 
-## Stage 10a2: owned portal (disabled pending verification)
+## Stage 10a2: owned portal (live mode disabled pending verification)
 
 `POST /api/billing/portal` accepts only empty JSON, with the existing same-origin,
 Clerk, rate-limit and authenticated Convex bridge guards. `prepareControl` selects
@@ -232,11 +236,15 @@ It refuses redirects, bounds response bytes and time, and sanitizes all failures
 Only the owned validated HTTPS URL is returned, with `no-store`; never log or
 persist it. Every route response, including refusals, is `no-store`.
 
-Both `DODO_PORTAL_HOSTS` mode lists intentionally remain empty: requests return
-`503 { code: "portal_unavailable" }` before any provider call. Static login
-hosts do not prove API session-link hosts. Stage 13 must prove the exact host
-separately in each mode and check merchant actions (period-end-only cancellation;
-plan changes, pause and retention offers off) before a reviewed list change.
+`DODO_PORTAL_HOSTS.live_mode` intentionally remains empty: live requests return
+`503 { code: "portal_unavailable" }` before any provider call. `test_mode` lists
+only `test.customer.dodopayments.com`: documented test portal host, session link
+not yet observed ([customer portal](https://docs.dodopayments.com/features/customer-portal)
+gives it for the static login page). Static login hosts do not prove API
+session-link hosts: a link on any other host is still refused, and its hostname
+alone is logged. Stage 13 must prove the exact host separately in each mode and
+check merchant actions (period-end-only cancellation; plan changes, pause and
+retention offers off) before a reviewed change to the live list.
 Immediate/next-cycle cancellation settings are independent; documentation is not
 merchant configuration evidence. Any provider-side cancellation still preserves
 settled paidThrough/lots; refunds and disputes remain in the reversal path.

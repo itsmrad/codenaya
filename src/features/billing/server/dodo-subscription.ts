@@ -70,9 +70,10 @@ export async function setDodoCancellation(
   }
 }
 
-// Empty until stage 13 proves each mode's session host AND permitted merchant actions.
+// test_mode: documented test portal host, session link not yet observed (docs/billing-stage10.md).
+// live_mode: empty until stage 13 proves its session host AND permitted merchant actions.
 export const DODO_PORTAL_HOSTS: Record<DodoEnvironment, readonly string[]> = {
-  test_mode: [], live_mode: [],
+  test_mode: ["test.customer.dodopayments.com"], live_mode: [],
 };
 
 /** Implements the pinned 2.63.0 portal contract, after checking the customer's business; never log or persist the session link. */
@@ -94,7 +95,12 @@ export async function createDodoPortal(
     if (typeof body.link !== "string") return null;
     const url = new URL(body.link);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !hosts.includes(url.hostname) || body.link !== body.link.trim()) return null;
+      body.link !== body.link.trim()) return null;
+    if (!hosts.includes(url.hostname)) {
+      // The hostname alone, to approve it by: the link is a bearer session.
+      console.error("[billingPortal] portal host not approved", url.hostname);
+      return null;
+    }
     return { url: url.href };
   } catch {
     // Provider errors may contain credentials or the bearer session URL.
