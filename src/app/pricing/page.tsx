@@ -5,7 +5,6 @@ import { Check, Minus } from "lucide-react";
 import { PublicShell } from "@/components/landing/public-shell";
 import { CountUp, Reveal } from "@/components/landing/reveal";
 import { SectionHeader } from "@/components/landing/section-header";
-import { ProWaitlist } from "@/features/billing/components/pro-waitlist";
 import {
   Accordion,
   AccordionContent,
@@ -106,9 +105,8 @@ const FAQ: { question: string; answer: string }[] = [
     answer: `Pro members can buy top-ups: ${topUp}. Top-ups are only for paid plans. On Free, you can always add your own key for unlimited runs.`,
   },
   {
-    question: "When can I upgrade to Pro?",
-    answer:
-      "Paid plans are coming soon. Until then, everyone is on Free, and runs on your own key are unlimited.",
+    question: "How do I upgrade to Pro?",
+    answer: `Sign in and subscribe from Billing in Settings. ${pro.name} is $${pro.priceUsdPerMonth} a month and includes ${formatCredits(pro.monthlyCredits)} credits a month.`,
   },
 ];
 
@@ -173,14 +171,9 @@ const PricingPage = () => {
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
                   {plan.id === "pro" && (
-                    <>
-                      <span className="rounded bg-brand px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-brand-foreground">
-                        Best value
-                      </span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
-                        Coming soon
-                      </span>
-                    </>
+                    <span className="rounded bg-brand px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-brand-foreground">
+                      Best value
+                    </span>
                   )}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">{description}</p>
@@ -210,8 +203,10 @@ const PricingPage = () => {
                       <Link href={SIGN_UP_URL}>Get started</Link>
                     </Button>
                   ) : (
-                    // Checkout ships with billing (#105); until then, a waitlist (#250).
-                    <ProWaitlist />
+                    // Signed-out visitors go through sign-in and back (settings layout).
+                    <Button asChild variant="outline" className="h-10 w-full rounded-md">
+                      <Link href="/settings/billing">Get {plan.name}</Link>
+                    </Button>
                   )}
                 </div>
               </div>
