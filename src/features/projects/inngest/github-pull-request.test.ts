@@ -634,6 +634,17 @@ describe("the secret check", () => {
     expect(gh.opened).toHaveLength(1);
   });
 
+  it("leaves a prompt holding one out of the description, so an update still goes", async () => {
+    await addRun("One", { "index.html": "v2" });
+    await send();
+    await addRun(`Use ${key}`, { "index.html": "v3" });
+
+    await send();
+
+    expect(gh.opened[0].body).toContain("Prompt left out");
+    expect(gh.opened[0].body).not.toContain(key);
+  });
+
   it("never lets one into the title or description", async () => {
     await addRun("One", { "index.html": "v2" });
     await expect(send({ pullRequest: { body: `token ${key}` }, acknowledged: true })).rejects.toThrow(
