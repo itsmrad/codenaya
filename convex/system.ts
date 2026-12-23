@@ -715,7 +715,7 @@ export const updateImportStatus = mutation({
     await ctx.db.patch("projects", args.projectId, {
       ...(importInfo ? {
         importInfo,
-        ...(!project.instructions && args.importInfo.source ? {
+        ...(!project.instructions && importInfo.source ? {
           instructions: "Imported from another builder. Keep the existing hosted backend and its data in place; configure its environment variables rather than migrating it.",
         } : {}),
       } : {}),

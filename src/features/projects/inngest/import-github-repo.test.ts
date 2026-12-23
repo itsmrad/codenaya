@@ -212,13 +212,17 @@ describe("importGithubRepo", () => {
     expect(completed()?.importInfo.skippedCount).toBe(51);
   }, 30_000);
 
-  const binaryArchive = () =>
-    new Response(tarball([{ path: "logo.png", body: "\x89PNG\x00\x00\x01" }, { path: "README.md", body: "# hi" }]));
+  const png = "\x89PNG\x00\x00\x01";
+  const binaryArchive = (paths = ["logo.png"]) =>
+    new Response(tarball([...paths.map((path) => ({ path, body: png })), { path: "README.md", body: "# hi" }]));
 
-  const stubBinaryUpload = (upload: (attempt: number) => Response | Promise<Response>) => {
+  const stubBinaryUpload = (
+    upload: (attempt: number) => Response | Promise<Response>,
+    paths?: string[],
+  ) => {
     let attempts = 0;
     fetchMock.mockImplementation(async (input: string | Request) =>
-      input instanceof Request ? upload(++attempts) : binaryArchive()
+      input instanceof Request ? upload(++attempts) : binaryArchive(paths)
     );
     mocks.mutation.mockImplementation(async (_fn, args) =>
       args.name ? `id:${args.name}` : args.projectId ? { deleted: 0, done: true } : "https://upload.example/"
@@ -226,23 +230,42 @@ describe("importGithubRepo", () => {
     return () => attempts;
   };
 
-  it("stores a binary whose upload takes longer than ky's 10 s default", async () => {
-    stubBinaryUpload(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 11_000));
-      return Response.json({ storageId: "storage_1" });
-    });
+  const settleJob = async () => {
+    let outcome: { value?: unknown; error?: unknown } | undefined;
+    const pending = runJob().then(
+      (value) => { outcome = { value }; },
+      (error) => { outcome = { error }; },
+    );
+    for (let i = 0; i < 600 && !outcome; i++) await vi.advanceTimersByTimeAsync(1_000);
+    await pending;
+    if (!outcome) throw new Error("import did not finish");
+    return outcome;
+  };
 
-    await expect(runJob()).resolves.toMatchObject({ success: true });
-    expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
-  }, 20_000);
+  it("stores a binary whose upload takes longer than ky's 10 s default", async () => {
+    vi.useFakeTimers();
+    try {
+      stubBinaryUpload(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 11_000));
+        return Response.json({ storageId: "storage_1" });
+      });
+
+      const pending = runJob();
+      await vi.advanceTimersByTimeAsync(11_000);
+      await expect(pending).resolves.toMatchObject({ success: true });
+      expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("retries a failed binary upload without restarting the import", async () => {
     const attempts = stubBinaryUpload((attempt) =>
-      attempt < 3 ? new Response("no", { status: 400 }) : Response.json({ storageId: "storage_1" })
+      attempt < 2 ? new Response("no", { status: 400 }) : Response.json({ storageId: "storage_1" })
     );
 
     await expect(runJob()).resolves.toMatchObject({ success: true });
-    expect(attempts()).toBe(3);
+    expect(attempts()).toBe(2);
     expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
     expect(fetchMock.mock.calls.filter(([input]) => !(input instanceof Request))).toHaveLength(1);
   });
@@ -255,6 +278,37 @@ describe("importGithubRepo", () => {
     expect(created("README.md")).toHaveLength(1);
     expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["logo.png"], skippedCount: 1 });
   });
+
+  it("skips one stuck binary and still imports the rest", async () => {
+    vi.useFakeTimers();
+    try {
+      stubBinaryUpload(() => new Promise(() => {}));
+      const outcome = await settleJob();
+      expect(outcome.error).toBeUndefined();
+      expect(outcome.value).toMatchObject({ success: true });
+      expect(created("logo.png")).toHaveLength(0);
+      expect(created("README.md")).toHaveLength(1);
+      expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["logo.png"], skippedCount: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the import when stuck binaries use up the upload budget", async () => {
+    vi.useFakeTimers();
+    try {
+      stubBinaryUpload(() => new Promise(() => {}), ["a.png", "b.png", "c.png"]);
+      const started = Date.now();
+      const outcome = await settleJob();
+      expect(Date.now() - started).toBeLessThan(300_000);
+      expect(outcome.error).toMatchObject({
+        message: expect.stringContaining("could not be stored in time"),
+      });
+      expect(completed()).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15_000);
 
   it("fails a missing repository at once, naming it", async () => {
     fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));

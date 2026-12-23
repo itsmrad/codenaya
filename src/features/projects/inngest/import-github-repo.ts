@@ -6,7 +6,7 @@ import { convex } from "@/lib/convex-client";
 import { inngest } from "@/inngest/client";
 import { getJobGithubToken } from "@/features/projects/server/github-token";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
-import { userMessage } from "@/features/projects/server/user-error";
+import { userError, userMessage } from "@/features/projects/server/user-error";
 import { planFolderCreation, splitPath } from "@/features/projects/utils/github-tree";
 import { inspectImportedProject, isRealEnvFile } from "@/features/projects/utils/inspect-imported-project";
 import { MAX_SKIPPED_FILE_PATH_LENGTH, MAX_SKIPPED_FILES_LISTED } from "@/features/projects/constants";
@@ -21,10 +21,14 @@ export const MAX_BATCH_FILES = 100;
 const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 // A Convex document is capped at 1 MiB; a bigger file would fail its batch.
 export const MAX_TEXT_FILE_BYTES = 900 * 1024;
-// ky defaults to 10 s, which a large binary on a slow link can miss. Three
-// attempts at 60 s still leave room inside the 300 s function limit.
+// ky defaults to 10 s, which a large binary on a slow link can miss. Each
+// attempt waits at most 60 s. Failed attempts share a 150 s budget so two
+// stuck files cannot outlast the 300 s function limit.
 export const UPLOAD_TIMEOUT_MS = 60_000;
-const UPLOAD_ATTEMPTS = 3;
+export const UPLOAD_FAILURE_BUDGET_MS = 150_000;
+const UPLOAD_ATTEMPTS = 2;
+const UPLOAD_BUDGET_EXHAUSTED =
+  "The files could not be stored in time. Please try the import again.";
 
 interface ImportGithubRepoEvent {
   owner: string;
@@ -98,10 +102,12 @@ export const importGithubRepo = inngest.createFunction(
 
       const textFiles: SeedFile[] = [];
       const skipped: string[] = [];
+      const uploadBudget = { remainingMs: UPLOAD_FAILURE_BUDGET_MS };
 
       // A text batch that fails still retries from a clean project. A binary
       // upload is retried on its own, then skipped so one file cannot wipe
-      // the rest of the import.
+      // the rest of the import. Once the failure budget is gone the import
+      // stops, rather than skipping every remaining file and completing.
       for (const file of files) {
         const buffer = file.content;
         const { name, parentPath } = splitPath(file.path);
@@ -110,8 +116,9 @@ export const importGithubRepo = inngest.createFunction(
         if (await isBinaryFile(buffer)) {
           let storageId: Id<"_storage">;
           try {
-            storageId = await uploadBlobWithRetry(internalKey, buffer);
+            storageId = await uploadBlobWithRetry(internalKey, buffer, uploadBudget);
           } catch (error) {
+            if (userMessage(error as Error)) throw error;
             console.error("[github-import] Skipped a binary that could not be stored", file.path, error);
             skipped.push(file.path);
             continue;
@@ -171,27 +178,40 @@ export const importGithubRepo = inngest.createFunction(
 );
 
 /** Stores a binary file's bytes in Convex storage. */
-export async function uploadBlob(internalKey: string, body: Buffer<ArrayBuffer>) {
+export async function uploadBlob(
+  internalKey: string,
+  body: Buffer<ArrayBuffer>,
+  timeout = UPLOAD_TIMEOUT_MS,
+) {
   const uploadUrl = await convex.mutation(api.system.generateUploadUrl, { internalKey });
   const { storageId } = await ky
     .post(uploadUrl, {
       headers: { "Content-Type": "application/octet-stream" },
       body,
-      timeout: UPLOAD_TIMEOUT_MS,
+      timeout,
     })
     .json<{ storageId: Id<"_storage"> }>();
   return storageId;
 }
 
-async function uploadBlobWithRetry(internalKey: string, body: Buffer<ArrayBuffer>) {
+async function uploadBlobWithRetry(
+  internalKey: string,
+  body: Buffer<ArrayBuffer>,
+  budget: { remainingMs: number },
+) {
   let lastError: unknown;
   for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt++) {
+    if (budget.remainingMs <= 0) throw userError(UPLOAD_BUDGET_EXHAUSTED);
+    const timeout = Math.min(UPLOAD_TIMEOUT_MS, budget.remainingMs);
+    const started = Date.now();
     try {
-      return await uploadBlob(internalKey, body);
+      return await uploadBlob(internalKey, body, timeout);
     } catch (error) {
       lastError = error;
+      budget.remainingMs = Math.max(0, budget.remainingMs - (Date.now() - started));
     }
   }
+  if (budget.remainingMs <= 0) throw userError(UPLOAD_BUDGET_EXHAUSTED);
   throw lastError;
 }
 
