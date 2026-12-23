@@ -129,7 +129,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     url: string,
     json: object,
     failed: string,
-    onFail?: (fail: { message: string; status: number }) => void
+    onFail?: (fail: { message: string; status: number; code?: string }) => void
   ) => {
     setGithubNotLinked(false);
     try {
@@ -146,6 +146,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
             onFail({
               message: "Connect your GitHub account in your account settings, then try again.",
               status: error.response.status,
+              code: GITHUB_NOT_LINKED,
             });
           }
           return;
@@ -208,9 +209,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       "/api/github/push",
       { projectId, pullRequest: json, acknowledged },
       "Unable to send the pull request",
-      ({ message, status }) => {
+      ({ message, status, code }) => {
         if (where === "dialog") setDialogError(message);
-        else setPopoverError({ message, retry: status === 502 });
+        // The popover already shows GithubNotLinkedAlert for this.
+        else if (code !== GITHUB_NOT_LINKED) setPopoverError({ message, retry: status === 502 });
       }
     );
     if (!result) return false;
@@ -227,7 +229,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       "/api/github/push/draft",
       { projectId },
       "Unable to prepare the pull request",
-      ({ message, status }) => setPopoverError({ message, retry: status === 502 })
+      ({ message, status, code }) => {
+        // The popover already shows GithubNotLinkedAlert for this.
+        if (code !== GITHUB_NOT_LINKED) setPopoverError({ message, retry: status === 502 });
+      }
     );
     setDrafting(false);
     if (!result) return;
