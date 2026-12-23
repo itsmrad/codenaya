@@ -156,11 +156,12 @@ describe("stored drafts", () => {
     expect(localStorage.getItem(b)).toBeNull();
   });
 
-  it("clears every draft under the shared prefix, in memory and in storage", () => {
+  it("clears every draft under the shared prefix, in memory and in storage", async () => {
     drafts.updateChatDraft(a, { text: "for A" });
     drafts.updateChatDraft(b, { text: "for B" });
     localStorage.setItem("other", "keep");
-    drafts.clearAllChatDrafts();
+    const { clearAllChatDrafts } = await import("./clear-chat-drafts");
+    clearAllChatDrafts();
     expect(drafts.readChatDraft(a).text).toBe("");
     expect(drafts.readChatDraft(b).text).toBe("");
     expect(localStorage.getItem(a)).toBeNull();

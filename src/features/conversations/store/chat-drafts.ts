@@ -9,6 +9,7 @@ import {
   type SelectedElement,
   selectedElementSchema,
 } from "../selected-elements";
+import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts } from "./clear-chat-drafts";
 
 /**
  * What the chat composer holds before it is sent, one draft per project and
@@ -46,7 +47,7 @@ export interface ChatDraft {
 
 export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], imageCount: 0 };
 
-export const CHAT_DRAFT_KEY_PREFIX = "codenaya:chat-draft:";
+export { CHAT_DRAFT_KEY_PREFIX };
 const KEY_PREFIX = CHAT_DRAFT_KEY_PREFIX;
 const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -244,21 +245,10 @@ const subscribe = (listener: () => void) => {
 
 export const isChatComposerMounted = () => activeKey !== null;
 
-/** Drops every saved chat draft, e.g. on sign-out or a user switch. */
-export const clearAllChatDrafts = () => {
+onClearChatDrafts(() => {
   drafts.clear();
-  try {
-    const keys: string[] = [];
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (key?.startsWith(KEY_PREFIX)) keys.push(key);
-    }
-    for (const key of keys) localStorage.removeItem(key);
-  } catch {
-    // No storage at all.
-  }
   notify();
-};
+});
 
 export const useChatDraft = (key: string) =>
   // Server render has no storage; the client re-renders with the saved draft.

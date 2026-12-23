@@ -15,7 +15,7 @@ import {
 } from "@/features/auth/constants";
 import { useEnsureCurrentUser } from "@/features/auth/hooks/use-ensure-current-user";
 import { clearPendingStartsOnUserChange } from "@/features/auth/utils/clear-pending-starts";
-import { clearAllChatDrafts } from "@/features/conversations/store/chat-drafts";
+import { clearAllChatDrafts } from "@/features/conversations/store/clear-chat-drafts";
 import { clearAllProjectSessions } from "@/features/editor/editor-session";
 
 import { SpotlightTracker } from "./spotlight";
