@@ -294,6 +294,16 @@ export const projectThemeValidator = v.object({
   defaultMode: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
 });
 
+/** What a pull request holds (ADR 0018). */
+const sentCommitFields = {
+  branch: v.string(),
+  // The commit on `branch` above that matches the project as of `headAt`.
+  headSha: v.string(),
+  headAt: v.number(),
+  // The linked branch had moved past the last sync when this was sent.
+  baseMoved: v.boolean(),
+};
+
 /** A project's link to its GitHub repo (#343). */
 export const githubSyncValidator = v.object({
   repo: v.string(), // "owner/name"
@@ -305,6 +315,12 @@ export const githubSyncValidator = v.object({
   // instead, continuing from this commit and time.
   syncBranchSha: v.optional(v.string()),
   syncBranchAt: v.optional(v.number()),
+  // The pull request holding changes `branch` doesn't have yet (ADR 0018).
+  // The fields above stay as they were until GitHub says it was merged.
+  pullRequest: v.optional(v.object({ number: v.number(), url: v.string(), ...sentCommitFields })),
+  // Saved before a new pull request's branch is created, so one that was opened
+  // by a job that then stopped is found by its branch. Never beside `pullRequest`.
+  opening: v.optional(v.object(sentCommitFields)),
 });
 
 export const importInfoValidator = v.object({

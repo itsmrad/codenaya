@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { compareValues, v } from "convex/values";
 
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features/integrations/env-keys";
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
@@ -756,15 +756,25 @@ export const updateExportStatus = mutation({
   },
 });
 
-/** Links the project to its GitHub repo or moves its sync point (#343). */
+/**
+ * Links the project to its GitHub repo or moves its sync point (#343). With
+ * `expected`, only while the stored state is still the one the caller read.
+ */
 export const setGithubSync = mutation({
   args: {
     internalKey: v.string(),
     projectId: v.id("projects"),
     githubSync: githubSyncValidator,
+    expected: v.optional(githubSyncValidator),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    if (args.expected) {
+      const project = await ctx.db.get("projects", args.projectId);
+      if (compareValues(project?.githubSync, args.expected) !== 0) {
+        throw appError("CONFLICT", "The project was synced meanwhile. Try again.");
+      }
+    }
     await ctx.db.patch("projects", args.projectId, { githubSync: args.githubSync });
   },
 });
@@ -802,6 +812,11 @@ export const getGithubPushPlan = query({
             createdAt: run._creationTime,
             prompt: checkpoint?.label ?? "",
             summary: run.content,
+            // What the server reads the run's build check from, for pull request text.
+            status: run.status,
+            mode: run.mode,
+            stuck: run.stuck,
+            steps: run.steps?.filter((step) => step.kind === "tool"),
             checkpointId: checkpoint?._id ?? null,
           };
         }),
