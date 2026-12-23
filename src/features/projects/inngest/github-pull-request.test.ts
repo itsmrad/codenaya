@@ -645,6 +645,43 @@ describe("the secret check", () => {
     expect(gh.opened[0].body).not.toContain(key);
   });
 
+  const nothingStored = () => {
+    for (const write of [gh.git.createBlob, gh.git.createTree, gh.git.createCommit]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  };
+
+  it("stores nothing on GitHub when a file or its name holds one", async () => {
+    await addRun("One", { "index.html": `const key = "${key}";` });
+    await expect(send()).rejects.toThrow(/possible secrets/);
+    nothingStored();
+
+    await setFiles({ [`${key}.txt`]: "v2" });
+    await expect(send()).rejects.toThrow(/possible secrets/);
+    nothingStored();
+  });
+
+  it.each([{ title: `Use ${key}` }, { body: `token ${key}` }])(
+    "stores nothing on GitHub when the user's own text holds one: %o",
+    async (pullRequest) => {
+      await addRun("One", { "index.html": "v2" });
+      await expect(send({ pullRequest, acknowledged: true })).rejects.toThrow(/title or description/);
+      nothingStored();
+    },
+  );
+
+  it("keeps one in a prompt or summary out of every commit message", async () => {
+    await addRun(`Use ${key}`, { "index.html": "v2" });
+    await send();
+    expect(gh.log(await branchOf()).join("\n")).toContain("Prompt left out");
+    expect(gh.log(await branchOf()).join("\n")).not.toContain(key);
+
+    gh.close(1);
+    await push();
+    expect(gh.log("main")).toHaveLength(2);
+    expect(gh.log("main").join("\n")).not.toContain(key);
+  });
+
   it("never lets one into the title or description", async () => {
     await addRun("One", { "index.html": "v2" });
     await expect(send({ pullRequest: { body: `token ${key}` }, acknowledged: true })).rejects.toThrow(
