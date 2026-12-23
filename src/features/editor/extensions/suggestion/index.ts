@@ -90,16 +90,42 @@ const generatePayload = (view: EditorView, fileName: string) => {
   }
 }
 
+const isUserEdit = (update: ViewUpdate) =>
+  update.transactions.some(
+    (transaction) =>
+      transaction.isUserEvent("input") || transaction.isUserEvent("delete"),
+  );
+
+const cancelSuggestion = (view: EditorView) => {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+
+  if (currentAbortController !== null) {
+    currentAbortController.abort();
+    currentAbortController = null;
+  }
+
+  isWaitingForSuggestion = false;
+  if (view.state.field(suggestionState) !== null) {
+    view.dispatch({ effects: setSuggestionEffect.of(null) });
+  }
+};
+
 const createDebouncePlugin = (fileName: string) => {
   return ViewPlugin.fromClass(
     class {
-      constructor(view: EditorView) {
-        this.triggerSuggestion(view);
-      }
-
       update(update: ViewUpdate) {
-        if (update.docChanged || update.selectionSet) {
+        // Undo/redo are not input or delete: drop the pending request and
+        // ghost text, same as a cursor move. Typing after that asks again.
+        if (isUserEdit(update)) {
           this.triggerSuggestion(update.view);
+          return;
+        }
+
+        if (update.docChanged || update.selectionSet) {
+          cancelSuggestion(update.view);
         }
       }
 
@@ -115,6 +141,7 @@ const createDebouncePlugin = (fileName: string) => {
         isWaitingForSuggestion = true;
 
         debounceTimer = window.setTimeout(async () => {
+          debounceTimer = null;
           const payload = generatePayload(view, fileName);
           if (!payload) {
             isWaitingForSuggestion = false;
@@ -137,11 +164,15 @@ const createDebouncePlugin = (fileName: string) => {
       destroy() {
         if (debounceTimer !== null) {
           clearTimeout(debounceTimer);
+          debounceTimer = null;
         }
 
         if (currentAbortController !== null) {
           currentAbortController.abort();
+          currentAbortController = null;
         }
+
+        isWaitingForSuggestion = false;
       }
     }
   )
@@ -219,6 +250,7 @@ const acceptSuggestionKeymap = keymap.of([
         changes: { from: cursor, to: cursor + replace, insert },
         selection: { anchor: cursor + insert.length }, // Move cursor to end
         effects: setSuggestionEffect.of(null), // Clear the suggestion
+        userEvent: "input", // Same follow-up request as typing
       });
       return true; // We handled Tab, don't indent
     },
