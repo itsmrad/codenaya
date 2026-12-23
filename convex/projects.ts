@@ -272,7 +272,7 @@ export const rename = mutation({
 
 /**
  * Copies a project into a new one named "<name> (copy)": files, settings,
- * instructions, theme and project skills with their enabled states.
+ * instructions, theme, sandbox choice and project skills with their enabled states.
  * All env vars, secret files, conversations and integrations stay with the original.
  */
 export const duplicate = mutation({
@@ -290,6 +290,7 @@ export const duplicate = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);
@@ -363,6 +364,7 @@ export const forkFromCheckpoint = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);
