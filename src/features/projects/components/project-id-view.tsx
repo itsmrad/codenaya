@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Allotment } from "allotment";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -40,7 +41,6 @@ import { UserMenu } from "@/components/user-menu";
 import { useIsCompact, useIsMobile } from "@/hooks/use-mobile";
 import { ConversationSidebar } from "@/features/conversations/components/conversation-sidebar";
 import { ProjectSwarmBoard } from "@/features/conversations/components/project-swarm-board";
-import { EditorView } from "@/features/editor/components/editor-view";
 import { useEditorLeaveGuard } from "@/features/editor/hooks/use-editor-leave-guard";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import {
@@ -64,8 +64,8 @@ import { FileExplorer } from "./file-explorer";
 import { SourceControlPane } from "./source-control-pane";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
-import { PreviewView } from "./preview-view";
 import { ExportPopover } from "./export-popover";
+import { PreviewView } from "./preview-view";
 import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
 import { EnvVarsDialog } from "./env-vars-dialog";
@@ -92,6 +92,11 @@ import {
 } from "../utils/ide-session";
 import { activeViewFor, buildMayOpenPreview, visibleViews } from "../utils/workspace-mode";
 import { useWorkspaceMode } from "@/features/settings/hooks/use-workspace-mode";
+
+const EditorView = dynamic(
+  () => import("@/features/editor/components/editor-view").then((mod) => mod.EditorView),
+  { ssr: false },
+);
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 800;

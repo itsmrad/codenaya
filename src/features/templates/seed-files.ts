@@ -1,4 +1,5 @@
-import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
+// Relative: Convex imports this file, and the mobile type check has no `@/` alias for it.
+import { VITE_REACT_STARTER } from "../conversations/inngest/vite-starter";
 
 import type { StarterTemplate } from "./templates";
 

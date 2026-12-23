@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   useState,
   useSyncExternalStore,
@@ -32,7 +33,6 @@ import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webco
 import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
 import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
-import { PreviewTerminal } from "@/features/sandbox-preview/components/preview-terminal";
 import { logsAfterClear } from "@/features/sandbox-preview/utils/cleared-logs";
 import { PreviewBuilding } from "@/features/sandbox-preview/components/preview-building";
 import { liveStepLabel } from "@/features/conversations/components/agent-run";
@@ -149,6 +149,14 @@ const stripPlaceholder = (building: boolean, isLoading: boolean) => {
   if (isLoading) return "Starting...";
   return "No output yet";
 };
+
+const PreviewTerminal = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-terminal").then((mod) => mod.PreviewTerminal),
+  {
+    ssr: false,
+    loading: () => <div className="relative flex-1 min-h-0" />,
+  },
+);
 
 export const PreviewView = ({
   projectId,

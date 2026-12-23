@@ -1,3 +1,5 @@
+"use client";
+
 import { useFile } from "@/features/projects/hooks/use-files";
 
 import { FileEditor } from "./file-editor";

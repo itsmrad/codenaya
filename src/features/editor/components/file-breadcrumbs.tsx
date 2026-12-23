@@ -1,5 +1,5 @@
 import React from "react";
-import { FileIcon } from "@react-symbols/icons/utils";
+import { FileTypeIcon } from "@/components/file-type-icon";
 
 import { useFilePath } from "@/features/projects/hooks/use-files";
 import { useEditor } from "@/features/editor/hooks/use-editor"
@@ -45,7 +45,7 @@ export const FileBreadcrumbs = ({
                         title={item.name}
                         className="flex min-w-0 items-center gap-1.5 font-medium px-2 py-0.5 bg-muted/50 rounded-md"
                       >
-                        <FileIcon
+                        <FileTypeIcon
                           fileName={item.name}
                           autoAssign
                           className="size-4 shrink-0"
