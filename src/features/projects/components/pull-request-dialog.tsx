@@ -27,7 +27,7 @@ export interface PullRequestDraft {
   acknowledged: boolean;
 }
 
-/** Where the changes went, with a link to it (ADR 0017). */
+/** Where the changes went, with a link to it (ADR 0018). */
 export const PullRequestStatus = ({
   pullRequest,
   branch,
