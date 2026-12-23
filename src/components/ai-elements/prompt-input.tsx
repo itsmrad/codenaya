@@ -494,6 +494,7 @@ export const PromptInput = ({
   // Refs
   const inputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const submitting = useRef(false);
 
   // ----- Local attachments (only used when no provider)
   const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
@@ -728,6 +729,9 @@ export const PromptInput = ({
 
   const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
+    // Images are read asynchronously: a second Enter must not start another send.
+    if (submitting.current) return;
+    submitting.current = true;
 
     const form = event.currentTarget;
     const text = usingProvider
@@ -758,35 +762,22 @@ export const PromptInput = ({
         return item;
       })
     )
-      .then((convertedFiles: FileUIPart[]) => {
+      .then(async (convertedFiles: FileUIPart[]) => {
         try {
-          const result = onSubmit({ text, files: convertedFiles }, event);
-
-          // Handle both sync and async onSubmit
-          if (result instanceof Promise) {
-            result
-              .then(() => {
-                clear();
-                if (usingProvider) {
-                  controller.textInput.clear();
-                }
-              })
-              .catch(() => {
-                // Don't clear on error - user may want to retry
-              });
-          } else {
-            // Sync function completed without throwing, clear attachments
-            clear();
-            if (usingProvider) {
-              controller.textInput.clear();
-            }
+          await onSubmit({ text, files: convertedFiles }, event);
+          clear();
+          if (usingProvider) {
+            controller.textInput.clear();
           }
         } catch {
           // Don't clear on error - user may want to retry
+        } finally {
+          submitting.current = false;
         }
       })
       .catch(() => {
         // Don't clear on error - user may want to retry
+        submitting.current = false;
       });
   };
 

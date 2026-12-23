@@ -387,13 +387,13 @@ html.lenis, html.lenis body {
   @apply mb-0;
 }
 
-/* Chat composer: raised rounded box with a soft focus ring. Unlayered so it
+/* Chat composer: one solid raised box, with a clear focus ring. Unlayered so it
    overrides the shared InputGroup's utility classes. */
 .chat-composer [data-slot="input-group"] {
-  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 dark:bg-card;
+  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
 }
-.chat-composer [data-slot="input-group"]:focus-within {
-  @apply border-ring/40 ring-2 ring-ring/15;
+.chat-composer [data-slot="input-group"]:has(textarea:focus) {
+  @apply border-ring ring-[3px] ring-ring/20;
 }
 .chat-composer [data-slot="input-group-control"] {
   @apply resize-none bg-transparent outline-none dark:bg-transparent;
