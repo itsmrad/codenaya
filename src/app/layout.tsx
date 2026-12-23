@@ -9,6 +9,7 @@ import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SetupQuestionsDialog } from "@/features/conversations/components/setup-questions-dialog";
 import { CommandPalette } from "@/features/projects/components/command-palette";
+import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 
 import "allotment/dist/style.css";
 import "./globals.css";
@@ -84,6 +85,21 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const app = (
+    <Providers>
+      {children}
+      <Toaster />
+      <ShortcutsDialog />
+      {/* Reads the pathname, unknown while prerendering dynamic routes. A boundary around
+          the pages would hide their HTML until JS runs, so keep it to this dialog. */}
+      <Suspense fallback={null}>
+        <SetupQuestionsDialog />
+      </Suspense>
+      {/* Read at build on static pages, which keeps them static; the send routes read it per request. */}
+      <CommandPalette restrictFree={billingRolloutEnabled()} />
+    </Providers>
+  );
+
   return (
     <html lang="en" suppressHydrationWarning>
       <body
@@ -93,18 +109,13 @@ export default function RootLayout({
         <noscript>
           <style>{`[style*="opacity:0;"],[style$="opacity:0"]{opacity:1!important}`}</style>
         </noscript>
-        <Providers>
-          {children}
-          <Toaster />
-          <ShortcutsDialog />
-          {/* Reads the pathname, unknown while prerendering dynamic routes. A boundary around
-              the pages would hide their HTML until JS runs, so keep it to this dialog. */}
-          <Suspense fallback={null}>
-            <SetupQuestionsDialog />
-          </Suspense>
-          {/* Read at build on static pages, which keeps them static; the send routes read it per request. */}
-          <CommandPalette restrictFree={billingRolloutEnabled()} />
-        </Providers>
+        {/* Clerk's keyless mode (dev without a publishable key) reads route segments
+            in ClerkProvider, which Cache Components requires under <Suspense>. */}
+        {process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? (
+          app
+        ) : (
+          <Suspense fallback={<AuthLoadingView />}>{app}</Suspense>
+        )}
         {/* Outside production it loads a cross-origin debug script that the
             webcontainer COEP blocks, flaking console-error checks. */}
         {process.env.NODE_ENV === "production" && <Analytics />}
