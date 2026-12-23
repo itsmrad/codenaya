@@ -1,0 +1,480 @@
+/* "From GitHub and back" and "You stay in control". Unlayered, like sections.css, which holds .section-title. */
+
+.trip,
+.control {
+  --sun: #ffd23f;
+  --edge: clamp(18px, 3.6vw, 62px);
+  /* The ink the hero's drawing ends in, at the visitor's hour (sections.css). */
+  --ink: #0e2350;
+  padding: clamp(64px, 7.6vw, 128px) var(--edge);
+}
+main:has(.land-scene[data-hour="dawn"]) :is(.trip, .control) {
+  --ink: #132248;
+}
+main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
+  --ink: #1d1a42;
+}
+
+/* ---- From GitHub and back ---- */
+
+.trip {
+  --lane: clamp(84px, 9.4vw, 180px);
+  --head: calc(var(--lane) * 1.05);
+  --road: var(--ink);
+  overflow-x: clip;
+}
+.dark .trip {
+  --road: #213466;
+}
+.trip-road {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--lane) auto var(--lane);
+  color: #ffffff;
+}
+/* The road: a band with a round turn, its tail reaching past the page's edge. */
+.trip-road::before,
+.trip-road::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  transition: border-color 0.9s ease-out, background-color 0.9s ease-out;
+}
+.trip-road {
+  isolation: isolate;
+}
+.trip-road::before {
+  inset: 0 0 0 var(--head);
+  border: var(--lane) solid var(--road);
+  border-left: 0;
+  border-radius: 0 calc(var(--lane) * 2) calc(var(--lane) * 2) 0;
+}
+.trip-road::after {
+  top: 0;
+  left: calc(var(--edge) * -1);
+  width: calc(var(--edge) + var(--head) + 1px);
+  height: var(--lane);
+  background: var(--road);
+}
+.trip-head {
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  bottom: calc(var(--lane) * -0.45);
+  width: calc(var(--head) + 1px);
+  height: calc(var(--lane) * 1.9);
+  background: var(--road);
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.trip-in {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: calc(var(--lane) * 1.6);
+}
+.trip-in > svg {
+  flex: none;
+  width: calc(var(--lane) * 0.42);
+  height: auto;
+  margin-right: 6px;
+}
+.trip-in input {
+  flex: 0 1 23em;
+  min-width: 0;
+  height: 2.7em;
+  padding: 0 0.9em;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-plex-mono);
+  font-size: clamp(16px, 1.4vw, 24px);
+}
+.trip-in input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+.trip-in button {
+  height: 2.7em;
+  padding: 0 1.3em;
+  border-radius: 10px;
+  background: var(--sun);
+  color: #0e1526;
+  font-size: clamp(16px, 1.4vw, 24px);
+  font-weight: 600;
+  transition: background-color 0.15s ease-out;
+}
+.trip-in button:hover {
+  background: #ffdf73;
+}
+.trip-in button:active {
+  translate: 0 1px;
+}
+.trip :is(input, button, a):focus-visible,
+.control :is(button, a):focus-visible,
+.control input:focus-visible + span {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+.trip-in p {
+  max-width: 13em;
+  margin-left: 14px;
+  color: #c9d8f5;
+  font-size: clamp(14px, 1.15vw, 19px);
+  line-height: 1.3;
+}
+
+/* Inside the turn. */
+.trip-turn {
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 40px;
+  padding: calc(var(--lane) * 0.5) 0 calc(var(--lane) * 0.85);
+  color: var(--foreground);
+}
+.trip-say {
+  max-width: 25em;
+  margin-top: 1.1em;
+  color: var(--muted-foreground);
+  font-size: clamp(17px, 1.4vw, 24px);
+  line-height: 1.4;
+}
+.trip-turn ul {
+  display: grid;
+  gap: calc(var(--lane) * 0.42);
+}
+/* Each run's dot lies on the middle of the road. */
+.trip-turn li {
+  --dot: calc(var(--lane) * 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--lane) * 0.5);
+  margin-right: calc((var(--lane) - var(--dot)) / 2);
+  font-size: clamp(16px, 1.55vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.trip-turn li::after {
+  content: "";
+  flex: none;
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: var(--sun);
+}
+
+.trip-out {
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px clamp(20px, 2.6vw, 48px);
+  padding-left: calc(var(--head) + 6px);
+}
+.trip-out p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  font-size: clamp(20px, 2.5vw, 46px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.trip-out span {
+  padding: 0.25em 0.7em;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.14);
+  font-size: clamp(14px, 1.15vw, 19px);
+  letter-spacing: 0;
+}
+.trip-out p:last-child {
+  max-width: 17em;
+  color: #c9d8f5;
+  font-size: clamp(14px, 1.15vw, 19px);
+  line-height: 1.3;
+}
+
+/* The second way out, down from the lower road. */
+.trip-zip {
+  --stub: calc(var(--lane) * 0.62);
+  position: absolute;
+  top: 100%;
+  right: calc(var(--lane) * 2);
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: calc(var(--lane) * 1.1);
+  padding-right: calc(var(--stub) * 1.75);
+  color: var(--foreground);
+  font-size: clamp(18px, 1.8vw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.trip-zip::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: 0;
+  width: calc(var(--stub) * 1.5);
+  height: 100%;
+  background: var(--road);
+  clip-path: polygon(20% 0, 80% 0, 80% 45%, 100% 45%, 50% 100%, 0 45%, 20% 45%);
+  transition: background-color 0.9s ease-out;
+}
+.trip-zip svg {
+  width: 1em;
+}
+.trip-note {
+  max-width: 31em;
+  margin-top: calc(var(--lane) * 0.85);
+  color: var(--muted-foreground);
+  font-size: clamp(16px, 1.25vw, 20px);
+  line-height: 1.45;
+}
+.trip-note a,
+.control-pay a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.trip-note a {
+  color: var(--foreground);
+}
+
+/* ---- You stay in control ---- */
+
+.control {
+  background: var(--ink);
+  color: #ffffff;
+  transition: background-color 0.9s ease-out;
+}
+.dark .control {
+  --ink: #050a18;
+  color: #dce8ff;
+}
+.control-say {
+  max-width: 29em;
+  margin-top: 1.1em;
+  color: #c9d8f5;
+  font-size: clamp(17px, 1.4vw, 24px);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.control-ask {
+  --mark: clamp(300px, 35vw, 640px);
+  display: grid;
+  grid-template-columns: calc(var(--mark) * 0.6) minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(32px, 5vw, 96px);
+  margin-top: clamp(48px, 5.5vw, 96px);
+}
+/* Three cells wide: the pause sign's empty columns hang outside. */
+.control-mark {
+  position: relative;
+  min-height: var(--mark);
+  color: var(--sun);
+}
+.control-mark svg {
+  position: absolute;
+  top: 0;
+  left: calc(var(--mark) * -0.2);
+  width: var(--mark);
+  height: var(--mark);
+}
+.control-prompt {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 18px;
+  padding: clamp(20px, 2.5vw, 44px);
+  border-radius: 18px;
+  background: var(--warning-surface);
+  color: var(--foreground);
+  font-size: clamp(16px, 1.25vw, 22px);
+  line-height: 1.45;
+}
+.control-prompt > svg {
+  width: clamp(24px, 2.1vw, 38px);
+  height: auto;
+  margin-top: 0.1em;
+  color: var(--warning);
+}
+.control-prompt > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.control-title {
+  margin-bottom: 0.4em;
+  font-size: clamp(22px, 2.3vw, 42px);
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.control-title code {
+  font-family: var(--font-plex-mono);
+  font-size: 0.86em;
+  letter-spacing: -0.04em;
+}
+.control-prompt pre {
+  margin: 1.3em 0;
+  padding: 1em 1.2em;
+  border-radius: 10px;
+  background: var(--background);
+  font-family: var(--font-plex-mono);
+  font-size: 0.92em;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.control-prompt [role="status"] {
+  display: grid;
+  margin-top: auto;
+}
+/* All three lines share one cell, so an answer moves nothing. */
+.control-prompt [data-when] {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.control-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 1em;
+}
+.control-answer label {
+  cursor: pointer;
+}
+.control-answer input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.control-answer label span {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 2.9em;
+  padding: 0 1.4em;
+  border-radius: 10px;
+  background: var(--card);
+  font-weight: 600;
+  transition: background-color 0.15s ease-out, opacity 0.15s ease-out;
+}
+.control-answer label:hover span {
+  background: var(--accent);
+}
+.control-answer label:active span {
+  translate: 0 1px;
+}
+.control-answer label:nth-child(2) span {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+.control-answer label:nth-child(2):hover span {
+  background: color-mix(in srgb, var(--destructive) 88%, var(--foreground));
+}
+.control-answer svg {
+  width: 1.1em;
+}
+.control-answer button {
+  height: 2.9em;
+  padding: 0 0.8em;
+  border-radius: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.control-answer small {
+  font-size: 0.85em;
+}
+
+/* The answer moves the run: pause, stop, go. */
+.control-mark svg:not(:first-child),
+.control-ask:not(:has(:checked)) button[type="reset"],
+.control-ask:has(:checked) small {
+  display: none;
+}
+.control-ask:not(:has(:checked)) [data-when="waiting"],
+.control-ask:has([value="denied"]:checked) [data-when="denied"],
+.control-ask:has([value="approved"]:checked) [data-when="approved"] {
+  visibility: visible;
+}
+.control-ask:has(:checked) .control-mark svg:first-child {
+  display: none;
+}
+.control-ask:has([value="denied"]:checked) .control-mark svg:nth-child(2),
+.control-ask:has([value="approved"]:checked) .control-mark svg:nth-child(3) {
+  display: block;
+}
+
+/* The real controls stand in the sentences like words. */
+.control-rest {
+  max-width: 27em;
+  margin-top: clamp(64px, 7.5vw, 136px);
+  font-size: clamp(24px, 2.8vw, 52px);
+  line-height: 1.42;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.control-secret,
+.control-private {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.3em 0.6em;
+  border-radius: 0.4em;
+  background: rgb(255 255 255 / 0.13);
+  font-size: 0.62em;
+  line-height: 1.3;
+  letter-spacing: 0;
+  vertical-align: 0.14em;
+}
+.control-secret {
+  font-family: var(--font-plex-mono);
+  font-weight: 500;
+}
+.control-secret i {
+  color: #c9d8f5;
+  font-style: normal;
+}
+.control-secret svg {
+  width: 1em;
+}
+.control-switch {
+  display: inline-block;
+  width: 1.5em;
+  height: 0.84em;
+  border-radius: 1em;
+  background: radial-gradient(circle at calc(100% - 0.42em) 50%, var(--ink) 0.3em, transparent 0.33em) var(--sun);
+  vertical-align: -0.08em;
+}
+.control-pay {
+  margin-top: clamp(32px, 3.4vw, 60px);
+  color: #c9d8f5;
+  font-size: clamp(16px, 1.25vw, 20px);
+}
+.control-pay a {
+  color: #ffffff;
+}
+
+/* ---- Other screens ---- */
+
+@media (max-width: 1023px) {
+  .trip-in p {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .control-ask {
+    --mark: 260px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .trip-turn {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+}
