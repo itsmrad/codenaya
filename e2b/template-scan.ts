@@ -5,7 +5,8 @@
  *
  * A finding is a path and a kind, never the matched value.
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 export type Finding = { path: string; kind: string };
@@ -26,6 +27,8 @@ const PATH_RULES: Array<[kind: string, path: RegExp]> = [
 
 /** Folders that should hold nothing but these names. The starter warmup folder is not one (#338). */
 const EXPECTED_ENTRIES: Record<string, RegExp> = {
+  // Debian's root layout plus E2B's /home/user. Extra mounts are still scanned.
+  "": /^(?:bin|boot|dev|etc|home|lib|lib32|lib64|libx32|lost\+found|media|mnt|opt|proc|root|run|sbin|srv|sys|tmp|usr|var)$/,
   "/home": /^user$/,
   "/home/user": /^(?:\.npm|\.bashrc|\.profile|\.bash_logout)$/,
   "/root": /^(?:\.bashrc|\.profile)$/,
@@ -42,9 +45,6 @@ const EXTRA_PATTERNS: TokenPattern[] = [
   { label: "e2b", pattern: /\be2b_[0-9a-f]{40}\b/ },
   { label: "npm-auth", pattern: /_(?:authToken|auth|password)\s*=\s*\S+/ },
 ];
-
-/** Published packages' own docs and tests are full of example logins and sample tokens. */
-const NOISY_IN_PACKAGES = new Set(["jwt", "bearer", "dsn-password", "npm-auth"]);
 
 const SECRET_ENV_NAME = /SECRET|TOKEN|PASSW(?:OR)?D|CREDENTIAL|PRIVATE|SERVICE_ROLE|API_?KEY|ACCESS_KEY|_AUTH$/i;
 
@@ -64,8 +64,7 @@ const tokenKinds = (text: string, patterns: TokenPattern[]) =>
 export const scanFile = (path: string, content: Buffer, patterns: TokenPattern[]): string[] => {
   const gzipped = content[0] === 0x1f && content[1] === 0x8b;
   const text = (gzipped ? gunzipSync(content) : content).toString("latin1");
-  const isPackage = gzipped && path.includes("/.npm/_cacache/");
-  const tokens = tokenKinds(text, patterns).filter((label) => !(isPackage && NOISY_IN_PACKAGES.has(label)));
+  const tokens = tokenKinds(text, patterns);
   return [
     ...PATH_RULES.filter(([, rule]) => rule.test(path)).map(([kind]) => kind),
     ...(isLeftover(path) ? ["leftover"] : []),
@@ -82,47 +81,93 @@ export const scanEnv = (env: Array<[name: string, value: string]>, patterns: Tok
     return kinds.map((kind) => ({ path: `env:${name}`, kind }));
   });
 
-/** Walks `roots` without following links; a root the image lacks is skipped. */
-export const scanTree = (roots: string[], patterns: TokenPattern[], skip: string) => {
+// Kernel/process/device interfaces are not image contents. /run and all other
+// tmpfs or mounted paths are intentionally scanned, rather than skipped by type.
+const VIRTUAL_ROOTS = ["/proc", "/sys", "/dev"];
+const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
+const isVirtual = (path: string) => VIRTUAL_ROOTS.some((root) => under(path, root));
+
+// These come from the official node:22 image or E2B's sandbox agent. This only
+// explains provenance; path and content rules still run on every file here.
+const RUNTIME_FILES = /^\/usr\/local\/(?:bin\/(?:node|npm|npx|corepack|yarn|yarnpkg|docker-entrypoint\.sh)$|include\/node\/|lib\/node_modules\/(?:npm|corepack)\/)|^\/opt\/yarn-v\d+\.\d+\.\d+\/|^\/usr\/bin\/envd$/;
+const packagePath = (path: string) => path.replace(/^\/(bin|sbin|lib(?:32|64|x32)?)(?=\/)/, "/usr/$1");
+
+/** dpkg's lists are required evidence, not an optional best-effort check. */
+export const readPackageFiles = () => {
+  const dir = "/var/lib/dpkg/info";
+  const lists = readdirSync(dir).filter((name) => name.endsWith(".list"));
+  if (!lists.length) throw new Error("No Debian package file lists");
+  return new Set(lists.flatMap((name) => readFileSync(`${dir}/${name}`, "utf8").split("\n").filter(Boolean).map(packagePath)));
+};
+
+/** Production starts at /; explicit roots let tests use fake images only. */
+export const scanTree = (roots: string[], patterns: TokenPattern[], skip: string, owned = new Set<string>()) => {
   const findings: Finding[] = [];
   let scanned = 0;
+  const add = (path: string, kind: string) => findings.push({ path, kind });
   const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = `${dir}/${entry.name}`;
-      if (path === skip) continue;
-      if (entry.isDirectory()) {
-        if (isLeftover(path)) findings.push({ path, kind: "leftover" });
-        walk(path);
-      } else if (entry.isFile()) {
-        scanned++;
-        try {
-          findings.push(...scanFile(path, readFileSync(path), patterns).map((kind) => ({ path, kind })));
-        } catch {
-          // Never pass what could not be read.
-          findings.push({ path, kind: "unreadable" });
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      add(dir, "unreadable");
+      return;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (path === skip || isVirtual(path)) continue;
+      // Directory and symlink names need the same path checks as regular files.
+      for (const kind of scanFile(path, Buffer.alloc(0), patterns)) add(path, kind);
+      if (!entry.isDirectory() && /^\/(?:usr|opt)\//.test(path) && !owned.has(packagePath(path)) && !RUNTIME_FILES.test(path)) {
+        add(path, "unexplained");
+      }
+      try {
+        if (entry.isDirectory()) {
+          walk(path);
+        } else if (entry.isSymbolicLink()) {
+          const target = realpathSync(path); // Broken, cyclic and inaccessible links fail.
+          // Debian's /etc/mtab is the one intentional link into a kernel view.
+          if (path === "/etc/mtab" && /^\/proc\/(?:\d+\/)?mounts$/.test(target)) continue;
+          if (isVirtual(target) || under(target, skip)) add(path, "excluded-link");
+          else {
+            const targetStat = statSync(path);
+            if (targetStat.isFile()) {
+              scanned++;
+              for (const kind of scanFile(path, readFileSync(path), patterns)) add(path, kind);
+            } else if (!targetStat.isDirectory()) add(path, "unsupported-entry");
+            // Directory targets are visited at their canonical path by the root walk.
+          }
+        } else if (entry.isFile()) {
+          scanned++;
+          for (const kind of scanFile(path, readFileSync(path), patterns)) add(path, kind);
+        } else {
+          add(path, "unsupported-entry"); // Never open a FIFO or device and hang.
         }
-      } else if (isLeftover(path)) {
-        findings.push({ path, kind: "leftover" });
+      } catch {
+        add(path, "unreadable");
       }
     }
   };
-  // Any other failure to list a folder throws: a partial scan must not pass.
-  for (const root of roots) if (existsSync(root)) walk(root);
+  for (const root of roots) walk(root);
   return { scanned, findings };
 };
 
-// Not /usr or /opt: node, npm and yarn ship example keys in their own files.
-const ROOTS = ["/home", "/root", "/tmp", "/var/tmp", "/var/log", "/etc", "/usr/local/etc", "/workspace", "/srv", "/app", "/code"];
+export const readEnviron = (file: string): Array<[string, string]> =>
+  readFileSync(file, "utf8")
+    .split("\0")
+    .filter((line) => line.includes("="))
+    .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]);
 
-const readEnviron = (file: string): Array<[string, string]> => {
-  try {
-    return readFileSync(file, "utf8")
-      .split("\0")
-      .filter((line) => line.includes("="))
-      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]);
-  } catch {
-    return []; // The process exited between the listing and the read.
+/** Read before running npm or scanning: reads change atime, but not ctime. */
+export const newestCacheCtime = (dir = "/home/user/.npm"): number | null => {
+  let newest: number | null = null;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    const time = entry.isDirectory() ? newestCacheCtime(path) : entry.isFile() ? statSync(path).ctimeMs : NaN;
+    if (time !== null && !Number.isFinite(time)) throw new Error("Unexpected cache entry");
+    if (time !== null) newest = Math.max(newest ?? time, time);
   }
+  return newest;
 };
 
 /** `node scan.mts --scan <dir>`, as root, with config.json and user.env in `<dir>`. Prints JSON. */
@@ -135,10 +180,24 @@ const main = (dir: string) => {
     `${dir}/user.env`,
     ...readdirSync("/proc").filter((name) => /^\d+$/.test(name)).map((pid) => `/proc/${pid}/environ`),
   ];
-  const { scanned, findings } = scanTree(ROOTS, patterns, dir);
-  findings.push(...scanEnv(environs.flatMap(readEnviron), patterns));
+  const { scanned, findings } = scanTree(["/"], patterns, dir, readPackageFiles());
+  for (const file of environs) {
+    try {
+      findings.push(...scanEnv(readEnviron(file), patterns));
+    } catch {
+      // Even an exited process leaves incomplete evidence; rerun instead of passing.
+      findings.push({ path: file, kind: "unreadable" });
+    }
+  }
   const unique = new Map(findings.map((finding) => [`${finding.kind}\t${finding.path}`, finding]));
   console.log(JSON.stringify({ scanned, findings: [...unique.keys()].sort() }));
 };
 
+if (process.argv[2] === "--cache-time") {
+  try {
+    console.log(JSON.stringify({ ctimeMs: newestCacheCtime() }));
+  } catch {
+    console.log(JSON.stringify({ ctimeMs: null, error: "cache-unreadable" }));
+  }
+}
 if (process.argv[2] === "--scan") main(process.argv[3]);

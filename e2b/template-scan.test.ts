@@ -47,11 +47,12 @@ describe("scanFile", () => {
     expect(scan("/etc/some.conf", content)).toEqual([kind]);
   });
 
-  it("unpacks cached packages for keys and tokens, without their example logins", () => {
+  it("unpacks cached packages for keys and tokens without blanket example exceptions", () => {
     const packed = gzipSync(`${privateKey} ${githubToken} ${dsn}`);
     expect(scanFile("/home/user/.npm/_cacache/content-v2/sha512/ab/cd", packed, patterns)).toEqual([
       "private-key",
       "token:github",
+      "token:dsn-password",
     ]);
   });
 
@@ -74,7 +75,7 @@ describe("scanEnv", () => {
 });
 
 describe("scanTree", () => {
-  it("walks folders, counts files, and skips its own folder and missing roots", () => {
+  it("walks folders, counts files, and skips its own folder, and reports missing roots", () => {
     const root = mkdtempSync(join(tmpdir(), "template-scan-")).replaceAll("\\", "/");
     try {
       mkdirSync(`${root}/own`);
@@ -84,7 +85,7 @@ describe("scanTree", () => {
       writeFileSync(`${root}/nested/b.txt`, "fine");
       expect(scanTree([root, `${root}/absent`], patterns, `${root}/own`)).toEqual({
         scanned: 2,
-        findings: [{ path: `${root}/nested/a.txt`, kind: "token:github" }],
+        findings: [{ path: `${root}/nested/a.txt`, kind: "token:github" }, { path: `${root}/absent`, kind: "unreadable" }],
       });
     } finally {
       rmSync(root, { recursive: true, force: true });
