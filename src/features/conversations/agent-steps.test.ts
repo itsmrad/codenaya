@@ -23,6 +23,7 @@ import {
   stepsFromResponse,
   toolResultError,
   turnHeartbeat,
+  withLiveSteps,
   writtenFilePaths,
 } from "./agent-steps";
 
@@ -391,6 +392,16 @@ describe("writtenFilePaths", () => {
       ]),
     ).toEqual([]);
   });
+});
+
+it("gives a message the live steps only when it is the running reply", () => {
+  const live: AgentStep[] = [{ id: "write", kind: "tool", tool: "writeFiles", status: "running", startedAt: 1 }];
+  const running: { _id: string; steps?: AgentStep[] } = { _id: "m2" };
+  const finished = { _id: "m1", steps: [turnHeartbeat(1)] };
+  const run = { messageId: "m2", steps: live };
+  expect(withLiveSteps(running, run)).toEqual({ _id: "m2", steps: live });
+  expect(withLiveSteps(finished, run)).toBe(finished);
+  expect(withLiveSteps(running, null)).toBe(running);
 });
 
 it("describes search patterns as labels rather than file paths (#296)", () => {

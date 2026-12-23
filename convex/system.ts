@@ -20,7 +20,7 @@ import { endRun } from "./runEndings";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps } from "./messageSteps";
+import { mergeMessageSteps, readRun } from "./messageSteps";
 import {
   deleteRows,
   getUnclaimedStorage,
@@ -195,9 +195,17 @@ export const upsertMessageSteps = mutation({
       return null;
     }
 
-    await ctx.db.patch("messages", args.messageId, {
-      steps: mergeMessageSteps(message.steps ?? [], args.steps),
-    });
+    const { live, steps } = await readRun(ctx, message);
+    const progress = {
+      steps: mergeMessageSteps(steps ?? [], args.steps),
+      heartbeatAt: Date.now(),
+    };
+    if (live) {
+      await ctx.db.patch("runLive", live._id, progress);
+    } else {
+      const { projectId, conversationId } = message;
+      await ctx.db.insert("runLive", { messageId: message._id, projectId, conversationId, ...progress });
+    }
     return null;
   },
 });

@@ -19,7 +19,10 @@ type TestConvex = ReturnType<typeof setup>;
 const read = { id: "read", kind: "tool" as const, tool: "readFiles", targets: ["a.ts"], status: "done" as const, startedAt: START, endedAt: START + 1 };
 const write = { id: "write", kind: "tool" as const, tool: "writeFiles", targets: ["src/App.tsx"], status: "running" as const, startedAt: START + 2 };
 
-/** A reply with one finished and one open step. */
+/**
+ * A reply with one finished and one open step, on the message itself as in a
+ * run from before `runLive`; `seedLive` puts them on the live row.
+ */
 const seedReply = (t: TestConvex, fields: Partial<Doc<"messages">> = {}) =>
   t.run(async (ctx) => {
     const projectId = await ctx.db.insert("projects", { name: "App", ownerId: "user_alice", updatedAt: 1 });
@@ -28,6 +31,12 @@ const seedReply = (t: TestConvex, fields: Partial<Doc<"messages">> = {}) =>
       conversationId, projectId, role: "assistant", content: "", status: "processing", steps: [read, write], ...fields,
     });
   });
+const seedLive = async (t: TestConvex) => {
+  const messageId = await seedReply(t, { steps: undefined });
+  await t.mutation(api.system.upsertMessageSteps, { internalKey: INTERNAL_KEY, messageId, steps: [read, write] });
+  return messageId;
+};
+const liveRows = (t: TestConvex) => t.run((ctx) => ctx.db.query("runLive").collect());
 const get = (t: TestConvex, messageId: Id<"messages">) => t.run((ctx) => ctx.db.get("messages", messageId));
 
 beforeEach(() => {
@@ -40,7 +49,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("a reply's ending closes its open steps", () => {
+describe.each([
+  { from: "its live row", seed: seedLive },
+  { from: "the message, for a run without a live row", seed: seedReply },
+])("a reply's ending closes the open steps of $from", ({ seed }) => {
   const stopped = { ...write, status: "error", error: "Stopped", endedAt: END };
   const interrupted = { ...write, status: "error", error: "Interrupted", endedAt: END };
   const content = (t: TestConvex, messageId: Id<"messages">, fields: object = {}) =>
@@ -56,7 +68,7 @@ describe("a reply's ending closes its open steps", () => {
     { name: "stuck", end: (t: TestConvex, id: Id<"messages">) => content(t, id, { stuck: { reason: "repeated-write" } }), step: interrupted, outcome: "error" },
   ])("$name", async ({ end, step, outcome }) => {
     const t = setup();
-    const messageId = await seedReply(t);
+    const messageId = await seed(t);
     vi.setSystemTime(END);
     await end(t, messageId);
 
@@ -64,6 +76,7 @@ describe("a reply's ending closes its open steps", () => {
     expect(message).toMatchObject({ status: outcome === "cancelled" ? "cancelled" : "completed", completedAt: END });
     // The finished step keeps its own result and times.
     expect(message?.steps).toEqual([read, step]);
+    expect(await liveRows(t)).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("activationEvents").collect())).toMatchObject([
       { name: "run_finished", props: { outcome } },
     ]);
@@ -71,10 +84,11 @@ describe("a reply's ending closes its open steps", () => {
 
   test("lost, as of its last activity", async () => {
     const t = setup();
-    const messageId = await seedReply(t);
+    const messageId = await seed(t);
     vi.setSystemTime(START + LOST_RUN_MS + 60_000);
     await t.mutation(internal.maintenance.failLostMessageRuns, {});
     expect((await get(t, messageId))?.steps).toEqual([read, { ...interrupted, endedAt: write.startedAt }]);
+    expect(await liveRows(t)).toEqual([]);
   });
 
   test("a reply without steps gets none", async () => {
@@ -126,10 +140,25 @@ describe("upsertMessageSteps", () => {
   const upsert = (t: TestConvex, messageId: Id<"messages">) =>
     t.mutation(api.system.upsertMessageSteps, { internalKey: INTERNAL_KEY, messageId, steps: [finished] });
 
-  test("records progress while the reply is processing", async () => {
+  test("records progress on the live row and leaves the message alone", async () => {
+    const t = setup();
+    const messageId = await seedLive(t);
+    const message = await get(t, messageId);
+    vi.setSystemTime(END);
+    await upsert(t, messageId);
+    expect(await liveRows(t)).toMatchObject([
+      { messageId, projectId: message!.projectId, conversationId: message!.conversationId, steps: [read, finished], heartbeatAt: END },
+    ]);
+    expect(await get(t, messageId)).toEqual(message);
+    expect(message).not.toHaveProperty("steps");
+  });
+
+  test("a run in flight during the deploy keeps the steps already on its message", async () => {
     const t = setup();
     const messageId = await seedReply(t);
     await upsert(t, messageId);
+    expect(await liveRows(t)).toMatchObject([{ messageId, steps: [read, finished] }]);
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "completed" });
     expect((await get(t, messageId))?.steps).toEqual([read, finished]);
   });
 
@@ -138,5 +167,16 @@ describe("upsertMessageSteps", () => {
     const messageId = await seedReply(t, { status });
     expect(await upsert(t, messageId)).toBeNull();
     expect((await get(t, messageId))?.steps).toEqual([read, write]);
+    expect(await liveRows(t)).toEqual([]);
+  });
+
+  test("ignores a write that arrives after the live run ended", async () => {
+    const t = setup();
+    const messageId = await seedLive(t);
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" });
+    const ended = await get(t, messageId);
+    await upsert(t, messageId);
+    expect(await get(t, messageId)).toEqual(ended);
+    expect(await liveRows(t)).toEqual([]);
   });
 });

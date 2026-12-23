@@ -600,6 +600,23 @@ export default defineSchema({
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),
 
+  /**
+   * A running reply's steps, apart from `messages` so a step write doesn't
+   * re-send the whole thread. Written from the first step on; `endRun` copies
+   * the steps to the message and deletes the row. Read it with `readRun`.
+   */
+  runLive: defineTable({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    // Bounded: see MAX_MESSAGE_STEPS.
+    steps: v.array(messageStepValidator),
+    // The last step write, for the lost-run sweep.
+    heartbeatAt: v.number(),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
+
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
     // Lets a completed worker replay its result without permitting a fresh execution.

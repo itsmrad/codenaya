@@ -52,7 +52,7 @@ import { takeFirstMessage } from "@/lib/create-project";
 import { timeAgo } from "@/lib/format";
 import { postApi, webUrl } from "@/lib/http";
 import { shareProjectZip } from "@/lib/project-zip";
-import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson } from "@/lib/shared";
+import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson, withLiveSteps } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 /** Same title the web gives a new conversation (DEFAULT_CONVERSATION_TITLE). */
@@ -102,7 +102,13 @@ export default function ProjectChat() {
   const [selectedId, setSelectedId] = useState<Id<"conversations">>();
   const conversationId = selectedId ?? conversations?.[0]?._id;
   const conversation = conversations?.find((item) => item._id === conversationId);
-  const messages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  // Loading until the running reply's steps are in too, or a long run would read as stalled.
+  const activeRun = useQuery(api.conversations.getActiveRun, { projectId });
+  const messages = useMemo(
+    () => (activeRun === undefined ? undefined : savedMessages?.map((message) => withLiveSteps(message, activeRun))),
+    [savedMessages, activeRun],
+  );
   // The messages a conversation opened with: they are history and never
   // animate; anything that arrives later fades up (as on the web).
   const [history, setHistory] = useState<{ conversationId?: string; ids: Set<string> }>();

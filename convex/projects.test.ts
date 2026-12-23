@@ -22,6 +22,7 @@ const PROJECT_TABLES = [
   "files",
   "conversations",
   "messages",
+  "runLive",
   "projectEnvVars",
   "skills",
   "projectSkillSettings",
@@ -85,12 +86,13 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
       title: "Chat",
       updatedAt: now,
     });
-    await ctx.db.insert("messages", {
+    const messageId = await ctx.db.insert("messages", {
       conversationId,
       projectId,
       role: "user",
       content: "hi",
     });
+    await ctx.db.insert("runLive", { messageId, conversationId, projectId, steps: [], heartbeatAt: now });
     await ctx.db.insert("projectEnvVars", {
       projectId,
       ownerId,
