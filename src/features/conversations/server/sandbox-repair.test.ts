@@ -388,6 +388,41 @@ describe("verifyAndFix", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("renames an invalid tool name in the next repair request", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(toolCall("functions.readFiles", { paths: ["src/App.tsx"] }), ...fixApp());
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1 });
+    const names = requests[1].messages.flatMap((message) =>
+      ((message as { tool_calls?: Array<{ function: { name: string } }> }).tool_calls ?? []).map((call) => call.function.name));
+    expect(names).toEqual(["unknown_functions_readFiles"]);
+  });
+
+  it("lets the repair continue after a known tool call whose arguments parse to a scalar", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies(
+      {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_writeFiles", type: "function", function: { name: "writeFiles", arguments: "5" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+      ...fixApp(),
+    );
+
+    const { result } = await run(sandbox);
+
+    expect(result).toMatchObject({ status: "verified", attempts: 1, filesChanged: ["src/App.tsx"] });
+    expect(JSON.stringify(requests[1].messages)).toContain("arguments must be an object");
+    expect(convexFiles.get("src/App.tsx")).toBe(FIXED_APP);
+  });
+
   it("lets the repair continue after a known tool call whose arguments parse to null", async () => {
     const sandbox = fakeSandbox();
     const requests = modelReplies(
