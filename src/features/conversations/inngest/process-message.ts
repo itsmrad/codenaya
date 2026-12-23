@@ -75,6 +75,7 @@ import {
 import {
   buildIntegrationsPromptSection,
   buildMcpAgentTools,
+  type McpToolBuildResult,
 } from '@/features/integrations/server/mcp/build-agent-tools';
 import {
   createConvexApprovalGate,
@@ -426,8 +427,10 @@ export const processMessage = inngest.createFunction(
     // agent run with its file tools intact — the alternative is that one expired
     // token makes the product unusable.
     let mcpTools: Tool.Any[] = [];
-    let hasMcpConnections = (budget as { hasMcpConnections?: boolean } | null)?.hasMcpConnections;
+    // Legacy budgets always take the snapshot, even with empty or failed discovery.
+    const hasMcpConnections = (budget as { hasMcpConnections?: boolean } | null)?.hasMcpConnections ?? true;
     let mcpSummaries: string[] = [];
+    let mcpServices: McpToolBuildResult['connectedServices'] = [];
     let mcpWarnings: string[] = [];
     let mcpBaselines: Array<{
       projectConnectionId: string;
@@ -457,8 +460,6 @@ export const processMessage = inngest.createFunction(
         projectId,
       });
 
-      // Older runs predate the admission flag; initialize from their first discovery.
-      hasMcpConnections ??= entries.length > 0;
       if (!hasMcpConnections) entries = [];
       const hasExpiringOAuthConnection = entries.some(
         ({ connection }) => oauthConnectionNeedsRefresh(connection),
@@ -564,6 +565,7 @@ export const processMessage = inngest.createFunction(
 
         mcpTools = built.tools;
         mcpSummaries = built.connectedSummaries;
+        mcpServices = built.connectedServices;
         mcpWarnings.push(...built.warnings);
         mcpBaselines = built.baselinesToRecord;
 
@@ -590,7 +592,18 @@ export const processMessage = inngest.createFunction(
     const admittedMcpNames = hasMcpConnections
       ? await step.run("admit-mcp-tool-names", () => planMode ? [] : mcpTools.map((tool) => tool.name))
       : [];
-    mcpTools = mcpTools.filter((tool) => admittedMcpNames.includes(tool.name));
+    const admittedTools = mcpTools.filter((tool) => admittedMcpNames.includes(tool.name));
+    // Untouched when nothing was left out, and in plan mode (which has no integration tools
+    // at all), so the cached prompt prefix stays the same.
+    if (!planMode && admittedTools.length !== mcpTools.length) {
+      mcpSummaries = mcpServices.flatMap(({ label, toolNames }) => {
+        const names = toolNames.filter((name) => admittedMcpNames.includes(name));
+        const excluded = toolNames.length - names.length;
+        if (excluded > 0) mcpWarnings.push(`${label}: ${excluded} tool(s) were not loaded when this run started, so it cannot use them. The next message can.`);
+        return names.length > 0 ? [`${label}: ${names.join(", ")}`] : [];
+      });
+    }
+    mcpTools = admittedTools;
 
     // Persist newly-trusted baselines so the next run can detect drift. In a step
     // because it is a write with side effects, unlike discovery.

@@ -19,6 +19,7 @@ vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOri
   buildMcpAgentTools: mocks.mcp,
 }));
 
+import { buildIntegrationsPromptSection } from "@/features/integrations/server/mcp/build-agent-tools";
 import { createTool } from "@inngest/agent-kit";
 import { z } from "zod";
 import { MAX_SAME_ERROR } from "../agent-steps";
@@ -54,7 +55,7 @@ beforeEach(() => {
   mocks.mutation.mockResolvedValue(null);
   mocks.executeMcp.mockResolvedValue("Ran MCP tool.");
   mocks.mcp.mockImplementation(async () => ({
-    tools: [], connectedSummaries: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+    tools: [], connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
   }));
 });
 
@@ -106,7 +107,7 @@ describe("a call to a tool the run doesn't have", () => {
 
 const mcpTools = (names: string[]) => ({
   tools: names.map((name) => createTool({ name, description: name, parameters: z.object({}), handler: mocks.executeMcp })),
-  connectedSummaries: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+  connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
 });
 const connectMcp = () => mocks.query.mockImplementation(async (ref) =>
   getFunctionName(ref) === "system:getProjectMcpConnections"
@@ -242,4 +243,87 @@ it.each(["functions.readFiles", "x".repeat(65)])("keeps aliases unknown despite 
   expect(toolNames(body)).not.toContain(renamed);
   expect(renamed).toMatch(/^[\w-]{1,64}$/);
   expect(toolResult(body)).toContain("so nothing was done");
+});
+
+const BUDGET_STEP = createHash("sha1").update("get-run-credit-limit").digest("hex");
+const legacyBudget = { [BUDGET_STEP]: { id: BUDGET_STEP, data: { version: 1, admission: null, refusal: null } } };
+
+describe("legacy MCP admission", () => {
+  it.each([false, true])("freezes empty admission before connections appear (initial lookup fails: %s)", async (fails) => {
+    if (fails) mocks.query.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "system:getProjectMcpConnections") throw new Error("MCP offline");
+      return QUERIES[getFunctionName(ref)] ?? [];
+    });
+    const first = await drive(MODEL, [{ data: toolCall("mcp_late") }], undefined, {}, {
+      initialStepState: legacyBudget, cancelWhen: pauseAfterCall,
+    });
+    expect(first.finalType).toBe("cancelled");
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_late"]));
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay.finalType).toBe("function-resolved");
+    expect(mocks.executeMcp).not.toHaveBeenCalled();
+    expect((replay.stepState[MCP_ADMISSION_STEP] as { data: unknown }).data).toEqual([]);
+  });
+
+  it.each([false, true])("retains admission when connections disappear (lookup fails: %s)", async (fails) => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    const first = await drive(MODEL, [{ data: toolCall("mcp_existing") }], undefined, {}, {
+      initialStepState: legacyBudget, cancelWhen: pauseAfterCall,
+    });
+    expect(first.finalType).toBe("cancelled");
+    mocks.query.mockImplementation(async (ref) => {
+      if (fails && getFunctionName(ref) === "system:getProjectMcpConnections") throw new Error("MCP offline");
+      return QUERIES[getFunctionName(ref)] ?? [];
+    });
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay).toMatchObject({ finalType: "function-rejected", retriable: true });
+    expect(replay.inferenceBodies).toEqual([]);
+  });
+});
+
+const serviceBuild = (partial: boolean) => {
+  const services = [
+    { label: "Existing service (read-only)", toolNames: partial ? ["mcp_existing", "mcp_extra"] : ["mcp_existing"] },
+    { label: "Late service (read-write)", toolNames: ["mcp_late"] },
+  ];
+  return {
+    ...mcpTools(services.flatMap((service) => service.toolNames)), connectedServices: services,
+    connectedSummaries: services.map(({ label, toolNames }) => `${label}: ${toolNames.join(", ")}`),
+  };
+};
+const promptText = (body: unknown) => String((body as ChatBody).messages[0].content);
+/** The whole integrations section, so an extra line at its end is seen too. */
+const integrationsSection = (body: unknown) =>
+  promptText(body).match(/\n\n## Connected integrations[\s\S]*?(?=\n\n## |$)/)?.[0];
+
+describe("admitted MCP prompt summaries", () => {
+  it.each([false, true])("advertises only admitted tools and warns about exclusions (partial: %s)", async (partial) => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    const first = await drive(MODEL, [{ data: toolCall("missingTool") }], undefined, {}, { cancelWhen: pauseAfterCall });
+    mocks.mcp.mockResolvedValue(serviceBuild(partial));
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay.finalType).toBe("function-resolved");
+    const prompt = promptText(replay.inferenceBodies[0]);
+    expect(prompt).toContain("- Existing service (read-only): mcp_existing\n");
+    expect(prompt).not.toContain("- Late service (read-write): mcp_late");
+    expect(prompt).not.toContain("mcp_extra");
+    expect(prompt).toContain("- Late service (read-write): 1 tool(s) were not loaded when this run started");
+    expect(prompt.includes("- Existing service (read-only): 1 tool(s) were not loaded")).toBe(partial);
+  });
+
+  it.each(["build", "plan"])("keeps the exact original integration prompt when nothing was left out (%s mode)", async (mode) => {
+    connectMcp();
+    const built = { ...serviceBuild(true), warnings: ["Other service: could not list tools."] };
+    // A fresh array each time: the run appends its own warnings.
+    mocks.mcp.mockImplementation(async () => ({ ...built, warnings: [...built.warnings] }));
+    const outcome = await drive(MODEL, [{ data: toolCall("listFiles") }, { data: text("Done.") }], undefined, { mode });
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    for (const body of outcome.inferenceBodies) {
+      expect(integrationsSection(body)).toBe(buildIntegrationsPromptSection(built.connectedSummaries, built.warnings));
+    }
+  });
 });
