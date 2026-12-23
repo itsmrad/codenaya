@@ -7,7 +7,7 @@ import {
   WidgetType,
   keymap,
 } from "@codemirror/view";
-import { StateEffect, StateField } from "@codemirror/state";
+import { StateEffect, StateField, type Transaction } from "@codemirror/state";
 
 import { fetcher } from "./fetcher";
 import { reconcileSuggestion } from "./reconcile";
@@ -16,10 +16,13 @@ import { reconcileSuggestion } from "./reconcile";
 // We define one effect type for setting the suggestion text.
 const setSuggestionEffect = StateEffect.define<string | null>();
 
+const isUserEditTransaction = (transaction: Transaction) =>
+  transaction.isUserEvent("input") || transaction.isUserEvent("delete");
+
 // StateField: Holds our suggestion state in the editor.
 // - create(): Returns the initial value when the editor loads
 // - update(): Called on every transaction (keystroke, etc.) to potentially update the value
-const suggestionState = StateField.define<string | null>({
+export const suggestionState = StateField.define<string | null>({
   create() {
     return null;
   },
@@ -31,6 +34,14 @@ const suggestionState = StateField.define<string | null>({
       if (effect.is(setSuggestionEffect)) {
         return effect.value;
       }
+    }
+    // Cursor moves and outside edits drop the ghost text here. Dispatching
+    // from the plugin's update() is not allowed while an update is in progress.
+    if (
+      (transaction.docChanged || transaction.selection) &&
+      !isUserEditTransaction(transaction)
+    ) {
+      return null;
     }
     return value;
   },
@@ -91,12 +102,9 @@ const generatePayload = (view: EditorView, fileName: string) => {
 }
 
 const isUserEdit = (update: ViewUpdate) =>
-  update.transactions.some(
-    (transaction) =>
-      transaction.isUserEvent("input") || transaction.isUserEvent("delete"),
-  );
+  update.transactions.some(isUserEditTransaction);
 
-const cancelSuggestion = (view: EditorView) => {
+const cancelSuggestion = () => {
   if (debounceTimer !== null) {
     clearTimeout(debounceTimer);
     debounceTimer = null;
@@ -108,9 +116,6 @@ const cancelSuggestion = (view: EditorView) => {
   }
 
   isWaitingForSuggestion = false;
-  if (view.state.field(suggestionState) !== null) {
-    view.dispatch({ effects: setSuggestionEffect.of(null) });
-  }
 };
 
 const createDebouncePlugin = (fileName: string) => {
@@ -125,7 +130,7 @@ const createDebouncePlugin = (fileName: string) => {
         }
 
         if (update.docChanged || update.selectionSet) {
-          cancelSuggestion(update.view);
+          cancelSuggestion();
         }
       }
 

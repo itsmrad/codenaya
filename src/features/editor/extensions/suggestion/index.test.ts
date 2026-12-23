@@ -3,7 +3,7 @@ import { keymap } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetcher } from "./fetcher";
-import { suggestion } from "./index";
+import { suggestion, suggestionState } from "./index";
 
 vi.mock("./fetcher", () => ({
   fetcher: vi.fn(async () => "ghost"),
@@ -22,29 +22,51 @@ type FakeView = {
   dispatch: (spec: TransactionSpec) => void;
 };
 
+const isDebouncePlugin = (
+  extension: unknown,
+): extension is { create: (view: FakeView) => PluginInstance } =>
+  typeof extension === "object" &&
+  extension !== null &&
+  "create" in extension &&
+  typeof extension.create === "function";
+
 const plugins: PluginInstance[] = [];
 
 const openEditor = (doc = "const total = 1;") => {
   const ext = suggestion("math.ts");
   let state = EditorState.create({ doc, extensions: ext });
-  const debouncePlugin = ext[1] as { create: (view: FakeView) => PluginInstance };
+  const debouncePlugin = ext[1];
+  if (!isDebouncePlugin(debouncePlugin)) {
+    throw new Error("suggestion() did not return the debounce plugin");
+  }
 
+  let updating = false;
   const view: FakeView = {
     get state() {
       return state;
     },
     dispatch(spec) {
-      const tr = state.update(spec);
-      const startState = state;
-      state = tr.state;
-      instance.update({
-        view,
-        state,
-        startState,
-        docChanged: tr.docChanged,
-        selectionSet: !startState.selection.eq(tr.state.selection),
-        transactions: [tr],
-      });
+      if (updating) {
+        throw new Error(
+          "Calls to EditorView.update are not allowed while an update is in progress",
+        );
+      }
+      updating = true;
+      try {
+        const tr = state.update(spec);
+        const startState = state;
+        state = tr.state;
+        instance.update({
+          view,
+          state,
+          startState,
+          docChanged: tr.docChanged,
+          selectionSet: !startState.selection.eq(tr.state.selection),
+          transactions: [tr],
+        });
+      } finally {
+        updating = false;
+      }
     },
   };
 
@@ -60,6 +82,12 @@ const typeAtEnd = (view: FakeView, text: string) => {
     selection: { anchor: end + text.length },
     userEvent: "input.type",
   });
+};
+
+const showGhostText = async (view: FakeView) => {
+  typeAtEnd(view, "x");
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  expect(view.state.field(suggestionState)).toBe("ghost");
 };
 
 beforeEach(() => {
@@ -179,6 +207,34 @@ describe("suggestion requests", () => {
 
     const tab = view.state.facet(keymap).flat().find((binding) => binding.key === "Tab");
     expect(tab?.run?.(view as never)).toBe(true);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(mockedFetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears ghost text on cursor move and still requests after later typing", async () => {
+    const view = openEditor();
+    await showGhostText(view);
+    mockedFetcher.mockClear();
+
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(view.state.field(suggestionState)).toBeNull();
+
+    typeAtEnd(view, "y");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(mockedFetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears ghost text on an outside document change and still requests after later typing", async () => {
+    const view = openEditor();
+    await showGhostText(view);
+    mockedFetcher.mockClear();
+
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "const total = 2;" },
+    });
+    expect(view.state.field(suggestionState)).toBeNull();
+
+    typeAtEnd(view, "y");
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
     expect(mockedFetcher).toHaveBeenCalledTimes(1);
   });
