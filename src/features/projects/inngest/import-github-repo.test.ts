@@ -440,6 +440,8 @@ describe("importGithubRepo", () => {
 
     await runJob();
 
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.mutation).not.toHaveBeenCalled();
     expect(created("README.md")).toEqual([]);
     expect(created("index.ts")).toEqual([]);
     expect(mocks.mutation.mock.calls.some(([, args]) => args.status)).toBe(false);
@@ -475,5 +477,25 @@ describe("importGithubRepo", () => {
     expect(created("README.md")).toEqual([]);
     expect(mocks.mutation.mock.calls.some(([, args]) => args.status === "completed")).toBe(false);
     expect(mocks.mutation.mock.calls.some(([, args]) => args.name || args.files)).toBe(false);
+  });
+
+  it("does not report success when the completed write is refused", async () => {
+    vi.mocked(convex.query).mockResolvedValue({ _id: "p1", ownerId: "user_1", importStatus: "importing" });
+    mocks.mutation.mockImplementation(async (_fn, args) => {
+      if (args.status === "completed") return "refused";
+      return args.name ? `id:${args.name}` : { deleted: 0, done: true };
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ success: false, projectId: "p1" });
+    expect(completed()).toBeDefined();
+  });
+
+  it("reads nothing after the completed write, so a failed read cannot fail a finished import", async () => {
+    vi.mocked(convex.query).mockImplementation(async () => {
+      if (completed()) throw new Error("convex unreachable");
+      return { _id: "p1", ownerId: "user_1", importStatus: "importing" };
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ success: true, projectId: "p1" });
   });
 });

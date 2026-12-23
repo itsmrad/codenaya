@@ -193,16 +193,16 @@ export const importGithubRepo = inngest.createFunction(
       return { success: false, projectId };
     }
 
-    await step.run("set-completed-status", async () => {
-      await convex.mutation(api.system.updateImportStatus, {
+    const statusWrite = await step.run("set-completed-status", () =>
+      convex.mutation(api.system.updateImportStatus, {
         internalKey,
         projectId,
         status: "completed",
         importInfo,
-      });
-    });
+      })
+    );
 
-    return { success: true, projectId };
+    return { success: statusWrite !== "refused", projectId };
   }
 );
 

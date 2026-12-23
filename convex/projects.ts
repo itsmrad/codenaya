@@ -607,6 +607,25 @@ export const completeFirstBuild = mutation({
   },
 });
 
+/** True when the import already finished, is being deleted, or has written a file or folder. */
+const importAlreadyStarted = async (ctx: MutationCtx, project: Doc<"projects">) => {
+  if (project.deletingAt) return true;
+  if (project.importStatus !== "importing") return true;
+  const file = await ctx.db
+    .query("files")
+    .withIndex("by_project", (q) => q.eq("projectId", project._id))
+    .first();
+  return file !== null;
+};
+
+const markImportDispatchFailed = async (ctx: MutationCtx, projectId: Id<"projects">) => {
+  await ctx.db.patch("projects", projectId, {
+    importStatus: "failed",
+    importError: IMPORT_DISPATCH_FAILED,
+    updatedAt: Date.now(),
+  });
+};
+
 /**
  * After `inngest.send` throws: if the job already ended or wrote a file,
  * leave the project alone. Otherwise mark the dispatch failed so a late job
@@ -619,21 +638,39 @@ export const settleImportDispatch = mutation({
     validateInternalKey(internalKey);
     const project = await ctx.db.get("projects", projectId);
     if (!project) throw appError("NOT_FOUND", "Project not found");
-    if (project.deletingAt) return { started: true };
-    // Completed or failed: only the job sets those before this runs.
-    if (project.importStatus !== "importing") return { started: true };
-
-    const file = await ctx.db
-      .query("files")
-      .withIndex("by_project", (q) => q.eq("projectId", projectId))
-      .first();
-    if (file) return { started: true };
-
-    await ctx.db.patch("projects", projectId, {
-      importStatus: "failed",
-      importError: IMPORT_DISPATCH_FAILED,
-      updatedAt: Date.now(),
-    });
+    if (await importAlreadyStarted(ctx, project)) return { started: true };
+    await markImportDispatchFailed(ctx, projectId);
     return { started: false };
+  },
+});
+
+/**
+ * Inngest has the import event, so the job owns the end state from here.
+ * Without this, a queued or still downloading import would be failed.
+ */
+export const confirmImportDispatch = mutation({
+  args: { internalKey: v.string(), dispatchCheckId: v.id("_scheduled_functions") },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, dispatchCheckId }) => {
+    validateInternalKey(internalKey);
+    await ctx.scheduler.cancel(dispatchCheckId);
+    return null;
+  },
+});
+
+/**
+ * Fires after IMPORT_STUCK_CHECK_MS unless the route confirmed the dispatch.
+ * Same end state as settleImportDispatch, including when the route could not
+ * reach Convex after send threw.
+ */
+export const failUnstartedImport = internalMutation({
+  args: { projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, { projectId }) => {
+    const project = await ctx.db.get("projects", projectId);
+    if (!project) return null;
+    if (await importAlreadyStarted(ctx, project)) return null;
+    await markImportDispatchFailed(ctx, projectId);
+    return null;
   },
 });
