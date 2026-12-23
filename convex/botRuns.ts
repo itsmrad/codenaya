@@ -1,27 +1,29 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { verifyAuth } from "./auth";
+import { internal } from "./_generated/api";
+import { internalMutation, mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { recordRunStarted } from "./activationEvents";
+import { closeRun, finishRun } from "./botRunEnd";
 import { getOwnedBot } from "./bots";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
-import schema, { botRunStoppedByValidator } from "./schema";
+import { endRun as endMessage } from "./runEndings";
+import schema, { botFieldsValidator, botRunStoppedByValidator, runModelValidator } from "./schema";
 import {
   DEDUPE_KEY_MAX_LENGTH,
-  FAILURES_TO_DISABLE,
   MAX_BOT_DEPTH,
   MAX_PARALLEL_RUNS_PER_OWNER,
   MAX_RUNS_PER_BOT_PER_DAY,
   MAX_RUNS_PER_CHAIN,
-  RUN_ERROR_MAX_LENGTH,
+  RUN_START_TIMEOUT_MS,
 } from "../src/features/bots/limits";
 import { BOT_REFUSALS, type BotRefusal } from "../src/features/bots/refusals";
 
 /**
  * The bookkeeping of bot runs (ADR 0017). `admitBotRun` is the only way a run
- * row is created, so every limit is enforced there. Nothing in this file
- * starts or cancels an agent run.
+ * row is created, so every limit is enforced there. `startBotRun` (Next) starts
+ * the agent run; a stop here also cancels the run's message.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,8 +45,8 @@ const refuse = (reason: BotRefusal) => ({
  *
  * The caller names the owner it acts for: the signed-in user for a manual
  * start, the bot row's `ownerId` otherwise, never an id from an event payload.
- * `existing: true` means this key was admitted before; `status` says whether
- * that run is over.
+ * `existing: true` means this key was admitted before; that run may be over, or
+ * still without a message (no `messageId`) because its first start didn't get that far.
  */
 export const admitBotRun = mutation({
   args: {
@@ -56,11 +58,12 @@ export const admitBotRun = mutation({
     parentRunId: v.optional(v.id("botRuns")),
   },
   returns: v.union(
-    v.object({ admitted: v.literal(true), runId: v.id("botRuns"), existing: v.literal(false) }),
-    schema.tables.botRuns.validator.pick("status", "messageId").extend({
+    schema.tables.botRuns.validator.pick("status", "messageId", "error").extend({
       admitted: v.literal(true),
       runId: v.id("botRuns"),
-      existing: v.literal(true),
+      existing: v.boolean(),
+      /** The bot's pick, not yet checked. */
+      model: botFieldsValidator.fields.model,
     }),
     v.object({
       admitted: v.literal(false),
@@ -92,8 +95,8 @@ export const admitBotRun = mutation({
       .withIndex("by_botId_and_dedupeKey", (q) => q.eq("botId", botId).eq("dedupeKey", dedupeKey))
       .unique();
     if (existing) {
-      const { _id: runId, status, messageId } = existing;
-      return { admitted: true as const, runId, existing: true as const, status, messageId };
+      const { _id: runId, status, messageId, error } = existing;
+      return { admitted: true as const, runId, existing: true, status, messageId, error, model: bot.model };
     }
 
     if (!botsEnabled()) return refuse("bots_off");
@@ -141,7 +144,59 @@ export const admitBotRun = mutation({
       status: "running",
       reservedCredits: bot.creditsPerRun,
     });
-    return { admitted: true as const, runId, existing: false as const };
+    // A starter that dies before the run has a message would block the project for good.
+    await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botRuns.closeUnstarted, { runId });
+    return { admitted: true as const, runId, existing: false, status: "running" as const, model: bot.model };
+  },
+});
+
+/** Fails a run that still has no message `RUN_START_TIMEOUT_MS` after its admission. */
+export const closeUnstarted = internalMutation({
+  args: { runId: v.id("botRuns") },
+  returns: v.null(),
+  handler: async (ctx, { runId }) => {
+    const run = await ctx.db.get("botRuns", runId);
+    if (run && !run.messageId) await finishRun(ctx, run, { status: "failed", error: "The run could not be started." });
+    return null;
+  },
+});
+
+/**
+ * Gives an admitted run its conversation and messages, in one transaction, so
+ * a message in a bot's conversation always has its run. Null when the run ended
+ * before it got here. `created: false` means another start of it was first.
+ */
+export const openRun = mutation({
+  args: { internalKey: v.string(), runId: v.id("botRuns"), runModel: runModelValidator },
+  returns: v.union(
+    v.null(),
+    v.object({
+      created: v.boolean(),
+      projectId: v.id("projects"),
+      conversationId: v.id("conversations"),
+      messageId: v.id("messages"),
+    }),
+  ),
+  handler: async (ctx, { internalKey, runId, runModel }) => {
+    validateInternalKey(internalKey);
+    const run = await ctx.db.get("botRuns", runId);
+    if (!run) return null;
+    const { projectId, botId, botName } = run;
+    if (run.messageId && run.conversationId) {
+      return { created: false, projectId, conversationId: run.conversationId, messageId: run.messageId };
+    }
+    if (run.status !== "running") return null;
+
+    const conversationId = await ctx.db.insert("conversations", {
+      projectId, botId, title: botName, updatedAt: Date.now(),
+    });
+    await ctx.db.insert("messages", { conversationId, projectId, role: "user", content: `Run "${botName}"` });
+    const messageId = await ctx.db.insert("messages", {
+      conversationId, projectId, role: "assistant", content: "", status: "processing", runModel,
+    });
+    await recordRunStarted(ctx, projectId);
+    await ctx.db.patch("botRuns", runId, { conversationId, messageId });
+    return { created: true, projectId, conversationId, messageId };
   },
 });
 
@@ -178,23 +233,21 @@ export const runningInProject = (ctx: QueryCtx | MutationCtx, projectId: Id<"pro
     .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId).eq("status", "running"))
     .collect();
 
-export type RunEnd =
-  | { status: "completed" }
-  | { status: "failed"; error: string }
-  | { status: "stopped"; stoppedBy: typeof botRunStoppedByValidator.type };
+const stoppedRunValidator = v.object({ runId: v.id("botRuns"), messageId: v.optional(v.id("messages")) });
+export const stoppedRunsValidator = v.array(stoppedRunValidator);
 
-/** The one place a run leaves "running". False when it had already ended: the first end wins. */
-async function closeRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd) {
-  if (run.status !== "running") return false;
-  await ctx.db.patch("botRuns", run._id, { ...end, endedAt: Date.now() });
-  return true;
-}
-
-/** Stops the runs that are still going and returns their ids. */
+/**
+ * Stops the runs that are still going, cancels their messages and returns them.
+ * The caller then tells Inngest (`cancelStoppedRuns`); without that the run
+ * still ends at its next model call.
+ */
 async function stopRuns(ctx: MutationCtx, runs: Doc<"botRuns">[]) {
-  const stopped: Id<"botRuns">[] = [];
+  const stopped: (typeof stoppedRunValidator.type)[] = [];
   for (const run of runs) {
-    if (await closeRun(ctx, run, { status: "stopped", stoppedBy: "owner" })) stopped.push(run._id);
+    if (!(await closeRun(ctx, run, { status: "stopped", stoppedBy: "owner" }))) continue;
+    const message = run.messageId && (await ctx.db.get("messages", run.messageId));
+    if (message?.status === "processing") await endMessage(ctx, message, "cancelled");
+    stopped.push({ runId: run._id, messageId: run.messageId });
   }
   return stopped;
 }
@@ -208,27 +261,6 @@ export const stopRunsOfBot = async (ctx: MutationCtx, bot: Doc<"bots">) =>
 
 export const stopOwnerBotRuns = async (ctx: MutationCtx, ownerId: string) =>
   stopRuns(ctx, await runningOfOwner(ctx, ownerId));
-
-/**
- * Ends one run, read in the same transaction. Returns whether this call ended
- * it. Failures in a row switch the bot off; a stopped run counts neither way.
- */
-export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd): Promise<boolean> {
-  const ended = await closeRun(
-    ctx,
-    run,
-    end.status === "failed" ? { ...end, error: end.error.slice(0, RUN_ERROR_MAX_LENGTH) } : end,
-  );
-  const bot = await ctx.db.get("bots", run.botId);
-  if (!ended || !bot || end.status === "stopped") return ended;
-
-  const consecutiveFailures = end.status === "failed" ? bot.consecutiveFailures + 1 : 0;
-  await ctx.db.patch("bots", bot._id, {
-    consecutiveFailures,
-    ...(consecutiveFailures >= FAILURES_TO_DISABLE ? { enabled: false } : {}),
-  });
-  return true;
-}
 
 /** Ends one run from the server; see `finishRun`. */
 export const endRun = mutation({
@@ -253,33 +285,34 @@ export const endRun = mutation({
 
 // The three stops below act only on runs read in their own transaction, so a
 // late click can't reach a run admitted after it. Each returns what it stopped.
+// Server only, because the caller also cancels the agent runs; `ownerId` is the
+// signed-in user's, never from a request body.
 
 export const stopRun = mutation({
-  args: { runId: v.id("botRuns") },
-  returns: v.array(v.id("botRuns")),
-  handler: async (ctx, { runId }) => {
-    const identity = await verifyAuth(ctx);
-    return await stopRuns(ctx, [await getOwnedRun(ctx, runId, identity.subject)]);
+  args: { internalKey: v.string(), ownerId: v.string(), runId: v.id("botRuns") },
+  returns: stoppedRunsValidator,
+  handler: async (ctx, { internalKey, ownerId, runId }) => {
+    validateInternalKey(internalKey);
+    return await stopRuns(ctx, [await getOwnedRun(ctx, runId, ownerId)]);
   },
 });
 
 /** Stops every run in the chain `runId` belongs to. */
 export const stopChain = mutation({
-  args: { runId: v.id("botRuns") },
-  returns: v.array(v.id("botRuns")),
-  handler: async (ctx, { runId }) => {
-    const identity = await verifyAuth(ctx);
-    const run = await getOwnedRun(ctx, runId, identity.subject);
-    return await stopRuns(ctx, await chainOf(ctx, run));
+  args: { internalKey: v.string(), ownerId: v.string(), runId: v.id("botRuns") },
+  returns: stoppedRunsValidator,
+  handler: async (ctx, { internalKey, ownerId, runId }) => {
+    validateInternalKey(internalKey);
+    return await stopRuns(ctx, await chainOf(ctx, await getOwnedRun(ctx, runId, ownerId)));
   },
 });
 
-/** Stops all of the caller's bot runs, in every project. */
+/** Stops all of the owner's bot runs, in every project. */
 export const stopAll = mutation({
-  args: {},
-  returns: v.array(v.id("botRuns")),
-  handler: async (ctx) => {
-    const identity = await verifyAuth(ctx);
-    return await stopOwnerBotRuns(ctx, identity.subject);
+  args: { internalKey: v.string(), ownerId: v.string() },
+  returns: stoppedRunsValidator,
+  handler: async (ctx, { internalKey, ownerId }) => {
+    validateInternalKey(internalKey);
+    return await stopOwnerBotRuns(ctx, ownerId);
   },
 });

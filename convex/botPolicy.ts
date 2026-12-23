@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { query } from "./_generated/server";
+import { runOfMessage } from "./botRunEnd";
 import { botsEnabled, runningInProject } from "./botRuns";
 import { validateInternalKey } from "./internalKey";
 import { botFieldsValidator } from "./schema";
@@ -36,10 +37,7 @@ export const getForRun = query({
     const message = await ctx.db.get("messages", messageId);
     if (message?.status !== "processing") return refused();
     const conversation = await ctx.db.get("conversations", conversationId);
-    const run = await ctx.db
-      .query("botRuns")
-      .withIndex("by_messageId", (q) => q.eq("messageId", messageId))
-      .unique();
+    const run = await runOfMessage(ctx, messageId);
     if (run?.status === "stopped") return refused("This run was stopped.");
     const bot = run && (await ctx.db.get("bots", run.botId));
     if (
@@ -73,5 +71,15 @@ export const listRunning = query({
   handler: async (ctx, { internalKey, projectId }) => {
     validateInternalKey(internalKey);
     return (await runningInProject(ctx, projectId)).map((run) => run._id);
+  },
+});
+
+/** Whether the bot run behind `messageId` is still going; asked before each of its model calls. */
+export const isRunning = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    return (await runOfMessage(ctx, messageId))?.status === "running";
   },
 });

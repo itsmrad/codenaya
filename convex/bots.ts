@@ -4,9 +4,10 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertModelChoice } from "./aiProviders";
 import { verifyAuth } from "./auth";
-import { stopRunsOfBot } from "./botRuns";
+import { stopRunsOfBot, stoppedRunsValidator } from "./botRuns";
 import { appError } from "./errors";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
+import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 import schema, { botFieldsValidator } from "./schema";
 import { resolveProjectSkills } from "./skills";
@@ -144,15 +145,18 @@ export const update = mutation({
   },
 });
 
-/** Deletes a bot and stops its run. Its past runs stay, so a chain's limits still count them. */
+/**
+ * Deletes a bot and stops its run. Its past runs stay, so a chain's limits still
+ * count them. Server only, like the stops in `botRuns.ts`; returns what it stopped.
+ */
 export const remove = mutation({
-  args: { botId: v.id("bots") },
-  returns: v.null(),
-  handler: async (ctx, { botId }) => {
-    const identity = await verifyAuth(ctx);
-    const { bot } = await getOwnedBot(ctx, botId, identity.subject);
-    await stopRunsOfBot(ctx, bot);
+  args: { internalKey: v.string(), ownerId: v.string(), botId: v.id("bots") },
+  returns: stoppedRunsValidator,
+  handler: async (ctx, { internalKey, ownerId, botId }) => {
+    validateInternalKey(internalKey);
+    const { bot } = await getOwnedBot(ctx, botId, ownerId);
+    const stopped = await stopRunsOfBot(ctx, bot);
     await ctx.db.delete("bots", botId);
-    return null;
+    return stopped;
   },
 });
