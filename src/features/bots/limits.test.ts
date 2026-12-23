@@ -5,7 +5,6 @@ import { describe, expect, test } from "vitest";
 
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
-  BOT_MARK_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   BOT_TOOLS,
   validateBot,
@@ -16,7 +15,8 @@ const bot = { name: "Tidy", instructions: "Tidy up", toolNames: ["readFiles"], c
 describe("validateBot", () => {
   test.each([
     ["a full-length name", { name: "a".repeat(BOT_NAME_MAX_LENGTH) }],
-    ["a full-length mark", { mark: "a".repeat(BOT_MARK_MAX_LENGTH) }],
+    ["a known mark", { mark: "snail" }],
+    ["no mark", { mark: undefined }],
     ["full-length instructions", { instructions: "a".repeat(BOT_INSTRUCTIONS_MAX_LENGTH) }],
     ["no tools", { toolNames: [] }],
     ["every known tool", { toolNames: [...BOT_TOOLS] }],
@@ -28,7 +28,9 @@ describe("validateBot", () => {
   test.each([
     ["an empty name", { name: "" }],
     ["a name one over", { name: "a".repeat(BOT_NAME_MAX_LENGTH + 1) }],
-    ["a mark one over", { mark: "a".repeat(BOT_MARK_MAX_LENGTH + 1) }],
+    ["an unknown mark", { mark: "broom" }],
+    ["a glyph that isn't a bot mark", { mark: "failed" }],
+    ["an empty mark", { mark: "" }],
     ["empty instructions", { instructions: "" }],
     ["instructions one over", { instructions: "a".repeat(BOT_INSTRUCTIONS_MAX_LENGTH + 1) }],
     ["an unknown tool", { toolNames: ["readFiles", "sendEmail"] }],

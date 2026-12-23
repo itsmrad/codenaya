@@ -1,8 +1,10 @@
 /**
  * Hard limits on bots and their runs (ADR 0017), and what a bot's fields may hold.
  *
- * Plain TS with no imports, so Convex and the UI enforce the same rules.
+ * Plain TS, so Convex and the UI enforce the same rules. Import by relative path
+ * only: the mobile typecheck compiles convex/, where "@/" is another folder.
  */
+import { BOT_MARKS } from "../../components/glyph/glyphs";
 
 /** Bot runs that may start below the first one in a chain: depths 0, 1 and 2. */
 export const MAX_BOT_DEPTH = 2;
@@ -16,7 +18,6 @@ export const MAX_BOTS_PER_PROJECT = 10;
 export const FAILURES_TO_DISABLE = 3;
 
 export const BOT_NAME_MAX_LENGTH = 60;
-export const BOT_MARK_MAX_LENGTH = 40;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 export const DEDUPE_KEY_MAX_LENGTH = 200;
 export const RUN_ERROR_MAX_LENGTH = 500;
@@ -53,8 +54,8 @@ export function validateBot(bot: {
   if (bot.name.length < 1 || bot.name.length > BOT_NAME_MAX_LENGTH) {
     return `Bot name must be 1-${BOT_NAME_MAX_LENGTH} characters`;
   }
-  if (bot.mark && bot.mark.length > BOT_MARK_MAX_LENGTH) {
-    return `Bot mark must be at most ${BOT_MARK_MAX_LENGTH} characters`;
+  if (bot.mark !== undefined && !BOT_MARKS.some((mark) => mark === bot.mark)) {
+    return "Bot mark must be one of the bot marks";
   }
   if (bot.instructions.length < 1 || bot.instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     return `Bot instructions must be 1-${BOT_INSTRUCTIONS_MAX_LENGTH.toLocaleString("en-US")} characters`;

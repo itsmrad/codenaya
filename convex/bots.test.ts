@@ -54,9 +54,9 @@ describe("bots", () => {
       name: "Tidy", toolNames: ["readFiles"], ownerId: ALICE, projectId, consecutiveFailures: 0,
     });
 
-    await alice.mutation(api.bots.update, { botId, name: "Sweeper", mark: "broom", enabled: false });
+    await alice.mutation(api.bots.update, { botId, name: "Sweeper", mark: "snail", enabled: false });
     expect(await alice.query(api.bots.list, { projectId })).toMatchObject([
-      { _id: botId, name: "Sweeper", mark: "broom", enabled: false, instructions: FIELDS.instructions },
+      { _id: botId, name: "Sweeper", mark: "snail", enabled: false, instructions: FIELDS.instructions },
     ]);
 
     await alice.mutation(api.bots.remove, { botId });
