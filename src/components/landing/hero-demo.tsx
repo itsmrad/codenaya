@@ -98,7 +98,7 @@ export const HeroDemo = () => {
                     className="flex items-center gap-2 font-mono text-[12px] text-foreground"
                   >
                     {i < filesWritten ? (
-                      <Check className="size-3.5 text-emerald-600" />
+                      <Check className="size-3.5 text-success" />
                     ) : (
                       <Loader2 className="size-3.5 animate-spin text-brand" />
                     )}

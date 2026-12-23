@@ -90,7 +90,7 @@ const accessPill = (row: ProjectConnectionRow): AccessPill => {
     return {
       label: "Writes allowed",
       className:
-        "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+        "bg-warning-surface text-warning border-warning/30",
     };
   }
 
@@ -98,12 +98,12 @@ const accessPill = (row: ProjectConnectionRow): AccessPill => {
     ? {
         label: "Read-only",
         className:
-          "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+          "bg-success-surface text-success border-success/30",
       }
     : {
         label: "Read-only not enforced",
         className:
-          "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+          "bg-warning-surface text-warning border-warning/30",
       };
 };
 
@@ -230,7 +230,7 @@ const ProjectConnectionItem = ({ row }: ProjectConnectionItemProps) => {
           </p>
 
           {row.connection.status !== "active" && (
-            <p className="text-[11px] leading-relaxed text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] leading-relaxed text-warning">
               This credential is not active
               {row.connection.statusMessage
                 ? `: ${row.connection.statusMessage}`

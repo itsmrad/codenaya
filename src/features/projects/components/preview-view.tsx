@@ -621,11 +621,11 @@ export const PreviewView = ({
       {activeEngine === "webcontainer" && (withheldSecretCount ?? 0) > 0 && (
         <div
           role="status"
-          className="shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] text-xs"
+          className="shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-warning/30 bg-warning-surface text-xs"
         >
           <LockIcon
             aria-hidden="true"
-            className="size-3.5 mt-0.5 shrink-0 text-amber-500"
+            className="size-3.5 mt-0.5 shrink-0 text-warning"
           />
           <div className="min-w-0 flex-1">
             <p className="font-medium text-foreground">

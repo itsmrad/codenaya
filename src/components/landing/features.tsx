@@ -155,13 +155,13 @@ function Terminal() {
   const reduceMotion = useHydratedReducedMotion();
   const count = reduceMotion ? TERMINAL_LINES.length : Math.min(shown + 1, TERMINAL_LINES.length);
   return (
-    <Panel className="bg-scene-night-deep p-3 font-mono text-[11px] leading-5">
+    <Panel className="dark bg-well p-3 font-mono text-[11px] leading-5">
       {TERMINAL_LINES.slice(0, count).map((line, i) => (
-        <div key={line} className={i === 3 ? "text-emerald-400" : line.startsWith("$") ? "text-white" : "text-white/45"}>
+        <div key={line} className={i === 3 ? "text-success" : line.startsWith("$") ? "text-foreground" : "text-muted-foreground"}>
           {line}
         </div>
       ))}
-      <span className="inline-block h-3 w-1.5 motion-safe:animate-pulse bg-white/70" />
+      <span className="inline-block h-3 w-1.5 motion-safe:animate-pulse bg-foreground/70" />
     </Panel>
   );
 }
@@ -234,7 +234,7 @@ function KeyField() {
       <div className="mt-3 flex items-center gap-2 rounded border border-border px-3 py-2 font-mono text-[12px] text-foreground">
         <KeyRound className="size-3.5 text-muted-foreground" />
         ••••3f9a
-        <span className="ml-auto text-[11px] text-emerald-600">no credits</span>
+        <span className="ml-auto text-[11px] text-success">no credits</span>
       </div>
     </Panel>
   );

@@ -162,7 +162,7 @@ function Tag({ children, muted = false }: { children: string; muted?: boolean })
 
 function Status({ children }: { children: string }) {
   return (
-    <span className="ml-auto flex items-center gap-1 font-mono text-[11px] text-emerald-600">
+    <span className="ml-auto flex items-center gap-1 font-mono text-[11px] text-success">
       <Check className="size-3" /> {children}
     </span>
   );

@@ -190,7 +190,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                       document.getElementById("env-var-value")?.focus();
                     }}>Set value</Button>
                     {publicNameLooksSecret(name) && (
-                      <p id={`${warningIdBase}-detected-${name}`} role="note" className="w-full text-amber-700 dark:text-amber-400">
+                      <p id={`${warningIdBase}-detected-${name}`} role="note" className="w-full text-warning">
                         {PUBLIC_NAME_WARNING}
                       </p>
                     )}
@@ -324,7 +324,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                       autoComplete="off"
                     />
                     {publicNameLooksSecret(key) && (
-                      <p id={keyWarningId} role="note" className="text-xs text-amber-700 dark:text-amber-400">
+                      <p id={keyWarningId} role="note" className="text-xs text-warning">
                         {PUBLIC_NAME_WARNING}
                       </p>
                     )}

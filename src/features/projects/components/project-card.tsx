@@ -29,7 +29,7 @@ const base =
 const RUN_BADGES: Record<LastRunStatus, { label: string; dot: string; text?: string }> = {
   running: { label: "Running", dot: "animate-pulse motion-reduce:animate-none bg-brand" },
   failed: { label: "Run failed", dot: "bg-destructive", text: "text-destructive" },
-  done: { label: "Done", dot: "bg-emerald-500", text: "text-muted-foreground" },
+  done: { label: "Done", dot: "bg-success", text: "text-muted-foreground" },
 };
 
 const RunBadge = ({ status }: { status: LastRunStatus }) => {
