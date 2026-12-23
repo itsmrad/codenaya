@@ -44,7 +44,7 @@ export const quickEditState = StateField.define<boolean>({
   }
 });
 
-const createQuickEditTooltip = (state: EditorState): readonly Tooltip[] => {
+const createQuickEditTooltip = (state: EditorState, fileName: string): readonly Tooltip[] => {
   const selection = state.selection.main;
 
   if (selection.empty) {
@@ -125,6 +125,7 @@ const createQuickEditTooltip = (state: EditorState): readonly Tooltip[] => {
           currentAbortController = abortController;
           const editedCode = await fetcher(
             {
+              fileName,
               selectedCode,
               fullCode,
               instruction,
@@ -171,18 +172,18 @@ const createQuickEditTooltip = (state: EditorState): readonly Tooltip[] => {
   ];
 };
 
-const quickEditTooltipField = StateField.define<readonly Tooltip[]>({
+const quickEditTooltipField = (fileName: string) => StateField.define<readonly Tooltip[]>({
   create(state) {
-    return createQuickEditTooltip(state);
+    return createQuickEditTooltip(state, fileName);
   },
 
   update(tooltips, transaction) {
     if (transaction.docChanged || transaction.selection) {
-      return createQuickEditTooltip(transaction.state);
+      return createQuickEditTooltip(transaction.state, fileName);
     }
     for (const effect of transaction.effects) {
       if (effect.is(showQuickEditEffect)) {
-        return createQuickEditTooltip(transaction.state);
+        return createQuickEditTooltip(transaction.state, fileName);
       }
     }
     return tooltips;
@@ -224,9 +225,9 @@ const captureViewExtension = EditorView.updateListener.of((update) => {
   editorView = update.view;
 });
 
-export const quickEdit = () => [
+export const quickEdit = (fileName: string) => [
   quickEditState,
-  quickEditTooltipField,
+  quickEditTooltipField(fileName),
   quickEditKeymap,
   captureViewExtension,
 ];

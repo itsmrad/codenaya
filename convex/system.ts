@@ -22,9 +22,9 @@ import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
 import { mergeMessageSteps } from "./messageSteps";
 import {
-  CASCADE_BATCH_SIZE,
   deleteRows,
   getUnclaimedStorage,
+  readBatch,
   releaseBlobs,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
@@ -612,23 +612,21 @@ export const cleanup = mutation({
     validateInternalKey(args.internalKey);
 
     // Content rows first, so none is left without its file.
-    const contents = await ctx.db
+    const { rows: contents } = await readBatch(ctx.db
       .query("fileContents")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .take(CASCADE_BATCH_SIZE);
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId)));
     if (await deleteRows(ctx, "fileContents", contents)) {
       return { deleted: contents.length, done: false };
     }
 
-    const files = await ctx.db
+    const { rows: files, more } = await readBatch(ctx.db
       .query("files")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .take(CASCADE_BATCH_SIZE);
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId)));
 
     await deleteRows(ctx, "files", files);
     await releaseBlobs(ctx, files.map((file) => file.storageId));
 
-    return { deleted: files.length, done: files.length < CASCADE_BATCH_SIZE };
+    return { deleted: files.length, done: !more };
   },
 });
 
