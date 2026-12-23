@@ -80,7 +80,7 @@ test.describe("first-run checklist", () => {
     const checklist = page.getByRole("region", { name: "Get started with Codenaya" });
     await expect(checklist.getByRole("heading", { name: "Get started with Codenaya" })).toBeFocused();
     // Count only, not the decoration ("3 of 5", "[ 3 / 5 ]"); the data-done count below pins the number.
-    await expect(checklist).toContainText(new RegExp(`\\b${done}\\s*(?:of|/)\\s*5\\b`));
+    await expect(checklist).toContainText(new RegExp(`(?<!\\d)${done}\\s*(?:of|/)\\s*5\\b`));
     await expect(checklist.locator('li[data-done="true"]')).toHaveCount(Number(done));
   });
 
