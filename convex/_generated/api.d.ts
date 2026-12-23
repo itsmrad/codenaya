@@ -52,6 +52,7 @@ import type * as modelSpend from "../modelSpend.js";
 import type * as platformCatalog from "../platformCatalog.js";
 import type * as projectCascade from "../projectCascade.js";
 import type * as projectCopy from "../projectCopy.js";
+import type * as projectCreate from "../projectCreate.js";
 import type * as projectNotes from "../projectNotes.js";
 import type * as publicPreviews from "../publicPreviews.js";
 import type * as projects from "../projects.js";
@@ -117,6 +118,7 @@ declare const fullApi: ApiFromModules<{
   platformCatalog: typeof platformCatalog;
   projectCascade: typeof projectCascade;
   projectCopy: typeof projectCopy;
+  projectCreate: typeof projectCreate;
   projectNotes: typeof projectNotes;
   projects: typeof projects;
   publicPreviews: typeof publicPreviews;
