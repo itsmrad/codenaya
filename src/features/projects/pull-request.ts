@@ -1,5 +1,5 @@
 /**
- * The text of a pull request the app opens (ADR 0017). It states only what we
+ * The text of a pull request the app opens (ADR 0018). It states only what we
  * have recorded: the runs, the files, and each run's own build check.
  */
 import type { runVerdict } from "@/features/conversations/run-verdict";

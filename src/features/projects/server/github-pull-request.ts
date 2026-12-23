@@ -1,5 +1,5 @@
 /**
- * The GitHub side of a pull request the app opens (ADR 0017). It only ever
+ * The GitHub side of a pull request the app opens (ADR 0018). It only ever
  * creates or fast-forwards its own branch: never the linked branch, never a
  * merge, never a force-push.
  */

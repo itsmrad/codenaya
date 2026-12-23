@@ -4,7 +4,7 @@ import { changedFiles, pullRequestBody, pullRequestTitle } from "./pull-request"
 
 const facts = { runs: [], more: false, files: [], fromSyncBranch: false };
 
-describe("pull request text (ADR 0017)", () => {
+describe("pull request text (ADR 0018)", () => {
   it("claims a passing build only for a run that recorded one", () => {
     const body = pullRequestBody({
       ...facts,

@@ -21,7 +21,7 @@ const requestSchema = z.object({ projectId: z.string() });
 
 /**
  * POST /api/github/push/draft: the title and description a new pull request
- * starts with, or `{ open }` when one is already open (ADR 0017).
+ * starts with, or `{ open }` when one is already open (ADR 0018).
  */
 export async function POST(request: Request) {
   const { userId, unauthorized } = await requireUserId();

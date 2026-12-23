@@ -26,7 +26,7 @@ const requestSchema = z.object({
 
 /**
  * POST /api/github/push: pushes the project's changes to its linked repo (#343),
- * or with `pullRequest` to a pull request against it (ADR 0017).
+ * or with `pullRequest` to a pull request against it (ADR 0018).
  */
 export async function POST(request: Request) {
   const { userId, unauthorized } = await requireUserId();

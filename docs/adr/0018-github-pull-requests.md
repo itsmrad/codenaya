@@ -1,4 +1,4 @@
-# 0017. Pull requests from a linked project, and what they do to the sync state
+# 0018. Pull requests from a linked project, and what they do to the sync state
 
 - Status: Accepted
 - Date: 2026-12-23

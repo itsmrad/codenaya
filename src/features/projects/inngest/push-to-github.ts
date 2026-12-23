@@ -54,7 +54,7 @@ interface SnapshotFile {
  * the linked branch, one commit per run, and moves the branch by fast-forward
  * only. If the branch moved elsewhere, the commits go to GITHUB_SYNC_BRANCH.
  * With `pullRequest`, the same commits go to a branch of their own with a pull
- * request instead, and the linked branch is not written (ADR 0017).
+ * request instead, and the linked branch is not written (ADR 0018).
  */
 export const pushToGithub = inngest.createFunction(
   {
