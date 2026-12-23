@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   query: vi.fn(),
+  mutation: vi.fn(),
   sandboxCreate: vi.fn(),
   sandboxConnect: vi.fn(),
   sandboxList: vi.fn(),
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query } }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   resolveProjectEnv: mocks.resolveProjectEnv,
@@ -36,6 +37,7 @@ vi.mock("e2b", () => ({
   AuthenticationError: class extends Error {},
   RateLimitError: class extends Error {},
   TimeoutError: class extends Error {},
+  SandboxNotFoundError: class extends Error {},
   CommandExitError: class extends Error {
     constructor(
       readonly result: { exitCode: number; stdout?: string; stderr: string; error: string },
@@ -54,6 +56,15 @@ vi.mock("e2b", () => ({
   },
 }));
 
+vi.mock("@/features/sandbox-preview/server/project-sandbox", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/sandbox-preview/server/project-sandbox")>();
+  return {
+    ...actual,
+    atLiveSandboxCap: vi.fn(actual.atLiveSandboxCap),
+    killProjectPreviews: vi.fn(actual.killProjectPreviews),
+  };
+});
+
 import { CommandExitError, TimeoutError } from "e2b";
 import { readInstallFailure } from "@/features/sandbox-preview/utils/app-error";
 import { POST } from "./route";
@@ -65,6 +76,8 @@ import {
 import {
   DEFAULT_INSTALL_COMMAND,
   MAX_LIVE_SANDBOXES,
+  atLiveSandboxCap,
+  killProjectPreviews,
 } from "@/features/sandbox-preview/server/project-sandbox";
 import {
   DEV_COMMAND_ENV,
@@ -78,6 +91,7 @@ import {
   forgetSandbox,
   requestReinstall,
 } from "@/features/sandbox-preview/server/sandbox-registry";
+import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 import { PATCH } from "./[sandboxId]/route";
 
 const cleanupBounds = { timeoutMs: SHORT_CALL_MS, requestTimeoutMs: SHORT_CALL_MS };
@@ -101,6 +115,13 @@ beforeEach(() => {
   resetRateLimits();
   vi.stubEnv("E2B_API_KEY", "e2b-test");
   mocks.auth.mockResolvedValue({ userId: "user_1" });
+  // The runtime fence: no revoked runtimes, register answers a handle, admit admits.
+  mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+    "sandboxId" in args ? [] : undefined,
+  );
+  mocks.mutation.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+    "handleId" in args ? "admitted" : "handle_1",
+  );
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -193,7 +214,7 @@ describe("POST /api/sandbox tags (#465)", () => {
   it("tags a project's preview with its owner and project, so checkBuild can find it", async () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
     mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
-      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : [],
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
     );
 
     await (await boot("proj_1")).text();
@@ -293,6 +314,16 @@ describe("POST /api/sandbox past its time budget (#492)", () => {
     expect(mocks.sandboxList).not.toHaveBeenCalled();
   });
 
+  it("answers a resume of a sandbox the provider no longer has like one it never had", async () => {
+    const { SandboxNotFoundError } = await import("e2b");
+    mocks.sandboxConnect.mockRejectedValue(new SandboxNotFoundError("Paused sandbox sbx_gone not found"));
+
+    const sent = await events(await boot({ resumeSandboxId: "sbx_gone" }));
+
+    expect(sent).toContainEqual(expect.objectContaining({ type: "error", message: "Sandbox not found" }));
+    expect(mocks.sandboxCreate).not.toHaveBeenCalled();
+  });
+
   it("stops every earlier command tree before resuming, including unmarked install and proxy commands", async () => {
     const sandbox = fakeSandbox("sbx_resume_tree");
     // Killing just the wrapper leaves its children alive, as with E2B.
@@ -327,6 +358,25 @@ describe("POST /api/sandbox past its time budget (#492)", () => {
       ["node --version", { timeoutMs: 10_000 }],
     ]);
     expect(sandbox.commands.kill).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["hides the output of a resumed sandbox, which may still hold an earlier .env", "sbx_resume_env", true],
+    ["shows the output of a new sandbox, which was given none", undefined, false],
+  ])("%s, when its variables cannot be loaded", async (_case, resumeSandboxId, hidden) => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
+    );
+    mocks.resolveProjectEnv.mockRejectedValue(new Error("CODENAYA_LOCAL_KEK is not set"));
+    mocks.sandboxConnect.mockResolvedValue(fakeSandbox("sbx_resume_env"));
+    mocks.sandboxCreate.mockResolvedValue(fakeSandbox("sbx_new_env"));
+
+    const sent = await events(await boot({ projectId: "proj_1", resumeSandboxId }));
+
+    const output = sent.filter((event) => event.type === "output").map((event) => event.data);
+    if (hidden) expect(new Set(output)).toEqual(new Set([REDACTION_UNAVAILABLE_NOTICE]));
+    else expect(output.join("")).toContain("Sandbox sbx_new_env created.");
   });
 
   it("refuses to resume another user's sandbox", async () => {
@@ -445,6 +495,74 @@ describe("POST /api/sandbox after ready (#492)", () => {
     forgetSandbox("sbx_ready_burst");
   });
 
+  it.each([
+    ["vite", { scripts: { dev: "vite" } }, "npm run dev -- --host 0.0.0.0"],
+    ["next", { dependencies: { next: "16" }, scripts: { dev: "next dev" } }, "npm run dev -- -H 0.0.0.0"],
+    ["tanstack-start", { dependencies: { "@tanstack/react-start": "1" }, scripts: { dev: "vite dev --port 3000" } }, "npm run dev -- --host 0.0.0.0"],
+  ])("boots %s with detected commands and no user settings", async (framework, pkg, command) => {
+    const sandboxId = `sbx_automatic_${framework}`;
+    const boot = bootableSandbox(sandboxId);
+    mocks.sandboxCreate.mockResolvedValue(boot.sandbox);
+    const client = new AbortController();
+    const res = await POST(new Request("http://localhost/api/sandbox", {
+      method: "POST",
+      body: JSON.stringify({ files: [
+        { path: "package.json", content: JSON.stringify(pkg) },
+        { path: framework === "next" ? "next.config.ts" : "vite.config.ts", content: "" },
+      ] }),
+      signal: client.signal,
+    }));
+    const reader = res.body!.getReader();
+    try {
+      await vi.waitFor(() => expect(boot.pendingInstalls()).toBe(1));
+      boot.finishInstall();
+      await readUntil(reader, "ready");
+      expect(boot.run).toHaveBeenCalledWith(DEFAULT_INSTALL_COMMAND, expect.any(Object));
+      expect(boot.run).toHaveBeenCalledWith(DEV_START_COMMAND, expect.objectContaining({
+        envs: expect.objectContaining({ [DEV_COMMAND_ENV]: command }),
+      }));
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox(sandboxId);
+    }
+  });
+
+  it("keeps waiting on a provider edge 404 or 5xx and is ready on any answer from the proxy", async () => {
+    const answers = [
+      new Response("", { status: 404 }),
+      new Response("", { status: 503 }),
+      new Response("", { status: 404, headers: { "x-preview-proxy": "1" } }),
+    ];
+    const fetchMock = vi.fn(async () => answers.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const { client, reader } = await bootToReady("sbx_ready_edge");
+    try {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ready_edge");
+    }
+  });
+
+  it("keeps waiting on the proxy's own connection-error 502 until the dev server answers", async () => {
+    const answers = [
+      new Response("E2B Proxy Error: connect ECONNREFUSED", { status: 502 }),
+      new Response("", { status: 500, headers: { "x-preview-proxy": "1" } }),
+    ];
+    const fetchMock = vi.fn(async () => answers.shift()!);
+    vi.stubGlobal("fetch", fetchMock);
+    const { client, reader } = await bootToReady("sbx_ready_proxy502");
+    try {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ready_proxy502");
+    }
+  });
+
   it("installs a burst of package.json syncs once, with the dev server stopped, and starts it once after (#486)", async () => {
     const { sandbox, stats, run, finishInstall, pendingInstalls, client, reader } =
       await bootToReady("sbx_ready_burst");
@@ -551,7 +669,7 @@ describe("POST /api/sandbox replaces the project's earlier preview (#492)", () =
   beforeEach(() => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
     mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
-      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : [],
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
     );
     mocks.sandboxCreate.mockRejectedValue(new Error("stop after create"));
   });
@@ -569,6 +687,10 @@ describe("POST /api/sandbox replaces the project's earlier preview (#492)", () =
     await res.text();
     expect(mocks.sandboxKill).toHaveBeenCalledWith("sbx_orphan", { apiKey: "e2b-test" });
     expect(mocks.sandboxCreate).toHaveBeenCalled();
+    // The fan-out policy is wired: without it, a failing fallback would fail every boot.
+    const health = { primary: "e2b", cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
+    expect(killProjectPreviews).toHaveBeenCalledWith(expect.any(Array), "user_1", "proj_1", health);
+    expect(atLiveSandboxCap).toHaveBeenCalledWith(expect.any(Array), "user_1", health);
   });
 
   it("leaves other projects' and other users' previews running", async () => {
@@ -641,7 +763,7 @@ describe("POST /api/sandbox install failure (#491)", () => {
   it("never sends an injected secret the install printed, in output or the error event", async () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
     mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
-      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : [],
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
     );
     mocks.resolveProjectEnv.mockResolvedValue({
       publicEntries: [],
@@ -659,10 +781,94 @@ describe("POST /api/sandbox install failure (#491)", () => {
     expect(body).not.toContain(SECRET);
   });
 
+  it("redacts a value split across stdout chunks with a stderr chunk in between", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
+    );
+    mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [], secretEntries: [{ key: "API_KEY", value: SECRET }], failedKeys: [] });
+    mocks.sandboxList.mockReturnValue({ nextItems: async () => [] });
+    const run = vi.fn(async (command: string, opts?: { onStdout?: (data: string) => void; onStderr?: (data: string) => void }) => {
+      if (command === "node --version") return { exitCode: 0, stdout: "v22.0.0\n", stderr: "" };
+      opts?.onStdout?.(`API_KEY=${SECRET.slice(0, 12)}`);
+      opts?.onStderr?.("npm warn deprecated\n");
+      opts?.onStdout?.(`${SECRET.slice(12)}\n`);
+      throw new (CommandExitError as unknown as new (result: object) => Error)({ exitCode: 1, stderr: "", error: "exit status 1" });
+    });
+    mocks.sandboxCreate.mockResolvedValue({ sandboxId: "sbx_1", commands: { run }, files: { makeDir: vi.fn(), write: vi.fn() }, kill: vi.fn() });
+
+    const body = await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(body).toContain("API_KEY=[redacted]");
+    expect(body).not.toContain(SECRET.slice(0, 12));
+    expect(body).not.toContain(SECRET.slice(12));
+  });
+
+  it("redacts a value split across dev-server stdout chunks with the route's own line in between", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
+    );
+    mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [], secretEntries: [{ key: "API_KEY", value: SECRET }], failedKeys: [] });
+    mocks.sandboxList.mockReturnValue({ nextItems: async () => [] });
+    let devStdout: ((data: string) => void) | undefined;
+    const run = vi.fn(async (command: string, opts?: { envs?: Record<string, string>; onStdout?: (data: string) => void }) => {
+      if (command === "node --version") return { exitCode: 0, stdout: "v22.0.0\n", stderr: "" };
+      if (opts?.envs?.[DEV_COMMAND_ENV]) {
+        devStdout = opts.onStdout;
+        devStdout?.(`API_KEY=${SECRET.slice(0, 12)}`);
+        return { pid: 41 };
+      }
+      // The port probe comes after "Waiting for dev server..."; anything after it ends the boot.
+      if (command.startsWith("node -e ") && devStdout) {
+        devStdout(`${SECRET.slice(12)}\n`);
+        devStdout = undefined;
+        return { exitCode: 0, stdout: "open", stderr: "" };
+      }
+      if (run.mock.calls.some(([earlier]) => earlier.startsWith("node -e "))) throw new Error("stop after the dev server's output");
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    const write = vi.fn(async () => {
+      if (run.mock.calls.some(([earlier]) => earlier.startsWith("node -e "))) throw new Error("stop after the dev server's output");
+    });
+    mocks.sandboxCreate.mockResolvedValue({ sandboxId: "sbx_1", commands: { run, list: vi.fn(async () => []) }, files: { makeDir: vi.fn(), write }, kill: vi.fn() });
+
+    const body = await (await POST(request("POST", JSON.stringify({ files: [{ path: "index.html", content: "" }], projectId: "proj_1" })))).text();
+
+    expect(body).toContain("Waiting for dev server");
+    expect(body).toContain("API_KEY=[redacted]");
+    expect(body).not.toContain(SECRET.slice(0, 12));
+    expect(body).not.toContain(SECRET.slice(12));
+  });
+
+  it("removes a resumed sandbox's earlier .env when no variable resolves", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
+    );
+    mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [], secretEntries: [], failedKeys: [] });
+    const run = vi.fn(async (command: string) => {
+      if (command === "node --version") return { exitCode: 0, stdout: "v22.0.0\n", stderr: "" };
+      if (command.startsWith("rm -f ")) throw new Error("stop after the cleanup");
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    mocks.sandboxConnect.mockResolvedValue({
+      sandboxId: "sbx_resume_rm",
+      getInfo: async () => ({ metadata: { userId: "user_1" } }),
+      commands: { run, list: vi.fn(async () => []), kill: vi.fn() },
+      files: { makeDir: vi.fn(), write: vi.fn() },
+      kill: vi.fn(),
+    });
+
+    await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1", resumeSandboxId: "sbx_resume_rm" })))).text();
+
+    expect(run.mock.calls.map(([command]) => command)).toContain("rm -f /home/user/app/.env /home/user/app/.env.local");
+  });
+
   it("sends the failed-install line before the error event, even when a multiline secret holds it back", async () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
     mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
-      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : [],
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 0, records: [] },
     );
     // A secret with a newline stops the redactor releasing completed lines early.
     const pem = `-----BEGIN PRIVATE KEY-----\n${"x".repeat(200)}\n-----END PRIVATE KEY-----`;
@@ -885,5 +1091,171 @@ describe("PATCH missing dev server (#774)", () => {
     } finally {
       forgetSandbox("sbx_missing_dev");
     }
+  });
+});
+
+describe("POST /api/sandbox runtime admission fence", () => {
+  const SECRET = "sk_live_synthetic_fence_0123456789";
+  const files = [{ path: "package.json", content: '{"scripts":{"dev":"vite"}}' }];
+
+  /** A new sandbox whose install is the last step; `order` logs the fence and the .env write. */
+  const fencedBoot = (order: string[]) => {
+    const run = vi.fn(async (command: string) => {
+      if (command === "node --version") return { exitCode: 0, stdout: "v22.0.0\n", stderr: "" };
+      order.push("install");
+      throw new Error("stop at install");
+    });
+    const write = vi.fn(async (entries: Array<{ path: string }> | string) => {
+      const paths = Array.isArray(entries) ? entries.map((entry) => entry.path) : [entries];
+      if (paths.some((path) => path.endsWith("/.env"))) order.push("write .env");
+    });
+    const sandbox = { sandboxId: "sbx_fence", commands: { run, list: vi.fn(async () => []) }, files: { makeDir: vi.fn(), write }, kill: vi.fn() };
+    mocks.sandboxCreate.mockResolvedValue(sandbox);
+    return sandbox;
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.sandboxList.mockReturnValue({ nextItems: async () => [] });
+    mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "userId" in args ? { _id: "proj_1", ownerId: "user_1" } : "sandboxId" in args ? [] : { generation: 3, records: [] },
+    );
+    mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [], secretEntries: [{ key: "API_KEY", value: SECRET }], failedKeys: [] });
+  });
+
+  it("registers and admits the boot at the manifest's generation before writing any variable", async () => {
+    const order: string[] = [];
+    fencedBoot(order);
+    mocks.mutation.mockImplementation(async (_ref, args: Record<string, unknown>) => {
+      order.push("handleId" in args ? "admit" : "register");
+      return "handleId" in args ? "admitted" : "handle_1";
+    });
+
+    await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(order).toEqual(["register", "admit", "write .env", "install"]);
+    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), {
+      internalKey: "internal", projectId: "proj_1", ownerId: "user_1",
+      sandboxId: "e2b:sbx_fence", generation: 3, replacesPreviews: true,
+    });
+    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", handleId: "handle_1" });
+  });
+
+  it("aborts and kills the sandbox without injecting anything when admission is refused", async () => {
+    const order: string[] = [];
+    const sandbox = fencedBoot(order);
+    mocks.mutation.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "handleId" in args ? "outdated" : "handle_1",
+    );
+
+    const body = await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(body).toContain("environment variables changed while the preview was starting");
+    expect(body).toContain('"type":"error"');
+    expect(order).toEqual([]);
+    expect(sandbox.kill).toHaveBeenCalled();
+  });
+
+  it("lets no sync reinstall run with the values before admission, nor at all once it is refused", async () => {
+    const order: string[] = [];
+    const sandbox = fencedBoot(order);
+    const reinstallBeforeAdmit: boolean[] = [];
+    mocks.mutation.mockImplementation(async (_ref, args: Record<string, unknown>) => {
+      if (!("handleId" in args)) return "handle_1";
+      reinstallBeforeAdmit.push(requestReinstall("sbx_fence"));
+      return "outdated";
+    });
+
+    await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(reinstallBeforeAdmit).toEqual([false]);
+    expect(requestReinstall("sbx_fence")).toBe(false);
+    expect(sandbox.commands.run).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ envs: expect.objectContaining({ API_KEY: SECRET }) }));
+    expect(sandbox.kill).toHaveBeenCalled();
+  });
+
+  it("says a newer preview replaced this boot", async () => {
+    fencedBoot([]);
+    mocks.mutation.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "handleId" in args ? "replaced" : "handle_1",
+    );
+
+    const body = await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(body).toContain("A newer preview of this project started");
+  });
+
+  it("aborts and kills the sandbox when registration fails", async () => {
+    const order: string[] = [];
+    const sandbox = fencedBoot(order);
+    mocks.mutation.mockRejectedValue(new Error("Project not found"));
+
+    const body = await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(body).toContain('"type":"error"');
+    expect(order).toEqual([]);
+    expect(sandbox.kill).toHaveBeenCalled();
+  });
+
+  it("boots a project without secret values exactly as before, without the fence", async () => {
+    const order: string[] = [];
+    fencedBoot(order);
+    mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [{ key: "VITE_URL", value: "https://example.com" }], secretEntries: [], failedKeys: [] });
+
+    await (await POST(request("POST", JSON.stringify({ files, projectId: "proj_1" })))).text();
+
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(order).toEqual(["write .env", "install"]);
+  });
+});
+
+describe("POST /api/sandbox revoked runtimes", () => {
+  beforeEach(() => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.sandboxList.mockReturnValue({ nextItems: async () => [] });
+  });
+
+  it("kills the project's revoked previews and refuses to resume one", async () => {
+    mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
+      "userId" in args
+        ? { _id: "proj_1", ownerId: "user_1" }
+        : "sandboxId" in args
+          ? [{ _id: "handle_old", sandboxId: "e2b:sbx_stale" }]
+          : { generation: 1, records: [] },
+    );
+    mocks.sandboxKill.mockResolvedValue(true);
+
+    const res = await POST(request("POST", JSON.stringify({
+      files: [{ path: "index.html", content: "" }], projectId: "proj_1", resumeSandboxId: "sbx_stale",
+    })));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: expect.stringContaining("environment variables changed") });
+    expect(mocks.sandboxKill).toHaveBeenCalledWith("sbx_stale", expect.anything());
+    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", handleId: "handle_old", killed: true });
+    expect(mocks.sandboxConnect).not.toHaveBeenCalled();
+  });
+
+  it("refuses to sync into a revoked preview, which a restarted dev server would load the old values into", async () => {
+    mocks.query.mockImplementation(async () => [{ _id: "handle_old", sandboxId: "e2b:sbx_patch_stale" }]);
+    mocks.sandboxKill.mockResolvedValue(false);
+    const write = vi.fn();
+    mocks.sandboxConnect.mockResolvedValue({
+      sandboxId: "sbx_patch_stale",
+      getInfo: async () => ({ metadata: { userId: "user_1" } }),
+      files: { write },
+      commands: { run: vi.fn(), list: vi.fn(async () => []) },
+    });
+
+    const res = await PATCH(
+      request("PATCH", JSON.stringify({ files: [{ path: "package.json", content: "{}" }] })),
+      { params: Promise.resolve({ sandboxId: "sbx_patch_stale" }) },
+    );
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "env_changed" });
+    expect(write).not.toHaveBeenCalled();
+    // Already gone counts as killed.
+    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", handleId: "handle_old", killed: true });
   });
 });

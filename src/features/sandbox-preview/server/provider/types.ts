@@ -37,6 +37,8 @@ export interface SandboxInfo {
   metadata: SandboxMeta;
   /** When the provider kills the sandbox; the warm-preview lookup needs time left. */
   endAt: Date;
+  /** False when this sandbox's image cannot be snapshotted (E2B: envd older than 0.5.0); unknown when absent. */
+  canSnapshot?: boolean;
 }
 
 export interface ListedSandbox extends SandboxInfo {
@@ -95,6 +97,8 @@ export interface SandboxProvider {
   create(opts: CreateOptions): Promise<Sandbox>;
   /** `timeoutMs` extends the sandbox's lifetime from now. */
   connect(id: string, opts?: RequestOptions & { timeoutMs?: number }): Promise<Sandbox>;
+  /** Observe an already-running sandbox without resuming it or changing its expiration. */
+  inspect?(id: string, opts?: RequestOptions): Promise<Sandbox>;
   /** Running sandboxes whose metadata matches every given tag; one page of up to `limit`. */
   list(query: { metadata?: SandboxMeta; limit?: number } & RequestOptions): Promise<ListedSandbox[]>;
   /** False when the sandbox was already gone. */
@@ -110,9 +114,22 @@ export class SandboxConfigError extends Error {
   name = "SandboxConfigError";
 }
 
+/** The provider has no such sandbox: it expired, was killed or never existed. */
+export class SandboxNotFoundError extends Error {
+  name = "SandboxNotFoundError";
+}
+
 /** The provider throttled us or the account is out of quota; routes report `rate_limit`. */
 export class SandboxRateLimitError extends Error {
   name = "SandboxRateLimitError";
+}
+
+/** `runOrThrow`'s non-zero exit, with E2B's "exit status N" message and the result. */
+export class SandboxExitError extends Error {
+  name = "SandboxExitError";
+  constructor(readonly result: RunResult) {
+    super(`exit status ${result.exitCode}`);
+  }
 }
 
 /** A command, a request or the sandbox itself ran out of time. */

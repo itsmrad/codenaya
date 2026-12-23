@@ -141,6 +141,88 @@ describe("undeclaredPackages", () => {
     ]);
   });
 
+  it("reads every import and export form, including multi-line ones", () => {
+    const files = withPackageJson({}, [
+      {
+        path: "src/components/booking-form.tsx",
+        content: [
+          'import DefaultExport from "default-pkg";',
+          'import { named } from "named-pkg";',
+          'import * as ns from "namespace-pkg";',
+          'import type { T } from "type-pkg";',
+          'import "side-effect-pkg";',
+          'export { thing } from "reexport-pkg";',
+          'export * from "@scope/star/sub/path";',
+          "import {",
+          "  a, // don't; really",
+          "  b,",
+          '} from "multi-line-pkg";',
+          'import D, { c } from "default-and-named-pkg";',
+          'export * as ns from "namespace-reexport-pkg";',
+          'import{d as e}from"minified-pkg";',
+          'import { "a b" as f } from "string-name-pkg";',
+          'import source wasm from "source-phase-pkg";',
+        ].join("\n"),
+      },
+    ]);
+    expect(undeclaredPackages(files).map((line) => line.split(" ")[0])).toEqual([
+      "default-pkg",
+      "named-pkg",
+      "namespace-pkg",
+      "type-pkg",
+      "side-effect-pkg",
+      "reexport-pkg",
+      "@scope/star",
+      "multi-line-pkg",
+      "default-and-named-pkg",
+      "namespace-reexport-pkg",
+      "minified-pkg",
+      "string-name-pkg",
+      "source-phase-pkg",
+    ]);
+  });
+
+  it("scans a big ASI-style data file in linear time", () => {
+    const content = Array.from({ length: 75_000 }, (_, i) => `export const a${i} = ${i}`).join("\n");
+    const start = performance.now();
+    expect(undeclaredPackages(withPackageJson({}, [{ path: "src/data.ts", content }]))).toEqual([]);
+    // The old lazy scan took about a minute on this ~1.5 MB file.
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it.each([
+    ["unclosed import lists", "import type {\n".repeat(75_000)],
+    ["a long run of spaces after import", `import${" ".repeat(40_000)}x`],
+  ])("scans %s in linear time", (_, content) => {
+    const start = performance.now();
+    expect(undeclaredPackages(withPackageJson({}, [{ path: "src/broken.ts", content }]))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  // shortcut: a `}` inside a string-name import (`{ "a}b" as c }`) hides the package; upgrade if one shows up.
+
+  it("doesn't read the word from in UI copy as an import (#858)", () => {
+    const files = withPackageJson({ dependencies: { react: "19" } }, [
+      {
+        path: "src/components/booking-form.tsx",
+        content: [
+          'import { useState } from "react";',
+          "export function BookingForm({ open }: { open: boolean }) {",
+          "  const note = `Open from` + (open ? `` : ` : `);",
+          "  return (",
+          "    <form>",
+          '      <p>{open ? "Open from" : "Closed"}</p>',
+          '      <p>Tune-ups from "$49", drop-offs from \'9am\'</p>',
+          "      <p>{note}</p>",
+          "    </form>",
+          "  );",
+          "}",
+        ].join("\n"),
+      },
+    ]);
+    expect(undeclaredPackages(files)).toEqual([]);
+  });
+
   it("ignores relative paths, aliases, builtins, comments and workspace packages", () => {
     const files = withPackageJson({}, [
       {

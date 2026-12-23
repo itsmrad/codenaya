@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
+import { repairTools } from "../../server/sandbox-repair";
 import { toolResultError } from "../../agent-steps";
 import { hasUncheckedWrites } from "../build-check-gate";
 
@@ -25,7 +26,7 @@ import { createCreateFilesTool } from "./create-files";
 import { createDeleteFilesTool } from "./delete-files";
 import { createCreateFolderTool } from "./create-folder";
 import { createListFilesTool } from "./list-files";
-import { buildProjectTreePromptSection, MAX_PROMPT_TREE_ENTRIES, type ProjectFile } from "./paths";
+import { buildProjectTreePromptSection, MAX_PROMPT_TREE_ENTRIES, normalizePath, type ProjectFile } from "./paths";
 import { createReadFilesTool } from "./read-files";
 import { createRenameFileTool } from "./rename-file";
 import { createEditFileTool } from "./edit-file";
@@ -65,7 +66,7 @@ beforeEach(() => {
   mocks.query.mockImplementation(async (ref, args: { fileId?: string }) =>
     getFunctionName(ref) === "system:getFileById"
       ? (db.rows.find((r) => r._id === args.fileId) ?? null)
-      : db.rows.map((row) => ({ ...row, content: getFunctionName(ref) === "system:getProjectFilesWithUrls" ? row.content : undefined })),
+      : db.rows.map((row) => ({ ...row, content: getFunctionName(ref) === "files:getBuildFiles" ? row.content : undefined })),
   );
   mocks.mutation.mockImplementation(async (ref, args: Record<string, never>) => {
     switch (getFunctionName(ref)) {
@@ -131,6 +132,33 @@ describe("path resolution", () => {
       expect(mocks.mutation).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    { name: "writeFiles", input: { files: [{ path: "src/App.tsx", content: "late" }] } },
+    { name: "editFile", input: { path: "src/App.tsx", edits: [{ oldText: "app", newText: "late" }] } },
+    { name: "deleteFiles", input: { paths: ["src/App.tsx"] } },
+  ])("fences a run-owned repair's $name even after its step has started", async ({ name, input }) => {
+    const messageId = "cancelled-message" as Id<"messages">;
+    const written: string[] = [];
+    const tool = repairTools({ ...opts, messageId, name: "repair", written }).find((tool) => tool.name === name)!;
+    // The server fence refuses the write even though the repair's AbortSignal is not aborted.
+    mocks.mutation.mockRejectedValueOnce(new Error("This run has stopped writing"));
+    expect(await tool.handler(input, ctx)).toContain("This run has stopped writing");
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ messageId });
+    expect(db.rows.find((row) => row.name === "App.tsx")?.content).toBe("app");
+    expect(written).toEqual([]);
+  });
+
+  it("passes the run fence into the write inside the tool step", async () => {
+    const messageId = "cancelled-message" as Id<"messages">;
+    mocks.mutation.mockRejectedValueOnce(new Error("This run has stopped writing"));
+    const result = await createUpdateFileTool({ ...opts, messageId }).handler(
+      { path: "src/App.tsx", content: "late" }, ctx,
+    );
+    expect(result).toContain("This run has stopped writing");
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ messageId });
+    expect(db.rows.find((row) => row.name === "App.tsx")?.content).toBe("app");
+  });
 
   it("updates, renames and deletes by path", async () => {
     expect(await createUpdateFileTool(opts).handler({ path: "src/App.tsx", content: "v2" }, ctx)).toBe(
@@ -632,5 +660,85 @@ describe("locked paths (#307)", () => {
     expect(buildProjectTreePromptSection(db.rows as unknown as ProjectFile[])).toContain(
       "Locked by the user, so writes to these and anything inside them are refused: src",
     );
+  });
+});
+
+describe("secret files", () => {
+  const CANARY = "CANARY_VALUE_123";
+  const REFUSAL = "is protected. This file holds secrets and is managed outside the agent's tools.";
+  const refusal = (path: string) => `Error: "${path}" ${REFUSAL}`;
+  const bypasses = [".env", ".ENV", "./.env", "a/../.env", "sub/.env.local", ".env.production", "sub\\.env.local", ".env ", ".env."];
+  // Paths the tools can't even parse ("a/../.env") are refused as invalid before the policy runs.
+  const expected = (path: string) => (normalizePath(path) === undefined ? "Invalid path" : REFUSAL);
+
+  beforeEach(() => {
+    db.rows.push(
+      { _id: "env", name: ".env", type: "file", content: `API_KEY=${CANARY}` },
+      { _id: "sub", name: "sub", type: "folder" },
+      { _id: "envLocal", name: ".env.local", type: "file", parentId: "sub", content: CANARY },
+      { _id: "example", name: ".env.example", type: "file", content: "API_KEY=" },
+    );
+  });
+
+  it.each(bypasses)("readFiles refuses %j without its content", async (path) => {
+    const result = (await createReadFilesTool(opts).handler({ paths: [path] }, ctx)) as string;
+    expect(result).toMatch(/^Error: /);
+    expect(result).toContain(expected(path));
+    expect(result).not.toContain(CANARY);
+  });
+
+  it("refuses by the path an id resolves to, and still reads the other files", async () => {
+    expect(await createReadFilesTool(opts).handler({ fileIds: ["envLocal"] } as never, ctx)).toBe(refusal("sub/.env.local"));
+    const result = (await createReadFilesTool(opts).handler({ paths: [".env", ".env.example", "src/App.tsx"] }, ctx)) as string;
+    expect(result).toBe(`${JSON.stringify([{ path: ".env.example", content: "API_KEY=" }, { path: "src/App.tsx", content: "app" }])}\n${refusal(".env")}`);
+    expect(await createUpdateFileTool(opts).handler({ fileId: "env", content: "x" } as never, ctx)).toBe(refusal(".env"));
+  });
+
+  it.each(bypasses)("every write tool refuses %j before writing", async (path) => {
+    const byPath = [
+      await createWriteFilesTool(opts).handler({ files: [{ path, content: "LEAK=1" }] }, ctx),
+      await createUpdateFileTool(opts).handler({ path, content: "LEAK=1" }, ctx),
+      await createEditFileTool(opts).handler({ path, edits: [{ oldText: CANARY, newText: "x" }] }, ctx),
+      await createDeleteFilesTool(opts).handler({ paths: [path] }, ctx),
+      await createRenameFileTool(opts).handler({ path, newName: "leak.txt" }, ctx),
+    ] as string[];
+    // These take a bare name, matched by the policy alone.
+    const byName = [
+      await createCreateFilesTool(opts).handler({ parentId: "", files: [{ name: path, content: "LEAK=1" }] }, ctx),
+      await createCreateFolderTool(opts).handler({ name: path, parentId: "" }, ctx),
+      await createRenameFileTool(opts).handler({ path: "src/App.tsx", newName: path }, ctx),
+    ] as string[];
+    for (const result of byPath) expect(result).toContain(expected(path));
+    for (const result of byName) expect(result).toContain(REFUSAL);
+    for (const result of [...byPath, ...byName]) {
+      expect(result).toMatch(/^Error: /);
+      expect(result).not.toContain(CANARY);
+    }
+    expect(mocks.mutation).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete a folder that holds a secret file", async () => {
+    expect(await createDeleteFilesTool(opts).handler({ paths: ["sub"] }, ctx)).toBe(
+      `${refusal("sub/.env.local")} Nothing was deleted.`,
+    );
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(filePaths()).toContain("sub/.env.local");
+  });
+
+  it("leaves other files writable", async () => {
+    expect(await createWriteFilesTool(opts).handler({ files: [{ path: "src/env.ts", content: "x" }] }, ctx)).toContain(
+      "Created: src/env.ts.",
+    );
+    expect(await createRenameFileTool(opts).handler({ path: ".env.example", newName: ".env.sample" }, ctx)).toBe(
+      'Renamed ".env.example" to ".env.sample" successfully',
+    );
+    expect(await createDeleteFilesTool(opts).handler({ paths: ["src"] }, ctx)).not.toContain(REFUSAL);
+  });
+
+  it("lists the names in the prompt, never the content", () => {
+    const tree = buildProjectTreePromptSection(db.rows as unknown as ProjectFile[]);
+    expect(tree).toContain("\n.env\n");
+    expect(tree).toContain("sub/.env.local");
+    expect(tree).not.toContain(CANARY);
   });
 });

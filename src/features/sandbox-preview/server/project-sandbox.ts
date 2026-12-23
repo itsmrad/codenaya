@@ -1,8 +1,10 @@
-import { Sandbox, type SandboxOpts } from "e2b";
 import { z } from "zod";
 
 import { killTreeCommand, SHORT_CALL_MS, stopDevServers } from "./dev-server";
-import { listCommands } from "./provider/helpers";
+import { DEFAULT_E2B_TEMPLATE } from "./provider/e2b";
+import { FALLBACK_LIST_TIMEOUT_MS, type FanoutHealth, listAll } from "./provider/fanout";
+import { listCommands, withDeadline } from "./provider/helpers";
+import { toPublicSandboxId } from "./provider/ids";
 import type { Sandbox as SeamSandbox, SandboxProvider } from "./provider/types";
 
 /**
@@ -14,10 +16,10 @@ import type { Sandbox as SeamSandbox, SandboxProvider } from "./provider/types";
  * The base image ships Node 20.9, too old for Vite 7 (#178). E2B_TEMPLATE
  * overrides the default Node 22 template built by `npm run e2b:template`.
  */
-export const SANDBOX_TEMPLATE = process.env.E2B_TEMPLATE?.trim() || "codenaya-node22";
+export const SANDBOX_TEMPLATE = process.env.E2B_TEMPLATE?.trim() || DEFAULT_E2B_TEMPLATE;
 
 if (!process.env.E2B_TEMPLATE?.trim()) {
-  console.warn("[project-sandbox] E2B_TEMPLATE unset; using codenaya-node22. Build it with npm run e2b:template");
+  console.warn(`[project-sandbox] E2B_TEMPLATE unset; using ${DEFAULT_E2B_TEMPLATE}. Build it with npm run e2b:template`);
 }
 
 /** Where project files are written inside the sandbox. */
@@ -53,52 +55,55 @@ export const MAX_LIVE_SANDBOXES = 3;
  */
 // ponytail: check-then-create, so simultaneous boots can overshoot by a few; the
 // sandbox rate limit bounds that. Use a Convex counter if it ever matters.
-export const atLiveSandboxCap = async (provider: SandboxProvider, userId: string) => {
-  const running = await provider.list({ metadata: { userId }, limit: MAX_LIVE_SANDBOXES });
+// A non-primary provider whose list fails is left out only while it is cooling down,
+// so during its outage a user can go over the cap by their sandboxes on it (ADR 0015).
+export const atLiveSandboxCap = async (providers: readonly SandboxProvider[], userId: string, health?: FanoutHealth) => {
+  // Each provider returns at most the cap, so the sum still answers "at the cap" exactly.
+  const running = await listAll(providers, { metadata: { userId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "cooling" });
   return running.length >= MAX_LIVE_SANDBOXES;
 };
 
 /**
  * Kills `userId`'s running previews of `projectId`, so reopening a project
  * replaces a preview whose tab closed without its DELETE instead of stacking
- * on it or hitting the cap (#492). Returns the killed sandbox ids.
+ * on it or hitting the cap (#492). Returns the killed sandboxes' prefixed ids.
  */
 // shortcut: an orphan whose project is never reopened lives until the E2B
-// timeout (SANDBOX_TIMEOUT_MS). Use a renewable lease if that ever matters.
+// timeout (SANDBOX_TIMEOUT_MS). Use a renewable lease if that ever matters. Best
+// effort: a non-primary provider whose list or kill fails is skipped and cooled, and
+// its sandboxes expire on their TTL. Only the ids actually killed are returned.
 export const killProjectPreviews = async (
-  provider: SandboxProvider,
+  providers: readonly SandboxProvider[],
   userId: string,
   projectId: string,
+  health?: FanoutHealth,
 ) => {
-  const running = await provider.list({ metadata: { userId, projectId }, limit: MAX_LIVE_SANDBOXES });
-  await Promise.all(running.map(({ id }) => provider.kill(id)));
-  return running.map(({ id }) => id);
+  const byId = new Map(providers.map((provider) => [provider.id, provider]));
+  // Only sandboxes a given provider listed can be killed through it; anything else is left alone.
+  const running = (await listAll(providers, { metadata: { userId, projectId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "failing" }))
+    .filter(({ provider }) => byId.has(provider));
+  const killed = await Promise.all(running.map(async ({ provider, id }) => {
+    const target = byId.get(provider);
+    if (!target) return false;
+    if (!health || provider === health.primary) {
+      await target.kill(id);
+      return true;
+    }
+    try {
+      await withDeadline(target.kill(id, { requestTimeoutMs: FALLBACK_LIST_TIMEOUT_MS }), FALLBACK_LIST_TIMEOUT_MS, "kill");
+      return true;
+    } catch {
+      health.cooldown.coolDown(provider);
+      console.warn(`[sandbox-provider] Could not kill a ${provider} preview; it expires on its TTL`);
+      return false;
+    }
+  }));
+  return running.filter((_, index) => killed[index]).map(({ provider, id }) => toPublicSandboxId(provider, id));
 };
-
-export const createProjectSandbox = (
-  opts: Pick<SandboxOpts, "apiKey" | "timeoutMs" | "metadata" | "network" | "requestTimeoutMs">,
-) => Sandbox.create(SANDBOX_TEMPLATE, opts);
 
 /** `files` under `dir`, as one `writeFiles` batch for the provider seam. */
 export const projectFileEntries = (files: ProjectFile[], dir = WORK_DIR) =>
   files.map((file) => ({ path: `${dir}/${file.path}`, data: file.content }));
-
-/**
- * One batched upload; E2B creates the parent directories. `timeLeft` bounds
- * each request by what is left of the caller's budget.
- */
-export const writeProjectFiles = async (
-  sandbox: Sandbox,
-  files: ProjectFile[],
-  dir = WORK_DIR,
-  timeLeft?: () => number,
-) => {
-  await sandbox.files.makeDir(dir, { requestTimeoutMs: timeLeft?.() });
-  await sandbox.files.write(
-    files.map((file) => ({ path: `${dir}/${file.path}`, data: file.content })),
-    { requestTimeoutMs: timeLeft?.() },
-  );
-};
 
 /**
  * Stops every command an earlier boot left running (install, dev server,

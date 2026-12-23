@@ -5,11 +5,12 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../../convex/_generated/api";
 import { Id } from "../../../../../convex/_generated/dataModel";
-import { findProjectFile, getProjectFiles, indexProjectFiles, lockedPathError } from "./paths";
+import { findProjectFile, getProjectFiles, indexProjectFiles, isSecretPath, lockedPathError, secretPathError } from "./paths";
 
 interface RenameFileToolOptions {
   projectId: Id<"projects">;
   internalKey: string;
+  messageId?: Id<"messages">;
 }
 
 // `fileId` is not offered to the model; it reads tool calls made before #292.
@@ -22,6 +23,7 @@ const paramsSchema = z.object({
 export const createRenameFileTool = ({
   projectId,
   internalKey,
+  messageId,
 }: RenameFileToolOptions) => {
   return createTool({
     name: "renameFile",
@@ -37,6 +39,8 @@ export const createRenameFileTool = ({
       }
 
       const { newName } = parsed.data;
+      // Into a protected name too, or a file the agent wrote would become one.
+      if (isSecretPath(newName)) return secretPathError(newName);
 
       try {
         return await toolStep?.run("rename-file", async () => {
@@ -47,6 +51,7 @@ export const createRenameFileTool = ({
           if (locked) return `Error: ${locked}`;
 
           await convex.mutation(api.system.renameFile, {
+            messageId,
             internalKey,
             projectId,
             fileId: found.file._id,

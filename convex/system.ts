@@ -18,6 +18,7 @@ import { closeOpenTasks } from "./agentTasks";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { appError } from "./errors";
+import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
 import { mergeMessageSteps } from "./messageSteps";
 import {
@@ -44,6 +45,8 @@ import {
   withoutContent,
   writeFileContent,
 } from "./fileContents";
+import { withoutPrivateFiles } from "./projectTransfer";
+import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
 import {
@@ -153,6 +156,7 @@ export const updateMessageContent = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    if ((await ctx.db.get("messages", args.messageId))?.status === "cancelled") return;
 
     // A run the loop guard stopped (#452) did not succeed either.
     await recordRunFinished(
@@ -210,6 +214,7 @@ export const updateMessageStatus = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    if ((await ctx.db.get("messages", args.messageId))?.status === "cancelled") return;
 
     if (args.status !== "processing") {
       await recordRunFinished(
@@ -379,12 +384,14 @@ export const getFileById = query({
 export const updateFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     fileId: v.id("files"),
     content: v.string(),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
 
     const file = await getProjectFile(ctx, args.projectId, args.fileId);
 
@@ -404,6 +411,7 @@ export const updateFile = mutation({
 export const createFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     name: v.string(),
     content: v.string(),
@@ -411,6 +419,7 @@ export const createFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
     if (await findSibling(ctx, { ...args, type: "file" })) {
@@ -437,6 +446,7 @@ export const createFile = mutation({
 export const createFiles = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     parentId: v.optional(v.id("files")),
     files: v.array(
@@ -448,6 +458,7 @@ export const createFiles = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
     const results: { name: string; fileId: string; error?: string }[] = [];
@@ -500,12 +511,14 @@ export const createFiles = mutation({
 export const createFolder = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     name: v.string(),
     parentId: v.optional(v.id("files")),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
     if (await findSibling(ctx, { ...args, type: "folder" })) {
@@ -530,12 +543,14 @@ export const createFolder = mutation({
 export const renameFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     fileId: v.id("files"),
     newName: v.string(),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
 
     const file = await getProjectFile(ctx, args.projectId, args.fileId);
     if (!file) {
@@ -562,11 +577,13 @@ export const renameFile = mutation({
 export const deleteFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     fileId: v.id("files"),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
 
     const file = await getProjectFile(ctx, args.projectId, args.fileId);
     if (!file) {
@@ -795,19 +812,25 @@ export const getCheckpointFilesWithUrls = query({
     projectId: v.id("projects"),
     checkpointId: v.id("checkpoints"),
   },
+  returns: v.array(v.object({
+    path: v.string(), type: v.union(v.literal("file"), v.literal("folder")),
+    content: v.optional(v.string()), storageId: v.optional(v.id("_storage")),
+    storageUrl: v.union(v.string(), v.null()),
+  })),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
 
     const checkpoint = await ctx.db.get("checkpoints", args.checkpointId);
     if (!checkpoint || checkpoint.projectId !== args.projectId) {
-      throw new Error("Checkpoint not found");
+      throw appError("NOT_FOUND", "Checkpoint not found");
     }
     const rows = await ctx.db
       .query("checkpointFiles")
       .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpoint._id))
-      .take(MAX_CHECKPOINT_FILES);
+      .take(MAX_CHECKPOINT_FILES + 1);
+    if (rows.length > MAX_CHECKPOINT_FILES) throw appError("LIMIT_EXCEEDED", "Checkpoint too large to transfer");
     return await Promise.all(
-      rows.map(async ({ path, type, content, storageId }) => ({
+      withoutPrivateFiles(rows).map(async ({ path, type, content, storageId }) => ({
         path,
         type,
         content,
@@ -818,6 +841,7 @@ export const getCheckpointFilesWithUrls = query({
   },
 });
 
+// Raw credential-scan input only: never feed exports, copies or builds from this query.
 export const getProjectFilesWithUrls = query({
   args: {
     internalKey: v.string(),
@@ -1432,6 +1456,7 @@ export const setSecretEnvVar = mutation({
       .first();
 
     const now = Date.now();
+    await bumpEnvGeneration(ctx, args.projectId);
 
     const sealed = {
       visibility: "secret" as const,
@@ -1864,6 +1889,7 @@ export const setPublicEnvVarInternal = mutation({
       .first();
 
     const now = Date.now();
+    await bumpEnvGeneration(ctx, args.projectId);
 
     if (existing) {
       await ctx.db.patch("projectEnvVars", existing._id, {

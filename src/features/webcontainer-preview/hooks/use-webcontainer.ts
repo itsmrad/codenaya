@@ -51,17 +51,12 @@ interface UseWebContainerProps {
    * instead, which runs server-side.
    */
   publicEnv?: Array<{ key: string; value: string }>;
-  settings?: {
-    installCommand?: string;
-    devCommand?: string;
-  };
 };
 
 export const useWebContainer = ({
   files,
   enabled,
   publicEnv,
-  settings,
 }: UseWebContainerProps) => {
   const [status, setStatus] = useState<
     "idle" | "booting" | "installing" | "running" | "error"
@@ -107,7 +102,6 @@ export const useWebContainer = ({
 
         const plan = bootPlan(
           buildFlatFileList(files).map((file) => file.path),
-          settings?.devCommand,
         );
         if (plan === "none") {
           throw new Error(NOTHING_TO_PREVIEW);
@@ -127,12 +121,22 @@ export const useWebContainer = ({
         const pinnedPackage = rootPackage?.content && pinViteForWebContainer(rootPackage.content);
         if (pinnedPackage) {
           await container.fs.writeFile("package.json", pinnedPackage);
-          appendOutput(
-            `WebContainer preview: using vite ${WEBCONTAINER_VITE_PINS.vite} + @vitejs/plugin-react ` +
-              `${WEBCONTAINER_VITE_PINS["@vitejs/plugin-react"]} (Vite 8 HMR is unreliable here; ` +
-              `the project's package.json is unchanged).\n`,
-          );
         }
+        // Same stream as `$ npm install` / `$ npm run dev`. The Logs panel is an
+        // xterm viewport of the tail, so a line written before install has scrolled
+        // out by the time it is read. Emit it under Vite's banner instead.
+        const pinNotice = pinnedPackage
+          ? `WebContainer preview: using vite ${WEBCONTAINER_VITE_PINS.vite} + @vitejs/plugin-react ` +
+            `${WEBCONTAINER_VITE_PINS["@vitejs/plugin-react"]} (Vite 8 HMR is unreliable here; ` +
+            `the project's package.json is unchanged).\n`
+          : null;
+        let pinNoticePending = Boolean(pinNotice);
+        let devTail = "";
+        const emitPinNotice = () => {
+          if (!pinNoticePending || !pinNotice) return;
+          pinNoticePending = false;
+          appendOutput(pinNotice);
+        };
 
         // Public environment variables only. This runs in the browser, so a secret
         // written here would be readable by the end user and by anyone they share
@@ -159,7 +163,7 @@ export const useWebContainer = ({
           appendOutput("No package.json found, serving index.html statically.\n");
         } else {
           // Parse install command (default: npm install)
-          const installCmd = settings?.installCommand || "npm install";
+          const installCmd = "npm install";
           const [installBin, ...installArgs] = installCmd.split(" ");
           appendOutput(`$ ${installCmd}\n`)
           const installProcess = await container.spawn(installBin, installArgs);
@@ -175,6 +179,8 @@ export const useWebContainer = ({
 
           if (installExitCode !== 0) {
             // The exit code arrives unsigned: -2 reads as 4294967294.
+            // No dev banner is coming; keep the pin visible next to the failure.
+            emitPinNotice();
             throw new Error(
               `${installCmd} failed with code ${installExitCode | 0}`
             );
@@ -185,7 +191,7 @@ export const useWebContainer = ({
         const devCmd =
           plan === "static"
             ? STATIC_SERVE_COMMAND
-            : settings?.devCommand || "npm run dev";
+            : "npm run dev";
         const [devBin, ...devArgs] = devCmd.split(" ");
         appendOutput(`\n$ ${devCmd}\n`);
         const devProcess = await container.spawn(devBin, devArgs);
@@ -194,6 +200,10 @@ export const useWebContainer = ({
           new WritableStream({
             write(data) {
               appendOutput(data);
+              if (!pinNoticePending) return;
+              // ANSI colour codes can split the banner across chunks.
+              devTail = (devTail + data).slice(-80);
+              if (devTail.includes("ready in")) emitPinNotice();
             },
           })
         );
@@ -209,8 +219,6 @@ export const useWebContainer = ({
     files,
     publicEnv,
     restartKey,
-    settings?.devCommand,
-    settings?.installCommand,
   ]);
 
   // Sync file changes (hot-reload)

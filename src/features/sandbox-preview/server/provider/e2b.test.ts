@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => {
   class SandboxError extends Error {}
   class RateLimitError extends SandboxError {}
   class TimeoutError extends SandboxError {}
+  class SandboxNotFoundError extends SandboxError {}
   class CommandExitError extends SandboxError {
     constructor(
       readonly exitCode: number,
@@ -15,9 +16,11 @@ const mocks = vi.hoisted(() => {
     }
   }
   return {
-    errors: { AuthenticationError, RateLimitError, TimeoutError, CommandExitError },
+    errors: { AuthenticationError, RateLimitError, TimeoutError, SandboxNotFoundError, CommandExitError },
     create: vi.fn(),
     connect: vi.fn(),
+    attach: vi.fn(),
+    fullInfo: vi.fn(),
     list: vi.fn(),
     kill: vi.fn(),
     deleteSnapshot: vi.fn(),
@@ -26,17 +29,18 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("e2b", () => ({
   ...mocks.errors,
-  Sandbox: {
+  Sandbox: Object.assign(vi.fn(function (opts: unknown) { return mocks.attach(opts); }), {
     create: mocks.create,
     connect: mocks.connect,
+    getFullInfo: mocks.fullInfo,
     list: mocks.list,
     kill: mocks.kill,
     deleteSnapshot: mocks.deleteSnapshot,
-  },
+  }),
 }));
 
-import { DEFAULT_E2B_TEMPLATE, createE2bProvider, e2bHandleOf } from "./e2b";
-import { SandboxConfigError, SandboxRateLimitError, SandboxTimeoutError } from "./types";
+import { DEFAULT_E2B_TEMPLATE, createE2bProvider } from "./e2b";
+import { SandboxConfigError, SandboxNotFoundError, SandboxRateLimitError, SandboxTimeoutError } from "./types";
 
 const fakeE2bSandbox = () => ({
   sandboxId: "sbx1",
@@ -121,10 +125,29 @@ describe("E2B provider", () => {
     expect(mocks.kill).toHaveBeenCalledWith("sbx1", { apiKey: "key_1" });
   });
 
+  it("inspects a running sandbox without a connect/resume or timeout mutation", async () => {
+    const endAt = new Date(Date.now() + 30_000);
+    mocks.fullInfo.mockResolvedValue({ state: "running", endAt, envdVersion: "0.5.2", sandboxDomain: "e2b.app", envdAccessToken: "envd-test" });
+    mocks.attach.mockReturnValue(fakeE2bSandbox());
+    expect((await provider.inspect!("sbx1", { requestTimeoutMs: 5000 })).id).toBe("sbx1");
+    expect(mocks.fullInfo).toHaveBeenCalledWith("sbx1", { apiKey: "key_1", requestTimeoutMs: 5000 });
+    expect(mocks.attach).toHaveBeenCalledWith({ apiKey: "key_1", requestTimeoutMs: 5000, sandboxId: "sbx1", envdVersion: "0.5.2", sandboxDomain: "e2b.app", envdAccessToken: "envd-test" });
+    expect(mocks.connect).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["paused", "expired"])("does not attach to or resume a %s sandbox", async state => {
+    mocks.fullInfo.mockResolvedValue({ state: state === "paused" ? "paused" : "running", endAt: new Date(Date.now() + (state === "expired" ? -1 : 30_000)) });
+    await expect(provider.inspect!("sbx1")).rejects.toBeInstanceOf(SandboxNotFoundError);
+    expect(mocks.attach).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
   it.each([
     [new mocks.errors.AuthenticationError("bad key"), SandboxConfigError],
     [new mocks.errors.RateLimitError("slow down"), SandboxRateLimitError],
     [new mocks.errors.TimeoutError("sandbox timeout"), SandboxTimeoutError],
+    [new mocks.errors.SandboxNotFoundError("Paused sandbox sbx1 not found"), SandboxNotFoundError],
   ])("maps %o to the seam's error", async (error, Expected) => {
     mocks.create.mockRejectedValue(error);
 
@@ -148,12 +171,14 @@ describe("E2B provider", () => {
       return { e2b, sandbox: await provider.connect("sbx1") };
     };
 
-    it("keeps the raw handle for the seam's E2B-only callers", async () => {
-      const { e2b, sandbox } = await connect();
+    it.each([["0.5.2", true], ["1.0.0", true], ["0.4.9", false], [undefined, undefined]])(
+      "says whether envd %s can snapshot", async (envdVersion, canSnapshot) => {
+        const { e2b, sandbox } = await connect();
+        e2b.getInfo.mockResolvedValue({ metadata: {}, endAt: new Date(0), envdVersion });
 
-      expect(e2bHandleOf(sandbox)).toBe(e2b);
-      expect(e2bHandleOf({ ...sandbox })).toBeNull();
-    });
+        expect((await sandbox.info()).canSnapshot).toBe(canSnapshot);
+      },
+    );
 
     it("resolves a non-zero exit with its code and output", async () => {
       const { e2b, sandbox } = await connect();
@@ -185,7 +210,6 @@ describe("E2B provider", () => {
       e2b.commands.kill.mockResolvedValue(true);
       e2b.commands.run.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
 
-      expect(e2bHandleOf(sandbox)).toBe(e2b);
       expect(await sandbox.listCommands!()).toEqual([command]);
       expect(e2b.commands.list).toHaveBeenCalledWith();
       await sandbox.listCommands!({ requestTimeoutMs: 5 });

@@ -103,7 +103,8 @@ export interface CreditUsage {
   dayUsed: number;
 }
 
-const startOfMonth = (now: number) => {
+/** The UTC calendar month containing `now`, which Free allowances reset on. */
+export const startOfUtcMonth = (now: number) => {
   const date = new Date(now);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
 };
@@ -120,7 +121,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * reset lazily, on the next read or charge, so there is no reset cron.
  */
 export function currentUsage(usage: CreditUsage | null, now: number): CreditUsage {
-  const periodStartsAt = startOfMonth(now);
+  const periodStartsAt = startOfUtcMonth(now);
   const dayStartsAt = startOfDay(now);
   return {
     periodStartsAt,
@@ -192,3 +193,22 @@ export const CREDIT_REFUSAL_MESSAGES: Record<CreditRefusal, string> = {
 };
 
 export const INSUFFICIENT_CREDITS_CODE = "insufficient_credits";
+
+/** Production always enforces; local development and tests retain their opt-in. */
+export const creditLimitsEnforced = () =>
+  process.env.NODE_ENV === "production" || process.env.CREDIT_LIMITS_ENFORCED === "true";
+
+export const MIN_SWARM_CREDITS = 20;
+export const SWARM_CREDIT_MESSAGE = "You need at least 20 credits to start a new swarm. You can also use your own key in Settings → AI providers.";
+
+export const PLATFORM_UNAVAILABLE_MESSAGE = "Platform AI is unavailable for this account. Check your account status or use your own key.";
+
+/** Uses the server's authoritative availability; never rebuilds balances from usage counters. */
+export function platformCreditRefusal(
+  view: { platformAllowed: boolean; creditsLeft: number; dayLeft: number | null },
+  minimum = 1,
+): string | null {
+  if (!view.platformAllowed) return PLATFORM_UNAVAILABLE_MESSAGE;
+  if (view.creditsLeft >= minimum) return null;
+  return CREDIT_REFUSAL_MESSAGES[view.dayLeft !== null && view.dayLeft < minimum ? "day_used_up" : "month_used_up"];
+}

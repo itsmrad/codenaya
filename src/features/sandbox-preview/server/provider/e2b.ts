@@ -3,6 +3,7 @@ import {
   CommandExitError,
   RateLimitError,
   Sandbox as E2bSandbox,
+  SandboxNotFoundError as E2bSandboxNotFoundError,
   TimeoutError,
 } from "e2b";
 
@@ -11,6 +12,7 @@ import {
   type RequestOptions,
   type Sandbox,
   SandboxConfigError,
+  SandboxNotFoundError,
   type SandboxProvider,
   SandboxRateLimitError,
   SandboxTimeoutError,
@@ -22,6 +24,7 @@ export const fromE2bError = (error: unknown): unknown => {
   if (error instanceof AuthenticationError) return new SandboxConfigError(message, { cause: error });
   if (error instanceof RateLimitError) return new SandboxRateLimitError(message, { cause: error });
   if (error instanceof TimeoutError) return new SandboxTimeoutError(message, { cause: error });
+  if (error instanceof E2bSandboxNotFoundError) return new SandboxNotFoundError(message, { cause: error });
   return error;
 };
 
@@ -33,14 +36,14 @@ const call = async <T>(request: () => Promise<T>): Promise<T> => {
   }
 };
 
+/** The E2B handle behind each seam sandbox, for the snapshot call. */
 const handles = new WeakMap<Sandbox, E2bSandbox>();
 
-/**
- * The raw E2B handle behind a seam sandbox, or null for another provider.
- * shortcut: only for `dev-server.ts` (typed to the E2B handle until PR1b moves it)
- * and the swarm's envd-version gate; delete once nothing needs it.
- */
-export const e2bHandleOf = (sandbox: Sandbox) => handles.get(sandbox) ?? null;
+/** Snapshots need envd 0.5.0 or later in the template. */
+const supportsSnapshots = (version: string) => {
+  const [major, minor] = version.split(".").map(Number);
+  return major > 0 || minor >= 5;
+};
 
 /** The seam's view of an E2B sandbox. */
 export const fromE2bSandbox = (sandbox: E2bSandbox): Sandbox => {
@@ -78,8 +81,8 @@ const wrap = (sandbox: E2bSandbox): Sandbox => ({
     )) as Sandbox["readFile"],
   previewUrl: async (port) => `https://${sandbox.getHost(port)}`,
   info: async (opts) => {
-    const { metadata, endAt } = await call(() => sandbox.getInfo(opts));
-    return { metadata, endAt };
+    const { metadata, endAt, envdVersion } = await call(() => sandbox.getInfo(opts));
+    return { metadata, endAt, canSnapshot: envdVersion ? supportsSnapshots(envdVersion) : undefined };
   },
   kill: async (opts) => {
     await call(() => sandbox.kill(opts));
@@ -117,6 +120,14 @@ export const createE2bProvider = (apiKey: string): SandboxProvider => {
     // Read per call, like project-sandbox's SANDBOX_TEMPLATE (which also warns once when it is unset).
     create: ({ image, ...opts }) => create(image ?? (process.env.E2B_TEMPLATE?.trim() || DEFAULT_E2B_TEMPLATE), opts),
     connect: (id, opts) => call(() => E2bSandbox.connect(id, { ...opts, apiKey })).then(fromE2bSandbox),
+    inspect: async (id, opts) => {
+      // getFullInfo is GET-only; connect would extend the timeout or resume a paused sandbox.
+      const info = await call(() => E2bSandbox.getFullInfo(id, { ...opts, apiKey }));
+      if (info.state !== "running" || info.endAt.getTime() <= Date.now()) throw new SandboxNotFoundError("Preview is not running");
+      return fromE2bSandbox(new E2bSandbox({ ...opts, apiKey, sandboxId: id,
+        envdVersion: info.envdVersion, envdAccessToken: info.envdAccessToken, sandboxDomain: info.sandboxDomain,
+      }));
+    },
     list: async ({ metadata, limit, requestTimeoutMs }) => {
       const running = await call(() =>
         E2bSandbox.list({ apiKey, requestTimeoutMs, limit, query: { metadata, state: ["running"] } }).nextItems(),

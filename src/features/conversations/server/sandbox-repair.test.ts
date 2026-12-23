@@ -10,7 +10,7 @@ vi.mock("e2b", async (importOriginal) => ({
 }));
 vi.mock("@/lib/convex-client", () => ({
   convex: {
-    // getProjectFilesWithUrls: root-level rows named by their whole path.
+    // getBuildFiles: root-level rows named by their whole path.
     query: vi.fn(async () =>
       [...convexFiles].map(([path, content], i) => ({ _id: `file_${i}`, name: path, type: "file", content })),
     ),
@@ -25,7 +25,7 @@ vi.mock("@/features/conversations/inngest/tools/read-files", () => ({
     ),
 }));
 vi.mock("@/features/conversations/inngest/tools/write-files", () => ({
-  createWriteFilesTool: () =>
+  createWriteFilesTool: vi.fn(() =>
     fakeTool("writeFiles", ({ files }: { files: Array<{ path: string; content: string }> }) => {
       // Paths under locked/ fail, as a locked file does (#307).
       const ok = files.filter(({ path }) => !path.startsWith("locked/"));
@@ -37,10 +37,10 @@ vi.mock("@/features/conversations/inngest/tools/write-files", () => ({
         `Updated: ${ok.map(({ path }) => path).join(", ")}.`,
         failed.length ? `Failed: ${failed.join(", ")}.` : "",
       ].filter(Boolean).join(" ");
-    }),
+    })),
 }));
 vi.mock("@/features/conversations/inngest/tools/edit-file", () => ({
-  createEditFileTool: () =>
+  createEditFileTool: vi.fn(() =>
     fakeTool("editFile", ({ path, edits }: { path: string; edits: Array<{ oldText: string; newText: string }> }) => {
       let content = convexFiles.get(path) ?? "";
       for (const { oldText, newText } of edits) {
@@ -49,25 +49,29 @@ vi.mock("@/features/conversations/inngest/tools/edit-file", () => ({
       }
       convexFiles.set(path, content);
       return `Edited ${path}`;
-    }),
+    })),
 }));
 vi.mock("@/features/conversations/inngest/tools/delete-files", () => ({
-  createDeleteFilesTool: () =>
+  createDeleteFilesTool: vi.fn(() =>
     fakeTool("deleteFiles", ({ paths }: { paths: string[] }) => {
       paths.forEach((path) => convexFiles.delete(path));
       return `Deleted ${paths.join(", ")}`;
-    }),
+    })),
 }));
 
 import { createTool, openai } from "@inngest/agent-kit";
 import { CommandExitError, type Sandbox as E2bSandbox } from "e2b";
 import { z } from "zod";
 
+import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 import { fromE2bSandbox } from "@/features/sandbox-preview/server/provider/e2b";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { VITE_REACT_STARTER } from "../inngest/vite-starter";
 import { type RepairEvent, parseBuildErrors, repairTools, verifyAndFix } from "./sandbox-repair";
+import { createWriteFilesTool } from "../inngest/tools/write-files";
+import { createEditFileTool } from "../inngest/tools/edit-file";
+import { createDeleteFilesTool } from "../inngest/tools/delete-files";
 import { trimBuildOutput } from "../inngest/tools/check-build";
 import {
   NEXT16_MODULE_NOT_FOUND,
@@ -194,9 +198,9 @@ const fakeSandbox = ({
           return answer(build(brokenIn(cwd), cwd, fs));
         }
         // The provider helpers' exists and remove.
-        const quoted = /^(test -e|rm -rf --) '(.*)'$/.exec(command);
+        const quoted = /^(test -e|rm -rf --) '([^']*)'/.exec(command);
         if (quoted) {
-          const path = quoted[2].replaceAll("'\\''", "'");
+          const path = quoted[2];
           if (quoted[1] === "test -e") return answer({ exitCode: fs.has(path) ? 0 : 1 });
           fs.delete(path);
           return answer({ exitCode: 0 });
@@ -291,6 +295,18 @@ afterEach(() => {
 });
 
 describe("verifyAndFix", () => {
+  it.each([undefined, "assistant-message" as Id<"messages">])(
+    "threads the optional message id %s through verify and repair without using runId",
+    async (messageId) => {
+      const sandbox = fakeSandbox();
+      modelReplies(...fixApp());
+      await run(sandbox, { runId: "inngest-run", messageId });
+      for (const factory of [createWriteFilesTool, createEditFileTool, createDeleteFilesTool]) {
+        expect(factory).toHaveBeenCalledWith(expect.objectContaining({ messageId }));
+      }
+    },
+  );
+
   it.each([
     {
       kind: "type",
@@ -574,6 +590,30 @@ describe("verifyAndFix", () => {
     expect(convexFiles.has("src/routeTree.gen.ts")).toBe(false);
   });
 
+  it("checks without repairing when maxAttempts is 0", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies();
+
+    const { result } = await run(sandbox, { maxAttempts: 0 });
+
+    expect(result).toMatchObject({ status: "failed", attempts: 0, filesChanged: [] });
+    expect(result.errors[0]).toMatchObject({ file: "src/App.tsx" });
+    expect(requests).toHaveLength(0);
+    expect(sandbox.builds).toHaveLength(1);
+  });
+
+  it("stops a check at the caller's deadline instead of its own 240 s budget (#649)", async () => {
+    const sandbox = fakeSandbox();
+    const requests = modelReplies();
+
+    const { result } = await run(sandbox, { deadline: Date.now() - 1 });
+
+    expect(result).toMatchObject({ status: "unverified", attempts: 0 });
+    expect(result.reason).toMatch(/could not finish/);
+    expect(sandbox.builds).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+  });
+
   it.each([
     ["the check cannot finish", () => fakeSandbox({ install: () => new Error("sandbox connection reset") })],
     ["the sandbox's files cannot be listed", () => fakeSandbox({ find: () => new Error("sandbox gone") })],
@@ -675,6 +715,46 @@ describe("verifyAndFix", () => {
       typeof target === "string" ? [target] : target.map((file) => file.path),
     );
     expect(written.filter((path) => path.endsWith(".env"))).toEqual([]);
+  });
+});
+
+describe("verifyAndFix redaction wiring", () => {
+  const ENCODED = Buffer.from(SECRET).toString("base64");
+
+  it("leaves out of the prompt a named file holding a base64-encoded value", async () => {
+    const sandbox = fakeSandbox({ extra: { "src/App.tsx": `${BROKEN_APP}export const key = "${ENCODED}";\n` } });
+    const requests = modelReplies(...fixApp());
+
+    await run(sandbox, { maxAttempts: 1 });
+
+    const prompt = JSON.stringify(requests[0].messages);
+    expect(prompt).toContain("TS2322");
+    expect(prompt).not.toContain("Current content of files the errors name");
+    expect(prompt).not.toContain(ENCODED);
+  });
+
+  it("redacts an encoded value from a failure's reason, keeping its fixed text", async () => {
+    const { result, events } = await run(fakeSandbox({ find: () => new Error(`find: ${ENCODED}`) }));
+
+    expect(result.reason).toBe("Could not read the sandbox's files (find: [redacted])");
+    expect(JSON.stringify(events)).not.toContain(ENCODED);
+  });
+
+  it("hides the check's output when the values are unknown", async () => {
+    const sandbox = fakeSandbox({ build: (_broken, dir) => ({ exitCode: 2, stderr: `${dir}/src/App.tsx(2,9): ${SECRET}` }) });
+
+    const { result, events } = await run(sandbox, { secrets: null, maxAttempts: 0 });
+
+    expect(result.errors).toEqual([{ message: REDACTION_UNAVAILABLE_NOTICE, kind: "build" }]);
+    expect(JSON.stringify({ result, events })).not.toContain("src/App.tsx(2,9)");
+  });
+
+  it("still reads a static failure as static when a 3-character value occurs in its prefix", async () => {
+    const sandbox = fakeSandbox({ extra: { "src/pages/Home.tsx": 'import { Chart } from "../components/Statistics";\n' } });
+
+    const { result } = await run(sandbox, { secrets: ["tic"], maxAttempts: 0 });
+
+    expect(result.errors).toEqual([expect.objectContaining({ kind: "static", message: expect.stringContaining("Statis[redacted]s") })]);
   });
 });
 

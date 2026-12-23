@@ -6,10 +6,12 @@ import { getAppError } from "@/lib/convex-error";
 
 import { api } from "../../../../../convex/_generated/api";
 import { Id } from "../../../../../convex/_generated/dataModel";
+import { isSecretPath, secretPathError } from "./paths";
 
 interface CreateFolderToolOptions {
   projectId: Id<"projects">;
   internalKey: string;
+  messageId?: Id<"messages">;
 }
 
 const paramsSchema = z.object({
@@ -20,6 +22,7 @@ const paramsSchema = z.object({
 export const createCreateFolderTool = ({
   projectId,
   internalKey,
+  messageId,
 }: CreateFolderToolOptions) => {
   return createTool({
     name: "createFolder",
@@ -39,6 +42,7 @@ export const createCreateFolderTool = ({
       }
 
       const { name, parentId } = parsed.data;
+      if (isSecretPath(name)) return secretPathError(name);
 
       try {
         return await toolStep?.run("create-folder", async () => {
@@ -64,6 +68,7 @@ export const createCreateFolderTool = ({
           let folderId;
           try {
             folderId = await convex.mutation(api.system.createFolder, {
+              messageId,
               internalKey,
               projectId,
               name,

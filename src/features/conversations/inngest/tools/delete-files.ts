@@ -5,11 +5,12 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../../convex/_generated/api";
 import { Id } from "../../../../../convex/_generated/dataModel";
-import { findProjectFile, getProjectFiles, indexProjectFiles, lockedPathError } from "./paths";
+import { findProjectFile, getProjectFiles, indexProjectFiles, isSecretPath, lockedPathError, secretPathError } from "./paths";
 
 interface DeleteFilesToolOptions {
   projectId: Id<"projects">;
   internalKey: string;
+  messageId?: Id<"messages">;
 }
 
 // `fileIds` is not offered to the model; it reads tool calls made before #292.
@@ -23,6 +24,7 @@ const paramsSchema = z
 export const createDeleteFilesTool = ({
   projectId,
   internalKey,
+  messageId,
 }: DeleteFilesToolOptions) => {
   return createTool({
     name: "deleteFiles",
@@ -52,12 +54,16 @@ export const createDeleteFilesTool = ({
             if ("error" in found) return found.error;
             const locked = lockedPathError(index, found.path, true);
             if (locked) return `Error: ${locked} Nothing was deleted.`;
+            // A folder's delete would take its secret files with it.
+            const secret = [...index.byPath.keys()].find((path) => path.startsWith(`${found.path}/`) && isSecretPath(path));
+            if (secret) return `${secretPathError(secret)} Nothing was deleted.`;
             targets.push(found);
           }
 
           const results: string[] = [];
           for (const { file, path } of targets) {
             await convex.mutation(api.system.deleteFile, {
+              messageId,
               internalKey,
               projectId,
               fileId: file._id,

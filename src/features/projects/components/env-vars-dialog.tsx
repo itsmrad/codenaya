@@ -2,7 +2,7 @@
 
 import ky, { HTTPError } from "ky";
 import { z } from "zod";
-import { useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { toast } from "sonner";
 import { useForm } from "@tanstack/react-form";
 import {
@@ -17,9 +17,8 @@ import {
   classifyEnvKey,
   isValidEnvKey,
 } from "@/features/integrations/env-keys";
-import { publicValueSecretRule } from "@/features/integrations/credential-guard";
+import { publicNameLooksSecret, publicValueSecretRule } from "@/features/integrations/credential-guard";
 import {
-  useDeleteEnvVar,
   useEnvVars,
   useSetPublicEnvVar,
 } from "@/features/integrations/hooks/use-integrations";
@@ -47,6 +46,7 @@ import { useProject } from "../hooks/use-projects";
 import { missingEnvVarsMessage } from "../utils/import-notice";
 
 const MASK = "••••••••";
+const PUBLIC_NAME_WARNING = "This name looks like a secret, but its public prefix means it will be visible in the browser. Use a name without the prefix and store it as a secret.";
 
 const formSchema = z.object({
   key: z
@@ -60,8 +60,8 @@ const formSchema = z.object({
  * Settings dialog for a project's environment variables.
  *
  * Public variables (NEXT_PUBLIC_*, VITE_*, …) go straight to Convex. Secrets are
- * sealed server-side by `/api/env-vars`, mirroring the agent's `setEnvVar` tool,
- * and are never sent back to the browser — only their masked preview is shown.
+ * sealed server-side by `/api/env-vars` and are never sent back to the browser —
+ * only their masked preview is shown. This is the only place values are entered.
  */
 interface EnvVarsDialogProps {
   projectId: Id<"projects">;
@@ -70,6 +70,8 @@ interface EnvVarsDialogProps {
 }
 
 export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogProps) => {
+  const warningIdBase = useId();
+  const keyWarningId = `${warningIdBase}-key-warning`;
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
 
   const project = useProject(projectId);
@@ -78,7 +80,6 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
     (name) => !envVars?.some((envVar) => envVar.key === name),
   );
   const setPublicEnvVar = useSetPublicEnvVar();
-  const deleteEnvVar = useDeleteEnvVar();
 
   const form = useForm({
     defaultValues: { key: "", value: "" },
@@ -123,9 +124,10 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
     });
   };
 
-  const handleDelete = async (id: Id<"projectEnvVars">, key: string) => {
+  const handleDelete = async (key: string) => {
     try {
-      await deleteEnvVar({ id });
+      // Through the route, which also stops previews still holding the value.
+      await ky.delete("/api/env-vars", { json: { projectId, key } });
       toast.success(`Deleted ${key}`);
     } catch {
       toast.error(`Unable to delete ${key}`);
@@ -159,18 +161,49 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
               {missingEnvVarsMessage(missingNames.length)}{" "}
               Select a name and enter its value to save it.
             </p>
-            <div className="max-h-40 overflow-y-auto divide-y rounded-md border">
-              {missingNames.map((name) => (
-                <div key={name} className="flex items-center gap-2 p-2 text-xs">
-                  <span className="min-w-0 flex-1 break-all font-mono">{name}</span>
-                  <Badge variant="outline">{classifyEnvKey(name) === "public" ? "Public" : "Secret"}</Badge>
-                  <Button size="sm" variant="ghost" aria-label={`Set ${name}`} onClick={() => {
-                    form.setFieldValue("key", name);
-                    form.setFieldValue("value", "");
-                    document.getElementById("env-var-value")?.focus();
-                  }}>Set value</Button>
-                </div>
-              ))}
+            <div className="relative">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Detected environment variable names"
+                className="max-h-56 overflow-y-auto divide-y rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {missingNames.map((name) => (
+                  <div key={name} className="flex flex-wrap items-center gap-2 p-2 text-xs">
+                    {/* <wbr> after each "_" so long names wrap at underscores, not mid-word. */}
+                    <span className="min-w-0 flex-1 break-words font-mono">
+                      {name.split("_").map((part, i) => (
+                        <Fragment key={i}>
+                          {i > 0 && (
+                            <>
+                              _<wbr />
+                            </>
+                          )}
+                          {part}
+                        </Fragment>
+                      ))}
+                    </span>
+                    <Badge variant="outline">{classifyEnvKey(name) === "public" ? "Public" : "Secret"}</Badge>
+                    <Button size="sm" variant="ghost" aria-label={`Set ${name}`} aria-describedby={publicNameLooksSecret(name) ? `${warningIdBase}-detected-${name}` : undefined} onClick={() => {
+                      form.setFieldValue("key", name);
+                      form.setFieldValue("value", "");
+                      document.getElementById("env-var-value")?.focus();
+                    }}>Set value</Button>
+                    {publicNameLooksSecret(name) && (
+                      <p id={`${warningIdBase}-detected-${name}`} role="note" className="w-full text-amber-700 dark:text-amber-400">
+                        {PUBLIC_NAME_WARNING}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {/* shortcut: fade stays visible at the end of the scroll, drop it once a scroll-end hook exists. */}
+              {missingNames.length > 4 && (
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-px bottom-px h-8 rounded-b-md bg-gradient-to-t from-background to-transparent"
+                />
+              )}
             </div>
           </div>
         )}
@@ -252,7 +285,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                   className="size-7 hover:text-destructive"
                   title="Delete"
                   aria-label={`Delete ${envVar.key}`}
-                  onClick={() => handleDelete(envVar._id, envVar.key)}
+                  onClick={() => handleDelete(envVar.key)}
                 >
                   <Trash2Icon className="size-3.5" />
                 </Button>
@@ -285,10 +318,16 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
                       aria-invalid={isInvalid}
+                      aria-describedby={publicNameLooksSecret(key) ? keyWarningId : undefined}
                       placeholder="NEXT_PUBLIC_API_URL"
                       className="font-mono"
                       autoComplete="off"
                     />
+                    {publicNameLooksSecret(key) && (
+                      <p id={keyWarningId} role="note" className="text-xs text-amber-700 dark:text-amber-400">
+                        {PUBLIC_NAME_WARNING}
+                      </p>
+                    )}
                     {isInvalid ? (
                       <FieldError errors={field.state.meta.errors} />
                     ) : (

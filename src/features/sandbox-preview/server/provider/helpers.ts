@@ -1,5 +1,5 @@
-import { killTreeCommand } from "../dev-server";
-import type { RequestOptions, RunOptions, Sandbox } from "./types";
+import { BOOT_COMMAND_ENV, DEV_COMMAND_ENV, PROXY_TARGET_ENV, killTreeCommand } from "../dev-server";
+import { type RequestOptions, type RunOptions, type Sandbox, type SandboxCommand, SandboxExitError, SandboxTimeoutError } from "./types";
 
 /**
  * Helpers every provider gets for free: they need only `run`, so an adapter
@@ -22,7 +22,7 @@ export interface SandboxProcess {
   envs: Record<string, string>;
 }
 
-const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+export const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /** One line per process: pid, ppid, cwd, then base64 of the NUL-separated cmdline and environ. */
 const LIST_PROCESSES =
@@ -53,29 +53,59 @@ export const listProcesses = async (sandbox: Sandbox, opts: RequestOptions = {})
   parseProcesses((await sandbox.run(LIST_PROCESSES, { ...opts, timeoutMs: 10_000 })).stdout);
 
 /**
- * The commands running in the sandbox. Without the provider's own list, every
- * process from /proc stands in: children too, each with its whole inherited
- * environment, so a restart from it passes more envs than the start did.
+ * A command the preview started, by the marker it set: the dev server, the proxy or
+ * the tagged install. Provenance, not command text: an unmarked `npm install` is not ours.
  */
-// shortcut: no adapter lacks listCommands yet; keep only tree roots when one does.
-export const listCommands = (sandbox: Sandbox, opts?: RequestOptions) =>
-  sandbox.listCommands ? sandbox.listCommands(opts) : listProcesses(sandbox, opts);
+const isBootCommand = ({ pid, cmd, envs }: SandboxProcess) =>
+  pid !== 1 && !/(^|\/)envd$/.test(cmd) &&
+  Boolean(envs[DEV_COMMAND_ENV] || envs[PROXY_TARGET_ENV] || envs[BOOT_COMMAND_ENV]);
+
+/**
+ * The boot's commands among /proc's processes, one per tree: a boot command whose
+ * parent is not one too. Never PID 1, envd or any other process, so resume
+ * cleanup can't kill the process manager or something it didn't start.
+ */
+export const commandRoots = (processes: SandboxProcess[]) => {
+  const byPid = new Map(processes.map((process) => [process.pid, process]));
+  return processes.filter((process) => {
+    const parent = byPid.get(process.ppid);
+    return isBootCommand(process) && !(parent && isBootCommand(parent));
+  });
+};
+
+/**
+ * The commands running in the sandbox. Without the provider's own list, the boot
+ * commands' /proc tree roots stand in, each with its whole inherited environment,
+ * so a restart from one passes more envs than the start did.
+ */
+export const listCommands = async (sandbox: Sandbox, opts?: RequestOptions): Promise<SandboxCommand[]> =>
+  sandbox.listCommands ? sandbox.listCommands(opts) : commandRoots(await listProcesses(sandbox, opts));
 
 /** SIGKILLs `pid` and everything under it (see killTreeCommand). */
 export const killTree = (sandbox: Sandbox, pid: number, opts: RequestOptions & { timeoutMs?: number } = {}) =>
   sandbox.run(killTreeCommand(pid), opts);
 
+/** True for a dangling symlink too, as E2B's files.exists is. */
 export const exists = async (sandbox: Sandbox, path: string, opts: RequestOptions = {}) =>
-  (await sandbox.run(`test -e ${quote(path)}`, opts)).exitCode === 0;
+  (await sandbox.run(`test -e ${quote(path)} || test -L ${quote(path)}`, opts)).exitCode === 0;
 
 export const remove = async (sandbox: Sandbox, path: string, opts: RequestOptions = {}) => {
   const result = await sandbox.run(`rm -rf -- ${quote(path)}`, opts);
   if (result.exitCode !== 0) throw new Error(`Could not remove ${path}: ${result.stderr.trim()}`);
 };
 
-/** `run`, but a non-zero exit throws, with E2B's own `commands.run` message ("exit status N"). */
+/** `run`, but a non-zero exit throws SandboxExitError, as E2B's own `commands.run` throws CommandExitError. */
 export const runOrThrow = async (sandbox: Sandbox, command: string, opts?: RunOptions) => {
   const result = await sandbox.run(command, opts);
-  if (result.exitCode !== 0) throw new Error(`exit status ${result.exitCode}`);
+  if (result.exitCode !== 0) throw new SandboxExitError(result);
   return result;
+};
+
+/** Rejects with a SandboxTimeoutError after `ms`. The underlying request is not aborted. */
+export const withDeadline = <T>(promise: Promise<T>, ms: number, what = "request"): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SandboxTimeoutError(`${what} timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 };

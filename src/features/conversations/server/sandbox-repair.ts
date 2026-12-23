@@ -9,11 +9,12 @@ import {
   toolResultError,
 } from "@/features/conversations/agent-steps";
 import { decodeJsonArgs } from "@/features/conversations/inngest/lib/json-args";
-import { checkProjectBuild, isSafeProjectPath, projectFramework, redact } from "@/features/conversations/inngest/tools/check-build";
+import { checkProjectBuild, isSafeProjectPath, projectFramework } from "@/features/conversations/inngest/tools/check-build";
 import { createDeleteFilesTool } from "@/features/conversations/inngest/tools/delete-files";
 import { createEditFileTool } from "@/features/conversations/inngest/tools/edit-file";
 import { createReadFilesTool } from "@/features/conversations/inngest/tools/read-files";
 import { createWriteFilesTool } from "@/features/conversations/inngest/tools/write-files";
+import { redact } from "@/features/integrations/server/env/stream-redactor";
 import { type ProjectFile, WORK_DIR } from "@/features/sandbox-preview/server/project-sandbox";
 import { exists, remove, runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
@@ -22,6 +23,7 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { isSecretPath } from "../../../../convex/secretFiles";
 
 /**
  * Build check and model repair for one caller-owned sandbox (SWARM workers,
@@ -76,9 +78,8 @@ const SKIPPED_DIRS = new Set([
 ]);
 /** Written by `vite build`: a repair edit would be overwritten, so repairs may not touch it. */
 const ROUTE_TREE = "src/routeTree.gen.ts";
-const isEnvFile = (path: string) => /(^|\/)\.env(\.|$)/.test(path);
 const readable = (path: string) =>
-  isSafeProjectPath(path) && !SKIPPED_DIRS.has(path.split("/")[0]) && !isEnvFile(path);
+  isSafeProjectPath(path) && !SKIPPED_DIRS.has(path.split("/")[0]) && !isSecretPath(path);
 
 export type BuildErrorKind = "static" | "install" | "type" | "build";
 export type BuildError = { file?: string; line?: number; message: string; kind: BuildErrorKind };
@@ -137,6 +138,8 @@ export type VerifyAndFixOptions = {
   /** For the Convex file tools the repair agent writes with. */
   internalKey: string;
   runId: string;
+  /** The assistant message owning these writes; independent repairs omit it. */
+  messageId?: Id<"messages">;
   /** Tells parallel workers' step and event ids apart. */
   agentTaskId?: string;
   /** The repair agent's model, built by the caller (`buildAgentKitModel`). */
@@ -147,8 +150,10 @@ export type VerifyAndFixOptions = {
    * remaining repairs use `fallback.model`.
    */
   fallback?: { model: Model; after: number };
-  /** Repairs, 1 to MAX_REPAIR_ATTEMPTS; anything else is clamped, and NaN means the maximum. */
+  /** Repairs, 0 (check only) to MAX_REPAIR_ATTEMPTS; anything else is clamped, and NaN means the maximum. */
   maxAttempts?: number;
+  /** Each check finishes by this time (epoch ms), so it cannot outlive the caller's own timeout. */
+  deadline?: number;
   /** Keep the errors this worker owns; what it drops can only yield `scoped-ok`. */
   filterErrors?: (errors: BuildError[]) => BuildError[];
   /** The paths the repair may write, edit or delete; a call naming any other is refused whole. */
@@ -161,8 +166,12 @@ export type VerifyAndFixOptions = {
    * invocation: an Inngest replay starts with the signal it is given then.
    */
   signal?: AbortSignal;
-  /** Redacted from every error, event and result. */
-  secrets?: string[];
+  /**
+   * Every value any process in `sandbox` could print, redacted from every error,
+   * event, result and prompt. Null when they could not be resolved, which hides
+   * that output; `[]` only for a sandbox that was given none.
+   */
+  secrets: readonly string[] | null;
   onEvent?: (event: RepairEvent) => void | Promise<void>;
   /** Called with each of the repair agent's model responses, e.g. to meter its usage; `onFallback` names the model. */
   onResponse?: (raw: string | undefined, onFallback: boolean) => Promise<void>;
@@ -259,17 +268,17 @@ export const parseBuildErrors = (text: string): BuildError[] => {
     : [{ message: body.join("\n") || head, kind: install ? "install" : "build" }];
 };
 
-const verify = async (connect: () => Promise<Sandbox>, dir: string, secrets: string[]): Promise<CheckOutcome> => {
+const verify = async (connect: () => Promise<Sandbox>, dir: string, secrets: readonly string[] | null, deadline?: number): Promise<CheckOutcome> => {
   let sandbox;
   let snap;
   try {
     sandbox = await connect();
     snap = await snapshot(sandbox, dir);
   } catch (error) {
-    const reason = `Could not read the sandbox's files (${error instanceof Error ? error.message : "unknown error"})`;
-    return { status: "unverified", errors: [], paths: [], reason: redact(reason, secrets) };
+    const reason = `Could not read the sandbox's files (${redact(error instanceof Error ? error.message : "unknown error", secrets)})`;
+    return { status: "unverified", errors: [], paths: [], reason };
   }
-  const text = await checkProjectBuild({ files: snap.files, paths: snap.paths, sandbox, sourceDir: dir, secrets });
+  const text = await checkProjectBuild({ files: snap.files, paths: snap.paths, sandbox, sourceDir: dir, secrets, deadline });
   const paths = [...snap.paths];
   if (text.startsWith(BUILD_VERIFIED)) return { status: "passed", errors: [], paths };
   // Anything else that is not an error (Build not checked) or an unfinished
@@ -287,12 +296,17 @@ const verify = async (connect: () => Promise<Sandbox>, dir: string, secrets: str
   };
 };
 
-/** The first few files the errors name: small ones holding none of the secrets. */
-const errorSources = (files: ProjectFile[], errors: BuildError[], secrets: string[]) => {
+/**
+ * The first few files the errors name: small ones the redactor leaves unchanged,
+ * so none holds a value in any encoding it matches. A file that does is left out
+ * rather than shown redacted: a repair that rewrote it whole from the redacted
+ * copy would replace the value with the placeholder.
+ */
+const errorSources = (files: ProjectFile[], errors: BuildError[], secrets: readonly string[] | null) => {
   const named = new Set(errors.flatMap(({ file }) => (file ? [file.replace(/^\.\//, "")] : [])));
   return files
     .filter(({ path, content }) =>
-      named.has(path) && content.length <= MAX_SOURCE_CHARS && !secrets.some((secret) => secret && content.includes(secret)))
+      named.has(path) && content.length <= MAX_SOURCE_CHARS && redact(content, secrets) === content)
     .slice(0, MAX_SOURCE_FILES);
 };
 
@@ -320,10 +334,11 @@ const succeededPaths = (tool: string, targets: string[], result: unknown) => {
  * they changed are pushed to `written`, on replays too.
  */
 export const repairTools = ({
-  projectId, internalKey, name, signal, allowedPaths, written,
+  projectId, internalKey, messageId, name, signal, allowedPaths, written,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
+  messageId?: Id<"messages">;
   name: string;
   signal?: AbortSignal;
   allowedPaths?: (path: string) => boolean;
@@ -358,9 +373,9 @@ export const repairTools = ({
   };
   return [
     scoped(createReadFilesTool({ projectId, internalKey })),
-    guarded(createWriteFilesTool({ projectId, internalKey })),
-    guarded(createEditFileTool({ projectId, internalKey })),
-    guarded(createDeleteFilesTool({ projectId, internalKey })),
+    guarded(createWriteFilesTool({ projectId, internalKey, messageId })),
+    guarded(createEditFileTool({ projectId, internalKey, messageId })),
+    guarded(createDeleteFilesTool({ projectId, internalKey, messageId })),
   ].map(decodeJsonArgs);
 };
 
@@ -370,10 +385,11 @@ export const repairTools = ({
  * `allowedPaths` are refused whole, as SWARM's own guard does.
  */
 const repair = async ({
-  projectId, internalKey, model, name, errors, paths, framework, sources = [], signal, allowedPaths, onResponse, written,
+  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, onResponse, written,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
+  messageId?: Id<"messages">;
   model: Model;
   name: string;
   errors: BuildError[];
@@ -390,7 +406,7 @@ const repair = async ({
     name,
     system: repairSystem(framework),
     model,
-    tools: repairTools({ projectId, internalKey, name, signal, allowedPaths, written }),
+    tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, written }),
     lifecycle: {
       onResponse: async ({ result }) => {
         await onResponse?.(result.raw);
@@ -433,7 +449,7 @@ const mirror = async (
   { projectId, internalKey }: { projectId: Id<"projects">; internalKey: string },
   paths: string[],
 ) => {
-  const rows = await convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId });
+  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
   const pathOf = buildPathIndex(rows);
   const byPath = new Map(rows.map((row) => [pathOf(row._id), row]));
   const opts = { requestTimeoutMs: SHORT_CALL_MS };
@@ -467,14 +483,16 @@ export const verifyAndFix = async ({
   projectId,
   internalKey,
   runId,
+  messageId,
   agentTaskId = "main",
   model,
   fallback,
   maxAttempts = MAX_REPAIR_ATTEMPTS,
+  deadline,
   filterErrors,
   allowedPaths,
   signal,
-  secrets = [],
+  secrets,
   onEvent,
   onResponse,
   step,
@@ -482,7 +500,7 @@ export const verifyAndFix = async ({
   const connect = typeof sandbox === "function" ? sandbox : async () => sandbox;
   const prefix = `${runId}:${agentTaskId}`;
   const cap = Number.isFinite(maxAttempts)
-    ? Math.min(Math.max(Math.trunc(maxAttempts), 1), MAX_REPAIR_ATTEMPTS)
+    ? Math.min(Math.max(Math.trunc(maxAttempts), 0), MAX_REPAIR_ATTEMPTS)
     : MAX_REPAIR_ATTEMPTS;
   const filesChanged = new Set<string>();
   let errors: BuildError[] = [];
@@ -491,7 +509,7 @@ export const verifyAndFix = async ({
   const durable = <T>(id: string, fn: () => Promise<T>) =>
     step ? (step(`${prefix}:${id}`, fn) as Promise<T>) : fn();
   const failure = (what: string, error: unknown) =>
-    redact(`${what} (${error instanceof Error ? error.message : "unknown error"})`, secrets);
+    `${what} (${redact(error instanceof Error ? error.message : "unknown error", secrets)})`;
   const emit = async (event: Omit<RepairEvent, "id">) => {
     await onEvent?.({ id: `${prefix}:${event.phase}:${event.attempt}`, ...event });
   };
@@ -514,7 +532,7 @@ export const verifyAndFix = async ({
     checked = undefined;
     if (!outcome) {
       await emit({ phase: "verify", attempt, status: "running" });
-      outcome = await durable(`verify:${attempt}`, () => verify(connect, dir, secrets));
+      outcome = await durable(`verify:${attempt}`, () => verify(connect, dir, secrets, deadline));
       errors = outcome.errors;
 
       if (outcome.status === "passed") {
@@ -547,7 +565,7 @@ export const verifyAndFix = async ({
     let crashed: string | undefined;
     try {
       written = await repair({
-        projectId, internalKey, model: escalation?.model ?? model, name: `${prefix}:repair:${attempt}`,
+        projectId, internalKey, messageId, model: escalation?.model ?? model, name: `${prefix}:repair:${attempt}`,
         errors: owned, paths: outcome.paths, framework: outcome.framework, sources: outcome.sources,
         signal, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
       });

@@ -160,6 +160,20 @@ export const catalogModelValidator = v.object({
 
 /** A credit account's plan (ADR 0011); see `PLANS` in `features/billing/plans.ts`. */
 export const planIdValidator = v.union(v.literal("free"), v.literal("pro"));
+export const billingModeValidator = v.union(v.literal("test_mode"), v.literal("live_mode"));
+export const billingPurchaseTermsValidator = v.object({
+  sku: v.union(v.literal("pro_monthly"), v.literal("top_up")),
+  catalogVersion: v.string(),
+  productId: v.string(),
+  quantity: v.number(),
+  credits: v.number(),
+});
+export const billingGrantKindValidator = v.union(v.literal("current_period"), v.literal("rollover"), v.literal("top_up"));
+export const billingResourceIdsValidator = v.object({
+  sessionId: v.optional(v.string()),
+  paymentId: v.optional(v.string()),
+  subscriptionId: v.optional(v.string()),
+});
 /** Who pays for a run (ADR 0011). Only "platform" runs cost credits. */
 export const runSourceValidator = v.union(v.literal("platform"), v.literal("promo"), v.literal("byok"));
 
@@ -344,10 +358,24 @@ export default defineSchema({
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
-    // Set while a read-only share link (/s/<token>) is on (#260): 128 random bits, hex.
+    // Bumped by every env change and project delete; a secret runtime is
+    // admitted only at the current value (convex/runtimeHandles.ts). Absent = 0.
+    envGeneration: v.optional(v.number()),
+    // Website-only share link: 128 random bits, hex; legacy /s URLs redirect.
     shareToken: v.optional(v.string()),
+    shareEnabled: v.optional(v.boolean()),
+    shareMode: v.optional(v.union(v.literal("snapshot"), v.literal("latest"))),
+    shareCheckpointId: v.optional(v.id("checkpoints")),
+    shareKeepLiveMinutes: v.optional(v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60))),
+    shareKeepLiveUntil: v.optional(v.number()),
+    publicPreview: v.optional(v.object({
+      lease: v.string(), revision: v.string(), desiredRevision: v.optional(v.string()), until: v.number(),
+      sandboxId: v.optional(v.string()), url: v.optional(v.string()),
+      ready: v.boolean(), failed: v.optional(v.boolean()),
+    })),
   })
     .index("by_owner", ["ownerId"])
+    .index("by_ownerId_and_publicPreview_until", ["ownerId", "publicPreview.until"])
     .index("by_shareToken", ["shareToken"]),
 
   /**
@@ -449,6 +477,8 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
     runModel: v.optional(runModelValidator),
+    // Execution-bound admission; absent on older or not-yet-started replies.
+    creditAdmission: v.optional(v.object({ runId: v.string(), limit: v.union(v.number(), v.null()), swarm: v.boolean() })),
     // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
@@ -472,6 +502,8 @@ export default defineSchema({
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
+    // Lets a completed worker replay its result without permitting a fresh execution.
+    workerRunId: v.optional(v.string()),
     messageId: v.id("messages"),
     projectId: v.id("projects"),
     status: agentTaskStatusValidator,
@@ -532,6 +564,14 @@ export default defineSchema({
     ),
     /** Picked for the landing page strip; set with `showcase.setFeatured`. */
     featured: v.optional(v.boolean()),
+    /**
+     * Set when the owner published past the secret scan with "Continue anyway"
+     * (#300): how many high-confidence findings, or null when the project was
+     * too large to scan. Never the values; private to the owner.
+     */
+    secretScanAcknowledged: v.optional(
+      v.object({ at: v.number(), findings: v.union(v.number(), v.null()) }),
+    ),
     publishedAt: v.number(),
     updatedAt: v.number(),
   })
@@ -788,6 +828,154 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_githubUserId", ["githubUserId"]),
 
+  // Financial tombstones survive the ordinary user/usage purge (ADR 0016).
+  billingCustomers: defineTable({
+    mode: billingModeValidator,
+    ownerTokenIdentifier: v.string(),
+    userId: v.string(),
+    customerId: v.optional(v.string()),
+    creationState: v.union(v.literal("preparing"), v.literal("unknown"), v.literal("ready")),
+    creationLeaseId: v.optional(v.string()),
+    // When checkout took `creationLeaseId`; a lease older than CUSTOMER_LEASE_STALE_MS may have created a customer.
+    creationLeasedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+    hold: v.optional(v.boolean()),
+    activeSubscriptionRef: v.optional(v.id("billingSubscriptions")),
+    pendingPurchaseRef: v.optional(v.id("billingPurchases")),
+    // One coordinator for every subscription, purchase and receipt on this customer.
+    generation: v.number(),
+    inputRevision: v.number(),
+    unresolvedReceipts: v.number(),
+    leaseId: v.optional(v.string()),
+    leaseExpiresAt: v.optional(v.number()),
+  })
+    .index("by_mode_and_ownerTokenIdentifier", ["mode", "ownerTokenIdentifier"])
+    .index("by_mode_and_customerId", ["mode", "customerId"])
+    .index("by_mode_and_userId", ["mode", "userId"]),
+
+  billingSubscriptions: defineTable({
+    customerRef: v.id("billingCustomers"),
+    mode: billingModeValidator,
+    subscriptionId: v.string(),
+    productId: v.string(),
+    status: v.union(v.literal("pending"), v.literal("active"), v.literal("cancelled"), v.literal("expired"), v.literal("quarantined")),
+    paidThrough: v.optional(v.number()),
+    serviceStart: v.optional(v.number()),
+    serviceEnd: v.optional(v.number()),
+    cancelAt: v.optional(v.number()),
+    graceUntil: v.optional(v.number()),
+    observedAt: v.optional(v.number()),
+    cancellationRecoveryRequired: v.optional(v.boolean()),
+  })
+    .index("by_mode_and_subscriptionId", ["mode", "subscriptionId"])
+    .index("by_customerRef_and_status", ["customerRef", "status"]),
+
+  billingPurchases: defineTable({
+    customerRef: v.id("billingCustomers"),
+    mode: billingModeValidator,
+    intentId: v.string(),
+    terms: billingPurchaseTermsValidator,
+    ...billingResourceIdsValidator.fields,
+    expiresAt: v.optional(v.number()),
+    // Host-checked hosted checkout URL from our own create response; returned only to its owner, never logged.
+    checkoutUrl: v.optional(v.string()),
+    state: v.union(v.literal("preparing"), v.literal("unknown"), v.literal("open"), v.literal("processing"), v.literal("settled"), v.literal("terminal"), v.literal("quarantined")),
+    cancellationRecoveryRequired: v.optional(v.boolean()),
+    principalMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    reversedMinor: v.optional(v.number()),
+    // Reversal bookkeeping (convex/billingReversals.ts): the gross total the ratio uses and the credits revoked so far.
+    totalMinor: v.optional(v.number()),
+    revokedCredits: v.optional(v.number()),
+  })
+    .index("by_mode_and_intentId", ["mode", "intentId"])
+    .index("by_mode_and_paymentId", ["mode", "paymentId"])
+    .index("by_mode_and_sessionId", ["mode", "sessionId"])
+    .index("by_customerRef_and_state", ["customerRef", "state"]),
+
+  billingEvents: defineTable({
+    // Absent for a verified receipt whose customer is not mapped yet; stored quarantined.
+    customerRef: v.optional(v.id("billingCustomers")),
+    mode: billingModeValidator,
+    webhookId: v.string(),
+    eventType: v.string(),
+    ...billingResourceIdsValidator.fields,
+    occurredAt: v.number(),
+    receivedAt: v.number(),
+    bodyDigest: v.string(),
+    state: v.union(v.literal("pending"), v.literal("processing"), v.literal("processed"), v.literal("quarantined"), v.literal("ignored")),
+    attempts: v.number(),
+    nextAttemptAt: v.number(),
+    generation: v.number(),
+    // "unsupported": a provider fact reconciliation cannot act on (unreadable, another customer's); for support.
+    quarantineReason: v.optional(v.union(v.literal("unmapped"), v.literal("digest_mismatch"), v.literal("retries_exhausted"), v.literal("unsupported"))),
+    // The payload's provider customer id, kept only on an unmapped receipt so a later binding can attach it.
+    providerCustomerId: v.optional(v.string()),
+  })
+    .index("by_mode_and_webhookId", ["mode", "webhookId"])
+    .index("by_mode_and_providerCustomerId_and_state", ["mode", "providerCustomerId", "state"])
+    .index("by_mode_and_paymentId_and_state", ["mode", "paymentId", "state"])
+    .index("by_customerRef_and_state_and_eventType", ["customerRef", "state", "eventType"])
+    .index("by_state_and_nextAttemptAt", ["state", "nextAttemptAt"])
+    .index("by_customerRef_and_state_and_nextAttemptAt", ["customerRef", "state", "nextAttemptAt"]),
+
+  /**
+   * A paid credit lot (ADR 0016), unique per (mode, sourceKey). `quantity` never
+   * changes; charges raise `consumed`, a rollover raises its source's
+   * `transferred`, and debt paid at grant time is `debtOffset`
+   * (`convex/billingGrants.ts`).
+   */
+  billingGrants: defineTable({
+    mode: billingModeValidator,
+    sourceKey: v.string(),
+    customerRef: v.id("billingCustomers"),
+    // The customer's Clerk subject, which keys creditAccounts.
+    userId: v.string(),
+    purchaseRef: v.optional(v.id("billingPurchases")),
+    kind: billingGrantKindValidator,
+    quantity: v.number(),
+    consumed: v.number(),
+    revoked: v.number(),
+    expiresAt: v.number(),
+    serviceStart: v.optional(v.number()),
+    serviceEnd: v.optional(v.number()),
+    transferred: v.optional(v.number()),
+    debtOffset: v.optional(v.number()),
+    // A rollover's source period lot, for later refund attribution.
+    sourceGrantRef: v.optional(v.id("billingGrants")),
+    // Set by every write that leaves nothing unspent, so spent lots stop counting
+    // toward MAX_ACTIVE_LOTS. Revocations must set it too.
+    exhausted: v.optional(v.literal(true)),
+    // Every lot of a fully refunded or lost-disputed purchase: it no longer makes a paid period.
+    fullyReversed: v.optional(v.literal(true)),
+  })
+    .index("by_mode_and_sourceKey", ["mode", "sourceKey"])
+    .index("by_purchaseRef", ["purchaseRef"])
+    .index("by_userId_and_mode_and_kind_and_expiresAt", ["userId", "mode", "kind", "expiresAt"])
+    .index("by_userId_and_mode_and_kind_and_exhausted_and_expiresAt", ["userId", "mode", "kind", "exhausted", "expiresAt"]),
+
+  /**
+   * One provider refund or dispute (or, later, a support hold) per (mode, providerId), from the
+   * latest fresh payment read (`convex/billingReversals.ts`). `countedMinor` never decreases; an
+   * active hold refuses checkouts but never blocks grants.
+   */
+  billingAdjustments: defineTable({
+    mode: billingModeValidator,
+    customerRef: v.id("billingCustomers"),
+    paymentId: v.string(),
+    purchaseRef: v.optional(v.id("billingPurchases")),
+    kind: v.union(v.literal("refund"), v.literal("dispute"), v.literal("support_hold")),
+    providerId: v.string(),
+    status: v.string(),
+    countedMinor: v.number(),
+    currency: v.optional(v.string()),
+    holdActive: v.boolean(),
+    observedAt: v.number(),
+  })
+    .index("by_mode_and_providerId", ["mode", "providerId"])
+    .index("by_mode_and_paymentId", ["mode", "paymentId"])
+    .index("by_customerRef_and_holdActive", ["customerRef", "holdActive"]),
+
   /**
    * A user's credit usage this month and today (ADR 0011). Created on the first
    * metered run; none means nothing used. Periods reset lazily on the next read
@@ -795,11 +983,24 @@ export default defineSchema({
    */
   creditAccounts: defineTable({
     userId: v.string(),
+    // A terminal/deleted pointer is replaced transactionally at the next admission.
+    activeSwarmMessageId: v.optional(v.id("messages")),
     plan: planIdValidator,
     periodStartsAt: v.number(),
     periodUsed: v.number(),
     dayStartsAt: v.number(),
     dayUsed: v.number(),
+    // Set only on billing-enabled accounts (ADR 0016): their charges also spend billingGrants.
+    paidCreditsVersion: v.optional(v.literal(1)),
+    // The billing mode whose lots those charges spend; set together with paidCreditsVersion.
+    paidCreditsMode: v.optional(billingModeValidator),
+    // Charged credits no paid lot covered; usage is never dropped instead.
+    creditDebt: v.optional(v.number()),
+    // A billing-enabled account's Free allocation for one UTC month, apart from
+    // the usage counters above (`features/billing/free-allocation.ts`).
+    freeMonthStartsAt: v.optional(v.number()),
+    freeUsed: v.optional(v.number()),
+    freeDebtOffset: v.optional(v.number()),
   }).index("by_userId", ["userId"]),
 
   /**
@@ -936,6 +1137,9 @@ export default defineSchema({
     ciphertext: v.optional(v.string()),
     iv: v.optional(v.string()),
     authTag: v.optional(v.string()),
+    // Recovery epoch the value was saved under (stage 7 stamps it on save and
+    // owner Restore only). The KMS re-wrap runner never changes it.
+    recoveryEpoch: v.optional(v.number()),
 
     maskedPreview: v.string(),
     // "integration" values were written by the agent while provisioning.
@@ -945,6 +1149,57 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_project_and_key", ["projectId", "key"]),
+
+  /**
+   * One per secret-bearing preview boot: registered before any value is
+   * injected, admitted only while the project's envGeneration still matches,
+   * and marked stale by the env change that outdates it (convex/runtimeHandles.ts).
+   */
+  runtimeHandles: defineTable({
+    projectId: v.id("projects"),
+    // Public sandbox id (`provider:id`), so a sweep can kill it through the seam.
+    sandboxId: v.string(),
+    generation: v.number(),
+    // stale: outdated by an env change, to be killed. revoke_failed: its kill
+    // failed; the project's secret runtime is denied until a kill succeeds.
+    state: v.union(
+      v.literal("pending"),
+      v.literal("running"),
+      v.literal("stale"),
+      v.literal("revoke_failed"),
+    ),
+  })
+    .index("by_projectId_and_state", ["projectId", "state"])
+    .index("by_sandboxId_and_state", ["sandboxId", "state"])
+    .index("by_state", ["state"]),
+
+  /**
+   * Values redacted from MCP tool results, held so the agent can store one as an
+   * env var by ref (`setEnvVarFromRef`) without seeing it. Bound to the project,
+   * owner and run that produced it. Sealed even when public; expires after an
+   * hour and is pruned by the approvals cron.
+   */
+  mcpEnvRefs: defineTable({
+    refId: v.string(),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    messageId: v.id("messages"),
+    // Decided by the server from the redaction rule, never by the model.
+    visibility: v.union(v.literal("public"), v.literal("secret")),
+    providerId: v.string(),
+    toolName: v.string(),
+    rule: v.string(),
+    // Sealed value, anchored on `refId`.
+    kekProvider: v.string(),
+    kekKeyId: v.string(),
+    wrappedDek: v.string(),
+    ciphertext: v.string(),
+    iv: v.string(),
+    authTag: v.string(),
+    expiresAt: v.number(),
+  })
+    .index("by_refId", ["refId"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   /**
    * In-flight OAuth authorization codes. Short-lived; pruned by cron.

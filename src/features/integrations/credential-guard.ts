@@ -6,6 +6,10 @@
  * must never log or return the matched text.
  */
 
+import { SECRET_NAME } from "../../lib/secret-name";
+
+import { classifyEnvKey } from "./env-keys";
+
 export const CREDENTIAL_TOKEN_PATTERNS: ReadonlyArray<{
   label: string;
   pattern: RegExp;
@@ -32,8 +36,11 @@ export const CREDENTIAL_TOKEN_PATTERNS: ReadonlyArray<{
   },
 ];
 
+// Bounded runs: unbounded ones backtrack quadratically over a long base64 or
+// minified line. Real schemes and users are far shorter; generated passwords
+// (tokens, long random strings) can run to a few hundred characters.
 export const DSN_PASSWORD_PATTERN =
-  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+):([^\s@/]+)@/gi;
+  /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{1,256}):([^\s@/]{1,1024})@/gi;
 
 /**
  * A generic token is only considered a credential when it follows an explicit
@@ -100,14 +107,20 @@ const PUBLIC_BY_DESIGN_RULES = new Set(["google", "jwt", "bearer"]);
 
 const JWT_PAYLOAD = /^eyJ[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/;
 
-function isServiceRoleJwt(value: string): boolean {
+/** A JWT's decoded claims, or `undefined` when the value is not a parseable JWT. */
+export function jwtClaims(value: string): Record<string, unknown> | undefined {
   const payload = JWT_PAYLOAD.exec(value)?.[1];
-  if (!payload) return false;
+  if (!payload) return undefined;
   try {
-    return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))).role === "service_role";
+    const claims: unknown = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    return claims && typeof claims === "object" ? (claims as Record<string, unknown>) : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function isServiceRoleJwt(value: string): boolean {
+  return jwtClaims(value)?.role === "service_role";
 }
 
 /**
@@ -123,4 +136,9 @@ export function publicValueSecretRule(value: string): string | undefined {
   return CREDENTIAL_TOKEN_PATTERNS.find(({ label, pattern }) =>
     !PUBLIC_BY_DESIGN_RULES.has(label) && new RegExp(pattern.source, pattern.flags).test(trimmed),
   )?.label;
+}
+
+/** Warns about secret-looking names that the bundler will expose publicly. */
+export function publicNameLooksSecret(name: string): boolean {
+  return classifyEnvKey(name) === "public" && SECRET_NAME.test(name);
 }

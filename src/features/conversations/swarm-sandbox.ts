@@ -11,7 +11,7 @@ import {
   WORK_DIR,
   projectFileEntries,
 } from "@/features/sandbox-preview/server/project-sandbox";
-import { e2bHandleOf } from "@/features/sandbox-preview/server/provider/e2b";
+import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { getDefaultProvider, getDefaultProviderOrNull } from "@/features/sandbox-preview/server/provider/registry";
 import {
   type Sandbox,
@@ -23,6 +23,7 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { withoutSecretFiles } from "../../../convex/secretFiles";
 import { type AgentStep, buildPathIndex } from "./agent-steps";
 import { WORKER_TIMEOUT_MS, ownsPath } from "./swarm";
 
@@ -40,8 +41,11 @@ const E2B_TEAM_SANDBOXES = 10;
 const SWARM_TEAM_BUDGET = 4;
 const DEFAULT_MAX_WORKER_SANDBOXES = 2;
 const FOUNDATION_TIMEOUT_MS = 5 * 60_000;
-/** Each verify can use the check's full 240 s budget, including the final recheck. */
-const CHECK_ROUND_MS = 4 * 60_000;
+/**
+ * One verify, including the final recheck: swarm builds take 115-130 s (check-build.ts).
+ * A slower check stops at the worker's own deadline (`deadline` below), not its 240 s budget.
+ */
+const CHECK_ROUND_MS = 150_000;
 /** Room for setup, syncing and model turns; a slow in-flight call can still overrun. */
 const SELF_CHECK_SLACK_MS = 60_000;
 /** Inside the foundation step's ~240 s, with room for create, write and snapshot. */
@@ -84,20 +88,14 @@ const overBudget = async (provider: SandboxProvider) => {
   return undefined;
 };
 
-/** Snapshots need envd 0.5.0 or later in the template. */
-const supportsSnapshots = (version: string) => {
-  const [major, minor] = version.split(".").map(Number);
-  return major > 0 || minor >= 5;
-};
-
-/** The project's text files from Convex, by path. */
+/** The project's text files from Convex, by path, without secret files. */
 const projectTextFiles = async (internalKey: string, projectId: Id<"projects">) => {
-  const rows = await convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId });
+  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
   const pathOf = buildPathIndex(rows);
-  return rows.flatMap((row): ProjectFile[] => {
+  return withoutSecretFiles(rows.flatMap((row): ProjectFile[] => {
     const path = row.type === "file" ? pathOf(row._id) : undefined;
     return path && typeof row.content === "string" ? [{ path, content: row.content }] : [];
-  });
+  }));
 };
 
 type SwarmMeta = SandboxMeta & { projectId: string; messageId: string; purpose: Purpose };
@@ -126,10 +124,11 @@ export const seedSwarmSnapshot = async ({
     sandbox = await createSwarmSandbox(
       provider, null, { projectId, messageId, purpose: "swarm-foundation" }, FOUNDATION_TIMEOUT_MS,
     );
-    // E2B only: the template's envd must be new enough to snapshot.
-    const handle = e2bHandleOf(sandbox);
-    if (handle && !supportsSnapshots((await handle.getInfo({ requestTimeoutMs: CALL_TIMEOUT_MS })).envdVersion)) return null;
-    await sandbox.writeFiles(projectFileEntries(await projectTextFiles(internalKey, projectId)));
+    if ((await sandbox.info({ requestTimeoutMs: CALL_TIMEOUT_MS })).canSnapshot === false) return null;
+    const files = await projectTextFiles(internalKey, projectId);
+    // An empty batch writes nothing, so the install still needs its directory.
+    if (files.length) await sandbox.writeFiles(projectFileEntries(files));
+    else await runOrThrow(sandbox, `mkdir -p ${WORK_DIR}`);
     const install = await sandbox.run(DEFAULT_INSTALL_COMMAND, {
       cwd: WORK_DIR, timeoutMs: INSTALL_TIMEOUT_MS, requestTimeoutMs: INSTALL_TIMEOUT_MS,
     });
@@ -184,9 +183,9 @@ const startWorkerSandbox = async ({
   // A worker already at its cost cap leaves the slot to the others.
   if (signal?.aborted) return { skipped: "cost budget" };
   const remaining = invokedAt + timeoutMs - Date.now();
+  // Each repair needs one more verify; with room for one verify only, it checks without repairing.
   const maxAttempts = Math.min(SELF_CHECK_ATTEMPTS, Math.floor((remaining - SELF_CHECK_SLACK_MS) / CHECK_ROUND_MS) - 1);
-  // verifyAndFix always allows at least one repair, which needs two verifies plus slack.
-  if (maxAttempts < 1) return { skipped: "time budget" };
+  if (maxAttempts < 0) return { skipped: "time budget" };
   let sandbox: Sandbox | undefined;
   try {
     const budget = await overBudget(provider);
@@ -273,9 +272,14 @@ export const selfCheckWorker = async ({
     projectId,
     internalKey,
     runId: messageId,
+    messageId,
     agentTaskId,
     model,
+    // Started from project files only, never variables or secret files: no value to print.
+    secrets: [],
     maxAttempts: started.maxAttempts,
+    // A check in flight stops before step.invoke's timeout, so the worker still returns its report.
+    deadline: invokedAt + timeoutMs - SELF_CHECK_SLACK_MS,
     filterErrors: ownedErrors(ownedPaths),
     allowedPaths: owns,
     onEvent,

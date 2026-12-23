@@ -8,7 +8,9 @@ import {
   projectFileEntries,
   projectFilesSchema,
 } from "@/features/sandbox-preview/server/project-sandbox";
+import { canonicalSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
+import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime } from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
   getOwnedSandbox,
@@ -16,6 +18,7 @@ import {
   waitForReinstall,
 } from "@/features/sandbox-preview/server/sandbox-registry";
 import {
+  BOOT_INSTALL_ENVS,
   DevServerStartError,
   fallbackDevStart,
   installWithDevServerStopped,
@@ -63,7 +66,17 @@ interface InstallQueue {
  */
 const installQueues = new Map<string, InstallQueue>();
 
-const installAfterBurst = async (sandboxId: string, install: Install) => {
+/** "abc" and "e2b:abc" are one sandbox, so they share one queue. Ids are validated first (see `notFound`). */
+const queueKey = (sandboxId: string) => canonicalSandboxIdOrNull(sandboxId) ?? sandboxId;
+
+/** The answer for a malformed, unknown or foreign id alike, so none can be told apart. */
+const notFound = () => Response.json({ error: "Sandbox not found" }, { status: 404 });
+
+/** A preview killed for holding outdated env values (runtime-fence.ts). */
+const revoked = () => Response.json({ error: REVOKED_RUNTIME_MESSAGE, code: "env_changed" }, { status: 409 });
+
+const installAfterBurst = async (publicId: string, install: Install) => {
+  const sandboxId = queueKey(publicId);
   let entry = installQueues.get(sandboxId);
   if (!entry) {
     const created: InstallQueue = {
@@ -109,12 +122,13 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   }
 
   const { sandboxId } = await params;
+  if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   try {
     const sandbox = await getOwnedSandbox(sandboxId, userId);
 
     if (!sandbox) {
-      return Response.json({ error: "Sandbox not found" }, { status: 404 });
+      return notFound();
     }
 
     forgetSandbox(sandboxId);
@@ -152,11 +166,14 @@ export async function POST(request: Request, { params }: RouteParams) {
   const { invalid } = await parseJsonBody(request, recoverySchema);
   if (invalid) return invalid;
   const { sandboxId } = await params;
+  if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
   try {
     const sandbox = await getOwnedSandbox(sandboxId, userId);
-    if (!sandbox) return Response.json({ error: "Sandbox not found" }, { status: 404 });
+    if (!sandbox) return notFound();
+    // Restarting its dev server would load the outdated values again.
+    if (await isRevokedRuntime(sandboxId)) return revoked();
     // A package.json sync may be queued but not yet visible in commands.list().
-    const status = installQueues.has(sandboxId) ? "busy" : await recoverEsbuild(sandbox);
+    const status = installQueues.has(queueKey(sandboxId)) ? "busy" : await recoverEsbuild(sandbox);
     return Response.json({ status });
   } catch {
     // Never return E2B exception text: it can contain the command's environment.
@@ -191,6 +208,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
 
   const { files, installCommand, devCommand } = data;
+  if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   const WORK_DIR = "/home/user/app";
 
@@ -198,7 +216,12 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     const sandbox = await getOwnedSandbox(sandboxId, userId);
 
     if (!sandbox) {
-      return Response.json({ error: "Sandbox not found" }, { status: 404 });
+      return notFound();
+    }
+    // A sync can restart the dev server, which would load the outdated values again.
+    if (await isRevokedRuntime(sandboxId)) {
+      forgetSandbox(sandboxId);
+      return revoked();
     }
 
     // One request for the whole batch instead of one per file.
@@ -229,6 +252,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
             const result = await sandbox
               .run(command, {
                 cwd: WORK_DIR,
+                envs: BOOT_INSTALL_ENVS,
                 timeoutMs: boundedTimeout(5 * 60 * 1000, budget.left()),
                 onStdout: observe,
                 onStderr: observe,

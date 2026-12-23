@@ -2,6 +2,7 @@
 
 import {
   useState,
+  useSyncExternalStore,
   useEffect,
   useLayoutEffect,
   useCallback,
@@ -15,11 +16,9 @@ import { Allotment } from "allotment";
 import { motion, useReducedMotion } from "motion/react";
 import {
   ChevronDownIcon,
-  Loader2Icon,
   TerminalSquareIcon,
   AlertTriangleIcon,
   RefreshCwIcon,
-  ExternalLinkIcon,
   RotateCwIcon,
   ServerIcon,
   BoxIcon,
@@ -30,7 +29,7 @@ import {
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
 import { useEsbuildRecovery } from "@/features/sandbox-preview/hooks/use-esbuild-recovery";
 import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webcontainer";
-import { PreviewSettingsPopover } from "@/features/sandbox-preview/components/preview-settings-popover";
+import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
 import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
 import { PreviewTerminal } from "@/features/sandbox-preview/components/preview-terminal";
@@ -105,7 +104,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
 import { previewEngineUrl } from "../utils/preview-engine";
@@ -123,6 +122,8 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
+
+const subscribeOrigin = () => () => {};
 
 type PreviewEngine = "sandbox" | "webcontainer";
 
@@ -165,10 +166,10 @@ export const PreviewView = ({
   onOpenEnvVars: () => void;
   onElementPicked: () => void;
 }) => {
+  const origin = useSyncExternalStore(subscribeOrigin, () => window.location.origin, () => "");
   const pathname = usePathname();
   const searchParams = useSearchParams();
   
-  const project = useProject(projectId);
   const files = useFilesWithContent(projectId);
   const [terminalChoice, setTerminalChoice] = usePreviewTerminal();
   // The output when Clear was pressed; kept here so it outlives Hide logs (#480).
@@ -181,8 +182,8 @@ export const PreviewView = ({
   const engineParam = searchParams.get("engine") as PreviewEngine | null;
   const requestedEngine = engineParam === "webcontainer" ? "webcontainer" : "sandbox";
   const framework = useMemo(
-    () => detectFrameworkFromFiles(files ? buildFlatFileList(files) : [], project?.settings?.devCommand),
-    [files, project?.settings?.devCommand],
+    () => detectFrameworkFromFiles(files ? buildFlatFileList(files) : []),
+    [files],
   );
   const sandboxOnly = needsSandbox(framework);
   const activeEngine = sandboxOnly ? "sandbox" : requestedEngine;
@@ -213,7 +214,6 @@ export const PreviewView = ({
     files,
     enabled: activeEngine === "sandbox" && !holdSandbox && !needsSandboxReload,
     projectId,
-    settings: project?.settings,
   });
 
   // WebContainer runs in this page, so it receives only variables already destined
@@ -225,11 +225,11 @@ export const PreviewView = ({
     files,
     enabled: activeEngine === "webcontainer" && !holdWebContainer,
     publicEnv,
-    settings: project?.settings,
   });
 
   const activeInstance = activeEngine === "sandbox" ? sandbox : webcontainer;
   const { status, previewUrl, error, restart, terminalOutput } = activeInstance;
+  const addressUrl = previewAddressUrl(origin, projectId, activeEngine, previewUrl);
   // Select mode (#227) is off whenever the app isn't running, so a restart never leaves it on.
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
@@ -721,58 +721,16 @@ export const PreviewView = ({
           <PreviewDeviceToggle device={device} onChange={setDevice} />
         </div>
 
-        {/* Narrow panels give the URL its own row. */}
-        <div className="order-last basis-full @md:order-none @md:basis-auto flex-1 min-w-0 h-9 flex items-center px-3 bg-muted/30 rounded-lg border border-border/50 text-xs text-muted-foreground truncate font-mono">
-          {isLoading && (
-            <div className="flex items-center gap-1.5">
-              <Loader2Icon className="size-3 animate-spin" />
-              {status === "booting" ? `Starting ${activeEngine}...` : "Installing..."}
-            </div>
-          )}
-          {previewUrl && <span className="truncate">{previewUrl}</span>}
-          {!isLoading && !previewUrl && !error && (
-            <span>{building ? WAITING_FOR_BUILD : "Ready to preview"}</span>
-          )}
-        </div>
+        <PreviewAddress
+          url={addressUrl}
+          running={Boolean(previewUrl)}
+          loadingLabel={isLoading ? (status === "booting" ? `Starting ${activeEngine}...` : "Installing...") : null}
+          waitingLabel={!error ? (building ? WAITING_FOR_BUILD : "Ready to preview") : null}
+        />
 
         <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-lg border border-border/50">
-          {/* A real link rather than window.open, so the browser treats it as a
-              plain navigation (no popup heuristics; middle-click and copy-link
-              work). The span carries the tooltip: a disabled button gets no hover. */}
-          <span
-            className="flex"
-            title={previewUrl ? "Open in new tab" : "Available once the preview is running"}
-          >
-            {previewUrl ? (
-              <Button
-                asChild
-                size="icon"
-                variant="ghost"
-                className="size-8 rounded-md hover:bg-muted"
-              >
-                <a
-                  href={previewUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Open in new tab"
-                >
-                  <ExternalLinkIcon className="size-4" />
-                </a>
-              </Button>
-            ) : (
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-8 rounded-md hover:bg-muted"
-                disabled
-                aria-label="Open in new tab"
-              >
-                <ExternalLinkIcon className="size-4" />
-              </Button>
-            )}
-          </span>
           <OpenOnPhonePopover
-            previewUrl={previewUrl}
+            previewUrl={previewUrl ? addressUrl : null}
             status={status}
             activeEngine={activeEngine}
           />
@@ -797,75 +755,67 @@ export const PreviewView = ({
           >
             <KeyRoundIcon className="size-4" />
           </Button>
-          <div className="px-1 flex items-center">
-            <PreviewSettingsPopover
-              projectId={projectId}
-              initialValues={project?.settings}
-              files={files}
-              onSave={restart}
-            />
-          </div>
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 relative">
-        {showTerminal ? (
+      <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+        <div className="flex-1 min-h-0 relative">
+          {/* Resize the logs pane without moving or remounting the preview. */}
           <Allotment
-            key="preview-with-terminal"
             vertical
             defaultSizes={[300, 150]}
           >
             <Allotment.Pane minSize={100}>
-              <div className="size-full pb-1.5">
+              <div className={cn("size-full", showTerminal && "pb-1.5")}>
                 {content}
               </div>
             </Allotment.Pane>
 
-            <Allotment.Pane minSize={100} maxSize={500} preferredSize={200}>
-              <div className="size-full pt-1.5">
-                <motion.div
-                  initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.15, ease: "easeOut" }}
-                  className={cn(
-                    "size-full rounded-xl bg-background border border-border/50 shadow-sm overflow-hidden flex flex-col",
-                    status === "error" && "ring-1 ring-destructive/40",
-                  )}
-                >
-                  <div className="h-9 flex items-center pl-4 pr-1.5 text-xs font-medium gap-2 text-muted-foreground border-b border-border/50 shrink-0 bg-muted/20">
-                    <TerminalSquareIcon className="size-4" />
-                    {/* Read-only output, so it isn't called a terminal (#480). */}
-                    Logs
-                    <PreviewStatusBadge status={status} />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                      aria-expanded={true}
-                      onClick={toggleTerminal}
-                    >
-                      Hide logs
-                      <ChevronDownIcon className="size-3.5" />
-                    </Button>
-                  </div>
-                  <PreviewTerminal
-                    output={logsAfterClear(terminalOutput, clearedLogs)}
-                    onClear={() => setClearedLogs(terminalOutput)}
-                  />
-                </motion.div>
-              </div>
+            <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
+              {showTerminal && (
+                <div className="size-full pt-1.5">
+                  <motion.div
+                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.15, ease: "easeOut" }}
+                    className={cn(
+                      "size-full rounded-xl bg-background border border-border/50 shadow-sm overflow-hidden flex flex-col",
+                      status === "error" && "ring-1 ring-destructive/40",
+                    )}
+                  >
+                    <div className="h-9 flex items-center pl-4 pr-1.5 text-xs font-medium gap-2 text-muted-foreground border-b border-border/50 shrink-0 bg-muted/20">
+                      <TerminalSquareIcon className="size-4" />
+                      {/* Read-only output, so it isn't called a terminal (#480). */}
+                      Logs
+                      <PreviewStatusBadge status={status} />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        aria-expanded={true}
+                        onClick={toggleTerminal}
+                      >
+                        Hide logs
+                        <ChevronDownIcon className="size-3.5" />
+                      </Button>
+                    </div>
+                    <PreviewTerminal
+                      output={logsAfterClear(terminalOutput, clearedLogs)}
+                      onClear={() => setClearedLogs(terminalOutput)}
+                    />
+                  </motion.div>
+                </div>
+              )}
             </Allotment.Pane>
           </Allotment>
-        ) : (
-          <div className="size-full flex flex-col gap-1.5">
-            <div className="flex-1 min-h-0">{content}</div>
-            <PreviewTerminalStrip
-              status={status}
-              output={terminalOutput}
-              placeholder={stripPlaceholder(Boolean(building), isLoading)}
-              onExpand={toggleTerminal}
-            />
-          </div>
+        </div>
+        {!showTerminal && (
+          <PreviewTerminalStrip
+            status={status}
+            output={terminalOutput}
+            placeholder={stripPlaceholder(Boolean(building), isLoading)}
+            onExpand={toggleTerminal}
+          />
         )}
       </div>
     </div>

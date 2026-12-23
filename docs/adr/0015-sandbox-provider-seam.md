@@ -10,7 +10,7 @@ Every cloud preview, `checkBuild`, build repair and swarm worker sandbox calls t
 `e2b` SDK directly, from about ten files (`project-sandbox.ts`, `api/sandbox/route.ts`,
 `api/sandbox/[sandboxId]/route.ts`, `sandbox-registry.ts`, `dev-server.ts`,
 `check-build.ts`, `build-repair.ts`, `sandbox-repair.ts`, `swarm-sandbox.ts`). We want
-to be able to move to another vendor (Blaxel, Daytona, ...) or fail over to one
+to be able to move to another vendor or fail over to one
 without rewriting those paths again. Two things the code relies on are
 security- or correctness-critical and must survive any vendor:
 
@@ -120,7 +120,9 @@ create retry (an ambiguous failure may already have created a sandbox), and at m
 one failover per boot. The original first error is rethrown unchanged if creation
 fails. An injected notice callback exposes the switch for future terminal wiring.
 Fanout includes enabled providers even during create cooldowns, carries provider ids
-for cleanup routing, and propagates list errors so a cap cannot undercount silently.
+for cleanup routing, and propagates the primary's list errors so a cap cannot undercount
+silently. A non-primary provider's list is tolerated as described under "Fan-out
+resilience" below.
 Use the existing seam's `maxSessionMs` to cap lifetime at one hour.
 
 TODO (privacy): update the subprocessor list BEFORE any non-E2B adapter ships;
@@ -152,3 +154,84 @@ Two optional `Sandbox` methods were added, both kept as they behave today:
 `findPreviewDevServer` and `restartDevServerIfDown` still accept the raw E2B handle that
 `check-build.ts` passes; PR2b drops that shim and `e2bHandleOf`. `createProjectSandbox`,
 `writeProjectFiles` and `SANDBOX_TEMPLATE` stay until the agent paths stop importing them.
+
+## PR2b status
+
+`e2bHandleOf` and the `asSeam` shim are gone: `check-build.ts` and `dev-server.ts`
+take only the seam's `Sandbox`.
+- **Swarm envd gate:** it now reads `SandboxInfo.canSnapshot`, which E2B sets from the
+  template's envd version.
+- **Dead code removed:** `createProjectSandbox` and `writeProjectFiles`.
+  `SANDBOX_TEMPLATE` derives from `DEFAULT_E2B_TEMPLATE` in `e2b.ts`.
+- **`runOrThrow`** throws `SandboxExitError`, with E2B's "exit status N" message and the result.
+- **`exists`** also counts a dangling symlink, like E2B's `files.exists`.
+
+`check-build.ts` still imports E2B's `SandboxError`: an aborted request arrives unmapped.
+
+## PR3b status
+
+**Still E2B-only.** `PROVIDER_IDS` is `["e2b"]`, and there is no other provider's
+adapter. With one provider, the only thing that differs is that a missing E2B key now
+gets the unknown-id answer instead of an error. Ids, cap counts, kills and creates are
+as before. The privacy page and SECURITY.md subprocessor text must change **before**
+any non-E2B adapter is enabled.
+
+The boot path is wired for more than one provider:
+- **Create.** `createSandbox` makes one create on `SANDBOX_PROVIDER` when
+  `SANDBOX_PROVIDER_FALLBACKS` is empty, with no cooldown. Otherwise it goes through
+  `createWithFailover` with a process-local cooldown, and prints the failover notice
+  to the boot terminal.
+- **Cap and kill.** The per-user cap and the project kill fan out over every
+  configured provider (`listAll`, with the same per-provider `limit`).
+- **Fan-out resilience.** A provider counts as configured once its keys are set,
+  listed in `SANDBOX_PROVIDER_FALLBACKS` or not, so the cap, the project kill and the
+  owner preview lookup all list on it. In those fan-outs (`listAll` with a policy from
+  `fanoutHealth`), each non-primary provider's `list` gets 5 s (`requestTimeoutMs` and
+  an outer deadline). If it fails or times out, it goes into the failover cooldown, so
+  creates skip it too. Then:
+  - the project kill and the preview lookup skip it and log the provider id. Killing
+    is best effort; that provider's sandboxes expire on their TTL. The same holds when
+    it lists a sandbox but then fails: a non-primary `kill` gets 5 s and a failure is
+    logged and cools the provider (its id is not reported as killed), and a
+    non-primary `inspect` error reads as "no preview";
+  - the cap skips it only while it is cooling down, and otherwise fails closed. A boot
+    with a project runs the kill first, which already cools a failing provider, so
+    only a project-less boot can fail on a failure not yet seen;
+  - the primary (`SANDBOX_PROVIDER`, E2B by default) always fails closed, as before.
+
+  **Accepted risk: bounded over-cap.** While a non-primary provider's list is failing,
+  a user can go over the `MAX_LIVE_SANDBOXES` cap by however many live sandboxes they
+  have on that provider (at most the cap). Each of those sandboxes lives at most one
+  hour. Each failure restarts the ten-minute cooldown, so the cap skip lasts as long as
+  the outage does. The excess stays bounded by the user's live sandboxes on that
+  provider (at most 3, each at most one hour), since creates skip a cooling provider.
+  The cooldown is per server instance (per warm function on Vercel): each instance
+  learns about an outage on its own, and a cold start begins with nothing cooling.
+  Cooling providers are still listed, so a hanging fallback adds about 5 s to every
+  preview lookup and up to 10 s to every new boot (kill, then cap) for the whole
+  outage. To drop a provider from the fan-out entirely, remove its keys; removing it
+  from `SANDBOX_PROVIDER_FALLBACKS` only stops creates on it.
+- **Public ids.** The client gets E2B's id unprefixed unless fallbacks are set
+  (`clientSandboxId`). An unprefixed id always means E2B, even when E2B isn't first.
+- **Lookup.** The cache and the install queues key every id canonically
+  (`<provider>:<id>`). `getOwnedSandbox` connects only on a configured provider and
+  answers `null` otherwise, the same as for an unknown id, so nothing can probe which
+  providers exist. The `info().metadata.userId` owner check is unchanged.
+- **`/proc` fallback.** `listCommands`' fallback keeps only tree roots and never PID 1.
+
+Not yet: build-repair and swarm create and look up on the default provider only, and
+there is no sticky provider per project.
+
+## Agent paths: check-build
+
+`checkBuild` takes a `SandboxPool` (`getSandboxPool` in `registry.ts`): the configured
+providers, `fanoutHealth` and `createSandbox`.
+- **Warm.** The owner's preview is looked up with `listAll` over every configured
+  provider, with the preview lookup's policy (a failing non-primary provider is skipped
+  and cooled). The build connects through the provider that listed the preview.
+  The `endAt` rule and the `{userId, projectId}` check are unchanged.
+- **Cold.** It creates through `createSandbox`, so failover and its cooldown apply. It
+  passes no image, so each adapter uses its own default. The kill is the handle's
+  own, so it goes to the provider that made the sandbox.
+- **E2B only.** With one provider and no fallbacks, the calls are what they were: one
+  list, one connect or one create, and one kill.

@@ -88,6 +88,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("boots and syncs files without manual command settings", async () => {
+  const boot = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "POST");
+  expect(JSON.parse(String(boot?.[1]?.body))).toEqual({
+    files: [{ path: "App.tsx", content: "boot" }],
+  });
+  edit("updated");
+  await vi.advanceTimersByTimeAsync(300);
+  expect(JSON.parse(String(patch.mock.calls[0][1]?.body))).toEqual({
+    files: [{ path: "App.tsx", content: "updated" }],
+  });
+});
+
 describe("sandbox dev server recovery (#776)", () => {
   it("waits for the current package sync before restarting and serializes the next edit", async () => {
     const inflight = deferred<Response>();
@@ -125,6 +137,27 @@ describe("sandbox dev server recovery (#776)", () => {
     await expect(recovery).resolves.toBe("restarted");
     await vi.advanceTimersByTimeAsync(300);
     expect(patch).toHaveBeenCalledTimes(1); // The flushed timer does not sync twice.
+  });
+
+  it("uses the current abort signal after a sync wait and drops recovery after unmount", async () => {
+    const inflight = deferred<Response>();
+    patch.mockReturnValueOnce(inflight.promise);
+    edit("first");
+    await vi.advanceTimersByTimeAsync(300);
+    const oldSignal = patch.mock.calls[0][1]?.signal;
+    const recovery = render().recoverDevServer();
+    render().restart();
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(oldSignal?.aborted).toBe(true);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "restarted" }));
+    inflight.resolve(Response.json({ success: true }));
+    await expect(recovery).resolves.toBe("restarted");
+    const signal = vi.mocked(fetch).mock.calls.at(-1)?.[1]?.signal;
+    expect(signal).not.toBe(oldSignal);
+    expect(signal?.aborted).toBe(false);
+    hooks.unmount();
+    await expect(render().recoverDevServer()).resolves.toBe("unavailable");
   });
 
   it("does not block later edits after a failed restart", async () => {

@@ -23,6 +23,7 @@ import {
   runModelLabel,
 } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
+import { minRunCredits } from "@/features/billing/credits";
 import {
   fromChoiceValue,
   toChoiceValue,
@@ -91,7 +92,7 @@ export const AgentModelSelect = ({
             size="sm"
             aria-label="Agent model"
             className={cn(
-              "h-7 min-w-0 max-w-64 gap-1 rounded-md px-2 text-xs dark:bg-transparent dark:hover:bg-accent",
+              "h-7 w-56 min-w-0 max-w-full gap-1 rounded-md px-2 text-xs dark:bg-transparent dark:hover:bg-accent",
               triggerClassName,
             )}
           >
@@ -112,7 +113,11 @@ export const AgentModelSelect = ({
             <PromptInputSelectItem
               key={model.id}
               value={toChoiceValue({ modelId: model.id })}
-              data-tag={model.vendor}
+              data-tag={
+                model.pricing
+                  ? `${model.vendor} · ~${minRunCredits(model.pricing)} cr`
+                  : model.vendor
+              }
               className={TAGGED_ITEM}
             >
               {icon(model.vendor)}

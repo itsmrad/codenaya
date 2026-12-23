@@ -1,7 +1,10 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork } from "@inngest/agent-kit";
 import { NonRetriableError } from "inngest";
 
-import { inngest } from "@/inngest/client";
+import { localCandidates, RESOLVE_SUFFIXES } from "@/features/sandbox-preview/utils/missing-references";
+import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
+import { INNGEST_PLAN_CONCURRENCY_LIMIT, inngest } from "@/inngest/client";
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { resolveWorkerModel } from "@/features/ai-providers/server/resolve-run-model";
@@ -10,8 +13,9 @@ import { costUsd, creditsForCost, usageOfResponse } from "@/features/billing/cre
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
-import { type AgentStep, runWrittenPaths, stepsFromResponse, stepsFromToolResults, turnHeartbeat } from "../agent-steps";
+import { type AgentStep, buildPathIndex, runWrittenPaths, stepsFromResponse, stepsFromToolResults, turnHeartbeat } from "../agent-steps";
 import {
+  FOUNDATION_PLACEHOLDER_MAX_CHARS, isFoundationPath, ownsPath,
   CHILD_WORKER_TIMEOUT_MS, MAX_SUBORCH_USD, MAX_SWARM_AGENTS, MAX_SWARM_DEPTH, MAX_WORKER_USD,
   SUBORCH_MAX_STEPS, SUBORCH_TIMEOUT_MS, WORKER_MAX_STEPS, WORKER_TIMEOUT_MS,
 } from "../swarm";
@@ -42,6 +46,8 @@ export interface SwarmWorkerEvent {
   ownerId: string;
   model: AgentModelChoice;
   planOverview: string;
+  /** Other tasks in this plan; absent on events queued before static ownership checks. */
+  siblingOwnedPaths?: string[];
   /** The user's request (already capped), context only: the worker builds just its task. */
   originalPrompt?: string;
   /** 1 for the orchestrator's tasks (the default), 2 for a sub-orchestrator's. */
@@ -74,7 +80,8 @@ export const swarmWorker = inngest.createFunction(
     id: "swarm-worker",
     // Room for every agent of processMessage's 2 runs per owner: step.invoke's timeout counts queue time.
     // The limit counts executing steps, and a sub-orchestrator waiting on step.invoke holds none.
-    concurrency: [{ key: "event.data.ownerId", limit: 2 * MAX_SWARM_AGENTS }],
+    // shortcut: capped at the plan limit, so extra workers queue; raise it with the Inngest plan.
+    concurrency: [{ key: "event.data.ownerId", limit: Math.min(2 * MAX_SWARM_AGENTS, INNGEST_PLAN_CONCURRENCY_LIMIT) }],
     // `event` is this run's trigger, `async` the cancel event. A cancel skips
     // onFailure; the board shows the task cancelled from its parent message.
     // `agent-task/cancel`: the orchestrator stops a worker whose step.invoke timed out.
@@ -96,12 +103,14 @@ export const swarmWorker = inngest.createFunction(
       }));
     },
   },
-  async ({ event, step }): Promise<SwarmWorkerResult> => {
-    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, originalPrompt, depth = 1 } = event.data as SwarmWorkerEvent;
+  async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
+    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
+    let startedNow = false;
     const task = await step.run("start-worker", async () => {
+      startedNow = true;
       try {
         return await convex.mutation(api.agentTasks.startTask, { internalKey, agentTaskId, parentMessageId, projectId });
       } catch (error) {
@@ -112,12 +121,29 @@ export const swarmWorker = inngest.createFunction(
     });
     if (!task) return { status: "error", summary: "The task no longer exists.", writtenPaths: [] };
 
+    const admission = creditLimitsEnforced() ? await convex.mutation(api.credits.workerAdmission, {
+      internalKey, messageId: parentMessageId, projectId, agentTaskId, runId,
+      legacyStarted: !startedNow && task.status === "running",
+    }) : null;
+    if (admission?.legacyResult) {
+      // A new execution cannot manufacture either cached step. Never resolve a model on this path.
+      await step.run("finish-worker", () => { throw new NonRetriableError("The legacy worker has no saved finish result."); });
+      const { summary, steps, selfCheck } = admission.legacyResult;
+      // Repair targets come from persisted filesChanged even if later sandbox sync/verification failed.
+      const repairedPaths = steps.filter(step => step.id.startsWith("self-check:") && step.kind === "tool" &&
+        step.tool === "editFile" && step.status === "error").flatMap(step => step.targets ?? []);
+      return { status: summary.startsWith("Unfinished (step or cost cap):") || summary.startsWith(OUT_OF_CREDITS_REPLY) ? "unfinished" : "done",
+        summary, writtenPaths: [...new Set([...runWrittenPaths(steps), ...repairedPaths])], ...(selfCheck ? { selfCheck } : {}) };
+    }
+    if ((admission && !admission.allowed) || (!admission && (task.status === "done" || task.status === "error"))) {
+      return { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] };
+    }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
-    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: model, role: task.role });
-    // shortcut: each worker snapshots the full balance, so a swarm can overshoot ~9x; add shared reservations to bound aggregate spend.
+    const runModel = await resolveWorkerModel({ internalKey, projectId, choice: admission?.runModel ?? model, role: task.role });
+    // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
-    const outOfCredits = () => creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
+    const outOfCredits = () => !admission?.continuation && creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
     let creditStopped = false;
     if (runModel.checkKey) {
       const { rejected } = await step.run("check-worker-key", runModel.checkKey);
@@ -146,7 +172,10 @@ export const swarmWorker = inngest.createFunction(
     let turn = 0;
     let cutOff = false;
     let unfinished = false;
-    const options = { internalKey, projectId, registry: createRegistryCheck() };
+    let staticChecked = false;
+    let staticFixNote = "";
+    let repairNeeds = "";
+    const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
     const sharedSystem = [CODING_AGENT_SYSTEM_PROMPT, subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE, tree, planOverview,
@@ -192,7 +221,9 @@ export const swarmWorker = inngest.createFunction(
         onStart: async ({ agent, prompt, history }) => {
           await recordSteps("worker-turn-start", []);
           const note = agent.name === SUMMARY_AGENT_NAME ? [{ type: "text" as const, role: "user" as const, content: creditStopped ? OUT_OF_CREDITS_NOTE : STEP_BUDGET_NOTE }] : [];
-          return { prompt, history: [...trimFileHistory(history ?? []), ...note], stop: false };
+          const fix = staticFixNote ? [{ type: "text" as const, role: "user" as const, content: staticFixNote }] : [];
+          staticFixNote = "";
+          return { prompt, history: [...trimFileHistory(history ?? []), ...note, ...fix], stop: false };
         },
         onResponse: async ({ agent, result }) => {
           decodeToolCalls(result.output);
@@ -204,8 +235,63 @@ export const swarmWorker = inngest.createFunction(
           if (cutOff) markCutOffCalls(result.output);
           return result;
         },
-        onFinish: async ({ result }) => {
+        onFinish: async ({ agent, result }) => {
           if (result.toolCalls.length) await recordSteps("worker-tool-results", stepsFromToolResults(result.toolCalls, Date.now()));
+          const finishing = result.output.some((m) => m.type === "text" && m.role === "assistant") &&
+            !result.output.some((m) => m.type === "tool_call") && !cutOff;
+          const written = new Set(runWrittenPaths([...recorded.values()]));
+          if (agent.name !== SUMMARY_AGENT_NAME && finishing && written.size && !staticChecked &&
+              turn < maxSteps - 1 && usage.costUsd < maxUsd && !outOfCredits()) {
+            staticChecked = true;
+            const problems = await step.run("worker-static-check", async () => {
+              try {
+                const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+                const pathOf = buildPathIndex(rows);
+                const paths = new Set<string>();
+                const files: { path: string; content: string }[] = [];
+                for (const row of rows) {
+                  const path = row.type === "file" ? pathOf(row._id) : undefined;
+                  if (!path) continue;
+                  paths.add(path);
+                  if (typeof row.content === "string") files.push({ path, content: row.content });
+                }
+                const shared = (path: string) => (path.startsWith("src/") && isFoundationPath(path)) ||
+                  path.startsWith("src/data/") || path.startsWith("src/components/shared/");
+                const sibling = (path: string) => ownsPath(siblingOwnedPaths ?? [], path);
+                const own = (path: string) => ownsPath(task.ownedPaths, path);
+                // Retain the manifest for projectChecks' Next.js skip; withhold uncertain export targets.
+                const checkFiles = files.filter((f) => f.path === "package.json" || own(f.path) ||
+                  (depth === 1 && siblingOwnedPaths !== undefined && !sibling(f.path) && shared(f.path) &&
+                    f.content.length > FOUNDATION_PLACEHOLDER_MAX_CHARS));
+                const findings = projectChecks(checkFiles, paths, written);
+                const missing = findings.filter((f) => f.checkId === "import").map((f) => f.message).filter((message) => {
+                  const file = files.find((f) => written.has(f.path) && message.endsWith(` (imported by ${f.path})`));
+                  if (!file) return false;
+                  const specifier = message.slice(0, -` (imported by ${file.path})`.length);
+                  const targets = localCandidates(file.path, specifier)?.flatMap((candidate) =>
+                    RESOLVE_SUFFIXES.map((suffix) => candidate + suffix)).filter((path) => /^(src|public)\//.test(path)) ?? [];
+                  // Old events and nested plans cannot prove that an outside path has no owner.
+                  return targets.some(own) || (depth === 1 && siblingOwnedPaths !== undefined && targets.length > 0 &&
+                    targets.every((path) => !sibling(path) && !shared(path)));
+                });
+                const exports = findings.filter((f) => f.checkId === "export" &&
+                  [...written].some((path) => f.message.startsWith(`${path}:`) || f.message.startsWith(`${path} imports `)))
+                  .map((f) => f.message);
+                return [...missing, ...exports].slice(0, 10);
+              } catch {
+                // Advisory only: a failed snapshot must not prevent the handoff.
+                return [];
+              }
+            });
+            if (problems.length) {
+              const firstSummary = result.output.flatMap((m) => m.type === "text" && m.role === "assistant"
+                ? [typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("")] : []).join("\n");
+              repairNeeds = splitSuggestions(firstSummary).content.match(/^NEEDS:[\s\S]*/m)?.[0].trim() ?? "";
+              staticFixNote = `Fix these before finishing (within your owned paths; report missing shared contracts in NEEDS):\n- ${problems.join("\n- ")}\n` +
+                "Read the shared contract files you use (src/types/*, src/data/*, src/components/shared/*) ONCE; verify exact field/export names and that your page's export matches src/App.tsx. " +
+                "Give the FULL final summary again, including any NEEDS: lines for dependencies, shared edits, or integration requirements.";
+            }
+          }
           return result;
         },
       },
@@ -228,7 +314,7 @@ export const swarmWorker = inngest.createFunction(
           unfinished = true;
           return summaryAgent;
         }
-        if (last && hasText && !hasCalls && !cutOff) return undefined;
+        if (last && hasText && !hasCalls && !cutOff && !staticFixNote) return undefined;
         // BYOK is unpriced, so only the step cap bounds it.
         if (callCount >= maxSteps - 1 || usage.costUsd >= maxUsd) {
           unfinished = true;
@@ -242,7 +328,8 @@ export const swarmWorker = inngest.createFunction(
     const raw = result.state.results.at(-1)?.output.flatMap((m) => m.type === "text" && m.role === "assistant"
       ? [typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("")] : []).join("\n").trim() ?? "";
     // The shared prompt asks for follow-up chips (#256); a worker's are never shown.
-    const reply = splitSuggestions(raw).content || "The worker finished without a summary.";
+    let reply = splitSuggestions(raw).content || "The worker finished without a summary.";
+    if (repairNeeds && !/^NEEDS:/m.test(reply)) reply += `\n${repairNeeds}`;
     const repairBudget = new AbortController();
     if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
     let repairTurn = 0;

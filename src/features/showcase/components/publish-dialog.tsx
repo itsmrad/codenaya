@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { convexErrorMessage } from "@/lib/convex-error";
+import { convexErrorMessage, getAppError } from "@/lib/convex-error";
 
 import {
   TECH_STACK_OPTIONS,
@@ -119,7 +119,7 @@ export const PublishDialog = ({
     await gate.guard(publishEntry);
   };
 
-  const publishEntry = async () => {
+  const publishEntry = async (acknowledgeSecretFindings: boolean) => {
     setSubmitting(true);
     try {
       await publish({
@@ -130,10 +130,16 @@ export const PublishDialog = ({
         techStack,
         designStyle,
         category,
+        acknowledgeSecretFindings,
       });
       toast.success("Published to showcase!");
       onOpenChange(false);
     } catch (err: unknown) {
+      // Too large for the server-side secret scan: the owner can still publish after confirming.
+      if (!acknowledgeSecretFindings && getAppError(err)?.reason === "scan_too_large") {
+        gate.confirmUnchecked(publishEntry);
+        return;
+      }
       toast.error(convexErrorMessage(err, "Failed to publish"));
     } finally {
       setSubmitting(false);

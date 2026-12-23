@@ -9,6 +9,7 @@ Production setup for the Next.js host, Convex, Clerk, E2B and Inngest. Variable 
 5. **E2B template.** Run `npm run e2b:template` with the production `E2B_API_KEY` and optional `E2B_TEMPLATE` (build and app default: `codenaya-node22`); set the same name on the host if customized. When unset the app warns and uses `codenaya-node22`; a missing template fails sandbox creation with E2B's not-found error. The template also warms the npm cache for the Next.js starter (ADR 0014); rebuild it when either starter's package.json changes.
 6. **Inngest Cloud.** Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on the host, leave `INNGEST_DEV` unset, and sync the app at `https://<your-domain>/api/inngest` (the Inngest Vercel integration does both automatically).
 
+7. **Priced platform catalog before traffic.** Configure Convex `ADMIN_EMAIL` for the admin’s verified Clerk email (optionally pin `ADMIN_USER_ID` to their Clerk user ID), then sign in and save the platform catalog through `/admin` with provider routes and real pricing for the default, Auto and swarm worker models. Configure a priced utility route, or let titles fall back to the priced coding model. Production enforces credit gates automatically and rejects unpriced agent routes with `model_pricing_unavailable`; the environment-only fallback catalog has no prices and is insufficient for platform agent traffic. BYOK remains independent.
 
 ## Sandbox provider selection (PR3a groundwork)
 
@@ -18,6 +19,20 @@ without their key (`E2B_API_KEY`) are skipped. Unknown ids are ignored with a
 warning that never includes environment values. These helpers are **not wired**
 into boot, cap or cleanup paths until PR3b; setting these variables has no effect yet.
 Session lifetime is bounded by one hour and the provider's `maxSessionMs`.
+
+A provider with its keys set is listed by the cap, project kill and preview lookup
+even when it is not in `SANDBOX_PROVIDER_FALLBACKS`. Each non-primary list gets 5 s.
+If it fails or times out, that provider goes into the ten-minute failover cooldown.
+The kill and the lookup skip it, and the cap skips it while it is cooling down. The
+primary still fails closed. A non-primary kill or inspect that fails is treated
+the same way. The cooldown is per server instance (per warm function on Vercel):
+each instance learns about an outage on its own, a cold start begins with nothing
+cooling, and every failure restarts the ten minutes, so the cap skip lasts as long
+as the outage. Accepted risk: during such an outage a user can go over the 3-preview
+cap by the sandboxes they have on the failing provider (at most 3, each live at most
+one hour), and a hanging fallback adds about 5 s to every preview lookup (ADR 0015,
+"Fan-out resilience"). To take a provider out during an outage, remove its keys,
+not just its fallback entry.
 
 TODO (privacy): update the subprocessor list BEFORE shipping any non-E2B adapter;
 the privacy page currently names E2B, and sandbox env secrets reach the provider.

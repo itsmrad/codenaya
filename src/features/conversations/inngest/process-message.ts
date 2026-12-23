@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
@@ -14,6 +15,7 @@ import {
   OUT_OF_CREDITS_NOTE,
   OUT_OF_CREDITS_REPLY,
   SWARM_DELEGATE_NUDGE,
+  envVarsPromptSection,
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { createSearchFilesTool } from './tools/search-files';
@@ -29,7 +31,7 @@ import { createDeleteFilesTool } from './tools/delete-files';
 import { createWriteFilesTool } from './tools/write-files';
 import { buildProjectTreePromptSection, getProjectFiles } from './tools/paths';
 import { createScrapeUrlsTool } from './tools/scrape-urls';
-import { createSetEnvVarTool } from './tools/set-env-var';
+import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
@@ -46,6 +48,7 @@ import { STUCK_FALLBACK_REPLY, createLoopGuard, stuckNote } from './loop-detecto
 import type { AgentModelChoice } from '../agent-models';
 import {
   type RunModel,
+  ModelChoiceError,
   ProviderKeyError,
   RUN_IMAGES_REFUSED_MESSAGE,
   isProviderKeyRejection,
@@ -73,6 +76,7 @@ import {
 import {
   createConvexApprovalGate,
   createConvexAuditSink,
+  createConvexEnvRefStore,
 } from '@/features/integrations/server/mcp/convex-approval';
 import {
   oauthConnectionNeedsRefresh,
@@ -99,12 +103,12 @@ import {
   markCutOffCalls,
   refuseCutOffCalls,
 } from './lib/output-limit';
-import { runCreditLimit } from "./lib/run-credit-limit";
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import {
   type MessageMode,
   PLAN_MODE,
+  SWARM_MODE,
   PLAN_MODE_PROMPT,
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
@@ -180,10 +184,11 @@ export const processMessage = inngest.createFunction(
       conversationId,
       projectId,
       message,
-      model,
-      mode,
+      model: requestedModel,
+      mode: requestedMode,
     } = event.data as MessageEvent;
-    const planMode = mode === PLAN_MODE;
+    let model = requestedModel;
+    let mode = requestedMode;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
@@ -203,6 +208,32 @@ export const processMessage = inngest.createFunction(
       throw new NonRetriableError("Conversation not found");
     }
 
+    // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
+    const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
+      internalKey, messageId, projectId, conversationId, runId, legacyStarted,
+    });
+    const budget: unknown = await step.run("get-run-credit-limit", async () => ({
+      version: 1, admission: creditLimitsEnforced() ? await claim() : null,
+    }));
+    let admittedLimit: number | null = null;
+    if (creditLimitsEnforced()) {
+      const current = budget as { version?: number; admission?: Awaited<ReturnType<typeof claim>> } | null;
+      const admission = current && typeof current === "object" && current.version === 1 && current.admission
+        ? current.admission : await step.run("claim-legacy-credit-admission", () => claim(true));
+      if (!admission.allowed) {
+        // A duplicate execution must never close or overwrite the admitted one.
+        if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
+          internalKey, messageId, content: admission.reason!, outcome: "error",
+        }));
+        return { success: false, messageId, conversationId };
+      }
+      model = admission.runModel;
+      mode = admission.mode;
+      admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
+    }
+
+    const planMode = mode === PLAN_MODE;
+
     // ─── Model and key ───
     //
     // Resolved in the function body, never in a step: a BYOK model closes over
@@ -217,7 +248,7 @@ export const processMessage = inngest.createFunction(
         choice: model && typeof model === "object" ? model : { modelId: model ?? "" },
       });
     } catch (error) {
-      if (!(error instanceof ProviderKeyError)) {
+      if (!(error instanceof ProviderKeyError) && !(error instanceof ModelChoiceError)) {
         throw error;
       }
       await step.run("ai-provider-key-unavailable", async () => {
@@ -231,8 +262,7 @@ export const processMessage = inngest.createFunction(
       return { success: false, messageId, conversationId };
     }
 
-    const creditLimit = await step.run("get-run-credit-limit", () =>
-      runCreditLimit(internalKey, projectId, runModel.metering.source));
+    const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
     let codingCostUsd = 0;
     const outOfCredits = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;
@@ -383,7 +413,7 @@ export const processMessage = inngest.createFunction(
       projectConnectionId: string;
       toolBaseline: Array<{ name: string; digest: string }>;
     }> = [];
-    // Project owner, needed by setEnvVar and the approval gate. Resolved from the
+    // Project owner, needed by checkBuild and the approval gate. Resolved from the
     // project row so those act on behalf of whoever owns the work.
     let mcpOwnerId: string | undefined;
     let projectInstructions: string | undefined;
@@ -391,8 +421,8 @@ export const processMessage = inngest.createFunction(
     let projectTheme: ProjectTheme | undefined;
 
     try {
-      // Fetched unconditionally: the owner is needed by setEnvVar, which is useful
-      // whether or not this project has any MCP connections.
+      // Fetched unconditionally: checkBuild needs the owner whether or not this
+      // project has any MCP connections.
       const project = await convex.query(api.system.getProjectById, {
         internalKey,
         projectId,
@@ -501,6 +531,10 @@ export const processMessage = inngest.createFunction(
             ? createConvexApprovalGate(mcpContext)
             : undefined,
           audit: mcpContext ? createConvexAuditSink(mcpContext) : undefined,
+          // Redacted values become refs bound to this run, for setEnvVarFromRef.
+          storeEnvRefs: mcpOwnerId
+            ? createConvexEnvRefStore({ internalKey, projectId, ownerId: mcpOwnerId, messageId })
+            : undefined,
           // Correlates the `[mcp]` log lines with this Inngest run.
           runId,
         });
@@ -605,6 +639,14 @@ export const processMessage = inngest.createFunction(
     const firstBuildNote = recoveryNote ?? STARTER_NOTES[app].firstBuild;
     // Start's rules ride only on Start runs; the static prompt stays lean for every other app.
     const startApp = app === "tanstack-start";
+    // Names only: the rows carry values, which must not reach the model.
+    const envVarNames = await convex
+      .query(api.system.getEnvVarsForSandbox, { internalKey, projectId })
+      .then((rows) => rows.map(({ key }) => key))
+      .catch((error) => {
+        console.error("[env-vars] could not read the project's variable names", error);
+        return undefined;
+      });
     const systemPrompt = [
       CODING_AGENT_SYSTEM_PROMPT,
       startApp ? TANSTACK_START_NOTE : "",
@@ -612,6 +654,7 @@ export const processMessage = inngest.createFunction(
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
+      envVarsPromptSection(envVarNames),
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
       planMode ? PLAN_MODE_PROMPT : "",
@@ -694,18 +737,19 @@ export const processMessage = inngest.createFunction(
       createListFilesTool({ internalKey, projectId }),
       createReadFilesTool({ projectId, internalKey }),
       createSearchFilesTool({ projectId, internalKey }),
-      createWriteFilesTool({ projectId, internalKey, registry }),
-      createUpdateFileTool({ projectId, internalKey, registry }),
-      createEditFileTool({ projectId, internalKey, registry }),
-      createCreateFilesTool({ projectId, internalKey, registry }),
-      createCreateFolderTool({ projectId, internalKey }),
-      ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey })] : []),
-      createRenameFileTool({ projectId, internalKey }),
-      createDeleteFilesTool({ projectId, internalKey }),
+      createWriteFilesTool({ projectId, internalKey, messageId, registry }),
+      createUpdateFileTool({ projectId, internalKey, messageId, registry }),
+      createEditFileTool({ projectId, internalKey, messageId, registry }),
+      createCreateFilesTool({ projectId, internalKey, messageId, registry }),
+      createCreateFolderTool({ projectId, internalKey, messageId }),
+      ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey, messageId })] : []),
+      createRenameFileTool({ projectId, internalKey, messageId }),
+      createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
       createScrapeUrlsTool(),
-      ...(mcpOwnerId
-        ? [createSetEnvVarTool({ projectId, ownerId: mcpOwnerId, internalKey })]
+      // Refs come only from MCP results, so the tool exists only alongside them.
+      ...(mcpOwnerId && mcpTools.length > 0
+        ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
       ...mcpTools,
@@ -1022,6 +1066,7 @@ export const processMessage = inngest.createFunction(
     const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? utility : undefined;
     const repair = repairNeeded && !outOfCredits()
       ? await repairBuild({
+          messageId,
           projectId,
           internalKey,
           runId,

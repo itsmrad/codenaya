@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { exists, killTree, listCommands, listProcesses, parseProcesses, remove } from "./helpers";
-import type { Sandbox } from "./types";
+import { exists, killTree, listCommands, listProcesses, parseProcesses, remove, runOrThrow } from "./helpers";
+import { type Sandbox, SandboxExitError } from "./types";
 
 const b64 = (...parts: string[]) => Buffer.from(parts.map((part) => `${part}\0`).join("")).toString("base64");
 
@@ -45,15 +45,25 @@ describe("helpers over run", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("falls back to every /proc process, children and inherited envs included, without one", async () => {
+  it("falls back to the roots of the preview's marked /proc processes, never PID 1, envd or an unmarked one", async () => {
+    const dev = ["CODENAYA_DEV_COMMAND=npm run dev", "PATH=/bin"];
+    const line = (pid: number, ppid: number, envs: string[], ...argv: string[]) =>
+      `${pid}\t${ppid}\t/\t${b64(...argv)}\t${envs.length ? b64(...envs) : ""}\n`;
     const { sandbox, run } = fakeSandbox({
-      stdout: `7\t1\t/\t${b64("bash", "-c", "npm run dev")}\t${b64("M=1", "PATH=/bin")}\n8\t7\t/\t${b64("node", "vite")}\t${b64("M=1", "PATH=/bin")}\n`,
+      stdout:
+        line(1, 0, [], "/sbin/init") +
+        line(5, 1, dev, "/usr/bin/envd") + // not PID 1, and even marked: never a command
+        line(7, 5, dev, "/bin/bash", "-l", "-c", "npm run dev") + // marked root
+        line(8, 7, dev, "node", "vite") + // marked child: its root stands for it
+        line(20, 1, ["PATH=/bin"], "sleep", "99") + // a stray root process
+        line(25, 1, ["PATH=/bin"], "/bin/bash", "-l", "-c", "npm install") + // an install we didn't start
+        line(30, 5, ["CODENAYA_BOOT_COMMAND=install"], "/bin/bash", "-l", "-c", "bash setup.sh") + // the tagged install
+        line(31, 30, ["CODENAYA_BOOT_COMMAND=install"], "bash", "setup.sh") +
+        line(40, 5, ["TARGET_PORT=3000"], "/bin/bash", "-l", "-c", "node /home/user/e2b-proxy.js"), // the proxy
     });
 
-    expect(await listCommands(sandbox)).toEqual([
-      { pid: 7, ppid: 1, cmd: "bash", args: ["-c", "npm run dev"], cwd: "/", envs: { M: "1", PATH: "/bin" } },
-      { pid: 8, ppid: 7, cmd: "node", args: ["vite"], cwd: "/", envs: { M: "1", PATH: "/bin" } },
-    ]);
+    expect((await listCommands(sandbox)).map(({ pid }) => pid)).toEqual([7, 30, 40]);
+    expect((await listCommands(sandbox))[0]).toMatchObject({ ppid: 5, envs: { CODENAYA_DEV_COMMAND: "npm run dev", PATH: "/bin" } });
     expect(run).toHaveBeenCalledWith(expect.stringContaining("/proc/[0-9]*"), { timeoutMs: 10_000 });
   });
 
@@ -74,11 +84,20 @@ describe("helpers over run", () => {
     expect(run.mock.calls[0][0]).toContain("tree 42");
   });
 
-  it("tells whether a path exists, quoting it", async () => {
+  it("tells whether a path exists, a dangling symlink included, quoting it", async () => {
     const { sandbox, run } = fakeSandbox({ exitCode: 1 });
 
     expect(await exists(sandbox, "/app/it's here")).toBe(false);
-    expect(run).toHaveBeenCalledWith(`test -e '/app/it'\\''s here'`, {});
+    expect(run).toHaveBeenCalledWith(`test -e '/app/it'\\''s here' || test -L '/app/it'\\''s here'`, {});
+  });
+
+  it("throws a non-zero exit as SandboxExitError with the result, E2B's message kept", async () => {
+    const result = { exitCode: 2, stdout: "out", stderr: "err" };
+    const failing = runOrThrow(fakeSandbox(result).sandbox, "false");
+
+    await expect(failing).rejects.toBeInstanceOf(SandboxExitError);
+    await expect(failing).rejects.toMatchObject({ message: "exit status 2", name: "SandboxExitError", result });
+    expect(await runOrThrow(fakeSandbox({ stdout: "ok" }).sandbox, "true")).toMatchObject({ exitCode: 0, stdout: "ok" });
   });
 
   it("removes a path and throws when rm fails", async () => {

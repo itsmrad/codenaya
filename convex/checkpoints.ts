@@ -6,6 +6,8 @@ import { runWrittenPaths } from "../src/features/conversations/agent-steps";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { withoutPrivateFiles } from "./projectTransfer";
+import { validateInternalKey } from "./internalKey";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import { projectChanges, validateComparisonPath } from "./checkpointComparison";
@@ -42,18 +44,24 @@ const MAX_LABEL_LENGTH = 140;
 export const MAX_CHECKPOINT_FILES = 2000;
 
 /** Each file of a project with its slash-separated path from the root. */
-function withPaths(files: Doc<"files">[]) {
+export function withPaths(files: Doc<"files">[]) {
   const byId = new Map(files.map((file) => [file._id, file]));
-  const paths = new Map<Id<"files">, string>();
-  const pathOf = (file: Doc<"files">): string => {
-    const cached = paths.get(file._id);
-    if (cached !== undefined) return cached;
+  const paths = new Map<Id<"files">, string | undefined>();
+  const pathOf = (file: Doc<"files">): string | undefined => {
+    if (paths.has(file._id)) return paths.get(file._id);
     const parent = file.parentId ? byId.get(file.parentId) : undefined;
-    const path = parent ? `${pathOf(parent)}/${file.name}` : file.name;
+    const parentPath = parent && pathOf(parent);
+    // Removing a folder logically deletes its subtree before scheduled cleanup.
+    const path = file.parentId
+      ? parentPath === undefined ? undefined : `${parentPath}/${file.name}`
+      : file.name;
     paths.set(file._id, path);
     return path;
   };
-  return files.map((file) => ({ file, path: pathOf(file) }));
+  return files.flatMap((file) => {
+    const path = pathOf(file);
+    return path === undefined ? [] : [{ file, path }];
+  });
 }
 
 /** All of a project's files; refuses a project too big to snapshot whole. */
@@ -77,7 +85,7 @@ const checkpointRows = (ctx: QueryCtx, checkpointId: Id<"checkpoints">) =>
     .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpointId));
 
 /** Deletes a checkpoint and any blob that only it was keeping alive. */
-async function deleteCheckpoint(
+export async function deleteCheckpoint(
   ctx: MutationCtx,
   checkpoint: Doc<"checkpoints">,
 ) {
@@ -146,8 +154,9 @@ export async function createCheckpoint(
     // Every snapshot prunes, so at most one is over the cap, two when the
     // previous snapshot kept a checkpoint past it.
     .take(MAX_CHECKPOINTS_PER_PROJECT + 2);
+  const project = await ctx.db.get("projects", args.projectId);
   for (const checkpoint of stale.slice(MAX_CHECKPOINTS_PER_PROJECT)) {
-    if (checkpoint._id !== args.keep) await deleteCheckpoint(ctx, checkpoint);
+    if (checkpoint._id !== args.keep && checkpoint._id !== project?.shareCheckpointId) await deleteCheckpoint(ctx, checkpoint);
   }
 
   return checkpointId;
@@ -189,11 +198,15 @@ export async function applyTree(
     .map(({ path }) => path);
 
   const kept = new Map<string, Doc<"files">>();
-  for (const { file, path } of live) {
-    if (!isUnder(path, removed)) {
+  const paths = new Map(live.map(({ file, path }) => [file._id, path]));
+  for (const file of files) {
+    const path = paths.get(file._id);
+    if (path !== undefined && !isUnder(path, removed)) {
       kept.set(path, file);
       continue;
     }
+    // Reconcile orphaned delete batches too; recreated parents get fresh ids,
+    // so queued cleanup of the old subtree cannot touch the restored tree.
     await writeFileContent(ctx, file, undefined);
     await ctx.db.delete("files", file._id);
     if (file.storageId) await releaseStorageIfUnreferenced(ctx, file.storageId);
@@ -255,7 +268,7 @@ async function restoreCheckpoint(
 /** Refuse large snapshots whole, leaving room for configuration reads and writes. */
 const MAX_FORK_BYTES = 4 * 1024 * 1024;
 
-/** Owner copies keep all saved files, just like Duplicate, including secret files. */
+/** Cross-project copies never carry secret files or runtime artifacts; local restore keeps both. */
 export async function copyCheckpointFiles(
   ctx: MutationCtx,
   checkpointId: Id<"checkpoints">,
@@ -270,7 +283,7 @@ export async function copyCheckpointFiles(
     }
     rows.push(row);
   }
-  await applyTree(ctx, targetId, rows);
+  await applyTree(ctx, targetId, withoutPrivateFiles(rows));
   const files = await ctx.db.query("files")
     .withIndex("by_project", (q) => q.eq("projectId", targetId))
     .take(MAX_CHECKPOINT_FILES);
@@ -346,6 +359,37 @@ export const restore = mutation({
   handler: async (ctx, args) => {
     const checkpoint = await getOwnedCheckpoint(ctx, args.checkpointId);
     await assertNoRunningAgent(ctx, checkpoint.projectId, "restoring");
+    const undoCheckpointId = await createCheckpoint(ctx, {
+      projectId: checkpoint.projectId,
+      label: "Before restore",
+      keep: checkpoint._id,
+    });
+    await restoreCheckpoint(ctx, checkpoint);
+    return undoCheckpointId;
+  },
+});
+
+/** Server cancel route: restore only a stopped run owned by the authenticated user. */
+export const restoreStoppedRun = mutation({
+  args: {
+    internalKey: v.string(),
+    ownerId: v.string(),
+    messageId: v.id("messages"),
+  },
+  returns: v.union(v.id("checkpoints"), v.null()),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const message = await ctx.db.get("messages", args.messageId);
+    if (!message) throw appError("NOT_FOUND", "Message not found");
+    await getOwnedProject(ctx, message.projectId, args.ownerId);
+    await assertNoRunningAgent(ctx, message.projectId, "restoring");
+    if (message.status !== "cancelled") {
+      throw appError("CONFLICT", "Stop the run before restoring");
+    }
+    const checkpoint = await ctx.db.query("checkpoints")
+      .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
+      .first();
+    if (!checkpoint) return null;
     const undoCheckpointId = await createCheckpoint(ctx, {
       projectId: checkpoint.projectId,
       label: "Before restore",

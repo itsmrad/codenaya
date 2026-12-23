@@ -39,7 +39,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => projectFiles,
-  "system:getProjectFilesWithUrls": () => [],
+  "files:getBuildFiles": () => [],
   "system:getEnvVarsForSandbox": () => [],
   "system:getProjectSkills": () => [],
   "swarm:getSwarmSettings": () => ({ enabled: swarmEnabled, platformMaxDepth: 2 }),
@@ -111,6 +111,7 @@ describe("processMessage swarm mode", () => {
     expect(outcome.finalType).toBe("function-resolved");
     const [first] = codingRequests(outcome.inferenceBodies);
     expect(first.tools?.map((tool) => tool.function.name)).toContain("delegateTasks");
+    expect(first.tools?.map((tool) => tool.function.name)).not.toContain("setEnvVar");
     expect(String(first.messages[0].content)).toContain("## Swarm mode");
     // The orchestrator sees the real multi-page request, and no blanket "too small to split" escape hatch.
     expect(JSON.stringify(first.messages)).toContain(PIZZERIA);
@@ -128,8 +129,8 @@ describe("processMessage swarm mode", () => {
     // Each owned path's parent folders exist before any worker starts; the path itself is its owner's.
     expect(mutationArgs("system:createFolder").map(({ name }) => name)).toEqual(["src", "components"]);
     expect(outcome.invocations).toEqual([
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_0", parentMessageId: "m1", ownerId: "user_1" }) }, timeout: "12m" }),
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_1" }) } }),
+      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_0", parentMessageId: "m1", ownerId: "user_1", siblingOwnedPaths: ["src/components/nav.tsx"] }) }, timeout: "9m" }),
+      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_1", siblingOwnedPaths: ["src/pages"] }) } }),
     ]);
 
     const [report] = toolResults(outcome.inferenceBodies);
@@ -167,7 +168,7 @@ describe("processMessage swarm mode", () => {
     ]);
     expect(outcome.invocations).toEqual([
       expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_0", depth: 1 }) }, timeout: "25m" }),
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_1", depth: 1 }) }, timeout: "12m" }),
+      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "task_1", depth: 1 }) }, timeout: "9m" }),
     ]);
     expect(toolResults(outcome.inferenceBodies)[0]).toContain("Files written: src/pages/home.tsx, src/pages/about.tsx");
   });

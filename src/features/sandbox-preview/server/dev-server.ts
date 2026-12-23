@@ -1,18 +1,16 @@
-import type { Sandbox as E2bSandbox } from "e2b";
 import { appendHostFlag, detectFrameworkFromFiles } from "../utils/dev-command";
-import { fromE2bSandbox } from "./provider/e2b";
 import { listCommands, runOrThrow } from "./provider/helpers";
 import type { Sandbox, SandboxCommand } from "./provider/types";
-
-/** check-build still passes the raw E2B handle to the two helpers it uses. */
-// shortcut: PR2b drops this once check-build passes the seam's Sandbox.
-const asSeam = (sandbox: Sandbox | E2bSandbox): Sandbox => ("commands" in sandbox ? fromE2bSandbox(sandbox) : sandbox);
 
 /**
  * Set on the dev server's process to its own command line, so any server
  * instance can find it in `listCommands()` and start it again the same way.
  */
 export const DEV_COMMAND_ENV = "CODENAYA_DEV_COMMAND";
+
+/** Tags the install the preview runs, so a provider without its own command list can still find and stop it. */
+export const BOOT_COMMAND_ENV = "CODENAYA_BOOT_COMMAND";
+export const BOOT_INSTALL_ENVS = { [BOOT_COMMAND_ENV]: "install" };
 
 /** Written at boot by the POST route; its TARGET_PORT is the dev server's port. */
 export const PROXY_SCRIPT_PATH = "/home/user/e2b-proxy.js";
@@ -189,13 +187,14 @@ export const installWithDevServerStopped = async <T>(
 
 /** Set on the preview proxy's process to the dev server port it forwards to. */
 export const PROXY_TARGET_ENV = "TARGET_PORT";
+export const PREVIEW_PROXY_PORT = 4000;
 
 /** The preview's dev server: the port its proxy forwards to, and how to start it again. */
 export type PreviewDevServer = { port: number; start: DevStart };
 
 /** This sandbox's preview dev server, or null when it has no marked dev server and proxy. */
-export const findPreviewDevServer = async (sandbox: Sandbox | E2bSandbox, requestTimeoutMs?: number) => {
-  const running = await listCommands(asSeam(sandbox), { requestTimeoutMs });
+export const findPreviewDevServer = async (sandbox: Sandbox, requestTimeoutMs?: number) => {
+  const running = await listCommands(sandbox, { requestTimeoutMs });
   const port = Number(running.find((command) => command.envs?.[PROXY_TARGET_ENV])?.envs[PROXY_TARGET_ENV]);
   const dev = running.find((command) => command.envs?.[DEV_COMMAND_ENV]);
   return port && dev ? { port, start: devStartOf(dev) } : null;
@@ -203,6 +202,16 @@ export const findPreviewDevServer = async (sandbox: Sandbox | E2bSandbox, reques
 
 /** An install a preview or a check runs; it stops and restarts the dev server itself (#486). */
 export const INSTALLING = /\b(?:npm|pnpm|yarn|bun)\b.*\s(?:install|i|add|ci)(?:\s|$)/;
+
+/**
+ * Whether a listed command is an install: tagged with BOOT_INSTALL_ENVS (a custom
+ * `bash setup.sh` too), or matching `matchesText`, for installs started before the tag.
+ */
+export const isBootInstall = (
+  command: Pick<SandboxCommand, "cmd" | "args" | "envs">,
+  matchesText: (line: string) => boolean = (line) => INSTALLING.test(line),
+) =>
+  command.envs?.[BOOT_COMMAND_ENV] === BOOT_INSTALL_ENVS[BOOT_COMMAND_ENV] || matchesText([command.cmd, ...command.args].join(" "));
 
 const PORT_PROBES = 3;
 const PORT_PROBE_GAP_MS = 500;
@@ -214,14 +223,13 @@ const PORT_PROBE_GAP_MS = 500;
  * preview then answers 502. Left alone while an install runs: that has it stopped
  * on purpose and starts it after. Each call is bounded by `timeoutMs`. True when it restarted.
  */
-export const restartDevServerIfDown = async (raw: Sandbox | E2bSandbox, { port, start }: PreviewDevServer, timeoutMs: number) => {
-  const sandbox = asSeam(raw);
+export const restartDevServerIfDown = async (sandbox: Sandbox, { port, start }: PreviewDevServer, timeoutMs: number) => {
   for (let probe = 0; probe < PORT_PROBES; probe++) {
     if (probe) await new Promise((resolve) => setTimeout(resolve, PORT_PROBE_GAP_MS));
     if (await isPortOpen(sandbox, port)) return false;
   }
   const running = await listCommands(sandbox, { requestTimeoutMs: timeoutMs });
-  if (running.some((command) => INSTALLING.test([command.cmd, ...command.args].join(" ")))) return false;
+  if (running.some((command) => isBootInstall(command))) return false;
   await stopDevServers(sandbox, running, start.cwd, timeoutMs);
   await startDevServer(sandbox, start, { requestTimeoutMs: timeoutMs });
   return true;

@@ -78,7 +78,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   → `POST /api/messages`, `POST /api/messages/cancel` → Inngest `process-message`
   (AgentKit; at most 2 runs per owner). Tools in `features/conversations/inngest/tools/*`:
   list, read, create, update, rename, delete files, create folder, `scaffoldViteApp`,
-  `checkBuild`, `scrapeUrls`, `setEnvVar`, `loadSkill`, plus MCP tools (F12). Finish gate in
+  `checkBuild`, `scrapeUrls`, `loadSkill`, plus MCP tools (F12). Finish gate in
   `inngest/build-check-gate.ts`; `checkBuild` runs `tsc --noEmit` and `vite build` in E2B for
   Vite projects (static checks only without `E2B_API_KEY`) → `convex/system.ts` writes.
   Platform models are the admin's selection in /admin for the active provider (ADR 0006), else
@@ -106,7 +106,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   returns `null` without it). Both go through `withEditorModel`
   (`ai-providers/server/editor-model.ts`): the user's default BYOK key if set, otherwise the
   platform provider's small model via `platformEditorModel()`
-  (`ai-providers/server/platform-model.ts`; OpenRouter: `openai/gpt-5.4-mini`).
+  (`ai-providers/server/platform-model.ts`; the catalog's utility model, Claude Haiku 5.5 by default: `anthropic/claude-haiku-5.5` on OpenRouter, `claude-haiku-5-5` on Anthropic).
 - Env: the active platform provider's key (`NEXT_PUBLIC_AI_PROVIDER`, default `openrouter`; ADR 0005) (503 JSON error without it and without a default BYOK key).
 - E2E: `editor-ai.spec.ts`, `quick-edit.spec.ts`.
 
@@ -190,11 +190,11 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 **F13. Project environment variables**: Works
 - Steps: preview toolbar → Environment variables → list, add, edit or delete. Keys with a
   public prefix (`NEXT_PUBLIC_`, `VITE_`, `PUBLIC_` and others in `classifyEnvKey`) are stored
-  as public; everything else is a sealed secret that can't be revealed. The agent can also
-  call `setEnvVar`. Public vars reach WebContainer; all vars reach E2B. The preview shows how
+  as public; everything else is a sealed secret that can't be revealed. The agent sees the
+  names only and tells the user which to add; it never sets values. Public vars reach WebContainer; all vars reach E2B. The preview shows how
   many secrets were withheld.
 - Code: `env-vars-dialog.tsx`, `POST /api/env-vars` (secrets), `convex/envVars.ts`,
-  `inngest/tools/set-env-var.ts`, `integrations/env-keys.ts`, `system.setSecretEnvVar`,
+  `envVarsPromptSection` (inngest/constants.ts), `integrations/env-keys.ts`, `system.setSecretEnvVar`,
   `server/env/resolve-env.ts`.
 - Env: the KEK vars from F12 for secrets.
 - E2E: `env-vars.spec.ts` (public var only).

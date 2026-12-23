@@ -7,6 +7,8 @@ import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
+import { buildFilePaths, planFolderCreation } from "@/features/projects/utils/github-tree";
+import { isPrivatePath } from "../../../../convex/projectTransfer";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -97,10 +99,32 @@ export const pullFromGithub = inngest.createFunction(
     // One step: the archive can't be passed between steps. A retry writes the
     // same tree again; unchanged files are left alone.
     await step.run("apply-files", async () => {
-      const { folders, files, skipped } = await readRepoArchive(owner, repo, githubToken, sha);
-      if (folders.length + files.length > MAX_PULL_ENTRIES) {
+      const archive = await readRepoArchive(owner, repo, githubToken, sha, isPrivatePath);
+      const { files, skipped } = archive;
+      const folders = archive.folders.filter(path => !isPrivatePath(path, "folder"));
+      const unsupported = skipped.filter((path) => !isPrivatePath(path));
+      const tree = new Map<string, TreeEntry["type"]>([
+        ...folders.map((path) => [path, "folder"] as const),
+        ...files.map(({ path }) => [path, "file"] as const),
+      ]);
+      const localFiles = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
+      const localPrivate = Object.entries(buildFilePaths(localFiles))
+        .filter(([path, file]) => isPrivatePath(path, file.type))
+        .map(([path, file]) => ({ path, type: file.type }));
+      // Keep every excluded local path and its parents; a push never transfers them.
+      const preserved: { path: string; type: TreeEntry["type"] }[] = [
+        ...planFolderCreation([], localPrivate.map(file => file.path)).map(({ path }) => ({ path, type: "folder" as const })),
+        ...localPrivate,
+      ];
+      for (const { path, type } of preserved) {
+        if (tree.has(path) && tree.get(path) !== type) {
+          throw new NonRetriableError(`Pull would replace a local private file or its parent: ${path}`);
+        }
+        tree.set(path, type);
+      }
+      if (tree.size > MAX_PULL_ENTRIES) {
         throw new NonRetriableError(
-          `Repositories over ${MAX_PULL_ENTRIES} files and folders can't be pulled`
+          `This pull would exceed ${MAX_PULL_ENTRIES} files and folders, including preserved local private entries. Remove unused files from the project or repository before retrying.`
         );
       }
 
@@ -110,12 +134,12 @@ export const pullFromGithub = inngest.createFunction(
       for (const file of files) {
         if (await isBinaryFile(file.content)) continue;
         const content = file.content.toString("utf-8");
-        if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) skipped.push(file.path);
+        if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) unsupported.push(file.path);
         else texts.set(file.path, content);
       }
-      if (skipped.length > 0) {
-        const named = skipped.slice(0, 5).join(", ");
-        const more = skipped.length > 5 ? ` and ${skipped.length - 5} more` : "";
+      if (unsupported.length > 0) {
+        const named = unsupported.slice(0, 5).join(", ");
+        const more = unsupported.length > 5 ? ` and ${unsupported.length - 5} more` : "";
         throw new NonRetriableError(
           `These files can't be pulled (symlinks, or text over ${MAX_TEXT_FILE_BYTES / 1024} KB): ${named}${more}`
         );
@@ -129,10 +153,7 @@ export const pullFromGithub = inngest.createFunction(
           projectId,
           checkpointId,
           entries: [],
-          tree: [
-            ...folders.map((path) => ({ path, type: "folder" as const })),
-            ...files.map(({ path }) => ({ path, type: "file" as const })),
-          ],
+          tree: [...tree].map(([path, type]) => ({ path, type })),
         })
         .catch(refusalIsFinal);
 
@@ -207,7 +228,7 @@ export async function differsFromCommit(
   });
   const remote = new Map(
     tree.tree.flatMap((item) =>
-      item.type === "blob" && item.path && item.sha ? [[item.path, item.sha] as const] : []
+      item.type === "blob" && item.path && item.sha && !isPrivatePath(item.path) ? [[item.path, item.sha] as const] : []
     )
   );
   // shortcut: binaries count by path only; hash them (one download each) if
