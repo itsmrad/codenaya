@@ -5,7 +5,6 @@
 // hero.tsx renders the pictures and loads this module after idle; the pictures stay correct if anything here fails.
 
 /** @typedef {"dawn"|"day"|"dusk"|"night"} Hour */
-/** @typedef {"Build"|"Plan"|"Swarm"} Mode */
 
 // [name, dawn, day, dusk, night, the ink a passing cloud shadow turns it into]
 const INKS = [
@@ -92,61 +91,6 @@ function table(hour) {
   return out;
 }
 
-// Where trees may stand, in dots of each drawing: [x of the foot, y of the foot, height].
-const SHAPES = {
-  "1920x1080": {
-    one: [
-      [564, 736, 236],
-      [448, 834, 196],
-    ],
-    many: [
-      [386, 840, 100],
-      [454, 794, 110],
-      [522, 740, 106],
-      [588, 680, 114],
-      [658, 614, 106],
-    ],
-  },
-  "1440x900": {
-    one: [
-      [470, 613, 197],
-      [374, 696, 164],
-    ],
-    many: [
-      [322, 700, 84],
-      [378, 662, 92],
-      [434, 616, 88],
-      [490, 566, 96],
-      [548, 512, 88],
-    ],
-  },
-  "1024x768": {
-    one: [
-      [330, 520, 166],
-      [262, 590, 132],
-    ],
-    many: [
-      [196, 622, 74],
-      [240, 588, 80],
-      [284, 546, 78],
-      [328, 496, 84],
-      [374, 444, 78],
-    ],
-  },
-  "780x1688": {
-    one: [
-      [300, 866, 272],
-      [190, 870, 190],
-    ],
-    many: [
-      [74, 850, 112],
-      [158, 806, 122],
-      [242, 744, 122],
-      [326, 690, 124],
-      [410, 672, 102],
-    ],
-  },
-};
 const VS = "#version 300 es\nin vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }";
 const FS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
@@ -270,229 +214,11 @@ async function press(canvas) {
   };
 }
 
-/* What a prompt grows: a tree in the same grain as the land, whose leaves are the visitor's own words, set in rows so they can be read. */
-const RIPE = 32,
-  FACE = (font) => `700 24px ${font}`,
-  clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const wide = (tag) => document.createElement(tag);
-let ruler = null;
-const width = (ch, font) => {
-  ruler ??= wide("canvas").getContext("2d");
-  ruler.font = FACE(font);
-  return ruler.measureText(ch).width / 24;
-};
-function seedTree(text, mode, [x, y, h], salt, wait, font) {
-  let s = salt + 1;
-  for (const q of text) s = (s * 31 + q.codePointAt(0)) % 2147483647;
-  const r = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646,
-    plan = mode === "Plan",
-    words = text.trim().split(/\s+/).slice(0, 60),
-    z = mode === "Swarm" ? 0.145 : h < 180 ? 0.1 : 0.088;
-  const crown = [
-    [0, -0.73, 0.24],
-    [-0.22, -0.58, 0.19],
-    [0.23, -0.6, 0.18],
-    [-0.14, -0.8, 0.17],
-    [0.14, -0.82, 0.16],
-    [0.02, -0.5, 0.2],
-  ].map(([a, b, q]) => [a + (r() - 0.5) * 0.06, b + (r() - 0.5) * 0.04, q * (0.94 + r() * 0.14)]);
-  const inside = (a, b) => Math.max(...crown.map(([p, q, w]) => 1 - Math.hypot(a - p, b - q) / w)),
-    leaves = [];
-  // small clumps along the rim, so the outline is foliage and not a balloon
-  const puffs = [...crown];
-  for (const [p, q, w] of crown)
-    for (let i = 0; i < 9; i++) {
-      const e = r() * 6.283,
-        a = p + Math.cos(e) * w * 0.84,
-        b = q + Math.sin(e) * w * 0.84;
-      if (inside(a, b) < 0.16) puffs.push([a, b, w * (0.2 + r() * 0.16)]);
-    }
-  if (plan) {
-    // a drawing of the tree: the words walk once round the crown
-    const cy = -0.67,
-      ring = (e) => {
-        let d = 0.5;
-        while (inside(Math.cos(e) * d, cy + Math.sin(e) * d) < 0 && d > 0.05) d -= 0.006;
-        return d;
-      },
-      line = [...(words.join(" ") + "  ")],
-      ends = (n) => {
-        let v = n % words.join("").length;
-        for (const w of words) {
-          v -= [...w].length;
-          if (v === 0) return true;
-          if (v < 0) return false;
-        }
-        return false;
-      };
-    let e = -Math.PI * 1.02,
-      d = ring(e);
-    for (let i = 0; e < Math.PI * 0.96 && i < 220; i++) {
-      const ch = line[i % line.length],
-        w = width(ch, font) * z * 1.04,
-        a = Math.cos(e) * d,
-        b = cy + Math.sin(e) * d;
-      const n = e + w / d,
-        dn = d * 0.5 + ring(n) * 0.5;
-      if (ch !== " ")
-        leaves.push({ a, b, z, turn: Math.atan2(cy + Math.sin(n) * dn - b, Math.cos(n) * dn - a), ch, up: 9 });
-      e = n;
-      d = dn;
-    }
-    while (leaves.length > words.join("").length && leaves.length % words.join("").length && !ends(leaves.length))
-      leaves.pop(); // never stop inside a word
-  } else {
-    let k = 0;
-    for (let b = -0.9; b < -0.36; b += z * 0.9) {
-      let l = 9,
-        m = -9;
-      for (let a = -0.5; a < 0.5; a += 0.01)
-        if (inside(a, b) > 0.1) {
-          l = Math.min(l, a);
-          m = Math.max(m, a);
-        }
-      const room = m - l,
-        row = [];
-      let used = 0;
-      for (let tries = 0; tries < 12; tries++) {
-        const w = words[k % words.length],
-          n = [...w].reduce((v, ch) => v + width(ch, font) * z, 0);
-        if (used + n > room) {
-          if (row.length) break;
-          k++;
-          continue;
-        }
-        row.push(w);
-        used += n + z * 0.3;
-        k++;
-      }
-      let a = l + (room - used + z * 0.3) / 2;
-      for (const w of row) {
-        for (const ch of w) {
-          leaves.push({ a, b, z, turn: 0, ch, up: 1.5 + (r() < 0.3 ? 1 : 0) });
-          a += width(ch, font) * z;
-        }
-        a += z * 0.3;
-      }
-    }
-  }
-  leaves.forEach((l, i) => {
-    l.born = 13 + (i / leaves.length) * 14;
-  }); // they arrive in reading order, as if typed
-  return { x, y, h, puffs: plan ? [] : puffs, leaves, plan, age: -wait };
-}
-const LEAF = ["med0", "med1", "med2", "med3", "med4", "med5"],
-  light = (a, b) => 0.42 + a * 0.74 - (b + 0.66) * 0.6; // the sun stands to its right
-function drawTree(g, t, ink, font) {
-  const up = clamp(t.age / 8),
-    { h } = t;
-  if (!up) return;
-  const top = -0.6 * up,
-    dark = ink(t.plan ? "sky4" : "nite");
-  g.save();
-  g.translate(t.x, t.y);
-  g.scale(h, h);
-  g.fillStyle = g.strokeStyle = dark;
-  g.lineCap = "round";
-  g.beginPath();
-  if (t.plan) {
-    g.lineWidth = 0.012;
-    g.moveTo(-0.04, 0);
-    g.quadraticCurveTo(-0.016, -0.16, -0.016, top * 0.62);
-    g.moveTo(0.045, 0);
-    g.quadraticCurveTo(0.018, -0.16, 0.016, top * 0.62);
-    if (up === 1)
-      for (const a of [-0.17, 0.18]) {
-        g.moveTo(a * 0.09, -0.37);
-        g.quadraticCurveTo(a * 0.4, -0.46, a, -0.6);
-      }
-    g.stroke();
-  } else {
-    g.moveTo(-0.075, 0.012);
-    g.quadraticCurveTo(-0.026, -0.06, -0.022, top);
-    g.lineTo(0.02, top);
-    g.quadraticCurveTo(0.028, -0.06, 0.085, 0.012);
-    g.fill();
-  }
-  g.restore();
-  if (t.puffs.length && t.age > 5) {
-    // the crown, dot by dot
-    const c = wide("canvas"),
-      w = Math.ceil(h * 1.1),
-      n = Math.ceil(h * 1.1),
-      k = c.getContext("2d");
-    c.width = w;
-    c.height = n;
-    const im = k.createImageData(w, n),
-      rgb = LEAF.map((q) => {
-        const v = parseInt(ink(q).slice(1), 16);
-        return [v >> 16, (v >> 8) & 255, v & 255];
-      });
-    t.puffs.forEach(([pa, pb, q], i) => {
-      const grow = 1 - (1 - clamp((t.age - 5 - (i % 6) * 0.9) / 9)) ** 3,
-        R = q * h * grow,
-        X = pa * h + w / 2,
-        Y = pb * h + n - 1;
-      if (R < 1) return;
-      for (let y = Math.max(0, Math.ceil(Y - R)); y < Math.min(n, Y + R); y++)
-        for (let x = Math.max(0, Math.ceil(X - R)); x < Math.min(w, X + R); x++) {
-          const dx = (x - X) / R,
-            dy = (y - Y) / R;
-          if (dx * dx + dy * dy > 1) continue;
-          const a = (x - w / 2) / h,
-            b = (y - n + 1) / h,
-            v = clamp(light(a, b) + (dx * 0.5 - dy * 0.6) * (i < 6 ? 0.22 : 0.26) - 0.1) * 4,
-            f = v % 1,
-            gr = (52.9829189 * ((0.06711056 * x + 0.00583715 * y) % 1)) % 1,
-            o = (y * w + x) * 4,
-            p = rgb[Math.min(5, Math.floor(v) + (clamp((f - 0.5) * 1.8 + 0.5) > gr ? 1 : 0))];
-          im.data[o] = p[0];
-          im.data[o + 1] = p[1];
-          im.data[o + 2] = p[2];
-          im.data[o + 3] = 255;
-        }
-    });
-    k.putImageData(im, 0, 0);
-    g.imageSmoothingEnabled = false;
-    g.drawImage(c, Math.round(t.x - w / 2), Math.round(t.y - n + 1));
-  }
-  g.save();
-  g.translate(t.x, t.y);
-  g.textAlign = "left";
-  g.textBaseline = "middle";
-  g.font = FACE(font);
-  for (const l of t.leaves) {
-    const k = clamp((t.age - l.born) / 2);
-    if (!k) continue;
-    const z = (l.z * h * (0.6 + 0.4 * k)) / 24;
-    g.save();
-    g.translate(l.a * h, l.b * h);
-    g.rotate(l.turn);
-    g.scale(z, z);
-    g.fillStyle = l.up === 9 ? ink("cld3") : ink(LEAF[Math.min(5, Math.round(clamp(light(l.a, l.b)) * 3.6 + l.up))]);
-    g.fillText(l.ch, 0, 0);
-    g.restore();
-  }
-  if (!t.plan) {
-    g.lineCap = "round";
-    g.lineWidth = Math.max(1, h * 0.011);
-    for (let i = 0; i < 12; i++) {
-      const a = (-0.12 + i * 0.022) * h;
-      g.strokeStyle = ink(i % 3 ? "med3" : "med4");
-      g.beginPath();
-      g.moveTo(a, 0.03 * h);
-      g.lineTo(a + (((i * 7) % 5) - 2) * 0.008 * h, (-0.02 - ((i * 3) % 4) * 0.011) * h);
-      g.stroke();
-    }
-  }
-  g.restore();
-}
-
 /**
  * Brings the printed land inside `container` to life at `hour`. The live print fades in over the still one.
  * @param {HTMLElement} container positioned element that holds the pictures
  * @param {{ printed: Hour, hour: Hour }} options `printed` names the pictures to read: the hour the shown poster was printed for
- * @returns {{ plant(text: string, mode?: Mode): void, destroy(): void }}
+ * @returns {() => void} puts the still picture back
  */
 export function mountLand(container, { printed, hour }) {
   const pick = (layer) =>
@@ -509,14 +235,10 @@ export function mountLand(container, { printed, hour }) {
     return c;
   };
   const cFront = sheet(front),
-    cTree = sheet(back),
     cBack = sheet(back);
   cFront.dataset.land = "front";
   let pr = null,
-    src = "",
-    shape = null,
-    W = 0,
-    H = 0;
+    src = "";
   let raf = 0,
     last = 0,
     t = 0,
@@ -524,11 +246,7 @@ export function mountLand(container, { printed, hour }) {
     slow = false,
     frames = 0,
     spent = 0,
-    tGrow = 0,
     gone = false;
-  /** @type {{ mode: Mode, slot: number, trees: ReturnType<typeof seedTree>[] }[]} */ let plants = [];
-  const ink = (n) => INKS[at[n]][now + 1];
-
   const print = () => {
     if (!pr.lost()) pr.pull(t, slow ? 0 : Math.min(1, t / 5), now, false);
   };
@@ -536,15 +254,6 @@ export function mountLand(container, { printed, hour }) {
     pr.pull(0, 0, now, true);
     cFront.getContext("2d").drawImage(cBack, 0, 0);
   };
-  function drawTrees() {
-    const g = cTree.getContext("2d"),
-      s = cTree.width / W;
-    g.setTransform(s, 0, 0, s, 0, 0);
-    g.clearRect(0, 0, W, H);
-    const font = getComputedStyle(container).fontFamily;
-    for (const p of plants) for (const q of p.trees) drawTree(g, q, ink, font);
-  }
-
   function frame(at_) {
     raf = 0;
     if (gone || !seen || document.hidden || slow) return;
@@ -592,8 +301,8 @@ export function mountLand(container, { printed, hour }) {
       if (!pr || gone) return bmp.close();
       await rest();
       pr.load(bmp, printed);
-      W = bmp.width;
-      H = bmp.height;
+      cFront.width = bmp.width;
+      cFront.height = bmp.height;
       bmp.close();
       await rest();
       if (gone) return;
@@ -601,50 +310,16 @@ export function mountLand(container, { printed, hour }) {
       return;
     } // unreadable picture: it is still a good poster
     src = url;
-    shape = SHAPES[`${W}x${H}`] ?? SHAPES["1440x900"];
-    cFront.width = W;
-    cFront.height = H;
-    const s = Math.min(2, Math.max(1, (container.clientWidth * devicePixelRatio) / W));
-    cTree.width = Math.round(W * s);
-    cTree.height = Math.round(H * s);
-    plants = [];
     printFront();
     print();
     await rest();
     if (gone) return;
-    for (const c of [cBack, cTree, cFront]) c.style.opacity = "1";
+    for (const c of [cBack, cFront]) c.style.opacity = "1";
     container.dataset.hour = hour;
     container.dataset.land = slow ? "still" : "live";
     start();
     await rest(1000);
     if (!gone) front.style.visibility = "hidden"; // the wind moves only under the text, so two copies of these blades must not both show
-  }
-  const roots = (text, mode, slot) => {
-    const words = text.trim().split(/\s+/),
-      spots = mode === "Swarm" ? shape.many : [shape.one[slot % shape.one.length]],
-      font = getComputedStyle(container).fontFamily;
-    return spots.map((p, i) => {
-      const n = words.length,
-        from = Math.round((i * n) / 5);
-      let to = Math.round(((i + 1) * n) / 5);
-      while (to < n && words.slice(from, to).join("").length < 4) to++;
-      const own = mode === "Swarm" && n >= 5 ? words.slice(from, to).join(" ") : text;
-      return seedTree(own, mode, p, i, i * 3, font);
-    });
-  };
-  function grow() {
-    clearInterval(tGrow);
-    tGrow = setInterval(() => {
-      let busy = false;
-      for (const p of plants)
-        for (const q of p.trees)
-          if (q.age < RIPE) {
-            q.age++;
-            busy = true;
-          }
-      if (busy) drawTrees();
-      else clearInterval(tGrow);
-    }, 80);
   }
 
   load();
@@ -655,28 +330,15 @@ export function mountLand(container, { printed, hour }) {
     start();
   });
   watch.observe(container);
-  return {
-    plant(text, mode = "Build") {
-      if (!text.trim() || !shape || slow) return;
-      const slot = plants.length ? plants.at(-1).slot + 1 : 0;
-      plants =
-        mode === "Swarm"
-          ? []
-          : plants.filter((p) => p.mode !== "Swarm" && p.slot % shape.one.length !== slot % shape.one.length);
-      plants.push({ mode, slot, trees: roots(text, mode, slot) });
-      grow();
-    },
-    destroy() {
-      gone = true;
-      cancelAnimationFrame(raf);
-      clearInterval(tGrow);
-      watch.disconnect();
-      dead.abort();
-      pr?.free();
-      for (const c of [cBack, cTree, cFront]) c.remove();
-      front.style.visibility = "";
-      delete container.dataset.land;
-      delete container.dataset.hour;
-    },
+  return () => {
+    gone = true;
+    cancelAnimationFrame(raf);
+    watch.disconnect();
+    dead.abort();
+    pr?.free();
+    for (const c of [cBack, cFront]) c.remove();
+    front.style.visibility = "";
+    delete container.dataset.land;
+    delete container.dataset.hour;
   };
 }

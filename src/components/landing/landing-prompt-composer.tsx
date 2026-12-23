@@ -19,19 +19,15 @@ import { LandingModelPicker } from "./landing-model-picker";
 export const LandingPromptComposer = ({
   className,
   placeholder,
-  onSubmitted,
 }: {
   className?: string;
   placeholder?: string;
-  /** Runs after the redirect to sign-in has started. */
-  onSubmitted?: (prompt: string, mode: ComposerMode) => void;
 }) => {
   const router = useRouter();
 
   const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => {
     savePendingPrompt(prompt, mode === "build" ? undefined : mode, framework);
     router.push(SIGN_IN_URL);
-    onSubmitted?.(prompt, mode);
     return true;
   };
 

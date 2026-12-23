@@ -206,6 +206,8 @@
 }
 .land-composer [aria-label^="Model:"] svg {
   flex-shrink: 0;
+  color: var(--foreground);
+  stroke-width: 3;
 }
 .land-composer [data-landing-model] > div {
   right: 0;
@@ -328,6 +330,9 @@
   }
 }
 @media (max-width: 379px), (min-width: 701px) and (max-width: 767px) {
+  .land-composer textarea {
+    font-size: 17px; /* an example fits on one line */
+  }
   .land-composer [role="radio"] {
     padding: 0 7px;
   }

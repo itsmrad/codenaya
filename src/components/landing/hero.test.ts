@@ -9,7 +9,7 @@ import { LandingPromptComposer } from "./landing-prompt-composer";
 const page = vi.hoisted(() => ({
   effects: [] as (() => void)[],
   push: vi.fn(),
-  mountLand: vi.fn(() => ({ plant: vi.fn(), destroy: vi.fn() })),
+  mountLand: vi.fn(() => () => {}),
   composer: {} as { onSubmit: (prompt: string, mode: string) => Promise<boolean> },
 }));
 vi.mock("react", async (original) => ({
@@ -87,15 +87,15 @@ it("mounts no canvas for a visitor who saves data", async () => {
 });
 
 it.each([["build", undefined], ["plan", "plan"], ["swarm", "swarm"]])(
-  "keeps a %s prompt and its mode, then goes to sign-in before anything else",
+  "keeps a %s prompt and its mode, then goes to sign-in",
   async (mode, savedMode) => {
     const order: string[] = [];
     page.push.mockImplementation((url: string) => {
       order.push(url, JSON.parse(store.get(PENDING_PROMPT_KEY)!).value);
     });
-    renderToStaticMarkup(createElement(LandingPromptComposer, { onSubmitted: () => order.push("art") }));
+    renderToStaticMarkup(createElement(LandingPromptComposer, {}));
     await page.composer.onSubmit("A recipe app", mode);
-    expect(order).toEqual(["/sign-in", "A recipe app", "art"]);
+    expect(order).toEqual(["/sign-in", "A recipe app"]);
     expect(JSON.parse(store.get(PENDING_PROMPT_KEY)!).mode).toBe(savedMode);
   },
 );

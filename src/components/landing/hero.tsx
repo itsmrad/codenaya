@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
-import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
 import { LandingPromptComposer } from "./landing-prompt-composer";
 import { useLandingTheme } from "./landing-theme";
 import { useHydratedReducedMotion } from "./reveal";
@@ -58,8 +57,6 @@ const Still = ({ theme, layer }: { theme: "light" | "dark"; layer: "back" | "fro
   );
 };
 
-type Land = ReturnType<typeof import("./land").mountLand>;
-
 /** The visitor's own hour by day; the dark theme is always night. */
 const hourNow = (theme: "light" | "dark") => {
   if (theme === "dark") return "night";
@@ -68,8 +65,6 @@ const hourNow = (theme: "light" | "dark") => {
 };
 
 const savesData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-
-const LAND_MODES = { build: "Build", plan: "Plan", swarm: "Swarm" } as const;
 
 /** Clicking the empty part of the box, or Build with nothing written yet, puts the cursor in it. */
 const focusPrompt = (event: MouseEvent<HTMLDivElement>) => {
@@ -88,30 +83,24 @@ export const LandingHero = () => {
   const reduceMotion = useHydratedReducedMotion();
   const example = useExample(!reduceMotion);
   const scene = useRef<HTMLDivElement>(null);
-  const land = useRef<Land>(null);
 
   useEffect(() => {
     if (reduceMotion || savesData()) return;
     let gone = false;
+    let sleep: (() => void) | undefined;
     const wake = async () => {
       const { mountLand } = await import("./land");
       if (gone || !scene.current) return;
-      land.current = mountLand(scene.current, { printed: theme === "dark" ? "night" : "day", hour: hourNow(theme) });
+      sleep = mountLand(scene.current, { printed: theme === "dark" ? "night" : "day", hour: hourNow(theme) });
     };
     // Safari has no requestIdleCallback. A failed import leaves the still picture.
     const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 200));
     idle(() => void (gone || wake().catch(() => {})));
     return () => {
       gone = true;
-      land.current?.destroy();
-      land.current = null;
+      sleep?.();
     };
   }, [theme, reduceMotion]);
-
-  // The visitor's words grow while sign-in loads. In its own task, so it never holds the redirect.
-  const plant = (prompt: string, mode: ComposerMode) => {
-    setTimeout(() => land.current?.plant(prompt, LAND_MODES[mode]), 0);
-  };
 
   return (
     <section className="land">
@@ -135,7 +124,7 @@ export const LandingHero = () => {
           <p className="land-say">
             Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.
           </p>
-          <LandingPromptComposer placeholder={example} onSubmitted={plant} />
+          <LandingPromptComposer placeholder={example} />
         </div>
         <Still theme="light" layer="front" />
         <Still theme="dark" layer="front" />

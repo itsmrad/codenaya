@@ -87,6 +87,8 @@ export const MarketingNavbar = ({
         onSky
           ? "border-transparent pt-1 [--ring:var(--foreground)] min-[701px]:pt-3"
           : "border-border bg-background/80 backdrop-blur-xl backdrop-saturate-150",
+        // The scene's greens would tint the glass.
+        overScene && scrolled && "bg-background/95",
       )}
     >
       {/* A hairline under the bar that fills as the page scrolls. */}
