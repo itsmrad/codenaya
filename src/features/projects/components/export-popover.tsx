@@ -38,6 +38,11 @@ import { useProject, useUnpushedRuns } from "../hooks/use-projects";
 import { GITHUB_NOT_LINKED, GITHUB_SYNC_BRANCH, GITHUB_SYNC_CONFLICT } from "../constants";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 import { PullConflictDialog } from "./pull-conflict-dialog";
+import {
+  PullRequestDialog,
+  PullRequestStatus,
+  type PullRequestDraft,
+} from "./pull-request-dialog";
 import { DownloadZipButton } from "./download-zip-button";
 import { ReadmeBadgeSnippet } from "./readme-badge-snippet";
 
@@ -72,6 +77,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const [githubNotLinked, setGithubNotLinked] = React.useState(false);
   // Why the last pull needs a choice: local changes, or pushed ones not merged yet.
   const [pullConflict, setPullConflict] = React.useState<"changed" | "unmerged" | null>(null);
+  const [drafting, setDrafting] = React.useState(false);
+  const [draft, setDraft] = React.useState<PullRequestDraft | null>(null);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -89,6 +96,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const exportStatus = project?.exportStatus;
   const exportRepoUrl = project?.exportRepoUrl;
   const githubSync = project?.githubSync;
+  const pullRequest = githubSync?.pullRequest;
   const unpushed = useUnpushedRuns(projectId);
   // Also opened from the chat's first-build card (#341), until the first export.
   useProjectCommands({ "export-github": !registerCommands || exportStatus === "completed" ? null : () => handleOpenChange(true) });
@@ -105,16 +113,11 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     onSubmit: ({ value }) => gate.guard(() => startExport(value)),
   });
 
-  const startJob = async (
-    url: string,
-    json: object,
-    messages: { started: string; failed: string }
-  ) => {
+  /** Posts to a GitHub route, showing why it failed. Undefined when it did. */
+  const postGithub = async <T,>(url: string, json: object, failed: string) => {
     setGithubNotLinked(false);
     try {
-      const result = await ky.post(url, { json }).json<{ upToDate?: boolean }>();
-
-      toast.success(result.upToDate ? "Already up to date" : messages.started);
+      return await ky.post(url, { json }).json<T>();
     } catch (error) {
       if (error instanceof HTTPError) {
         // A proxy or a crash can answer with HTML.
@@ -134,8 +137,17 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           return;
         }
       }
-      toast.error(messages.failed);
+      toast.error(failed);
     }
+  };
+
+  const startJob = async (
+    url: string,
+    json: object,
+    messages: { started: string; failed: string }
+  ) => {
+    const result = await postGithub<{ upToDate?: boolean }>(url, json, messages.failed);
+    if (result) toast.success(result.upToDate ? "Already up to date" : messages.started);
   };
 
   const startExport = (value: z.infer<typeof formSchema>) =>
@@ -156,6 +168,28 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       { projectId },
       { started: "Push started...", failed: "Unable to push changes" }
     );
+
+  const sendPullRequest = (json: { title?: string; body?: string }, acknowledged: boolean) =>
+    startJob(
+      "/api/github/push",
+      { projectId, pullRequest: json, acknowledged },
+      { started: "Sending to the pull request...", failed: "Unable to send the pull request" }
+    );
+
+  // Asks the server first: an open pull request is updated as it is, and a new
+  // one gets a title and description to edit.
+  const startPullRequest = async (acknowledged: boolean) => {
+    setDrafting(true);
+    const result = await postGithub<{ open: object } | { title: string; body: string }>(
+      "/api/github/push/draft",
+      { projectId },
+      "Unable to prepare the pull request"
+    );
+    setDrafting(false);
+    if (!result) return;
+    if ("open" in result) await sendPullRequest({}, acknowledged);
+    else setDraft({ ...result, acknowledged });
+  };
 
   const startPull = (overwrite?: boolean) =>
     startJob(
@@ -271,7 +305,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
               &ldquo;Before pull&rdquo; checkpoint from the history.
             </p>
           )}
-          {githubSync.syncBranchSha && (
+          {pullRequest && (
+            <PullRequestStatus pullRequest={pullRequest} branch={githubSync.branch} />
+          )}
+          {githubSync.syncBranchSha && !pullRequest && (
             <p className="text-xs text-muted-foreground">
               {githubSync.branch} changed on GitHub, so your changes are on the{" "}
               <span className="font-medium text-foreground">{GITHUB_SYNC_BRANCH}</span> branch.{" "}
@@ -290,20 +327,39 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
               {unpushed.running
                 ? "An agent run is in progress. Push once it finishes."
                 : unpushed.count === 0
-                ? "No agent runs to push. Manual edits are pushed too."
-                : `${unpushed.count}${unpushed.more ? "+" : ""} agent ${unpushed.count === 1 && !unpushed.more ? "run" : "runs"} not pushed yet.`}
+                ? pullRequest
+                  ? "No new agent runs. Manual edits are sent too."
+                  : "No agent runs to push. Manual edits are pushed too."
+                : `${unpushed.count}${unpushed.more ? "+" : ""} agent ${unpushed.count === 1 && !unpushed.more ? "run" : "runs"} ${pullRequest ? "not in the pull request" : "not pushed"} yet.`}
             </p>
           )}
           {githubNotLinked && <GithubNotLinkedAlert />}
           <div className="flex flex-col w-full gap-2">
-            <Button
-              size="sm"
-              className="w-full"
-              disabled={gate.checking || !unpushed || unpushed.running}
-              onClick={() => gate.guard(startPush)}
-            >
-              {gate.checking ? "Checking for secrets..." : "Push changes"}
-            </Button>
+            {/* The open pull request's own action comes first. */}
+            <div className={pullRequest ? "flex flex-col-reverse gap-2" : "flex flex-col gap-2"}>
+              <Button
+                size="sm"
+                variant={pullRequest ? "outline" : "default"}
+                className="w-full"
+                disabled={gate.checking || drafting || !unpushed || unpushed.running}
+                onClick={() => gate.guard(startPush)}
+              >
+                {gate.checking ? "Checking for secrets..." : "Push changes"}
+              </Button>
+              <Button
+                size="sm"
+                variant={pullRequest ? "default" : "outline"}
+                className="w-full"
+                disabled={gate.checking || drafting || !unpushed || unpushed.running}
+                onClick={() => gate.guard(startPullRequest)}
+              >
+                {drafting
+                  ? "Preparing pull request..."
+                  : pullRequest
+                  ? "Update pull request"
+                  : "Open pull request"}
+              </Button>
+            </div>
             <Button
               size="sm"
               variant="outline"
@@ -492,6 +548,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           branch={githubSync.branch}
           open={pullConflict !== null}
           unmerged={pullConflict === "unmerged"}
+          pullRequestNumber={pullRequest?.number}
           onOpenChange={(open) => !open && setPullConflict(null)}
           // Reopened: the dialog's click closed the popover, which shows the
           // progress and the secret scan.
@@ -501,10 +558,23 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           }}
           onKeepLocal={() => {
             handleOpenChange(true);
-            gate.guard(startPush);
+            gate.guard(pullRequest ? startPullRequest : startPush);
           }}
         />
       )}
+      <PullRequestDialog
+        draft={draft}
+        // Reopened either way: focus goes back to where the user was.
+        onClose={() => {
+          setDraft(null);
+          handleOpenChange(true);
+        }}
+        onSubmit={({ title, body, acknowledged }) => {
+          setDraft(null);
+          handleOpenChange(true);
+          void sendPullRequest({ title, body }, acknowledged);
+        }}
+      />
     </Popover>
   );
 };
