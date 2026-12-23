@@ -58,7 +58,7 @@ const routes = [
   {
     name: "quick-edit",
     call: () =>
-      quickEditPOST(post({ selectedCode: "let a = 1", instruction: "use const" })),
+      quickEditPOST(post({ fileName: "index.ts", selectedCode: "let a = 1", instruction: "use const" })),
     result: { editedCode: "const a = 1" },
   },
 ];
@@ -161,7 +161,7 @@ describe("editor AI input caps (#242)", () => {
           }),
         ),
     ],
-    ["quick-edit", () => quickEditPOST(post({ selectedCode: huge, instruction: "use const" }))],
+    ["quick-edit", () => quickEditPOST(post({ fileName: "index.ts", selectedCode: huge, instruction: "use const" }))],
   ])("%s answers 400 for code over 200k characters", async (_name, call) => {
     const res = await call();
 
@@ -190,13 +190,42 @@ describe("editor AI input caps (#242)", () => {
     expect(mocks.generateObject).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [".env", ".env"],
+    ["a nested .ENV.local", "sub/.ENV.local"],
+    ["a trailing space", ".env.production "],
+  ])("quick-edit refuses %s without calling the model", async (_label, fileName) => {
+    const res = await quickEditPOST(
+      post({ fileName, selectedCode: "MODE=dev", fullCode: "MODE=dev", instruction: "use prod" }),
+    );
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: expect.any(String), code: "secret_file" });
+    expect(mocks.generateObject).not.toHaveBeenCalled();
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["blank", "  "],
+    ["100k-character", `a${". ".repeat(50_000)}`],
+  ])("quick-edit answers 400 for a %s file name", async (_label, fileName) => {
+    const res = await quickEditPOST(
+      post({ fileName, selectedCode: "let a = 1", instruction: "use const" }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(mocks.generateObject).not.toHaveBeenCalled();
+  });
+
   it("quick-edit scrapes at most MAX_SCRAPE_URLS URLs and truncates each page", async () => {
     const scrape = vi.fn(async () => ({ markdown: "~".repeat(MAX_SCRAPED_CHARS) + "TAIL" }));
     mocks.getFirecrawl.mockReturnValue({ scrape });
     const urls = Array.from({ length: MAX_SCRAPE_URLS + 1 }, (_, i) => `https://example.com/${i}`);
 
     const res = await quickEditPOST(
-      post({ selectedCode: "let a = 1", instruction: `follow ${urls.join(" ")}` }),
+      post({ fileName: "index.ts", selectedCode: "let a = 1", instruction: `follow ${urls.join(" ")}` }),
     );
 
     expect(res.status).toBe(200);
