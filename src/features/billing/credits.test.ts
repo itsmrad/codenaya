@@ -7,6 +7,8 @@ import {
   creditsForCost,
   currentUsage,
   minRunCredits,
+  PLATFORM_UNAVAILABLE_MESSAGE,
+  platformCreditRefusal,
   usageOfResponse,
 } from "./credits";
 import { PLANS } from "./plans";
@@ -135,5 +137,58 @@ describe("standing", () => {
     expect(creditRefusal(PLANS.free, { ...usage, dayUsed: 48 }, OCT_29, sonnet)).toBeNull();
     expect(creditRefusal(PLANS.pro, { ...usage, periodUsed: 1_995 }, OCT_29, sonnet)).toBe("month_used_up");
     expect(creditRefusal(PLANS.pro, { ...usage, periodUsed: 1_988 }, OCT_29, sonnet)).toBeNull();
+  });
+});
+
+describe("platformCreditRefusal", () => {
+  const free = {
+    plan: "free" as const,
+    platformAllowed: true,
+    creditsLeft: 18,
+    dayLeft: 58,
+    freeRemaining: 18,
+    paidCreditsRemaining: 0,
+    debt: 0,
+  };
+  const pro = { ...free, plan: "pro" as const, dayLeft: null, freeRemaining: null, paidCreditsRemaining: 18 };
+  const spentFree = { ...free, creditsLeft: 0, freeRemaining: 0 };
+  const cappedToday = { ...free, dayLeft: 5, creditsLeft: 5 };
+
+  it("allows a run the credits cover, and refuses a blocked account", () => {
+    expect(platformCreditRefusal(free, 18)).toBeNull();
+    expect(platformCreditRefusal({ ...free, platformAllowed: false })).toBe(PLATFORM_UNAVAILABLE_MESSAGE);
+  });
+
+  it("says what the model needs and what is left when some credits remain", () => {
+    expect(platformCreditRefusal(free, 20)).toBe(
+      "This model needs about 20 credits to start, and you have 18 left this month. Pick a cheaper model, or add your own key in Settings → AI providers.",
+    );
+    expect(platformCreditRefusal(cappedToday, 20)).toBe(
+      "This model needs about 20 credits to start, and you have 5 left today. Your daily limit resets at midnight UTC. Pick a cheaper model, or add your own key in Settings → AI providers.",
+    );
+    // Pro credits, and paid credits kept on Free, aren't a monthly allowance.
+    expect(platformCreditRefusal(pro, 20)).toContain("you have 18 left. ");
+    expect(platformCreditRefusal({ ...free, freeRemaining: 8, paidCreditsRemaining: 10 }, 20)).toContain("you have 18 left. ");
+  });
+
+  it("suggests a cheaper model only when one fits", () => {
+    expect(platformCreditRefusal(free, 20, false)).toBe(
+      "This model needs about 20 credits to start, and you have 18 left this month. Add your own key in Settings → AI providers.",
+    );
+  });
+
+  it("says when credits come back once none remain, never suggesting a cheaper model", () => {
+    const ownKey = "To keep going now, add your own key in Settings → AI providers.";
+    expect(platformCreditRefusal(spentFree, 20)).toBe(
+      `Your credits are used up. Your monthly credits reset at midnight UTC on the 1st. ${ownKey}`,
+    );
+    expect(platformCreditRefusal({ ...cappedToday, dayLeft: 0, creditsLeft: 0 }, 20)).toBe(
+      `You've reached today's credit limit. It resets at midnight UTC. ${ownKey}`,
+    );
+    expect(platformCreditRefusal({ ...pro, creditsLeft: 0, paidCreditsRemaining: 0 }, 20)).toBe(
+      `Your credits are used up. You get more when your subscription renews. ${ownKey}`,
+    );
+    // With the balance gone too, tomorrow's daily reset wouldn't help.
+    expect(platformCreditRefusal({ ...spentFree, dayLeft: 0 })).toContain("on the 1st");
   });
 });

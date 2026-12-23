@@ -195,7 +195,7 @@ describe("POST /api/billing/checkout", () => {
       customer: { customer_id: "cus_1" },
       return_url: `${ORIGIN}/settings/billing/return`,
       metadata: { purchaseId: "intent_1", purpose: "pro_monthly" },
-      feature_flags: { allow_discount_code: false },
+      feature_flags: { allow_discount_code: true },
     });
     expect(recorded("recordCheckoutResult")).toEqual([{
       internalKey: "internal", purchaseRef: "purchase_ref",
@@ -210,6 +210,7 @@ describe("POST /api/billing/checkout", () => {
     expect(recorded("prepareCheckout")[0]).toMatchObject({ sku: "top_up", productId: "prod_top_up" });
     expect(sentToDodo(0)).toMatchObject({
       product_cart: [{ product_id: "prod_top_up", quantity: 1 }], metadata: { purchaseId: "intent_1", purpose: "top_up" },
+      feature_flags: { allow_discount_code: false },
     });
   });
 

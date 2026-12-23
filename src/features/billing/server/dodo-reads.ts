@@ -3,7 +3,7 @@
 import {
   MAX_ADJUSTMENTS_PER_PAYMENT, type ProviderDispute, type ProviderRefund,
 } from "../reversals";
-import type { ProviderPayment, ProviderSubscription } from "../settlement";
+import { MALFORMED_DISCOUNT, type ProviderPayment, type ProviderSubscription } from "../settlement";
 import { readBoundedBody } from "./bounded-body";
 import type { DodoEnvironment, DodoReconcilerConfig } from "./dodo-config";
 
@@ -32,7 +32,6 @@ const MAJOR_AMOUNT = /^(\d{1,12})(?:\.(\d{1,3}))?$/;
 // ISO 4217 minor-unit exponents other than 2.
 const ZERO_DECIMAL = new Set(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND", "VUV", "XAF", "XOF", "XPF"]);
 const THREE_DECIMAL = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
-const MALFORMED_DISCOUNT = "malformed";
 
 export class DodoReadError extends Error {
   constructor(readonly retryable: boolean, readonly status?: number) {
