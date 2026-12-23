@@ -33,7 +33,7 @@ export const OFFLINE_FAILURE: SendFailure = {
 export const SEND_TIMEOUT_MS = 70_000;
 
 // Sending again would repeat the message and stop the run it started, so the user looks first.
-const UNKNOWN_OUTCOME: SendFailure = {
+export const UNKNOWN_OUTCOME: SendFailure = {
   result: "unknown",
   message: "We didn't hear back, so this may already be sent. Check the chat before you send it again.",
 };

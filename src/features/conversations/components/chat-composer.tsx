@@ -77,7 +77,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
   const { projectId, conversationId, running, mode, model, notices, children } = props;
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
-  const setText = (text: string) => updateChatDraft(draftKey, { text });
+  const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
   const slashMenu = useSkillSlashMenu(projectId, draft.text, setText);
   const keyboardInset = useKeyboardInset();
 
@@ -126,7 +126,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
           <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} slashMenu={slashMenu} />
         </PromptInput>
       </div>
-      <div className="mt-1.5 flex items-center justify-between gap-1">
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
         <AgentModelSelect
           triggerClassName="w-auto min-w-16 rounded-lg px-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
           value={model}

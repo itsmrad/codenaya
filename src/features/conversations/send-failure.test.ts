@@ -59,4 +59,10 @@ describe("sendFailure", () => {
     expect(failure.result).toBe("blocked");
     expect(failure.message).toMatch(words);
   });
+
+  it("treats only a saved-but-unstarted reply as a definite failure", async () => {
+    expect((await sendFailure(reply(500))).result).not.toBe("failed");
+    expect((await sendFailure(reply(503))).result).not.toBe("failed");
+    expect((await sendFailure(reply(502, { code: "dispatch_failed", error: "Couldn't start." }))).result).toBe("failed");
+  });
 });

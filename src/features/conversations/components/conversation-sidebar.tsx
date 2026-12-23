@@ -45,6 +45,7 @@ import {
   type QueuedFollowUp,
   appendChatDraftText,
   chatDraftKey,
+  isChatComposerMounted,
   isOwnFollowUp,
   readChatDraft,
   restoreChatDraft,
@@ -52,6 +53,7 @@ import {
   takeFollowUp,
   updateChatDraft,
   useFollowUp,
+  useUnconfirmed,
 } from "../store/chat-drafts";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
@@ -68,6 +70,7 @@ import {
   CREDENTIAL_FAILURE,
   OFFLINE_FAILURE,
   SEND_TIMEOUT_MS,
+  UNKNOWN_OUTCOME,
   type SendFailure,
   sendFailure,
 } from "../send-failure";
@@ -160,6 +163,7 @@ export const ConversationSidebar = ({
   const restoreCheckpoint = useRestoreCheckpoint();
   const [stoppingAndUndoing, setStoppingAndUndoing] = useState(false);
   const stopUndoPending = useRef(false);
+  const sending = useRef(false);
   const checkpointByMessage = useMemo(
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
@@ -176,6 +180,7 @@ export const ConversationSidebar = ({
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   const draftKey = chatDraftKey(projectId, activeConversationId);
   const followUp = useFollowUp(draftKey);
+  const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
   // For a send in flight, whose closure still holds the messages from when it began.
   const latestMessages = useRef(conversationMessages);
@@ -378,7 +383,8 @@ export const ConversationSidebar = ({
   ): Promise<SendResult> => {
     let conversationId = activeConversationId;
     const fail = (failure: SendFailure) => {
-      if (inComposer) setFailure({ ...failure, conversationId });
+      // The row is enough while this conversation's composer is on screen.
+      if (inComposer && isChatComposerMounted()) setFailure({ ...failure, conversationId });
       else toast[failure.result === "unknown" ? "warning" : "error"](failure.message);
       if (failure.credential) openIntegrations();
       return failure.result;
@@ -413,14 +419,25 @@ export const ConversationSidebar = ({
     } catch (error) {
       const failure = await sendFailure(error);
       // The answer got lost, but the message itself is already in the chat.
-      const arrived = latestMessages.current?.some(
-        (message) =>
-          message.role === "user" &&
-          message.conversationId === conversationId &&
-          message.content === text &&
-          !conversationMessages?.some(({ _id }) => _id === message._id),
-      );
-      return failure.result === "unknown" && arrived ? "sent" : fail(failure);
+      // Only once this conversation's messages had loaded at submit: otherwise an
+      // older identical line would look like this send.
+      const arrived =
+        conversationMessages !== undefined &&
+        latestMessages.current?.some(
+          (message) =>
+            message.role === "user" &&
+            message.conversationId === conversationId &&
+            message.content === text &&
+            !conversationMessages.some(({ _id }) => _id === message._id),
+        );
+      if (arrived && failure.result !== "failed") {
+        updateChatDraft(chatDraftKey(projectId, conversationId), { unconfirmed: undefined });
+        return "sent";
+      }
+      if (failure.result === "unknown") {
+        updateChatDraft(chatDraftKey(projectId, conversationId), { unconfirmed: true });
+      }
+      return fail(failure);
     }
   };
 
@@ -451,7 +468,10 @@ export const ConversationSidebar = ({
       try {
         const result = await sendMessage(text);
         // The queue slot is cleared either way; an unanswered send stays in the box.
-        if (result === "unknown") appendChatDraftText(draftKey, text);
+        if (result === "unknown") {
+          appendChatDraftText(draftKey, text);
+          updateChatDraft(draftKey, { unconfirmed: true });
+        }
         return result;
       } finally {
         setPending(null);
@@ -469,7 +489,10 @@ export const ConversationSidebar = ({
     setPending({ text, imageUrls: [], userCount });
     try {
       const result = await sendMessage(text, undefined, mode, model, undefined, true);
-      if (result === "blocked" || result === "unknown") appendChatDraftText(draftKey, text);
+      if (result === "blocked" || result === "unknown") {
+        appendChatDraftText(draftKey, text);
+        if (result === "unknown") updateChatDraft(draftKey, { unconfirmed: true });
+      }
     } finally {
       setPending(null);
     }
@@ -533,7 +556,8 @@ export const ConversationSidebar = ({
     }
     if (action !== "send") return;
     // One send at a time (the empty state's prompts bypass the disabled Send).
-    if (pending) return;
+    if (pending || sending.current) return;
+    sending.current = true;
 
     const draft = readChatDraft(draftKey);
     const { contexts, elements } = draft;
@@ -560,6 +584,7 @@ export const ConversationSidebar = ({
       contexts: [],
       elements: [],
       imageCount: 0,
+      unconfirmed: undefined,
     });
     let result: SendResult = "blocked";
     try {
@@ -579,10 +604,13 @@ export const ConversationSidebar = ({
       // PromptInput keeps its attachments when submit throws, to send again.
       if (result !== "sent" && images) throw new Error("Message not sent");
     } finally {
+      sending.current = false;
       setPending(null);
       // A message that wasn't saved, or may not be, goes back to the composer, before anything typed since.
+      // Leave the queued follow-up as it is now: the user may have removed it during the send.
       if (result === "blocked" || result === "unknown") {
-        restoreChatDraft(draftKey, { ...draft, text: message.text });
+        const { followUp: _followUp, ...kept } = draft;
+        restoreChatDraft(draftKey, { ...kept, text: message.text });
       }
     }
   }
@@ -823,8 +851,15 @@ export const ConversationSidebar = ({
             </>
           }
         >
-          {failure && failure.conversationId === activeConversationId && (
-            <SendFailureRow failure={failure} onDismiss={() => setFailure(null)} />
+          {((failure && failure.conversationId === activeConversationId) || unconfirmed) && (
+            <SendFailureRow
+              failure={failure && failure.conversationId === activeConversationId ? failure : UNKNOWN_OUTCOME}
+              onDismiss={() => {
+                setFailure(null);
+                updateChatDraft(draftKey, { unconfirmed: undefined });
+                panelRef.current?.querySelector("textarea")?.focus();
+              }}
+            />
           )}
           {/* Its own button, not the form's submit, so Enter never stops a run (#257). */}
           {isProcessing && (
@@ -850,6 +885,7 @@ export const ConversationSidebar = ({
                   const taken = takeFollowUp(draftKey);
                   if (taken) void sendFollowUp(taken);
                 }
+                panelRef.current?.querySelector("textarea")?.focus();
               }}
               onEdit={() => {
                 setFollowUp(draftKey, null);

@@ -33,8 +33,14 @@ const chat = vi.hoisted(() => {
     conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[],
     renders: 0,
     create: vi.fn(async () => "c1"),
+    messagesReady: true,
   };
 });
+
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn(), info: vi.fn(), success: vi.fn(), dismiss: vi.fn() }),
+);
+vi.mock("sonner", () => ({ toast }));
 
 vi.mock("./chat-message", () => {
   const Message = () => {
@@ -47,7 +53,7 @@ vi.mock("../hooks/use-conversations", () => ({
   useConversation: () => chat.conversations[0],
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
-  useMessages: (id: string | null) => (id ? chat.messages : undefined),
+  useMessages: (id: string | null) => (id && chat.messagesReady ? chat.messages : undefined),
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
@@ -65,7 +71,24 @@ vi.mock("../hooks/use-checkpoints", () => ({
 }));
 vi.mock("@/features/editor/hooks/use-editor", () => ({ useEditor: () => ({ openFile: vi.fn() }) }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
-vi.mock("./past-conversations-dialog", () => ({ PastConversationsDialog: () => null }));
+vi.mock("./past-conversations-dialog", () => ({
+  PastConversationsDialog: ({
+    open,
+    onSelect,
+  }: {
+    open: boolean;
+    onSelect: (id: string) => void;
+  }) =>
+    open
+      ? createElement(
+          "div",
+          null,
+          ...chat.conversations.map((conversation) =>
+            createElement("button", { key: conversation._id, onClick: () => onSelect(conversation._id) }, conversation.title),
+          ),
+        )
+      : null,
+}));
 vi.mock("./checkpoint-dialogs", () => ({ CheckpointHistoryDialog: () => null, RestoreCheckpointDialog: () => null }));
 
 const history = chat.messages;
@@ -102,8 +125,13 @@ beforeEach(async () => {
   post.mockReset().mockImplementation(async () => json({ success: true }));
   chat.messages = history;
   chat.conversations = [{ _id: "c1", title: "Chat" }];
+  chat.messagesReady = true;
+  toast.mockClear();
+  toast.error.mockClear();
+  toast.warning.mockClear();
+  toast.info.mockClear();
   useChatStore.setState({ queuedMessage: null, sendPending: false });
-  for (const key of [DRAFT, NEW_DRAFT]) updateChatDraft(key, { ...EMPTY_DRAFT, followUp: undefined });
+  for (const key of [DRAFT, NEW_DRAFT, chatDraftKey("p1", "c2")]) updateChatDraft(key, { ...EMPTY_DRAFT, followUp: undefined, unconfirmed: undefined });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await render();
@@ -186,6 +214,153 @@ describe("sending", () => {
     expect(readChatDraft(NEW_DRAFT).text).toBe("");
     expect(readChatDraft(DRAFT).text).toBe("first message");
     expect(textarea().value).toBe("first message");
+  });
+
+  it("toasts a failed send after the project is left, instead of staying silent", async () => {
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => root.unmount());
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(toast.warning.mock.calls.length + toast.error.mock.calls.length).toBeGreaterThan(0);
+    root = createRoot(host);
+    await render();
+  });
+
+  it("keeps the unanswered-send warning after a reload", async () => {
+    post.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("may already be sent");
+    expect(readChatDraft(DRAFT).unconfirmed).toBe(true);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    expect(textarea().value).toBe("make it blue");
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("may already be sent");
+    await type("make it blue please");
+    expect(host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("does not treat an older identical message as arrived before messages have loaded", async () => {
+    chat.messagesReady = false;
+    chat.messages = [];
+    await render();
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    chat.messagesReady = true;
+    chat.messages = [...history, { ...history[0], _id: "older", content: "make it blue" }];
+    await render();
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(textarea().value).toBe("make it blue");
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("may already be sent");
+  });
+
+  it("counts a 500 as sent when the message is already in the chat", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    chat.messages = [...history, { ...history[0], _id: "saved", content: "make it blue" }];
+    await render();
+    await act(async () => release());
+    await settle();
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+  });
+
+  it("does not put back a queued message the user removed during a send", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await act(async () => setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> }));
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => button("Remove queued message")!.click());
+    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    await act(async () => release());
+    await settle();
+    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    expect(textarea().value).toBe("make it blue");
+  });
+
+  it("puts the typed text back after switching conversation during a send", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => button("Past conversations")!.click());
+    await act(async () => [...host.querySelectorAll("button")].find((element) => element.textContent === "Other")!.click());
+    expect(textarea().value).toBe("");
+    await act(async () => release());
+    await settle();
+    await act(async () => button("Past conversations")!.click());
+    await act(async () => [...host.querySelectorAll("button")].find((element) => element.textContent === "Chat")!.click());
+    expect(readChatDraft(DRAFT).text).toBe("make it blue");
+    expect(textarea().value).toBe("make it blue");
+  });
+
+  it("sends once when Enter is pressed twice while images are still being read", async () => {
+    const RealFileReader = FileReader;
+    vi.stubGlobal(
+      "FileReader",
+      class extends RealFileReader {
+        readAsDataURL(blob: Blob) {
+          setTimeout(() => super.readAsDataURL(blob), 40);
+        }
+      },
+    );
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await type("look at this");
+    await pressEnter();
+    await pressEnter();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
+    await settle();
+    expect(
+      post.mock.calls.filter(([request]) => String(typeof request === "string" ? request : request?.url).includes("/api/messages")),
+    ).toHaveLength(1);
   });
 });
 
@@ -309,5 +484,52 @@ describe("during a run", () => {
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect((await sentBody()).message).toBe("Add a footer");
+  });
+
+  it("hands a queued message back when the run is stopped", async () => {
+    await startRun();
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    expect(readChatDraft(DRAFT).followUp?.text).toBe("why is it slow?");
+    chat.messages = chat.messages.map((message) =>
+      message._id === "run" ? { ...message, status: "cancelled", content: "" } : message,
+    );
+    await render();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    expect(textarea().value).toBe("why is it slow?");
+    expect(toast.info).toHaveBeenCalled();
+  });
+
+  it("drops attached images when starting a new conversation, and says so", async () => {
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [
+        { _id: "c2", title: "New conversation" },
+        { _id: "c1", title: "Chat" },
+      ];
+      return "c2";
+    });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
+    await act(async () => button("New conversation")!.click());
+    await settle();
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeNull();
+    expect(toast.info.mock.calls.some(([message]) => String(message).toLowerCase().includes("image"))).toBe(true);
+  });
+
+  it("moves focus back to the textarea after dismissing a failed send", async () => {
+    post.mockImplementation(async () => json({ error: "Too many requests." }, { status: 429, headers: { "Retry-After": "42" } }));
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    await act(async () => button("Dismiss")!.click());
+    expect(document.activeElement).toBe(textarea());
   });
 });

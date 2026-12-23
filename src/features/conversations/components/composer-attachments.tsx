@@ -1,11 +1,13 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { FileIcon } from "@react-symbols/icons/utils";
 import { ImageOffIcon, ImagePlusIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   PromptInputButton,
   usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
+
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -144,8 +146,10 @@ export const useDraftImageCount = (draftKey: string, isSameDraft: (previous: str
     const last = seen.current;
     const left = last.draftKey !== draftKey && !isSameDraft(last.draftKey);
     seen.current = { draftKey, count: left ? 0 : count };
-    if (left) clear();
-    else if (count !== last.count) updateChatDraft(draftKey, { imageCount: count });
+    if (left) {
+      if (last.count > 0) toast.info("Attached images stay with the conversation you left.");
+      clear();
+    } else if (count !== last.count) updateChatDraft(draftKey, { imageCount: count });
     // Only a new image or another draft matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, count]);
