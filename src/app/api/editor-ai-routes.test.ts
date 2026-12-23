@@ -20,6 +20,7 @@ vi.mock("@/features/ai-providers/server/sealed-key", () => ({
 }));
 vi.mock("@/lib/firecrawl", () => ({ getFirecrawl: mocks.getFirecrawl }));
 
+import { fakeTimeoutSignal, neverAnswers } from "./model-timeout.mock";
 import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/ai-providers/server/platform-model";
 import { POST as suggestionPOST } from "./suggestion/route";
 import { POST as quickEditPOST } from "./quick-edit/route";
@@ -54,16 +55,18 @@ const routes = [
         }),
       ),
     result: { suggestion: "1;" },
+    timeoutMs: 10_000,
   },
   {
     name: "quick-edit",
     call: () =>
-      quickEditPOST(post({ selectedCode: "let a = 1", instruction: "use const" })),
+      quickEditPOST(post({ fileName: "index.ts", selectedCode: "let a = 1", instruction: "use const" })),
     result: { editedCode: "const a = 1" },
+    timeoutMs: 30_000,
   },
 ];
 
-describe.each(routes)("POST /api/$name", ({ call, result }) => {
+describe.each(routes)("POST /api/$name", ({ call, result, timeoutMs }) => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
@@ -74,6 +77,23 @@ describe.each(routes)("POST /api/$name", ({ call, result }) => {
     // No default key: the platform model.
     mocks.query.mockResolvedValue(null);
     mocks.openProviderKey.mockResolvedValue("sk-user-secret");
+  });
+
+  it("gives up on a model that never answers", async () => {
+    fakeTimeoutSignal();
+    mocks.generateObject.mockImplementation(neverAnswers);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let status: number | undefined;
+    void call().then((res) => (status = res.status));
+
+    await vi.advanceTimersByTimeAsync(timeoutMs - 1);
+    expect(mocks.generateObject).toHaveBeenCalled();
+    expect(status).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(status).toBe(500);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("returns 401 when signed out", async () => {
@@ -161,7 +181,7 @@ describe("editor AI input caps (#242)", () => {
           }),
         ),
     ],
-    ["quick-edit", () => quickEditPOST(post({ selectedCode: huge, instruction: "use const" }))],
+    ["quick-edit", () => quickEditPOST(post({ fileName: "index.ts", selectedCode: huge, instruction: "use const" }))],
   ])("%s answers 400 for code over 200k characters", async (_name, call) => {
     const res = await call();
 
@@ -190,17 +210,47 @@ describe("editor AI input caps (#242)", () => {
     expect(mocks.generateObject).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [".env", ".env"],
+    ["a nested .ENV.local", "sub/.ENV.local"],
+    ["a trailing space", ".env.production "],
+  ])("quick-edit refuses %s without calling the model", async (_label, fileName) => {
+    const res = await quickEditPOST(
+      post({ fileName, selectedCode: "MODE=dev", fullCode: "MODE=dev", instruction: "use prod" }),
+    );
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: expect.any(String), code: "secret_file" });
+    expect(mocks.generateObject).not.toHaveBeenCalled();
+    expect(mocks.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["blank", "  "],
+    ["100k-character", `a${". ".repeat(50_000)}`],
+  ])("quick-edit answers 400 for a %s file name", async (_label, fileName) => {
+    const res = await quickEditPOST(
+      post({ fileName, selectedCode: "let a = 1", instruction: "use const" }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(mocks.generateObject).not.toHaveBeenCalled();
+  });
+
   it("quick-edit scrapes at most MAX_SCRAPE_URLS URLs and truncates each page", async () => {
     const scrape = vi.fn(async () => ({ markdown: "~".repeat(MAX_SCRAPED_CHARS) + "TAIL" }));
     mocks.getFirecrawl.mockReturnValue({ scrape });
     const urls = Array.from({ length: MAX_SCRAPE_URLS + 1 }, (_, i) => `https://example.com/${i}`);
 
     const res = await quickEditPOST(
-      post({ selectedCode: "let a = 1", instruction: `follow ${urls.join(" ")}` }),
+      post({ fileName: "index.ts", selectedCode: "let a = 1", instruction: `follow ${urls.join(" ")}` }),
     );
 
     expect(res.status).toBe(200);
     expect(scrape).toHaveBeenCalledTimes(MAX_SCRAPE_URLS);
+    expect(scrape).toHaveBeenCalledWith("https://example.com/0", { formats: ["markdown"], timeout: 10_000 });
     const [{ prompt }] = mocks.generateObject.mock.calls[0];
     // Counted, not matched: `toContain` on long runs of one char is very slow.
     expect(prompt.split("~").length - 1).toBe(MAX_SCRAPE_URLS * MAX_SCRAPED_CHARS);
