@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { ArrowLeftIcon } from "lucide-react";
 import { fetchQuery } from "convex/nextjs";
@@ -22,6 +23,8 @@ type ShowcaseIdPageProps = {
 
 /** One public showcase project, shared by the metadata and the page render. */
 const getShowcaseProject = cache(async (id: string) => {
+  // The Convex client calls Math.random(), which must not run while prerendering.
+  await connection();
   try {
     return await fetchQuery(api.showcase.getById, {
       id: id as Id<"showcaseProjects">,
