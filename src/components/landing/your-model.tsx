@@ -28,24 +28,30 @@ const KEYS: Record<AiProviderId, { preview: string; runs: string }> = {
  */
 export const YourModel = () => (
   <section className="yours" aria-labelledby="yours-title">
-    <h2 id="yours-title" className="section-title">
-      <span>Your model, </span>
-      <span>your key</span>
-    </h2>
-
     <div className="yours-pick">
-      <fieldset className="yours-models">
-        <legend>Choose a model to see which of your keys can run it.</legend>
-        {AGENT_MODELS.map(({ id, label }) => (
-          <label key={id}>
-            <input type="radio" name="landing-model" defaultChecked={label === CHOSEN} data-keys={keysFor(label).join(" ")} />
-            <span>{label}</span>
-          </label>
-        ))}
-      </fieldset>
+      <div>
+        <h2 id="yours-title" className="section-title">
+          <span>Your model, </span>
+          <span>your key</span>
+        </h2>
+        <fieldset className="yours-models">
+          <legend>Choose a model to see which of your keys can run it.</legend>
+          {AGENT_MODELS.map(({ id, label }) => (
+            <label key={id}>
+              <input
+                type="radio"
+                name="landing-model"
+                defaultChecked={label === CHOSEN}
+                data-keys={keysFor(label).join(" ")}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+      </div>
 
       <div className="yours-keys">
-        <Glyph name="keys" size={160} />
+        <Glyph name="keys" size={250} />
         <ul aria-label="Kinds of key">
           {AI_PROVIDER_IDS.map((id) => (
             <li key={id} data-key={id}>

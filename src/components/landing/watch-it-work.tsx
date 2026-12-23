@@ -94,10 +94,15 @@ export const WatchItWork = () => (
                 </div>
               </li>
             ))}
+            <li>
+              <span className="at" style={at(6.6)}>
+                <Glyph name="done" size={40} animate />
+              </span>
+              <p className="run-reply" style={at(6.8)}>
+                Your habit tracker is running. One missed day rests a streak, and two in a row end it.
+              </p>
+            </li>
           </ol>
-          <p className="run-reply" style={at(6.6)}>
-            Your habit tracker is running. One missed day rests a streak, and two in a row end it.
-          </p>
         </div>
 
         <div className="run-code">

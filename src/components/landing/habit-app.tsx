@@ -47,7 +47,7 @@ export const HabitApp = () => {
                   aria-pressed={done[i]}
                   aria-label={`${name}, done today`}
                   onClick={() => setDone(done.map((value, j) => (i === j ? !value : value)))}
-                  className={cn(done[i] && "kept last", done[i] && !days.at(-1) && "first")}
+                  className={cn(done[i] && "kept")}
                 >
                   <svg viewBox="0 0 16 16" aria-hidden>
                     <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.4" />

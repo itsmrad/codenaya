@@ -81,7 +81,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 
 .run-window {
   display: grid;
-  grid-template: "bar bar bar" 44px "chat code preview" minmax(560px, auto) / minmax(320px, 0.9fr) minmax(380px, 1fr) minmax(400px, 1.12fr);
+  grid-template: "bar bar bar" 44px "chat code preview" minmax(530px, auto) / minmax(320px, 0.9fr) minmax(380px, 1fr) minmax(400px, 1.12fr);
   gap: 0 8px;
   padding: 0 8px 8px;
   border-radius: 14px;
@@ -157,11 +157,14 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   background: var(--accent);
   font-size: 15px;
   line-height: 1.35;
+  text-wrap: balance;
 }
 .run-chat ol {
   display: grid;
+  flex: 1;
+  align-content: space-between;
   gap: 26px;
-  margin: 30px 0;
+  margin: 34px 0 12px;
 }
 .run-chat li {
   display: grid;
@@ -188,7 +191,6 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   word-spacing: normal;
 }
 .run-reply {
-  margin-top: auto;
   font-size: 15px;
   line-height: 1.5;
   text-wrap: pretty;
@@ -219,14 +221,17 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   padding: 18px;
   border-top: 1px solid var(--border);
   font-family: var(--font-plex-mono);
-  font-size: 12.5px;
-  line-height: 23px;
+  font-size: 13px;
+  line-height: 24px;
+}
+.run-code code {
+  font-family: inherit;
 }
 .run-code pre b {
   color: var(--brand-text);
   font-weight: 500;
 }
-.run-code pre span {
+.run-code pre .at {
   display: block;
 }
 .run-comment {
@@ -276,8 +281,8 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 }
 .habit ul {
   display: grid;
-  gap: 30px;
-  margin-top: 40px;
+  gap: 38px;
+  margin-top: 44px;
 }
 .habit li {
   display: grid;
@@ -322,6 +327,9 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   height: 6px;
   background: var(--c);
   margin-inline: -8px;
+}
+.habit-days .rest:has(+ button) {
+  margin-right: 0;
 }
 .habit-days button {
   height: 44px;
@@ -424,7 +432,9 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
   align-items: end;
   gap: 48px clamp(40px, 6vw, 110px);
-  margin-top: clamp(20px, 2vw, 40px);
+}
+.yours-models {
+  margin-top: clamp(28px, 3.4vw, 60px);
 }
 .section-title span {
   display: block;
@@ -433,12 +443,13 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   margin-bottom: 22px;
   color: var(--muted-foreground);
   font-size: clamp(16px, 1.25vw, 20px);
+  text-wrap: balance;
 }
 .yours-models label {
   display: inline-block;
   margin: 0 0.32em 0.1em -0.18em;
   cursor: pointer;
-  font-size: clamp(25px, 3vw, 54px);
+  font-size: clamp(25px, 3.3vw, 60px);
   line-height: 1.24;
   font-weight: 600;
   letter-spacing: -0.035em;
@@ -468,7 +479,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 }
 
 .yours-keys > svg {
-  margin-left: 24px;
+  margin-left: 40px;
   color: var(--violet);
 }
 .yours-keys ul {
@@ -518,6 +529,9 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 .yours:has(input[data-keys~="anthropic"]:checked) [data-key="anthropic"] {
   background: var(--card);
   box-shadow: var(--elevation-card);
+  .dark & {
+    background: var(--accent);
+  }
   .yours-other {
     display: none;
   }
@@ -562,11 +576,17 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   margin-top: 4px;
   font-size: 14px;
   line-height: 1.45;
+  text-wrap: balance;
 }
 
 /* ---- Smaller screens ---- */
 
 @media (max-width: 1180px) {
+  .yours-keys > svg {
+    width: 150px;
+    height: 150px;
+    margin-left: 24px;
+  }
   .run-stage {
     width: 150px;
     height: 150px;
@@ -615,6 +635,10 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
     width: 90px;
     height: 90px;
   }
+  .yours-keys > svg {
+    width: 90px;
+    height: 90px;
+  }
   .run-window {
     grid-template: "bar" 44px "chat" auto "preview" auto "code" auto / minmax(0, 1fr);
     gap: 0;
@@ -625,6 +649,9 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   }
   .run-code {
     display: flex;
+  }
+  .run-code li:not([data-open]) {
+    display: none;
   }
   .run-code pre {
     border-left: 0;

@@ -44,8 +44,7 @@ test.describe("landing page", () => {
   }
 });
 
-const FEATURE_TITLES =
-  /AI agent with model choice|Live preview & terminal|GitHub import & export|Bring your own key|Skills & integrations|Download as ZIP/;
+const FEATURE_TITLES = /Live preview & terminal|GitHub import & export|Skills & integrations|Download as ZIP/;
 
 test.describe("landing copy", () => {
   test("claims only features the product ships", async ({ page }) => {
@@ -55,7 +54,6 @@ test.describe("landing copy", () => {
       page.getByText(/real-time collaboration|claude-powered|webcontainer|manage branches|deploy|hosting/i),
     ).toHaveCount(0);
     for (const title of [
-      "AI agent with model choice",
       "Live preview & terminal",
       "GitHub import & export",
       "Download as ZIP",
@@ -88,7 +86,7 @@ test.describe("landing layout", () => {
     await page.goto("/");
 
     const titles = page.locator("section h3").filter({ hasText: FEATURE_TITLES });
-    await expect(titles).toHaveCount(6);
+    await expect(titles).toHaveCount(4);
 
     const boxes = await titles.evaluateAll((elements) =>
       elements.map((element) => {
@@ -99,6 +97,57 @@ test.describe("landing layout", () => {
     );
     expect(new Set(boxes.map((box) => box.left)).size).toBe(2);
     expect(boxes.every((box) => box.lines === 1)).toBe(true);
+  });
+});
+
+test.describe("landing example run", () => {
+  const run = (page: Page) => page.locator(".run");
+
+  test("plays once in view, ends finished, and replays from the keyboard", async ({ page }) => {
+    await page.goto("/");
+    await expect(run(page)).not.toHaveAttribute("data-run");
+    await page.getByRole("group", { name: "Example run" }).scrollIntoViewIfNeeded();
+    await page.mouse.wheel(0, 500);
+    await expect(run(page)).toHaveAttribute("data-run", "playing");
+    await expect(run(page)).not.toHaveAttribute("data-run", { timeout: 15_000 });
+    await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
+
+    const replay = page.getByRole("button", { name: "Replay" });
+    await replay.focus();
+    await page.keyboard.press("Enter");
+    await expect(run(page)).toHaveAttribute("data-run", "playing");
+  });
+
+  test("shows the finished run and no Replay under reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.getByRole("group", { name: "Example run" }).scrollIntoViewIfNeeded();
+    await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
+    await expect(run(page)).not.toHaveAttribute("data-run");
+    await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
+  });
+
+  test("keeps the built app working: a missed day does not end the streak", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    const stretch = page.getByRole("listitem").filter({ hasText: "Stretch" });
+    await expect(stretch).toContainText("5 days");
+    await stretch.getByRole("button", { name: "Stretch, done today" }).click();
+    await expect(stretch).toContainText("6 days");
+  });
+});
+
+test.describe("landing model and key", () => {
+  test("lights the keys that can run the chosen model, by keyboard, with nothing to type a key into", async ({ page }) => {
+    await page.goto("/");
+    const section = page.getByRole("region", { name: "Your model, your key" });
+    const runs = section.getByRole("listitem").filter({ has: page.getByText("Runs it").and(page.locator(":visible")) });
+    await expect(runs).toHaveText([/OpenRouter/, /Anthropic/]);
+    await section.getByRole("radio", { name: "Claude Opus 5.5" }).focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(section.getByRole("radio", { name: "GPT-6 Luna" })).toBeChecked();
+    await expect(runs).toHaveText([/OpenRouter/, /OpenAI/]);
+    await expect(section.getByRole("textbox")).toHaveCount(0);
   });
 });
 
@@ -166,6 +215,8 @@ test.describe("landing hero picture", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Your words, up and running" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+    await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Your model, your key" })).toBeVisible();
     await context.close();
   });
 });
