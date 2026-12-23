@@ -285,8 +285,9 @@ accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
   id that names one never reaches ours. Pools match on provider and account (`findProvider`).
 - **Cooldown.** Keyed by `accountKey`. `createWithFailover` refuses a provider with an
   `account`, and `FanoutHealth.primary` is always our account.
-- **A user's E2B account.** `createUserE2bProvider` pins every option the SDK would fill from our
-  environment, and refuses to open while one that can't be pinned off is set. It creates only
+- **A user's E2B account.** `openUserE2bProvider` is the only way to open one. It pins every option
+  the SDK would fill from our environment, and while one that can't be pinned off is set it neither
+  opens nor sends a request. It creates only
   from the template its connection names, never ours. `forAccount` names the connection on
   everything it returns and tags every create with `codenayaConnection`; a sandbox without that
   tag is the user's own and is never listed, opened or killed. Snapshots carry no tags, so only
@@ -294,6 +295,10 @@ accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
 - **Typed failures.** `SandboxKeyRejectedError`, `SandboxAccountBlockedError`,
   `SandboxImageNotFoundError` and `SandboxUnreachableError` are thrown only for a user's
   account, without the vendor error as `cause`, which could echo their key.
+- **Failures that look like success.** The E2B SDK drops an error response without a body. On a
+  user's account its logger tells us the status, and a kill counts only once a second read no
+  longer finds the sandbox. An error inside the sandbox never says that it is gone. Our own
+  account still has the empty-body gap.
 - **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
   It leaves the handle `revoke_failed`, which denies the project's secret previews until a
   kill succeeds. The one expiry, for a Blaxel sandbox once our keys are removed, never

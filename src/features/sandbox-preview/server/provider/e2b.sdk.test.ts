@@ -254,6 +254,11 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
     },
   );
 
+  it("reports a snapshot that is already gone as not deleted", async () => {
+    serve({ "DELETE /templates/snap%3A1": json(404, { code: 404, message: "not found" }) });
+    expect(await open().deleteSnapshot!("snap:1")).toBe(false);
+  });
+
   it("does not take a 404 in the body of another failure for one", async () => {
     const error = await failureOf("DELETE /sandboxes/sbx1", json(503, { code: 404, message: "no" }), (provider) => provider.kill("sbx1"));
     expect(error.constructor).toBe(SandboxUnreachableError);
