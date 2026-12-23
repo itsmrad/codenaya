@@ -1,18 +1,7 @@
-import ky, { HTTPError } from "ky";
+import ky from "ky";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { 
-  ArrowBigUpIcon,
-  ArrowUpIcon,
-  ClockArrowUpIcon,
-  CornerDownLeftIcon,
-  HistoryIcon, 
-  ListEndIcon,
-  PlusIcon,
-  SquareIcon,
-  XIcon,
-} from "lucide-react";
-import { FileIcon } from "@react-symbols/icons/utils";
+import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
 import {
@@ -20,25 +9,9 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
-import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputSpeechButton,
-  PromptInputTextarea,
-  PromptInputTools,
-  type PromptInputMessage,
-} from "@/components/ai-elements/prompt-input";
+import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
-import { InputGroupButton } from "@/components/ui/input-group";
-import { isComposerPlanKey } from "@/lib/shortcuts";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { ApprovalPrompt } from "@/features/integrations/components/approval-prompt";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import {
@@ -54,10 +27,7 @@ import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
 import { BRAND_FILE } from "@/features/templates/make-it-mine";
 import { useProject } from "@/features/projects/hooks/use-projects";
-import {
-  SkillSlashMenu,
-  useSkillSlashMenu,
-} from "@/features/skills/components/skill-slash-menu";
+import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-menu";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
@@ -70,25 +40,40 @@ import {
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { PastConversationsDialog } from "./past-conversations-dialog";
-import { sendQueuedMessage, useChatStore } from "../store/use-chat-store";
+import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
+import {
+  type QueuedFollowUp,
+  appendChatDraftText,
+  chatDraftKey,
+  isOwnFollowUp,
+  readChatDraft,
+  restoreChatDraft,
+  setFollowUp,
+  takeFollowUp,
+  updateChatDraft,
+  useFollowUp,
+} from "../store/chat-drafts";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
-import { AgentModelSelect } from "./agent-model-select";
+import { ChatComposer } from "./chat-composer";
+import { QueuedRow, RunRow, SendFailureRow } from "./composer-tray";
 import { LowCreditsNotice } from "./low-credits-notice";
-import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
-import { EnhancePromptButton } from "./enhance-prompt-button";
-import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
+import type { ComposerMode } from "./plan-mode-toggle";
 import {
   type MessageMode,
   diagnoseStuckMessage,
 } from "../plan-mode";
 import { type AgentModelChoice, nextTier } from "../agent-models";
-import { isSendRefusal } from "../send-refusal";
+import {
+  CREDENTIAL_FAILURE,
+  OFFLINE_FAILURE,
+  type SendFailure,
+  sendFailure,
+} from "../send-failure";
 import { buildPathIndex, stuckFilePath } from "../agent-steps";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { composerSubmitAction, followUpAction } from "../follow-up";
-import { QueuedFollowUp } from "./queued-follow-up";
 import { useRunStalled } from "./agent-run";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
@@ -98,11 +83,6 @@ import {
   CheckpointHistoryDialog,
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
-import {
-  ComposerAttachButton,
-  ComposerImages,
-  WithAttachmentCount,
-} from "./composer-attachments";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { useProjectNotes } from "@/features/projects/hooks/use-project-notes";
 import { type NoteDraft, ProjectNoteDialog } from "@/features/projects/components/project-notes";
@@ -111,13 +91,7 @@ import {
   isNoteProposalDismissed,
 } from "@/features/projects/utils/note-proposals";
 import { looksLikeLastingPreference } from "@/features/projects/notes";
-import { ElementChips } from "./element-chips";
 import type { SelectedElement } from "../selected-elements";
-import {
-  CHAT_IMAGE_TYPES,
-  MAX_CHAT_IMAGES,
-  MAX_CHAT_IMAGE_BYTES,
-} from "../chat-images";
 import { visionSwitchTarget } from "../vision-switch";
 
 // One "Press Esc again" hint at a time.
@@ -133,7 +107,6 @@ export const ConversationSidebar = ({
   actionsInSheet = false,
 }: ConversationSidebarProps) => {
   const { openIntegrations } = useProjectIntegrations();
-  const { input, setInput, appendInput, contexts, removeContext, clearContexts, elements, removeElement, clearElements } = useChatStore();
   // A next-step chip's IDE action; false when this page doesn't offer it, so
   // the chip fills the composer instead.
   const runSuggestionAction = (action: SuggestionAction) => {
@@ -149,8 +122,7 @@ export const ConversationSidebar = ({
     return Boolean(run);
   };
   const [agentModel, setAgentModel] = useAgentModel();
-  const enhancer = useEnhancePrompt(input, setInput);
-  const slashMenu = useSkillSlashMenu(projectId, input, setInput);
+  const skillNames = useEnabledSkillNames(projectId);
   const uploadImages = useUploadChatImages(projectId);
   // null: an older backend without notes, so the actions stay hidden (#630).
   const notes = useProjectNotes(projectId);
@@ -200,10 +172,9 @@ export const ConversationSidebar = ({
 
   const activeConversation = useConversation(activeConversationId);
   // Each conversation keeps its own follow-up (#257); only the open one's shows.
-  const followUp = useChatStore((state) =>
-    activeConversationId ? state.followUps[activeConversationId] : undefined,
-  );
-  const { setFollowUp, takeFollowUp } = useChatStore.getState();
+  // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
+  const draftKey = chatDraftKey(projectId, activeConversationId);
+  const followUp = useFollowUp(draftKey);
   const conversationMessages = useMessages(activeConversationId);
 
   // The message being sent shows at once, until its saved copy arrives; the
@@ -214,6 +185,10 @@ export const ConversationSidebar = ({
     elements?: SelectedElement[];
     userCount: number;
   } | null>(null);
+  // Why the last message was not sent, shown in the conversation it was for.
+  const [failure, setFailure] = useState<
+    (SendFailure & { conversationId: Id<"conversations"> | null }) | null
+  >(null);
   const userCount =
     conversationMessages?.filter((message) => message.role === "user").length ?? 0;
 
@@ -377,16 +352,20 @@ export const ConversationSidebar = ({
     mode?: MessageMode,
     model: AgentModelChoice = agentModel,
     elements?: SelectedElement[],
-  ): Promise<"sent" | "failed" | "blocked"> => {
-    if (detectCredential(text).detected) {
-      toast.error(
-        "Credentials cannot be sent in chat. Add this MCP connection through Integrations instead.",
-      );
-      openIntegrations();
-      return "blocked";
-    }
-
+    // The composer shows its own failures in place; other sends may have no composer in view.
+    inComposer = false,
+  ): Promise<SendResult> => {
     let conversationId = activeConversationId;
+    const fail = (failure: SendFailure) => {
+      if (inComposer) setFailure({ ...failure, conversationId });
+      else toast.error(failure.message);
+      if (failure.credential) openIntegrations();
+      return failure.result;
+    };
+    setFailure(null);
+
+    if (detectCredential(text).detected) return fail(CREDENTIAL_FAILURE);
+    if (!navigator.onLine) return fail(OFFLINE_FAILURE);
 
     if (!conversationId) {
       conversationId = await handleCreateConversation();
@@ -409,30 +388,7 @@ export const ConversationSidebar = ({
       });
       return "sent";
     } catch (error) {
-      if (error instanceof HTTPError) {
-        const body = await error.response
-          .json<{ code?: string; error?: string }>()
-          .catch(() => ({ code: undefined, error: undefined }));
-        if (body.code === "credential_detected") {
-          toast.error(
-            "Credentials cannot be sent in chat. Add this MCP connection through Integrations instead.",
-          );
-          openIntegrations();
-          return "blocked";
-        }
-        // Nothing was saved, so keep the draft.
-        if (isSendRefusal(body.code) && body.error) {
-          toast.error(body.error);
-          return "blocked";
-        }
-        // The reply is already marked failed in the chat, with a retry action.
-        if (body.code === "dispatch_failed" && body.error) {
-          toast.error(body.error);
-          return "failed";
-        }
-      }
-      toast.error("Message failed to send");
-      return "blocked";
+      return fail(await sendFailure(error));
     }
   };
 
@@ -473,8 +429,21 @@ export const ConversationSidebar = ({
   // A follow-up typed during a run (#257) goes out once that run completes,
   // after any message queued from outside the chat, leaving the draft alone.
   // A stopped or failed run gives it back to the composer instead.
+  const sendFollowUp = async ({ text, mode, model }: QueuedFollowUp) => {
+    // Like a typed message, it shows at once as pending.
+    setPending({ text, imageUrls: [], userCount });
+    try {
+      if ((await sendMessage(text, undefined, mode, model, undefined, true)) === "blocked") {
+        appendChatDraftText(draftKey, text);
+      }
+    } finally {
+      setPending(null);
+    }
+  };
   const followUpNext =
     followUp &&
+    // One from before a reload, or another tab's, waits for the user (see `isOwnFollowUp`).
+    isOwnFollowUp(followUp) &&
     followUpAction(
       followUp,
       conversationMessages,
@@ -482,32 +451,20 @@ export const ConversationSidebar = ({
       stalled ? processingMessage?._id : undefined,
     );
   useEffect(() => {
-    if (!activeConversationId || !followUpNext || followUpNext === "wait") return;
+    if (!followUpNext || followUpNext === "wait") return;
     // Taken from the store, so a re-run of this effect can't act on it twice.
-    const taken = takeFollowUp(activeConversationId);
+    const taken = takeFollowUp(draftKey);
     if (!taken) return;
     if (followUpNext === "drop") {
-      appendInput(taken.text);
+      appendChatDraftText(draftKey, taken.text);
       toast.info("The run didn't finish, so your queued message wasn't sent. It's back in the composer.");
       return;
     }
-    const { text, mode: queuedMode } = taken;
-    // Like a typed message, it shows at once as pending; the send is the external effect.
-    void (async () => {
-      setPending({ text, imageUrls: [], userCount });
-      try {
-        if ((await sendMessage(text, undefined, queuedMode)) === "blocked") {
-          appendInput(text);
-        }
-      } catch {
-        toast.error("Message failed to send");
-      } finally {
-        setPending(null);
-      }
-    })();
+    // The send is the external effect.
+    void (async () => sendFollowUp(taken))();
     // sendMessage is recreated every render; the follow-up's state is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeConversationId, followUpNext]);
+  }, [draftKey, followUpNext]);
 
   const handleSubmit = async (message: PromptInputMessage) => {
     // During a run, a submit only queues one follow-up for when it ends
@@ -527,19 +484,25 @@ export const ConversationSidebar = ({
       toast.error("A message is already queued. Edit or remove it first.");
     }
     if (action === "queue" && processingMessage) {
-      if (contexts.length > 0) toast.info("Attachments stay in the box and aren't queued.");
+      const { contexts, elements } = readChatDraft(draftKey);
+      if (contexts.length > 0 || elements.length > 0) {
+        toast.info("Selected code and elements stay in the box and aren't queued.");
+      }
       // The mode is read now: it's what the user picked for this message.
-      setFollowUp(processingMessage.conversationId, {
+      setFollowUp(draftKey, {
         text: message.text,
         afterMessageId: processingMessage._id,
         mode: mode === "build" ? undefined : mode,
+        model: agentModel,
       });
-      setInput("");
+      updateChatDraft(draftKey, { text: "" });
     }
     if (action !== "send") return;
     // One send at a time (the empty state's prompts bypass the disabled Send).
     if (pending) return;
 
+    const draft = readChatDraft(draftKey);
+    const { contexts, elements } = draft;
     let finalMessage = message.text;
     if (contexts.length > 0) {
       const contextStrs = contexts.map(
@@ -557,8 +520,14 @@ export const ConversationSidebar = ({
       elements,
       userCount,
     });
-    setInput("");
-    let result: Awaited<ReturnType<typeof sendMessage>> = "blocked";
+    // A starter prompt sends its own text and leaves a typed one in the box.
+    updateChatDraft(draftKey, {
+      text: message.text === draft.text ? "" : draft.text,
+      contexts: [],
+      elements: [],
+      imageCount: 0,
+    });
+    let result: SendResult = "blocked";
     try {
       let images: Id<"_storage">[] | undefined;
       if (message.files.length > 0) {
@@ -571,19 +540,15 @@ export const ConversationSidebar = ({
         mode === "build" ? undefined : mode,
         undefined,
         elements,
+        true,
       );
-      // Only clear contexts and elements after a successful send so they aren't lost on failure
-      if (result === "sent") {
-        clearContexts();
-        clearElements();
-      }
       // PromptInput keeps its attachments when submit throws, to send again.
       if (result !== "sent" && images) throw new Error("Message not sent");
     } finally {
       setPending(null);
-      // An unsaved message goes back to the composer, unless a new one was started.
-      if (result === "blocked" && !useChatStore.getState().input) {
-        setInput(message.text);
+      // An unsaved message goes back to the composer, before anything typed since.
+      if (result === "blocked") {
+        restoreChatDraft(draftKey, { ...draft, text: message.text });
       }
     }
   }
@@ -712,7 +677,7 @@ export const ConversationSidebar = ({
                   content={message.content}
                   imageUrls={message.imageUrls}
                   elements={message.elements}
-                  skillNames={slashMenu.skillNames}
+                  skillNames={skillNames}
                   // The saved copy of the pending message replaces it in place.
                   animate={Boolean(history && !history.messageIds.has(message._id)) && !pending}
                   onRemember={
@@ -751,14 +716,14 @@ export const ConversationSidebar = ({
                   onSuggestion={(line) => {
                     const { label, action } = parseSuggestion(line);
                     if (action && runSuggestionAction(action)) return;
-                    setInput(label);
+                    updateChatDraft(draftKey, { text: label });
                     requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
                   }}
                   onDiagnose={() => {
                     if (!message.stuck) return;
                     setMode("plan");
                     // Added after any draft, not over it, then focused to review and send.
-                    appendInput(diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
+                    appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
                     requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
                   }}
                   checkpointId={
@@ -784,7 +749,7 @@ export const ConversationSidebar = ({
                 content={pending.text}
                 imageUrls={pending.imageUrls}
                 elements={pending.elements}
-                skillNames={slashMenu.skillNames}
+                skillNames={skillNames}
                 animate
               />
             )}
@@ -796,210 +761,73 @@ export const ConversationSidebar = ({
         </Conversation>
         )}
         <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
-        <div className="chat-composer relative px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          {/* Sits directly above the composer rather than inside the
-              transcript: the agent is blocked waiting on this answer, and the
-              message list can be scrolled away from the bottom, which would
-              hide the prompt exactly when it matters. */}
-          <ApprovalPrompt projectId={projectId} />
-          {followUp && activeConversationId && (
-            <QueuedFollowUp
-              text={followUp.text}
+        <ChatComposer
+          projectId={projectId}
+          conversationId={activeConversationId}
+          onSubmit={handleSubmit}
+          sending={pending !== null}
+          running={isProcessing}
+          mode={mode}
+          onModeChange={setMode}
+          swarmEnabled={swarmEnabled}
+          model={agentModel}
+          onModelChange={setAgentModel}
+          acceptsImages={acceptsImages}
+          visionSwitch={visionSwitch}
+          notices={
+            <>
+              {/* Sits directly above the composer rather than inside the
+                  transcript: the agent is blocked waiting on this answer, and the
+                  message list can be scrolled away from the bottom, which would
+                  hide the prompt exactly when it matters. */}
+              <ApprovalPrompt projectId={projectId} />
+              {/* Runs on the user's own key don't use credits. */}
+              {(!agentModel.keyId || processingMessage?.creditAdmission?.swarm) && (
+                <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} continuingSwarm={processingMessage?.creditAdmission?.swarm === true} />
+              )}
+              <FreeLimitsNote />
+            </>
+          }
+        >
+          {failure && failure.conversationId === activeConversationId && (
+            <SendFailureRow failure={failure} onDismiss={() => setFailure(null)} />
+          )}
+          {/* Its own button, not the form's submit, so Enter never stops a run (#257). */}
+          {isProcessing && (
+            <RunRow
+              onStop={() => void handleCancel("button")}
+              onStopAndUndo={
+                processingMessage && checkpointByMessage.has(processingMessage._id)
+                  ? () => void handleStopAndUndo()
+                  : undefined
+              }
+              stoppingAndUndoing={stoppingAndUndoing}
+            />
+          )}
+          {followUp && (
+            <QueuedRow
+              followUp={followUp}
+              confirmLabel={isOwnFollowUp(followUp) ? undefined : isProcessing ? "Keep queued" : "Send now"}
+              onConfirm={() => {
+                if (isProcessing && processingMessage) {
+                  setFollowUp(draftKey, { ...followUp, afterMessageId: processingMessage._id });
+                } else if (!pending) {
+                  const taken = takeFollowUp(draftKey);
+                  if (taken) void sendFollowUp(taken);
+                }
+              }}
               onEdit={() => {
-                setFollowUp(activeConversationId, null);
-                appendInput(followUp.text);
+                setFollowUp(draftKey, null);
+                appendChatDraftText(draftKey, followUp.text);
                 panelRef.current?.querySelector("textarea")?.focus();
               }}
-              onRemove={() => setFollowUp(activeConversationId, null)}
+              onRemove={() => {
+                setFollowUp(draftKey, null);
+                panelRef.current?.querySelector("textarea")?.focus();
+              }}
             />
           )}
-          {/* Runs on the user's own key don't use credits. */}
-          {(!agentModel.keyId || processingMessage?.creditAdmission?.swarm) && (
-            <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} continuingSwarm={processingMessage?.creditAdmission?.swarm === true} />
-          )}
-          <FreeLimitsNote />
-          {slashMenu.open && (
-            <SkillSlashMenu
-              items={slashMenu.items}
-              activeName={slashMenu.activeName}
-              onActiveChange={slashMenu.setActive}
-              onSelect={slashMenu.select}
-            />
-          )}
-          <PromptInput 
-            onSubmit={handleSubmit}
-            className="mt-2"
-            accept={CHAT_IMAGE_TYPES.join(",")}
-            multiple
-            maxFiles={MAX_CHAT_IMAGES}
-            maxFileSize={MAX_CHAT_IMAGE_BYTES}
-            onError={({ code }) =>
-              toast.error(
-                code === "max_files"
-                  ? `Attach up to ${MAX_CHAT_IMAGES} images per message.`
-                  : `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB.`,
-              )
-            }
-          >
-            <PromptInputBody>
-              <ComposerImages
-                acceptsImages={acceptsImages}
-                visionSwitch={visionSwitch}
-                onSwitchModel={(choice) => {
-                  setAgentModel(choice);
-                  // The switch button unmounts; keep focus in the composer.
-                  panelRef.current?.querySelector("textarea")?.focus();
-                }}
-              />
-              {contexts.length > 0 && (
-                <div className="flex w-full flex-wrap justify-start gap-2 p-2 pb-0">
-                  {contexts.map((ctx) => (
-                    <div key={ctx.id} className="group relative flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs">
-                      <FileIcon fileName={ctx.fileName} autoAssign className="size-3.5" />
-                      <span className="font-medium text-muted-foreground">
-                        {ctx.fileName} <span className="text-muted-foreground/70 text-[10px]">#L{ctx.startLine}-{ctx.endLine}</span>
-                      </span>
-                      <button 
-                        type="button"
-                        onClick={() => removeContext(ctx.id)}
-                        className="ml-1 rounded-full p-0.5 hover:bg-muted-foreground/20 opacity-0 group-hover:opacity-100 transition-opacity"
-                      >
-                        <XIcon className="size-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <ElementChips
-                elements={elements}
-                onRemove={(index) => removeElement(elements[index].key)}
-                className="w-full p-2 pb-0"
-              />
-              <PromptInputTextarea
-                placeholder="Describe a change or ask a question…"
-                className="min-h-11 px-3 pt-3 pb-1 text-sm/6 placeholder:text-muted-foreground/70"
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
-                    !event.defaultPrevented && !isProcessing && !enhancer.isEnhancing && mode !== "swarm"
-                  ) {
-                    event.preventDefault();
-                    setMode((current) => current === "plan" ? "build" : "plan");
-                    return;
-                  }
-                  slashMenu.onKeyDown(event);
-                }}
-                value={input}
-                disabled={enhancer.isEnhancing}
-              />
-            </PromptInputBody>
-            <PromptInputFooter className="min-h-10 px-2 py-1">
-              {/* The model name keeps its full width (flex-auto: basis auto) and wraps to its own row before it truncates (#217). */}
-              <PromptInputTools className="min-w-0 flex-1 flex-wrap">
-                <ComposerAttachButton disabled={isProcessing} />
-                {!isProcessing && <PromptInputSpeechButton onTranscriptionChange={setInput} />}
-                <EnhancePromptButton
-                  enhancer={enhancer}
-                  value={input}
-                  disabled={isProcessing}
-                />
-                <PlanModeToggle
-                  mode={mode}
-                  onModeChange={setMode}
-                  swarm={swarmEnabled}
-                  disabled={isProcessing}
-                />
-                <AgentModelSelect
-                  triggerClassName="min-w-16 flex-auto"
-                  value={agentModel}
-                  onValueChange={setAgentModel}
-                  disabled={isProcessing}
-                />
-              </PromptInputTools>
-              <div className="flex shrink-0 items-center gap-2">
-                {/* Leave room for the picker when the mode labels appear. */}
-                <span className="hidden items-center gap-1 text-[11px] text-muted-foreground @[640px]:inline-flex">
-                  <kbd className="inline-flex h-4 items-center rounded border px-1 font-sans">
-                    <CornerDownLeftIcon className="size-2.5" />
-                    <span className="sr-only">Enter</span>
-                  </kbd>
-                  send ·
-                  <kbd className="inline-flex h-4 items-center gap-0.5 rounded border px-1 font-sans">
-                    <ArrowBigUpIcon className="size-2.5" />
-                    <CornerDownLeftIcon className="size-2.5" />
-                    <span className="sr-only">Shift+Enter</span>
-                  </kbd>
-                  newline
-                </span>
-                {/* Its own button, not the form's submit, so Enter never stops a run (#257). */}
-                {isProcessing && processingMessage && checkpointByMessage.has(processingMessage._id) && (
-                  <InputGroupButton
-                    type="button"
-                    size="sm"
-                    disabled={stoppingAndUndoing}
-                    onClick={() => void handleStopAndUndo()}
-                  >
-                    {stoppingAndUndoing ? "Restoring…" : "Stop & undo"}
-                  </InputGroupButton>
-                )}
-                {isProcessing && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <InputGroupButton
-                        type="button"
-                        variant="default"
-                        size="icon-sm"
-                        aria-label="Stop"
-                        onClick={() => void handleCancel("button")}
-                        className="size-8 rounded-lg"
-                      >
-                        <SquareIcon className="size-3 animate-in fill-current fade-in-0 zoom-in-75 duration-150 motion-reduce:animate-none" />
-                      </InputGroupButton>
-                    </TooltipTrigger>
-                    <TooltipContent>Stop (Esc twice)</TooltipContent>
-                  </Tooltip>
-                )}
-                {(!isProcessing || input) && (
-                <WithAttachmentCount>
-                  {(images) => (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <PromptInputSubmit
-                        disabled={
-                          isProcessing
-                            ? Boolean(followUp)
-                            : Boolean(pending) ||
-                              enhancer.isEnhancing ||
-                              (!input && contexts.length === 0 && elements.length === 0 && images === 0) ||
-                              (images > 0 && !acceptsImages)
-                        }
-                        aria-label={isProcessing ? "Queue message" : "Send"}
-                        className="size-8 rounded-lg disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-                      >
-                        {/* Keyed so each swap pops the new icon in. */}
-                        {isProcessing ? (
-                          <ListEndIcon
-                            key="queue"
-                            className="size-4 animate-in fade-in-0 zoom-in-75 duration-150 motion-reduce:animate-none"
-                          />
-                        ) : (
-                          <ArrowUpIcon
-                            key="send"
-                            className="size-4 animate-in fade-in-0 zoom-in-75 duration-150 motion-reduce:animate-none"
-                          />
-                        )}
-                      </PromptInputSubmit>
-                    </TooltipTrigger>
-                    <TooltipContent>{isProcessing ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
-                  </Tooltip>
-                  )}
-                </WithAttachmentCount>
-                )}
-              </div>
-            </PromptInputFooter>
-          </PromptInput>
-        </div>
+        </ChatComposer>
       </div>
     </>
   );

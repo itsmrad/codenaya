@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { isFailedRunReply } from "./failed-run-reply";
+import type { AgentModelChoice } from "./agent-models";
 import type { MessageMode } from "./plan-mode";
 
 /** One message typed during a run, sent when that run ends (#257). Client-side only. */
@@ -9,6 +10,8 @@ export interface FollowUp {
   afterMessageId: Id<"messages">;
   /** The composer's mode when it was queued (none for Build). */
   mode?: MessageMode;
+  /** The model picked when it was queued: the picker stays usable, so it may change after. */
+  model?: AgentModelChoice;
 }
 
 type RunMessage = Pick<Doc<"messages">, "_id" | "status" | "content" | "stuck">;

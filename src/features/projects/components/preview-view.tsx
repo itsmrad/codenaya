@@ -68,7 +68,7 @@ import {
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
 import { selectedElementSchema } from "@/features/conversations/selected-elements";
-import { useChatStore } from "@/features/conversations/store/use-chat-store";
+import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
   PREVIEW_PROTOCOL_VERSION,
@@ -271,7 +271,7 @@ export const PreviewView = ({
         (error) => setRuntimeError((prev) => error ? mergeAppError(prev, error) : null),
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
-          if (!useChatStore.getState().addElement(selectedElementSchema.parse(element))) {
+          if (!addChatElement(selectedElementSchema.parse(element))) {
             toast.error("You can attach up to 3 elements");
           }
           setSelectChosen(false);

@@ -1,0 +1,224 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  EMPTY_DRAFT,
+  addChatContext,
+  chatDraftKey,
+  readChatDraft,
+  setFollowUp,
+  updateChatDraft,
+} from "../store/chat-drafts";
+import { ConversationSidebar } from "./conversation-sidebar";
+
+/** The real chat panel and composer over fixture data: 200 messages, no backend. */
+const chat = vi.hoisted(() => {
+  const message = (index: number) => ({
+    _id: `m${index}`,
+    _creationTime: index,
+    conversationId: "c1",
+    projectId: "p1",
+    role: index % 2 ? "assistant" : "user",
+    content: `message ${index}`,
+    status: "completed",
+  });
+  return {
+    messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
+    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[],
+    renders: 0,
+    create: vi.fn(async () => "c1"),
+  };
+});
+
+vi.mock("./chat-message", () => {
+  const Message = () => {
+    chat.renders += 1;
+    return null;
+  };
+  return { UserMessage: Message, AssistantMessage: Message };
+});
+vi.mock("../hooks/use-conversations", () => ({
+  useConversation: () => chat.conversations[0],
+  useConversations: () => chat.conversations,
+  useCreateConversation: () => chat.create,
+  useMessages: (id: string | null) => (id ? chat.messages : undefined),
+}));
+vi.mock("convex/react", async (original) => ({
+  ...(await original<typeof import("convex/react")>()),
+  useQuery: () => undefined,
+  useQueries: () => ({}),
+  useMutation: () => vi.fn(),
+}));
+vi.mock("@/features/integrations/components/project-integrations-context", () => ({
+  useProjectIntegrations: () => ({ openIntegrations: vi.fn() }),
+}));
+vi.mock("../hooks/use-checkpoints", () => ({
+  useCheckpoints: () => [],
+  useRestoreCheckpoint: () => vi.fn(),
+  undoAction: vi.fn(),
+}));
+vi.mock("@/features/editor/hooks/use-editor", () => ({ useEditor: () => ({ openFile: vi.fn() }) }));
+vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
+vi.mock("./past-conversations-dialog", () => ({ PastConversationsDialog: () => null }));
+vi.mock("./checkpoint-dialogs", () => ({ CheckpointHistoryDialog: () => null, RestoreCheckpointDialog: () => null }));
+
+const history = chat.messages;
+const DRAFT = chatDraftKey("p1", "c1");
+const NEW_DRAFT = chatDraftKey("p1", null);
+const post = vi.fn<(request: Request) => Promise<Response>>();
+const sentBody = async (call = 0) => post.mock.calls[call][0].clone().json();
+const json = (body: object, init?: ResponseInit) => new Response(JSON.stringify(body), init);
+
+let root: Root;
+let host: HTMLElement;
+const textarea = () => host.querySelector("textarea")!;
+const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+const render = () =>
+  act(async () =>
+    root.render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ConversationSidebar, { projectId: "p1" as Id<"projects"> }),
+      ),
+    ),
+  );
+const type = (text: string) =>
+  act(async () => {
+    // React tracks the value through the element's own setter, so go around it as a browser does.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea(), text);
+    textarea().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", post);
+  post.mockReset().mockImplementation(async () => json({ success: true }));
+  chat.messages = history;
+  chat.conversations = [{ _id: "c1", title: "Chat" }];
+  for (const key of [DRAFT, NEW_DRAFT]) updateChatDraft(key, { ...EMPTY_DRAFT, followUp: undefined });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await render();
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+/** A run in progress, as the last message. */
+const startRun = async () => {
+  chat.messages = [...history, { ...history[1], _id: "run", _creationTime: Date.now(), content: "", status: "processing" }];
+  await render();
+};
+const pressEnter = () =>
+  act(async () => {
+    textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+
+describe("typing in the composer", () => {
+  it("re-renders none of the messages above it", async () => {
+    expect(chat.renders).toBeGreaterThanOrEqual(200);
+    chat.renders = 0;
+    for (const text of ["m", "ma", "mak", "make", "make it blue"]) await type(text);
+    expect(textarea().value).toBe("make it blue");
+    expect(chat.renders).toBe(0);
+  });
+});
+
+describe("sending", () => {
+  it("sends the text with the selected code, and clears both", async () => {
+    await act(async () => addChatContext({ fileName: "App.tsx", content: "const a = 1;", startLine: 3, endLine: 4 }));
+    expect(button("Remove App.tsx, lines 3–4")).toBeTruthy();
+    await type("explain this");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).message).toBe("File: App.tsx (Lines 3-4)\n```\nconst a = 1;\n```\n\nexplain this");
+    expect(readChatDraft(DRAFT)).toEqual(EMPTY_DRAFT);
+  });
+
+  it("gives a refused message back whole, and says how long to wait", async () => {
+    post.mockImplementation(async () => json({ error: "Too many requests." }, { status: 429, headers: { "Retry-After": "42" } }));
+    await act(async () => addChatContext({ fileName: "App.tsx", content: "const a = 1;", startLine: 3, endLine: 4 }));
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect(textarea().value).toBe("make it blue");
+    expect(readChatDraft(DRAFT).contexts).toHaveLength(1);
+    expect(host.querySelector("[role=alert]")!.textContent).toMatch(/Try again in 4[12] seconds/);
+    await act(async () => button("Dismiss")!.click());
+    expect(host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("says offline when offline, without a request", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("You're offline");
+    expect(textarea().value).toBe("make it blue");
+    vi.restoreAllMocks();
+  });
+
+  it("carries the draft into the conversation the first send creates", async () => {
+    chat.conversations = [];
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(readChatDraft(NEW_DRAFT).text).toBe("first message");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
+    expect(readChatDraft(NEW_DRAFT).text).toBe("");
+    expect(readChatDraft(DRAFT).text).toBe("first message");
+    expect(textarea().value).toBe("first message");
+  });
+});
+
+describe("during a run", () => {
+  it("queues with the mode picked now, and sends when the run ends", async () => {
+    await startRun();
+    await act(async () => host.querySelector<HTMLButtonElement>('[role=radio][aria-label="Ask / Plan"]')!.click());
+    await type("why is it slow?");
+    expect(button("Queue message")!.disabled).toBe(false);
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "why is it slow?", mode: "plan" });
+
+    chat.messages = chat.messages.map((message) => (message._id === "run" ? { ...message, status: "completed", content: "Done." } : message));
+    await render();
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(await sentBody()).toMatchObject({ message: "why is it slow?", mode: "plan" });
+    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+  });
+
+  it("holds a follow-up from before a reload until the user sends it", async () => {
+    chat.messages = [...history, { ...history[1], _id: "run", content: "Done.", status: "completed" }];
+    await act(async () => {
+      setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> });
+      const { followUp } = readChatDraft(DRAFT);
+      updateChatDraft(DRAFT, { followUp: { ...followUp!, owner: "the page before the reload" } });
+    });
+    await render();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    const sendNow = [...host.querySelectorAll("button")].find((element) => element.textContent === "Send now")!;
+    await act(async () => sendNow.click());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("Add a footer");
+  });
+});

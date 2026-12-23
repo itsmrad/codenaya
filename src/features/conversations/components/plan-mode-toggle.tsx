@@ -43,7 +43,7 @@ export const PlanModeToggle = ({
     orientation="horizontal"
     className={cn(
       "flex shrink-0",
-      size === "sm" ? "h-full items-stretch" : "items-center gap-0.5 rounded-lg border border-border p-0.5",
+      size === "sm" ? "h-full items-stretch" : "items-center rounded-lg bg-secondary p-0.5",
     )}
   >
     <span role="status" aria-label="Message mode" aria-live="polite" className="sr-only">
@@ -69,9 +69,21 @@ export const PlanModeToggle = ({
                 <span className="hidden @[700px]:inline">{short}</span>
               </PromptInputButton>
             ) : (
-              <PromptInputButton variant={mode === value ? "secondary" : "ghost"} className="h-7 rounded-md px-1.5">
-                <Icon className="size-3.5" />
-                <span className="hidden @[560px]:inline">{label}</span>
+              // Words, not icons: the mode decides what the message does.
+              <PromptInputButton
+                size="sm"
+                className={cn(
+                  "h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:h-10 pointer-coarse:h-10 @max-[340px]:px-2",
+                  mode === value &&
+                    "bg-card text-foreground shadow-card hover:bg-card dark:bg-accent dark:hover:bg-accent",
+                )}
+              >
+                {label === short ? label : (
+                  <>
+                    <span className="hidden @[380px]:inline">{label}</span>
+                    <span className="@[380px]:hidden">{short}</span>
+                  </>
+                )}
               </PromptInputButton>
             )}
           </TooltipTrigger>

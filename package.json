@@ -153,6 +153,7 @@
 		"convex-test": "^0.0.54",
 		"eslint": "^9",
 		"eslint-config-next": "16.2.2",
+		"happy-dom": "^21.0.4",
 		"jsqr": "1.4.0",
 		"patch-package": "^8.0.1",
 		"tailwindcss": "^4",
