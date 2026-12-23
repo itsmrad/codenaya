@@ -245,6 +245,10 @@ provider that made the snapshot: the stored snapshot id names it (`blaxel:<id>`;
 E2B's stays bare). Cleanup kills on every configured provider, then deletes the
 snapshot where it lives.
 
+**Do not turn on `SWARM_WORKER_SANDBOXES` with Blaxel as primary yet.** A cancelled
+swarm run never reaches the cleanup, so its snapshot stays on the workspace. This holds
+until cancellation deletes the snapshot.
+
 ## Blaxel status
 
 `blaxel` is registered (`PROVIDER_IDS = ["e2b", "blaxel"]`). It counts as configured

@@ -340,7 +340,14 @@ export const createBlaxelProvider = (): SandboxProvider => ({
   snapshot: async (sandbox, { requestTimeoutMs = BLAXEL_REQUEST_TIMEOUT_MS } = {}) => {
     if (sandbox.provider !== "blaxel") throw new Error(`Not a Blaxel sandbox: ${sandbox.provider}`);
     const deadline = requestTimeoutMs ? Date.now() + requestTimeoutMs : Infinity;
-    let snapshot = await call(() => Snapshot.create({ source: { name: sandbox.id } }), requestTimeoutMs, "sandbox");
+    let pending: ReturnType<typeof Snapshot.create> | undefined;
+    let snapshot = await call(() => (pending = Snapshot.create({ source: { name: sandbox.id } })), requestTimeoutMs, "sandbox").catch(
+      (error: unknown) => {
+        // Our deadline left the capture running: delete what it makes, or its id is lost.
+        if (error instanceof DeadlineError) void pending?.then(({ id }) => Snapshot.delete(id)).catch(() => {});
+        throw error;
+      },
+    );
     try {
       while (snapshot.status.toLowerCase() === "pending") {
         if (Date.now() + SNAPSHOT_POLL_MS >= deadline) throw new SandboxTimeoutError(`Blaxel snapshot not ready after ${requestTimeoutMs}ms`);
@@ -365,19 +372,24 @@ export const createBlaxelProvider = (): SandboxProvider => ({
     const name = newSandboxName();
     const endAt = Date.now() + Math.min(timeoutMs, BLAXEL_MAX_SESSION_MS);
     const cleanUp = (error: unknown) => {
-      // A fork still running past our deadline lands later; its date policy reaps it if this misses.
       void SandboxInstance.delete(name).catch(() => {});
       throw error;
     };
+    let pending: Promise<unknown> | undefined;
     await call(
-      () => forkSnapshot({
+      () => (pending = forkSnapshot({
         path: { snapshotName: snapshotId },
         body: { targetName: name, targetType: "sandbox", lifecycle: lifecycle(endAt) },
         throwOnError: true,
-      }),
+      })),
       requestTimeoutMs,
       "create",
-    ).catch(cleanUp);
+    ).catch((error: unknown) => {
+      // A fork still running past our deadline lands later: delete it then too, as
+      // `create` does. Its date policy reaps it if that is lost.
+      if (error instanceof DeadlineError) void pending?.then(() => SandboxInstance.delete(name)).catch(() => {});
+      cleanUp(error);
+    });
     const sandbox = await call(() => SandboxInstance.updateMetadata(name, { labels: metadata }), requestTimeoutMs, "sandbox").catch(cleanUp);
     assertLabels(sandbox, metadata);
     const kept = sandbox.spec.lifecycle?.expirationPolicies?.find(({ type }) => type === "date")?.value;
