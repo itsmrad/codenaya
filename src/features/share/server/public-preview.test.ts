@@ -15,7 +15,7 @@ vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("convex/nextjs", () => ({ fetchAction: mocks.action, fetchQuery: mocks.ownerQuery }));
 vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
 vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({ createSandbox: mocks.create, getProvider: () => ({ kill: mocks.kill, connect: mocks.connect }) }));
-// The project has no env vars; opening stored secrets needs a key-encryption key.
+// The preview fixtures contain no environment variables.
 vi.mock("@/features/security/server/scan-stored-project", () => ({ storedScanEnv: async () => [] }));
 vi.mock("./production-site", () => ({ startProductionSite: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after }));
@@ -48,7 +48,7 @@ async function running(mode: "latest" | "snapshot") {
   await t.mutation(api.publicPreviews.claim, { internalKey: key, token, lease: "old", revision: inputs.revision });
   await t.mutation(api.publicPreviews.update, { internalKey: key, token, lease: "old", sandboxId: "e2b:old", ready: true, url: "https://site.example" });
   mocks.query.mockClear(); mocks.mutation.mockClear();
-  return { t, owner, fileId, inputs };
+  return { t, owner, projectId, fileId, inputs };
 }
 
 test("an ordinary latest save A -> B makes the next visitor schedule a new build without Update link", async () => {
@@ -192,13 +192,13 @@ test("an on-demand owner publication recovers a failed snapshot with the newly s
 });
 
 test("preview failures warn with the error name, never its message", async () => {
-  await running("latest");
+  const { projectId } = await running("latest");
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   mocks.mutation.mockRejectedValue(new TypeError("API_KEY=CANARY"));
   mocks.action.mockResolvedValue(token); // the saved link's slug
   expect((await GET(request(), context)).status).toBe(503);
   expect((await POST(request(), context)).status).toBe(503);
-  const share = new Request("https://example.com/api/share-link", { method: "POST", body: JSON.stringify({ projectId: "project", mode: "latest", minutes: 0 }) });
+  const share = new Request("https://example.com/api/share-link", { method: "POST", body: JSON.stringify({ projectId, mode: "latest", minutes: 0 }) });
   expect(await (await saveShare(share)).json()).toEqual({ status: "error" });
   expect(warn.mock.calls).toEqual([
     ["[public-preview] heartbeat failed:", "TypeError"],

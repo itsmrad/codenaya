@@ -106,3 +106,18 @@ test("a malformed acceptance is rejected", async () => {
   }
   expect(mocks.action).not.toHaveBeenCalled();
 });
+
+test("Review returns the current findings again when the files change", async () => {
+  const review = (acceptedFindings?: unknown) => POST(request({ enableOnly: true, acceptedFindings }));
+  mocks.env.mockResolvedValue([{ key: "DB_PASSWORD", value: "first-private-value", visibility: "secret" }]);
+  mocks.query.mockResolvedValue([{ path: "src/db.ts", content: 'connect("first-private-value");' }]);
+  const { findings: first } = await (await review()).json();
+  mocks.env.mockResolvedValue([{ key: "DB_PASSWORD", value: "second-private-value", visibility: "secret" }]);
+  mocks.query.mockResolvedValue([{ path: "src/db.ts", content: 'connect("second-private-value");' }]);
+  const again = await review({ ids: first.map(({ id }: { id: string }) => id), tooLarge: true });
+  expect(again.status).toBe(409);
+  const { findings } = await again.json();
+  expect(findings).toMatchObject([{ file: "src/db.ts", line: 1, id: expect.any(String) }]);
+  expect(findings[0].id).not.toBe(first[0].id);
+  expect(mocks.action).not.toHaveBeenCalled();
+});

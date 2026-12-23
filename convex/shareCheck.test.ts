@@ -258,6 +258,24 @@ describe("project check before sharing", () => {
     await s.remix(await s.share("latest", { accept: true }));
   });
 
+  test.each(modes)("accepting too large still requires review of public env findings: %s", async (mode) => {
+    const s = await setup("}\n".repeat(SCAN_LINE_BUDGET));
+    const shown = acceptedFrom(await dataOf(s.share(mode)));
+    expect(shown).toEqual({ ids: [], tooLarge: true });
+    await s.t.run((ctx) => ctx.db.insert("projectEnvVars", {
+      projectId: s.projectId, ownerId: "owner", key: "VITE_STRIPE_SECRET", visibility: "public",
+      plainValue: "plain-value", maskedPreview: "p…", source: "manual", updatedAt: 1,
+    }));
+    const save = (acceptedFindings: typeof shown) => s.owner.action(api.projects.createShareLink, {
+      projectId: s.projectId, options: { mode, minutes: 0 }, acceptedFindings,
+    });
+    const again = await dataOf(save(shown));
+    expect(again).toMatchObject({ reason: "scan_too_large" });
+    expect(JSON.parse(again!.findings)).toMatchObject([{ file: "env:VITE_STRIPE_SECRET", id: DIGEST }]);
+    expect((await s.project()).shareToken).toBeUndefined();
+    await save(acceptedFrom(again));
+  });
+
   test("only the owner can read the check or the files to scan", async () => {
     const s = await setup(uses(1));
     await s.share("latest", { accept: true });
@@ -275,6 +293,7 @@ describe("project check before sharing", () => {
     expect(await files({ mode: "snapshot", minutes: 0 })).toEqual([{ path: "pay.ts", content: CLEAN }]);
     await s.share("snapshot");
     await s.edit("changed");
+    expect(await files()).toEqual([{ path: "pay.ts", content: CLEAN }]);
     expect(await files({ mode: "snapshot", minutes: 0 })).toBeNull();
     expect(await files({ mode: "snapshot", minutes: 0, updateSnapshot: true })).toEqual([{ path: "pay.ts", content: "changed" }]);
     await s.owner.mutation(api.projects.revokeShareLink, { projectId: s.projectId });

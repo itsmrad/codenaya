@@ -17,6 +17,7 @@ describe("shareFindings", () => {
     ["an object", `const config = {\n  apiKey: "${google()}",\n  authDomain: "a.firebaseapp.com",\n};`],
     ["one line", `initializeApp({ projectId: "a", apiKey: '${google()}' })`],
     ["JSON", `{ "apiKey": "${google()}", "projectId": "a" }`],
+    ["nested config", `const app = { options: { theme: "{}" }, config: { apiKey: "${google()}", projectId: "a", options: {} } };`],
   ])("the web key of a Firebase config is skipped: %s", async (_name, content) => {
     expect(await find(content)).toEqual([]);
   });
@@ -27,6 +28,10 @@ describe("shareFindings", () => {
     ["in the next object", `const a = { projectId: "a" };\nconst b = { apiKey: "${google()}" };`, 2],
     ["another field of the config", `const c = { projectId: "a",\n mapsKey: "${google()}" };`, 2],
     ["beside the web key", `const c = { projectId: "a", apiKey: "${google()}", mapsKey: "${google(2)}" };`, 1],
+    ["a different property name", `const c = { $projectId: "a", apiKey: "${google()}" };`, 1],
+    ["a string value", `const c = { note: "projectId: a", apiKey: "${google()}" };`, 1],
+    ["a comment", `const c = { /* projectId: a */ apiKey: "${google()}" };`, 1],
+    ["a parent field", `const c = { projectId: "a", options: { apiKey: "${google()}" } };`, 1],
   ])("any other Google key counts: %s", async (_name, content, line) => {
     expect(await find(content)).toEqual([`${line}:google`]);
   });
