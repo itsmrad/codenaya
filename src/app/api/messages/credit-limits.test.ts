@@ -29,6 +29,7 @@ beforeEach(() => {
       case "system:getOwnedConversation": return { _id: "c1", projectId: "p1" };
       case "projects:conversationNeedsFirstBuildForServer": return false;
       case "system:getProcessingMessages": return [];
+      case "botPolicy:listRunning": return [];
       case "promoClaims:getForServer": return { opusRunsUsed: 0 };
       default: return null;
     }

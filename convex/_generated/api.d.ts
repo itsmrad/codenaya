@@ -30,6 +30,7 @@ import type * as billingRetention from "../billingRetention.js";
 import type * as billingReversals from "../billingReversals.js";
 import type * as billingSummary from "../billingSummary.js";
 import type * as billingWebhook from "../billingWebhook.js";
+import type * as botPolicy from "../botPolicy.js";
 import type * as botRuns from "../botRuns.js";
 import type * as bots from "../bots.js";
 import type * as chatImages from "../chatImages.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   billingReversals: typeof billingReversals;
   billingSummary: typeof billingSummary;
   billingWebhook: typeof billingWebhook;
+  botPolicy: typeof botPolicy;
   botRuns: typeof botRuns;
   bots: typeof bots;
   chatImages: typeof chatImages;
