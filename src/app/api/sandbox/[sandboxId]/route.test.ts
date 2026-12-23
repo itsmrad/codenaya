@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), getOwnedSandbox: vi.fn(), recoverEsbuild: vi.fn() }));
+vi.mock("@/features/sandbox-preview/server/runtime-fence", () => ({ isRevokedRuntime: async () => false }));
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.auth }));
-vi.mock("@/features/sandbox-preview/server/sandbox-registry", () => ({ getOwnedSandbox: mocks.getOwnedSandbox }));
+vi.mock("@/features/sandbox-preview/server/sandbox-registry", () => ({ getOwnedSandbox: mocks.getOwnedSandbox, forgetSandbox: vi.fn() }));
 vi.mock("@/features/sandbox-preview/server/recover-esbuild", () => ({ recoverEsbuild: mocks.recoverEsbuild }));
 import { DELETE, PATCH, POST } from "./route";
 import { resetRateLimits } from "@/lib/rate-limit";
@@ -78,5 +79,60 @@ describe("malformed sandbox ids (PR3c)", () => {
     const response = await DELETE(new Request(url, { method: "DELETE" }), at("sbx_9"));
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "Sandbox not found" });
+  });
+});
+
+describe("PATCH removals", () => {
+  const sandbox = { writeFiles: vi.fn(), run: vi.fn() };
+  const sync = (body: object) =>
+    PATCH(new Request("http://localhost/api/sandbox/sbx_1", { method: "PATCH", body: JSON.stringify(body) }), params);
+  const page = { path: "app/page.tsx", content: "x" };
+
+  beforeEach(() => {
+    sandbox.writeFiles.mockResolvedValue(undefined);
+    sandbox.run.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    mocks.getOwnedSandbox.mockResolvedValue(sandbox);
+  });
+
+  it("removes before writing, with the paths kept out of the command", async () => {
+    const removed = ["app/page.js", "it's $(here).ts"];
+    expect((await sync({ files: [page], removed })).status).toBe(200);
+    const [[list], [written]] = sandbox.writeFiles.mock.calls;
+    expect(list[0].data).toBe(`${removed.join("\n")}\n`);
+    const [command, options] = sandbox.run.mock.calls[0];
+    expect(command).not.toContain("page.js");
+    expect(options).toMatchObject({ cwd: "/home/user/app", envs: { REMOVED_LIST: list[0].path } });
+    expect(written).toEqual([{ path: "/home/user/app/app/page.tsx", data: "x" }]);
+    expect(sandbox.run.mock.invocationCallOrder[0]).toBeLessThan(sandbox.writeFiles.mock.invocationCallOrder[1]);
+  });
+
+  it("accepts a removal with nothing to write, and a client that sends no removals", async () => {
+    expect((await sync({ files: [], removed: ["a.ts"] })).status).toBe(200);
+    expect(sandbox.writeFiles).toHaveBeenCalledTimes(1);
+    expect((await sync({ files: [page] })).status).toBe(200);
+    expect(sandbox.run).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["", ".", "/", "/etc/passwd", "../secret", "a/../../b", "a\nb"])("refuses the removal of %j", async (path) => {
+    expect((await sync({ files: [page], removed: [path] })).status).toBe(400);
+    expect(mocks.getOwnedSandbox).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty sync and more removals than a project has files", async () => {
+    expect((await sync({ files: [], removed: [] })).status).toBe(400);
+    const removed = Array.from({ length: 5001 }, (_, i) => `${i}.ts`);
+    expect((await sync({ files: [], removed })).status).toBe(400);
+  });
+
+  it("does not touch another user's sandbox", async () => {
+    mocks.getOwnedSandbox.mockResolvedValue(null);
+    expect((await sync({ files: [], removed: ["a.ts"] })).status).toBe(404);
+    expect(sandbox.run).not.toHaveBeenCalled();
+    expect(sandbox.writeFiles).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed removal, so the client retries it", async () => {
+    sandbox.run.mockResolvedValue({ exitCode: 1, stdout: "", stderr: "denied" });
+    expect((await sync({ files: [page], removed: ["a.ts"] })).status).toBe(500);
   });
 });

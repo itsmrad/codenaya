@@ -1579,7 +1579,7 @@ describe("checkProjectBuild on any provider", () => {
     const other = fakeProvider(blaxel, warm, [live("bx_preview")]);
     const create = vi.fn();
 
-    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", cooldown: createProviderCooldown() }, create });
+    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", fallbacks: [blaxel], cooldown: createProviderCooldown() }, create });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     expect(primary.list).toHaveBeenCalledWith(expect.objectContaining({ metadata: owned }));
@@ -1590,13 +1590,25 @@ describe("checkProjectBuild on any provider", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("connects through the account that listed the preview, not another of the same provider", async () => {
+    const ours = fakeProvider("e2b");
+    const warm = seamSandbox("e2b", "same");
+    const theirs = { ...fakeProvider("e2b", warm, [live("same")]), account: "conn1" };
+
+    const result = await checkOn({ providers: [theirs, ours], health: { primary: "e2b", fallbacks: [], cooldown: createProviderCooldown() }, create: vi.fn() });
+
+    expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
+    expect(theirs.connect).toHaveBeenCalledExactlyOnceWith("same", expect.anything());
+    expect(ours.connect).not.toHaveBeenCalled();
+  });
+
   it("skips a listed preview whose provider is not in the pool and builds cold, without throwing", async () => {
     const primary = fakeProvider("e2b");
     const made = seamSandbox("e2b", "e2b_cold");
     const create = vi.fn(async () => made);
     fanout.listAll = async () => [{ ...live("gone_preview"), provider: "test-gone" as ProviderId }];
 
-    const result = await checkOn({ providers: [primary], health: { primary: "e2b", cooldown: createProviderCooldown() }, create });
+    const result = await checkOn({ providers: [primary], health: { primary: "e2b", fallbacks: [blaxel], cooldown: createProviderCooldown() }, create });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     expect(primary.connect).not.toHaveBeenCalled();
@@ -1612,7 +1624,7 @@ describe("checkProjectBuild on any provider", () => {
     other.list.mockRejectedValue(new Error("blaxel down"));
     const cooldown = createProviderCooldown();
 
-    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", cooldown }, create: vi.fn() });
+    const result = await checkOn({ providers: [primary, other], health: { primary: "e2b", fallbacks: [blaxel], cooldown }, create: vi.fn() });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     expect(primary.connect).toHaveBeenCalledTimes(1);
@@ -1627,7 +1639,7 @@ describe("checkProjectBuild on any provider", () => {
     const cooldown = createProviderCooldown();
     const providers = [primary, other];
 
-    const result = await checkOn({ providers, health: { primary: "e2b", cooldown }, create: (opts) => createWithFailover(opts, { providers, cooldown }) });
+    const result = await checkOn({ providers, health: { primary: "e2b", fallbacks: [blaxel], cooldown }, create: (opts) => createWithFailover(opts, { providers, cooldown }) });
 
     expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
     for (const provider of providers) {
