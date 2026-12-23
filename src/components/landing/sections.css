@@ -493,6 +493,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   display: grid;
   grid-template: "name state" "masked state" / 1fr auto;
   align-items: center;
+  column-gap: 12px;
   padding: 11px 14px;
   border-radius: 9px;
   transition: background-color 0.16s ease-out;
@@ -579,7 +580,20 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   text-wrap: balance;
 }
 
-/* ---- Smaller screens ---- */
+/* ---- Other screens ---- */
+
+/* The window is drawn for a laptop; on a wide screen it is the same window, nearer. */
+@media (min-width: 1700px) {
+  .run-window,
+  .run-replay {
+    zoom: 1.2;
+  }
+  .run-stage,
+  .yours-keys > svg {
+    width: 350px;
+    height: 350px;
+  }
+}
 
 @media (max-width: 1180px) {
   .yours-keys > svg {
@@ -606,8 +620,8 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   }
   .yours-pick,
   .yours-fail {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
-    gap: 40px;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    gap: 36px;
   }
 }
 @media (max-width: 860px) {
