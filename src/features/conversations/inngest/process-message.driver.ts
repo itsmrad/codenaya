@@ -62,7 +62,8 @@ export async function drive(
   /** More event fields, such as `mode`. */
   extra: Record<string, unknown> = {},
   /** `cancelWhen`: stop between steps once it holds, like `cancelOn` (finalType "cancelled"). */
-  { cancelWhen, fn = processMessage, eventName, invokeResults = [] }: {
+  { cancelWhen, fn = processMessage, eventName, invokeResults = [], initialStepState = {} }: {
+    initialStepState?: Record<string, unknown>;
     cancelWhen?: () => boolean;
     fn?: InngestFunction.Any;
     /** The triggering event's name, for an `fn` not triggered by `agent-task/run`. */
@@ -82,8 +83,8 @@ export async function drive(
       ...extra,
     },
   };
-  const stepState: Record<string, unknown> = {};
-  const order: string[] = [];
+  const stepState: Record<string, unknown> = { ...initialStepState };
+  const order: string[] = Object.keys(initialStepState);
   const inferenceUrls: string[] = [];
   const inferenceBodies: unknown[] = [];
   const inferenceRequests: number[] = [];
