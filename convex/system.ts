@@ -686,7 +686,8 @@ export const updateImportStatus = mutation({
     ),
     error: v.optional(v.string()),
   },
-  returns: v.null(),
+  // "refused": the import already ended as a dispatch failure, so nothing was written.
+  returns: v.union(v.null(), v.literal("refused")),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const project = await ctx.db.get("projects", args.projectId);
@@ -697,7 +698,7 @@ export const updateImportStatus = mutation({
       project.importStatus === "failed" &&
       project.importError === IMPORT_DISPATCH_FAILED
     ) {
-      return null;
+      return "refused" as const;
     }
     if (args.importInfo && (
       args.importInfo.envVarNames.length > MAX_ENV_VARS ||

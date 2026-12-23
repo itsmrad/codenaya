@@ -197,11 +197,13 @@ it("keeps a dispatch failure when a later completed write arrives", async () => 
     projectId,
   });
 
-  await t.mutation(api.system.updateImportStatus, {
-    internalKey: INTERNAL_KEY,
-    projectId,
-    status: "completed",
-  });
+  await expect(
+    t.mutation(api.system.updateImportStatus, {
+      internalKey: INTERNAL_KEY,
+      projectId,
+      status: "completed",
+    }),
+  ).resolves.toBe("refused");
 
   const project = await t.run((ctx) => ctx.db.get("projects", projectId));
   expect(project?.importStatus).toBe("failed");
