@@ -42,17 +42,20 @@ export async function admitSecretRuntime(args: {
   const handleId = await convex.mutation(api.runtimeHandles.registerRuntime, {
     internalKey,
     ...rest,
-    sandboxId: toPublicSandboxId(sandbox.provider, sandbox.id),
+    sandboxId: toPublicSandboxId(sandbox),
   });
   const admission = await convex.mutation(api.runtimeHandles.admitRuntime, { internalKey, handleId });
   if (admission !== "admitted") throw new RuntimeAdmissionError(admission);
 }
 
-/** Kills one sandbox by public id. A sandbox already gone counts as killed. */
+/**
+ * Kills one sandbox by public id. A sandbox already gone counts as killed; an id
+ * that can't be read or opened throws, since what it names may still be running.
+ */
 const killSandbox = async (publicId: string) => {
   const parsed = parsePublicSandboxIdOrNull(publicId);
-  // Registered from a live sandbox's own id, so a malformed one never booted.
-  if (parsed) await getProvider(parsed.provider).kill(parsed.nativeId);
+  if (!parsed) throw new Error("Unreadable sandbox id");
+  await getProvider(parsed.provider, parsed.account).kill(parsed.nativeId);
 };
 
 /**

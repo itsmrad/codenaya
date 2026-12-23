@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn() }));
 
 vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
-vi.mock("./provider/registry", () => ({ getProvider: () => ({ kill: mocks.kill }) }));
+vi.mock("./provider/registry", async (importOriginal) => {
+  const { getProvider } = await importOriginal<typeof import("./provider/registry")>();
+  // Ours is faked; the real one answers for a connected account.
+  return { getProvider: (id: "e2b", account?: string) => (account === undefined ? { kill: mocks.kill } : getProvider(id, account)) };
+});
 
 import { killOutdatedPreviews, killRevokedRuntimes } from "./runtime-fence";
 
@@ -54,6 +58,15 @@ describe("killRevokedRuntimes", () => {
 
     expect(await killRevokedRuntimes("internal")).toEqual({ sandboxIds: ["e2b:sbx_gone"], failed: 0 });
     expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", handleId: "h1", killed: true });
+  });
+
+  it.each(["other:sbx_1", "e2b:", "e2b~:sbx_1", "e2b~conn1:sbx_1"])("records %j, which it can't read or open, as a failed kill", async (sandboxId) => {
+    mocks.query.mockResolvedValue([{ _id: "h1", sandboxId }]);
+
+    expect(await killRevokedRuntimes("internal")).toEqual({ sandboxIds: [sandboxId], failed: 1 });
+
+    expect(mocks.kill).not.toHaveBeenCalled();
+    expect(mocks.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), { internalKey: "internal", handleId: "h1", killed: false });
   });
 
   it("looks a client sandbox id up by its canonical form", async () => {

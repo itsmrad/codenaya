@@ -266,3 +266,19 @@ remove its keys (runbook in docs/DEPLOYMENT.md).
   (warning page and egress allowlist below its Tier 3).
 - **Privacy.** The privacy page and SECURITY.md subprocessor text must name Blaxel
   **before** it is listed in production. That wording is a separate, lead-owned change.
+
+## Accounts
+
+Users will be able to connect their own provider account, so one provider can have several
+accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
+`ListedSandbox` says which; absent means ours. Nothing creates or opens a connection yet.
+- **Ids.** A connected account's sandbox is `e2b~<connectionId>:<nativeId>`, and its snapshot
+  ids take the same prefix. Ids on our accounts are unchanged. The connection id is a
+  pointer, never proof of ownership: whoever opens a connection must check whose it is.
+- **Refusal.** `getProvider(id, account)` throws `SandboxConfigError` for any account, so an
+  id that names one never reaches ours. Pools match on provider and account (`findProvider`).
+- **Cooldown.** Keyed by `accountKey`. `createWithFailover` refuses a provider with an
+  `account`, and `FanoutHealth.primary` is always our account.
+- **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
+  It leaves the handle `revoke_failed`, which has no expiry and denies the project's secret
+  previews until a kill succeeds.

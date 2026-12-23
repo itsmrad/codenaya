@@ -725,7 +725,7 @@ export async function POST(request: Request) {
       } finally {
         reinstall.cancel();
         if (sandbox && !handedOff) {
-          forgetSandbox(toPublicSandboxId(sandbox.provider, sandbox.id));
+          forgetSandbox(toPublicSandboxId(sandbox));
         }
 
         // Release any output the redactor is holding back, otherwise the last

@@ -1590,6 +1590,18 @@ describe("checkProjectBuild on any provider", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("connects through the account that listed the preview, not another of the same provider", async () => {
+    const ours = fakeProvider("e2b");
+    const warm = seamSandbox("e2b", "same");
+    const theirs = { ...fakeProvider("e2b", warm, [live("same")]), account: "conn1" };
+
+    const result = await checkOn({ providers: [theirs, ours], health: { primary: "e2b", cooldown: createProviderCooldown() }, create: vi.fn() });
+
+    expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
+    expect(theirs.connect).toHaveBeenCalledExactlyOnceWith("same", expect.anything());
+    expect(ours.connect).not.toHaveBeenCalled();
+  });
+
   it("skips a listed preview whose provider is not in the pool and builds cold, without throwing", async () => {
     const primary = fakeProvider("e2b");
     const made = seamSandbox("e2b", "e2b_cold");

@@ -6,15 +6,15 @@ import { api } from "../../../../convex/_generated/api";
 import schema from "../../../../convex/schema";
 import { GET, POST } from "@/app/api/public-preview/[token]/route";
 import { POST as saveShare } from "@/app/api/share-link/route";
-import { bootPreview, readPreviewInputs } from "./public-preview";
+import { bootPreview, heartbeatPreview, readPreviewInputs, retirePreview } from "./public-preview";
 import { startProductionSite } from "./production-site";
 import { checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn(), connect: vi.fn(), create: vi.fn(), after: vi.fn(), auth: vi.fn(), action: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn(), connect: vi.fn(), create: vi.fn(), getProvider: vi.fn(), after: vi.fn(), auth: vi.fn(), action: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("convex/nextjs", () => ({ fetchAction: mocks.action }));
 vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
-vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({ createSandbox: mocks.create, getProvider: () => ({ kill: mocks.kill, connect: mocks.connect }) }));
+vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({ createSandbox: mocks.create, getProvider: mocks.getProvider }));
 vi.mock("./production-site", () => ({ startProductionSite: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after }));
 const modules = import.meta.glob("../../../../convex/**/*.ts");
@@ -28,6 +28,7 @@ beforeEach(() => {
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", key);
   mocks.kill.mockResolvedValue(undefined);
   mocks.connect.mockResolvedValue({});
+  mocks.getProvider.mockReturnValue({ kill: mocks.kill, connect: mocks.connect });
   mocks.auth.mockResolvedValue({ userId: "owner", getToken: async () => "jwt" });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -183,4 +184,15 @@ test("an on-demand owner publication recovers a failed snapshot with the newly s
   await mocks.after.mock.calls[1][0]();
   expect(vi.mocked(startProductionSite).mock.calls.at(-1)![1]).toEqual([{ path: "index.html", data: "B" }]);
   expect(await (await POST(request(), context)).json()).toEqual({ status: "ready", url: "https://fixed.example" });
+});
+
+test("a saved id that names a connected account is passed on with its account, and a refusal keeps the reservation", async () => {
+  mocks.getProvider.mockImplementation((_id: string, account?: string) => { if (account) throw new Error("refused"); });
+  mocks.mutation.mockResolvedValue(Date.now() + 60_000);
+  const state = { status: "ready" as const, sandboxId: "e2b~conn1:old", lease: "old" };
+  await expect(retirePreview(token, state)).rejects.toThrow("refused");
+  expect(mocks.mutation).not.toHaveBeenCalled();
+  await expect(heartbeatPreview(token, state)).rejects.toThrow("refused");
+  expect(mocks.getProvider.mock.calls).toEqual([["e2b", "conn1"], ["e2b", "conn1"]]);
+  expect(mocks.mutation).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ release: true }));
 });

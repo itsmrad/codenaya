@@ -21,7 +21,7 @@ import {
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { killListed, listAll } from "@/features/sandbox-preview/server/provider/fanout";
 import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
-import { parsePublicSandboxIdOrNull, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
+import { findProvider, parsePublicSandboxIdOrNull, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
 import { type SandboxPool, getSandboxPool } from "@/features/sandbox-preview/server/provider/registry";
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
 import { convex } from "@/lib/convex-client";
@@ -114,7 +114,7 @@ const provision = async (
     await sandbox.kill().catch(() => {}); // Best effort: the provider reaps it anyway.
     throw error;
   }
-  return toPublicSandboxId(sandbox.provider, sandbox.id);
+  return toPublicSandboxId(sandbox);
 };
 
 const checkError = ({ errors = [], reason }: RepairEvent) =>
@@ -191,7 +191,7 @@ export const repairBuild = async ({
   })) as string | null;
   // An unprefixed id (a step memoized before ids carried their provider) is E2B's.
   const target = publicId ? parsePublicSandboxIdOrNull(publicId) : null;
-  const provider = pool.providers.find(({ id }) => id === target?.provider);
+  const provider = target && findProvider(pool.providers, target);
   if (!target || !provider) return null;
 
   let connected: Promise<Sandbox> | undefined;
@@ -229,7 +229,7 @@ export const repairBuild = async ({
     await killRepairSandboxes(options.runId).catch(async (error) => {
       console.error("[build-repair] could not stop the repair sandboxes", error);
       // At least the one this run knows; best effort, its provider reaps it anyway.
-      const known = [{ provider: provider.id, id: target.nativeId }];
+      const known = [{ ...target, id: target.nativeId }];
       await killListed(pool.providers, known, pool.health, "repair sandbox").catch(() => {});
     });
     return null;

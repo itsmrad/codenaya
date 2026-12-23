@@ -555,10 +555,10 @@ describe("Blaxel provider", () => {
       expect(mocks.snapshot.delete).toHaveBeenCalledWith("snap-1");
     });
 
-    it("never snapshots another provider's sandbox", async () => {
-      const e2bSandbox = { provider: "e2b", id: "cn-abc" } as Parameters<NonNullable<typeof provider.snapshot>>[0];
+    it.each([{ provider: "e2b" }, { provider: "blaxel", account: "conn1" }])("never snapshots another account's sandbox: %j", async (account) => {
+      const foreign = { ...account, id: "cn-abc" } as Parameters<NonNullable<typeof provider.snapshot>>[0];
 
-      await expect(provider.snapshot!(e2bSandbox)).rejects.toThrow("Not a Blaxel sandbox");
+      await expect(provider.snapshot!(foreign)).rejects.toThrow("Not a Blaxel sandbox");
       expect(mocks.snapshot.create).not.toHaveBeenCalled();
     });
 

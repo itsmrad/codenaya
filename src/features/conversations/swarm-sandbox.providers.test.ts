@@ -153,6 +153,19 @@ describe("swarm sandboxes on any provider", () => {
     expect(e2b.deleteSnapshot).not.toHaveBeenCalled();
   });
 
+  it.each(["e2b~conn1:snap", "e2b~:snap", "blaxel:"])("refuses the snapshot id %j: nothing starts from it or is deleted on ours", async (ref) => {
+    claimReturns(ref);
+
+    expect(await selfCheck()).toEqual({ selfCheck: "skipped (sandbox unavailable)", filesChanged: [] });
+    await cleanupSwarmSandboxes({ messageId: "m1", snapshotId: ref });
+
+    for (const provider of [e2b, blaxel]) {
+      expect(provider.createFromSnapshot).not.toHaveBeenCalled();
+      expect(provider.deleteSnapshot).not.toHaveBeenCalled();
+    }
+    expect(console.error).toHaveBeenCalledWith("[swarm-sandbox] no configured account holds the snapshot", "m1", ref);
+  });
+
   it("still deletes the snapshot when a fallback's list fails, skipping and cooling it", async () => {
     blaxel.list.mockRejectedValue(new Error("Blaxel down"));
 

@@ -1,13 +1,14 @@
 import type { ProviderCooldown } from "./failover";
 import { withDeadline } from "./helpers";
-import type { ProviderId, SandboxMeta, SandboxProvider } from "./types";
+import { accountKey, findProvider } from "./ids";
+import type { AccountRef, ListedSandbox, ProviderId, SandboxMeta, SandboxProvider } from "./types";
 
 type ListQuery = Parameters<SandboxProvider["list"]>[0];
 
 /** How long a non-primary provider's list may take before the fan-out gives up on it. */
 export const FALLBACK_LIST_TIMEOUT_MS = 5_000;
 
-/** The primary provider and the failover cooldown, as the registry has them. */
+/** The primary provider (always our account) and the failover cooldown, as the registry has them. */
 export interface FanoutHealth {
   primary: ProviderId;
   cooldown: ProviderCooldown;
@@ -26,19 +27,20 @@ export type FanoutPolicy = FanoutHealth & { skip: "failing" | "cooling" };
  */
 export async function listAll(providers: readonly SandboxProvider[], query: ListQuery, policy?: FanoutPolicy) {
   const lists = await Promise.all(providers.map(async (provider) => {
-    const tag = (listed: Awaited<ReturnType<SandboxProvider["list"]>>) =>
-      listed.map((sandbox) => ({ ...sandbox, provider: provider.id }));
-    if (!policy || provider.id === policy.primary) return tag(await provider.list(query));
+    const key = accountKey(provider.id, provider.account);
+    const tag = (listed: ListedSandbox[]): (ListedSandbox & AccountRef)[] =>
+      listed.map((sandbox) => ({ ...sandbox, provider: provider.id, account: provider.account }));
+    if (!policy || key === policy.primary) return tag(await provider.list(query));
     // A shorter caller budget wins; 0 ("no deadline" to some adapters) does not.
     const requestTimeoutMs = Math.min(query.requestTimeoutMs || FALLBACK_LIST_TIMEOUT_MS, FALLBACK_LIST_TIMEOUT_MS);
     try {
       return tag(await withDeadline(provider.list({ ...query, requestTimeoutMs }), requestTimeoutMs, "list"));
     } catch (error) {
-      const wasCooling = policy.cooldown.isCoolingDown(provider.id);
-      policy.cooldown.coolDown(provider.id);
+      const wasCooling = policy.cooldown.isCoolingDown(key);
+      policy.cooldown.coolDown(key);
       if (policy.skip === "cooling" && !wasCooling) throw error;
       // The id only: a provider's error text may echo request details.
-      console.warn(`[sandbox-provider] Skipping ${provider.id}: its list failed`);
+      console.warn(`[sandbox-provider] Skipping ${key}: its list failed`);
       return [];
     }
   }));
@@ -46,7 +48,7 @@ export async function listAll(providers: readonly SandboxProvider[], query: List
 }
 
 /**
- * Kills `listAll`'s sandboxes, each through the provider that listed it; one no
+ * Kills `listAll`'s sandboxes, each through the account that listed it; one no
  * provider here listed is left alone. The primary (every provider, without
  * health) fails closed. A non-primary kill is bounded like its list and, when
  * it fails, cooled and skipped: that sandbox expires on its own timeout.
@@ -54,15 +56,15 @@ export async function listAll(providers: readonly SandboxProvider[], query: List
  */
 export async function killListed(
   providers: readonly SandboxProvider[],
-  listed: readonly { provider: ProviderId; id: string }[],
+  listed: readonly (AccountRef & { id: string })[],
   health: FanoutHealth | undefined,
   what: string,
 ) {
-  const byId = new Map(providers.map((provider) => [provider.id, provider]));
-  return Promise.all(listed.map(async ({ provider, id }) => {
-    const target = byId.get(provider);
+  return Promise.all(listed.map(async ({ provider, account, id }) => {
+    const target = findProvider(providers, { provider, account });
     if (!target) return false;
-    if (!health || provider === health.primary) {
+    const key = accountKey(provider, account);
+    if (!health || key === health.primary) {
       await target.kill(id);
       return true;
     }
@@ -70,8 +72,8 @@ export async function killListed(
       await withDeadline(target.kill(id, { requestTimeoutMs: FALLBACK_LIST_TIMEOUT_MS }), FALLBACK_LIST_TIMEOUT_MS, "kill");
       return true;
     } catch {
-      health.cooldown.coolDown(provider);
-      console.warn(`[sandbox-provider] Could not kill a ${provider} ${what}; it expires on its timeout`);
+      health.cooldown.coolDown(key);
+      console.warn(`[sandbox-provider] Could not kill a ${key} ${what}; it expires on its timeout`);
       return false;
     }
   }));

@@ -79,7 +79,7 @@ describe("sandbox registry", () => {
     mocks.connect.mockResolvedValue(fakeSandbox("sbx_2", "user_a"));
 
     expect(await getOwnedSandbox("e2b:sbx_2", "user_b")).toBeNull();
-    expect(mocks.getProvider).toHaveBeenCalledWith("e2b");
+    expect(mocks.getProvider).toHaveBeenCalledWith("e2b", undefined);
     expect(mocks.connect).toHaveBeenCalledWith("sbx_2");
     forgetSandbox("e2b:sbx_2");
   });
@@ -117,7 +117,7 @@ describe("sandbox registry", () => {
     mocks.connect.mockResolvedValue({ ...fakeSandbox("cn-abc123", "user_a"), provider: "blaxel" });
 
     expect(await getOwnedSandbox("blaxel:cn-abc123", "user_b")).toBeNull();
-    expect(mocks.getProvider).toHaveBeenCalledWith("blaxel");
+    expect(mocks.getProvider).toHaveBeenCalledWith("blaxel", undefined);
     expect(mocks.connect).toHaveBeenCalledWith("cn-abc123");
   });
 
@@ -128,7 +128,7 @@ describe("sandbox registry", () => {
     mocks.connect.mockResolvedValue(sandbox);
 
     expect(await getOwnedSandbox("blaxel:cn-abc456", "user_a")).toBe(sandbox);
-    expect(mocks.getProvider).toHaveBeenCalledWith("blaxel");
+    expect(mocks.getProvider).toHaveBeenCalledWith("blaxel", undefined);
     expect(mocks.connect).toHaveBeenCalledWith("cn-abc456");
     forgetSandbox("blaxel:cn-abc456");
   });
@@ -138,9 +138,21 @@ describe("sandbox registry", () => {
     mocks.connect.mockResolvedValue(fakeSandbox("sbx_3", "user_a"));
 
     expect(await getOwnedSandbox("sbx_3", "user_a")).not.toBeNull();
-    expect(mocks.getProvider).toHaveBeenCalledWith("e2b");
+    expect(mocks.getProvider).toHaveBeenCalledWith("e2b", undefined);
     expect(mocks.connect).toHaveBeenCalledWith("sbx_3");
     forgetSandbox("sbx_3");
+  });
+
+  it("refuses an id that names a connected account, with an error, even when ours holds that native id", async () => {
+    const { getProvider } = await vi.importActual<typeof import("./provider/registry")>("./provider/registry");
+    mocks.getProvider.mockImplementation(getProvider);
+    rememberSandbox(fakeSandbox("sbx_1"), "user_a");
+
+    await expect(getOwnedSandbox("e2b~conn1:sbx_1", "user_a")).rejects.toThrow("connected account");
+
+    forgetSandbox("e2b~conn1:sbx_1");
+    expect(await getOwnedSandbox("sbx_1", "user_a")).not.toBeNull();
+    expect(mocks.connect).not.toHaveBeenCalled();
   });
 
   it("caches one entry per sandbox whether or not the id carries the prefix", async () => {

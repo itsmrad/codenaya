@@ -13,11 +13,15 @@ import {
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { killListed, listAll } from "@/features/sandbox-preview/server/provider/fanout";
 import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
-import { parsePublicSandboxIdOrNull, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
+import {
+  findProvider,
+  parsePublicSandboxIdOrNull,
+  parseSnapshotRefOrNull,
+  toPublicSandboxId,
+  toSnapshotRef,
+} from "@/features/sandbox-preview/server/provider/ids";
 import { type SandboxPool, getSandboxPool } from "@/features/sandbox-preview/server/provider/registry";
 import {
-  PROVIDER_IDS,
-  type ProviderId,
   type Sandbox,
   SandboxConfigError,
   type SandboxMeta,
@@ -68,7 +72,7 @@ export type SelfCheck = { selfCheck: string; filesChanged: string[] };
 
 type SnapshotProvider = SandboxProvider & Required<Pick<SandboxProvider, "snapshot" | "createFromSnapshot" | "deleteSnapshot">>;
 
-const hasSnapshots = (provider: SandboxProvider | null): provider is SnapshotProvider =>
+const hasSnapshots = (provider: SandboxProvider | null | undefined): provider is SnapshotProvider =>
   !!(provider?.snapshot && provider.createFromSnapshot && provider.deleteSnapshot);
 
 /**
@@ -78,29 +82,15 @@ const hasSnapshots = (provider: SandboxProvider | null): provider is SnapshotPro
 const swarmProviders = (): { pool: SandboxPool; home: SnapshotProvider } | null => {
   if (process.env.SWARM_WORKER_SANDBOXES !== "true") return null;
   const pool = getSandboxPool();
-  const home = pool?.providers.find(({ id }) => id === pool.health?.primary) ?? null;
+  const home = pool?.health && findProvider(pool.providers, { provider: pool.health.primary });
   return pool && hasSnapshots(home) ? { pool, home } : null;
-};
-
-/**
- * The stored snapshot id names its provider, as a public sandbox id does
- * (`blaxel:<id>`); E2B's stays bare, as it was before other providers.
- */
-const snapshotRef = (provider: ProviderId, id: string) => (provider === "e2b" ? id : `${provider}:${id}`);
-
-const parseSnapshotRef = (ref: string): { provider: ProviderId; id: string } => {
-  const separator = ref.indexOf(":");
-  const prefix = ref.slice(0, Math.max(separator, 0));
-  return (PROVIDER_IDS as readonly string[]).includes(prefix)
-    ? { provider: prefix as ProviderId, id: ref.slice(separator + 1) }
-    : { provider: "e2b", id: ref };
 };
 
 /** The provider and native id behind a worker's public sandbox id, while that provider is configured. */
 const workerSandboxOrNull = (publicId: string) => {
   // An unprefixed id (a step memoized before ids carried their provider) is E2B's.
   const target = parsePublicSandboxIdOrNull(publicId);
-  const provider = target && getSandboxPool()?.providers.find(({ id }) => id === target.provider);
+  const provider = target && findProvider(getSandboxPool()?.providers ?? [], target);
   return target && provider ? { provider, nativeId: target.nativeId } : null;
 };
 
@@ -166,7 +156,7 @@ export const seedSwarmSnapshot = async ({
     // A failed install is the integration build's to report.
     if (install.exitCode !== 0) return null;
     snapshotId = await provider.snapshot(sandbox, { requestTimeoutMs: CALL_TIMEOUT_MS });
-    const ref = snapshotRef(provider.id, snapshotId);
+    const ref = toSnapshotRef({ provider: provider.id, account: provider.account, id: snapshotId });
     await convex.mutation(api.agentTasks.setSeedSnapshot, { internalKey, messageId, snapshotId: ref });
     return ref;
   } catch (error) {
@@ -196,8 +186,10 @@ export const cleanupSwarmSandboxes = async ({ messageId, snapshotId }: { message
   } catch (error) {
     console.error("[swarm-sandbox] cleanup failed", messageId, error);
   }
-  const { provider, id } = parseSnapshotRef(snapshotId);
-  await providers.find((candidate) => candidate.id === provider)?.deleteSnapshot?.(id).catch((error) => {
+  const snapshot = parseSnapshotRefOrNull(snapshotId);
+  const owner = snapshot && findProvider(providers, snapshot);
+  if (!owner) return console.error("[swarm-sandbox] no configured account holds the snapshot", messageId, snapshotId);
+  await owner.deleteSnapshot?.(snapshot.id).catch((error) => {
     console.error("[swarm-sandbox] snapshot cleanup failed", messageId, error);
   });
 };
@@ -235,9 +227,9 @@ const startWorkerSandbox = async ({
     });
     if (claim.skipped !== undefined) return { skipped: claim.skipped };
     // Only the provider that made the snapshot can start from it.
-    const snapshot = parseSnapshotRef(claim.seedSnapshotId);
-    const owner = pool.providers.find(({ id }) => id === snapshot.provider) ?? null;
-    if (!hasSnapshots(owner)) return { skipped: "sandbox unavailable" };
+    const snapshot = parseSnapshotRefOrNull(claim.seedSnapshotId);
+    const owner = snapshot && findProvider(pool.providers, snapshot);
+    if (!snapshot || !hasSnapshots(owner)) return { skipped: "sandbox unavailable" };
     if (owner !== home) {
       provider = owner;
       const ownerBudget = await overBudget(owner);
@@ -250,7 +242,7 @@ const startWorkerSandbox = async ({
     );
     // shortcut: files deleted since the snapshot stay in the sandbox; rare within one swarm.
     await sandbox.writeFiles(projectFileEntries(await projectTextFiles(internalKey, projectId)));
-    return { sandboxId: toPublicSandboxId(sandbox.provider, sandbox.id), maxAttempts };
+    return { sandboxId: toPublicSandboxId(sandbox), maxAttempts };
   } catch (error) {
     console.error("[swarm-sandbox] worker start failed", projectId, error);
     await sandbox?.kill().catch(() => {});

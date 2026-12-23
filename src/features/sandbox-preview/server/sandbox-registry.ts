@@ -30,7 +30,7 @@ export const rememberSandbox = (
   reinstall?: () => void,
   reinstallDone?: () => Promise<void>,
 ) => {
-  sandboxes.set(toPublicSandboxId(sandbox.provider, sandbox.id), { sandbox, userId, reinstall, reinstallDone });
+  sandboxes.set(toPublicSandboxId(sandbox), { sandbox, userId, reinstall, reinstallDone });
 };
 
 /**
@@ -58,7 +58,8 @@ export const forgetSandbox = (sandboxId: string) => {
  * The sandbox when `userId` owns it, `null` when someone else does, the id is
  * malformed or its provider is not configured: all alike, so a caller can't probe
  * which providers or sandboxes exist. A sandbox the provider no longer has
- * (expired, killed) is null too; any other provider failure rejects.
+ * (expired, killed) is null too; any other provider failure rejects, and so does
+ * an id that names a connected account, before anything is opened.
  */
 export const getOwnedSandbox = async (
   sandboxId: string,
@@ -67,7 +68,7 @@ export const getOwnedSandbox = async (
   // The id comes from the client: its prefix only picks the provider, the owner is checked below.
   const parsed = parsePublicSandboxIdOrNull(sandboxId);
   if (!parsed) return null;
-  const key = toPublicSandboxId(parsed.provider, parsed.nativeId);
+  const key = toPublicSandboxId({ ...parsed, id: parsed.nativeId });
   let owned = sandboxes.get(key);
 
   if (!owned) {
@@ -75,7 +76,7 @@ export const getOwnedSandbox = async (
     let sandbox: Sandbox;
     let ownerId: string | undefined;
     try {
-      sandbox = await getProvider(parsed.provider).connect(parsed.nativeId);
+      sandbox = await getProvider(parsed.provider, parsed.account).connect(parsed.nativeId);
       ownerId = (await sandbox.info()).metadata?.userId;
     } catch (error) {
       if (error instanceof SandboxNotFoundError) return null;
