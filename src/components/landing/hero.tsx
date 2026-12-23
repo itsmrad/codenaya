@@ -66,7 +66,7 @@ const hourNow = (theme: "light" | "dark") => {
 
 const savesData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
 
-/** Clicking the empty part of the box, or Build with nothing written yet, puts the cursor in it. */
+/** Clicking the empty part of the box, or Start with nothing written yet, puts the cursor in it. */
 const focusPrompt = (event: MouseEvent<HTMLDivElement>) => {
   const target = event.target as Element;
   if (target.closest("button")) return;

@@ -151,7 +151,7 @@ interface PromptComposerProps {
 /**
  * The "describe what to build" box, as a window on the page grid: a label
  * strip, the prompt, and a toolbar of cells (Enhance, the mode, the model; then a
- * character count, Clear and Build). Used by the dashboard hero, the new-project dialog and the
+ * character count, Clear and Start). Used by the dashboard hero, the new-project dialog and the
  * landing page.
  */
 export const PromptComposer = ({
@@ -191,7 +191,7 @@ export const PromptComposer = ({
 
   return (
     // A window on the page grid: `+` marks on its corners, a label strip,
-    // the prompt, and a toolbar of cells ending in the Build cell.
+    // the prompt, and a toolbar of cells ending in the Start cell.
     // @container: the mode toggle shows its labels once the box is wide enough.
     <div className={cn("group/composer @container isolate w-full text-left", className)}>
       <div className="relative">
@@ -207,7 +207,7 @@ export const PromptComposer = ({
             <span>{isSubmitting ? "Creating project…" : "New project"}</span>
             <span className="flex items-center gap-2 max-sm:hidden">
               <span className={cn("size-1.5 rounded-full bg-brand", isBusy ? "animate-ping" : "animate-pulse")} />
-              ↵ Build · ⇧↵ New line
+              ↵ Start · ⇧↵ New line
             </span>
           </div>
 
@@ -267,7 +267,7 @@ export const PromptComposer = ({
                 {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}
               </PromptInputTools>
 
-              {/* shrink-0: the tools give way first, so Build never leaves the frame. */}
+              {/* shrink-0: the tools give way first, so Start never leaves the frame. */}
               <div data-testid="prompt-composer-actions" className="flex shrink-0 items-stretch">
                 {input && (
                   <span
@@ -292,10 +292,10 @@ export const PromptComposer = ({
                 </button>
                 <PromptInputSubmit
                   disabled={!input.trim() || isBusy}
-                  aria-label="Create project"
+                  aria-label={isSubmitting ? "Starting" : "Start"}
                   className="h-full w-auto gap-2 rounded-none rounded-br-[5px] border-l border-border px-4 text-xs disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-100 has-[>svg]:px-4"
                 >
-                  <span className="max-sm:hidden">{isSubmitting ? "Building" : "Build"}</span>
+                  <span className="max-sm:hidden">{isSubmitting ? "Starting" : "Start"}</span>
                   {isSubmitting ? (
                     <Loader2Icon className="size-3.5 animate-spin" />
                   ) : (
