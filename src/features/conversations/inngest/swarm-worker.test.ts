@@ -820,7 +820,19 @@ describe("access changes while a worker runs", () => {
     const outcome = await run([WRITE, { data: text("Built it.") }]);
     expect(refusal).toMatchObject({ message: PLATFORM_UNAVAILABLE_MESSAGE });
     expect(outcome.inferenceBodies).toHaveLength(2);
-    expect(outcome.data).toMatchObject({ status: "done", summary: "Built it." });
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${PLATFORM_UNAVAILABLE_MESSAGE}` });
+  });
+
+  it("reports unfinished when the parent reply ends during self-check repair", async () => {
+    mocks.selfCheckWorker.mockImplementation(async ({ model, signal }) => {
+      mocks.reply.mockReturnValue({ status: "completed" });
+      await createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.").catch(() => undefined);
+      expect(signal.aborted).toBe(true);
+      return { selfCheck: "skipped (check unavailable)", filesChanged: [] };
+    });
+    const outcome = await run([WRITE, { data: text("Built it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringMatching(/^Unfinished:/) });
   });
 
   it("stays on its task's model when the plan lapses and the default changes", async () => {

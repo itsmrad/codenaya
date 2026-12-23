@@ -224,7 +224,18 @@ export const processMessage = inngest.createFunction(
       // Decided once, here: a replay, or a run from before this check, reads as admitted.
       const refusal = admission?.allowed === false ? null
         : await runStartRefusal({ internalKey, projectId, choice: choiceOf(admission ? admission.runModel : model) });
-      return { version: 1, admission, refusal };
+      // Freeze whether to take an MCP snapshot without adding a step to runs
+      // with no connections. Never persist the connection records themselves.
+      let hasMcpConnections = true;
+      try {
+        hasMcpConnections = (await convex.query(api.system.getProjectMcpConnections, {
+          internalKey, projectId,
+        })).length > 0;
+      } catch (error) {
+        // An outage still takes the snapshot, preserving the nonfatal empty list.
+        console.error("[process-message] MCP connection admission failed", error);
+      }
+      return { version: 1, admission, refusal, hasMcpConnections };
     });
     let admittedLimit: number | null = null;
     if (creditLimitsEnforced()) {
@@ -407,18 +418,15 @@ export const processMessage = inngest.createFunction(
     // Resolved before the agent is created so discovered tools can be handed to it
     // and the connected services described in the system prompt.
     //
-    // Deliberately *not* wrapped in a step. AgentKit tools are closures holding
-    // live credentials, so they cannot be serialised as a step result — they have
-    // to be built in the function body regardless. Wrapping only the discovery
-    // would mean doing every MCP handshake twice: once inside the step for the
-    // cached summary, once outside to rebuild the closures. Discovery is read-only
-    // and idempotent, so re-running it on a retry is harmless; the individual tool
-    // *calls* are what need step isolation, and the adapter wraps each of those.
+    // Live tool closures hold credentials and must be rebuilt outside steps.
+    // Only admitted names are persisted, so discovery changes cannot turn a
+    // saved refused call into an executable one on replay.
     //
     // Non-fatal by design. A project with a broken integration still gets a working
     // agent run with its file tools intact — the alternative is that one expired
     // token makes the product unusable.
     let mcpTools: Tool.Any[] = [];
+    let hasMcpConnections = (budget as { hasMcpConnections?: boolean } | null)?.hasMcpConnections;
     let mcpSummaries: string[] = [];
     let mcpWarnings: string[] = [];
     let mcpBaselines: Array<{
@@ -449,6 +457,9 @@ export const processMessage = inngest.createFunction(
         projectId,
       });
 
+      // Older runs predate the admission flag; initialize from their first discovery.
+      hasMcpConnections ??= entries.length > 0;
+      if (!hasMcpConnections) entries = [];
       const hasExpiringOAuthConnection = entries.some(
         ({ connection }) => oauthConnectionNeedsRefresh(connection),
       );
@@ -575,6 +586,11 @@ export const processMessage = inngest.createFunction(
       console.error("[process-message] MCP resolution failed", error);
       mcpWarnings = ["Integrations could not be loaded for this run."];
     }
+
+    const admittedMcpNames = hasMcpConnections
+      ? await step.run("admit-mcp-tool-names", () => planMode ? [] : mcpTools.map((tool) => tool.name))
+      : [];
+    mcpTools = mcpTools.filter((tool) => admittedMcpNames.includes(tool.name));
 
     // Persist newly-trusted baselines so the next run can detect drift. In a step
     // because it is a write with side effects, unlike discovery.
@@ -844,7 +860,7 @@ export const processMessage = inngest.createFunction(
           };
         },
         onResponse: async ({ agent, result, network }) => {
-          renameInvalidCalls(result.output);
+          renameInvalidCalls(result.output, [...agent.tools.keys(), ...admittedMcpNames]);
           decodeToolCalls(result.output);
           await recordUsage(result.raw, runModel.metering.coding);
           // The last step must not write without a build check left to run;
@@ -948,7 +964,7 @@ export const processMessage = inngest.createFunction(
         },
       },
     };
-    const codingAgent = refuseUnknownTools(createAgent(agentOptions));
+    const codingAgent = refuseUnknownTools(createAgent(agentOptions), admittedMcpNames);
     // The run's last step: the same agent with tools off, so it ends with a summary.
     const summaryAgent = createAgent({
       ...agentOptions,
@@ -960,7 +976,7 @@ export const processMessage = inngest.createFunction(
       ...agentOptions,
       name: SWARM_DELEGATE_AGENT_NAME,
       model: forceToolCall(codingModel, "delegateTasks"),
-    })));
+    }), admittedMcpNames));
 
     const network = createNetwork({
       name: "codenaya-network",

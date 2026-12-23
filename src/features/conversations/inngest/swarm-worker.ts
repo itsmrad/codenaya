@@ -238,7 +238,7 @@ export const swarmWorker = inngest.createFunction(
           return { prompt, history: [...trimFileHistory(history ?? []), ...note, ...fix], stop: false };
         },
         onResponse: async ({ agent, result }) => {
-          renameInvalidCalls(result.output);
+          renameInvalidCalls(result.output, agent.tools.keys());
           decodeToolCalls(result.output);
           turn += 1;
           await recordUsage(result.raw, `worker-usage-${turn}`);
@@ -345,7 +345,7 @@ export const swarmWorker = inngest.createFunction(
       if (!gate.refusal()) throw error;
       unfinished = true;
     }
-    const refused = gate.refusal();
+    let refused = gate.refusal();
     const raw = result?.state.results.at(-1)?.output.flatMap((m) => m.type === "text" && m.role === "assistant"
       ? [typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("")] : []).join("\n").trim() ?? "";
     // The shared prompt asks for follow-up chips (#256); a worker's are never shown.
@@ -370,6 +370,8 @@ export const swarmWorker = inngest.createFunction(
         if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
       },
     }));
+    refused = gate.refusal();
+    if (refused) unfinished = true;
     // Stored as done: what it wrote is real; the orchestrator reads the prefix.
     const summary = refused ? `Unfinished: ${refused}` : creditStopped ? `${OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
     lastHeartbeat.delete(agentTaskId);

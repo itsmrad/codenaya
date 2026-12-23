@@ -3,19 +3,29 @@
  * model gets an error naming its tools and the run goes on, on every replay.
  */
 
+import { createHash } from "node:crypto";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), mcp: vi.fn(), executeMcp: vi.fn() }));
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
+vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/integrations/server/mcp/build-agent-tools")>()),
+  buildMcpAgentTools: mocks.mcp,
+}));
+
+import { createTool } from "@inngest/agent-kit";
+import { z } from "zod";
+import { MAX_SAME_ERROR } from "../agent-steps";
 import { PLAN_MODE_TOOLS } from "../plan-mode";
 import { drive, text, toolCall } from "./process-message.driver";
 
+const MCP_ADMISSION_STEP = createHash("sha1").update("admit-mcp-tool-names").digest("hex");
 const MODEL = { modelId: "x-ai/grok-4.7" };
 const QUERIES: Record<string, unknown> = {
   "system:getConversationById": { title: "Existing chat" },
@@ -27,6 +37,7 @@ const QUERIES: Record<string, unknown> = {
 interface ChatBody {
   messages: Array<{ role: string; content: unknown; tool_calls?: Array<{ function: { name: string } }> }>;
   tools: Array<{ function: { name: string } }>;
+  tool_choice?: string;
 }
 
 const mutationArgs = (name: string) =>
@@ -41,6 +52,10 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)] ?? []);
   mocks.mutation.mockResolvedValue(null);
+  mocks.executeMcp.mockResolvedValue("Ran MCP tool.");
+  mocks.mcp.mockImplementation(async () => ({
+    tools: [], connectedSummaries: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+  }));
 });
 
 describe("a call to a tool the run doesn't have", () => {
@@ -87,4 +102,144 @@ describe("a call to a tool the run doesn't have", () => {
     expect(second.messages.flatMap((message) => message.tool_calls ?? []).map((call) => call.function.name))
       .toEqual(["unknown_functions_readFiles"]);
   });
+});
+
+const mcpTools = (names: string[]) => ({
+  tools: names.map((name) => createTool({ name, description: name, parameters: z.object({}), handler: mocks.executeMcp })),
+  connectedSummaries: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+});
+const connectMcp = () => mocks.query.mockImplementation(async (ref) =>
+  getFunctionName(ref) === "system:getProjectMcpConnections"
+    ? [{ connection: { authType: "none" }, link: {} }]
+    : QUERIES[getFunctionName(ref)] ?? []);
+
+// Stop after the saved inference and its tool result, before asking the model again.
+const pauseAfterCall = () => mutationArgs("system:upsertMessageSteps")
+  .some(({ steps }) => steps.some((step: { id: string; status: string }) => step.id.startsWith("call_") && (step.status === "error" || step.status === "done")));
+
+describe("MCP admission across real Inngest replays", () => {
+  it("never executes a saved unknown call when discovery finds its tool later", async () => {
+    connectMcp();
+    const first = await drive(MODEL, [{ data: toolCall("mcp_late") }], undefined, {}, { cancelWhen: pauseAfterCall });
+    expect(first.finalType).toBe("cancelled");
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_late"]));
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay.finalType).toBe("function-resolved");
+    expect(mocks.executeMcp).not.toHaveBeenCalled();
+    const body = replay.inferenceBodies[0] as ChatBody;
+    expect(toolNames(body)).not.toContain("mcp_late");
+    expect(toolResult(body)).toContain("so nothing was done");
+    // Only the names are durable, never client configuration or schemas.
+    expect((replay.stepState[MCP_ADMISSION_STEP] as { data: unknown }).data).toEqual([]);
+  });
+
+  it.each([false, true])("retries a saved admitted call if its tool vanishes (connection removed: %s)", async (removed) => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    const first = await drive(MODEL, [{ data: toolCall("mcp_existing") }], undefined, {}, { cancelWhen: pauseAfterCall });
+    expect(first.finalType).toBe("cancelled");
+    expect(mocks.executeMcp).toHaveBeenCalled();
+    mocks.mcp.mockResolvedValue(mcpTools([]));
+    if (removed) mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)] ?? []);
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay).toMatchObject({ finalType: "function-rejected", retriable: true });
+    expect(replay.inferenceBodies).toEqual([]);
+    expect((first.stepState[MCP_ADMISSION_STEP] as { data: unknown }).data).toEqual(["mcp_existing"]);
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    connectMcp();
+    const restored = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: replay.stepState, attempt: 1 });
+    expect(restored.finalType).toBe("function-resolved");
+    expect((restored.inferenceBodies[0] as ChatBody).messages.some((message) =>
+      message.role === "tool" && String(message.content).includes("so nothing was done"))).toBe(false);
+  });
+
+  it("keeps an initial connection lookup outage nonfatal and freezes the empty admission", async () => {
+    mocks.query.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "system:getProjectMcpConnections") throw new Error("MCP offline");
+      return QUERIES[getFunctionName(ref)] ?? [];
+    });
+    const first = await drive(MODEL, [{ data: toolCall("mcp_late") }], undefined, {}, { cancelWhen: pauseAfterCall });
+    expect(first.finalType).toBe("cancelled");
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_late"]));
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay.finalType).toBe("function-resolved");
+    expect(mocks.executeMcp).not.toHaveBeenCalled();
+    expect((replay.stepState[MCP_ADMISSION_STEP] as { data: unknown }).data).toEqual([]);
+  });
+
+  it("refuses integration tools excluded by plan mode without retrying", async () => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    const outcome = await drive(MODEL, [{ data: toolCall("mcp_existing") }, { data: text("The plan.") }], undefined, { mode: "plan" });
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(mocks.executeMcp).not.toHaveBeenCalled();
+    expect(toolResult(outcome.inferenceBodies[1] as ChatBody)).toContain("so nothing was done");
+    expect((outcome.stepState[MCP_ADMISSION_STEP] as { data: unknown }).data).toEqual([]);
+  });
+
+  it("adds no admission step with no connections, even if one is connected later", async () => {
+    const first = await drive(MODEL, [{ data: toolCall("mcp_late") }], undefined, {}, { cancelWhen: pauseAfterCall });
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_late"]));
+    const replay = await drive(MODEL, [{ data: text("Done.") }], undefined, {}, { initialStepState: first.stepState });
+    expect(replay.finalType).toBe("function-resolved");
+    expect(mocks.executeMcp).not.toHaveBeenCalled();
+    expect(mocks.mcp).not.toHaveBeenCalled();
+    expect(first.stepState).not.toHaveProperty(MCP_ADMISSION_STEP);
+    expect(replay.stepState).not.toHaveProperty(MCP_ADMISSION_STEP);
+  });
+});
+
+const parallelUnknownCalls = () => {
+  const reply = toolCall("missingTool");
+  const call = reply.choices[0].message.tool_calls[0];
+  reply.choices[0].message.tool_calls = Array.from({ length: MAX_SAME_ERROR }, (_, i) => ({ ...call, id: `call_missing_${i}` }));
+  return reply;
+};
+
+describe("unknown calls within one reply", () => {
+  it("gives a parallel batch of identical unknown calls a recovery turn with tools", async () => {
+    const outcome = await drive(MODEL, [{ data: parallelUnknownCalls() }, { data: toolCall("listFiles") }, { data: text("Recovered.") }]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect((outcome.inferenceBodies[1] as ChatBody).tool_choice).not.toBe("none");
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: "Recovered." });
+    expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("stuck");
+  });
+
+  it("still stops the same unknown error repeated over the existing turn limit", async () => {
+    const outcome = await drive(MODEL, [
+      ...Array.from({ length: MAX_SAME_ERROR }, () => ({ data: parallelUnknownCalls() })),
+      { data: text("Stopped.") },
+    ]);
+    expect(outcome.inferenceBodies).toHaveLength(MAX_SAME_ERROR + 1);
+    const bodies = outcome.inferenceBodies as ChatBody[];
+    expect(bodies.slice(1, MAX_SAME_ERROR).every((body) => body.tool_choice !== "none")).toBe(true);
+    expect(bodies.at(-1)?.tool_choice).toBe("none");
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ stuck: { reason: "repeated-error" } });
+  });
+});
+
+it("bounds an oversized tool name in the next provider request", async () => {
+  const name = "x".repeat(65);
+  const outcome = await drive(MODEL, [{ data: toolCall(name) }, { data: text("Done.") }]);
+  expect(outcome.finalType).toBe("function-resolved");
+  const body = outcome.inferenceBodies[1] as ChatBody;
+  const [renamed] = body.messages.flatMap((message) => message.tool_calls ?? []).map((call) => call.function.name);
+  expect(renamed).toMatch(/^[\w-]{1,64}$/);
+  expect(renamed).not.toBe(name);
+});
+
+it.each(["functions.readFiles", "x".repeat(65)])("keeps aliases unknown despite executable MCP collisions: %s", async (name) => {
+  connectMcp();
+  const base = `unknown_${name.replace(/[^\w-]/g, "_")}`.slice(0, 64);
+  mocks.mcp.mockResolvedValue(mcpTools([base, `${base.slice(0, 62)}_1`]));
+  const outcome = await drive(MODEL, [{ data: toolCall(name) }, { data: text("Done.") }]);
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(mocks.executeMcp).not.toHaveBeenCalled();
+  const body = outcome.inferenceBodies[1] as ChatBody;
+  const [renamed] = body.messages.flatMap((message) => message.tool_calls ?? []).map((call) => call.function.name);
+  expect(toolNames(body)).not.toContain(renamed);
+  expect(renamed).toMatch(/^[\w-]{1,64}$/);
+  expect(toolResult(body)).toContain("so nothing was done");
 });

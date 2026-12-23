@@ -11,6 +11,7 @@ import {
   sanitizeAgentText,
   toolResultError,
 } from "../agent-steps";
+import { isUnknownToolResult } from "./lib/unknown-tools";
 import { SYNTAX_ERRORS_NOTE } from "./tools/syntax-error";
 
 /**
@@ -40,6 +41,7 @@ type ToolResults = {
 };
 
 interface Call {
+  reply: number;
   name: string;
   input: Record<string, unknown>;
   content: unknown;
@@ -47,11 +49,12 @@ interface Call {
 
 /** Each tool call of the run with its input. */
 const runCalls = (results: ToolResults[]): Call[] =>
-  results.flatMap(({ output, toolCalls }) => {
+  results.flatMap(({ output, toolCalls }, reply) => {
     const inputs = new Map(
       output.flatMap((m) => (m.type === "tool_call" ? m.tools ?? [] : [])).map((t) => [t.id, t.input]),
     );
     return toolCalls.map(({ tool, content }) => ({
+      reply,
       name: tool.name,
       input: (inputs.get(tool.id) ?? {}) as Record<string, unknown>,
       content,
@@ -168,7 +171,13 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
   };
   const pathOfId = new Map<string, string>();
 
+  const unknownErrors = new Set<string>();
+  let reply = -1;
   for (const call of runCalls(results)) {
+    if (reply !== call.reply) {
+      reply = call.reply;
+      unknownErrors.clear();
+    }
     const written = writtenFiles(call, pathOfId);
     // The file an error is about, when the call wrote just one.
     const file = written.length === 1 ? written[0].ref : {};
@@ -180,6 +189,10 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
       if (call.name === "checkBuild" && error.startsWith(BUILD_CHECK_UNFINISHED)) continue;
       markFailed();
       const signature = errorSignature(error);
+      if (isUnknownToolResult(call.content)) {
+        if (unknownErrors.has(signature)) continue;
+        unknownErrors.add(signature);
+      }
       // This validation error names no file; unrelated edits must not accumulate it (#686).
       const count = editPath && error === "Error: Invalid input: expected array, received string"
         ? bump(editArrayErrors, editPath)
