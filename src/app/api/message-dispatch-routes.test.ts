@@ -64,6 +64,8 @@ const routes = [
     successBody: { success: true, eventId: "evt_1", messageId: "m_assistant" },
     failureBody: { messageId: "m_assistant" },
     rateLimit: AGENT_MESSAGE_RATE_LIMIT,
+    // How the route's Convex call carries the reply's mode and model.
+    reply: (fields: object): object => ({ role: "assistant", ...fields }),
   },
   {
     name: "projects/create-with-prompt",
@@ -72,10 +74,11 @@ const routes = [
     successBody: { projectId: "p1" },
     failureBody: { projectId: "p1" },
     rateLimit: CREATE_WITH_PROMPT_RATE_LIMIT,
+    reply: (fields: object): object => ({ message: expect.objectContaining(fields) }),
   },
 ];
 
-describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rateLimit }) => {
+describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rateLimit, reply }) => {
   beforeEach(() => {
     vi.resetAllMocks();
     resetRateLimits();
@@ -88,7 +91,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
       .mockResolvedValueOnce({ _id: "c1", projectId: "p1" })
       .mockResolvedValueOnce([]);
     mocks.mutation.mockImplementation(async (_ref, args) => {
-      if ("projectName" in args) return { projectId: "p1", conversationId: "c1" };
+      if ("projectName" in args) return { projectId: "p1", conversationId: "c1", assistantMessageId: "m_assistant" };
       if (args.role === "user") return "m_user";
       if (args.role === "assistant") return "m_assistant";
       return null;
@@ -148,7 +151,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
       .mockResolvedValueOnce([]);
     expect((await call(undefined, undefined, "swarm")).status).toBe(200);
     expect(getFunctionName(mocks.query.mock.calls[0][0])).toBe("swarm:isEnabled");
-    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ role: "assistant", mode: "swarm" }));
+    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(reply({ mode: "swarm" })));
     expect(mocks.inngestSend.mock.calls[0][0].data).toMatchObject({ mode: "swarm" });
 
     expect((await call(undefined, undefined, "hive")).status).toBe(400);
@@ -157,7 +160,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
 
   it("runs an Ask / Plan reply in plan mode", async () => {
     expect((await call(undefined, undefined, "plan")).status).toBe(200);
-    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ role: "assistant", mode: "plan" }));
+    expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(reply({ mode: "plan" })));
     expect(mocks.inngestSend.mock.calls[0][0].data).toMatchObject({ mode: "plan" });
   });
 
@@ -246,16 +249,15 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
       expect(calledFn("promoClaims:takeRun").map(([, args]) => args)).toEqual([runArgs]);
       expect(calledFn("promoClaims:refundRun")).toEqual([]);
       // The message records the route's provider (ADR 0010).
-      expect(calledFn("system:createMessage").find(([, args]) => args.role === "assistant")?.[1])
-        .toMatchObject({
-          runModel: { modelId: OPUS, label: "Codenaya · Claude Opus 5.5", provider: "anthropic" },
-        });
+      expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(reply({
+        runModel: { modelId: OPUS, label: "Codenaya · Claude Opus 5.5", provider: "anthropic" },
+      })));
     });
 
     it("gives the run back when creating the send throws", async () => {
       const create = mocks.mutation.getMockImplementation()!;
       mocks.mutation.mockImplementation(async (ref, args) => {
-        if (args.role === "user") throw new Error("Convex timeout");
+        if (args.role === "user" || "projectName" in args) throw new Error("Convex timeout");
         return create(ref, args);
       });
 
