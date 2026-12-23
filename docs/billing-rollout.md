@@ -71,7 +71,8 @@ preflight development next --convex-env <(npx convex env list)
 
 ## Launch checklist
 
-Code. Each item requires the named PR, merged and deployed; none is on `main` today:
+Code. Each item requires the named PR, merged and deployed. All of them are on `main` (checked
+2026-12-23); confirm each is deployed before ticking it:
 
 - [ ] Checkout route: requires #925. Billing page: requires #928.
 - [ ] Polling for missed events and abandoned checkouts: requires #927.
@@ -121,8 +122,8 @@ Convex first, so nothing is sold before it can be settled.
 6. Set `CODENAYA_BILLING_ENABLED` and redeploy: Vercel applies variables to new deployments only.
    Needs the owner's explicit approval, which must accept the exposure described below
    and the limits of the fulfillment pause (Rollback).
-7. At once, one real purchase, checked with smoke step 3, then its refund. Needs the owner's explicit
-   approval. If the purchase is not fulfilled correctly, turn the flag off immediately (Rollback).
+7. At once, one real purchase, checked with smoke step 3, then its refund (smoke step 7). Needs the
+   owner's explicit approval. If the purchase is not fulfilled correctly, turn the flag off immediately (Rollback).
 8. Only after step 7 passes, replace the pricing page's waitlist with public links to billing. Needs
    the owner's explicit approval.
 9. Top-ups later, with `CODENAYA_BILLING_TOP_UPS_ENABLED`, once the preflight's Next and Convex
@@ -151,7 +152,9 @@ explicit approval.
    names the variable.
 6. Cancel: access lasts until the paid period ends. "Continue my subscription"
    (uncancel) restores renewal at any time before that date. Requires #942.
-7. Refund in the Dodo dashboard: the credits are revoked, and spent ones become debt.
+7. Refund in the Dodo dashboard: the credits are revoked, and spent ones become debt. A full refund
+   does not stop renewal: also cancel the customer's subscription in Dodo, unless they asked to keep
+   it, and check that Dodo shows it cancelled or ending.
 8. Delete an account that has a subscription: the provider subscription ends, nothing is granted later.
    Requires #941 and #943.
 9. Practise the rollback below: checkout answers 404 while a pending payment still settles.
@@ -230,3 +233,22 @@ Convex logs carry IDs and fixed codes only. Watch for:
 Also check in the Convex tables: the oldest `pending` row in `billingEvents`, purchases left in
 `preparing`, `unknown` or `processing`, total credit debt, `cancellationRecoveryRequired` purchases,
 and paid periods that differ from Dodo's. Portal links last 24 hours, so never log or share one.
+
+**Deleted accounts that need support.** Nothing alerts anyone yet when deletion recovery gives up, and a
+customer charged after deleting their account ends up there. Check for `billingCustomers` rows with
+`cancellationLastOutcome: "support"` daily after launch, and weekly once stable. This query is read-only
+and returns internal row IDs, times and counters, with no name, email, user ID or Dodo ID (the table view
+in the dashboard shows user and Dodo IDs):
+
+```bash
+npx convex run --prod --inline-query '
+const rows = await ctx.db.query("billingCustomers")
+  .withIndex("by_mode_and_cancellationRecoveryRequired_and_nextAttemptAt",
+    q => q.eq("mode", "live_mode").eq("cancellationRecoveryRequired", true)).collect();
+return rows.filter(row => row.cancellationLastOutcome === "support").map(row => ({
+  customerRef: row._id, deletedAt: row.deletedAt, generation: row.generation, inputRevision: row.inputRevision,
+}));'
+```
+
+An empty list means nothing is waiting. For each row, follow the `closeDeletionSupport` steps in
+[billing-operator.md](billing-operator.md).

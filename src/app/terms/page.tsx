@@ -61,8 +61,8 @@ const TermsPage = () => {
         <h2>Payments and subscriptions</h2>
         <ul>
           <li>
-            <strong>Price</strong> — {pro.name} costs ${pro.priceUsdPerMonth} per month and
-            includes {formatCredits(pro.monthlyCredits)} credits for each paid month.
+            <strong>Price</strong> — {pro.name} costs ${pro.priceUsdPerMonth} per month, plus tax,
+            and includes {formatCredits(pro.monthlyCredits)} credits for each paid month.
           </li>
           <li>
             <strong>Renewal</strong> — {pro.name} renews automatically every month, and you are charged

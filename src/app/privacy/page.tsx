@@ -41,6 +41,11 @@ const PrivacyPage = () => {
             reference numbers. We do not store your card details.
           </li>
         </ul>
+        <p className="mt-3">
+          We may look at your account activity, projects, conversations and billing records to detect,
+          investigate and prevent fraud, abuse, security problems or breaches of our terms, and to
+          decide whether to act on an account.
+        </p>
       </section>
 
       <section>
