@@ -102,6 +102,24 @@ describe("swarmWorker", () => {
     }));
   });
 
+  it("lets a known tool's validation answer null arguments, and finishes", async () => {
+    const outcome = await run([{
+      data: {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_readFiles", type: "function", function: { name: "readFiles", arguments: "null" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+    }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "done" } });
+    expect(taskSteps()).toContainEqual(expect.objectContaining({ id: "call_readFiles", status: "error" }));
+  });
+
   it("makes no more calls once its parent's reply has ended", async () => {
     mocks.mutation.mockImplementation(async (ref, args) => {
       if (getFunctionName(ref) === "credits:recordRunUsage") mocks.reply.mockReturnValue({ status: "cancelled" });
