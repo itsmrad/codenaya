@@ -318,7 +318,9 @@ export const importInfoValidator = v.object({
 /** What an owner sets on a bot (ADR 0017); limits in src/features/bots/limits.ts. */
 export const botFieldsValidator = v.object({
   name: v.string(),
-  // A glyph name; the UI falls back to a default for one it doesn't know.
+  // A glyph name from BOT_MARKS. The server accepts only those names, and
+  // update validates the whole bot, so a mark in use must not be removed
+  // from BOT_MARKS without a migration.
   mark: v.optional(v.string()),
   instructions: v.string(),
   /** `keyId` means the owner's own key; without it the platform runs the model. */

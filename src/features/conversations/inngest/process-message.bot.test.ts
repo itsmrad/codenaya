@@ -135,9 +135,16 @@ describe("a bot's run", () => {
 
   it("never runs a tool the model names but the bot doesn't have", async () => {
     startBot();
-    const outcome = await drive(MODEL, [{ data: toolCall("deleteFiles", { paths: ["notes.md"] }) }], "");
-    expect(outcome.finalType).toBe("function-rejected");
+    const outcome = await drive(MODEL, [{ data: toolCall("deleteFiles", { paths: ["notes.md"] }) }, DONE], "");
+    const [first, second] = outcome.inferenceBodies as ChatBody[];
+
+    expect(toolNames(first)).not.toContain("deleteFiles");
+    expect(called(mocks.mutation)).not.toContain("system:deleteFile");
     expect(called(mocks.mutation).filter((name) => /file/i.test(name))).toEqual([]);
+    expect(String(second.messages.find((message) => message.role === "tool")?.content))
+      .toContain('There is no tool named \\"deleteFiles\\"');
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: true } });
+    expect(replies()).toEqual([expect.objectContaining({ content: "Done." })]);
   });
 
   it("does not swarm, whatever the event says", async () => {
