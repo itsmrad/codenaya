@@ -3,7 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
-import { endRunOfMessage } from "./botRunEnd";
+import { endBotRun, runOfMessage } from "./botRunEnd";
 import { readRun } from "./messageSteps";
 
 /**
@@ -21,9 +21,10 @@ export async function endRun(
   fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt">> = {},
 ) {
   const completedAt = fields.completedAt ?? Date.now();
+  const botRun = await runOfMessage(ctx, message._id);
   // Before the patch: it only counts a reply that is still processing.
-  await recordRunFinished(ctx, message, outcome);
-  await endRunOfMessage(ctx, message._id, outcome);
+  await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
+  if (botRun) await endBotRun(ctx, botRun, outcome);
   const { live, steps } = await readRun(ctx, message);
   await ctx.db.patch("messages", message._id, {
     ...fields,

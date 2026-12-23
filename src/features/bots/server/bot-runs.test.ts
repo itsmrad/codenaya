@@ -25,6 +25,7 @@ import { resetRateLimits } from "@/lib/rate-limit";
 import { api, internal } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
+import { FAILURES_TO_DISABLE } from "../limits";
 import { startBotRun } from "./start-bot-run";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
@@ -90,7 +91,46 @@ const runs = () => rows("botRuns");
 const events = (name: string) =>
   send.mock.calls.map(([event]) => event as { name: string; data: Record<string, unknown> })
     .filter((event) => event.name === name).map(({ data }) => data);
+/** The distinct events a start sent: Inngest runs an event id once. */
+const sentIds = () =>
+  new Set(send.mock.calls.map(([event]) => event as { name: string; id?: string })
+    .filter(({ name }) => name === "message/sent").map(({ id }) => id));
+/** The next call of this Convex function fails before it does anything. */
+const failNext = (name: string) => {
+  mocks.mutation.mockImplementation(async (ref: AnyRef, args: Record<string, unknown>) => {
+    if (getFunctionName(ref) !== name) return call("mutation")(ref, args);
+    mocks.mutation.mockImplementation(call("mutation"));
+    throw new Error("connection lost");
+  });
+};
+const bot = () => t.run((ctx) => ctx.db.get("bots", botId));
 const patchBot = (change: Partial<Doc<"bots">>) => t.run((ctx) => ctx.db.patch("bots", botId, change));
+
+const deletedKey = () => t.run(async (ctx) => {
+  const id = await ctx.db.insert("aiProviderKeys", {
+    userId: ALICE, provider: "openrouter", label: "Mine", secretRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d",
+    ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status: "active", createdAt: 1, updatedAt: 1,
+  });
+  await ctx.db.delete("aiProviderKeys", id);
+  return id;
+});
+const platformModel = (id: string, more: Record<string, unknown> = {}) => ({
+  id, name: id, vendor: "x", provider: "openrouter", providerModelId: id, vision: false,
+  tools: "confirmed", access: "everyone", hidden: false, pricing: { mode: "blended", usdPerMTok: 1 }, ...more,
+});
+/** An admin's saved catalog, and other canned query answers. */
+const serveModels = (models: { id: string }[], answers: Record<string, unknown> = {}) => {
+  const catalog = { models, defaultModelId: models[0].id, utilityModelId: models[0].id };
+  mocks.query.mockImplementation(async (ref: AnyRef, args: Record<string, unknown>) =>
+    ({ "platformCatalog:getForServer": catalog, ...answers })[getFunctionName(ref)] ?? call("query")(ref, args));
+};
+const noCredits = async () => {
+  vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+  mocks.mutation.mockImplementation(async (ref: AnyRef, args: Record<string, unknown>) => {
+    const result = await call("mutation")(ref, args);
+    return getFunctionName(ref) === "billingEntitlement:getForServer" ? { ...(result as object), creditsLeft: 0 } : result;
+  });
+};
 
 /** The engine on the event the start sent. */
 const engine = () => {
@@ -118,15 +158,30 @@ describe("starting a bot by hand", () => {
     expect(b).toEqual(a);
     expect(await start()).toEqual(a);
     expect(await runs()).toHaveLength(1);
-    expect(events("message/sent")).toHaveLength(1);
+    expect(sentIds()).toEqual(new Set([`bot-run-${a.runId}`]));
+    // Nothing is sent for a run that is over.
+    await engine();
+    send.mockClear();
+    expect(await start()).toEqual(a);
+    expect(send).not.toHaveBeenCalled();
   });
 
-  it("goes on with a run whose first start died before it had a message", async () => {
-    after["botRuns:admitBotRun"] = async () => { throw new Error("connection lost"); };
+  it.each(["botRuns:admitBotRun", "botRuns:openRun"])("goes on with a run whose first start died after %s", async (step) => {
+    after[step] = async () => { throw new Error("connection lost"); };
     await expect(run()).rejects.toThrow("connection lost");
+    expect(send).not.toHaveBeenCalled();
     expect((await run()).status).toBe(200);
-    expect(await runs()).toHaveLength(1);
     expect(events("message/sent")).toHaveLength(1);
+    await engine();
+    expect(await runs()).toMatchObject([{ status: "completed" }]);
+  });
+
+  it("sends the run its message was given, though the owner is out of credits by the retry", async () => {
+    after["botRuns:openRun"] = async () => { throw new Error("connection lost"); };
+    await expect(run()).rejects.toThrow("connection lost");
+    await noCredits();
+    expect((await run()).status).toBe(200);
+    expect(events("message/sent")).toMatchObject([{ model: MODEL }]);
   });
 
   it("sends nothing when the run is stopped before it has a message", async () => {
@@ -149,42 +204,79 @@ describe("starting a bot by hand", () => {
     expect((await run("click-2")).status).toBe(200);
   });
 
-  it("refuses a bot whose own key was deleted instead of using the platform's", async () => {
-    const keyId = await t.run(async (ctx) => {
-      const id = await ctx.db.insert("aiProviderKeys", {
-        userId: ALICE, provider: "openrouter", label: "Mine", secretRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d",
-        ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status: "active", createdAt: 1, updatedAt: 1,
-      });
-      await ctx.db.delete("aiProviderKeys", id);
-      return id;
-    });
-    await patchBot({ model: { keyId, ...MODEL } });
-    const res = await run();
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: expect.stringContaining("API key"), code: "key_not_found" });
+  it("sends the run again on a retry when it could be neither sent nor ended", async () => {
+    send.mockRejectedValue(new Error("down"));
+    failNext("botRuns:failUnsentRun");
+    await expect(run()).rejects.toThrow("connection lost");
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+
+    send.mockClear();
+    send.mockResolvedValue({ ids: ["e2"] });
+    expect((await run()).status).toBe(200);
+    expect(events("message/sent")).toHaveLength(1);
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+  });
+
+  it("leaves a run that has started alone when a retry can't send", async () => {
+    const { messageId } = await start();
+    await t.mutation(api.botRuns.admitModelCall, { internalKey: KEY, messageId });
+    send.mockRejectedValue(new Error("down"));
+    expect((await run()).status).toBe(200);
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+  });
+
+  it("neither switches the bot off nor uses up its day when sends fail", async () => {
+    await patchBot({ creditsPerDay: 5 });
+    send.mockRejectedValue(new Error("down"));
+    for (let i = 0; i < FAILURES_TO_DISABLE; i++) expect((await run(`down-${i}`)).status).toBe(502);
+    expect(await bot()).toMatchObject({ enabled: true, consecutiveFailures: 0 });
+    send.mockResolvedValue({ ids: ["e2"] });
+    expect((await run()).status).toBe(200);
+  });
+
+  it.each<[string, string, number, () => Promise<unknown>]>([
+    ["no credits are left", "insufficient_credits", 402, () => noCredits()],
+    ["the model's spend limit is reached", "model_limit_reached", 402, async () => serveModels([platformModel(MODEL.modelId, { spendLimit: { perUserUsd: 0, resets: "daily" } })])],
+    ["the platform has no key", "ai_not_configured", 503, async () => vi.stubEnv("OPENROUTER_API_KEY", "")],
+    ["its own key was deleted", "key_not_found", 403, async () => patchBot({ model: { keyId: await deletedKey(), ...MODEL } })],
+    ["its platform model is gone", "bot_model_unavailable", 409, () => patchBot({ model: { modelId: "gone" } })],
+  ])("writes nothing and keeps the bot on when %s", async (_name, refusal, status, change) => {
+    await change();
+    for (let i = 0; i <= FAILURES_TO_DISABLE; i++) {
+      const res = await run(`click-${i}`);
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error: expect.any(String), code: refusal });
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(await runs()).toEqual([]);
+    expect(await rows("messages")).toEqual([]);
+    expect(await bot()).toMatchObject({ enabled: true, consecutiveFailures: 0 });
+  });
+
+  it("checks the model again once admitted, in case the bot was edited in between", async () => {
+    const keyId = await deletedKey();
+    after["botRuns:modelForStart"] = () => patchBot({ model: { keyId, ...MODEL } });
+    expect(await (await run()).json()).toMatchObject({ code: "key_not_found" });
     expect(send).not.toHaveBeenCalled();
     expect(await rows("messages")).toEqual([]);
     expect(await runs()).toMatchObject([{ status: "failed", error: expect.stringContaining("API key") }]);
+    expect(await bot()).toMatchObject({ enabled: true, consecutiveFailures: 0 });
+  });
+
+  it("lets Auto pick the model", async () => {
+    await patchBot({ model: { modelId: "auto" } });
+    expect((await run()).status).toBe(200);
   });
 
   it("refuses a promo model, even with a claim", async () => {
-    const promo = {
-      id: "opus", name: "Opus", vendor: "x", provider: "openrouter" as const, providerModelId: "opus", vision: false,
-      tools: "confirmed" as const, access: "promo_unlimited" as const, hidden: false, pricing: { mode: "blended" as const, usdPerMTok: 1 },
-    };
-    const answer = call("query");
-    mocks.query.mockImplementation(async (ref, args) => {
-      const name = getFunctionName(ref);
-      if (name === "platformCatalog:getForServer") return { models: [promo], defaultModelId: "opus", utilityModelId: "opus" };
-      return name === "promoClaims:getForServer" ? { opusRunsUsed: 0 } : answer(ref, args);
-    });
+    serveModels([platformModel("opus", { access: "promo_unlimited" })], { "promoClaims:getForServer": { opusRunsUsed: 0 } });
     await patchBot({ model: { modelId: "opus" } });
     vi.useFakeTimers({ toFake: ["Date"], now: PROMO_ENDS_AT - 1 });
     const res = await run();
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: "bot_promo_model" });
     expect(send).not.toHaveBeenCalled();
-    expect(await runs()).toMatchObject([{ status: "failed" }]);
+    expect(await runs()).toEqual([]);
   });
 
   it("says why admission refused, and starts nothing", async () => {

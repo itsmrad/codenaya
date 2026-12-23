@@ -44,7 +44,7 @@ import { createAgent } from "@inngest/agent-kit";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import type { RepairEvent, RepairResult, VerifyAndFixOptions } from "../server/sandbox-repair";
 import { DEFAULT_INSTALL_COMMAND, WORK_DIR } from "@/features/sandbox-preview/server/project-sandbox";
-import { BUILD_FAILED_NOTE, BUILD_REPAIRED_NOTE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
+import { BUILD_FAILED_NOTE, BUILD_NOT_BUILT_NOTE, BUILD_REPAIRED_NOTE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
 import { MAX_SERVER_REPAIRS } from "./build-repair";
 import { drive, text, toolCall } from "./process-message.driver";
 import { stopRepairSandboxes } from "./stop-repair-sandboxes";
@@ -139,9 +139,11 @@ const asBot = (isRunning: () => boolean) => {
         toolNames: ["readFiles", "writeFiles", "editFile", "deleteFiles", "createFiles"],
       },
     }),
-    "botPolicy:isRunning": isRunning,
   };
   mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
+  const write = mocks.mutation.getMockImplementation()!;
+  mocks.mutation.mockImplementation(async (ref, args) =>
+    getFunctionName(ref) === "botRuns:admitModelCall" ? isRunning() : write(ref, args));
 };
 
 beforeEach(() => {
@@ -277,6 +279,35 @@ describe("processMessage repair after the run", () => {
     expect(update).toMatchObject({ content: `${NOTES}\n\n${BUILD_REPAIRED_NOTE}` });
     expect(update).not.toHaveProperty("firstBuild");
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
+  });
+
+  it("counts a bot's build as failed only when it really failed, not when it couldn't be checked", async () => {
+    asBot(() => true);
+    const repaired = (status: "failed" | "unverified") => scriptedRepair({
+      ok: false, status, errors: [], filesChanged: ["main.ts"], attempts: 1, reason: "Not verified",
+    });
+    mocks.verifyAndFix.mockImplementation(repaired("failed"));
+    await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
+      content: `${NOTES}\n\n${BUILD_FAILED_NOTE}`, outcome: "error",
+    });
+
+    mocks.verifyAndFix.mockImplementation(repaired("unverified"));
+    await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: `${NOTES}\n\n${BUILD_UNVERIFIED_NOTE}` });
+    expect(update).not.toHaveProperty("outcome");
+  });
+
+  it("completes a bot's run in a project the check cannot build", async () => {
+    asBot(() => true);
+    projectFiles = [];
+    await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: write("main.ts", "console.log(1);\n") }, { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
+    ]);
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: `${SUMMARY}\n\n${BUILD_NOT_BUILT_NOTE}` });
+    expect(update).not.toHaveProperty("outcome");
   });
 
   it("makes no repair call for a bot whose run was stopped", async () => {

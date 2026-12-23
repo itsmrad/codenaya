@@ -85,10 +85,11 @@ export const policyRequest = (policy: Policy, message: string) => {
 /**
  * Asked before every model call of a bot's run, so a stop ends it even when the
  * cancel event was lost: why it must end, or null while its run row is
- * "running". Undefined without a policy: a user's run makes no extra query.
+ * "running". The first answer also marks the run as started. Undefined without
+ * a policy: a user's run makes no extra call.
  */
 export const policyRefusal = (policy: Policy, args: { internalKey: string; messageId: Id<"messages"> }) =>
-  policy && (async () => ((await convex.query(api.botPolicy.isRunning, args)) ? null : "This run was stopped."));
+  policy && (async () => ((await convex.mutation(api.botRuns.admitModelCall, args)) ? null : "This run was stopped."));
 
 /** The system prompt's section for a bot's run; empty for any other. */
 export const buildBotSection = (policy: Policy) =>

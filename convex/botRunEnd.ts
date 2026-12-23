@@ -1,3 +1,5 @@
+import { v } from "convex/values";
+
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { botRunStoppedByValidator } from "./schema";
@@ -10,6 +12,11 @@ export type RunEnd =
   | { status: "failed"; error: string }
   | { status: "stopped"; stoppedBy: typeof botRunStoppedByValidator.type };
 
+// Here and not in `botRuns.ts`: that file and `bots.ts` import each other, so
+// whichever loads second would still be empty when the other reads its validators.
+export const stoppedRunValidator = v.object({ runId: v.id("botRuns"), messageId: v.optional(v.id("messages")) });
+export const stoppedRunsValidator = v.array(stoppedRunValidator);
+
 /** The one place a run leaves "running". False when it had already ended: the first end wins. */
 export async function closeRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd) {
   if (run.status !== "running") return false;
@@ -19,7 +26,8 @@ export async function closeRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEn
 
 /**
  * Ends one run, read in the same transaction. Returns whether this call ended
- * it. Failures in a row switch the bot off; a stopped run counts neither way.
+ * it. Failures in a row switch the bot off; a run that was stopped or never
+ * started counts neither way.
  */
 export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd): Promise<boolean> {
   const ended = await closeRun(
@@ -27,8 +35,9 @@ export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunE
     run,
     end.status === "failed" ? { ...end, error: end.error.slice(0, RUN_ERROR_MAX_LENGTH) } : end,
   );
+  if (!ended || end.status === "stopped" || run.startedAt === undefined) return ended;
   const bot = await ctx.db.get("bots", run.botId);
-  if (!ended || !bot || end.status === "stopped") return ended;
+  if (!bot) return true;
 
   const consecutiveFailures = end.status === "failed" ? bot.consecutiveFailures + 1 : 0;
   await ctx.db.patch("bots", bot._id, {
@@ -44,14 +53,8 @@ export const runOfMessage = (ctx: QueryCtx | MutationCtx, messageId: Id<"message
     .withIndex("by_messageId", (q) => q.eq("messageId", messageId))
     .unique();
 
-/** Ends the run behind a message that is leaving "processing", if it is a bot's and still going. */
-export async function endRunOfMessage(
-  ctx: MutationCtx,
-  messageId: Id<"messages">,
-  outcome: "ok" | "error" | "cancelled",
-) {
-  const run = await runOfMessage(ctx, messageId);
-  if (!run) return;
+/** Ends a bot's run, if it is still going, because its message is leaving "processing". */
+export async function endBotRun(ctx: MutationCtx, run: Doc<"botRuns">, outcome: "ok" | "error" | "cancelled") {
   await finishRun(
     ctx,
     run,
