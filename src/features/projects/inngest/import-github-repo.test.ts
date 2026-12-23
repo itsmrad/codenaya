@@ -28,6 +28,8 @@ vi.mock("@/inngest/client", () => ({
 
 import { NonRetriableError } from "inngest";
 
+import { convex } from "@/lib/convex-client";
+import { IMPORT_DISPATCH_FAILED } from "../constants";
 import { importGithubRepo } from "./import-github-repo";
 import { asOnFailureReceives } from "./sdk-error.test-utils";
 import { MAX_IMPORT_BYTES } from "../server/github-archive";
@@ -426,5 +428,52 @@ describe("importGithubRepo", () => {
     fetchMock.mockResolvedValue(new Response("rate limited", { status: 403 }));
 
     await expect(runJob()).rejects.toThrow("GitHub archive download failed: 403");
+  });
+
+  it("writes nothing when the dispatch already marked the import failed", async () => {
+    vi.mocked(convex.query).mockResolvedValue({
+      _id: "p1",
+      ownerId: "user_1",
+      importStatus: "failed",
+      importError: IMPORT_DISPATCH_FAILED,
+    });
+
+    await runJob();
+
+    expect(created("README.md")).toEqual([]);
+    expect(created("index.ts")).toEqual([]);
+    expect(mocks.mutation.mock.calls.some(([, args]) => args.status)).toBe(false);
+    expect(mocks.mutation.mock.calls.some(([, args]) => args.name || args.files)).toBe(false);
+  });
+
+  it("still imports when the project failed for a different reason", async () => {
+    vi.mocked(convex.query).mockResolvedValue({
+      _id: "p1",
+      ownerId: "user_1",
+      importStatus: "failed",
+      importError: "Couldn't find octocat/Hello-World on GitHub.",
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(created("README.md")).toHaveLength(1);
+  });
+
+  it("writes nothing when dispatch is marked failed after the archive is read", async () => {
+    vi.mocked(convex.query)
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1", importStatus: "importing" })
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1", importStatus: "importing" })
+      .mockResolvedValue({
+        _id: "p1",
+        ownerId: "user_1",
+        importStatus: "failed",
+        importError: IMPORT_DISPATCH_FAILED,
+      });
+
+    await runJob();
+
+    expect(fetchMock).toHaveBeenCalled();
+    expect(created("README.md")).toEqual([]);
+    expect(mocks.mutation.mock.calls.some(([, args]) => args.status === "completed")).toBe(false);
+    expect(mocks.mutation.mock.calls.some(([, args]) => args.name || args.files)).toBe(false);
   });
 });

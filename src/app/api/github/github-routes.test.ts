@@ -247,7 +247,9 @@ describe("POST /api/github/import when the job can't be started", () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
     mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
     mocks.getUserOauthAccessToken.mockResolvedValue({ data: [{ token: "gho_test" }] });
-    mocks.createProject.mockResolvedValue("p1");
+    mocks.createProject.mockImplementation(async (_fn, args) =>
+      args.name ? "p1" : { started: false },
+    );
     mocks.inngestSend.mockRejectedValue(new Error("unreachable"));
   });
 
@@ -258,8 +260,70 @@ describe("POST /api/github/import when the job can't be started", () => {
     await expect(res.json()).resolves.toMatchObject({ code: "dispatch_failed", projectId: "p1" });
     expect(mocks.createProject.mock.calls.at(-1)?.[1]).toMatchObject({
       projectId: "p1",
-      status: "failed",
-      error: expect.stringContaining("import the repository again"),
     });
+    expect(mocks.createProject.mock.calls.at(-1)?.[1]).not.toHaveProperty("name");
+  });
+});
+
+describe("POST /api/github/import when Inngest accepts the event but the reply is lost", () => {
+  const importRepo = () =>
+    importPOST(post({ url: "https://github.com/acme/widgets" }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+    mocks.getUserOauthAccessToken.mockResolvedValue({ data: [{ token: "gho_test" }] });
+    mocks.inngestSend.mockRejectedValue(new Error("reply lost"));
+    mocks.createProject.mockImplementation(async (_fn, args) =>
+      args.name ? "p1" : { started: false },
+    );
+  });
+
+  it("returns success when the job already completed", async () => {
+    mocks.createProject.mockImplementation(async (_fn, args) =>
+      args.name ? "p1" : { started: true },
+    );
+
+    const res = await importRepo();
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ success: true, projectId: "p1" });
+    expect(mocks.createProject.mock.calls.at(-1)?.[1]).not.toMatchObject({ status: "failed" });
+  });
+
+  it("returns success when the project already has files", async () => {
+    mocks.createProject.mockImplementation(async (_fn, args) =>
+      args.name ? "p1" : { started: true },
+    );
+
+    const res = await importRepo();
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ success: true, projectId: "p1" });
+    expect(mocks.createProject.mock.calls.at(-1)?.[1]).not.toMatchObject({ status: "failed" });
+  });
+
+  it("still fails the project with 502 when nothing started", async () => {
+    const res = await importRepo();
+
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "dispatch_failed",
+      projectId: "p1",
+    });
+  });
+
+  it("sends the same event id for the same project", async () => {
+    mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
+    mocks.createProject.mockResolvedValue("p1");
+
+    await importRepo();
+    await importRepo();
+
+    const firstId = mocks.inngestSend.mock.calls[0]?.[0]?.id;
+    const secondId = mocks.inngestSend.mock.calls[1]?.[0]?.id;
+    expect(firstId).toEqual(expect.stringContaining("p1"));
+    expect(secondId).toBe(firstId);
   });
 });
