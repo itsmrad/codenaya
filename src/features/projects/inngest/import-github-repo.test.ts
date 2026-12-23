@@ -26,8 +26,12 @@ vi.mock("@/inngest/client", () => ({
   },
 }));
 
+import { NonRetriableError } from "inngest";
+
 import { importGithubRepo } from "./import-github-repo";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 import { MAX_IMPORT_BYTES } from "../server/github-archive";
+import { userError } from "../server/user-error";
 
 type Entry = { path: string; body?: string; type?: "File" | "Directory"; size?: number };
 
@@ -208,18 +212,48 @@ describe("importGithubRepo", () => {
     expect(completed()?.importInfo.skippedCount).toBe(51);
   }, 30_000);
 
-  it("fails the step when a binary can't be stored, so the retry re-imports from clean", async () => {
+  const binaryArchive = () =>
+    new Response(tarball([{ path: "logo.png", body: "\x89PNG\x00\x00\x01" }, { path: "README.md", body: "# hi" }]));
+
+  const stubBinaryUpload = (upload: (attempt: number) => Response | Promise<Response>) => {
+    let attempts = 0;
     fetchMock.mockImplementation(async (input: string | Request) =>
-      input instanceof Request
-        ? new Response("no", { status: 400 })
-        : new Response(tarball([{ path: "logo.png", body: "\x89PNG\x00\x00\x01" }]))
+      input instanceof Request ? upload(++attempts) : binaryArchive()
     );
     mocks.mutation.mockImplementation(async (_fn, args) =>
       args.name ? `id:${args.name}` : args.projectId ? { deleted: 0, done: true } : "https://upload.example/"
     );
+    return () => attempts;
+  };
 
-    await expect(runJob()).rejects.toThrow("400");
-    expect(completed()).toBeUndefined();
+  it("stores a binary whose upload takes longer than ky's 10 s default", async () => {
+    stubBinaryUpload(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 11_000));
+      return Response.json({ storageId: "storage_1" });
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
+  }, 20_000);
+
+  it("retries a failed binary upload without restarting the import", async () => {
+    const attempts = stubBinaryUpload((attempt) =>
+      attempt < 3 ? new Response("no", { status: 400 }) : Response.json({ storageId: "storage_1" })
+    );
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(attempts()).toBe(3);
+    expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
+    expect(fetchMock.mock.calls.filter(([input]) => !(input instanceof Request))).toHaveLength(1);
+  });
+
+  it("skips a binary that still fails after retries, and names it", async () => {
+    stubBinaryUpload(() => new Response("no", { status: 400 }));
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(created("logo.png")).toHaveLength(0);
+    expect(created("README.md")).toHaveLength(1);
+    expect(completed()?.importInfo).toMatchObject({ skippedFiles: ["logo.png"], skippedCount: 1 });
   });
 
   it("fails a missing repository at once, naming it", async () => {
@@ -231,19 +265,31 @@ describe("importGithubRepo", () => {
     });
   });
 
-  it.each([
-    ["one of ours", Object.assign(new Error("Too big to import"), { name: "NonRetriableError" }), "Too big to import"],
-    ["anything else", new Error("socket hang up"), undefined],
-  ])("stores the reason the import failed when it is %s", async (_case, error, stored) => {
+  const storedError = async (error: unknown, fromStep = true) => {
     const { onFailure } = (importGithubRepo as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config;
-
     await onFailure({
-      error,
+      error: asOnFailureReceives(error, { fromStep }),
       event: { data: { event: { data: { projectId: "p1" } } } },
       step: { run: (_name: string, fn: () => unknown) => fn() },
     });
+    return mocks.mutation.mock.calls.at(-1)?.[1].error;
+  };
 
-    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "test-key", projectId: "p1", status: "failed", error: stored });
+  it.each([
+    ["a missing repository", userError("Couldn't find octocat/Hello-World on GitHub. Check the address, and that your GitHub account can read it."), "Couldn't find octocat/Hello-World on GitHub. Check the address, and that your GitHub account can read it."],
+    ["an oversized repository", userError("Repositories over 5000 files or 100 MB can't be imported"), "Repositories over 5000 files or 100 MB can't be imported"],
+  ])("stores the reason the import failed for %s", async (_case, error, stored) => {
+    expect(await storedError(error, false)).toBe(stored);
+    expect(await storedError(error, true)).toBe(stored);
+  });
+
+  it.each([
+    ["missing config", new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured")],
+    ["a GitHub download error", new Error("GitHub archive download failed: 403")],
+    ["a network error", new Error("socket hang up")],
+  ])("keeps %s out of the UI", async (_case, error) => {
+    expect(await storedError(error, false)).toBeUndefined();
+    expect(await storedError(error, true)).toBeUndefined();
   });
 
   it("fails the step when a batch write fails, so the retry re-imports from clean", async () => {

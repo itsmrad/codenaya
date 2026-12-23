@@ -10,3 +10,9 @@ export const GITHUB_SYNC_CONFLICT = "GITHUB_SYNC_CONFLICT";
 
 /** How many of the files an import leaves out are stored by path. */
 export const MAX_SKIPPED_FILES_LISTED = 50;
+
+/** Longest skipped path stored on the project. GitHub paths are well under this. */
+export const MAX_SKIPPED_FILE_PATH_LENGTH = 512;
+
+/** Longest import-failure text stored on the project. */
+export const MAX_IMPORT_ERROR_LENGTH = 500;

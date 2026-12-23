@@ -33,12 +33,12 @@ it("still says an import failed when there is no reason", () => {
   expect(render({ importStatus: "failed" })).toContain("Something went wrong. Please import the repository again.");
 });
 
-it("lists the files that were too large, with or without variables to add", () => {
+it("lists the files that were left out, with or without variables to add", () => {
   const html = render({
     importStatus: "completed",
     importInfo: { envVarNames: [], skippedFiles: ["data/big.json"], skippedCount: 3 },
   });
-  expect(html).toContain("3 files were too large to import.");
+  expect(html).toContain("3 files were left out of the import.");
   expect(html).toContain("data/big.json");
   expect(html).toContain("and 2 more");
   expect(html).not.toContain("Add variables");

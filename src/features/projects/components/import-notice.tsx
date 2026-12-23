@@ -44,7 +44,7 @@ export function ImportNotice({ project, onAddVariables }: {
         {completed && skippedCount > 0 && (
           <details>
             <summary className="cursor-pointer">
-              {skippedCount === 1 ? "1 file was" : `${skippedCount} files were`} too large to import.
+              {skippedCount === 1 ? "1 file was" : `${skippedCount} files were`} left out of the import.
             </summary>
             <ul className="max-h-32 overflow-y-auto break-all font-mono text-xs text-muted-foreground">
               {skipped.map((path) => <li key={path}>{path}</li>)}

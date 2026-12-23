@@ -6,9 +6,10 @@ import { convex } from "@/lib/convex-client";
 import { inngest } from "@/inngest/client";
 import { getJobGithubToken } from "@/features/projects/server/github-token";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
+import { userMessage } from "@/features/projects/server/user-error";
 import { planFolderCreation, splitPath } from "@/features/projects/utils/github-tree";
 import { inspectImportedProject, isRealEnvFile } from "@/features/projects/utils/inspect-imported-project";
-import { MAX_SKIPPED_FILES_LISTED } from "@/features/projects/constants";
+import { MAX_SKIPPED_FILE_PATH_LENGTH, MAX_SKIPPED_FILES_LISTED } from "@/features/projects/constants";
 import { planSeedTree, type SeedFile } from "@/features/templates/seed-files";
 
 import { api } from "../../../../convex/_generated/api";
@@ -20,6 +21,10 @@ export const MAX_BATCH_FILES = 100;
 const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 // A Convex document is capped at 1 MiB; a bigger file would fail its batch.
 export const MAX_TEXT_FILE_BYTES = 900 * 1024;
+// ky defaults to 10 s, which a large binary on a slow link can miss. Three
+// attempts at 60 s still leave room inside the 300 s function limit.
+export const UPLOAD_TIMEOUT_MS = 60_000;
+const UPLOAD_ATTEMPTS = 3;
 
 interface ImportGithubRepoEvent {
   owner: string;
@@ -46,7 +51,7 @@ export const importGithubRepo = inngest.createFunction(
           projectId,
           status: "failed",
           // Ours are written for the user; anything else stays in the logs.
-          error: error.name === "NonRetriableError" ? error.message : undefined,
+          error: userMessage(error),
         });
       });
     },
@@ -92,17 +97,25 @@ export const importGithubRepo = inngest.createFunction(
       }
 
       const textFiles: SeedFile[] = [];
-      const tooLarge: string[] = [];
+      const skipped: string[] = [];
 
-      // A file that can't be stored fails the step, so the retry starts clean.
+      // A text batch that fails still retries from a clean project. A binary
+      // upload is retried on its own, then skipped so one file cannot wipe
+      // the rest of the import.
       for (const file of files) {
         const buffer = file.content;
         const { name, parentPath } = splitPath(file.path);
         const parentId = parentPath ? folderIdMap[parentPath] : undefined;
 
         if (await isBinaryFile(buffer)) {
-          const storageId = await uploadBlob(internalKey, buffer);
-
+          let storageId: Id<"_storage">;
+          try {
+            storageId = await uploadBlobWithRetry(internalKey, buffer);
+          } catch (error) {
+            console.error("[github-import] Skipped a binary that could not be stored", file.path, error);
+            skipped.push(file.path);
+            continue;
+          }
           await convex.mutation(api.system.createBinaryFile, {
             internalKey,
             projectId,
@@ -113,7 +126,7 @@ export const importGithubRepo = inngest.createFunction(
         } else {
           const content = buffer.toString("utf-8");
           if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) {
-            tooLarge.push(file.path);
+            skipped.push(file.path);
           } else {
             textFiles.push({ path: file.path, content });
           }
@@ -137,9 +150,9 @@ export const importGithubRepo = inngest.createFunction(
           ...textFiles,
           ...folders.map((path) => ({ path, content: "" })),
         ]),
-        ...(tooLarge.length > 0 && {
-          skippedFiles: tooLarge.slice(0, MAX_SKIPPED_FILES_LISTED),
-          skippedCount: tooLarge.length,
+        ...(skipped.length > 0 && {
+          skippedFiles: skipped.slice(0, MAX_SKIPPED_FILES_LISTED).map((path) => path.slice(0, MAX_SKIPPED_FILE_PATH_LENGTH)),
+          skippedCount: skipped.length,
         }),
       };
     });
@@ -164,9 +177,22 @@ export async function uploadBlob(internalKey: string, body: Buffer<ArrayBuffer>)
     .post(uploadUrl, {
       headers: { "Content-Type": "application/octet-stream" },
       body,
+      timeout: UPLOAD_TIMEOUT_MS,
     })
     .json<{ storageId: Id<"_storage"> }>();
   return storageId;
+}
+
+async function uploadBlobWithRetry(internalKey: string, body: Buffer<ArrayBuffer>) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt++) {
+    try {
+      return await uploadBlob(internalKey, body);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
 }
 
 /** Cuts a folder's files into batches within MAX_BATCH_FILES and MAX_BATCH_BYTES. */

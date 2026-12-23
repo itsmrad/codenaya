@@ -57,7 +57,11 @@ import {
 } from "./activationEvents";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
-import { MAX_SKIPPED_FILES_LISTED } from "../src/features/projects/constants";
+import {
+  MAX_IMPORT_ERROR_LENGTH,
+  MAX_SKIPPED_FILE_PATH_LENGTH,
+  MAX_SKIPPED_FILES_LISTED,
+} from "../src/features/projects/constants";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
@@ -701,15 +705,22 @@ export const updateImportStatus = mutation({
       throw appError("INVALID_ARGUMENT", "Invalid import details");
     }
 
+    const importInfo = args.importInfo && {
+      ...args.importInfo,
+      ...(args.importInfo.skippedFiles && {
+        skippedFiles: args.importInfo.skippedFiles.map((path) => path.slice(0, MAX_SKIPPED_FILE_PATH_LENGTH)),
+      }),
+    };
+
     await ctx.db.patch("projects", args.projectId, {
-      ...(args.importInfo ? {
-        importInfo: args.importInfo,
+      ...(importInfo ? {
+        importInfo,
         ...(!project.instructions && args.importInfo.source ? {
           instructions: "Imported from another builder. Keep the existing hosted backend and its data in place; configure its environment variables rather than migrating it.",
         } : {}),
       } : {}),
       importStatus: args.status,
-      importError: args.error,
+      importError: args.error?.slice(0, MAX_IMPORT_ERROR_LENGTH),
       updatedAt: Date.now(),
     });
     return null;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import { inspectImportedProject } from "../src/features/projects/utils/inspect-imported-project";
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS } from "../src/features/integrations/env-keys";
+import { MAX_IMPORT_ERROR_LENGTH, MAX_SKIPPED_FILE_PATH_LENGTH } from "../src/features/projects/constants";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -97,4 +98,22 @@ it("keeps the skipped files, up to the listed cap", async () => {
   await expect(t.mutation(api.system.updateImportStatus, {
     ...args, importInfo: { envVarNames: [], skippedFiles: Array.from({ length: 51 }, (_, i) => `f${i}`) },
   })).rejects.toThrow();
+});
+
+it("caps stored skipped paths and the failure text", async () => {
+  const { t, projectId, args } = await setup();
+  const path = "p".repeat(MAX_SKIPPED_FILE_PATH_LENGTH + 20);
+  await t.mutation(api.system.updateImportStatus, {
+    ...args, importInfo: { envVarNames: [], skippedFiles: [path], skippedCount: 1 },
+  });
+  expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importInfo?.skippedFiles).toEqual([
+    path.slice(0, MAX_SKIPPED_FILE_PATH_LENGTH),
+  ]);
+  const error = "e".repeat(MAX_IMPORT_ERROR_LENGTH + 20);
+  await t.mutation(api.system.updateImportStatus, {
+    internalKey: args.internalKey, projectId, status: "failed", error,
+  });
+  expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importError).toBe(
+    error.slice(0, MAX_IMPORT_ERROR_LENGTH),
+  );
 });

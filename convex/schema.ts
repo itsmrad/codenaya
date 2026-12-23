@@ -300,7 +300,7 @@ export const githubSyncValidator = v.object({
 export const importInfoValidator = v.object({
   source: v.optional(v.literal("other-builder")),
   envVarNames: v.array(v.string()),
-  // Files left out as too large to store; only the first few paths are kept.
+  // Files left out of the import; only the first few paths are kept.
   skippedFiles: v.optional(v.array(v.string())),
   skippedCount: v.optional(v.number()),
 });

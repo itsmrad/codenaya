@@ -39,7 +39,7 @@ export async function readRepoArchive(
   );
   // Also the answer for a private repository the token can't read.
   if (res.status === 404) {
-    throw new NonRetriableError(
+    throw userError(
       `Couldn't find ${owner}/${repo} on GitHub. Check the address, and that your GitHub account can read it.`
     );
   }
