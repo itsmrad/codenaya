@@ -300,6 +300,9 @@ export const githubSyncValidator = v.object({
 export const importInfoValidator = v.object({
   source: v.optional(v.literal("other-builder")),
   envVarNames: v.array(v.string()),
+  // Files left out of the import; only the first few paths are kept.
+  skippedFiles: v.optional(v.array(v.string())),
+  skippedCount: v.optional(v.number()),
 });
 
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
@@ -373,6 +376,8 @@ export default defineSchema({
         v.literal("failed"),
       ),
     ),
+    // Why the last import failed, when it can say.
+    importError: v.optional(v.string()),
     exportStatus: v.optional(
       v.union(
         v.literal("exporting"),

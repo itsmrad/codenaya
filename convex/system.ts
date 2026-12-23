@@ -56,6 +56,11 @@ import {
 } from "./activationEvents";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
+import {
+  MAX_IMPORT_ERROR_LENGTH,
+  MAX_SKIPPED_FILE_PATH_LENGTH,
+  MAX_SKIPPED_FILES_LISTED,
+} from "../src/features/projects/constants";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
@@ -676,6 +681,7 @@ export const updateImportStatus = mutation({
         v.literal("failed")
       )
     ),
+    error: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -685,19 +691,28 @@ export const updateImportStatus = mutation({
     if (project.deletingAt) return null; // deleting: a late status write must not fail the import
     if (args.importInfo && (
       args.importInfo.envVarNames.length > MAX_ENV_VARS ||
+      (args.importInfo.skippedFiles?.length ?? 0) > MAX_SKIPPED_FILES_LISTED ||
       args.importInfo.envVarNames.some((key) => !isValidEnvKey(key) || key.length > MAX_ENV_KEY_LENGTH)
     )) {
-      throw appError("INVALID_ARGUMENT", "Invalid imported environment variable names");
+      throw appError("INVALID_ARGUMENT", "Invalid import details");
     }
 
+    const importInfo = args.importInfo && {
+      ...args.importInfo,
+      ...(args.importInfo.skippedFiles && {
+        skippedFiles: args.importInfo.skippedFiles.map((path) => path.slice(0, MAX_SKIPPED_FILE_PATH_LENGTH)),
+      }),
+    };
+
     await ctx.db.patch("projects", args.projectId, {
-      ...(args.importInfo ? {
-        importInfo: args.importInfo,
-        ...(!project.instructions && args.importInfo.source ? {
+      ...(importInfo ? {
+        importInfo,
+        ...(!project.instructions && importInfo.source ? {
           instructions: "Imported from another builder. Keep the existing hosted backend and its data in place; configure its environment variables rather than migrating it.",
         } : {}),
       } : {}),
       importStatus: args.status,
+      importError: args.error?.slice(0, MAX_IMPORT_ERROR_LENGTH),
       updatedAt: Date.now(),
     });
     return null;
