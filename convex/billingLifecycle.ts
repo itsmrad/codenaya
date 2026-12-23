@@ -53,17 +53,20 @@ export const mine = query({
     pending: v.boolean(),
     canCancel: v.boolean(),
     canResume: v.boolean(),
+    /** Over at the provider, which can't restore it; paid time may remain. */
+    ended: v.boolean(),
   }),
   handler: async (ctx, { now }) => {
     const identity = await verifyAuth(ctx);
     const mode = deploymentBillingMode();
     const customer = mode && await ownedCustomer(ctx, identity, mode);
-    const none = { hasBillingAccount: false, renewal: "none" as const, dateMs: null, pending: false, canCancel: false, canResume: false };
+    const none = { hasBillingAccount: false, renewal: "none" as const, dateMs: null, pending: false, canCancel: false, canResume: false, ended: false };
     if (!customer?.customerId) return none;
     const sub = await currentSubscription(ctx, customer);
     if (!sub) return { ...none, hasBillingAccount: true };
     const pending = sub.controlPendingAt !== undefined;
-    const ending = sub.cancelAt !== undefined || sub.status === "cancelled" || sub.status === "expired";
+    const ended = sub.status === "cancelled" || sub.status === "expired";
+    const ending = sub.cancelAt !== undefined || ended;
     // Not renewable without ending (a failed renewal, say): claim neither, but still offer cancel.
     const known = ending || sub.controlRenewable !== false;
     const dateMs = known && sub.paidThrough !== undefined && sub.paidThrough > now ? sub.paidThrough : null;
@@ -74,6 +77,7 @@ export const mine = query({
       pending,
       canCancel: !pending && !ending,
       canResume: !pending && resumable(sub, await isHeld(ctx, customer), now),
+      ended,
     };
   },
 });

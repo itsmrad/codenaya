@@ -138,7 +138,10 @@ through the queue and the fenced commit:
   read into adjustment rows unique per provider id, so a poll copy and a
   webhook copy apply once; another receipt of the payment never suppresses them;
 - a subscription with no local row, or that the provider shows ended while the
-  local row is not (`subscription.poll`).
+  local row is not (`subscription.poll`);
+- a paid-up subscription whose period-end cancellation was scheduled or undone at
+  the provider, when our row says otherwise. Its status doesn't change, so its id
+  is `poll:schedule:<id>:<scheduled>:<observedAt>`, one per change.
 
 `webhookId` is `poll:<kind>:<id>:<status>` with the digest of that text, so a
 resource is recorded once per observed status. A failed payment is never

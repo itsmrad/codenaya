@@ -13,8 +13,8 @@ const read = (now: number) => {
   return runManagementHook();
 };
 
-it("stops showing the date and offering to resume once the date passes", () => {
-  const ends = { hasBillingAccount: true, renewal: "ends", dateMs: DATE, pending: false, canCancel: false, canResume: true };
+it("stops showing the date and offering to continue once the date passes", () => {
+  const ends = { hasBillingAccount: true, renewal: "ends", dateMs: DATE, pending: false, canCancel: false, canResume: true, ended: false };
   mocks.state = ends;
   expect(read(DATE - 1)).toEqual(ends);
   expect(read(DATE)).toEqual({ ...ends, renewal: "none", dateMs: null, canResume: false });

@@ -23,7 +23,7 @@ const period = {
   serviceStart: NOW - DAY, serviceEnd: NOW + 29 * DAY, expiresAt: NOW + 29 * DAY,
 };
 
-const NO_ACCOUNT = { hasBillingAccount: false, renewal: "none", dateMs: null, pending: false, canCancel: false, canResume: false };
+const NO_ACCOUNT = { hasBillingAccount: false, renewal: "none", dateMs: null, pending: false, canCancel: false, canResume: false, ended: false };
 const ACCOUNT = { ...NO_ACCOUNT, hasBillingAccount: true, renewal: "renews", dateMs: Date.UTC(2100, 0, 15), canCancel: true };
 
 const render = (input: Partial<AvailabilityInput> = {}, props: { enabled?: boolean; topUpsEnabled?: boolean } = {}) => {
@@ -103,5 +103,5 @@ it("keeps the controls for a held account, without promising it Pro", () => {
   expect(html).toContain("on hold");
   expect(html).toContain("Cancel subscription");
   expect(html).toContain("Manage billing");
-  expect(html).not.toContain("Resume renewal");
+  expect(html).not.toContain("Continue my subscription");
 });

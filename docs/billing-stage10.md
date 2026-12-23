@@ -5,6 +5,11 @@ settled period remains unexpired and the canonical provider state is active. Hol
 block uncancel, but never cancellation. The server chooses the owned active
 subscription; requests carry no IDs or timing. Management ignores checkout flags.
 
+The Billing tab calls uncancel "Continue my subscription". It is offered until the
+paid period ends, whether renewal was cancelled there or in Dodo's portal. A
+subscription ended at once in the portal can't be restored at Dodo: the tab says so,
+access and credits stay until `paidThrough`, and checkout opens again after it.
+
 Claims serialize opposing operations. Definite refusals release them; confirmed
 and ambiguous writes stay pending through a persisted 60-second dispatch window
 (`controlWriteUntil`, matching both routes' maxDuration). Canonical reconciliation

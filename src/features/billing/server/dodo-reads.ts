@@ -296,8 +296,8 @@ export async function fetchSubscription(
   };
 }
 
-/** One listed resource: id, raw status (bounded, else "other"), creation time and the payment a refund or dispute names. */
-export type ListedResource = { id: string; status: string; createdAt: number; paymentId?: string };
+/** One listed resource: id, raw status (bounded, else "other"), creation time, the payment a refund or dispute names and a subscription's scheduled end. */
+export type ListedResource = { id: string; status: string; createdAt: number; paymentId?: string; cancelAtNextBillingDate?: boolean };
 export type ListKind = "payments" | "refunds" | "disputes" | "subscriptions";
 const LIST_FIELDS: Record<ListKind, { id: string; status: string }> = {
   payments: { id: "payment_id", status: "status" },
@@ -338,6 +338,8 @@ export async function listCustomerResources(
       id: providerId(item[fields.id]), createdAt,
       status: kind === "disputes" ? disputeStatus(status) : typeof status === "string" && LISTED_STATUS.test(status) ? status : "other",
       ...(kind === "refunds" || kind === "disputes" ? { paymentId: providerId(item.payment_id) } : {}),
+      ...(kind === "subscriptions" && typeof item.cancel_at_next_billing_date === "boolean"
+        ? { cancelAtNextBillingDate: item.cancel_at_next_billing_date } : {}),
     };
   });
   return { items: listed, full: listed.length === MAX_LIST_ITEMS };

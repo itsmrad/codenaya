@@ -64,8 +64,8 @@ type Provider = {
   session?: object; failing?: string;
   // Page 0 of this list is full (20 synthetic items); page 1 holds the list's own items.
   full?: string;
-  // Re-reads by id: a subscription's status, extra fields on a payment.
-  subscriptionReads?: Record<string, string>; paymentReads?: Record<string, Record<string, unknown>>;
+  // Re-reads by id: a subscription's status and whether it is set to end, extra fields on a payment.
+  subscriptionReads?: Record<string, string>; scheduledEnds?: readonly string[]; paymentReads?: Record<string, Record<string, unknown>>;
 };
 const listed = (extra: Record<string, unknown>) => ({ created_at: iso(NOW), customer: { customer_id: "cus_user_alice" }, ...extra });
 const topUpPayment = (paymentId: string, extra: Record<string, unknown> = {}) => ({
@@ -73,9 +73,9 @@ const topUpPayment = (paymentId: string, extra: Record<string, unknown> = {}) =>
   subscription_id: null, checkout_session_id: "cks_1", product_cart: [{ product_id: TOP_UP, quantity: 1 }],
   total_amount: 1000, tax: 90, currency: "USD", created_at: iso(NOW), charge_type: null, refunds: [], disputes: [], ...extra,
 });
-const subscriptionRead = (subscriptionId: string, status: string) => ({
+const subscriptionRead = (subscriptionId: string, status: string, ends = false) => ({
   subscription_id: subscriptionId, status, product_id: PRO, customer: { customer_id: "cus_user_alice" }, quantity: 1,
-  previous_billing_date: iso(NOW - 20 * DAY), next_billing_date: iso(NOW + 10 * DAY), cancel_at_next_billing_date: false,
+  previous_billing_date: iso(NOW - 20 * DAY), next_billing_date: iso(NOW + 10 * DAY), cancel_at_next_billing_date: ends,
 });
 
 /** Answers Dodo list, session and by-id reads from `provider`. */
@@ -86,7 +86,7 @@ function stubProvider(provider: Provider) {
     if (kind === provider.failing) return new Response("{}", { status: 503 });
     let body: unknown;
     if (kind === "checkouts") body = provider.session ?? { id, created_at: iso(NOW), payment_id: null, payment_status: null };
-    else if (kind === "subscriptions" && id) body = subscriptionRead(id, provider.subscriptionReads?.[id] ?? "active");
+    else if (kind === "subscriptions" && id) body = subscriptionRead(id, provider.subscriptionReads?.[id] ?? "active", provider.scheduledEnds?.includes(id));
     else if (id) body = topUpPayment(id, provider.paymentReads?.[id]);
     else {
       const items = provider[kind as "payments"] ?? [];
@@ -245,6 +245,40 @@ describe("re-reads and reversal recording", () => {
     await poll(t);
     expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toContain("/subscriptions/sub_old");
     expect((await events(t)).map(e => [e.webhookId, e.subscriptionId])).toEqual([["poll:subscription:sub_old:cancelled", "sub_old"]]);
+  });
+
+  test.each(["re-read by id", "listed"])("a period-end cancellation made in the portal, and its undoing, are found without a webhook: %s", async how => {
+    const t = setup();
+    const alice = await customer(t);
+    const subRef = await t.mutation(internal.billing.bindSubscription, { customerRef: alice, mode: "test_mode", subscriptionId: "sub_1", productId: PRO });
+    const paidThrough = NOW + 20 * DAY;
+    await t.run(async ctx => {
+      await ctx.db.patch("billingSubscriptions", subRef, { status: "active", paidThrough, controlRenewable: true });
+      await ctx.db.patch("billingCustomers", alice, { activeSubscriptionRef: subRef });
+      await markPollDue(ctx, alice, true);
+    });
+    const mine = () => t.withIdentity({ subject: "user_alice", tokenIdentifier: "https://clerk.synthetic|user_alice" })
+      .query(api.billingLifecycle.mine, { now: Date.now() });
+    // Scheduled, undone, scheduled again: the provider's status is "active" throughout.
+    for (const [index, ends] of [true, false, true].entries()) {
+      stubProvider({
+        scheduledEnds: ends ? ["sub_1"] : [],
+        ...(how === "listed" ? { subscriptions: [listed({ subscription_id: "sub_1", status: "active", cancel_at_next_billing_date: ends })] } : {}),
+      });
+      later(IDLE_POLL_MS);
+      await poll(t);
+      expect(await events(t)).toHaveLength(index + 1);
+      // Not applied yet: the same change is not recorded twice.
+      later(IDLE_POLL_MS);
+      await poll(t);
+      expect(await events(t)).toHaveLength(index + 1);
+      await processCustomer(t, alice);
+      expect(await mine()).toMatchObject({ renewal: ends ? "ends" : "renews", dateMs: paidThrough, canResume: ends, canCancel: !ends });
+      // Applied: nothing left to record.
+      later(IDLE_POLL_MS);
+      await poll(t);
+      expect(await events(t)).toHaveLength(index + 1);
+    }
   });
 
   test("a payment with an unresolved dispute is re-read, so a later dispute status is still recorded", async () => {

@@ -23,13 +23,20 @@ import type { api } from "../../../../convex/_generated/api";
 
 type Management = FunctionReturnType<typeof api.billingLifecycle.mine>;
 
-const renewalText = ({ renewal, dateMs, pending, canCancel }: Management) => {
-  if (renewal !== "none" && dateMs !== null) return `Your subscription ${renewal} on ${formatBillingDate(dateMs)}.`;
+const renewalText = ({ renewal, dateMs, pending, canCancel, ended }: Management, proUntilMs: number | null) => {
+  if (renewal !== "none" && dateMs !== null) {
+    const text = `Your subscription ${renewal} on ${formatBillingDate(dateMs)}.`;
+    // Dodo can't restore an ended subscription, and checkout refuses a second one while this is paid up.
+    // After a refunded renewal, access ends before the date checkout goes by.
+    return ended && proUntilMs !== null
+      ? `${text} It can't be continued, but you keep Pro and your credits until ${formatBillingDate(proUntilMs)}, and can subscribe again after ${formatBillingDate(dateMs)}.`
+      : text;
+  }
   return pending || canCancel ? "Your next renewal isn't confirmed yet." : "You have no active subscription.";
 };
 
 /**
- * Cancel, resume and the hosted portal. `state` is the only word on what
+ * Cancel, continue and the hosted portal. `state` is the only word on what
  * happened: a request that was accepted still shows as being confirmed.
  * `proUntilMs` is when paid access ends, null when the user has none to keep.
  */
@@ -71,18 +78,18 @@ export const BillingManagement = ({ state, proUntilMs }: { state: Management; pr
     <Card>
       <CardHeader>
         <CardTitle>Manage subscription</CardTitle>
-        <CardDescription>{renewalText(state)}</CardDescription>
+        <CardDescription>{renewalText(state, proUntilMs)}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-3">
+          {state.canResume && (
+            <Button disabled={busy} onClick={() => void change("uncancel")}>
+              Continue my subscription
+            </Button>
+          )}
           <Button variant="outline" disabled={busy} onClick={() => void manage()}>
             Manage billing
           </Button>
-          {state.canResume && (
-            <Button variant="outline" disabled={busy} onClick={() => void change("uncancel")}>
-              Resume renewal
-            </Button>
-          )}
           {state.canCancel && (
             <Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(true)}>
               Cancel subscription

@@ -29,7 +29,7 @@ const CODE_MESSAGES: Record<string, string> = {
   portal_unavailable: "The billing portal isn't available right now. Try again later, or contact support.",
   not_subscribed: "You don't have a subscription to change.",
   control_pending: "A change to your subscription is already being confirmed.",
-  expired: "This subscription can't be resumed. You can subscribe again once it has ended.",
+  expired: "This subscription can't be continued. You can subscribe again once it has ended.",
   provider_refused:
     "The change wasn't accepted, so your subscription is the same as before. Try again, or contact support if it keeps happening.",
 };
@@ -78,7 +78,7 @@ export const startCheckout = (sku: CheckoutSku) => postForUrl("checkout", { sku 
 export const openPortal = () => postForUrl("portal", {}, "Couldn't open the billing portal. Try again.");
 
 /**
- * Asks to cancel at the period's end, or to resume renewal. Returns the error
+ * Asks to cancel at the period's end, or to continue the subscription. Returns the error
  * copy, or null once accepted: accepted isn't done, only the live query says so.
  */
 export async function changeSubscription(operation: "cancel" | "uncancel"): Promise<string | null> {
