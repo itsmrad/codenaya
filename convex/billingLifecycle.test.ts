@@ -9,7 +9,7 @@ const modules = import.meta.glob("./**/*.ts");
 const NOW = 1_800_000_000_000;
 const KEY = "dummy-internal-key";
 const mode = "test_mode" as const;
-const NOTHING = { hasBillingAccount: false, renewal: "none", dateMs: null, pending: false, canCancel: false, canResume: false };
+const NOTHING = { hasBillingAccount: false, renewal: "none", dateMs: null, pending: false, canCancel: false, canResume: false, ended: false };
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", KEY); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 async function setup() {
@@ -92,6 +92,13 @@ test("uncancel at expiry, on customer hold, deleted, and nonrenewable is refused
     if (reason === "hold") expect(await prepare("cancel")).toMatchObject({ kind: "call" });
     vi.setSystemTime(NOW);
   }
+});
+test("uncancel is offered and allowed until the last moment of the paid period", async () => {
+  const { alice, prepare } = await setup();
+  vi.stubEnv("CODENAYA_DEPLOYMENT", "development");
+  vi.setSystemTime(NOW + 999);
+  expect(await alice.query(api.billingLifecycle.mine, { now: NOW + 999 })).toMatchObject({ renewal: "ends", canResume: true });
+  expect(await prepare("uncancel")).toMatchObject({ kind: "call" });
 });
 test("Bob cannot record Alice result; deletion while uncancel pending never replays resume", async () => {
   const { t, refs, prepare, record, canonical, sub } = await setup();
@@ -216,7 +223,7 @@ test("mine: only the owner sees their subscription, as display state only", asyn
   vi.stubEnv("CODENAYA_DEPLOYMENT", "development");
   await expect(t.query(api.billingLifecycle.mine, { now: NOW })).rejects.toThrow("Unauthorized");
   expect(await alice.query(api.billingLifecycle.mine, { now: NOW })).toEqual({
-    hasBillingAccount: true, renewal: "ends", dateMs: NOW + 1000, pending: false, canCancel: false, canResume: true,
+    hasBillingAccount: true, renewal: "ends", dateMs: NOW + 1000, pending: false, canCancel: false, canResume: true, ended: false,
   });
   for (const who of [{ subject: "bob", tokenIdentifier: "dummy|bob" }, { subject: "alice", tokenIdentifier: "foreign|alice" }]) {
     expect(await t.withIdentity(who).query(api.billingLifecycle.mine, { now: NOW })).toEqual(NOTHING);
@@ -258,7 +265,7 @@ test("mine: follows the subscription and offers what prepareControl allows", asy
 
   // Ended at the provider with paid time left: nothing to cancel or resume.
   await patch({ status: "cancelled", cancelAt: undefined, controlRenewable: false });
-  expect(await mine()).toMatchObject({ renewal: "ends", dateMs: NOW + 1000, canCancel: false, canResume: false });
+  expect(await mine()).toMatchObject({ renewal: "ends", dateMs: NOW + 1000, canCancel: false, canResume: false, ended: true });
   await t.run(ctx => ctx.db.patch("billingCustomers", refs.customerRef, { activeSubscriptionRef: undefined }));
   expect(await mine()).toEqual({ ...NOTHING, hasBillingAccount: true });
 });

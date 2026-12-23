@@ -144,7 +144,8 @@ explicit approval.
 4. Replay the same webhook from Dodo: 200, and no second grant.
 5. Checkout answers 200 with a Dodo-hosted URL. A 503 means the Next config was refused; its log
    names the variable.
-6. Cancel: access lasts until the paid period ends. Uncancel restores renewal. Requires #942.
+6. Cancel: access lasts until the paid period ends. "Continue my subscription"
+   (uncancel) restores renewal at any time before that date. Requires #942.
 7. Refund in the Dodo dashboard: the credits are revoked, and spent ones become debt.
 8. Delete an account that has a subscription: the provider subscription ends, nothing is granted later.
    Requires #941 and #943.

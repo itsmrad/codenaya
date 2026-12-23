@@ -34,7 +34,7 @@ type Props = { children?: ReactNode; onClick?: () => void; disabled?: boolean; o
 type State = Parameters<typeof BillingManagement>[0]["state"];
 
 const DATE = Date.UTC(2026, 11, 9, 12);
-const renews: State = { hasBillingAccount: true, renewal: "renews", dateMs: DATE, pending: false, canCancel: true, canResume: false };
+const renews: State = { hasBillingAccount: true, renewal: "renews", dateMs: DATE, pending: false, canCancel: true, canResume: false, ended: false };
 const ends: State = { ...renews, renewal: "ends", canCancel: false, canResume: true };
 
 const nodes = (node: ReactNode): ReactElement<Props>[] =>
@@ -105,25 +105,38 @@ it("promises no Pro time to an account that has none to keep", () => {
   expect(render(renews, null).text).not.toContain("You keep Pro");
 });
 
-it("offers to resume only when the state allows it", async () => {
-  expect(render(renews).buttons("Resume renewal")).toEqual([]);
-  expect(render({ ...ends, canResume: false }).buttons("Resume renewal")).toEqual([]);
+it("offers to continue only when the state allows it", async () => {
+  expect(render(renews).buttons("Continue my subscription")).toEqual([]);
+  expect(render({ ...ends, canResume: false }).buttons("Continue my subscription")).toEqual([]);
   const fetchMock = respond(200, { status: "confirmed" });
   const view = render(ends);
   expect(view.text).toContain("Your subscription ends on Dec 9, 2026.");
-  view.buttons("Resume renewal")[0].props.onClick!();
+  view.buttons("Continue my subscription")[0].props.onClick!();
   await settled();
   expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/billing/uncancel", expect.anything());
 });
 
+it("says why an ended subscription has no button, only while its paid access is kept", () => {
+  const ended: State = { ...ends, canResume: false, ended: true };
+  const reason = "It can't be continued, but you keep Pro and your credits until Dec 9, 2026, and can subscribe again after Dec 9, 2026.";
+  const view = render(ended);
+  expect(view.text).toContain(`Your subscription ends on Dec 9, 2026. ${reason}`);
+  expect(view.buttons("Continue my subscription")).toEqual([]);
+  // A refunded renewal: access ends before the subscription's own date.
+  expect(render(ended, Date.UTC(2026, 10, 9, 12)).text).toContain("until Nov 9, 2026, and can subscribe again after Dec 9, 2026.");
+  for (const other of [render(ended, null), render(ends), render({ ...ends, canResume: false }), render({ ...ended, renewal: "none", dateMs: null })]) {
+    expect(other.text).not.toContain("can't be continued");
+  }
+});
+
 it("shows a refusal and lets the user try again", async () => {
   respond(502, { code: "provider_refused" });
-  render(ends).buttons("Resume renewal")[0].props.onClick!();
-  expect(render(ends).buttons("Resume renewal")[0].props.disabled).toBe(true);
+  render(ends).buttons("Continue my subscription")[0].props.onClick!();
+  expect(render(ends).buttons("Continue my subscription")[0].props.disabled).toBe(true);
   await settled();
   const view = render(ends);
   expect(view.status).toContain("same as before");
-  expect(view.buttons("Resume renewal")[0].props.disabled).toBe(false);
+  expect(view.buttons("Continue my subscription")[0].props.disabled).toBe(false);
 });
 
 it("opens the portal, and works again when the browser restores the page", async () => {
