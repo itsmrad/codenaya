@@ -92,7 +92,7 @@ import { QueuedFollowUp } from "./queued-follow-up";
 import { useRunStalled } from "./agent-run";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
-import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop } from "../run-cancel";
+import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
 import { type Checkpoint, undoAction, useRestoreCheckpoint, useCheckpoints } from "../hooks/use-checkpoints";
 import {
   CheckpointHistoryDialog,
@@ -291,7 +291,8 @@ export const ConversationSidebar = ({
     }
     setStoppingId(processingMessage?._id ?? null);
     try {
-      await cancelRun(projectId, source);
+      // No answer in time: offer Stop again if the run is still going.
+      if (!(await cancelRun(projectId, source))) setStoppingId(null);
     } catch {
       setStoppingId(null);
       toast.error("Unable to cancel request");
@@ -303,9 +304,12 @@ export const ConversationSidebar = ({
     stopUndoPending.current = true;
     setStoppingAndUndoing(true);
     try {
-      const { undoCheckpointId } = await ky.post("/api/messages/cancel", {
-        json: { projectId, messageId: processingMessage._id, source: "button", undo: true },
-      }).json<{ undoCheckpointId: Id<"checkpoints"> | null }>();
+      const result = await stopAndUndoRun(projectId, processingMessage._id);
+      if (!result) {
+        toast.info("No answer about the restore yet. Check your files before you continue.");
+        return;
+      }
+      const { undoCheckpointId } = result;
       if (!undoCheckpointId) {
         toast.error("Run stopped, but its checkpoint is no longer available");
         return;

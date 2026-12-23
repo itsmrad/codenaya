@@ -11,7 +11,7 @@ import {
 } from "./run-cancel";
 
 const kyPost = vi.hoisted(() => vi.fn());
-vi.mock("ky", () => ({ default: { post: kyPost } }));
+vi.mock("ky", async (importOriginal) => ({ ...(await importOriginal<typeof import("ky")>()), default: { post: kyPost } }));
 
 const esc = (init: Partial<KeyboardEvent> = {}) =>
   ({ key: "Escape", defaultPrevented: false, repeat: false, ...init }) as KeyboardEvent;
@@ -97,10 +97,10 @@ describe("pressToStop", () => {
 });
 
 describe("cancelRun", () => {
-  beforeEach(() => kyPost.mockReset());
+  beforeEach(() => kyPost.mockReset().mockReturnValue({ json: async () => ({}) }));
 
   it.each(["button", "esc"] as const)("asks the server to cancel, naming the %s", async (source) => {
     await cancelRun("p1", source);
-    expect(kyPost).toHaveBeenCalledWith("/api/messages/cancel", { json: { projectId: "p1", source } });
+    expect(kyPost).toHaveBeenCalledWith("/api/messages/cancel", expect.objectContaining({ json: { projectId: "p1", source } }));
   });
 });

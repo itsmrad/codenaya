@@ -9,6 +9,9 @@ import { requireOwnedProject } from "@/features/projects/server/require-owned-pr
 
 import { api } from "../../../../../convex/_generated/api";
 
+// Convex calls and the cancel event's retries. The client waits a little longer: CANCEL_TIMEOUT_MS.
+export const maxDuration = 60;
+
 const requestSchema = z.object({
   projectId: z.string(),
   undo: z.boolean().optional(),
