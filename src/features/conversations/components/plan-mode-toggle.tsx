@@ -32,7 +32,7 @@ export const PlanModeToggle = ({
   /** Off: the Swarm option is hidden (the SWARM_ENABLED kill switch). */
   swarm?: boolean;
   disabled?: boolean;
-  /** sm: full-height mono cells with short labels, for the project composer's toolbar. */
+  /** sm: full-height cells with short labels, for the project composer's toolbar. */
   size?: "default" | "sm";
 }) => (
   <RadioGroup
@@ -62,7 +62,7 @@ export const PlanModeToggle = ({
             {size === "sm" ? (
               <PromptInputButton
                 variant={mode === value ? "secondary" : "ghost"}
-                className="h-full gap-1.5 rounded-none font-mono text-[10px] uppercase tracking-[0.12em] focus-visible:ring-inset has-[>svg]:px-2.5"
+                className="h-full gap-1.5 rounded-none text-xs font-medium focus-visible:ring-inset has-[>svg]:px-2.5"
               >
                 <Icon className="size-3.5" />
                 {/* Icon only until the composer (@container) has room beside the model name. */}
@@ -73,7 +73,7 @@ export const PlanModeToggle = ({
               <PromptInputButton
                 size="sm"
                 className={cn(
-                  "h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:h-10 pointer-coarse:h-10 @max-[340px]:px-2",
+                  "h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:h-11 pointer-coarse:h-11 @max-[340px]:px-2",
                   mode === value &&
                     "bg-card text-foreground shadow-card hover:bg-card dark:bg-accent dark:hover:bg-accent",
                 )}
