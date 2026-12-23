@@ -28,7 +28,8 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 vi.mock("@/inngest/client", () => ({
-  inngest: { send: mocks.inngestSend },
+  // The draft route imports the push job, which registers itself on load.
+  inngest: { send: mocks.inngestSend, createFunction: () => ({}) },
 }));
 vi.mock("e2b", () => ({
   Sandbox: { create: mocks.sandboxCreate, connect: mocks.sandboxConnect },
@@ -47,6 +48,7 @@ import { POST as messagesCancelPOST } from "./messages/cancel/route";
 import { POST as exportPOST } from "./github/export/route";
 import { POST as exportCancelPOST } from "./github/export/cancel/route";
 import { POST as exportResetPOST } from "./github/export/reset/route";
+import { POST as draftPOST } from "./github/push/draft/route";
 import { POST as envVarsPOST } from "./env-vars/route";
 import { POST as connectPOST } from "./integrations/connect/route";
 import { POST as oauthStartPOST } from "./integrations/oauth/start/route";
@@ -94,6 +96,10 @@ const routes = [
   {
     name: "POST /api/github/export/reset",
     call: () => exportResetPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/push/draft",
+    call: () => draftPOST(request({ projectId: VICTIM_PROJECT })),
   },
   {
     name: "POST /api/env-vars",

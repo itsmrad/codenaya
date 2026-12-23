@@ -153,6 +153,21 @@ describe("upsertMessageSteps", () => {
     expect(message).not.toHaveProperty("steps");
   });
 
+  test("a reply inserted without a live row, as a bot's run is, takes steps and ends with them", async () => {
+    const t = setup();
+    const messageId = await seedReply(t, { steps: undefined });
+    expect(await liveRows(t)).toEqual([]);
+    // Having no row yet is not being lost.
+    await t.mutation(internal.maintenance.failLostMessageRuns, {});
+    expect((await get(t, messageId))?.status).toBe("processing");
+
+    await upsert(t, messageId);
+    expect(await liveRows(t)).toMatchObject([{ messageId, steps: [finished] }]);
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    expect(await get(t, messageId)).toMatchObject({ status: "completed", content: "Done", steps: [finished] });
+    expect(await liveRows(t)).toEqual([]);
+  });
+
   test("a run in flight during the deploy keeps the steps already on its message", async () => {
     const t = setup();
     const messageId = await seedReply(t);

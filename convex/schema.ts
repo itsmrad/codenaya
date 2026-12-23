@@ -294,6 +294,16 @@ export const projectThemeValidator = v.object({
   defaultMode: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
 });
 
+/** What a pull request holds (ADR 0018). */
+const sentCommitFields = {
+  branch: v.string(),
+  // The commit on `branch` above that matches the project as of `headAt`.
+  headSha: v.string(),
+  headAt: v.number(),
+  // The linked branch had moved past the last sync when this was sent.
+  baseMoved: v.boolean(),
+};
+
 /** A project's link to its GitHub repo (#343). */
 export const githubSyncValidator = v.object({
   repo: v.string(), // "owner/name"
@@ -305,6 +315,12 @@ export const githubSyncValidator = v.object({
   // instead, continuing from this commit and time.
   syncBranchSha: v.optional(v.string()),
   syncBranchAt: v.optional(v.number()),
+  // The pull request holding changes `branch` doesn't have yet (ADR 0018).
+  // The fields above stay as they were until GitHub says it was merged.
+  pullRequest: v.optional(v.object({ number: v.number(), url: v.string(), ...sentCommitFields })),
+  // Saved before a new pull request's branch is created, so one that was opened
+  // by a job that then stopped is found by its branch. Never beside `pullRequest`.
+  opening: v.optional(v.object(sentCommitFields)),
 });
 
 export const importInfoValidator = v.object({
@@ -318,7 +334,9 @@ export const importInfoValidator = v.object({
 /** What an owner sets on a bot (ADR 0017); limits in src/features/bots/limits.ts. */
 export const botFieldsValidator = v.object({
   name: v.string(),
-  // A glyph name; the UI falls back to a default for one it doesn't know.
+  // A glyph name from BOT_MARKS. The server accepts only those names, and
+  // update validates the whole bot, so a mark in use must not be removed
+  // from BOT_MARKS without a migration.
   mark: v.optional(v.string()),
   instructions: v.string(),
   /** `keyId` means the owner's own key; without it the platform runs the model. */
@@ -554,7 +572,9 @@ export default defineSchema({
     updatedAt: v.number(),
     // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
     botId: v.optional(v.id("bots")),
-  }).index("by_project", ["projectId"]),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_projectId_and_botId", ["projectId", "botId"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),

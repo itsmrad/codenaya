@@ -335,7 +335,7 @@ export async function validateModelChoice({
     .catch(() => null);
 
   if (!key) {
-    throw new ModelChoiceError("AI provider key not found", 403);
+    throw new ModelChoiceError("AI provider key not found", 403, "key_not_found");
   }
   if (!modelIdsFor(key).includes(modelId)) {
     throw new ModelChoiceError("Model is not available for this key", 400);

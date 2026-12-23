@@ -91,6 +91,17 @@ import {
   resolveSkills,
 } from '@/features/skills/server/resolve-skills';
 import { buildSkillsPromptSection, buildSupabaseHintSection } from '@/features/skills/server/prompt';
+import {
+  buildBotSection,
+  mayRepairBuild,
+  policyApprovalGate,
+  policyConnections,
+  policyMode,
+  policyRefusal,
+  policyRequest,
+  policySkills,
+  policyTools,
+} from '@/features/bots/server/run-policy';
 import { buildProjectInstructionsSection } from '@/features/projects/instructions';
 import type { ProjectTheme } from '@/features/projects/theme';
 import { promptFramework, starterFramework } from './starter-only';
@@ -189,12 +200,11 @@ export const processMessage = inngest.createFunction(
       messageId,
       conversationId,
       projectId,
-      message,
+      message: sentMessage,
       model: requestedModel,
       mode: requestedMode,
     } = event.data as MessageEvent;
     let model = requestedModel;
-    let mode = requestedMode;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
@@ -213,6 +223,22 @@ export const processMessage = inngest.createFunction(
     if (!conversation) {
       throw new NonRetriableError("Conversation not found");
     }
+
+    // A bot's run (ADR 0017): what it may do, read once. Undefined for every run a user starts.
+    const bot = conversation.botId
+      ? await step.run("load-bot-policy", () => convex.query(api.botPolicy.getForRun, {
+          internalKey, messageId, conversationId, projectId,
+        }))
+      : undefined;
+    if (bot && !bot.allowed) {
+      if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
+        internalKey, messageId, content: bot.reason!, outcome: "error",
+      }));
+      return { success: false, messageId, conversationId };
+    }
+    const policy = bot?.policy;
+    const message = policyRequest(policy, sentMessage);
+    let mode = policyMode(policy, requestedMode);
 
     // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
     const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
@@ -251,7 +277,7 @@ export const processMessage = inngest.createFunction(
         return { success: false, messageId, conversationId };
       }
       model = admission.runModel;
-      mode = admission.mode;
+      mode = policyMode(policy, admission.mode);
       admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
 
@@ -284,7 +310,10 @@ export const processMessage = inngest.createFunction(
     }
 
     // Every agent of the run makes its inferences inside this gate.
-    const gate = createInferenceGate({ internalKey, projectId, messageId, source: runModel.metering.source });
+    const gate = createInferenceGate({
+      internalKey, projectId, messageId, source: runModel.metering.source,
+      refusalOf: policyRefusal(policy, { internalKey, messageId }),
+    });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
@@ -455,10 +484,10 @@ export const processMessage = inngest.createFunction(
       projectNotes = project?.notes;
       projectTheme = project?.theme;
 
-      let entries = await convex.query(api.system.getProjectMcpConnections, {
+      let entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
         internalKey,
         projectId,
-      });
+      }));
 
       if (!hasMcpConnections) entries = [];
       const hasExpiringOAuthConnection = entries.some(
@@ -472,10 +501,10 @@ export const processMessage = inngest.createFunction(
             // Re-read inside the durable step. Another run may have refreshed the
             // connection after the outer query, and the Convex lease below makes
             // refresh-token rotation single-writer across workers.
-            const freshEntries = await convex.query(
+            const freshEntries = policyConnections(policy, await convex.query(
               api.system.getProjectMcpConnections,
               { internalKey, projectId },
-            );
+            ));
 
             return await refreshExpiredOAuthConnections(
               freshEntries.map(({ connection }) => connection),
@@ -523,10 +552,10 @@ export const processMessage = inngest.createFunction(
 
         // Never hand the stale access token from the first query to discovery.
         // A failed terminal refresh is now needs_reauth and is excluded here.
-        entries = await convex.query(api.system.getProjectMcpConnections, {
+        entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
           internalKey,
           projectId,
-        });
+        }));
 
         // A transient refresh failure deliberately keeps the connection active
         // so a later run can retry. It must still be excluded from this run:
@@ -551,9 +580,9 @@ export const processMessage = inngest.createFunction(
           entries,
           // Without a resolvable owner there is nobody to ask, so no gate is
           // passed and destructive tools refuse rather than run unreviewed.
-          approvalGate: mcpContext
+          approvalGate: policyApprovalGate(policy, mcpContext
             ? createConvexApprovalGate(mcpContext)
-            : undefined,
+            : undefined),
           audit: mcpContext ? createConvexAuditSink(mcpContext) : undefined,
           // Redacted values become refs bound to this run, for setEnvVarFromRef.
           storeEnvRefs: mcpOwnerId
@@ -629,10 +658,10 @@ export const processMessage = inngest.createFunction(
     // tokens go in up-front with their bodies; the message is left as sent.
     const { skills, forced, unavailable } = await step.run("resolve-skills", async () => {
       try {
-        const projectSkills = await convex.query(api.system.getProjectSkills, {
+        const projectSkills = policySkills(policy, await convex.query(api.system.getProjectSkills, {
           internalKey,
           projectId,
-        });
+        }));
         return {
           skills: resolveSkills(projectSkills),
           ...resolveForcedSkills(projectSkills, parseSlashSkills(message)),
@@ -658,9 +687,10 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), model, request: swarmRequest(earlierTurns, request), internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
-    const soloFirstBuild = !planMode && swarm.tools.length === 0 && await step.run(
+    // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
+    const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
       "check-first-build",
       () => convex.query(api.projects.conversationNeedsFirstBuildForServer, { internalKey, conversationId }),
     );
@@ -704,11 +734,12 @@ export const processMessage = inngest.createFunction(
       planMode ? PLAN_MODE_PROMPT : "",
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
+      buildBotSection(policy),
     ].join("");
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
@@ -768,7 +799,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             projectId,
             messageId,
-            label: message,
+            label: policy ? policyRequest(policy, "") : message,
           });
         } catch (error) {
           console.error("[checkpoints] failed to snapshot project", error);
@@ -777,7 +808,7 @@ export const processMessage = inngest.createFunction(
     }
 
     const registry = createRegistryCheck();
-    const tools: Tool.Any[] = [
+    const tools: Tool.Any[] = policyTools<Tool.Any>(policy, [
       createListFilesTool({ internalKey, projectId }),
       createReadFilesTool({ projectId, internalKey }),
       createSearchFilesTool({ projectId, internalKey }),
@@ -798,7 +829,7 @@ export const processMessage = inngest.createFunction(
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
       ...mcpTools,
       ...swarm.tools,
-    ].map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
+    ], mcpTools).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
     const buildCheckGate = createBuildCheckGate();
@@ -1113,7 +1144,7 @@ export const processMessage = inngest.createFunction(
     // Changes that ended on a failed or missing check get a repair here, before
     // the run completes, so it needs no open tab. Its model calls are metered
     // like the run's; cancelling the run stops it between steps.
-    const repairNeeded = !stuck && needsBuildRepair(result.state.results);
+    const repairNeeded = !stuck && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
     if (repairNeeded && outOfCredits()) creditStopped = true;
     const repairBudget = new AbortController();
     // The repair sees only the errors and the files they name, not the chat,
@@ -1158,6 +1189,7 @@ export const processMessage = inngest.createFunction(
     // client sees the flag cleared by the time the run is no longer active.
     // The run that ends it gets the one-time publish / export card (#341).
     const firstBuild =
+      !policy &&
       verified &&
       wroteFiles(result.state.results) &&
       (await step.run("complete-first-build", () =>

@@ -214,6 +214,26 @@ describe("first build (#338)", () => {
   });
 });
 
+describe("conversations.getByProject", () => {
+  test("lists the user's chats newest first, without bot conversations, however many there are", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const newer = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("conversations", { projectId, title: "Newer", updatedAt: 1 });
+      const botId = await ctx.db.insert("bots", {
+        projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy", model: { modelId: "auto" }, toolNames: [],
+        skillKeys: [], connectionIds: [], creditsPerRun: 1, creditsPerDay: 1, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+      });
+      // More than one page of them, all newer than the chats.
+      for (let i = 0; i < 201; i++) await ctx.db.insert("conversations", { projectId, title: "Bot", updatedAt: 1, botId });
+      return id;
+    });
+
+    const listed = await alice.query(api.conversations.getByProject, { projectId });
+    expect(listed.map((conversation) => conversation._id)).toEqual([newer, conversationId]);
+  });
+});
+
 describe("ownership (#354)", () => {
   test("every function refuses another user with FORBIDDEN", async () => {
     const { t, bob } = setup();

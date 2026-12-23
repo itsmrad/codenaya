@@ -23,6 +23,7 @@ import {
   DISPATCH_FAILED_ERROR,
   cancelProcessingMessage,
   dispatchProcessMessageOrFail,
+  markMessageCancelled,
 } from "@/lib/message-processor";
 import { MAX_CHAT_IMAGES } from "@/features/conversations/chat-images";
 import {
@@ -31,6 +32,7 @@ import {
 } from "@/features/conversations/selected-elements";
 import { PLAN_MODE, SWARM_MODE } from "@/features/conversations/plan-mode";
 import { swarmOffResponse } from "@/features/conversations/server/swarm-off";
+import { stopBotRunsForUserMessage } from "@/features/bots/server/stop-bot-runs";
 import { requireOwnedConversation } from "@/features/projects/server/require-owned-project";
 import { FIX_PROMPT_START } from "@/features/sandbox-preview/utils/app-error";
 
@@ -162,6 +164,16 @@ export async function POST(request: Request) {
     return notFound;
   }
 
+  if (conversation.botId) {
+    return NextResponse.json(
+      {
+        error: "This is a bot's conversation, so you can't reply in it. Start a new chat instead.",
+        code: "bot_conversation",
+      },
+      { status: 409 },
+    );
+  }
+
   // After the ownership check and before anything changes (ADR 0009).
   const { promoRun, rejected: promoRejected } = await takePromoRun({
     internalKey,
@@ -177,14 +189,10 @@ export async function POST(request: Request) {
   try {
     const projectId = conversation.projectId;
 
-    // Find all processing messages in this project
-    const processingMessages = await convex.query(
-      api.system.getProcessingMessages,
-      {
-        internalKey,
-        projectId,
-      }
-    );
+    const processingMessages = await convex.query(api.system.getProcessingMessages, { internalKey, projectId });
+
+    // Before those messages are cancelled, so a bot's run records who stopped it.
+    await stopBotRunsForUserMessage({ internalKey, projectId });
 
     if (processingMessages.length > 0) {
       // Cancel all processing messages
@@ -227,6 +235,13 @@ export async function POST(request: Request) {
         mode,
       }
     );
+
+    // Again: a bot may have started since the first stop. From here on none can, because the
+    // project has a processing message. If this fails, the send must not run beside that bot.
+    await stopBotRunsForUserMessage({ internalKey, projectId }).catch(async (error: unknown) => {
+      await markMessageCancelled({ internalKey, messageId: assistantMessageId });
+      throw error;
+    });
 
     // Trigger the configured message processor (Inngest or Vercel Workflow)
     const dispatch = await dispatchProcessMessageOrFail({
