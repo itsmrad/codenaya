@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 /**
- * The pull request path (ADR 0017) end to end: the real job, routes and Convex
+ * The pull request path (ADR 0018) end to end: the real job, routes and Convex
  * functions against an in-memory GitHub. Nothing here talks to GitHub.
  */
 import { convexTest } from "convex-test";

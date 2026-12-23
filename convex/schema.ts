@@ -295,7 +295,7 @@ export const githubSyncValidator = v.object({
   // instead, continuing from this commit and time.
   syncBranchSha: v.optional(v.string()),
   syncBranchAt: v.optional(v.number()),
-  // The pull request holding changes `branch` doesn't have yet (ADR 0017).
+  // The pull request holding changes `branch` doesn't have yet (ADR 0018).
   // The fields above stay as they were until GitHub says it was merged.
   pullRequest: v.optional(
     v.object({
