@@ -1,5 +1,4 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import { FileIcon } from "@react-symbols/icons/utils";
 import { ImageOffIcon, ImagePlusIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -8,6 +7,7 @@ import {
   usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 
+import { FileTypeIcon } from "@/components/file-type-icon";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -108,7 +108,7 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
       {contexts.map(({ id, fileName, startLine, endLine }) => (
         <Chip
           key={id}
-          icon={<FileIcon fileName={fileName} autoAssign className="size-4 shrink-0" />}
+          icon={<FileTypeIcon fileName={fileName} autoAssign className="size-4 shrink-0" />}
           name={fileName}
           detail={startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}
           onRemove={() =>
