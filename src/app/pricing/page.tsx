@@ -106,7 +106,7 @@ const FAQ: { question: string; answer: string }[] = [
   },
   {
     question: "How do I upgrade to Pro?",
-    answer: `Sign in and subscribe from Billing in Settings. ${pro.name} is $${pro.priceUsdPerMonth} a month and includes ${formatCredits(pro.monthlyCredits)} credits a month.`,
+    answer: `Sign in and subscribe from Billing in Settings. ${pro.name} is $${pro.priceUsdPerMonth} per month, plus tax, and includes ${formatCredits(pro.monthlyCredits)} credits a month.`,
   },
 ];
 
@@ -181,7 +181,9 @@ const PricingPage = () => {
                   <span className="font-mono text-5xl font-medium tracking-tight tabular-nums text-foreground">
                     $<CountUp to={plan.priceUsdPerMonth} />
                   </span>
-                  <span className="text-sm text-muted-foreground">/month</span>
+                  <span className="text-sm text-muted-foreground">
+                    /month{plan.id === "pro" && ", plus tax"}
+                  </span>
                 </p>
                 <p className="mt-2 text-sm font-medium text-foreground">
                   {formatCredits(plan.monthlyCredits)} credits a month

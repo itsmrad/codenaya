@@ -15,6 +15,7 @@ test.describe("pricing page (signed out)", () => {
     const pro = page.getByTestId("plan-pro");
     await expect(free.getByText("20 credits a month")).toBeVisible();
     await expect(pro.getByText("$20", { exact: true })).toBeVisible();
+    await expect(pro.getByText("/month, plus tax")).toBeVisible();
     await expect(pro.getByText("2,000 credits a month")).toBeVisible();
     await expect(page.getByText(/BYOK/).first()).toBeVisible();
 
