@@ -7,7 +7,7 @@ import {
   WidgetType,
   keymap,
 } from "@codemirror/view";
-import { StateEffect, StateField, type Transaction } from "@codemirror/state";
+import { StateEffect, StateField } from "@codemirror/state";
 
 import { fetcher } from "./fetcher";
 import { reconcileSuggestion } from "./reconcile";
@@ -15,9 +15,6 @@ import { reconcileSuggestion } from "./reconcile";
 // StateEffect: A way to send "messages" to update state.
 // We define one effect type for setting the suggestion text.
 const setSuggestionEffect = StateEffect.define<string | null>();
-
-const isUserEditTransaction = (transaction: Transaction) =>
-  transaction.isUserEvent("input") || transaction.isUserEvent("delete");
 
 // StateField: Holds our suggestion state in the editor.
 // - create(): Returns the initial value when the editor loads
@@ -35,12 +32,9 @@ export const suggestionState = StateField.define<string | null>({
         return effect.value;
       }
     }
-    // Cursor moves and outside edits drop the ghost text here. Dispatching
-    // from the plugin's update() is not allowed while an update is in progress.
-    if (
-      (transaction.docChanged || transaction.selection) &&
-      !isUserEditTransaction(transaction)
-    ) {
+    // The text only fits the document and cursor it was requested for. It is
+    // dropped here because the plugin's update() is not allowed to dispatch.
+    if (transaction.docChanged || transaction.selection) {
       return null;
     }
     return value;
@@ -102,7 +96,10 @@ const generatePayload = (view: EditorView, fileName: string) => {
 }
 
 const isUserEdit = (update: ViewUpdate) =>
-  update.transactions.some(isUserEditTransaction);
+  update.transactions.some(
+    (transaction) =>
+      transaction.isUserEvent("input") || transaction.isUserEvent("delete")
+  );
 
 const cancelSuggestion = () => {
   if (debounceTimer !== null) {
@@ -153,11 +150,10 @@ const createDebouncePlugin = (fileName: string) => {
             view.dispatch({ effects: setSuggestionEffect.of(null) });
             return;
           }
-          currentAbortController = new AbortController();
-          const suggestion = await fetcher(
-            payload,
-            currentAbortController.signal
-          );
+          const { signal } = (currentAbortController = new AbortController());
+          const suggestion = await fetcher(payload, signal);
+          // A newer edit or cursor move owns the state now.
+          if (signal.aborted) return;
 
           isWaitingForSuggestion = false;
           view.dispatch({

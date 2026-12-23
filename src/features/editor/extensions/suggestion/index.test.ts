@@ -211,6 +211,41 @@ describe("suggestion requests", () => {
     expect(mockedFetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("drops ghost text while typing, so Tab waits for the next reply", async () => {
+    const view = openEditor("foo(a");
+    mockedFetcher.mockImplementation(async () => ", b)");
+    const tab = view.state.facet(keymap).flat().find((binding) => binding.key === "Tab");
+    typeAtEnd(view, "a");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(view.state.field(suggestionState)).toBe(", b)");
+
+    typeAtEnd(view, "x");
+    expect(view.state.field(suggestionState)).toBeNull();
+    expect(tab?.run?.(view as never)).toBe(false);
+    expect(view.state.doc.toString()).toBe("foo(aax");
+
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    expect(tab?.run?.(view as never)).toBe(true);
+    expect(view.state.doc.toString()).toBe("foo(aax, b)");
+    expect(view.state.field(suggestionState)).toBeNull();
+  });
+
+  it.each([
+    ["typing", (view: FakeView) => typeAtEnd(view, "y")],
+    ["a cursor move", (view: FakeView) => view.dispatch({ selection: { anchor: 0 } })],
+  ])("ignores a reply that arrives after %s", async (_, act) => {
+    let reply: (text: string) => void = () => {};
+    mockedFetcher.mockImplementationOnce(() => new Promise((resolve) => { reply = resolve; }));
+    const view = openEditor();
+    typeAtEnd(view, "x");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+
+    act(view);
+    reply("late");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.state.field(suggestionState)).toBeNull();
+  });
+
   it("clears ghost text on cursor move and still requests after later typing", async () => {
     const view = openEditor();
     await showGhostText(view);
