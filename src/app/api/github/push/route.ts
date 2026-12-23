@@ -10,6 +10,11 @@ import {
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 import { PR_BODY_MAX, PR_TITLE_MAX } from "@/features/projects/pull-request";
+import {
+  GITHUB_PUSH_RATE_LIMIT,
+  checkRateLimit,
+  rateLimitedResponse,
+} from "@/lib/rate-limit";
 
 const requestSchema = z.object({
   projectId: z.string(),
@@ -33,6 +38,12 @@ export async function POST(request: Request) {
 
   if (unauthorized) {
     return unauthorized;
+  }
+
+  const rateLimit = checkRateLimit(userId, GITHUB_PUSH_RATE_LIMIT);
+
+  if (!rateLimit.allowed) {
+    return rateLimitedResponse(rateLimit);
   }
 
   const { data, invalid } = await parseJsonBody(request, requestSchema);

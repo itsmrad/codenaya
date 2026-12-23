@@ -262,7 +262,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
         </p>
         {SHORTCUT_SCOPES.map((scope) => (
           <div key={scope}>
-            <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide">{scope}</h3>
+            <h3 className="mb-1.5 text-xs font-medium">{scope}</h3>
             <ul className="list-none! pl-0! space-y-0! divide-y divide-border/60">
               {SHORTCUTS.filter((shortcut) => shortcut.scope === scope).map((shortcut) => (
                 <li

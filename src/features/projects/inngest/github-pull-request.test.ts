@@ -56,6 +56,7 @@ import { POST as pullPOST } from "@/app/api/github/pull/route";
 import { resetRateLimits } from "@/lib/rate-limit";
 import { pullFromGithub } from "./pull-from-github";
 import { gitBlobSha, pushToGithub } from "./push-to-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const newBackend = () => convexTest(schema, modules);
@@ -156,8 +157,10 @@ function fakeGithub(initial: Files) {
       pulls.push(pull);
       return { data: view(pull) };
     }),
-    list: vi.fn(async ({ head: from, base }: { head: string; base: string }) => ({
-      data: pulls.filter((p) => p.state === "open" && `acme:${p.head}` === from && p.base === base).map(view),
+    list: vi.fn(async ({ head: from, base, state }: { head: string; base?: string; state: string }) => ({
+      data: pulls
+        .filter((p) => (state === "all" || p.state === state) && `acme:${p.head}` === from && (!base || p.base === base))
+        .map(view),
     })),
     get: vi.fn(async ({ pull_number }: { pull_number: number }) => ({ data: view(byNumber(pull_number)) })),
     update: vi.fn(async ({ pull_number, body }: { pull_number: number; body: string }) => {
@@ -326,6 +329,12 @@ describe("opening and updating a pull request", () => {
     expect(gh.opened[0]).toMatchObject({ title: "My title", body: "My words" });
   });
 
+  it("writes the title itself when it is left empty", async () => {
+    await addRun("Make it blue", { "index.html": "v2" });
+    await send({ pullRequest: { title: "" } });
+    expect(gh.opened[0].title).toBe("Make it blue");
+  });
+
   it("updates the open pull request with only the new runs", async () => {
     await addRun("One", { "index.html": "v2" });
     await send();
@@ -387,9 +396,10 @@ describe("a retried job opens one pull request", () => {
     await addRun("One", { "index.html": "v2" });
     const step = stepRunner();
     mocks.mutation.mockImplementation((ref, args) =>
-      "githubSync" in args ? Promise.reject(new Error("offline")) : t.mutation(ref, args),
+      args.githubSync?.pullRequest ? Promise.reject(new Error("offline")) : t.mutation(ref, args),
     );
     await expect(send({}, step)).rejects.toThrow("offline");
+    expect(gh.opened).toHaveLength(1);
     mocks.mutation.mockImplementation(t.mutation);
 
     await send({}, step);
@@ -412,6 +422,141 @@ describe("a retried job opens one pull request", () => {
     expect(gh.opened).toHaveLength(1);
     expect(gh.opened[0].body).toBe(body);
     expect(gh.log(await branchOf())).toHaveLength(3);
+  });
+});
+
+describe("another job in between", () => {
+  /** A pull request job that stopped with its branch made, waiting for its retry. */
+  async function waiting() {
+    await addRun("One", { "index.html": "v2" });
+    const step = stepRunner();
+    gh.pulls.create.mockRejectedValueOnce(refuse(502, "Server Error"));
+    await expect(send({}, step)).rejects.toThrow("Server Error");
+    vi.advanceTimersByTime(1000);
+    return () => send({}, step);
+  }
+  const syncedMeanwhile = { name: "NonRetriableError", message: "[for user] The project was synced meanwhile. Try again." };
+
+  it("that opened a pull request stops the retry, so there is one", async () => {
+    const retry = await waiting();
+    await send();
+    const saved = await sync();
+
+    await expect(retry()).rejects.toMatchObject(syncedMeanwhile);
+
+    expect(gh.opened).toHaveLength(1);
+    expect(await sync()).toEqual(saved);
+  });
+
+  it("that pushed stops the retry, which would restore the old sync point", async () => {
+    const retry = await waiting();
+    await push();
+    const saved = await sync();
+    expect(saved).toEqual({
+      repo: "acme/app", branch: "main", lastSyncedSha: gh.head("main"), lastSyncedAt: expect.any(Number),
+    });
+
+    await expect(retry()).rejects.toMatchObject(syncedMeanwhile);
+
+    expect(gh.opened).toHaveLength(0);
+    expect(await sync()).toEqual(saved);
+  });
+
+  it("that updated the same pull request stops the retry of an update", async () => {
+    await addRun("One", { "index.html": "v2" });
+    await send();
+    await addRun("Two", { "index.html": "v3" });
+    const step = stepRunner();
+    gh.git.updateRef.mockRejectedValueOnce(refuse(502, "Server Error"));
+    await expect(send({}, step)).rejects.toThrow("Server Error");
+    await send();
+    const saved = await sync();
+
+    await expect(send({}, step)).rejects.toMatchObject(syncedMeanwhile);
+    expect(await sync()).toEqual(saved);
+  });
+
+  it("that only looked at the draft does not stop it", async () => {
+    const retry = await waiting();
+    expect((await post(draftPOST)).status).toBe(200);
+
+    await retry();
+
+    expect(gh.opened).toHaveLength(1);
+    expect((await sync()).pullRequest?.number).toBe(1);
+  });
+
+  it("says so when the pull request is open but can't be recorded any more", async () => {
+    await addRun("One", { "index.html": "v2" });
+    const create = gh.pulls.create.getMockImplementation()!;
+    const pulled = { repo: "acme/app", branch: "main", lastSyncedSha: "pulled", lastSyncedAt: 1 };
+    gh.pulls.create.mockImplementationOnce(async (args) => {
+      await t.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync: pulled });
+      return create(args);
+    });
+
+    await expect(send()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringMatching(/^\[for user\] Pull request #1 was opened, but the project was synced meanwhile.*pull\/1/),
+    });
+    expect(await sync()).toEqual(pulled);
+  });
+
+  it.each([["the draft", draftPOST], ["a pull", pullPOST]])(
+    "is not overwritten by what %s learned about an older pull request",
+    async (_, route) => {
+      await addRun("One", { "index.html": "v2" });
+      await send();
+      const merged = gh.merge(1);
+      const newer = { repo: "acme/app", branch: "main", lastSyncedSha: merged, lastSyncedAt: Date.now() + 5 };
+      const get = gh.pulls.get.getMockImplementation()!;
+      gh.pulls.get.mockImplementationOnce(async (args) => {
+        await t.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync: newer });
+        return get(args);
+      });
+
+      await post(route);
+
+      expect(await sync()).toEqual(newer);
+    },
+  );
+});
+
+describe("a job that ended after opening the pull request, before saving it", () => {
+  beforeEach(async () => {
+    await addRun("One", { "index.html": "v2" });
+    const create = gh.pulls.create.getMockImplementation()!;
+    gh.pulls.create.mockImplementationOnce(async (args) => {
+      await create(args);
+      throw new Error("The server went away");
+    });
+    await expect(send()).rejects.toThrow("The server went away");
+    expect(gh.opened).toHaveLength(1);
+    vi.advanceTimersByTime(1000);
+  });
+
+  it("has its pull request updated by the next one, not duplicated", async () => {
+    expect(await (await post(draftPOST)).json()).toEqual({
+      open: { number: 1, url: "https://github.com/acme/app/pull/1" },
+    });
+    await addRun("Two", { "index.html": "v3" });
+
+    await send();
+
+    expect(gh.opened).toHaveLength(1);
+    expect(gh.log(await branchOf())).toEqual(["Initial commit", "One\n\nDid: One", "Two\n\nDid: Two"]);
+  });
+
+  it("does not let an ordinary push put the changes on the branch", async () => {
+    await expect(push()).rejects.toThrow(/Pull request #1 is still open/);
+  });
+
+  it("has a merge of it noticed", async () => {
+    const merged = gh.merge(1);
+    expect(await (await post(pullPOST)).json()).toEqual({ upToDate: true });
+    expect(await sync()).toEqual({
+      repo: "acme/app", branch: "main", lastSyncedSha: merged, lastSyncedAt: expect.any(Number),
+    });
   });
 });
 
@@ -575,9 +720,17 @@ describe("refusals say what to do", () => {
       () => { gh.git.createRef.mockRejectedValue(refuse(422, "Reference already exists")); },
       /branch name codenaya-pr-\w+ is already taken/,
     ],
+    [
+      "GitHub refuses the pull request for another reason",
+      () => { gh.pulls.create.mockRejectedValue(refuse(422, "Validation Failed: base is not allowed")); },
+      /GitHub refused these changes on acme\/app\. Check/,
+    ],
   ])("when %s", async (_, arrange, message) => {
     arrange();
-    await expect(send()).rejects.toMatchObject({ name: "NonRetriableError", message: expect.stringMatching(message) });
+    await expect(send()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringMatching(new RegExp(`^\\[for user\\][\\s\\S]*${message.source}`)),
+    });
     expect(gh.opened).toHaveLength(0);
     expect((await sync()).pullRequest).toBeUndefined();
   });
@@ -645,12 +798,61 @@ describe("the secret check", () => {
     expect(gh.opened[0].body).not.toContain(key);
   });
 
+  const nothingStored = () => {
+    for (const write of [gh.git.createBlob, gh.git.createTree, gh.git.createCommit]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  };
+
+  it("stores nothing on GitHub when a file or its name holds one", async () => {
+    await addRun("One", { "index.html": `const key = "${key}";` });
+    await expect(send()).rejects.toThrow(/possible secrets/);
+    nothingStored();
+
+    await setFiles({ [`${key}.txt`]: "v2" });
+    await expect(send()).rejects.toThrow(/possible secrets/);
+    nothingStored();
+  });
+
+  it.each([{ title: `Use ${key}` }, { body: `token ${key}` }])(
+    "stores nothing on GitHub when the user's own text holds one: %o",
+    async (pullRequest) => {
+      await addRun("One", { "index.html": "v2" });
+      await expect(send({ pullRequest, acknowledged: true })).rejects.toThrow(/title or description/);
+      nothingStored();
+    },
+  );
+
+  it("keeps one in a prompt or summary out of every commit message", async () => {
+    await addRun(`Use ${key}`, { "index.html": "v2" });
+    await send();
+    expect(gh.log(await branchOf()).join("\n")).toContain("Prompt left out");
+    expect(gh.log(await branchOf()).join("\n")).not.toContain(key);
+
+    gh.close(1);
+    await push();
+    expect(gh.log("main")).toHaveLength(2);
+    expect(gh.log("main").join("\n")).not.toContain(key);
+  });
+
   it("never lets one into the title or description", async () => {
     await addRun("One", { "index.html": "v2" });
     await expect(send({ pullRequest: { body: `token ${key}` }, acknowledged: true })).rejects.toThrow(
       /title or description/,
     );
     expect(gh.refs.size).toBe(1);
+  });
+});
+
+describe("POST /api/github/push", () => {
+  it("answers 429 past the per-user rate limit without starting a job", async () => {
+    for (let i = 0; i < 10; i++) expect((await post(pushPOST)).status).toBe(200);
+
+    const res = await post(pushPOST);
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBeTruthy();
+    expect(mocks.send).toHaveBeenCalledTimes(10);
   });
 });
 
@@ -672,5 +874,40 @@ describe("another user", () => {
       name: "github/sync.push",
       data: { projectId, userId: "owner", pullRequest: { title: "T" }, acknowledged: true },
     });
+  });
+});
+
+describe("a failed pull request job", () => {
+  it("stores its readable reason", async () => {
+    await setFiles({ "index.html": "v1" });
+    const error = await send().then(
+      () => { throw new Error("Expected a failure"); },
+      (failure: Error) => failure,
+    );
+    mocks.mutation.mockClear();
+
+    await (pushToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config.onFailure({
+      event: { data: { event: { data: { projectId } } } },
+      error: asOnFailureReceives(error, { fromStep: true }),
+      step: { run: (_name: string, fn: () => unknown) => fn() },
+    });
+
+    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      status: "failed",
+      error: "Nothing to send: main already has these files.",
+    });
+  });
+});
+
+describe("POST /api/github/push/draft", () => {
+  it("answers with the readable reason and no mark", async () => {
+    await setFiles({ "index.html": "v1" });
+
+    const res = await post(draftPOST);
+    const { error } = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(error).toBe("Nothing to send: main already has these files.");
+    expect(error).not.toContain("[for user]");
   });
 });

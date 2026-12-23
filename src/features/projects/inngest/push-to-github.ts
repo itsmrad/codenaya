@@ -9,12 +9,10 @@ import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { runVerdict } from "@/features/conversations/run-verdict";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { userError, userMessage } from "@/features/projects/server/user-error";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
-import { scanProject } from "@/features/security/scan-project";
-import {
-  scanStoredProject,
-  storedScanEnv,
-} from "@/features/security/server/scan-stored-project";
+import { type ScanEnvVar, scanProject } from "@/features/security/scan-project";
+import { storedScanEnv } from "@/features/security/server/scan-stored-project";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -29,7 +27,9 @@ import {
   explainGithubError,
   nothingToSend,
   publishPullRequest,
-  settlePullRequest,
+  readGithubSync,
+  saveGithubSync,
+  settleStoredSync,
 } from "../server/github-pull-request";
 
 interface PushToGithubEvent {
@@ -80,8 +80,7 @@ export const pushToGithub = inngest.createFunction(
           internalKey,
           projectId,
           status: "failed",
-          // Ours are written for the user; anything else stays in the logs.
-          error: error.name === "NonRetriableError" ? error.message : undefined,
+          error: userMessage(error),
         });
       });
     },
@@ -134,22 +133,36 @@ export const pushToGithub = inngest.createFunction(
   }
 );
 
-/** What to commit, after finding out what became of an open pull request. */
+/**
+ * What to commit, after finding out what became of an open pull request. The
+ * runs' text is safe to send: commit messages and descriptions both use it.
+ */
 async function readPlan(octokit: Octokit, internalKey: string, projectId: Id<"projects">) {
   const read = async () => {
     const plan = await convex.query(api.system.getGithubPushPlan, { internalKey, projectId });
     if (!plan) {
-      throw new NonRetriableError("Project is not linked to a GitHub repository");
+      throw userError("Project is not linked to a GitHub repository");
     }
     return plan;
   };
-  const plan = await read();
-  const settled = await settlePullRequest(octokit, plan.githubSync).catch((error) => {
-    throw explainGithubError(error, plan.githubSync.repo);
+  const env = await storedScanEnv(internalKey, projectId);
+  const clean = ({ runs, ...plan }: Awaited<ReturnType<typeof read>>) => ({
+    ...plan,
+    env,
+    runs: runs.map(({ prompt, summary, checkpointId, status, mode, steps, stuck }) => ({
+      prompt: withoutSecret("Prompt", prompt, env),
+      summary: withoutSecret("Summary", summary, env),
+      checkpointId,
+      // From the summary as recorded: some verdicts are read from its wording.
+      verdict: runVerdict({ content: summary, status, mode, steps, stuck }),
+    })),
   });
-  if (settled === plan.githubSync) return plan;
-  await convex.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync: settled });
-  return read();
+  const plan = await read();
+  const sync = plan.githubSync;
+  const settled = await settleStoredSync(octokit, internalKey, projectId, sync).catch((error) => {
+    throw explainGithubError(error, sync.repo);
+  });
+  return clean(settled === sync ? plan : await read());
 }
 
 type Plan = Awaited<ReturnType<typeof readPlan>>;
@@ -175,7 +188,7 @@ async function readCommitBase(
   });
   // Missing remote paths cannot be preserved safely from a partial listing.
   if (remoteTree.truncated) {
-    throw new NonRetriableError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
+    throw userError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
   }
   return {
     tree: commit.tree.sha,
@@ -233,19 +246,19 @@ async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Bina
   return { blobs, changes, uploads };
 }
 
-/** The plan's commits on top of `from`. Creates them; moves no branch. */
+/** The plan's commits on top of `from`, ending at `current`. Creates them; moves no branch. */
 async function buildCommits(
   octokit: Octokit,
   internalKey: string,
   projectId: Id<"projects">,
   plan: Plan,
+  current: SnapshotFile[],
   from: string
 ) {
   const [owner, repo] = plan.githubSync.repo.split("/");
 
   // The tree of run i is the checkpoint taken before run i + 1; the last
   // run's is the project as it is now, manual edits included.
-  const current = await currentFiles(internalKey, projectId);
   const snapshots: { message: string; files: SnapshotFile[] }[] = [];
   for (const [i, run] of plan.runs.entries()) {
     const next = plan.runs[i + 1];
@@ -270,7 +283,7 @@ async function buildCommits(
   const perRun =
     snapshots.length === plan.runs.length &&
     plan.runs.length > 0 &&
-    !(await anySecrets(internalKey, projectId, snapshots.slice(0, -1)));
+    !snapshots.slice(0, -1).some(({ files }) => holdsSecrets(files, plan.env));
   const commits = perRun
     ? snapshots
     : [{ message: summaryMessage(plan.runs, plan.more), files: current }];
@@ -325,14 +338,15 @@ async function pushCommits(
   const sync = plan.githubSync;
   if (sync.pullRequest) {
     // Pushing now would put the changes under review straight on the branch.
-    throw new NonRetriableError(
+    throw userError(
       `Pull request #${sync.pullRequest.number} is still open with your changes. Update it, or merge or close it on GitHub before pushing to ${sync.branch}.`
     );
   }
   const [owner, repo] = sync.repo.split("/");
 
   const target = await pushTarget(octokit, owner, repo, sync);
-  const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, target.parent);
+  const current = await currentFiles(internalKey, projectId);
+  const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, current, target.parent);
 
   if (committed > 0) {
     await moveBranch(octokit, owner, repo, target, head);
@@ -347,7 +361,7 @@ async function pushCommits(
     githubSync:
       target.branch === sync.branch
         ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
-        : { ...sync, syncBranchSha: head, syncBranchAt: plan.planAt },
+        : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
   });
 
   return { repo: sync.repo, branch: target.branch, commits: committed };
@@ -375,8 +389,7 @@ export async function draftPullRequest(
     const { blobs } = await diffFiles(base, await currentFiles(internalKey, projectId), new Map());
     const files = changedFiles(base.blobs, blobs);
     if (files.length === 0 && !sync.syncBranchSha) throw nothingToSend(sync.branch);
-    const runs = await describedRuns(internalKey, projectId, plan.runs);
-    const facts = { runs, more: plan.more, files, fromSyncBranch: !!sync.syncBranchSha };
+    const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !!sync.syncBranchSha };
     return { title: pullRequestTitle(facts), body: pullRequestBody(facts) };
   } catch (error) {
     throw explainGithubError(error, sync.repo);
@@ -397,18 +410,19 @@ async function buildPullRequest(
   try {
     await assertCanOpenPullRequest(octokit, sync);
     const parent = record?.headSha ?? sync.syncBranchSha ?? sync.lastSyncedSha;
-    const { head, committed, files } = await buildCommits(octokit, internalKey, projectId, plan, parent);
+    const current = await currentFiles(internalKey, projectId);
+    // Before the commits: GitHub keeps what they hold, on a branch or not.
+    assertNoSecrets(current, input, plan.env);
+    const { head, committed, files } = await buildCommits(octokit, internalKey, projectId, plan, current, parent);
     // A diverged project may have nothing new and still nothing under review.
     if (committed === 0 && (record || !sync.syncBranchSha)) {
       throw nothingToSend(record ? `Pull request #${record.number}` : sync.branch);
     }
 
-    const runs = await describedRuns(internalKey, projectId, plan.runs);
-    const facts = { runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
-    const title = input.title ?? pullRequestTitle(facts);
+    const facts = { runs: plan.runs, more: plan.more, files, fromSyncBranch: !record && !!sync.syncBranchSha };
+    const title = input.title || pullRequestTitle(facts);
     // An update appends its own facts; the description may have been edited.
     const body = (!record && input.body) || pullRequestBody(facts);
-    await assertNoSecrets(internalKey, projectId, `${title}\n${body}`, input.acknowledged);
 
     return {
       sync,
@@ -424,7 +438,11 @@ async function buildPullRequest(
   }
 }
 
-/** Publishes the prepared commit and records the pull request beside the old sync point. */
+/**
+ * Publishes the prepared commit and records the pull request beside the old
+ * sync point. Another push, pull or pull request may have run since the commit
+ * was prepared, or since a failed attempt; then this stops.
+ */
 async function openPullRequest(
   octokit: Octokit,
   internalKey: string,
@@ -432,58 +450,68 @@ async function openPullRequest(
   prepared: PreparedPullRequest
 ) {
   const { sync, branch, head, headAt, baseMoved } = prepared;
+  const sent = { branch, headSha: head, headAt, baseMoved };
+  const isOurs = (saved?: { branch: string; headSha: string }) =>
+    saved?.branch === branch && saved.headSha === head;
+
+  // An earlier attempt may have saved either of its two states.
+  const stored = await readGithubSync(internalKey, projectId);
+  if (stored.pullRequest && isOurs(stored.pullRequest)) {
+    return { repo: sync.repo, branch, url: stored.pullRequest.url };
+  }
+  const started = sync.pullRequest ? sync : { ...sync, opening: sent };
+  if (!isOurs(stored.opening) && !(await saveGithubSync(internalKey, projectId, started, sync))) {
+    throw userError("The project was synced meanwhile. Try again.");
+  }
+
   const pull = await publishPullRequest(octokit, prepared).catch((error) => {
     throw explainGithubError(error, sync.repo);
   });
 
-  await convex.mutation(api.system.setGithubSync, {
-    internalKey,
-    projectId,
-    githubSync: { ...sync, pullRequest: { ...pull, branch, headSha: head, headAt, baseMoved } },
-  });
+  const done = { ...sync, opening: undefined, pullRequest: { ...pull, ...sent } };
+  if (
+    !(await saveGithubSync(internalKey, projectId, done, started)) &&
+    // The draft or pull route may have found the new pull request first.
+    !isOurs((await readGithubSync(internalKey, projectId)).pullRequest)
+  ) {
+    throw userError(
+      `Pull request #${pull.number} was ${sync.pullRequest ? "updated" : "opened"}, but the project was synced meanwhile, so it is no longer followed here: ${pull.url}`
+    );
+  }
 
   return { repo: sync.repo, branch, url: pull.url };
 }
 
+/** Whether text we are about to send holds a secret. */
+const textHoldsSecret = (content: string, env: ScanEnvVar[]) =>
+  // The scan also reports env vars by their name, which says nothing about the text.
+  scanProject([{ path: "text.md", content }], env).some(({ file }) => file === "text.md");
+
 /**
- * Runs as the description states them, each with its own build check. Nobody
- * can edit the text an update adds, so a prompt holding a secret is left out
- * rather than refused.
+ * A run's text for GitHub. Nobody gets to edit it before it is sent, so one
+ * holding a secret is left out rather than refused.
  */
-async function describedRuns(
-  internalKey: string,
-  projectId: Id<"projects">,
-  runs: Plan["runs"]
-) {
-  const env = await storedScanEnv(internalKey, projectId);
-  return runs.map(({ prompt, summary, status, mode, steps, stuck }) => ({
-    prompt:
-      scanProject([{ path: "pull-request.md", content: prompt }], env).length > 0
-        ? "Prompt left out: it looks like it holds a secret"
-        : prompt,
-    verdict: runVerdict({ content: summary, status, mode, steps, stuck }),
-  }));
-}
+const withoutSecret = (what: "Prompt" | "Summary", text: string, env: ScanEnvVar[]) =>
+  textHoldsSecret(text, env) ? `${what} left out: it looks like it holds a secret` : text;
 
 /**
  * The secret check for a pull request, run in the job so every caller gets it.
- * Findings in the files can be acknowledged, as for a push; a secret in the
- * title or description cannot.
+ * Findings in the files or their names can be acknowledged, as for a push; a
+ * secret in the user's title or description cannot.
  */
-async function assertNoSecrets(
-  internalKey: string,
-  projectId: Id<"projects">,
-  text: string,
-  acknowledged?: boolean
+function assertNoSecrets(
+  files: SnapshotFile[],
+  { title = "", body = "", acknowledged }: { title?: string; body?: string; acknowledged?: boolean },
+  env: ScanEnvVar[]
 ) {
-  const env = await storedScanEnv(internalKey, projectId);
-  if (scanProject([{ path: "pull-request.md", content: text }], env).length > 0) {
-    throw new NonRetriableError(
+  if (textHoldsSecret(`${title}\n${body}`, env)) {
+    throw userError(
       "The pull request title or description contains what looks like a secret. Remove it, then try again."
     );
   }
-  if (!acknowledged && (await scanStoredProject(internalKey, projectId)).length > 0) {
-    throw new NonRetriableError(
+  const names = files.map(({ path }) => path).join("\n");
+  if (!acknowledged && (holdsSecrets(files, env) || textHoldsSecret(names, env))) {
+    throw userError(
       "The secret check found possible secrets in this project, so nothing was sent. Remove them, then try again."
     );
   }
@@ -500,7 +528,7 @@ async function pushTarget(octokit: Octokit, owner: string, repo: string, sync: G
     const head = await branchHead(octokit, owner, repo, GITHUB_SYNC_BRANCH);
     // Changes made on GitHub would be reverted by our next snapshot.
     if (head && head !== sync.syncBranchSha) {
-      throw new NonRetriableError(SYNC_BRANCH_MOVED);
+      throw userError(SYNC_BRANCH_MOVED);
     }
     // Deleted, e.g. after its pull request was merged: recreate it.
     return { branch: GITHUB_SYNC_BRANCH, parent: sync.syncBranchSha, exists: head !== null };
@@ -538,7 +566,7 @@ async function moveBranch(
     // Not a fast-forward. Retrying re-reads the branch: a linked branch that
     // moved sends the push to the sync branch instead.
     if (error instanceof RequestError && error.status === 422 && target.branch === GITHUB_SYNC_BRANCH) {
-      throw new NonRetriableError(SYNC_BRANCH_MOVED);
+      throw userError(SYNC_BRANCH_MOVED);
     }
     throw error;
   }
@@ -547,7 +575,7 @@ async function moveBranch(
 export async function currentFiles(internalKey: string, projectId: Id<"projects">) {
   const files = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch(error => {
     const refusal = getAppError(error);
-    if (refusal?.code === "LIMIT_EXCEEDED") throw new NonRetriableError(refusal.message);
+    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
     throw error;
   });
   const byId = new Map(files.map((file) => [file._id, file]));
@@ -556,20 +584,7 @@ export async function currentFiles(internalKey: string, projectId: Id<"projects"
     .map((file) => ({ ...file, path: getFilePath(file, byId) }));
 }
 
-async function anySecrets(
-  internalKey: string,
-  projectId: Id<"projects">,
-  snapshots: { files: SnapshotFile[] }[]
-) {
-  if (snapshots.length === 0) return false;
-  const env = await storedScanEnv(internalKey, projectId);
-  return snapshots.some(({ files }) => {
-    const text = files.flatMap(({ path, content }) =>
-      content === undefined ? [] : [{ path, content }]
-    );
-    return scanProject(text, env).length > 0;
-  });
-}
+const holdsSecrets = (files: SnapshotFile[], env: ScanEnvVar[]) => scanProject(files, env).length > 0;
 
 type PlannedRun = { prompt: string; summary: string };
 

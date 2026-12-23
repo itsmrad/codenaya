@@ -7,7 +7,9 @@ import {
   DEFAULT_INSTALL_COMMAND,
   projectFileEntries,
   projectFilesSchema,
+  removeProjectFiles,
 } from "@/features/sandbox-preview/server/project-sandbox";
+import { isRemovablePath } from "@/features/sandbox-preview/utils/file-tree";
 import { canonicalSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
 import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime } from "@/features/sandbox-preview/server/runtime-fence";
@@ -40,11 +42,21 @@ import {
 /** Vercel Hobby's maximum. A sync's install is bounded to answer before it (#492). */
 export const maxDuration = 300;
 
-const patchSchema = z.object({
-  files: projectFilesSchema,
-  installCommand: z.string().optional(),
-  devCommand: z.string().optional(),
-});
+/** A project holds at most this many files (MAX_PROJECT_FILES in convex/files.ts). */
+const MAX_REMOVED_PATHS = 5000;
+
+const patchSchema = z
+  .object({
+    files: z.array(projectFilesSchema.element),
+    /** Deleted or renamed files. Absent from clients that predate removals. */
+    removed: z
+      .array(z.string().refine(isRemovablePath, "Invalid path"))
+      .max(MAX_REMOVED_PATHS)
+      .optional(),
+    installCommand: z.string().optional(),
+    devCommand: z.string().optional(),
+  })
+  .refine((body) => body.files.length > 0 || body.removed?.length, "No files provided");
 
 const recoverySchema = z.object({ action: z.literal("recover-esbuild") });
 const RECOVERY_RATE_LIMIT = { scope: "sandbox-esbuild-recovery", limit: 30, windowMs: 60_000 };
@@ -186,7 +198,7 @@ export async function POST(request: Request, { params }: RouteParams) {
  * PATCH /api/sandbox/[sandboxId]
  *
  * Syncs file changes to a running sandbox for hot-reload.
- * Accepts an array of { path, content } objects. A changed package.json
+ * Accepts { path, content } objects to write and `removed` paths to delete. A changed package.json
  * re-runs the install so dependencies added after the boot are there (#254).
  * A failed install answers `installFailed` with its exit code and npm error
  * code, so the preview can show it after the boot stream has ended (#497).
@@ -207,7 +219,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return invalid;
   }
 
-  const { files, installCommand, devCommand } = data;
+  const { files, removed, installCommand, devCommand } = data;
   if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   const WORK_DIR = "/home/user/app";
@@ -224,8 +236,10 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       return revoked();
     }
 
+    // Removals first: a file may be turning into a folder, and a path in both stays.
+    if (removed?.length) await removeProjectFiles(sandbox, removed, WORK_DIR);
     // One request for the whole batch instead of one per file.
-    await sandbox.writeFiles(projectFileEntries(files, WORK_DIR));
+    if (files.length) await sandbox.writeFiles(projectFileEntries(files, WORK_DIR));
 
     // The instance that booted the sandbox installs through the boot stream,
     // where the output reaches the terminal. Any other instance, or any sync

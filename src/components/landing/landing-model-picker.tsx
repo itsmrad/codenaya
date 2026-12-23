@@ -60,7 +60,7 @@ export const LandingModelPicker = () => {
         aria-expanded={open}
         aria-label={`Model: ${selected.name}`}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-full w-full min-w-0 items-center gap-1.5 px-3 font-mono text-[11px] uppercase tracking-[0.12em] text-foreground transition-colors hover:bg-muted/50 aria-expanded:bg-muted/50"
+        className="flex h-full w-full min-w-0 items-center gap-1.5 px-3 text-xs text-foreground transition-colors hover:bg-muted/50 aria-expanded:bg-muted/50"
       >
         <span className="size-1.5 rounded-full bg-brand" />
         {/* Dot and chevron only in a narrow composer (@container), like the mode toggle; aria-label keeps the name. */}
@@ -77,7 +77,7 @@ export const LandingModelPicker = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduceMotion ? undefined : { opacity: 0, y: 4, scale: 0.98 }}
             transition={{ duration: 0.15 }}
-            className="absolute bottom-full left-0 z-30 mb-2 max-h-80 w-72 origin-bottom-left overflow-y-auto overscroll-contain rounded-md border border-border bg-card normal-case tracking-normal shadow-[0_16px_48px_-20px_rgb(0_0_0/0.35)]"
+            className="absolute bottom-full left-0 z-30 mb-2 max-h-80 w-72 origin-bottom-left overflow-y-auto overscroll-contain rounded-md border border-border bg-card shadow-float"
           >
             <MenuHeader className="sticky top-0 z-10 bg-muted backdrop-blur">Agent model</MenuHeader>
             <ul role="listbox" aria-label="Model" className="p-1">
@@ -100,7 +100,7 @@ export const LandingModelPicker = () => {
                     >
                       <VendorIcon vendor={model.vendor} />
                       <span className="flex-1 truncate">{model.name}</span>
-                      <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         {model.vendor}
                       </span>
                       <Check className={cn("size-3 text-brand", !active && "invisible")} />
@@ -109,7 +109,7 @@ export const LandingModelPicker = () => {
                 );
               })}
             </ul>
-            <p className="sticky bottom-0 border-t border-border bg-card px-3 py-2 font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+            <p className="sticky bottom-0 border-t border-border bg-card px-3 py-2 text-xs text-muted-foreground">
               Kept for your first project
             </p>
           </motion.div>

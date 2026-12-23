@@ -53,7 +53,10 @@ all database reads (2.2 GB in one cycle), well over the Free limit.
 ## Consequences
 
 - Listing a project reads ~200 B per file instead of the whole file; an
-  autosave reads under 1 KB and no longer re-runs any list.
+  autosave reads under 1 KB and no longer re-runs any list. Correction
+  (2026-12-23): it still did, by patching `projects.updatedAt`, which every
+  project query reads. That patch now happens at most once a minute
+  (`touchProject`), so only the first save in each minute re-runs them.
 - Reading a project's text costs one extra index range, and the preview reads
   the whole project's text through `getFilesWithUrls` on each edit while open.
 - After this deploys, reverting the code would show stale text for files edited

@@ -208,3 +208,25 @@ test("a guarded empty-text autosave cannot write into a file restored as binary 
     .rejects.toMatchObject({ data: { code: "CONFLICT" } });
   expect((await alice.query(api.files.getFile, { id: fileId }))?.content).toBeUndefined();
 });
+
+describe("project.updatedAt throttle", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // Every project query reads the project row, so a patch per autosave re-runs all of them.
+  test("saves within a minute keep the content but not a new project time", async () => {
+    const { t, alice, projectId, fileId } = await setup();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const updatedAt = () => t.run(async (ctx) => (await ctx.db.get("projects", projectId))!.updatedAt);
+    await alice.mutation(api.files.updateFile, { id: fileId, content: "one" });
+    expect(await updatedAt()).toBe(1_000_000);
+
+    now.mockReturnValue(1_059_999);
+    await alice.mutation(api.files.updateFile, { id: fileId, content: "two" });
+    expect(await updatedAt()).toBe(1_000_000);
+    expect((await alice.query(api.files.getFile, { id: fileId }))?.content).toBe("two");
+
+    now.mockReturnValue(1_060_000);
+    await alice.mutation(api.files.updateFile, { id: fileId, content: "three" });
+    expect(await updatedAt()).toBe(1_060_000);
+  });
+});

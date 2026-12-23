@@ -46,6 +46,8 @@ export interface McpToolBuildResult {
   tools: Tool.Any[];
   /** One line per provider, for the system prompt. */
   connectedSummaries: string[];
+  /** Structured names let a run describe only its durably admitted tools. */
+  connectedServices: Array<{ label: string; toolNames: string[] }>;
   /** Operator/user-facing problems worth surfacing. */
   warnings: string[];
   /** Baselines to persist, keyed by projectConnectionId. */
@@ -102,6 +104,7 @@ export async function buildMcpAgentTools(
 
   const warnings: string[] = [];
   const connectedSummaries: string[] = [];
+  const connectedServices: McpToolBuildResult["connectedServices"] = [];
   const baselinesToRecord: McpToolBuildResult["baselinesToRecord"] = [];
   const reauthConnectionIds: string[] = [];
 
@@ -109,6 +112,7 @@ export async function buildMcpAgentTools(
     return {
       tools: [],
       connectedSummaries,
+      connectedServices,
       warnings,
       baselinesToRecord,
       reauthConnectionIds,
@@ -125,6 +129,7 @@ export async function buildMcpAgentTools(
     return {
       tools: [],
       connectedSummaries,
+      connectedServices,
       warnings,
       baselinesToRecord,
       reauthConnectionIds,
@@ -222,11 +227,10 @@ export async function buildMcpAgentTools(
     usableServers.push(server);
 
     const posture = server.readOnly ? "read-only" : "read-write";
-    connectedSummaries.push(
-      `${server.displayName} (${posture}): ${offered
-        .map((t) => t.qualifiedName)
-        .join(", ")}`,
-    );
+    const label = `${server.displayName} (${posture})`;
+    const toolNames = offered.map((tool) => tool.qualifiedName);
+    connectedServices.push({ label, toolNames });
+    connectedSummaries.push(`${label}: ${toolNames.join(", ")}`);
   }
 
   const tools = createMcpToolsForAgentKit({
@@ -242,6 +246,7 @@ export async function buildMcpAgentTools(
   return {
     tools,
     connectedSummaries,
+    connectedServices,
     warnings,
     baselinesToRecord,
     reauthConnectionIds,

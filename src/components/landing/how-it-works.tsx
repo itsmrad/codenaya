@@ -37,7 +37,6 @@ const STEPS = [
 export const LandingHowItWorks = () => (
   <section id="how-it-works" className="border-b border-border">
     <SectionHeader
-      index={1}
       label="How it works"
       title="Three moves."
       accent="No setup"
@@ -143,11 +142,11 @@ function ShipVisual() {
             <Icon className="size-3.5 text-muted-foreground" />
             <span className="font-medium text-foreground">{label}</span>
             <span className="ml-auto min-w-0 truncate font-mono text-[11px] text-muted-foreground">{detail}</span>
-            <Check className="size-3.5 text-emerald-600" />
+            <Check className="size-3.5 text-success" />
           </motion.div>
         ))}
         <div className="flex items-center gap-2 px-1 font-mono text-[11px] text-muted-foreground">
-          <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-emerald-500" /> Preview running
+          <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-success" /> Preview running
         </div>
       </div>
     </div>

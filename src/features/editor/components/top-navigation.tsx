@@ -8,7 +8,7 @@ import { useEditor } from "../hooks/use-editor";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
-import { FileIcon } from "@react-symbols/icons/utils";
+import { FileTypeIcon } from "@/components/file-type-icon";
 import { XIcon } from "lucide-react";
 
 const Tab = ({
@@ -56,7 +56,7 @@ const Tab = ({
         {file === undefined ? (
           <Spinner className="text-ring" />
         ) : (
-          <FileIcon fileName={fileName} autoAssign className="size-4" />
+          <FileTypeIcon fileName={fileName} autoAssign className="size-4" />
         )}
         <span
           className={cn(

@@ -109,7 +109,6 @@ const POINTS: Point[] = [
 export const LandingTrust = () => (
   <section className="border-b border-border">
     <SectionHeader
-      index={4}
       label="In control"
       title="Your code, your keys,"
       accent="your call"
@@ -154,7 +153,7 @@ function Row({ children }: { children: ReactNode }) {
 function Tag({ children, muted = false }: { children: string; muted?: boolean }) {
   return (
     <span
-      className={`ml-auto rounded px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] ${muted ? "bg-muted text-muted-foreground" : "bg-brand/15 text-brand-text"}`}
+      className={`ml-auto rounded px-1.5 py-0.5 text-xs ${muted ? "bg-muted text-muted-foreground" : "bg-brand/15 text-brand-text"}`}
     >
       {children}
     </span>
@@ -163,7 +162,7 @@ function Tag({ children, muted = false }: { children: string; muted?: boolean })
 
 function Status({ children }: { children: string }) {
   return (
-    <span className="ml-auto flex items-center gap-1 font-mono text-[11px] text-emerald-600">
+    <span className="ml-auto flex items-center gap-1 font-mono text-[11px] text-success">
       <Check className="size-3" /> {children}
     </span>
   );

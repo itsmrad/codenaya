@@ -275,6 +275,16 @@ const activationEventValidator = v.union(
   }),
 );
 
+/** What the owner picks for a share link (`projects.createShareLink`). */
+export const shareOptionsValidator = v.object({
+  mode: v.union(v.literal("snapshot"), v.literal("latest")),
+  minutes: v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60)),
+  updateSnapshot: v.optional(v.boolean()),
+});
+
+/** The findings shown in a share review, plus explicit consent for a too-large project. */
+export const acceptedFindingsValidator = v.object({ ids: v.array(v.string()), tooLarge: v.boolean() });
+
 /** A project's brand theme (#302). `font` is a `THEME_FONTS` id; colours are `#rrggbb`. */
 export const projectThemeValidator = v.object({
   primary: v.string(),
@@ -283,6 +293,16 @@ export const projectThemeValidator = v.object({
   font: v.string(),
   defaultMode: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
 });
+
+/** What a pull request holds (ADR 0018). */
+const sentCommitFields = {
+  branch: v.string(),
+  // The commit on `branch` above that matches the project as of `headAt`.
+  headSha: v.string(),
+  headAt: v.number(),
+  // The linked branch had moved past the last sync when this was sent.
+  baseMoved: v.boolean(),
+};
 
 /** A project's link to its GitHub repo (#343). */
 export const githubSyncValidator = v.object({
@@ -297,24 +317,65 @@ export const githubSyncValidator = v.object({
   syncBranchAt: v.optional(v.number()),
   // The pull request holding changes `branch` doesn't have yet (ADR 0018).
   // The fields above stay as they were until GitHub says it was merged.
-  pullRequest: v.optional(
-    v.object({
-      number: v.number(),
-      url: v.string(),
-      branch: v.string(),
-      // The commit on `branch` above that matches the project as of `headAt`.
-      headSha: v.string(),
-      headAt: v.number(),
-      // The linked branch had moved past the last sync when this was sent.
-      baseMoved: v.boolean(),
-    }),
-  ),
+  pullRequest: v.optional(v.object({ number: v.number(), url: v.string(), ...sentCommitFields })),
+  // Saved before a new pull request's branch is created, so one that was opened
+  // by a job that then stopped is found by its branch. Never beside `pullRequest`.
+  opening: v.optional(v.object(sentCommitFields)),
 });
 
 export const importInfoValidator = v.object({
   source: v.optional(v.literal("other-builder")),
   envVarNames: v.array(v.string()),
+  // Files left out of the import; only the first few paths are kept.
+  skippedFiles: v.optional(v.array(v.string())),
+  skippedCount: v.optional(v.number()),
 });
+
+/** What an owner sets on a bot (ADR 0017); limits in src/features/bots/limits.ts. */
+export const botFieldsValidator = v.object({
+  name: v.string(),
+  // A glyph name; the UI falls back to a default for one it doesn't know.
+  mark: v.optional(v.string()),
+  instructions: v.string(),
+  /** `keyId` means the owner's own key; without it the platform runs the model. */
+  model: v.object({ keyId: v.optional(v.id("aiProviderKeys")), modelId: v.string() }),
+  // Allowlists, bounded by what the project has. A name or id that no longer resolves grants nothing.
+  toolNames: v.array(v.string()),
+  skillKeys: v.array(v.string()),
+  connectionIds: v.array(v.id("projectConnections")),
+  creditsPerRun: v.number(),
+  creditsPerDay: v.number(),
+  enabled: v.boolean(),
+});
+
+/** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
+export const botRunStoppedByValidator = v.union(
+  v.literal("owner"),
+  v.literal("user_message"),
+  v.literal("limit"),
+);
+
+/** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
+export const sealedKeyFields = {
+  secretRef: v.string(),
+  kekProvider: v.string(),
+  kekKeyId: v.string(),
+  wrappedDek: v.string(),
+  ciphertext: v.string(),
+  iv: v.string(),
+  authTag: v.string(),
+
+  // Last four characters only, e.g. "••••3f2a".
+  maskedPreview: v.string(),
+  // First 12 hex chars of a KEK-keyed HMAC of the key, set on save (#614).
+  // Keys saved before it have none; pickers then fall back to maskedPreview.
+  fingerprint: v.optional(v.string()),
+};
+
+export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
+
+/** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
+export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
 
 export default defineSchema({
   /**
@@ -338,6 +399,8 @@ export default defineSchema({
   users: defineTable({
     clerkUserId: v.string(),
     email: v.optional(v.string()),
+    /** Clerk's status for `email` itself, from the webhook. Unset: not known yet. */
+    emailVerified: v.optional(v.boolean()),
     name: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
@@ -363,6 +426,8 @@ export default defineSchema({
         v.literal("failed"),
       ),
     ),
+    // Why the last import failed, when it can say.
+    importError: v.optional(v.string()),
     exportStatus: v.optional(
       v.union(
         v.literal("exporting"),
@@ -395,6 +460,9 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // Absent means the owner's default connection, then Codenaya's account.
+    // May outlive its connection; `sandboxConnections.resolve` reports that.
+    sandboxChoice: v.optional(sandboxChoiceValidator),
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
@@ -408,6 +476,12 @@ export default defineSchema({
     shareCheckpointId: v.optional(v.id("checkpoints")),
     shareKeepLiveMinutes: v.optional(v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60))),
     shareKeepLiveUntil: v.optional(v.number()),
+    // Set when the owner chose "Continue anyway" on the share link's secret scan:
+    // digests of the accepted findings, at most MAX_FINDINGS (share-findings.ts),
+    // or null when the project was too large to scan. Never the values.
+    shareSecretScanAcknowledged: v.optional(
+      v.object({ at: v.number(), findings: v.union(v.array(v.string()), v.null()) }),
+    ),
     publicPreview: v.optional(v.object({
       lease: v.string(), revision: v.string(), desiredRevision: v.optional(v.string()), until: v.number(),
       sandboxId: v.optional(v.string()), url: v.optional(v.string()),
@@ -494,6 +568,8 @@ export default defineSchema({
     projectId: v.id("projects"),
     title: v.string(),
     updatedAt: v.number(),
+    // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
+    botId: v.optional(v.id("bots")),
   }).index("by_project", ["projectId"]),
 
   messages: defineTable({
@@ -566,6 +642,56 @@ export default defineSchema({
     .index("by_message_and_taskId", ["messageId", "taskId"])
     .index("by_project", ["projectId"])
     .index("by_ownerId_and_platform_and_status", ["ownerId", "platform", "status"]),
+
+  // ─── Bots (ADR 0017) ───
+  bots: defineTable(botFieldsValidator.extend({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // Back to 0 after a completed run, and when the owner switches the bot on again.
+    consecutiveFailures: v.number(),
+    // The owner's last edit; a run compares it to notice a changed bot.
+    updatedAt: v.number(),
+  })).index("by_projectId", ["projectId"]),
+
+  /**
+   * One row per admitted bot run: the limits are counted here and a run is
+   * stopped here. The run itself is an ordinary assistant message. Rows outlive
+   * their bot, and go with the project.
+   */
+  botRuns: defineTable({
+    botId: v.id("bots"),
+    botName: v.string(),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // One start per bot and key, however often it is retried.
+    dedupeKey: v.string(),
+    // The run that handed work to this one, and the first run of the chain; both unset on that first run.
+    parentRunId: v.optional(v.id("botRuns")),
+    rootRunId: v.optional(v.id("botRuns")),
+    depth: v.number(),
+    // "running" from admission on; the other three are final.
+    status: v.union(
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed"),
+      v.literal("stopped"),
+    ),
+    stoppedBy: v.optional(botRunStoppedByValidator),
+    error: v.optional(v.string()),
+    endedAt: v.optional(v.number()),
+    // The bot's per-run cap at admission; counts toward its daily credits.
+    reservedCredits: v.number(),
+    // Set once the run's conversation and assistant message exist.
+    conversationId: v.optional(v.id("conversations")),
+    messageId: v.optional(v.id("messages")),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
+    .index("by_ownerId_and_status", ["ownerId", "status"])
+    .index("by_projectId_and_status", ["projectId", "status"])
+    .index("by_rootRunId", ["rootRunId"])
+    .index("by_conversationId", ["conversationId"])
+    .index("by_messageId", ["messageId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a
   // message can only attach its sender's own images. Deleted with the project.
@@ -829,20 +955,8 @@ export default defineSchema({
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
 
-    secretRef: v.string(),
-    kekProvider: v.string(),
-    kekKeyId: v.string(),
-    wrappedDek: v.string(),
-    ciphertext: v.string(),
-    iv: v.string(),
-    authTag: v.string(),
-
-    // Last four characters only, e.g. "••••3f2a".
-    maskedPreview: v.string(),
-    // First 12 hex chars of a KEK-keyed HMAC of the key, set on save (#614).
-    // Keys saved before it have none; pickers then fall back to maskedPreview.
-    fingerprint: v.optional(v.string()),
-    status: v.union(v.literal("active"), v.literal("invalid")),
+    ...sealedKeyFields,
+    status: keyStatusValidator,
     statusMessage: v.optional(v.string()),
     lastTestedAt: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
@@ -851,6 +965,30 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_and_provider", ["userId", "provider"]),
+
+  /**
+   * A user's own sandbox provider account, sealed like `aiProviderKeys`. Rows
+   * with `removingAt` can't be used any more; they keep the key only so the
+   * sandboxes still running on that account can be stopped.
+   */
+  sandboxConnections: defineTable({
+    userId: v.string(),
+    provider: v.literal("e2b"),
+    label: v.string(),
+    // The provider's workspace name, for providers that have one. Not secret.
+    workspace: v.optional(v.string()),
+    ...sealedKeyFields,
+    status: keyStatusValidator,
+    errorCode: v.optional(v.string()),
+    isDefault: v.boolean(),
+    lastTestedAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    removingAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId_and_removingAt", ["userId", "removingAt"])
+    .index("by_removingAt", ["removingAt"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one
@@ -1410,7 +1548,7 @@ export default defineSchema({
   /** "Notify me when Pro launches" sign-ups (#250), one row per email. */
   proWaitlist: defineTable({
     email: v.string(),
-    /** Clerk user id, when the visitor was signed in. */
+    /** Clerk user id, when `email` is one of that user's verified addresses. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
   })

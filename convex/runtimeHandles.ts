@@ -176,7 +176,7 @@ export const listRevokedHandles = query({
     projectId: v.optional(v.id("projects")),
     sandboxId: v.optional(v.string()),
   },
-  returns: v.array(v.object({ _id: v.id("runtimeHandles"), sandboxId: v.string() })),
+  returns: v.array(v.object({ _id: v.id("runtimeHandles"), _creationTime: v.number(), sandboxId: v.string() })),
   handler: async (ctx, { internalKey, projectId, sandboxId }) => {
     validateInternalKey(internalKey);
     const pages = await Promise.all(
@@ -195,7 +195,7 @@ export const listRevokedHandles = query({
         return handles.withIndex("by_state", (q) => q.eq("state", state)).take(SWEEP_BATCH);
       }),
     );
-    return pages.flat().map(({ _id, sandboxId }) => ({ _id, sandboxId }));
+    return pages.flat().map(({ _id, _creationTime, sandboxId }) => ({ _id, _creationTime, sandboxId }));
   },
 });
 

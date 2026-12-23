@@ -1,4 +1,5 @@
-import { parseProviderConfig } from "./config";
+import { createBlaxelProvider } from "./blaxel";
+import { isProviderConfigured, parseProviderConfig } from "./config";
 import { createE2bProvider } from "./e2b";
 import { createProviderCooldown, createWithFailover } from "./failover";
 import type { FanoutHealth } from "./fanout";
@@ -9,13 +10,20 @@ import { type CreateOptions, PROVIDER_IDS, type ProviderId, type Sandbox, Sandbo
  * The adapter for `id`. Throws SandboxConfigError when the provider has no key,
  * so an unconfigured provider stays dark. The key is read per call, never at
  * module load, so `next build` works without it.
+ *
+ * `account` is the one a parsed id names. These are our accounts only, so naming
+ * any other is refused rather than opened with our key.
  */
-export const getProvider = (id: ProviderId): SandboxProvider => {
+export const getProvider = (id: ProviderId, account?: string): SandboxProvider => {
+  if (account !== undefined) throw new SandboxConfigError("This sandbox runs on a connected account, which can't be opened yet");
   switch (id) {
     case "e2b": {
-      const apiKey = process.env.E2B_API_KEY?.trim();
-      if (!apiKey) throw new SandboxConfigError("E2B_API_KEY is not set");
-      return createE2bProvider(apiKey);
+      if (!isProviderConfigured("e2b")) throw new SandboxConfigError("E2B_API_KEY is not set");
+      return createE2bProvider(process.env.E2B_API_KEY!.trim());
+    }
+    case "blaxel": {
+      if (!isProviderConfigured("blaxel")) throw new SandboxConfigError("BL_API_KEY and BL_WORKSPACE must be set");
+      return createBlaxelProvider();
     }
   }
 };
@@ -38,7 +46,7 @@ export const getDefaultProviderOrNull = () => {
  * count toward the cap, get killed with their project and can be looked up.
  */
 export const getConfiguredProviders = (config = parseProviderConfig()) =>
-  PROVIDER_IDS.filter((id) => config.configured[id]).map(getProvider);
+  PROVIDER_IDS.filter((id) => config.configured[id]).map((id) => getProvider(id));
 
 /** Whether more than one provider may host a new sandbox, so ids must carry their prefix. */
 export const isMultiProvider = (config = parseProviderConfig()) => config.fallbacks.length > 0;
@@ -47,7 +55,7 @@ export const isMultiProvider = (config = parseProviderConfig()) => config.fallba
 const cooldown = createProviderCooldown();
 
 /** What the cap, kill and lookup fan-outs need to tolerate a failing non-primary provider. */
-export const fanoutHealth = (config = parseProviderConfig()): FanoutHealth => ({ primary: config.primary, cooldown });
+export const fanoutHealth = (config = parseProviderConfig()): FanoutHealth => ({ primary: config.primary, fallbacks: config.fallbacks, cooldown });
 
 /**
  * A new sandbox on SANDBOX_PROVIDER. With SANDBOX_PROVIDER_FALLBACKS set, through
@@ -55,7 +63,7 @@ export const fanoutHealth = (config = parseProviderConfig()): FanoutHealth => ({
  */
 export const createSandbox = (opts: CreateOptions, onNotice?: (notice: string) => void, config = parseProviderConfig()) =>
   isMultiProvider(config)
-    ? createWithFailover(opts, { providers: selectProviders(config, cooldown).map(getProvider), cooldown, onNotice })
+    ? createWithFailover(opts, { providers: selectProviders(config, cooldown).map((id) => getProvider(id)), cooldown, onNotice })
     : getProvider(config.primary).create(opts);
 
 /**

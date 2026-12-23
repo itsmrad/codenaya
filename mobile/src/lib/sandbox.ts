@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { API_URL } from "./env";
 import { authHeaders } from "./http";
-import { BOOT_OUT_OF_TIME, type BootPhase, afterBootStream, buildFlatFileList, getChangedFiles, isBootPhase } from "./shared";
+import { BOOT_OUT_OF_TIME, type BootPhase, afterBootStream, buildFlatFileList, getChangedFiles, getRemovedPaths, isBootPhase } from "./shared";
 
 export type SandboxStatus = "idle" | "booting" | "installing" | "running" | "error";
 
@@ -39,8 +39,11 @@ export function useSandbox({
   /** Stopped by the user: the sandbox is killed and stays down until started again. */
   const [stopped, setStopped] = useState(false);
   const sandboxId = useRef<string | null>(null);
-  /** Path → content the sandbox already has, so a sync sends only real edits. */
-  const synced = useRef(new Map<string, string>());
+  /**
+   * Path → content the sandbox already has, so a sync sends only real edits.
+   * Undefined after a failed sync, so the next one sends it again.
+   */
+  const synced = useRef(new Map<string, string | undefined>());
   const syncing = useRef(Promise.resolve());
 
   const call = async (path: string, method: string, body?: unknown, signal?: AbortSignal) =>
@@ -65,7 +68,7 @@ export function useSandbox({
       setPreviewUrl(null);
       setError(null);
       const flat = buildFlatFileList(files);
-      synced.current = new Map(flat.map((file) => [file.path, file.content]));
+      synced.current = new Map<string, string | undefined>(flat.map((file) => [file.path, file.content]));
 
       // A boot that runs out of server time continues on the same sandbox (#492).
       let resumeSandboxId: string | undefined;
@@ -134,15 +137,28 @@ export function useSandbox({
     const id = sandboxId.current;
     if (!id || !files || status !== "running") return;
     const timer = setTimeout(() => {
-      const changed = getChangedFiles(buildFlatFileList(files), synced.current);
-      if (changed.length === 0) return;
-      for (const file of changed) synced.current.set(file.path, file.content);
-      syncing.current = syncing.current
-        .then(() => call(`/api/sandbox/${id}`, "PATCH", { files: changed, installCommand: settings?.installCommand }))
-        .then(
-          () => undefined,
-          () => undefined,
+      syncing.current = syncing.current.then(async () => {
+        if (sandboxId.current !== id) return;
+        // Compared after earlier syncs finish, so none is recorded before the server confirms it.
+        const flat = buildFlatFileList(files);
+        const changed = getChangedFiles(flat, synced.current);
+        const removed = getRemovedPaths(flat, synced.current);
+        if (changed.length === 0 && removed.length === 0) return;
+        const ok = await call(`/api/sandbox/${id}`, "PATCH", {
+          files: changed,
+          removed: removed.length > 0 ? removed : undefined,
+          installCommand: settings?.installCommand,
+        }).then(
+          (response) => response.ok,
+          () => false,
         );
+        if (sandboxId.current !== id) return;
+        for (const file of changed) synced.current.set(file.path, ok ? file.content : undefined);
+        for (const path of removed) {
+          if (ok) synced.current.delete(path);
+          else synced.current.set(path, undefined);
+        }
+      });
     }, 300);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `call` only reads the latest token

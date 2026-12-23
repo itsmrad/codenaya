@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { useProjectCommands } from "@/lib/command-palette";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
@@ -120,7 +121,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const postGithub = async <T,>(url: string, json: object, failed: string) => {
     setGithubNotLinked(false);
     try {
-      return await ky.post(url, { json }).json<T>();
+      return await ky.post(url, { json, timeout: SERVER_ROUTE_TIMEOUT_MS }).json<T>();
     } catch (error) {
       if (error instanceof HTTPError) {
         // A proxy or a crash can answer with HTML.
@@ -242,7 +243,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     if (exportStatus === "completed" && exportRepoUrl && !githubSync) {
       return (
         <div className="flex flex-col items-center gap-3">
-          <CheckCircle2Icon className="size-6 text-emerald-500" />
+          <CheckCircle2Icon className="size-6 text-success" />
           <p className="text-sm font-medium">Repository created</p>
           <p className="text-xs text-muted-foreground text-center">
             Your project has been exported to GitHub.
@@ -271,7 +272,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     if (exportStatus === "failed") {
       return (
         <div className="flex flex-col items-center gap-3">
-          <XCircleIcon className="size-6 text-rose-500" />
+          <XCircleIcon className="size-6 text-destructive" />
           <p className="text-sm font-medium">
             {githubSync ? "Unable to sync" : "Unable to export"}
           </p>
@@ -505,10 +506,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       return <LoaderIcon className="size-3.5 animate-spin" />;
     }
     if (exportStatus === "completed") {
-      return <CheckCheckIcon className="size-3.5 text-emerald-500" />;
+      return <CheckCheckIcon className="size-3.5 text-success" />;
     }
     if (exportStatus === "failed") {
-      return <XCircleIcon className="size-3.5 text-red-500" />;
+      return <XCircleIcon className="size-3.5 text-destructive" />;
     }
     return <FaGithub className="size-3.5" />;
   };

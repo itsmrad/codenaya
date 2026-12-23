@@ -1,0 +1,155 @@
+// @vitest-environment edge-runtime
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+
+import { MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
+import { api } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import schema from "./schema";
+
+const modules = import.meta.glob("./**/*.ts");
+const ALICE = "user_alice";
+const BOB = "user_bob";
+
+const setup = () => {
+  const t = convexTest(schema, modules);
+  return { t, alice: t.withIdentity({ subject: ALICE }), bob: t.withIdentity({ subject: BOB }) };
+};
+type T = ReturnType<typeof setup>["t"];
+
+const code = (expected: string) => ({ data: { code: expected } });
+
+const FIELDS = {
+  name: "Tidy",
+  instructions: "Tidy up the code",
+  model: { modelId: "auto" },
+  toolNames: ["readFiles", "editFile"],
+  skillKeys: [] as string[],
+  connectionIds: [] as Id<"projectConnections">[],
+  creditsPerRun: 5,
+  creditsPerDay: 1_000,
+  enabled: true,
+};
+
+const addProject = (t: T, ownerId = ALICE) =>
+  t.run((ctx) => ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 1 }));
+
+/** A bot in a project of its own. */
+const addBot = async (t: T, ownerId = ALICE, fields: Partial<typeof FIELDS> = {}) => {
+  const projectId = await addProject(t, ownerId);
+  const botId = await t
+    .withIdentity({ subject: ownerId })
+    .mutation(api.bots.create, { projectId, ...FIELDS, ...fields });
+  return { projectId, botId };
+};
+
+const getBot = (t: T, botId: Id<"bots">) => t.run((ctx) => ctx.db.get("bots", botId)) as Promise<Doc<"bots">>;
+
+describe("bots", () => {
+  test("the owner creates, reads, changes and deletes a bot", async () => {
+    const { t, alice } = setup();
+    const { projectId, botId } = await addBot(t, ALICE, { name: "  Tidy  ", toolNames: ["readFiles", "readFiles"] });
+    expect(await alice.query(api.bots.get, { botId })).toMatchObject({
+      name: "Tidy", toolNames: ["readFiles"], ownerId: ALICE, projectId, consecutiveFailures: 0,
+    });
+
+    await alice.mutation(api.bots.update, { botId, name: "Sweeper", mark: "snail", enabled: false });
+    expect(await alice.query(api.bots.list, { projectId })).toMatchObject([
+      { _id: botId, name: "Sweeper", mark: "snail", enabled: false, instructions: FIELDS.instructions },
+    ]);
+
+    await alice.mutation(api.bots.remove, { botId });
+    expect(await alice.query(api.bots.list, { projectId })).toEqual([]);
+    await expect(alice.query(api.bots.get, { botId })).rejects.toMatchObject(code("NOT_FOUND"));
+  });
+
+  test("another user is refused on every bot function, and so is a signed-out one", async () => {
+    const { t, bob } = setup();
+    const { projectId, botId } = await addBot(t);
+
+    const calls = (as: Pick<T, "query" | "mutation">) => [
+      () => as.query(api.bots.list, { projectId }),
+      () => as.query(api.bots.get, { botId }),
+      () => as.mutation(api.bots.create, { projectId, ...FIELDS }),
+      () => as.mutation(api.bots.update, { botId, name: "Mine" }),
+      () => as.mutation(api.bots.remove, { botId }),
+    ];
+    for (const call of calls(bob)) {
+      await expect(call()).rejects.toMatchObject({ data: { code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) } });
+    }
+    for (const call of calls(t)) {
+      await expect(call()).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    }
+    expect(await getBot(t, botId)).toMatchObject({ name: "Tidy" });
+  });
+
+  test("create and update refuse invalid fields", async () => {
+    const { t, alice } = setup();
+    const { projectId, botId } = await addBot(t);
+    for (const change of [{ name: "   " }, { toolNames: ["delegateTasks"] }, { creditsPerRun: 0 }, { model: { modelId: "" } }]) {
+      await expect(alice.mutation(api.bots.create, { projectId, ...FIELDS, ...change })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+      await expect(alice.mutation(api.bots.update, { botId, ...change })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    }
+    // Checked against the stored run cap of 5.
+    await expect(alice.mutation(api.bots.update, { botId, creditsPerDay: 4 })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+  });
+
+  test("a bot's key, skills and connections must be the owner's and in that project", async () => {
+    const { t, alice } = setup();
+    const { projectId, botId } = await addBot(t);
+    const otherProject = await addProject(t);
+    const seeded = await t.run(async (ctx) => {
+      const sealed = {
+        kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…",
+      };
+      const key = (userId: string) => ctx.db.insert("aiProviderKeys", {
+        userId, provider: "custom", label: "Key", modelIds: ["my-model"], secretRef: `ref-${userId}`,
+        ...sealed, status: "active", createdAt: 1, updatedAt: 1,
+      });
+      const skill = (ownerId: string, project?: Id<"projects">) => ctx.db.insert("skills", {
+        ownerId, projectId: project, name: "s", description: "d", body: "b", source: "user", updatedAt: 1,
+      });
+      const link = async (project: Id<"projects">) => ctx.db.insert("projectConnections", {
+        projectId: project, ownerId: ALICE, enabled: true, readOnly: true, providerScope: {}, writeApproved: false,
+        createdAt: 1, updatedAt: 1,
+        userConnectionId: await ctx.db.insert("userConnections", {
+          userId: ALICE, providerId: "p", label: "L", authMode: "none", serverUrl: "https://example.com", status: "active",
+          credentialRef: "r", ...sealed, scopes: [], createdAt: 1, updatedAt: 1,
+        }),
+      });
+      return {
+        myKey: await key(ALICE), bobsKey: await key(BOB),
+        mySkill: await skill(ALICE, projectId), librarySkill: await skill(ALICE),
+        otherSkill: await skill(ALICE, otherProject), bobsSkill: await skill(BOB),
+        myLink: await link(projectId), otherLink: await link(otherProject),
+      };
+    });
+    const update = (change: Partial<typeof FIELDS> & { model?: Doc<"bots">["model"] }) =>
+      alice.mutation(api.bots.update, { botId, ...change });
+
+    const skillKeys = [`user:${seeded.mySkill}`, `user:${seeded.librarySkill}`];
+    await update({ model: { keyId: seeded.myKey, modelId: "my-model" }, skillKeys, connectionIds: [seeded.myLink] });
+    expect(await getBot(t, botId)).toMatchObject({ skillKeys, connectionIds: [seeded.myLink] });
+
+    await expect(update({ model: { keyId: seeded.bobsKey, modelId: "my-model" } })).rejects.toMatchObject(code("NOT_FOUND"));
+    await expect(update({ model: { keyId: seeded.myKey, modelId: "other-model" } })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    for (const id of [seeded.otherSkill, seeded.bobsSkill]) {
+      await expect(update({ skillKeys: [`user:${id}`] })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    }
+    await expect(update({ connectionIds: [seeded.otherLink] })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+
+    // A pick removed since doesn't block other edits.
+    await t.run((ctx) => ctx.db.delete("projectConnections", seeded.myLink));
+    await update({ name: "Renamed" });
+    expect(await getBot(t, botId)).toMatchObject({ name: "Renamed", connectionIds: [seeded.myLink] });
+  });
+
+  test("a project holds MAX_BOTS_PER_PROJECT bots", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await addBot(t);
+    for (let i = 1; i < MAX_BOTS_PER_PROJECT; i++) await alice.mutation(api.bots.create, { projectId, ...FIELDS });
+    await expect(alice.mutation(api.bots.create, { projectId, ...FIELDS })).rejects.toMatchObject(code("LIMIT_EXCEEDED"));
+    expect(await alice.query(api.bots.list, { projectId })).toHaveLength(MAX_BOTS_PER_PROJECT);
+  });
+});

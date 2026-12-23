@@ -62,7 +62,7 @@ export const ProjectIdLayout = ({
             preferredSize={DEFAULT_CONVERSATION_SIDEBAR_WIDTH}
           >
             <div className="h-full pr-1 box-border">
-              <div className="h-full rounded-xl bg-card border border-border/60 shadow-[0_1px_3px_rgba(0,0,0,0.12),0_0_0_1px_rgba(0,0,0,0.04)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.4),0_0_0_1px_rgba(255,255,255,0.03)] flex flex-col overflow-hidden relative">
+              <div className="h-full rounded-xl bg-card border border-border/60 shadow-card flex flex-col overflow-hidden relative">
                 {/* Compact widths show the chat as a tab inside ProjectIdView instead. */}
                 {!isCompact && <ConversationSidebar projectId={projectId} />}
               </div>

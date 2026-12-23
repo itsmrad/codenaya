@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { NonRetriableError } from "inngest";
 import { Octokit, RequestError } from "octokit";
 import { NextResponse } from "next/server";
 
@@ -10,6 +9,7 @@ import {
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import { userMessage } from "@/features/projects/server/user-error";
 import { parseJsonBody } from "@/lib/parse-json-body";
 import {
   GITHUB_PR_DRAFT_RATE_LIMIT,
@@ -58,8 +58,9 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     // Ours are written for the user; anything else is a real failure.
-    if (error instanceof NonRetriableError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    const message = error instanceof Error ? userMessage(error) : undefined;
+    if (message) {
+      return NextResponse.json({ error: message }, { status: 409 });
     }
     // Rate limits and outages, which `explainGithubError` leaves as they are.
     if (error instanceof RequestError) {

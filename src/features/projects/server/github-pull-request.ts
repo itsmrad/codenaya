@@ -4,16 +4,20 @@
  * merge, never a force-push.
  */
 import { RequestError, type Octokit } from "octokit";
-import { NonRetriableError } from "inngest";
 
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import { convex } from "@/lib/convex-client";
+import { getAppError } from "@/lib/convex-error";
+import { userError } from "./user-error";
+
+import { api } from "../../../../convex/_generated/api";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_SYNC_BRANCH } from "../constants";
 import { PR_BODY_MAX } from "../pull-request";
 
 export type GithubSync = NonNullable<Doc<"projects">["githubSync"]>;
 
 export const nothingToSend = (where: string) =>
-  new NonRetriableError(`Nothing to send: ${where} already has these files.`);
+  userError(`Nothing to send: ${where} already has these files.`);
 
 /** The branch's head commit, or null when there is no such branch. */
 export async function branchHead(octokit: Octokit, owner: string, repo: string, branch: string) {
@@ -26,14 +30,67 @@ export async function branchHead(octokit: Octokit, owner: string, repo: string, 
   }
 }
 
+/** Saves the sync state unless it is no longer `expected`; false when it isn't. */
+export async function saveGithubSync(
+  internalKey: string,
+  projectId: Id<"projects">,
+  githubSync: GithubSync,
+  expected: GithubSync
+) {
+  try {
+    await convex.mutation(api.system.setGithubSync, { internalKey, projectId, githubSync, expected });
+    return true;
+  } catch (error) {
+    if (getAppError(error)?.code === "CONFLICT") return false;
+    throw error;
+  }
+}
+
+export async function readGithubSync(internalKey: string, projectId: Id<"projects">) {
+  const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+  if (!project?.githubSync) {
+    throw userError("Project is not linked to a GitHub repository");
+  }
+  return project.githubSync;
+}
+
+/**
+ * Settles the stored sync state and saves the outcome. When something else
+ * saved first, that state is read and settled instead. The same object when
+ * nothing changed.
+ */
+export async function settleStoredSync(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">,
+  sync: GithubSync
+): Promise<GithubSync> {
+  const settled = await settlePullRequest(octokit, sync);
+  if (settled === sync || (await saveGithubSync(internalKey, projectId, settled, sync))) return settled;
+  return settleStoredSync(octokit, internalKey, projectId, await readGithubSync(internalKey, projectId));
+}
+
 /**
  * The sync state once GitHub's answer about the open pull request is known.
  * The same object while there is none or it is still open.
  */
-export async function settlePullRequest(octokit: Octokit, sync: GithubSync): Promise<GithubSync> {
+async function settlePullRequest(octokit: Octokit, sync: GithubSync): Promise<GithubSync> {
+  const [owner, repo] = sync.repo.split("/");
+  const { opening, ...rest } = sync;
+  if (opening) {
+    const { data } = await octokit.rest.pulls.list({
+      owner,
+      repo,
+      head: `${owner}:${opening.branch}`,
+      state: "all",
+      per_page: 1,
+    });
+    // Not there (yet): the job may still be at it, so its note stays.
+    if (data.length === 0) return sync;
+    sync = { ...rest, pullRequest: { number: data[0].number, url: data[0].html_url, ...opening } };
+  }
   const record = sync.pullRequest;
   if (!record) return sync;
-  const [owner, repo] = sync.repo.split("/");
   const { data: pull } = await octokit.rest.pulls.get({ owner, repo, pull_number: record.number });
   if (pull.state === "open") return sync;
 
@@ -61,17 +118,17 @@ export async function assertCanOpenPullRequest(octokit: Octokit, sync: GithubSyn
   const [owner, repo] = sync.repo.split("/");
   const { data } = await octokit.rest.repos.get({ owner, repo });
   if (data.archived) {
-    throw new NonRetriableError(
+    throw userError(
       `${sync.repo} is archived, so GitHub won't accept changes. Unarchive it on GitHub, then try again.`
     );
   }
   if (data.permissions && !data.permissions.push) {
-    throw new NonRetriableError(
+    throw userError(
       `Your GitHub account can't write to ${sync.repo}. Ask for write access, then try again.`
     );
   }
   if ((await branchHead(octokit, owner, repo, sync.branch)) === null) {
-    throw new NonRetriableError(
+    throw userError(
       `The ${sync.branch} branch no longer exists on ${sync.repo}, so there is nothing to open a pull request against.`
     );
   }
@@ -79,7 +136,7 @@ export async function assertCanOpenPullRequest(octokit: Octokit, sync: GithubSyn
   if (!sync.pullRequest && sync.syncBranchSha) {
     const open = await findOpenPullRequest(octokit, owner, repo, GITHUB_SYNC_BRANCH, sync.branch);
     if (open) {
-      throw new NonRetriableError(
+      throw userError(
         `A pull request from ${GITHUB_SYNC_BRANCH} already exists: ${open.html_url}. Use Push changes to add to it, or merge or close it first.`
       );
     }
@@ -131,7 +188,7 @@ export async function publishPullRequest(octokit: Octokit, prepared: PreparedPul
   if (record) {
     const { data: pull } = await octokit.rest.pulls.get({ owner, repo, pull_number: record.number });
     if (pull.state !== "open") {
-      throw new NonRetriableError(
+      throw userError(
         `Pull request #${record.number} was closed while sending. Try again to open a new one.`
       );
     }
@@ -176,7 +233,7 @@ async function moveOwnBranch(
   if (current === head) return;
 
   if (!record) {
-    const taken = new NonRetriableError(
+    const taken = userError(
       `The branch name ${branch} is already taken on GitHub. Try again to use a new one.`
     );
     if (current !== null) throw taken;
@@ -189,7 +246,7 @@ async function moveOwnBranch(
     return;
   }
 
-  const moved = new NonRetriableError(
+  const moved = userError(
     `The ${branch} branch has commits made on GitHub. Merge or close pull request #${record.number}, pull, then try again.`
   );
   if (current !== record.headSha) throw moved;
@@ -207,7 +264,7 @@ async function moveOwnBranch(
  */
 export function explainGithubError(error: unknown, repo: string): unknown {
   if (!(error instanceof RequestError)) return error;
-  const final = (message: string) => new NonRetriableError(message);
+  const final = (message: string) => userError(message);
 
   if (error.status === 401) {
     return final("GitHub rejected your sign-in. Reconnect GitHub in your account settings.");
@@ -215,6 +272,12 @@ export function explainGithubError(error: unknown, repo: string): unknown {
   if (error.status === 404) {
     return final(
       `${repo} wasn't found on GitHub. It may have been renamed or deleted, or your account lost access.`
+    );
+  }
+  // GitHub understood the request and said no; the same one again won't pass.
+  if (error.status === 422) {
+    return final(
+      `GitHub refused these changes on ${repo}. Check the repository's rules for branches and pull requests, then try again.`
     );
   }
   if (error.status !== 403 || error.response?.headers["x-ratelimit-remaining"] === "0") {

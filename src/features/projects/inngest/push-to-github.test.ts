@@ -2,12 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getFunctionName } from "convex/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   query: vi.fn(),
   kyGet: vi.fn(),
+  scanEnv: [] as object[],
   github: {} as Record<string, (args: never) => unknown>,
 }));
 
@@ -18,7 +19,7 @@ vi.mock("@/features/projects/server/github-token", () => ({
   requireJobGithubToken: async () => "gho_test",
 }));
 vi.mock("@/features/security/server/scan-stored-project", () => ({
-  storedScanEnv: async () => [],
+  storedScanEnv: async () => mocks.scanEnv,
 }));
 vi.mock("ky", () => ({ default: { get: mocks.kyGet } }));
 vi.mock("octokit", () => ({
@@ -41,6 +42,7 @@ vi.mock("@/inngest/client", () => ({
 
 import { RequestError } from "octokit";
 import { gitBlobSha, pushToGithub } from "./push-to-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 /** A small in-memory GitHub: commits, trees as path → blob SHA, and refs. */
 function fakeGithub(files: Record<string, string>) {
@@ -341,6 +343,46 @@ describe("pushToGithub (#343)", () => {
     ]);
   });
 
+  describe("a secret in a prompt or summary", () => {
+    const key = `ghp_${"aB3dE6gH9jK2mN5pQ8sT1vW4"}`;
+    const messages = (gh: ReturnType<typeof fakeGithub>) => gh.log("main").map((commit) => commit.message);
+    afterEach(() => {
+      mocks.scanEnv = [];
+    });
+
+    it.each([
+      ["one commit per run", "cp2", 2],
+      ["one commit for all runs", null, 1],
+    ])("stays out of the message with %s", async (_, checkpointId, commits) => {
+      const gh = fakeGithub({ "index.html": "v1" });
+      project({
+        runs: [
+          { prompt: `Use ${key}`, summary: "- Done", checkpointId: null },
+          { prompt: "Add a footer", summary: `- Footer with ${key}`, checkpointId },
+        ],
+        checkpoints: { cp2: { "index.html": "v2" } },
+        files: { "index.html": "v3" },
+      });
+
+      await runJob();
+
+      expect(messages(gh)).toHaveLength(commits);
+      expect(messages(gh).join("\n")).not.toContain(key);
+      expect(messages(gh).join("\n")).toContain("Add a footer");
+    });
+
+    it("is not assumed because of how an env var is named", async () => {
+      // A finding of its own (`env:…`), which says nothing about the text.
+      mocks.scanEnv = [{ key: "VITE_APP_SECRET", value: "not-in-the-text", visibility: "public" }];
+      const gh = fakeGithub({ "index.html": "v1" });
+      project({ runs: [{ prompt: "Make it blue", summary: "- Blue", checkpointId: null }], files: { "index.html": "v2" } });
+
+      await runJob();
+
+      expect(messages(gh)).toEqual(["Make it blue\n\n- Blue"]);
+    });
+  });
+
   it("commits manual edits without runs, and moves nothing when nothing changed", async () => {
     const gh = fakeGithub({ "index.html": "v1" });
     project({ runs: [], files: { "index.html": "by hand" } });
@@ -413,11 +455,14 @@ describe("pushToGithub (#343)", () => {
     expect(gh.log("main")).toEqual([]);
     expect(mocks.github.createTree).not.toHaveBeenCalled();
     await (pushToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config.onFailure({
-      event: { data: { event: { data: { projectId: "p1" } } } }, error,
+      event: { data: { event: { data: { projectId: "p1" } } } },
+      error: asOnFailureReceives(error, { fromStep: true }),
       step: { run: (_name: string, fn: () => unknown) => fn() },
     });
-    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ status: "failed", error: error.message });
-
+    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      status: "failed",
+      error: expect.stringMatching(/^GitHub returned an incomplete file listing/),
+    });
   });
 
   it("downloads and uploads a binary used at two paths once", async () => {
@@ -455,19 +500,22 @@ describe("pushToGithub onFailure", () => {
   });
 
   it("shows the user why a push stopped", async () => {
-    const error = Object.assign(new Error("Merge its pull request"), { name: "NonRetriableError" });
-    await onFailure(error);
+    mocks.query.mockResolvedValue(null);
+    const error = await runJob().then(() => undefined, (failure: unknown) => failure);
+    mocks.mutation.mockClear();
+
+    await onFailure(asOnFailureReceives(error, { fromStep: true }));
 
     expect(mocks.mutation.mock.calls[0][1]).toEqual({
       internalKey: "test-key",
       projectId: "p1",
       status: "failed",
-      error: "Merge its pull request",
+      error: "Project is not linked to a GitHub repository",
     });
   });
 
   it("keeps other errors out of the UI", async () => {
-    await onFailure(new Error("socket hang up"));
+    await onFailure(asOnFailureReceives(new Error("socket hang up"), { fromStep: true }));
 
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ status: "failed", error: undefined });
   });

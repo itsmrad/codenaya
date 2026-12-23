@@ -6,6 +6,7 @@ import { MAX_FILE_NAME_LENGTH, codeText, parseJsonBody, promptText } from "@/lib
 
 import { getFirecrawl } from "@/lib/firecrawl";
 import { MAX_SCRAPED_CHARS, MAX_SCRAPE_URLS } from "@/lib/scrape-limits";
+import { QUICK_EDIT_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { withEditorModel } from "@/features/ai-providers/server/editor-model";
 import { isSecretPath } from "../../../../convex/secretFiles";
 import {
@@ -56,6 +57,10 @@ If the instruction is unclear or cannot be applied, return the original code unc
 </instructions>`;
 
 export async function POST(request: Request) {
+  // One limit for the page scrapes and the model together, under the browser's
+  // own, and no model call once the client has left.
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(QUICK_EDIT_TIMEOUT_MS - 2_000)]);
+
   try {
     const { userId, unauthorized } = await requireUserId();
 
@@ -96,6 +101,7 @@ export async function POST(request: Request) {
             try {
               const result = await firecrawl.scrape(url, {
                 formats: ["markdown"],
+                timeout: 10_000,
               });
 
               if (result.markdown) {
@@ -122,11 +128,13 @@ export async function POST(request: Request) {
         .replace("{instruction}", instruction)
         .replace("{documentation}", documentationContext);
 
+      signal.throwIfAborted();
       const { object } = await generateObject({
         model,
         output: "object",
         schema: quickEditSchema,
         prompt,
+        abortSignal: signal,
       });
 
       return NextResponse.json({ editedCode: object.editedCode });
