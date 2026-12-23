@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, type MutationCtx } from "./_generated/server";
+import { mutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { getOwnedBot } from "./bots";
 import { appError } from "./errors";
@@ -27,7 +27,7 @@ import { BOT_REFUSALS, type BotRefusal } from "../src/features/bots/refusals";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Off unless the deployment sets BOTS_ENABLED to "true". */
-const botsEnabled = () => process.env.BOTS_ENABLED?.trim() === "true";
+export const botsEnabled = () => process.env.BOTS_ENABLED?.trim() === "true";
 
 // ─── Admission ───
 
@@ -161,13 +161,13 @@ const runningOfOwner = (ctx: MutationCtx, ownerId: string) =>
     .withIndex("by_ownerId_and_status", (q) => q.eq("ownerId", ownerId).eq("status", "running"))
     .collect();
 
-const runningInProject = (ctx: MutationCtx, projectId: Id<"projects">) =>
+export const runningInProject = (ctx: QueryCtx | MutationCtx, projectId: Id<"projects">) =>
   ctx.db
     .query("botRuns")
     .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId).eq("status", "running"))
     .collect();
 
-type RunEnd =
+export type RunEnd =
   | { status: "completed" }
   | { status: "failed"; error: string }
   | { status: "stopped"; stoppedBy: typeof botRunStoppedByValidator.type };
@@ -199,9 +199,27 @@ export const stopOwnerBotRuns = async (ctx: MutationCtx, ownerId: string) =>
   stopRuns(ctx, await runningOfOwner(ctx, ownerId));
 
 /**
- * Ends one run from the server. Returns whether this call ended it. Failures in
- * a row switch the bot off; a stopped run counts neither way.
+ * Ends one run, read in the same transaction. Returns whether this call ended
+ * it. Failures in a row switch the bot off; a stopped run counts neither way.
  */
+export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd): Promise<boolean> {
+  const ended = await closeRun(
+    ctx,
+    run,
+    end.status === "failed" ? { ...end, error: end.error.slice(0, RUN_ERROR_MAX_LENGTH) } : end,
+  );
+  const bot = await ctx.db.get("bots", run.botId);
+  if (!ended || !bot || end.status === "stopped") return ended;
+
+  const consecutiveFailures = end.status === "failed" ? bot.consecutiveFailures + 1 : 0;
+  await ctx.db.patch("bots", bot._id, {
+    consecutiveFailures,
+    ...(consecutiveFailures >= FAILURES_TO_DISABLE ? { enabled: false } : {}),
+  });
+  return true;
+}
+
+/** Ends one run from the server; see `finishRun`. */
 export const endRun = mutation({
   args: {
     internalKey: v.string(),
@@ -218,20 +236,7 @@ export const endRun = mutation({
     const run = await ctx.db.get("botRuns", runId);
     // The project may have been deleted mid-run.
     if (!run) return false;
-    const ended = await closeRun(
-      ctx,
-      run,
-      end.status === "failed" ? { ...end, error: end.error.slice(0, RUN_ERROR_MAX_LENGTH) } : end,
-    );
-    const bot = await ctx.db.get("bots", run.botId);
-    if (!ended || !bot || end.status === "stopped") return ended;
-
-    const consecutiveFailures = end.status === "failed" ? bot.consecutiveFailures + 1 : 0;
-    await ctx.db.patch("bots", bot._id, {
-      consecutiveFailures,
-      ...(consecutiveFailures >= FAILURES_TO_DISABLE ? { enabled: false } : {}),
-    });
-    return true;
+    return await finishRun(ctx, run, end);
   },
 });
 
