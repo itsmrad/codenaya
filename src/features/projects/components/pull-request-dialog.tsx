@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import { ExternalLinkIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ export const PullRequestStatus = ({
       {branch} instead, merge or close it first.
     </p>
     {pullRequest.baseMoved && (
-      <p>
+      <p className="text-foreground">
         {branch} had new commits when you last sent changes. Check the pull
         request for conflicts before merging.
       </p>
@@ -61,15 +61,23 @@ export const PullRequestStatus = ({
 /** The title and description of a new pull request, filled in and editable. */
 export const PullRequestDialog = ({
   draft,
+  returnFocusRef,
   onClose,
   onSubmit,
 }: {
   draft: PullRequestDraft | null;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onSubmit: (value: PullRequestDraft) => void;
 }) => (
   <Dialog open={draft !== null} onOpenChange={(open) => !open && onClose()}>
-    <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+    <DialogContent
+      className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        returnFocusRef.current?.focus();
+      }}
+    >
       <DialogHeader>
         <DialogTitle>Open pull request</DialogTitle>
         <DialogDescription>

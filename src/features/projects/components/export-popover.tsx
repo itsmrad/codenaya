@@ -79,6 +79,9 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const [pullConflict, setPullConflict] = React.useState<"changed" | "unmerged" | null>(null);
   const [drafting, setDrafting] = React.useState(false);
   const [draft, setDraft] = React.useState<PullRequestDraft | null>(null);
+  // Where focus returns after the dialog: the reopened popover would put it on
+  // "Push changes", one Enter away from pushing to the branch.
+  const pullRequestButton = React.useRef<HTMLButtonElement>(null);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -347,6 +350,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
                 {gate.checking ? "Checking for secrets..." : "Push changes"}
               </Button>
               <Button
+                ref={pullRequestButton}
                 size="sm"
                 variant={pullRequest ? "default" : "outline"}
                 className="w-full"
@@ -530,7 +534,9 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
         </button>}
       </PopoverTrigger>
       <PopoverContent
-        className="w-80"
+        // Scrolls on short screens instead of running off the top.
+        className="w-80 max-h-(--radix-popover-content-available-height) overflow-y-auto"
+        collisionPadding={8}
         align="start"
         onCloseAutoFocus={commandAnchor ? (event) => {
           event.preventDefault();
@@ -564,7 +570,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       )}
       <PullRequestDialog
         draft={draft}
-        // Reopened either way: focus goes back to where the user was.
+        returnFocusRef={pullRequestButton}
+        // Reopened either way, so the user is back where they were.
         onClose={() => {
           setDraft(null);
           handleOpenChange(true);
