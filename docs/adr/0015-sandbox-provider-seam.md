@@ -221,8 +221,7 @@ The boot path is wired for more than one provider:
   providers exist. The `info().metadata.userId` owner check is unchanged.
 - **`/proc` fallback.** `listCommands`' fallback keeps only tree roots and never PID 1.
 
-Not yet: swarm creates and looks up on the default provider only, and there is no
-sticky provider per project.
+Not yet: there is no sticky provider per project.
 
 ## Agent paths: check-build
 
@@ -237,6 +236,18 @@ providers, `fanoutHealth` and `createSandbox`.
   own, so it goes to the provider that made the sandbox.
 - **E2B only.** With one provider and no fallbacks, the calls are what they were: one
   list, one connect or one create, and one kill.
+
+## Agent paths: swarm
+
+Worker sandboxes take the same `SandboxPool`. The foundation runs on the primary
+provider when it implements snapshots, with no failover, and each worker on the
+provider that made the snapshot: the stored snapshot id names it (`blaxel:<id>`;
+E2B's stays bare). Cleanup kills on every configured provider, then deletes the
+snapshot where it lives.
+
+**Do not turn on `SWARM_WORKER_SANDBOXES` with Blaxel as primary yet.** A cancelled
+swarm run never reaches the cleanup, so its snapshot stays on the workspace. This holds
+until cancellation deletes the snapshot.
 
 ## Blaxel status
 
