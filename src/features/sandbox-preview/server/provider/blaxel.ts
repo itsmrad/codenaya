@@ -337,7 +337,7 @@ export const createBlaxelProvider = (): SandboxProvider => ({
    * workspace without the snapshot feature answers 403, a SandboxConfigError.
    */
   snapshot: async (sandbox, { requestTimeoutMs = BLAXEL_REQUEST_TIMEOUT_MS } = {}) => {
-    if (sandbox.provider !== BLAXEL_ID) throw new Error(`Not a Blaxel sandbox: ${sandbox.provider}`);
+    if (sandbox.provider !== "blaxel") throw new Error(`Not a Blaxel sandbox: ${sandbox.provider}`);
     const deadline = requestTimeoutMs ? Date.now() + requestTimeoutMs : Infinity;
     let snapshot = await call(() => Snapshot.create({ source: { name: sandbox.id } }), requestTimeoutMs, "sandbox");
     try {

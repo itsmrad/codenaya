@@ -16,11 +16,6 @@ const state = vi.hoisted(() => ({
 }));
 const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), verifyAndFix: vi.fn() }));
 
-// Not registered on main yet (#911): lets its prefixed ids parse.
-vi.mock("@/features/sandbox-preview/server/provider/types", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/sandbox-preview/server/provider/types")>()),
-  PROVIDER_IDS: ["e2b", "blaxel"],
-}));
 vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({
   getSandboxPool: () => state.providers.length
     ? { providers: state.providers, health: { primary: state.primary, cooldown: state.cooldown }, create: vi.fn() }
@@ -37,7 +32,7 @@ import type { VerifyAndFixOptions } from "./server/sandbox-repair";
 import { cleanupSwarmSandboxes, seedSwarmSnapshot, selfCheckWorker } from "./swarm-sandbox";
 import type { Id } from "../../../convex/_generated/dataModel";
 
-const BLAXEL = "blaxel" as string as ProviderId;
+const BLAXEL: ProviderId = "blaxel";
 const ids = { internalKey: "key", projectId: "p1" as Id<"projects">, messageId: "m1" as Id<"messages"> };
 
 const fakeSandbox = (provider: ProviderId, id: string) => ({
