@@ -2,6 +2,7 @@ import type { Infer } from "convex/values";
 
 import type { runSourceValidator } from "../../../convex/schema";
 import type { ModelPricing } from "../ai-providers/catalog";
+import type { EntitlementView } from "./entitlement";
 import { CREDIT_VALUE_USD, type Plan } from "./plans";
 
 /**
@@ -184,14 +185,7 @@ export function creditRefusal(
   return null;
 }
 
-/** The send routes' answer, with `code: "insufficient_credits"`. */
-export const CREDIT_REFUSAL_MESSAGES: Record<CreditRefusal, string> = {
-  month_used_up:
-    "You don't have enough of this month's free credits left for this model. Pick a cheaper model, or add your own key in Settings → AI providers for unlimited runs.",
-  day_used_up:
-    "You don't have enough of today's free credits left for this model. They reset at midnight UTC, or pick a cheaper model or add your own key in Settings → AI providers for unlimited runs.",
-};
-
+/** The send routes' code for a `platformCreditRefusal`. */
 export const INSUFFICIENT_CREDITS_CODE = "insufficient_credits";
 
 /** Production always enforces; local development and tests retain their opt-in. */
@@ -203,12 +197,35 @@ export const SWARM_CREDIT_MESSAGE = "You need at least 20 credits to start a new
 
 export const PLATFORM_UNAVAILABLE_MESSAGE = "Platform AI is unavailable for this account. Check your account status or use your own key.";
 
-/** Uses the server's authoritative availability; never rebuilds balances from usage counters. */
+/**
+ * Why `minimum` credits can't be spent, for the user, or null when they can.
+ * Uses the server's authoritative availability; never rebuilds balances from
+ * usage counters. `cheaperModel`: whether a model they can pick still fits.
+ */
 export function platformCreditRefusal(
-  view: { platformAllowed: boolean; creditsLeft: number; dayLeft: number | null },
+  view: Pick<
+    EntitlementView,
+    "plan" | "platformAllowed" | "creditsLeft" | "dayLeft" | "freeRemaining" | "paidCreditsRemaining" | "debt"
+  >,
   minimum = 1,
+  cheaperModel = true,
 ): string | null {
   if (!view.platformAllowed) return PLATFORM_UNAVAILABLE_MESSAGE;
-  if (view.creditsLeft >= minimum) return null;
-  return CREDIT_REFUSAL_MESSAGES[view.dayLeft !== null && view.dayLeft < minimum ? "day_used_up" : "month_used_up"];
+  const { creditsLeft: left, dayLeft } = view;
+  if (left >= minimum) return null;
+  // Today's cap is the reason only when it holds back credits the user still has.
+  const capped = dayLeft !== null && dayLeft < (view.freeRemaining ?? 0) + view.paidCreditsRemaining - view.debt;
+  if (left > 0) {
+    // Paid credits outlast the month, so a balance that includes them isn't "this month's".
+    const period = capped ? " today" : view.plan === "free" && view.paidCreditsRemaining === 0 ? " this month" : "";
+    return `This model needs about ${minimum} credits to start, and you have ${left} left${period}. ${
+      capped ? "Your daily limit resets at midnight UTC. " : ""
+    }${cheaperModel ? "Pick a cheaper model, or add" : "Add"} your own key in Settings → AI providers.`;
+  }
+  const spent = capped
+    ? "You've reached today's credit limit. It resets at midnight UTC."
+    : view.plan === "free"
+      ? "Your credits are used up. Your monthly credits reset at midnight UTC on the 1st."
+      : "Your credits are used up. You get more when your subscription renews.";
+  return `${spent} To keep going now, add your own key in Settings → AI providers.`;
 }

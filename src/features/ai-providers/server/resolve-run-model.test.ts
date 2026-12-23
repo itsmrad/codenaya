@@ -648,7 +648,11 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
     expect(await validateModelChoice({ internalKey: "ik", userId: "user_1", model: "auto", task: "build", withImages }))
       .toMatchObject({ modelId: "cheap", label: "Auto · Cheap" });
     // A direct choice still gets its own minimum, and turning enforcement off restores Auto's pick.
-    await expect(validate("expensive")).rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
+    await expect(validate("expensive")).rejects.toMatchObject({
+      status: 402,
+      code: "insufficient_credits",
+      message: expect.stringMatching(/you have 5 left today\..*Pick a cheaper model/),
+    });
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
     expect(await validate("auto")).toMatchObject({ modelId: "expensive" });
   });
@@ -660,7 +664,7 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
       defaultModelId: "expensive", utilityModelId: "cheap", autoModelIds: ["expensive", "cheap"],
     });
     await expect(validateModelChoice({ internalKey: "ik", userId: "user_1", model: "auto", withImages }))
-      .rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
+      .rejects.toMatchObject({ status: 402, code: "insufficient_credits", message: expect.not.stringContaining("cheaper model") });
   });
 
   it("lets a spent account run while credit limits aren't enforced", async () => {
@@ -676,13 +680,13 @@ describe("validateModelChoice: credits (ADR 0011)", () => {
     expect(rejected?.status).toBe(402);
     expect(await rejected?.json()).toMatchObject({
       code: "insufficient_credits",
-      error: expect.stringContaining("today's free credits"),
+      error: expect.stringContaining("today's credit limit"),
     });
 
     mocks.account.mockReturnValue({ ...spentToday, periodUsed: 300, dayUsed: 0 });
     await expect(validate("x-ai/grok-4.7")).rejects.toMatchObject({
       status: 402,
-      message: expect.stringContaining("this month's"),
+      message: expect.stringContaining("Your monthly credits reset"),
     });
   });
 

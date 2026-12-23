@@ -262,6 +262,7 @@ export async function validateModelChoice({
     const affordable = (m: RoutedModel) =>
       !creditLimitsEnforced() || needed(m) <= creditsLeft;
     const eligible = configured.filter((m, i) => !reached[i] && affordable(m));
+    const cheaperModel = pickableModels(eligible).some((m) => !withImages || m.vision);
     let routed = auto ? autoRouteModel(
       eligible,
       // Images need a vision model whatever the task, plan mode included.
@@ -280,7 +281,7 @@ export async function validateModelChoice({
         catalog.autoModelIds,
       );
       if (unaffordable && !affordable(unaffordable)) {
-        const refusal = availability && platformCreditRefusal(availability, needed(unaffordable));
+        const refusal = availability && platformCreditRefusal(availability, needed(unaffordable), cheaperModel);
         if (refusal) throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
       }
     }
@@ -314,7 +315,7 @@ export async function validateModelChoice({
     }
     // Development remains opt-in; production always enforces.
     const refusal =
-      availability && platformCreditRefusal(availability, needed(model));
+      availability && platformCreditRefusal(availability, needed(model), cheaperModel);
     if (refusal) {
       throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
     }
