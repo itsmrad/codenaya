@@ -4,6 +4,7 @@ import { Webhook } from "svix";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { receiveDodoWebhook } from "./billingWebhook";
+import { relayProbe } from "./relayProbe";
 
 const http = httpRouter();
 
@@ -126,5 +127,8 @@ http.route({
 
 // Dodo Standard Webhooks receiver; see convex/billingWebhook.ts.
 http.route({ path: "/billing/webhook", method: "POST", handler: receiveDodoWebhook });
+
+// Throwaway hosted HTTP-action duration probe. Token-gated; remove after the test.
+http.route({ path: "/relay-probe", method: "GET", handler: relayProbe });
 
 export default http;

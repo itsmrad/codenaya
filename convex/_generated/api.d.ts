@@ -56,6 +56,7 @@ import type * as projectNotes from "../projectNotes.js";
 import type * as publicPreviews from "../publicPreviews.js";
 import type * as projects from "../projects.js";
 import type * as promoClaims from "../promoClaims.js";
+import type * as relayProbe from "../relayProbe.js";
 import type * as runtimeHandles from "../runtimeHandles.js";
 import type * as sandboxConnections from "../sandboxConnections.js";
 import type * as showcase from "../showcase.js";
@@ -122,6 +123,7 @@ declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   publicPreviews: typeof publicPreviews;
   promoClaims: typeof promoClaims;
+  relayProbe: typeof relayProbe;
   runtimeHandles: typeof runtimeHandles;
   sandboxConnections: typeof sandboxConnections;
   showcase: typeof showcase;
