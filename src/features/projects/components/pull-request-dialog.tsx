@@ -75,12 +75,24 @@ export const PullRequestDialog = ({
   onClose: () => void;
   onSubmit: (value: PullRequestDraft) => void;
 }) => (
-  <Dialog open={draft !== null} onOpenChange={(open) => !open && onClose()}>
+  <Dialog
+    open={draft !== null}
+    onOpenChange={(open) => {
+      // A failed send has to land in an open dialog, or nobody sees it.
+      if (!open && !sending) onClose();
+    }}
+  >
     <DialogContent
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         returnFocusRef.current?.focus();
+      }}
+      onEscapeKeyDown={(event) => {
+        if (sending) event.preventDefault();
+      }}
+      onPointerDownOutside={(event) => {
+        if (sending) event.preventDefault();
       }}
     >
       <DialogHeader>
@@ -154,7 +166,7 @@ const PullRequestForm = ({
         </Alert>
       )}
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" disabled={sending} onClick={onClose}>
           Cancel
         </Button>
         <Button type="submit" disabled={sending || !title.trim()}>
