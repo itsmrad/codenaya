@@ -62,22 +62,22 @@ const STATUS_STYLES: Record<
   active: {
     label: "Active",
     className:
-      "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+      "bg-success-surface text-success border-success/30",
   },
   needs_reauth: {
     label: "Needs reauth",
     className:
-      "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+      "bg-warning-surface text-warning border-warning/30",
   },
   revoked: {
     label: "Revoked",
     className:
-      "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
+      "bg-destructive-surface text-destructive border-destructive/30",
   },
   error: {
     label: "Error",
     className:
-      "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
+      "bg-destructive-surface text-destructive border-destructive/30",
   },
 };
 

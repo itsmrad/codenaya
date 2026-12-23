@@ -29,7 +29,7 @@ export const NotFoundView = ({
       <main className="relative flex-1 flex items-center justify-center overflow-hidden px-6 py-16">
         <GridPattern />
         <div className="relative z-10 max-w-md text-center flex flex-col items-center gap-5">
-          <span className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground/60 font-mono">
+          <span className="text-xs text-muted-foreground">
             {label}
           </span>
           <h1 className="text-4xl md:text-5xl font-medium tracking-[-0.03em] text-foreground">
@@ -40,7 +40,7 @@ export const NotFoundView = ({
           </p>
           <Button
             asChild
-            className="mt-2 h-11 px-7 font-medium bg-brand text-brand-foreground hover:bg-brand/90 rounded-md"
+            className="mt-2 h-11 px-7 font-medium rounded-md"
           >
             <Link href="/">Back to home</Link>
           </Button>

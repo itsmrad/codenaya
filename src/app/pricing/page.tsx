@@ -171,7 +171,7 @@ const PricingPage = () => {
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
                   {plan.id === "pro" && (
-                    <span className="rounded bg-brand px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-brand-foreground">
+                    <span className="rounded bg-brand px-1.5 py-0.5 text-xs text-brand-foreground">
                       Best value
                     </span>
                   )}
@@ -200,7 +200,7 @@ const PricingPage = () => {
                   {plan.id === "free" ? (
                     <Button
                       asChild
-                      className="h-10 w-full rounded-md bg-brand text-brand-foreground shadow-[inset_0_-4px_8px_rgb(0_0_0/0.12)] hover:bg-brand/90"
+                      className="h-10 w-full rounded-md"
                     >
                       <Link href={SIGN_UP_URL}>Get started</Link>
                     </Button>
@@ -255,13 +255,13 @@ const PricingPage = () => {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="px-4 font-mono text-[11px] uppercase tracking-[0.14em]">
+                  <TableHead className="px-4 text-xs">
                     Feature
                   </TableHead>
-                  <TableHead className="px-4 font-mono text-[11px] uppercase tracking-[0.14em]">
+                  <TableHead className="px-4 text-xs">
                     {free.name}
                   </TableHead>
-                  <TableHead className="px-4 font-mono text-[11px] uppercase tracking-[0.14em] text-brand-text">
+                  <TableHead className="px-4 text-xs text-brand-text">
                     {pro.name}
                   </TableHead>
                 </TableRow>

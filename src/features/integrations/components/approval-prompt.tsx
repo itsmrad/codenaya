@@ -165,7 +165,7 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
       role="region"
       aria-label={`Approval required for ${providerName} tool ${approval.toolName}`}
       className={cn(
-        "rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-left",
+        "rounded-lg border border-warning/30 bg-warning-surface p-3 text-left",
         isExpired && "border-border/60 bg-muted/30"
       )}
     >
@@ -178,7 +178,7 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
         ) : (
           <TriangleAlertIcon
             aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+            className="mt-0.5 size-4 shrink-0 text-warning"
           />
         )}
 
