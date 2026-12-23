@@ -118,10 +118,12 @@ it("offers to continue only when the state allows it", async () => {
 
 it("says why an ended subscription has no button, only while its paid access is kept", () => {
   const ended: State = { ...ends, canResume: false, ended: true };
-  const reason = "It can't be continued, but you keep Pro and your credits until then, and can subscribe again after that.";
+  const reason = "It can't be continued, but you keep Pro and your credits until Dec 9, 2026, and can subscribe again after Dec 9, 2026.";
   const view = render(ended);
   expect(view.text).toContain(`Your subscription ends on Dec 9, 2026. ${reason}`);
   expect(view.buttons("Continue my subscription")).toEqual([]);
+  // A refunded renewal: access ends before the subscription's own date.
+  expect(render(ended, Date.UTC(2026, 10, 9, 12)).text).toContain("until Nov 9, 2026, and can subscribe again after Dec 9, 2026.");
   for (const other of [render(ended, null), render(ends), render({ ...ends, canResume: false }), render({ ...ended, renewal: "none", dateMs: null })]) {
     expect(other.text).not.toContain("can't be continued");
   }
