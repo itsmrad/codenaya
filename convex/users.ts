@@ -64,8 +64,7 @@ export const ensureCurrent = mutation({
     const existing = await getByClerkUserId(ctx, identity.subject);
     if (existing) return existing._id;
 
-    // No `emailVerified`: the token's claim covers any of the user's addresses,
-    // not this one. The webhook sets it.
+    // The webhook sets `emailVerified`.
     return await ctx.db.insert("users", {
       clerkUserId: identity.subject,
       email: identity.email,

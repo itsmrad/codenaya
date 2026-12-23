@@ -1435,7 +1435,7 @@ export default defineSchema({
   /** "Notify me when Pro launches" sign-ups (#250), one row per email. */
   proWaitlist: defineTable({
     email: v.string(),
-    /** Clerk user id, when `email` is that user's own verified address. */
+    /** Clerk user id, when `email` is one of that user's verified addresses. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
   })

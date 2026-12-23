@@ -8,8 +8,8 @@ export const normalizeWaitlistEmail = (email: string) => email.trim().toLowerCas
 
 /**
  * Adds an email to the Pro launch waitlist (#250), once per address. Called
- * by /api/waitlist, which validates and rate-limits the request; a signed-in
- * caller's Clerk id is attached to the row if the email is their own verified one.
+ * by /api/waitlist, which validates and rate-limits the request, and passes a
+ * signed-in caller's Clerk id only for one of their own verified addresses.
  */
 export const join = mutation({
   args: {
@@ -22,33 +22,21 @@ export const join = mutation({
     validateInternalKey(args.internalKey);
     const email = normalizeWaitlistEmail(args.email);
 
-    const { userId } = args;
-    const user = userId
-      ? await ctx.db
-          .query("users")
-          .withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", userId))
-          .unique()
-      : null;
-    const ownerId =
-      user?.emailVerified && user.email && normalizeWaitlistEmail(user.email) === email
-        ? user.clerkUserId
-        : undefined;
-
     const existing = await ctx.db
       .query("proWaitlist")
       .withIndex("by_email", (q) => q.eq("email", email))
       .unique();
     if (existing) {
       // Keep the first sign-up; only learn the account if we didn't know it.
-      if (ownerId && !existing.userId) {
-        await ctx.db.patch("proWaitlist", existing._id, { userId: ownerId });
+      if (args.userId && !existing.userId) {
+        await ctx.db.patch("proWaitlist", existing._id, { userId: args.userId });
       }
       return null;
     }
 
     await ctx.db.insert("proWaitlist", {
       email,
-      ...(ownerId ? { userId: ownerId } : {}),
+      ...(args.userId ? { userId: args.userId } : {}),
       createdAt: Date.now(),
     });
     return null;

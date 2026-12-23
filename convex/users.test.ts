@@ -671,7 +671,7 @@ describe("account deletion and waitlist rows matched by email", () => {
     await join(t, "alice@example.com");
     const asAlice = t.withIdentity({ subject: ALICE, email: "alice@example.com", emailVerified: true });
     await asAlice.mutation(api.users.ensureCurrent, {});
-    // The token's claim alone does not vouch for the address.
+    // The status comes from the webhook.
     expect((await listUsers(t))[0].emailVerified).toBeUndefined();
 
     // Older than the row, and about another address: nothing is learned.
@@ -682,6 +682,21 @@ describe("account deletion and waitlist rows matched by email", () => {
     await send(t, userEvent("user.created", ALICE, primary("alice@example.com", verified)));
     await send(t, deletedEvent(ALICE));
     expect(await waitlist(t)).toEqual([]);
+  });
+
+  test("a signed-in sign-up is removed for an account stored before the status was recorded", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+    const t = setup();
+    await t.run((ctx) =>
+      ctx.db.insert("users", { clerkUserId: ALICE, email: "alice@example.com", updatedAt: 0 }),
+    );
+    await join(t, "bob@example.com", BOB);
+    await t.mutation(api.waitlist.join, { internalKey: "ik", email: "alice@example.com", userId: ALICE });
+
+    await send(t, deletedEvent(ALICE));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await waitlist(t)).toEqual(["bob@example.com"]);
   });
 
   test("a row stored before the status was recorded is not matched", async () => {
