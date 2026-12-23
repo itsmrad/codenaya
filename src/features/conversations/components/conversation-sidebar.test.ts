@@ -13,6 +13,7 @@ import {
   setFollowUp,
   updateChatDraft,
 } from "../store/chat-drafts";
+import { useChatStore } from "../store/use-chat-store";
 import { ConversationSidebar } from "./conversation-sidebar";
 
 /** The real chat panel and composer over fixture data: 200 messages, no backend. */
@@ -100,6 +101,7 @@ beforeEach(async () => {
   post.mockReset().mockImplementation(async () => json({ success: true }));
   chat.messages = history;
   chat.conversations = [{ _id: "c1", title: "Chat" }];
+  useChatStore.setState({ queuedMessage: null, sendPending: false });
   for (const key of [DRAFT, NEW_DRAFT]) updateChatDraft(key, { ...EMPTY_DRAFT, followUp: undefined });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -183,6 +185,64 @@ describe("sending", () => {
     expect(readChatDraft(NEW_DRAFT).text).toBe("");
     expect(readChatDraft(DRAFT).text).toBe("first message");
     expect(textarea().value).toBe("first message");
+  });
+});
+
+describe("a slow server", () => {
+  /** Answers after `ms`, or fails when the browser gives up first, as fetch does. */
+  const answerAfter = (ms: number) =>
+    post.mockImplementation(
+      (request) =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => resolve(json({ success: true })), ms);
+          request.signal.addEventListener("abort", () => reject(request.signal.reason));
+        }),
+    );
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("counts an answer after more than 10 seconds as sent, asking once", async () => {
+    answerAfter(25_000);
+    await type("make it blue");
+    await pressEnter();
+    await pass(30_000);
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks to check the chat when no answer comes, without sending again", async () => {
+    answerAfter(500_000);
+    await type("make it blue");
+    await pressEnter();
+    await pass(200_000);
+    const notice = host.querySelector("[role=alert]")!.textContent!;
+    expect(notice).toContain("Check the chat before you send it again");
+    expect(notice).not.toMatch(/fail/i);
+    expect(textarea().value).toBe("make it blue");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts it as sent when the message is already in the chat", async () => {
+    answerAfter(500_000);
+    await type("make it blue");
+    await pressEnter();
+    chat.messages = [...history, { ...history[0], _id: "saved", content: "make it blue" }];
+    await render();
+    await pass(200_000);
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts an unanswered queued message back in the box", async () => {
+    answerAfter(500_000);
+    await act(async () => useChatStore.getState().queueMessage({ projectId: "p1", text: "fix the header" }));
+    await pass(200_000);
+    expect(textarea().value).toBe("fix the header");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(useChatStore.getState().queuedMessage).toBeNull();
   });
 });
 

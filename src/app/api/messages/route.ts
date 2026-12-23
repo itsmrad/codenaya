@@ -37,6 +37,9 @@ import { FIX_PROMPT_START } from "@/features/sandbox-preview/utils/app-error";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
+// Seconds. The browser waits a little longer (SEND_TIMEOUT_MS), so it hears about a send that ran out of time.
+export const maxDuration = 60;
+
 const requestSchema = z.object({
   conversationId: z.string(),
   message: promptText,

@@ -5,8 +5,11 @@ import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 import { isSendRefusal } from "./send-refusal";
 
 export interface SendFailure {
-  /** "failed": saved, and its reply is marked failed with a retry action. "blocked": nothing was saved. */
-  result: "failed" | "blocked";
+  /**
+   * "failed": saved, and its reply is marked failed with a retry action. "blocked": nothing was saved.
+   * "unknown": no answer came back, and the server may have saved it and started the run.
+   */
+  result: "failed" | "blocked" | "unknown";
   message: string;
   /** Rate limited: when the next send is allowed. */
   retryAt?: number;
@@ -26,13 +29,21 @@ export const OFFLINE_FAILURE: SendFailure = {
   message: "You're offline, so this wasn't sent. Send it again once you're connected.",
 };
 
+/** How long a send waits: just over the 60 s `maxDuration` of POST /api/messages. */
+export const SEND_TIMEOUT_MS = 70_000;
+
+// Sending again would repeat the message and stop the run it started, so the user looks first.
+const UNKNOWN_OUTCOME: SendFailure = {
+  result: "unknown",
+  message: "We didn't hear back, so this may already be sent. Check the chat before you send it again.",
+};
+
 const blocked = (message: string): SendFailure => ({ result: "blocked", message });
 
 /** Why POST /api/messages failed, in words that say what to do next. */
 export const sendFailure = async (error: unknown, now = Date.now()): Promise<SendFailure> => {
-  if (!isHTTPError(error)) {
-    return blocked("Message failed to send. Check your connection and try again.");
-  }
+  // A timeout, a dropped connection, or a gateway that gave up on the server.
+  if (!isHTTPError(error) || error.response.status === 504) return UNKNOWN_OUTCOME;
   const { status, headers } = error.response;
   const body = await error.response
     .json<{ code?: string; error?: string; details?: { message?: string[] } }>()

@@ -129,7 +129,7 @@ export const QueuedRow = ({
   </div>
 );
 
-/** Why the last message was not sent. Its text is back in the box, so it stays until dismissed or sent again. */
+/** Why the last message was not sent, or may not have been. Its text is back in the box, so it stays until dismissed or sent again. */
 export const SendFailureRow = ({
   failure,
   onDismiss,
@@ -137,7 +137,7 @@ export const SendFailureRow = ({
   failure: SendFailure;
   onDismiss: () => void;
 }) => {
-  const { message, retryAt } = failure;
+  const { result, message, retryAt } = failure;
   const now = useNow(retryAt !== undefined);
   const wait = (at: number) => {
     const seconds = Math.ceil(((retryAt ?? 0) - at) / 1000);
@@ -146,8 +146,11 @@ export const SendFailureRow = ({
   };
   const [shownAt] = useState(now);
   return (
-    <div className={cn(ROW, "bg-destructive-surface")}>
-      <TriangleAlertIcon className="size-4 shrink-0 text-destructive" aria-hidden />
+    <div className={cn(ROW, result === "unknown" ? "bg-warning-surface" : "bg-destructive-surface")}>
+      <TriangleAlertIcon
+        className={cn("size-4 shrink-0", result === "unknown" ? "text-warning" : "text-destructive")}
+        aria-hidden
+      />
       <p className="min-w-0 flex-1 py-1">
         <span role="alert">
           {message}

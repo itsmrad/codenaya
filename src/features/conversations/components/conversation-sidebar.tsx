@@ -67,6 +67,7 @@ import { type AgentModelChoice, nextTier } from "../agent-models";
 import {
   CREDENTIAL_FAILURE,
   OFFLINE_FAILURE,
+  SEND_TIMEOUT_MS,
   type SendFailure,
   sendFailure,
 } from "../send-failure";
@@ -176,6 +177,11 @@ export const ConversationSidebar = ({
   const draftKey = chatDraftKey(projectId, activeConversationId);
   const followUp = useFollowUp(draftKey);
   const conversationMessages = useMessages(activeConversationId);
+  // For a send in flight, whose closure still holds the messages from when it began.
+  const latestMessages = useRef(conversationMessages);
+  useEffect(() => {
+    latestMessages.current = conversationMessages;
+  }, [conversationMessages]);
 
   // The message being sent shows at once, until its saved copy arrives; the
   // request saves it only after a few server round-trips.
@@ -343,8 +349,9 @@ export const ConversationSidebar = ({
   /**
    * Sends a message to the active conversation (creating one if needed).
    * Resolves to "sent", "failed" (saved, but the reply is marked failed with a
-   * retry action), or "blocked" (not saved: it contained a credential, no
-   * conversation could be created, or the request errored).
+   * retry action), "blocked" (not saved: it contained a credential, no
+   * conversation could be created, or the request errored), or "unknown" (no
+   * answer, and the message hasn't shown up in the chat).
    */
   const sendMessage = async (
     text: string,
@@ -358,7 +365,7 @@ export const ConversationSidebar = ({
     let conversationId = activeConversationId;
     const fail = (failure: SendFailure) => {
       if (inComposer) setFailure({ ...failure, conversationId });
-      else toast.error(failure.message);
+      else toast[failure.result === "unknown" ? "warning" : "error"](failure.message);
       if (failure.credential) openIntegrations();
       return failure.result;
     };
@@ -385,10 +392,21 @@ export const ConversationSidebar = ({
           elements: elements?.length ? elements : undefined,
           mode,
         },
+        timeout: SEND_TIMEOUT_MS,
+        retry: 0,
       });
       return "sent";
     } catch (error) {
-      return fail(await sendFailure(error));
+      const failure = await sendFailure(error);
+      // The answer got lost, but the message itself is already in the chat.
+      const arrived = latestMessages.current?.some(
+        (message) =>
+          message.role === "user" &&
+          message.conversationId === conversationId &&
+          message.content === text &&
+          !conversationMessages?.some(({ _id }) => _id === message._id),
+      );
+      return failure.result === "unknown" && arrived ? "sent" : fail(failure);
     }
   };
 
@@ -417,7 +435,10 @@ export const ConversationSidebar = ({
     sendQueuedMessage(projectId, async (text) => {
       setPending({ text, imageUrls: [], userCount });
       try {
-        return await sendMessage(text);
+        const result = await sendMessage(text);
+        // The queue slot is cleared either way; an unanswered send stays in the box.
+        if (result === "unknown") appendChatDraftText(draftKey, text);
+        return result;
       } finally {
         setPending(null);
       }
@@ -433,9 +454,8 @@ export const ConversationSidebar = ({
     // Like a typed message, it shows at once as pending.
     setPending({ text, imageUrls: [], userCount });
     try {
-      if ((await sendMessage(text, undefined, mode, model, undefined, true)) === "blocked") {
-        appendChatDraftText(draftKey, text);
-      }
+      const result = await sendMessage(text, undefined, mode, model, undefined, true);
+      if (result === "blocked" || result === "unknown") appendChatDraftText(draftKey, text);
     } finally {
       setPending(null);
     }
@@ -546,8 +566,8 @@ export const ConversationSidebar = ({
       if (result !== "sent" && images) throw new Error("Message not sent");
     } finally {
       setPending(null);
-      // An unsaved message goes back to the composer, before anything typed since.
-      if (result === "blocked") {
+      // A message that wasn't saved, or may not be, goes back to the composer, before anything typed since.
+      if (result === "blocked" || result === "unknown") {
         restoreChatDraft(draftKey, { ...draft, text: message.text });
       }
     }

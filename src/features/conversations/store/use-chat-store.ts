@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** How a send ended; see `sendMessage` in conversation-sidebar.tsx. */
-export type SendResult = "sent" | "failed" | "blocked";
+export type SendResult = "sent" | "failed" | "blocked" | "unknown";
 
 /**
  * A message to send once the agent is free, from outside the chat: "Ask agent

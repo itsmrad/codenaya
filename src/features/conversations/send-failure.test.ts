@@ -1,7 +1,9 @@
-import { HTTPError } from "ky";
+import { readFileSync } from "node:fs";
+
+import { HTTPError, TimeoutError } from "ky";
 import { describe, expect, it } from "vitest";
 
-import { sendFailure } from "./send-failure";
+import { SEND_TIMEOUT_MS, sendFailure } from "./send-failure";
 
 const reply = (status: number, body?: object, headers?: Record<string, string>) =>
   new HTTPError(
@@ -31,6 +33,20 @@ describe("sendFailure", () => {
 
   it("sends a refused credential to Integrations", async () => {
     expect(await sendFailure(reply(422, { code: "credential_detected" }))).toMatchObject({ credential: true });
+  });
+
+  it("doesn't call a send without an answer failed", async () => {
+    const request = new Request("https://codenaya.test/api/messages");
+    for (const error of [new TimeoutError(request), new TypeError("Failed to fetch"), reply(504)]) {
+      expect(await sendFailure(error)).toMatchObject({ result: "unknown", message: expect.stringMatching(/may already be sent/) });
+    }
+  });
+
+  it("waits a little longer than the route may run", () => {
+    // Next needs a literal there, and importing the route would pull in the whole server.
+    const route = readFileSync("src/app/api/messages/route.ts", "utf8");
+    const seconds = Number(/^export const maxDuration = (\d+);$/m.exec(route)?.[1]);
+    expect(SEND_TIMEOUT_MS).toBe((seconds + 10) * 1000);
   });
 
   it.each([
