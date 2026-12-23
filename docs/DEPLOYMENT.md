@@ -15,8 +15,9 @@ Production setup for the Next.js host, Convex, Clerk, E2B (plus optional sandbox
 
 `SANDBOX_PROVIDER` defaults to `e2b`; `SANDBOX_PROVIDER_FALLBACKS` is an
 ordered comma list, empty by default. The supported ids are `e2b` (`E2B_API_KEY`)
-and `blaxel` (`BL_API_KEY` and `BL_WORKSPACE`). A provider without all of its keys
-is skipped, even when listed. Unknown ids are ignored with a warning that never
+and `blaxel` (`BL_API_KEY` and `BL_WORKSPACE`). With no fallbacks, the primary is
+used as is: without all of its keys every create fails with a config error. With
+fallbacks set, a provider without all of its keys is skipped, the primary too. Unknown ids are ignored with a warning that never
 includes environment values. Session lifetime is bounded by one hour and the
 provider's `maxSessionMs`.
 
@@ -25,7 +26,9 @@ limit, a quota or a config error continues on the next provider (at most two per
 boot), and the failed one cools down for 10 minutes. A timeout does that only on
 its second boot in a row. The per-user cap, project kills and sandbox lookups span
 every configured provider. The agent paths (check-build, build repair, swarm
-worker sandboxes) follow the same selection.
+worker sandboxes) follow the same selection. Do not turn on
+`SWARM_WORKER_SANDBOXES` with Blaxel as primary yet: a cancelled swarm run leaves
+its snapshot on the workspace.
 
 **Blaxel keys (runbook).** Set `BL_*` on a host only where Blaxel is meant to be
 live: with its keys set, Blaxel is in the cap, kill and lookup fan-out even when it
@@ -33,6 +36,9 @@ is not in the fallbacks (failures there are bounded as described below). To take
 Blaxel out entirely, remove the `BL_*` keys; removing it from
 `SANDBOX_PROVIDER_FALLBACKS` only stops creates on it. Removing the keys while a
 share preview runs on Blaxel makes that share link error until its lease ends.
+A project whose Blaxel preview held environment secrets cannot start another preview
+with secrets until that sandbox is past its maximum life (one hour, plus five
+minutes of margin); the next sweep or boot then clears it.
 
 Intended production order: `SANDBOX_PROVIDER_FALLBACKS=blaxel,daytona`, with
 Daytona last resort only. Because a boot tries at most two providers, Daytona is
@@ -44,7 +50,8 @@ ignored with the warning above.
 A provider with its keys set is listed by the cap, project kill and preview lookup
 even when it is not in `SANDBOX_PROVIDER_FALLBACKS`. Each non-primary list gets 5 s.
 If it fails or times out, that provider goes into the ten-minute failover cooldown.
-The kill and the lookup skip it, and the cap skips it while it is cooling down. The
+The kill and the lookup skip it. The cap skips a fallback only while it is cooling
+down, and always skips a provider that is neither the primary nor a fallback. The
 primary still fails closed. A non-primary kill or inspect that fails is treated
 the same way. The cooldown is per server instance (per warm function on Vercel):
 each instance learns about an outage on its own, a cold start begins with nothing

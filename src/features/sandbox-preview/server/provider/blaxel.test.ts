@@ -119,6 +119,13 @@ describe("Blaxel provider", () => {
     expect(sandbox).toMatchObject({ provider: "blaxel", id: config.name });
   });
 
+  it("never asks for more than an hour of life: the runtime fence relies on it", async () => {
+    mocks.create.mockImplementation(async ({ name }) => instance({ name }));
+
+    await provider.create({ timeoutMs: 2 * 60 * 60_000, metadata: {} });
+    expect(mocks.create.mock.calls[0][0].lifecycle.expirationPolicies[0].value).toBe(iso(NOW + 60 * 60_000));
+  });
+
   it("defaults the image and region, rounds the creation timeout up and lets an explicit image win", async () => {
     mocks.create.mockImplementation(async ({ name }) => instance({ name }));
 
@@ -603,6 +610,50 @@ describe("Blaxel provider", () => {
 
       await expect(fork("snap-1", 60_000, {})).rejects.toBeInstanceOf(type);
       expect(mocks.updateMetadata).not.toHaveBeenCalled();
+      expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(mocks.forkSnapshot.mock.calls[0][0].body.targetName);
+    });
+
+    it("deletes a fork whose labels could not be written", async () => {
+      mocks.forkSnapshot.mockResolvedValue({ data: {} });
+      mocks.updateMetadata.mockRejectedValue(new mocks.errors.ResponseError(500));
+      mocks.delete.mockResolvedValue({});
+
+      await expect(fork("snap-1", 60_000, {})).rejects.toThrow("HTTP 500");
+      expect(mocks.delete).toHaveBeenCalledExactlyOnceWith(mocks.forkSnapshot.mock.calls[0][0].body.targetName);
+    });
+
+    it("deletes a snapshot whose create answers after the deadline", async () => {
+      let answer: (value: unknown) => void = () => {};
+      mocks.get.mockResolvedValue(instance());
+      mocks.snapshot.create.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      mocks.snapshot.delete.mockResolvedValue(undefined);
+      const sandbox = await provider.connect("cn-abc");
+
+      const snapshot = provider.snapshot!(sandbox, { requestTimeoutMs: 5_000 });
+      const expectation = expect(snapshot).rejects.toBeInstanceOf(SandboxTimeoutError);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expectation;
+      expect(mocks.snapshot.delete).not.toHaveBeenCalled();
+
+      answer({ id: "snap-late", status: "ready" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.snapshot.delete).toHaveBeenCalledExactlyOnceWith("snap-late");
+    });
+
+    it("deletes a fork again once it finishes after the deadline", async () => {
+      let answer: (value: unknown) => void = () => {};
+      mocks.forkSnapshot.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      mocks.delete.mockResolvedValue({});
+
+      const expectation = expect(fork("snap-1", 60_000, {})).rejects.toBeInstanceOf(SandboxTimeoutError);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expectation;
+      expect(mocks.delete).toHaveBeenCalledTimes(1);
+
+      answer({ data: {} });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.delete).toHaveBeenCalledTimes(2);
+      expect(mocks.delete).toHaveBeenLastCalledWith(mocks.forkSnapshot.mock.calls[0][0].body.targetName);
     });
 
     it("deletes a snapshot, false when it was already gone, and rethrows anything else", async () => {

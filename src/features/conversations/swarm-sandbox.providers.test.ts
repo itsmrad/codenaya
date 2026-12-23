@@ -166,6 +166,39 @@ describe("swarm sandboxes on any provider", () => {
     expect(console.error).toHaveBeenCalledWith("[swarm-sandbox] no configured account holds the snapshot", "m1", ref);
   });
 
+  it.each([
+    ["list", () => e2b.list.mockRejectedValue(new Error("E2B down"))],
+    ["kill", () => {
+      e2b.list.mockResolvedValue([listed("e2b_a", "swarm-worker")]);
+      e2b.kill.mockRejectedValue(new Error("E2B down"));
+    }],
+  ])("still deletes the snapshot when the primary's %s fails", async (_, arrange) => {
+    arrange();
+
+    await cleanupSwarmSandboxes({ messageId: "m1", snapshotId: "e2b_snap" });
+
+    expect(e2b.deleteSnapshot).toHaveBeenCalledExactlyOnceWith("e2b_snap");
+  });
+
+  it("kills a worker sandbox whose start failed", async () => {
+    claimReturns("e2b_snap");
+    const worker = fakeSandbox("e2b", "e2b_worker");
+    vi.mocked(worker.writeFiles).mockRejectedValue(new Error("write failed"));
+    mocks.query.mockResolvedValue([{ _id: "f1", name: "a.ts", type: "file", content: "1" }]);
+    e2b.createFromSnapshot.mockResolvedValue(worker);
+
+    expect(await selfCheck()).toEqual({ selfCheck: "skipped (sandbox unavailable)", filesChanged: [] });
+    expect(worker.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no worker while the snapshot provider's budget is in use", async () => {
+    claimReturns("blaxel:blaxel_snap");
+    blaxel.list.mockResolvedValue(Array.from({ length: 100 }, (_, i) => listed(`blaxel_${i}`, "swarm-worker")));
+
+    expect(await selfCheck()).toEqual({ selfCheck: "skipped (sandbox budget in use)", filesChanged: [] });
+    expect(blaxel.createFromSnapshot).not.toHaveBeenCalled();
+  });
+
   it("still deletes the snapshot when a fallback's list fails, skipping and cooling it", async () => {
     blaxel.list.mockRejectedValue(new Error("Blaxel down"));
 

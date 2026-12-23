@@ -236,7 +236,7 @@ describe("fanout with a failing non-primary provider", () => {
     vi.mocked(primary.list).mockResolvedValue([entry]);
     const failing = fakeProvider(second);
     vi.mocked(failing.list).mockRejectedValue(new Error("fallback down"));
-    return { providers: [primary, failing], health: { primary: "e2b" as ProviderId, cooldown: createProviderCooldown(now) } };
+    return { providers: [primary, failing], health: { primary: "e2b" as ProviderId, fallbacks: [second], cooldown: createProviderCooldown(now) } };
   };
 
   it("lookups skip it and cool it down", async () => {

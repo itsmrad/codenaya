@@ -14,6 +14,7 @@ import {
 } from "@blaxel/core";
 
 import { PREVIEW_PROXY_PORT } from "../dev-server";
+import { BLAXEL_MAX_SESSION_MS } from "./config";
 import { accountKey } from "./ids";
 import {
   type ListedSandbox,
@@ -32,7 +33,6 @@ export const DEFAULT_BLAXEL_IMAGE = "codenaya-node22";
 export const DEFAULT_BLAXEL_REGION = "us-was-1";
 /** 4096 MB also gets 2 CPUs (memory / 2048). */
 const MEMORY_MB = 4096;
-const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
 /** The SDK has no HTTP timeout at all; E2B's default is 30 s. Long waits pass their own. */
 const BLAXEL_REQUEST_TIMEOUT_MS = 30_000;
 const LIST_PAGE_SIZE = 200;
@@ -278,7 +278,7 @@ export const createBlaxelProvider = (): SandboxProvider => ({
             region: process.env.BL_REGION?.trim() || DEFAULT_BLAXEL_REGION,
             ports: [{ name: "preview", target: PREVIEW_PROXY_PORT }],
             labels: metadata,
-            lifecycle: lifecycle(Date.now() + timeoutMs),
+            lifecycle: lifecycle(Date.now() + Math.min(timeoutMs, BLAXEL_MAX_SESSION_MS)),
           },
           { timeout: requestTimeoutMs ? Math.min(MAX_CREATION_TIMEOUT_SECONDS, Math.ceil(requestTimeoutMs / 1000)) : undefined },
         )),
@@ -341,7 +341,14 @@ export const createBlaxelProvider = (): SandboxProvider => ({
     const account = accountKey(sandbox.provider, sandbox.account);
     if (account !== "blaxel") throw new Error(`Not a Blaxel sandbox of ours: ${account}`);
     const deadline = requestTimeoutMs ? Date.now() + requestTimeoutMs : Infinity;
-    let snapshot = await call(() => Snapshot.create({ source: { name: sandbox.id } }), requestTimeoutMs, "sandbox");
+    let pending: ReturnType<typeof Snapshot.create> | undefined;
+    let snapshot = await call(() => (pending = Snapshot.create({ source: { name: sandbox.id } })), requestTimeoutMs, "sandbox").catch(
+      (error: unknown) => {
+        // Our deadline left the capture running: delete what it makes, or its id is lost.
+        if (error instanceof DeadlineError) void pending?.then(({ id }) => Snapshot.delete(id)).catch(() => {});
+        throw error;
+      },
+    );
     try {
       while (snapshot.status.toLowerCase() === "pending") {
         if (Date.now() + SNAPSHOT_POLL_MS >= deadline) throw new SandboxTimeoutError(`Blaxel snapshot not ready after ${requestTimeoutMs}ms`);
@@ -366,19 +373,24 @@ export const createBlaxelProvider = (): SandboxProvider => ({
     const name = newSandboxName();
     const endAt = Date.now() + Math.min(timeoutMs, BLAXEL_MAX_SESSION_MS);
     const cleanUp = (error: unknown) => {
-      // A fork still running past our deadline lands later; its date policy reaps it if this misses.
       void SandboxInstance.delete(name).catch(() => {});
       throw error;
     };
+    let pending: Promise<unknown> | undefined;
     await call(
-      () => forkSnapshot({
+      () => (pending = forkSnapshot({
         path: { snapshotName: snapshotId },
         body: { targetName: name, targetType: "sandbox", lifecycle: lifecycle(endAt) },
         throwOnError: true,
-      }),
+      })),
       requestTimeoutMs,
       "create",
-    ).catch(cleanUp);
+    ).catch((error: unknown) => {
+      // A fork still running past our deadline lands later: delete it then too, as
+      // `create` does. Its date policy reaps it if that is lost.
+      if (error instanceof DeadlineError) void pending?.then(() => SandboxInstance.delete(name)).catch(() => {});
+      cleanUp(error);
+    });
     const sandbox = await call(() => SandboxInstance.updateMetadata(name, { labels: metadata }), requestTimeoutMs, "sandbox").catch(cleanUp);
     assertLabels(sandbox, metadata);
     const kept = sandbox.spec.lifecycle?.expirationPolicies?.find(({ type }) => type === "date")?.value;

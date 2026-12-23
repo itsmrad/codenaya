@@ -8,16 +8,18 @@ type ListQuery = Parameters<SandboxProvider["list"]>[0];
 /** How long a non-primary provider's list may take before the fan-out gives up on it. */
 export const FALLBACK_LIST_TIMEOUT_MS = 5_000;
 
-/** The primary provider (always our account) and the failover cooldown, as the registry has them. */
+/** The providers that host new sandboxes (always our accounts) and the failover cooldown, as the registry has them. */
 export interface FanoutHealth {
   primary: ProviderId;
+  fallbacks: readonly ProviderId[];
   cooldown: ProviderCooldown;
 }
 
 /**
  * What to do when a non-primary provider's list fails or times out. Either way it
- * goes into cooldown. "failing" skips it (kill, lookups). "cooling" skips it only
- * if it was already cooling, so the cap fails closed until a failure is known.
+ * goes into cooldown. "failing" skips it (kill, lookups). "cooling" skips a fallback
+ * only if it was already cooling, so the cap fails closed until a failure is known;
+ * a provider that hosts no new sandboxes is always skipped.
  */
 export type FanoutPolicy = FanoutHealth & { skip: "failing" | "cooling" };
 
@@ -38,7 +40,8 @@ export async function listAll(providers: readonly SandboxProvider[], query: List
     } catch (error) {
       const wasCooling = policy.cooldown.isCoolingDown(key);
       policy.cooldown.coolDown(key);
-      if (policy.skip === "cooling" && !wasCooling) throw error;
+      const isFallback = provider.account === undefined && policy.fallbacks.includes(provider.id);
+      if (policy.skip === "cooling" && !wasCooling && isFallback) throw error;
       // The id only: a provider's error text may echo request details.
       console.warn(`[sandbox-provider] Skipping ${key}: its list failed`);
       return [];

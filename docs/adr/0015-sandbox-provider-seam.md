@@ -194,9 +194,11 @@ The boot path is wired for more than one provider:
     it lists a sandbox but then fails: a non-primary `kill` gets 5 s and a failure is
     logged and cools the provider (its id is not reported as killed), and a
     non-primary `inspect` error reads as "no preview";
-  - the cap skips it only while it is cooling down, and otherwise fails closed. A boot
-    with a project runs the kill first, which already cools a failing provider, so
-    only a project-less boot can fail on a failure not yet seen;
+  - the cap skips a fallback only while it is cooling down, and otherwise fails closed.
+    A boot with a project runs the kill first, which already cools a failing provider,
+    so only a project-less boot can fail on a failure not yet seen. A provider that is
+    neither the primary nor a fallback cannot host new sandboxes, so the cap always
+    skips it;
   - the primary (`SANDBOX_PROVIDER`, E2B by default) always fails closed, as before.
 
   **Accepted risk: bounded over-cap.** While a non-primary provider's list is failing,
@@ -243,6 +245,10 @@ provider that made the snapshot: the stored snapshot id names it (`blaxel:<id>`;
 E2B's stays bare). Cleanup kills on every configured provider, then deletes the
 snapshot where it lives.
 
+**Do not turn on `SWARM_WORKER_SANDBOXES` with Blaxel as primary yet.** A cancelled
+swarm run never reaches the cleanup, so its snapshot stays on the workspace. This holds
+until cancellation deletes the snapshot.
+
 ## Blaxel status
 
 `blaxel` is registered (`PROVIDER_IDS = ["e2b", "blaxel"]`). It counts as configured
@@ -280,5 +286,6 @@ accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
 - **Cooldown.** Keyed by `accountKey`. `createWithFailover` refuses a provider with an
   `account`, and `FanoutHealth.primary` is always our account.
 - **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
-  It leaves the handle `revoke_failed`, which has no expiry and denies the project's secret
-  previews until a kill succeeds.
+  It leaves the handle `revoke_failed`, which denies the project's secret previews until a
+  kill succeeds. The one expiry, for a Blaxel sandbox once our keys are removed, never
+  applies to a connected account's.

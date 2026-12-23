@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { killProjectPreviews } from "../project-sandbox";
+import { atLiveSandboxCap, killProjectPreviews } from "../project-sandbox";
 import { createProviderCooldown, createWithFailover } from "./failover";
 import { listAll } from "./fanout";
 import { findProvider } from "./ids";
@@ -27,7 +27,7 @@ const setup = () => {
   const ours = fakeAccount(undefined, "same");
   const theirs = fakeAccount("conn1", "same");
   const cooldown = createProviderCooldown();
-  return { ours, theirs, providers: [ours.provider, theirs.provider], health: { primary: "e2b" as ProviderId, cooldown } };
+  return { ours, theirs, providers: [ours.provider, theirs.provider], health: { primary: "e2b" as ProviderId, fallbacks: [] as ProviderId[], cooldown } };
 };
 
 describe("two accounts of one provider, holding the same native id", () => {
@@ -75,6 +75,19 @@ describe("two accounts of one provider, holding the same native id", () => {
       expect(health.cooldown.isCoolingDown("e2b~conn2")).toBe(false);
       expect(health.cooldown.isCoolingDown("e2b")).toBe(false);
     }
+  });
+
+  it("a connected account's failed list never fails the cap, though its provider is one of our fallbacks", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { ours, theirs, health } = setup();
+    const blaxel = { ...fakeAccount(undefined).provider, id: "blaxel" as const };
+    const cap = { ...health, primary: "blaxel" as const, fallbacks: ["e2b" as const] };
+    theirs.provider.list.mockRejectedValue(new Error("their quota"));
+
+    expect(await atLiveSandboxCap([blaxel, ours.provider, theirs.provider], "u1", cap)).toBe(false);
+
+    ours.provider.list.mockRejectedValue(new Error("ours down"));
+    await expect(atLiveSandboxCap([blaxel, ours.provider], "u1", cap)).rejects.toThrow("ours down");
   });
 
   it("our own cooldown leaves connected accounts alone", () => {
