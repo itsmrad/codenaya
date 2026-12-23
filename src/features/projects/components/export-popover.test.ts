@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],
   refCursor: 0,
   project: {
-    exportStatus: "completed" as const,
+    exportStatus: "completed" as "completed" | "failed",
     exportRepoUrl: "https://github.com/acme/app",
     githubSync: { repo: "acme/app", branch: "main" },
   },
@@ -83,9 +83,19 @@ function render() {
   return elements(ExportPopover({ projectId: "project" as Id<"projects"> }));
 }
 
-const openPopover = () => {
+const setPopover = (open: boolean) => {
   (render().find((element) => typeof element.props.onOpenChange === "function")!.props
-    .onOpenChange as (open: boolean) => void)(true);
+    .onOpenChange as (open: boolean) => void)(open);
+};
+const openPopover = () => setPopover(true);
+const popoverIsOpen = () =>
+  render().find((element) => typeof element.props.onOpenChange === "function")!.props.open;
+
+/** A request that stays open until `reject` is called. */
+const pending = () => {
+  let reject!: (error: unknown) => void;
+  const reply = { json: () => new Promise((_, fail) => { reject = fail; }) };
+  return { reply, reject: (error: unknown) => reject(error) };
 };
 
 const notLinked = () =>
@@ -112,6 +122,7 @@ beforeEach(() => {
   mocks.refs = [];
   mocks.post.mockReset();
   mocks.toastError.mockReset();
+  mocks.project.exportStatus = "completed";
 });
 
 test("a not-linked draft shows only the connect alert in the popover", async () => {
@@ -153,12 +164,13 @@ test("a not-linked send still puts the advice in the dialog", async () => {
 });
 
 test("a failed draft toasts when the popover is closed, and only alerts when it is open", async () => {
-  mocks.post.mockReturnValue({
-    json: async () => {
-      throw refused(409, "Nothing to send: main already has these files.");
-    },
-  });
+  const failure = refused(409, "Nothing to send: main already has these files.");
+  const draft = pending();
+  mocks.post.mockReturnValueOnce(draft.reply);
+  openPopover();
   await click("Open pull request");
+  setPopover(false);
+  draft.reject(failure);
   await vi.waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith("Nothing to send: main already has these files.")
   );
@@ -166,6 +178,7 @@ test("a failed draft toasts when the popover is closed, and only alerts when it 
   mocks.toastError.mockReset();
   mocks.states = [];
   mocks.refs = [];
+  mocks.post.mockReturnValueOnce({ json: async () => { throw failure; } });
   openPopover();
   await click("Open pull request");
   await vi.waitFor(() =>
@@ -174,6 +187,35 @@ test("a failed draft toasts when the popover is closed, and only alerts when it 
     )
   );
   expect(toast.error).not.toHaveBeenCalled();
+});
+
+test("a draft that fails after Retry closed the popover still toasts", async () => {
+  const draft = pending();
+  mocks.post.mockReturnValueOnce(draft.reply).mockResolvedValueOnce({});
+  openPopover();
+  await click("Open pull request");
+  mocks.project.exportStatus = "failed";
+  await click("Retry");
+  await vi.waitFor(() => expect(popoverIsOpen()).toBe(false));
+
+  draft.reject(refused(409, "Nothing to send: main already has these files."));
+
+  await vi.waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Nothing to send: main already has these files.")
+  );
+});
+
+test("a pull can't start while a pull request is being prepared, which would hide its error", async () => {
+  const pull = () => render().find((element) => element.props.children === "Pull from GitHub")!;
+  const draft = pending();
+  mocks.post.mockReturnValueOnce(draft.reply);
+  openPopover();
+  expect(pull().props.disabled).toBe(false);
+  await click("Open pull request");
+  expect(pull().props.disabled).toBe(true);
+
+  draft.reject(refused(409, "Nothing to send: main already has these files."));
+  await vi.waitFor(() => expect(pull().props.disabled).toBe(false));
 });
 
 test("starting a push clears the last pull request error", async () => {
@@ -236,10 +278,11 @@ test("the popover buttons stay disabled while an update is sending", async () =>
   openPopover();
   await click("Open pull request");
   await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
-  const push = render().find((element) => element.props.children === "Push changes")!;
-  expect(push.props.disabled).toBe(true);
+  const disabled = () =>
+    ["Push changes", "Open pull request", "Pull from GitHub"].map(
+      (label) => render().find((element) => element.props.children === label)!.props.disabled
+    );
+  await vi.waitFor(() => expect(disabled()).toEqual([true, true, true]));
   finish({});
-  await vi.waitFor(() =>
-    expect(render().find((element) => element.props.children === "Push changes")!.props.disabled).toBe(false)
-  );
+  await vi.waitFor(() => expect(disabled()).toEqual([false, false, false]));
 });
