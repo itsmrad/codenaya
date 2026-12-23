@@ -23,16 +23,16 @@ import { ThemeProvider } from "./theme-provider";
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 // The shadcn theme reads the app's CSS variables, so Clerk follows light/dark.
-// Primary actions use the brand color like every other CTA in the app.
+// Primary actions use --primary like every other CTA in the app.
 const clerkAppearance = {
   theme: shadcn,
   variables: {
-    colorPrimary: "var(--brand)",
-    colorPrimaryForeground: "var(--brand-foreground)",
+    colorPrimary: "var(--primary)",
+    colorPrimaryForeground: "var(--primary-foreground)",
     fontFamily: "var(--font-inter)",
   },
   // Clerk also draws links, text buttons and the active nav item in
-  // colorPrimary, which is too light for text on light surfaces (#216).
+  // colorPrimary; links keep the sky link colour.
   elements: {
     footerActionLink: { color: "var(--brand-text)" },
     navbarButton: { '&[data-active="true"]': { color: "var(--brand-text)" } },
