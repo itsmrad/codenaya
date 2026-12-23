@@ -64,7 +64,7 @@ export const getForRun = query({
   },
 });
 
-/** The project's bot runs that are still going, so a stop can name the ones it found. */
+/** The project's bot runs that are still going. */
 export const listRunning = query({
   args: { internalKey: v.string(), projectId: v.id("projects") },
   returns: v.array(v.id("botRuns")),

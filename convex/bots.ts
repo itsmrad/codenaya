@@ -21,8 +21,9 @@ const botValidator = schema.tables.bots.validator.extend({
 });
 
 /** The owner's bot and its project; a bot whose project is being deleted counts as gone. */
-export async function getOwnedBot(ctx: QueryCtx | MutationCtx, botId: Id<"bots">, ownerId: string) {
-  const bot = await ctx.db.get("bots", botId);
+export async function getOwnedBot(ctx: QueryCtx | MutationCtx, botId: string, ownerId: string) {
+  const id = ctx.db.normalizeId("bots", botId);
+  const bot = id && (await ctx.db.get("bots", id));
   if (!bot || bot.ownerId !== ownerId) throw appError("NOT_FOUND", "Bot not found");
   return { bot, project: await getOwnedProject(ctx, bot.projectId, ownerId) };
 }
@@ -150,13 +151,13 @@ export const update = mutation({
  * count them. Server only, like the stops in `botRuns.ts`; returns what it stopped.
  */
 export const remove = mutation({
-  args: { internalKey: v.string(), ownerId: v.string(), botId: v.id("bots") },
+  args: { internalKey: v.string(), ownerId: v.string(), botId: v.string() },
   returns: stoppedRunsValidator,
   handler: async (ctx, { internalKey, ownerId, botId }) => {
     validateInternalKey(internalKey);
     const { bot } = await getOwnedBot(ctx, botId, ownerId);
     const stopped = await stopRunsOfBot(ctx, bot);
-    await ctx.db.delete("bots", botId);
+    await ctx.db.delete("bots", bot._id);
     return stopped;
   },
 });

@@ -51,7 +51,7 @@ const refuse = (reason: BotRefusal) => ({
 export const admitBotRun = mutation({
   args: {
     internalKey: v.string(),
-    botId: v.id("bots"),
+    botId: v.string(),
     ownerId: v.string(),
     dedupeKey: v.string(),
     /** The run handing work to this one. */
@@ -82,9 +82,10 @@ export const admitBotRun = mutation({
       message: v.string(),
     }),
   ),
-  handler: async (ctx, { internalKey, botId, ownerId, dedupeKey, parentRunId }) => {
+  handler: async (ctx, { internalKey, ownerId, dedupeKey, parentRunId, ...args }) => {
     validateInternalKey(internalKey);
-    const { bot } = await getOwnedBot(ctx, botId, ownerId);
+    const { bot } = await getOwnedBot(ctx, args.botId, ownerId);
+    const botId = bot._id;
     if (dedupeKey.length < 1 || dedupeKey.length > DEDUPE_KEY_MAX_LENGTH) {
       throw appError("INVALID_ARGUMENT", `The dedupe key must be 1-${DEDUPE_KEY_MAX_LENGTH} characters`);
     }
@@ -202,8 +203,9 @@ export const openRun = mutation({
 
 // ─── Runs ───
 
-async function getOwnedRun(ctx: MutationCtx, runId: Id<"botRuns">, ownerId: string) {
-  const run = await ctx.db.get("botRuns", runId);
+async function getOwnedRun(ctx: MutationCtx, runId: string, ownerId: string) {
+  const id = ctx.db.normalizeId("botRuns", runId);
+  const run = id && (await ctx.db.get("botRuns", id));
   if (!run || run.ownerId !== ownerId) throw appError("NOT_FOUND", "Bot run not found");
   return run;
 }
@@ -241,10 +243,14 @@ export const stoppedRunsValidator = v.array(stoppedRunValidator);
  * The caller then tells Inngest (`cancelStoppedRuns`); without that the run
  * still ends at its next model call.
  */
-async function stopRuns(ctx: MutationCtx, runs: Doc<"botRuns">[]) {
+async function stopRuns(
+  ctx: MutationCtx,
+  runs: Doc<"botRuns">[],
+  stoppedBy: typeof botRunStoppedByValidator.type = "owner",
+) {
   const stopped: (typeof stoppedRunValidator.type)[] = [];
   for (const run of runs) {
-    if (!(await closeRun(ctx, run, { status: "stopped", stoppedBy: "owner" }))) continue;
+    if (!(await closeRun(ctx, run, { status: "stopped", stoppedBy }))) continue;
     const message = run.messageId && (await ctx.db.get("messages", run.messageId));
     if (message?.status === "processing") await endMessage(ctx, message, "cancelled");
     stopped.push({ runId: run._id, messageId: run.messageId });
@@ -283,13 +289,23 @@ export const endRun = mutation({
   },
 });
 
+/** Stops the project's bot run for a message its owner sent there. */
+export const stopForUserMessage = mutation({
+  args: { internalKey: v.string(), projectId: v.id("projects") },
+  returns: stoppedRunsValidator,
+  handler: async (ctx, { internalKey, projectId }) => {
+    validateInternalKey(internalKey);
+    return await stopRuns(ctx, await runningInProject(ctx, projectId), "user_message");
+  },
+});
+
 // The three stops below act only on runs read in their own transaction, so a
 // late click can't reach a run admitted after it. Each returns what it stopped.
 // Server only, because the caller also cancels the agent runs; `ownerId` is the
 // signed-in user's, never from a request body.
 
 export const stopRun = mutation({
-  args: { internalKey: v.string(), ownerId: v.string(), runId: v.id("botRuns") },
+  args: { internalKey: v.string(), ownerId: v.string(), runId: v.string() },
   returns: stoppedRunsValidator,
   handler: async (ctx, { internalKey, ownerId, runId }) => {
     validateInternalKey(internalKey);
@@ -299,7 +315,7 @@ export const stopRun = mutation({
 
 /** Stops every run in the chain `runId` belongs to. */
 export const stopChain = mutation({
-  args: { internalKey: v.string(), ownerId: v.string(), runId: v.id("botRuns") },
+  args: { internalKey: v.string(), ownerId: v.string(), runId: v.string() },
   returns: stoppedRunsValidator,
   handler: async (ctx, { internalKey, ownerId, runId }) => {
     validateInternalKey(internalKey);

@@ -69,9 +69,11 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
 }
 
 /** One gate for all of a run's agents: a refusal also stops its summary, title and repairs. */
-export function createInferenceGate({ messageId, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+export function createInferenceGate({ messageId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
+  /** One more reason the run may have to end, read before every inference (a bot's run). */
+  refusalOf?: () => Promise<string | null>;
 }) {
   const stop = new AbortController();
   let ended = false;
@@ -84,6 +86,10 @@ export function createInferenceGate({ messageId, ...args }: Parameters<typeof re
         ended = true;
         stop.abort("The reply has already ended.");
       }
+    }
+    if (refusalOf && !stop.signal.aborted) {
+      const reason = await confirmed(refusalOf);
+      if (reason) stop.abort(reason);
     }
     if (!stop.signal.aborted) {
       if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
