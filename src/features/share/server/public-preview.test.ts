@@ -10,11 +10,13 @@ import { bootPreview, readPreviewInputs } from "./public-preview";
 import { startProductionSite } from "./production-site";
 import { checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn(), connect: vi.fn(), create: vi.fn(), after: vi.fn(), auth: vi.fn(), action: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), kill: vi.fn(), connect: vi.fn(), create: vi.fn(), after: vi.fn(), auth: vi.fn(), action: vi.fn(), ownerQuery: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
-vi.mock("convex/nextjs", () => ({ fetchAction: mocks.action }));
+vi.mock("convex/nextjs", () => ({ fetchAction: mocks.action, fetchQuery: mocks.ownerQuery }));
 vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
 vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({ createSandbox: mocks.create, getProvider: () => ({ kill: mocks.kill, connect: mocks.connect }) }));
+// The preview fixtures contain no environment variables.
+vi.mock("@/features/security/server/scan-stored-project", () => ({ storedScanEnv: async () => [] }));
 vi.mock("./production-site", () => ({ startProductionSite: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after }));
 const modules = import.meta.glob("../../../../convex/**/*.ts");
@@ -39,13 +41,14 @@ async function running(mode: "latest" | "snapshot") {
   const projectId = await t.run(ctx => ctx.db.insert("projects", { name: "Site", ownerId: "owner", updatedAt: 1, shareToken: token }));
   const owner = t.withIdentity({ subject: "owner" });
   mocks.action.mockImplementation(owner.action);
+  mocks.ownerQuery.mockImplementation(owner.query);
   const fileId = await owner.mutation(api.files.createFile, { projectId, name: "index.html", content: "A" });
   await owner.mutation(api.projects.configureShare, { projectId, mode, minutes: 0 });
   const inputs = (await readPreviewInputs(token))!;
   await t.mutation(api.publicPreviews.claim, { internalKey: key, token, lease: "old", revision: inputs.revision });
   await t.mutation(api.publicPreviews.update, { internalKey: key, token, lease: "old", sandboxId: "e2b:old", ready: true, url: "https://site.example" });
   mocks.query.mockClear(); mocks.mutation.mockClear();
-  return { t, owner, fileId, inputs };
+  return { t, owner, projectId, fileId, inputs };
 }
 
 test("an ordinary latest save A -> B makes the next visitor schedule a new build without Update link", async () => {
@@ -189,13 +192,13 @@ test("an on-demand owner publication recovers a failed snapshot with the newly s
 });
 
 test("preview failures warn with the error name, never its message", async () => {
-  await running("latest");
+  const { projectId } = await running("latest");
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   mocks.mutation.mockRejectedValue(new TypeError("API_KEY=CANARY"));
   mocks.action.mockResolvedValue(token); // the saved link's slug
   expect((await GET(request(), context)).status).toBe(503);
   expect((await POST(request(), context)).status).toBe(503);
-  const share = new Request("https://example.com/api/share-link", { method: "POST", body: JSON.stringify({ projectId: "project", mode: "latest", minutes: 0 }) });
+  const share = new Request("https://example.com/api/share-link", { method: "POST", body: JSON.stringify({ projectId, mode: "latest", minutes: 0 }) });
   expect(await (await saveShare(share)).json()).toEqual({ status: "error" });
   expect(warn.mock.calls).toEqual([
     ["[public-preview] heartbeat failed:", "TypeError"],

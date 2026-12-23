@@ -59,6 +59,8 @@ import type * as projects from "../projects.js";
 import type * as promoClaims from "../promoClaims.js";
 import type * as runtimeHandles from "../runtimeHandles.js";
 import type * as sandboxConnections from "../sandboxConnections.js";
+import type * as secretScan from "../secretScan.js";
+import type * as shareCheck from "../shareCheck.js";
 import type * as showcase from "../showcase.js";
 import type * as skills from "../skills.js";
 import type * as stats from "../stats.js";
@@ -126,6 +128,8 @@ declare const fullApi: ApiFromModules<{
   promoClaims: typeof promoClaims;
   runtimeHandles: typeof runtimeHandles;
   sandboxConnections: typeof sandboxConnections;
+  secretScan: typeof secretScan;
+  shareCheck: typeof shareCheck;
   showcase: typeof showcase;
   skills: typeof skills;
   stats: typeof stats;

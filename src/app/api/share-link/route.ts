@@ -3,11 +3,22 @@ import { fetchAction } from "convex/nextjs";
 import { after } from "next/server";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import type { AcceptedFindings, ShareFinding } from "@/features/share/share-findings";
 import { bootPreview, heartbeatPreview, preparePreview, previewState } from "@/features/share/server/public-preview";
-import { errorLabel } from "@/lib/convex-error";
+import { highRiskShareFindings } from "@/features/share/server/share-check";
+import { errorLabel, getAppError } from "@/lib/convex-error";
 import { checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 
 export const maxDuration = 300;
+
+/** The owner has to review the project check first: locations and rules only, never a matched value. */
+const refused = (code: "secrets_found" | "scan_too_large", findings: ShareFinding[]) =>
+  Response.json({ error: "Review the security check before sharing", code, findings }, { status: 409 });
+
+const isAccepted = (value: unknown): value is AcceptedFindings =>
+  typeof value === "object" && value !== null &&
+  "ids" in value && Array.isArray(value.ids) && value.ids.every((id) => typeof id === "string") &&
+  "tooLarge" in value && typeof value.tooLarge === "boolean";
 
 /** One owner request saves the options, preserves the slug and optionally warms the site. */
 export async function POST(request: Request) {
@@ -25,6 +36,10 @@ export async function POST(request: Request) {
       ("updateSnapshot" in body && typeof body.updateSnapshot !== "boolean"))) {
     return Response.json({ error: "Invalid share options" }, { status: 400 });
   }
+  const accepted = "acceptedFindings" in body ? body.acceptedFindings : undefined;
+  if (accepted !== undefined && !isAccepted(accepted)) {
+    return Response.json({ error: "Invalid share options" }, { status: 400 });
+  }
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown";
   const limit = checkRateLimit(ip, { scope: "public-preview-start", limit: 5, windowMs: 60_000 });
   if (!limit.allowed) return rateLimitedResponse(limit);
@@ -33,9 +48,23 @@ export async function POST(request: Request) {
     mode: body.mode as "snapshot" | "latest", minutes: body.minutes as 0 | 15 | 30 | 60,
     updateSnapshot: "updateSnapshot" in body ? body.updateSnapshot as boolean : false,
   } : undefined;
-  const slug = await fetchAction(api.projects.createShareLink, {
-    projectId: body.projectId as Id<"projects">, ...(options ? { options } : {}),
-  }, { token });
+  const share = { projectId: body.projectId as Id<"projects">, ...(options ? { options } : {}) };
+  let slug: string;
+  try {
+    // The route's part of the check; Convex runs its own either way.
+    const findings = await highRiskShareFindings(share, token);
+    if (!findings && !accepted?.tooLarge) return refused("scan_too_large", []);
+    if (findings?.some(({ id }) => !accepted?.ids.includes(id))) return refused("secrets_found", findings);
+    slug = await fetchAction(api.projects.createShareLink, {
+      ...share, ...(accepted ? { acceptedFindings: { ids: accepted.ids, tooLarge: accepted.tooLarge } } : {}),
+    }, { token });
+  } catch (error) {
+    const data = getAppError(error);
+    if (data?.reason === "secrets_found" || data?.reason === "scan_too_large") {
+      return refused(data.reason, JSON.parse(data.findings) as ShareFinding[]);
+    }
+    throw error;
+  }
   if (enableOnly) return Response.json({ status: "saved" });
   try {
     const current = await previewState(slug);

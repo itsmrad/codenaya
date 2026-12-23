@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import { api, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
@@ -25,7 +25,14 @@ import {
 } from "../src/features/projects/utils/project-name";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
-import { projectThemeValidator } from "./schema";
+import { acceptedFindingsValidator, projectThemeValidator, shareOptionsValidator } from "./schema";
+import {
+  assertCanRemixShared,
+  assertShareChecked,
+  shareChange,
+  type ShareOptions,
+} from "./shareCheck";
+import type { AcceptedFindings } from "../src/features/share/share-findings";
 import { countProjectBuilt } from "./stats";
 import { recordProjectEvent } from "./activationEvents";
 import { lastRunStatuses } from "../src/features/projects/utils/project-status";
@@ -390,34 +397,68 @@ export async function getSharedProject(ctx: QueryCtx, token: string) {
  * randomness and a token must be unpredictable.
  */
 export const createShareLink = action({
-  args: { projectId: v.id("projects"), options: v.optional(v.object({
-    mode: v.union(v.literal("snapshot"), v.literal("latest")),
-    minutes: v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60)),
-    updateSnapshot: v.optional(v.boolean()),
-  })) },
+  args: {
+    projectId: v.id("projects"),
+    options: v.optional(shareOptionsValidator),
+    /** What the owner was shown when they chose "Continue anyway" in the scan dialog. */
+    acceptedFindings: v.optional(acceptedFindingsValidator),
+  },
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const identity = await verifyAuth(ctx);
-    if (args.options) await ctx.runMutation(api.projects.configureShare, { projectId: args.projectId, ...args.options });
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
     return await ctx.runMutation(internal.projects.setShareToken, {
-      projectId: args.projectId,
+      ...args,
       ownerId: identity.subject,
       token,
     });
   },
 });
 
-/** Stores `token` on the owner's project unless it already has one; returns the token in use. */
+/**
+ * Saves share options and, with `token`, turns the link on, in one
+ * transaction: a refused scan changes nothing.
+ */
+async function saveShare(
+  ctx: MutationCtx,
+  project: Doc<"projects">,
+  { options, token, accepted }: { options?: ShareOptions; token?: string; accepted?: AcceptedFindings },
+) {
+  const { takesSnapshot, needsCheck } = shareChange(project, options, token !== undefined);
+  const next: Partial<Doc<"projects">> = token ? { shareToken: token, shareEnabled: true } : {};
+  if (options) {
+    next.shareMode = options.mode;
+    next.shareKeepLiveMinutes = options.minutes;
+    next.shareKeepLiveUntil = options.minutes ? Date.now() + options.minutes * 60_000 : undefined;
+    next.shareCheckpointId = options.mode === "latest" ? undefined
+      : takesSnapshot ? await createCheckpoint(ctx, { projectId: project._id, label: "Shared version" })
+      : project.shareCheckpointId;
+  }
+  const shared = { ...project, ...next };
+  if (needsCheck) next.shareSecretScanAcknowledged = await assertShareChecked(ctx, shared, accepted);
+  await ctx.db.patch("projects", project._id, next);
+  if (project.shareCheckpointId && shared.shareCheckpointId !== project.shareCheckpointId) {
+    const old = await ctx.db.get("checkpoints", project.shareCheckpointId);
+    if (old) await deleteCheckpoint(ctx, old);
+  }
+}
+
+/** Turns the owner's link on, storing `token` unless the project already has one; returns the token in use. */
 export const setShareToken = internalMutation({
-  args: { projectId: v.id("projects"), ownerId: v.string(), token: v.string() },
+  args: {
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    token: v.string(),
+    options: v.optional(shareOptionsValidator),
+    acceptedFindings: v.optional(acceptedFindingsValidator),
+  },
   returns: v.string(),
   handler: async (ctx, args) => {
     const project = await getOwnedProject(ctx, args.projectId, args.ownerId);
     const token = project.shareToken ?? args.token;
-    await ctx.db.patch("projects", project._id, { shareToken: token, shareEnabled: true });
+    await saveShare(ctx, project, { options: args.options, token, accepted: args.acceptedFindings });
     return token;
   },
 });
@@ -452,25 +493,16 @@ export const getSharedFile = query({
 });
 
 export const configureShare = mutation({
-  args: { projectId: v.id("projects"), mode: v.union(v.literal("snapshot"), v.literal("latest")),
-    minutes: v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60)),
-    updateSnapshot: v.optional(v.boolean()) },
+  args: {
+    projectId: v.id("projects"),
+    ...shareOptionsValidator.fields,
+    acceptedFindings: v.optional(acceptedFindingsValidator),
+  },
   returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { projectId, acceptedFindings, ...options }) => {
     const identity = await verifyAuth(ctx);
-    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
-    const checkpointId = args.mode === "snapshot" &&
-      (args.updateSnapshot || !project.shareCheckpointId || project.shareMode !== "snapshot")
-      ? await createCheckpoint(ctx, { projectId: project._id, label: "Shared version" })
-      : project.shareCheckpointId;
-    await ctx.db.patch("projects", project._id, {
-      shareMode: args.mode, shareKeepLiveMinutes: args.minutes, shareCheckpointId: args.mode === "snapshot" ? checkpointId : undefined,
-      shareKeepLiveUntil: args.minutes ? Date.now() + args.minutes * 60_000 : undefined,
-    });
-    if (project.shareCheckpointId && (args.mode === "latest" || checkpointId !== project.shareCheckpointId)) {
-      const old = await ctx.db.get("checkpoints", project.shareCheckpointId);
-      if (old) await deleteCheckpoint(ctx, old);
-    }
+    const project = await getOwnedProject(ctx, projectId, identity.subject);
+    await saveShare(ctx, project, { options, accepted: acceptedFindings });
     return null;
   },
 });
@@ -483,10 +515,13 @@ export const remixShared = mutation({
     const identity = await verifyAuth(ctx);
     const project = await getSharedProject(ctx, args.token);
     if (!project) throw appError("NOT_FOUND", "Project not found");
+    // Before the check, so a caller past the limit can't keep starting scans.
+    await assertCanCopy(ctx, identity.subject);
+    // Checked here, not on save: saves are far more frequent than copies.
+    await assertCanRemixShared(ctx, project);
     if (project.shareMode !== "snapshot" || !project.shareCheckpointId) {
       return await remixProject(ctx, project._id, identity.subject, `${project.name} (imported)`);
     }
-    await assertCanCopy(ctx, identity.subject);
     const id = await ctx.db.insert("projects", { name: `${project.name} (imported)`, ownerId: identity.subject, updatedAt: Date.now() });
     await countProjectBuilt(ctx);
     await copyCheckpointFiles(ctx, project.shareCheckpointId, id);
