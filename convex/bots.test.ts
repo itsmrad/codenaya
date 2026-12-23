@@ -61,7 +61,7 @@ const admit = (
   botId: Id<"bots">,
   rest: { ownerId?: string; dedupeKey?: string; parentRunId?: Id<"botRuns"> } = {},
 ) =>
-  t.mutation(api.bots.admitBotRun, {
+  t.mutation(api.botRuns.admitBotRun, {
     internalKey: INTERNAL_KEY,
     botId,
     ownerId: ALICE,
@@ -78,7 +78,7 @@ const start = async (t: T, botId: Id<"bots">, rest: Parameters<typeof admit>[2] 
 
 type End = { status: "completed" } | { status: "failed"; error: string } | { status: "stopped"; stoppedBy: "owner" | "user_message" | "limit" };
 const end = (t: T, runId: Id<"botRuns">, how: End = { status: "completed" }) =>
-  t.mutation(api.bots.endRun, { internalKey: INTERNAL_KEY, runId, end: how });
+  t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId, end: how });
 const fail = (t: T, runId: Id<"botRuns">) => end(t, runId, { status: "failed", error: "boom" });
 
 const getRun = (t: T, runId: Id<"botRuns">) => t.run((ctx) => ctx.db.get("botRuns", runId)) as Promise<Doc<"botRuns">>;
@@ -125,13 +125,13 @@ describe("bots", () => {
       () => as.mutation(api.bots.create, { projectId, ...FIELDS }),
       () => as.mutation(api.bots.update, { botId, name: "Mine" }),
       () => as.mutation(api.bots.remove, { botId }),
-      () => as.mutation(api.bots.stopRun, { runId }),
-      () => as.mutation(api.bots.stopChain, { runId }),
+      () => as.mutation(api.botRuns.stopRun, { runId }),
+      () => as.mutation(api.botRuns.stopChain, { runId }),
     ];
     for (const call of calls(bob)) {
       await expect(call()).rejects.toMatchObject({ data: { code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) } });
     }
-    for (const call of [...calls(t), () => t.mutation(api.bots.stopAll, {})]) {
+    for (const call of [...calls(t), () => t.mutation(api.botRuns.stopAll, {})]) {
       await expect(call()).rejects.toMatchObject(code("UNAUTHENTICATED"));
     }
     await expect(admit(t, botId, { ownerId: BOB })).rejects.toMatchObject(code("NOT_FOUND"));
@@ -149,10 +149,10 @@ describe("bots", () => {
     const runId = await start(t, botId);
     const internalKey = "wrong";
     await expect(
-      t.mutation(api.bots.admitBotRun, { internalKey, botId, ownerId: ALICE, dedupeKey: "k" }),
+      t.mutation(api.botRuns.admitBotRun, { internalKey, botId, ownerId: ALICE, dedupeKey: "k" }),
     ).rejects.toMatchObject(code("UNAUTHENTICATED"));
     await expect(
-      t.mutation(api.bots.endRun, { internalKey, runId, end: { status: "completed" } }),
+      t.mutation(api.botRuns.endRun, { internalKey, runId, end: { status: "completed" } }),
     ).rejects.toMatchObject(code("UNAUTHENTICATED"));
   });
 
@@ -364,7 +364,7 @@ describe("admitBotRun", () => {
     expect(await admit(t, botId, { parentRunId: root })).toMatchObject({ reason: "chain_limit" });
 
     const other = await start(t, botId);
-    await alice.mutation(api.bots.stopRun, { runId: other });
+    await alice.mutation(api.botRuns.stopRun, { runId: other });
     expect(await admit(t, botId, { parentRunId: other })).toMatchObject({ reason: "chain_stopped" });
   });
 });
@@ -386,8 +386,8 @@ describe("ending a run", () => {
     vi.setSystemTime(NOON + 1);
     expect(await end(t, runId)).toBe(false);
     expect(await fail(t, runId)).toBe(false);
-    for (const stop of [api.bots.stopRun, api.bots.stopChain]) expect(await alice.mutation(stop, { runId })).toEqual([]);
-    expect(await alice.mutation(api.bots.stopAll, {})).toEqual([]);
+    for (const stop of [api.botRuns.stopRun, api.botRuns.stopChain]) expect(await alice.mutation(stop, { runId })).toEqual([]);
+    expect(await alice.mutation(api.botRuns.stopAll, {})).toEqual([]);
     expect(await getRun(t, runId)).toEqual(ended);
   });
 
@@ -404,7 +404,7 @@ describe("ending a run", () => {
     for (let i = 1; i < FAILURES_TO_DISABLE; i++) await fail(t, await start(t, botId));
     // Reporting a failure twice counts once, a stop counts neither way, and a success resets.
     const stopped = await start(t, botId);
-    await alice.mutation(api.bots.stopRun, { runId: stopped });
+    await alice.mutation(api.botRuns.stopRun, { runId: stopped });
     await fail(t, stopped);
     expect(await getBot(t, botId)).toMatchObject({ enabled: true, consecutiveFailures: FAILURES_TO_DISABLE - 1 });
     await end(t, await start(t, botId));
@@ -427,9 +427,9 @@ describe("stopping", () => {
     const old = await start(t, botId);
     await end(t, old);
     const current = await start(t, botId);
-    expect(await alice.mutation(api.bots.stopRun, { runId: old })).toEqual([]);
+    expect(await alice.mutation(api.botRuns.stopRun, { runId: old })).toEqual([]);
     expect(await getRun(t, current)).toMatchObject({ status: "running" });
-    expect(await alice.mutation(api.bots.stopRun, { runId: current })).toEqual([current]);
+    expect(await alice.mutation(api.botRuns.stopRun, { runId: current })).toEqual([current]);
     expect(await getRun(t, current)).toMatchObject({ status: "stopped", stoppedBy: "owner" });
   });
 
@@ -440,7 +440,7 @@ describe("stopping", () => {
     await end(t, root);
     const child = await start(t, second.botId, { parentRunId: root });
     const unrelated = await start(t, first.botId);
-    expect(await alice.mutation(api.bots.stopChain, { runId: root })).toEqual([child]);
+    expect(await alice.mutation(api.botRuns.stopChain, { runId: root })).toEqual([child]);
     expect(await getRun(t, root)).toMatchObject({ status: "completed" });
     expect(await getRun(t, unrelated)).toMatchObject({ status: "running" });
   });
@@ -449,7 +449,7 @@ describe("stopping", () => {
     const { t, alice } = setup();
     const mine = [await start(t, (await addBot(t)).botId), await start(t, (await addBot(t)).botId)];
     const his = await start(t, (await addBot(t, BOB)).botId, { ownerId: BOB });
-    expect((await alice.mutation(api.bots.stopAll, {})).sort()).toEqual([...mine].sort());
+    expect((await alice.mutation(api.botRuns.stopAll, {})).sort()).toEqual([...mine].sort());
     for (const runId of mine) expect(await getRun(t, runId)).toMatchObject({ status: "stopped" });
     expect(await getRun(t, his)).toMatchObject({ status: "running" });
   });

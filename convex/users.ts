@@ -18,7 +18,7 @@ import {
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
-import { stopOwnerBotRuns } from "./bots";
+import { stopOwnerBotRuns } from "./botRuns";
 import { bumpEnvGeneration } from "./runtimeHandles";
 
 /**

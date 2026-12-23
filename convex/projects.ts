@@ -12,7 +12,7 @@ import {
 } from "./_generated/server";
 import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint } from "./checkpoints";
 import { verifyAuth } from "./auth";
-import { stopProjectBotRuns } from "./bots";
+import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { deleteProjectBatch } from "./projectCascade";
