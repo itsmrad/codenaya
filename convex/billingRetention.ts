@@ -9,49 +9,65 @@ import { hasActiveHold } from "./billingReversals";
 export const RETENTION_BATCH = 10;
 export const RETENTION_DELETE_BATCH = 190; // plus at most ten customer rows
 
-async function eligible(ctx: MutationCtx, customer: Doc<"billingCustomers">, now: number) {
+/** The operator action that may close an obligation with no provider customer (convex/billingOperator.ts). */
+export const SUPPORT_CLOSURE = "closeDeletionSupport";
+
+/** Work still open, leased or unknown on this customer. Shared by the purge and the operator's support closure. */
+export async function hasOpenBilling(ctx: MutationCtx, customer: Doc<"billingCustomers">, now: number) {
   const ref = customer._id;
-  if (customer.deletedAt === undefined || now < billingRetentionEndsAt(customer.deletedAt)
-    || customer.cancellationRecoveryRequired !== false || customer.cancellationLastOutcome !== "complete"
-    || customer.unresolvedReceipts !== 0 || (customer.watchUntil ?? 0) > now
+  if (customer.unresolvedReceipts !== 0 || customer.pendingPurchaseRef !== undefined
     || (customer.leaseExpiresAt ?? 0) > now || (customer.cancellationLeaseExpiresAt ?? 0) > now
-    || customer.creationState !== "ready" || !customer.customerId || customer.pendingPurchaseRef !== undefined
-    || customer.creationLeaseId !== undefined
     || (customer.cancellationLeaseId !== undefined && customer.cancellationLeaseExpiresAt === undefined)
-    || (customer.leaseId !== undefined && customer.leaseExpiresAt === undefined)
-    || (customer.cancellationProgress !== undefined && (customer.cancellationProgress.blocked || customer.cancellationProgress.phase !== "done"))) return false;
-  if (await hasActiveHold(ctx, ref)) return false;
+    || (customer.leaseId !== undefined && customer.leaseExpiresAt === undefined)) return true;
+  if (await hasActiveHold(ctx, ref)) return true;
   for (const status of ["pending", "review", "other"] as const) {
     if (await ctx.db.query("billingAdjustments").withIndex("by_customerRef_and_kind_and_status",
-      q => q.eq("customerRef", ref).eq("kind", "refund").eq("status", status)).first()) return false;
+      q => q.eq("customerRef", ref).eq("kind", "refund").eq("status", status)).first()) return true;
   }
   // An operator's access-hold override is not proof that the financial dispute ended.
   for (const status of ["opened", "challenged", "expired", "other"] satisfies ProviderDispute["status"][]) {
     if (disputeHolds({ status }) && await ctx.db.query("billingAdjustments")
       .withIndex("by_customerRef_and_kind_and_status",
-        q => q.eq("customerRef", ref).eq("kind", "dispute").eq("status", status)).first()) return false;
+        q => q.eq("customerRef", ref).eq("kind", "dispute").eq("status", status)).first()) return true;
   }
-  if (await ctx.db.query("billingEvents").withIndex("by_mode_and_providerCustomerId_and_state",
-    q => q.eq("mode", customer.mode).eq("providerCustomerId", customer.customerId).eq("state", "quarantined")).first()) return false;
-  for (const table of ["billingPurchases", "billingSubscriptions"] as const) {
-    if (await ctx.db.query(table).withIndex("by_customerRef_and_cancellationRecoveryRequired",
-      q => q.eq("customerRef", ref).eq("cancellationRecoveryRequired", true)).first()) return false;
-  }
+  if (customer.customerId && await ctx.db.query("billingEvents").withIndex("by_mode_and_providerCustomerId_and_state",
+    q => q.eq("mode", customer.mode).eq("providerCustomerId", customer.customerId).eq("state", "quarantined")).first()) return true;
   for (const state of ["preparing", "unknown", "open", "processing"] as const) {
     if (await ctx.db.query("billingPurchases").withIndex("by_customerRef_and_state",
-      q => q.eq("customerRef", ref).eq("state", state)).first()) return false;
+      q => q.eq("customerRef", ref).eq("state", state)).first()) return true;
   }
   for (const state of ["pending", "processing", "quarantined"] as const) {
     if (await ctx.db.query("billingEvents").withIndex("by_customerRef_and_state_and_nextAttemptAt",
-      q => q.eq("customerRef", ref).eq("state", state)).first()) return false;
+      q => q.eq("customerRef", ref).eq("state", state)).first()) return true;
+  }
+  for (const status of ["pending", "active", "quarantined"] as const) {
+    if (await ctx.db.query("billingSubscriptions").withIndex("by_customerRef_and_status",
+      q => q.eq("customerRef", ref).eq("status", status)).first()) return true;
   }
   if (await ctx.db.query("billingSubscriptions").withIndex("by_customerRef_and_controlPendingAt",
-    q => q.eq("customerRef", ref).gt("controlPendingAt", undefined)).first()) return false;
+    q => q.eq("customerRef", ref).gt("controlPendingAt", undefined)).first()) return true;
   for (const operation of ["cancel", "uncancel"] as const) {
     if (await ctx.db.query("billingSubscriptions").withIndex("by_customerRef_and_controlOperation",
-      q => q.eq("customerRef", ref).eq("controlOperation", operation)).first()) return false;
+      q => q.eq("customerRef", ref).eq("controlOperation", operation)).first()) return true;
   }
-  return true;
+  return false;
+}
+
+/** A bound provider customer, or an operator's audited finding that none was ever created. */
+const creationSettled = (customer: Doc<"billingCustomers">) => customer.creationLeaseId === undefined && (customer.customerId
+  ? customer.creationState === "ready"
+  : customer.creationState === "preparing" && customer.resolution?.action === SUPPORT_CLOSURE);
+
+async function eligible(ctx: MutationCtx, customer: Doc<"billingCustomers">, now: number) {
+  if (customer.deletedAt === undefined || now < billingRetentionEndsAt(customer.deletedAt)
+    || customer.cancellationRecoveryRequired !== false || customer.cancellationLastOutcome !== "complete"
+    || (customer.watchUntil ?? 0) > now || !creationSettled(customer)
+    || (customer.cancellationProgress !== undefined && (customer.cancellationProgress.blocked || customer.cancellationProgress.phase !== "done"))) return false;
+  for (const table of ["billingPurchases", "billingSubscriptions"] as const) {
+    if (await ctx.db.query(table).withIndex("by_customerRef_and_cancellationRecoveryRequired",
+      q => q.eq("customerRef", customer._id).eq("cancellationRecoveryRequired", true)).first()) return false;
+  }
+  return !await hasOpenBilling(ctx, customer, now);
 }
 
 export const purgeExpiredBillingCustomers = internalMutation({

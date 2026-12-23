@@ -6,6 +6,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { CANCELLATION_LEASE_MS, CANCELLATION_MAX_ATTEMPTS, CANCELLATION_MAX_DELAY_MS, CANCELLATION_FETCH_LIMIT } from "./billingCancellation";
+import { billingRetentionEndsAt } from "../src/features/billing/retention";
+import { CUSTOMER_LEASE_STALE_MS } from "./billingCheckout";
 import { PROVIDER_CLOCK_SKEW_MS } from "./billingPoll";
 import { queueDeletionRecovery } from "./billingDeletion";
 import schema from "./schema";
@@ -274,10 +276,44 @@ test.each([true, false])("original period grant must match subscription identity
   expect(await row(t, ref)).toMatchObject({ cancellationLastOutcome: matching ? "complete" : "support", cancellationRecoveryRequired: !matching });
 });
 
-test("verified late-bound customer can recover while its creation state stays unknown", async () => {
-  const t = setup(), ref = await customer(t, { creationState: "unknown" }); provider();
+const recoverAll = async (t: T, ref: Id<"billingCustomers">) => {
   for (let i = 0; i < 4; i++) await t.action(internal.billingCancellation.recoverCustomer, { customerRef: ref });
-  expect(await row(t, ref)).toMatchObject({ creationState: "unknown", cancellationLastOutcome: "complete" });
+};
+/** The row survives until the retention period ends, then the purge removes it. */
+async function expectPurgedAtRetentionEnd(t: T, ref: Id<"billingCustomers">) {
+  const end = billingRetentionEndsAt(NOW - 1);
+  for (const at of [end - 1, end]) {
+    vi.setSystemTime(at);
+    await t.mutation(internal.billingRetention.purgeExpiredBillingCustomers, { cursor: null });
+    expect(await row(t, ref)).toEqual(at === end ? null : expect.objectContaining({ _id: ref }));
+  }
+}
+
+test.each(["preparing", "unknown"] as const)("a late customer ID on %s creation completes as ready, still deleted and held, then purges", async creationState => {
+  const t = setup(), ref = await customer(t, { customerId: undefined, creationState }); provider();
+  await t.mutation(internal.billing.bindCustomer, { customerRef: ref, customerId: "cus_dummy" });
+  expect(await row(t, ref)).toMatchObject({ customerId: "cus_dummy", creationState });
+  await recoverAll(t, ref);
+  expect(await row(t, ref)).toMatchObject({ creationState: "ready", cancellationLastOutcome: "complete",
+    cancellationRecoveryRequired: false, deletedAt: NOW - 1, hold: true });
+  await expectPurgedAtRetentionEnd(t, ref);
+});
+
+test("a creation lease blocks completion: fresh retries, stale goes to support for the audited closure", async () => {
+  const t = setup(), ref = await customer(t, { creationState: "unknown", creationLeaseId: "lease", creationLeasedAt: NOW }); provider();
+  vi.setSystemTime(NOW + CUSTOMER_LEASE_STALE_MS);
+  await recoverAll(t, ref);
+  expect(await row(t, ref)).toMatchObject({ creationState: "unknown", creationLeaseId: "lease",
+    cancellationLastOutcome: "retry", cancellationRecoveryRequired: true });
+  vi.setSystemTime(NOW + CUSTOMER_LEASE_STALE_MS + 1);
+  await recoverAll(t, ref);
+  const support = (await row(t, ref))!;
+  expect(support).toMatchObject({ creationState: "unknown", creationLeaseId: "lease",
+    cancellationLastOutcome: "support", cancellationRecoveryRequired: true });
+  await t.mutation(internal.billingOperator.closeDeletionSupport, { customerRef: ref, generation: support.generation,
+    inputRevision: support.inputRevision, operator: "support", reason: "Dashboard verified", evidence: "ticket-1" });
+  expect(await row(t, ref)).toMatchObject({ creationState: "ready", cancellationLastOutcome: "complete", hold: true });
+  await expectPurgedAtRetentionEnd(t, ref);
 });
 
 test("sweep preserves lease-expiry wakeup for evidence arriving during a live claim", async () => {
@@ -324,13 +360,13 @@ test.each(["marker", "renewable", "control", "processing", "open", "unknown", "u
 test("ended subscription status is persisted atomically with marker clearance, retaining paid periods", async () => {
   const t = setup(), ref = await customer(t); provider();
   const subRef = await t.run(ctx => ctx.db.insert("billingSubscriptions", { customerRef: ref, mode, subscriptionId: "sub_old", productId: "pdt_pro",
-    status: "active", paidThrough: NOW + 10000, cancellationRecoveryRequired: true }));
+    status: "active", paidThrough: NOW + 10000, controlRenewable: true, cancellationRecoveryRequired: true }));
   const key = "poll:subscription:sub_old:cancelled";
   await t.mutation(internal.billing.recordReceipt, { customerRef: ref, mode, webhookId: key, eventType: "subscription.poll", subscriptionId: "sub_old",
     bodyDigest: await sha256Hex(new TextEncoder().encode(key)), occurredAt: NOW, ignored: true });
   await phase(t, ref, "knownSubscriptions");
   await t.action(internal.billingCancellation.recoverCustomer, { customerRef: ref });
-  expect(await t.run(ctx => ctx.db.get("billingSubscriptions", subRef))).toMatchObject({ status: "cancelled", paidThrough: NOW + 10000, cancellationRecoveryRequired: false });
+  expect(await t.run(ctx => ctx.db.get("billingSubscriptions", subRef))).toMatchObject({ status: "cancelled", paidThrough: NOW + 10000, controlRenewable: false, cancellationRecoveryRequired: false });
 });
 
 

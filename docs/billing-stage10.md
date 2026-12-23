@@ -90,7 +90,7 @@ proof and requires a fresh pass; it never creates a second grant path.
 Completion requires exhausted discovery and local pages, ended owned subscriptions,
 expired unpaid checkouts with fresh failure/no-payment evidence, no uncertain
 creates, no unresolved receipts or checkout lock, and no processing/unmatched
-charge. Any succeeded charge created at or after deletedAt minus provider clock skew requires support/refund review, even when already settled locally; no refund occurs. A verified late-bound customer ID can recover independently of the creation-state flag.
+charge. Any succeeded charge created at or after deletedAt minus provider clock skew requires support/refund review, even when already settled locally; no refund occurs. A verified late-bound customer ID can recover independently of the creation-state flag; completion then sets that flag to `ready` so retention can expire the row, while the owner stays deleted and held. An outstanding creation lease blocks completion: a fresh one retries and a stale one requires support.
 Periods, lots, entitlements, tombstones and financial dedupe are never shortened
 or deleted here. Hard support cases require new evidence or operator recovery: missing customer ID, unresolved creates without resource IDs, ownership mismatch, page caps and exhausted attempts. Open sessions, processing payments, unresolved receipts and checkout locks retry with backoff.
 
@@ -197,6 +197,9 @@ Financial disputes in opened/challenged/expired/other states block purge using
 `disputeHolds` semantics even if an operator released the access hold. Deletion's permanent
 customer `hold` flag does not itself prevent retention expiry. Blocked customers stay
 available for support; no obligation is created or forced complete by this purge.
+A support obligation becomes eligible only after the audited `closeDeletionSupport`
+(docs/billing-operator.md). A customer without a provider ID is eligible only when that
+closure recorded that none was ever created.
 
 User tombstones are never deleted. After the customer and payment mappings are gone,
 late/replayed financial events are unmapped and quarantined without grants; no email

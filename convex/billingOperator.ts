@@ -2,8 +2,10 @@ import { v } from "convex/values";
 
 import { internalMutation } from "./_generated/server";
 import { attachReceipts, bindCustomerRow, ownerDeleted } from "./billing";
-import { CHECKOUT_PREPARE_STALE_MS } from "./billingCheckout";
+import { hasPurchaseGrant } from "./billingCancellation";
+import { CHECKOUT_PREPARE_STALE_MS, CUSTOMER_LEASE_STALE_MS } from "./billingCheckout";
 import { scheduleCustomer } from "./billingQueue";
+import { hasOpenBilling, SUPPORT_CLOSURE } from "./billingRetention";
 import { applyPurchaseReversal, queuePaymentRead } from "./billingReversals";
 import { appError } from "./errors";
 
@@ -192,6 +194,91 @@ export const resolveUnreadableReversal = internalMutation({
     await queuePaymentRead(ctx, customerRef, row.paymentId, resolution.at);
     await scheduleCustomer(ctx, customerRef);
     console.info("[billingOperator] reversal resolved", { action: resolution.action, operator, customerRef, eventRef, purchaseRef: purchase._id });
+    return null;
+  },
+});
+
+/** Rows one closure may review per table; a larger history is refused, never partly checked. */
+const MAX_CLOSURE_ROWS = 200;
+
+/**
+ * Closes a deletion obligation that automatic recovery handed to support, so retention can purge it later.
+ * Bookkeeping only: it grants, refunds, releases and calls nothing, and new evidence still reopens the obligation.
+ */
+export const closeDeletionSupport = internalMutation({
+  args: {
+    customerRef: v.id("billingCustomers"), generation: v.number(), inputRevision: v.number(), evidence: v.string(),
+    // Must be true exactly when no provider customer is bound: the dashboard showed that none was created.
+    noProviderCustomer: v.optional(v.boolean()), ...auditArgs,
+  },
+  returns: v.null(),
+  handler: async (ctx, { customerRef, generation, inputRevision, evidence, noProviderCustomer, operator, reason }) => {
+    const resolution = audit(SUPPORT_CLOSURE, operator, reason);
+    if (!evidence.trim() || evidence.length > 200 || evidence.includes("@")) throw appError("INVALID_ARGUMENT", "Provide an evidence reference");
+    const customer = await ctx.db.get("billingCustomers", customerRef);
+    if (!customer) throw appError("NOT_FOUND", "Billing customer not found");
+    // A repeated call keeps the first audit.
+    if (customer.cancellationLastOutcome === "complete" && customer.resolution?.action === SUPPORT_CLOSURE) return null;
+    if (customer.generation !== generation || customer.inputRevision !== inputRevision) throw appError("CONFLICT", "Customer fence changed");
+    if (customer.deletedAt === undefined || !customer.cancellationRecoveryRequired || customer.cancellationLastOutcome !== "support") {
+      throw appError("INVALID_ARGUMENT", "Customer has no deletion obligation in support");
+    }
+    if ((noProviderCustomer === true) !== (customer.customerId === undefined)) {
+      throw appError("INVALID_ARGUMENT", "Confirm whether a provider customer exists");
+    }
+    // The checkout route may still report a customer it just created.
+    if (customer.creationLeaseId !== undefined && resolution.at - (customer.creationLeasedAt ?? 0) <= CUSTOMER_LEASE_STALE_MS) {
+      throw appError("CONFLICT", "Customer creation is still in progress");
+    }
+    if (await hasOpenBilling(ctx, customer, resolution.at)) throw appError("CONFLICT", "Billing work is still open or unknown");
+
+    const purchases = await ctx.db.query("billingPurchases")
+      .withIndex("by_customerRef_and_state", q => q.eq("customerRef", customerRef)).take(MAX_CLOSURE_ROWS + 1);
+    const subscriptions = await ctx.db.query("billingSubscriptions")
+      .withIndex("by_customerRef_and_status", q => q.eq("customerRef", customerRef)).take(MAX_CLOSURE_ROWS + 1);
+    if (purchases.length > MAX_CLOSURE_ROWS || subscriptions.length > MAX_CLOSURE_ROWS) {
+      throw appError("LIMIT_EXCEEDED", "Billing history is too large to close");
+    }
+    // Purchases and subscriptions need a bound customer, so rows without one contradict the operator's finding.
+    if (customer.customerId === undefined && purchases.length + subscriptions.length > 0) {
+      throw appError("CONFLICT", "Billing records exist without a provider customer");
+    }
+    // The latest provider read can say active while the local status says ended.
+    if (subscriptions.some(row => row.controlRenewable === true)) throw appError("CONFLICT", "A subscription is still active at the provider");
+    // `reversedMinor` never decreases, so a reversal that was counted and then undone still looks like returned money.
+    for (const [kind, status] of [["refund", "failed"], ["dispute", "won"], ["dispute", "cancelled"]] as const) {
+      const undone = await ctx.db.query("billingAdjustments").withIndex("by_customerRef_and_kind_and_status",
+        q => q.eq("customerRef", customerRef).eq("kind", kind).eq("status", status)).take(MAX_CLOSURE_ROWS + 1);
+      if (undone.length > MAX_CLOSURE_ROWS || undone.some(row => row.countedMinor > 0)) {
+        throw appError("CONFLICT", "A counted refund or dispute was later undone");
+      }
+    }
+    for (const purchase of purchases) {
+      if (purchase.state === "terminal") continue;
+      // Money taken must have been granted or fully returned; a quarantined purchase never grants.
+      const returned = (purchase.totalMinor ?? 0) > 0 && (purchase.reversedMinor ?? 0) >= purchase.totalMinor!;
+      if (!returned && !(purchase.state === "settled" && await hasPurchaseGrant(ctx, customer, purchase))) {
+        throw appError("CONFLICT", "A purchase is neither granted nor fully reversed");
+      }
+    }
+    for (const row of purchases) {
+      if (row.cancellationRecoveryRequired) await ctx.db.patch("billingPurchases", row._id, { cancellationRecoveryRequired: false });
+    }
+    for (const row of subscriptions) {
+      if (row.cancellationRecoveryRequired) await ctx.db.patch("billingSubscriptions", row._id, { cancellationRecoveryRequired: false });
+    }
+    await ctx.db.patch("billingCustomers", customerRef, {
+      cancellationRecoveryRequired: false, cancellationLastOutcome: "complete", cancellationNextAttemptAt: undefined,
+      cancellationProgress: undefined, cancellationLeaseId: undefined, cancellationLeaseExpiresAt: undefined,
+      // The owner stays deleted and held, so "ready" reopens nothing.
+      creationState: customer.customerId === undefined ? "preparing" : "ready", creationLeaseId: undefined, creationLeasedAt: undefined,
+      resolution: { ...resolution, evidence, previousState: JSON.stringify({
+        cancellationLastOutcome: customer.cancellationLastOutcome, cancellationAttempts: customer.cancellationAttempts ?? 0,
+        cancellationPhase: customer.cancellationProgress?.phase, cancellationBlocked: customer.cancellationProgress?.blocked,
+        creationState: customer.creationState, generation, inputRevision,
+      }) },
+    });
+    console.info("[billingOperator] resolved", { action: resolution.action, customerRef, operator });
     return null;
   },
 });
