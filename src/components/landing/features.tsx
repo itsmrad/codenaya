@@ -2,14 +2,11 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { Bot, Download, FolderGit2, KeyRound, MonitorPlay, Puzzle, type LucideIcon } from "lucide-react";
+import { Download, FolderGit2, MonitorPlay, Puzzle, type LucideIcon } from "lucide-react";
 
-import { AGENT_MODELS } from "@/features/conversations/agent-models";
 import { cn } from "@/lib/utils";
 import { useHydratedReducedMotion } from "./reveal";
 import { SectionHeader } from "./section-header";
-
-const PICKER_MODELS = AGENT_MODELS.slice(0, 5);
 
 type Feature = {
   icon: LucideIcon;
@@ -17,18 +14,9 @@ type Feature = {
   title: string;
   body: string;
   visual: ReactNode;
-  wide?: boolean;
 };
 
 const FEATURES: Feature[] = [
-  {
-    icon: Bot,
-    tag: "AI agent with model choice",
-    title: "Model choice.",
-    body: "The agent writes and edits files across your project. Switch between models, including Claude, GPT and Gemini, and use Cmd+K for quick edits.",
-    visual: <ModelPicker />,
-    wide: true,
-  },
   {
     icon: MonitorPlay,
     tag: "Live preview & terminal",
@@ -49,15 +37,6 @@ const FEATURES: Feature[] = [
     title: "Teach it once.",
     body: "Write reusable skills as a SKILL.md and type / to apply one, and connect services like Supabase, Stripe and Linear.",
     visual: <Skills />,
-    wide: true,
-  },
-  {
-    icon: KeyRound,
-    tag: "Bring your own key",
-    title: "Your own key.",
-    body: "Run the agent on your OpenRouter, OpenAI, Anthropic or Groq key, or any OpenAI-compatible endpoint.",
-    visual: <KeyField />,
-    wide: true,
   },
   {
     icon: Download,
@@ -76,18 +55,17 @@ export const LandingFeatures = () => (
       accent="to repo"
       description="An agent, a sandbox and your code, in one tab."
     />
-    <div className="grid border-t border-border md:grid-cols-2 lg:grid-cols-3">
-      {FEATURES.map(({ icon: Icon, tag, title, body, visual, wide }, i) => (
+    <div className="grid border-t border-border md:grid-cols-2">
+      {FEATURES.map(({ icon: Icon, tag, title, body, visual }, i) => (
         <motion.article
           key={tag}
           initial={{ opacity: 0 }}
           whileInView={{ opacity: 1 }}
           viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.6, delay: (i % 3) * 0.08 }}
+          transition={{ duration: 0.6, delay: (i % 2) * 0.08 }}
           className={cn(
-            // Two cells per row (one wide from lg), so every odd cell ends its row.
+            // Two cells per row, so every odd cell ends its row.
             "spotlight group flex flex-col border-border border-b last:border-b-0 md:border-r",
-            wide && "lg:col-span-2",
             i % 2 === 1 && "md:border-r-0",
             i >= FEATURES.length - 2 && "md:border-b-0",
           )}
@@ -124,29 +102,6 @@ const useCycle = (count: number, ms: number) => {
 const Panel = ({ children, className }: { children: ReactNode; className?: string }) => (
   <div className={cn("w-full max-w-sm rounded-md border border-border bg-card shadow-sm", className)}>{children}</div>
 );
-
-function ModelPicker() {
-  const active = useCycle(PICKER_MODELS.length, 1400);
-  return (
-    <Panel className="p-1.5">
-      {PICKER_MODELS.map((model, i) => (
-        <div
-          key={model.id}
-          className={cn(
-            "relative flex items-center justify-between rounded px-3 py-1.5 text-[12px] transition-colors duration-300",
-            i === active ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {i === active && (
-            <motion.span layoutId="model-picker" className="absolute inset-0 rounded bg-brand/10" />
-          )}
-          <span className="relative">{model.label}</span>
-          <span className="relative text-xs">{model.provider}</span>
-        </div>
-      ))}
-    </Panel>
-  );
-}
 
 const TERMINAL_LINES = ["$ npm install", "added 214 packages in 6s", "$ npm run dev", "▲ Ready on http://localhost:3000"];
 
@@ -207,34 +162,6 @@ function Skills() {
             <span className="text-[11px]">SKILL.md</span>
           </div>
         ))}
-      </div>
-    </Panel>
-  );
-}
-
-const KEY_PROVIDERS = ["OpenRouter", "OpenAI", "Anthropic", "Groq", "Custom"];
-
-function KeyField() {
-  const active = useCycle(KEY_PROVIDERS.length, 1600);
-  return (
-    <Panel className="max-w-md p-4">
-      <div className="flex flex-wrap gap-1">
-        {KEY_PROVIDERS.map((provider, i) => (
-          <span
-            key={provider}
-            className={cn(
-              "rounded px-2 py-1 text-xs transition-colors duration-300",
-              i === active ? "bg-foreground text-background" : "text-muted-foreground",
-            )}
-          >
-            {provider}
-          </span>
-        ))}
-      </div>
-      <div className="mt-3 flex items-center gap-2 rounded border border-border px-3 py-2 font-mono text-[12px] text-foreground">
-        <KeyRound className="size-3.5 text-muted-foreground" />
-        ••••3f9a
-        <span className="ml-auto text-[11px] text-success">no credits</span>
       </div>
     </Panel>
   );

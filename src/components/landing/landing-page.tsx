@@ -1,6 +1,6 @@
 import { LandingHero } from "./hero";
-import { LandingModelMarquee } from "./model-marquee";
-import { LandingHowItWorks } from "./how-it-works";
+import { WatchItWork } from "./watch-it-work";
+import { YourModel } from "./your-model";
 import { LandingFeatures } from "./features";
 import { LandingProviders } from "./providers";
 import { LandingCommunityStrip } from "./community-strip";
@@ -12,14 +12,17 @@ import { PublicShell } from "./public-shell";
 export const LandingPage = () => {
   return (
     <PublicShell hero={<LandingHero />}>
-      <LandingModelMarquee />
-      <LandingHowItWorks />
-      <LandingFeatures />
-      <LandingProviders />
-      <LandingCommunityStrip />
-      <LandingTrust />
-      <LandingFaq />
-      <LandingCTA />
+      <WatchItWork />
+      <YourModel />
+      {/* The older sections keep the shell's framed column, which the two above step out of (sections.css). */}
+      <div className="mx-auto w-full max-w-[1200px] border-x border-t border-border">
+        <LandingFeatures />
+        <LandingProviders />
+        <LandingCommunityStrip />
+        <LandingTrust />
+        <LandingFaq />
+        <LandingCTA />
+      </div>
     </PublicShell>
   );
 };
