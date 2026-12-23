@@ -14,9 +14,9 @@ import {
   stuckRunValidator,
   runModelValidator,
 } from "./schema";
-import { closeOpenTasks } from "./agentTasks";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
+import { endRun } from "./runEndings";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -52,7 +52,6 @@ import { countProjectBuilt } from "./stats";
 import {
   recordPackageJsonReady,
   recordProjectEvent,
-  recordRunFinished,
   recordRunStarted,
 } from "./activationEvents";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
@@ -156,18 +155,14 @@ export const updateMessageContent = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    if ((await ctx.db.get("messages", args.messageId))?.status === "cancelled") return;
+    const message = await ctx.db.get("messages", args.messageId);
+    if (!message) throw appError("NOT_FOUND", "Message not found");
+    // The first ending stands: a late reply or failure must not replace it.
+    if (message.status !== "processing") return;
 
     // A run the loop guard stopped (#452) did not succeed either.
-    await recordRunFinished(
-      ctx,
-      await ctx.db.get("messages", args.messageId),
-      args.outcome ?? (args.stuck ? "error" : "ok"),
-    );
-    await ctx.db.patch("messages", args.messageId, {
+    await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
       content: args.content,
-      status: "completed" as const,
-      completedAt: Date.now(),
       ...(args.stuck ? { stuck: args.stuck } : {}),
       // Bounded as in the schema, whatever the caller sends.
       ...(args.suggestions?.length
@@ -175,11 +170,11 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
     });
-    await closeOpenTasks(ctx, args.messageId);
   },
 });
 
 // Records agent activity for display. Upserts by step id so replays are no-ops.
+// Only while the run is going: a late write must not reopen an ended trail.
 export const upsertMessageSteps = mutation({
   args: {
     internalKey: v.string(),
@@ -191,7 +186,7 @@ export const upsertMessageSteps = mutation({
     validateInternalKey(args.internalKey);
 
     const message = await ctx.db.get("messages", args.messageId);
-    if (!message) {
+    if (message?.status !== "processing") {
       return null;
     }
 
@@ -214,21 +209,18 @@ export const updateMessageStatus = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    if ((await ctx.db.get("messages", args.messageId))?.status === "cancelled") return;
+    const message = await ctx.db.get("messages", args.messageId);
+    if (!message) throw appError("NOT_FOUND", "Message not found");
+    if (message.status === "cancelled") return;
 
     if (args.status !== "processing") {
-      await recordRunFinished(
-        ctx,
-        await ctx.db.get("messages", args.messageId),
-        args.status === "cancelled" ? "cancelled" : "ok",
-      );
-      // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
-      if (args.status !== "cancelled") await closeOpenTasks(ctx, args.messageId);
+      // The first ending stands: a late Stop must not hide a finished reply.
+      if (message.status === "processing") {
+        await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
+      }
+      return;
     }
-    await ctx.db.patch("messages", args.messageId, {
-      status: args.status,
-      completedAt: args.status === "processing" ? undefined : Date.now(),
-    });
+    await ctx.db.patch("messages", args.messageId, { status: "processing", completedAt: undefined });
   },
 });
 

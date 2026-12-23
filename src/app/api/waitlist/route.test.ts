@@ -2,10 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  getUser: vi.fn(),
   mutation: vi.fn(),
 }));
 
-vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: mocks.auth,
+  clerkClient: async () => ({ users: { getUser: mocks.getUser } }),
+}));
 vi.mock("@/lib/convex-client", () => ({ convex: { mutation: mocks.mutation } }));
 
 import { resetRateLimits, WAITLIST_RATE_LIMIT } from "@/lib/rate-limit";
@@ -33,16 +37,57 @@ afterEach(() => {
 });
 
 describe("POST /api/waitlist (#250)", () => {
-  it("stores a valid email, lowercased, with the signed-in user", async () => {
+  const address = (emailAddress: string, status?: string) => ({
+    emailAddress,
+    verification: status ? { status } : null,
+  });
+  const signIn = (...emailAddresses: ReturnType<typeof address>[]) => {
     mocks.auth.mockResolvedValue({ userId: "user_1" });
+    mocks.getUser.mockResolvedValue({ emailAddresses });
+  };
+
+  it.each([
+    ["the primary address", [address("Ada@example.com", "verified")]],
+    ["a secondary address", [address("main@example.com", "verified"), address("ada@example.com", "verified")]],
+  ])("stores a valid email, lowercased, with the signed-in user: %s", async (_, addresses) => {
+    signIn(...addresses);
     const response = await post({ email: " Ada@Example.com " });
 
     expect(response.status).toBe(200);
+    expect(mocks.getUser).toHaveBeenCalledWith("user_1");
     expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), {
       internalKey: "ik",
       email: "ada@example.com",
       userId: "user_1",
     });
+  });
+
+  const withoutAccount = { internalKey: "ik", email: "ada@example.com" };
+
+  it.each([
+    ["unverified", [address("main@example.com", "verified"), address("ada@example.com", "unverified")]],
+    ["without a verification", [address("ada@example.com")]],
+    ["not the user's", [address("main@example.com", "verified")]],
+  ])("stores no account for an address that is %s", async (_, addresses) => {
+    signIn(...addresses);
+
+    expect((await post({ email: "ada@example.com" })).status).toBe(200);
+    expect(mocks.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), withoutAccount);
+  });
+
+  it("still stores the email when Clerk fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    signIn();
+    mocks.getUser.mockRejectedValue(new Error("unavailable"));
+
+    expect((await post({ email: "ada@example.com" })).status).toBe(200);
+    expect(mocks.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), withoutAccount);
+  });
+
+  it("does not ask Clerk for a signed-out visitor", async () => {
+    expect((await post({ email: "ada@example.com" })).status).toBe(200);
+    expect(mocks.getUser).not.toHaveBeenCalled();
+    expect(mocks.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), withoutAccount);
   });
 
   it("refuses an invalid email with 400 and stores nothing", async () => {

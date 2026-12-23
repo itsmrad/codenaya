@@ -12,6 +12,7 @@ type ClerkUserEvent =
       kind: "upsert";
       clerkUserId: string;
       email?: string;
+      emailVerified: boolean;
       name?: string;
       imageUrl?: string;
       updatedAt: number;
@@ -49,7 +50,7 @@ function parseClerkUserEvent(payload: unknown): ClerkUserEvent | null {
   const emails = Array.isArray(user.email_addresses) ? user.email_addresses : [];
   const primaryEmail = emails.find(
     (entry: { id?: unknown }) => entry?.id === user.primary_email_address_id,
-  ) as { email_address?: unknown } | undefined;
+  ) as { email_address?: unknown; verification?: { status?: unknown } | null } | undefined;
   const fullName = [user.first_name, user.last_name]
     .filter((part) => typeof part === "string" && part.length > 0)
     .join(" ");
@@ -58,6 +59,7 @@ function parseClerkUserEvent(payload: unknown): ClerkUserEvent | null {
     kind: "upsert",
     clerkUserId: user.id,
     email: optionalString(primaryEmail?.email_address),
+    emailVerified: primaryEmail?.verification?.status === "verified",
     name: optionalString(fullName) ?? optionalString(user.username),
     imageUrl: optionalString(user.image_url),
     updatedAt: user.updated_at,
@@ -109,6 +111,7 @@ http.route({
       await ctx.runMutation(internal.users.upsertFromClerk, {
         clerkUserId: event.clerkUserId,
         email: event.email,
+        emailVerified: event.emailVerified,
         name: event.name,
         imageUrl: event.imageUrl,
         updatedAt: event.updatedAt,

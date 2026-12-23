@@ -78,7 +78,7 @@ import { composerSubmitAction, followUpAction } from "../follow-up";
 import { useRunStalled } from "./agent-run";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
-import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop } from "../run-cancel";
+import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
 import { type Checkpoint, undoAction, useRestoreCheckpoint, useCheckpoints } from "../hooks/use-checkpoints";
 import {
   CheckpointHistoryDialog,
@@ -255,16 +255,27 @@ export const ConversationSidebar = ({
   const stalled = useRunStalled(processingMessage);
   const isProcessing = Boolean(processingMessage) && !stalled;
 
-  // When Send last turned into Stop, for the Stop grace period.
-  const processingSinceRef = useRef(0);
+  // Reset when Send turns into Stop, for the Stop grace period.
+  const pressStopRef = useRef(pressToStop(0));
   useEffect(() => {
-    if (isProcessing) processingSinceRef.current = Date.now();
+    if (isProcessing) pressStopRef.current = pressToStop(Date.now());
   }, [isProcessing]);
 
+  // The run a Stop was sent for: "Stopping…" until its status changes.
+  const [stoppingId, setStoppingId] = useState<Id<"messages"> | null>(null);
+  const stopping = isProcessing && processingMessage?._id === stoppingId;
+
   const handleCancel = async (source: CancelSource) => {
+    if (source === "button" && pressStopRef.current() === "confirm") {
+      toast("Press Stop again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
+      return;
+    }
+    setStoppingId(processingMessage?._id ?? null);
     try {
-      await cancelRun(projectId, source, processingSinceRef.current);
+      // No answer in time: offer Stop again if the run is still going.
+      if (!(await cancelRun(projectId, source))) setStoppingId(null);
     } catch {
+      setStoppingId(null);
       toast.error("Unable to cancel request");
     }
   };
@@ -274,9 +285,12 @@ export const ConversationSidebar = ({
     stopUndoPending.current = true;
     setStoppingAndUndoing(true);
     try {
-      const { undoCheckpointId } = await ky.post("/api/messages/cancel", {
-        json: { projectId, messageId: processingMessage._id, source: "button", undo: true },
-      }).json<{ undoCheckpointId: Id<"checkpoints"> | null }>();
+      const result = await stopAndUndoRun(projectId, processingMessage._id);
+      if (!result) {
+        toast.info("No answer about the restore yet. Check your files before you continue.");
+        return;
+      }
+      const { undoCheckpointId } = result;
       if (!undoCheckpointId) {
         toast.error("Run stopped, but its checkpoint is no longer available");
         return;
@@ -302,7 +316,7 @@ export const ConversationSidebar = ({
   // something else.
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isProcessing) return;
+    if (!isProcessing || stopping) return;
     const pressEscape = escapeToStop();
     const onKeyDown = (event: KeyboardEvent) => {
       const active = document.activeElement;
@@ -322,9 +336,9 @@ export const ConversationSidebar = ({
       document.removeEventListener("keydown", onKeyDown);
       toast.dismiss(ESC_TOAST_ID);
     };
-    // handleCancel only depends on projectId.
+    // handleCancel only depends on projectId and the processing message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isProcessing, projectId]);
+  }, [isProcessing, stopping, processingMessage?._id, projectId]);
 
   const handleCreateConversation = async () => {
     try {
@@ -821,6 +835,7 @@ export const ConversationSidebar = ({
                   ? () => void handleStopAndUndo()
                   : undefined
               }
+              stopping={stopping}
               stoppingAndUndoing={stoppingAndUndoing}
             />
           )}

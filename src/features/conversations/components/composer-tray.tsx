@@ -29,11 +29,13 @@ const ROW_ICON_BUTTON = cn(ROW_BUTTON, "w-8 px-0 max-md:w-11 pointer-coarse:w-11
 export const RunRow = ({
   onStop,
   onStopAndUndo,
+  stopping,
   stoppingAndUndoing,
 }: {
   onStop: () => void;
   /** Set when a checkpoint was taken before this run. */
   onStopAndUndo?: () => void;
+  stopping: boolean;
   stoppingAndUndoing: boolean;
 }) => (
   <div className={ROW}>
@@ -45,24 +47,33 @@ export const RunRow = ({
         size="sm"
         variant="ghost"
         className={ROW_BUTTON}
-        disabled={stoppingAndUndoing}
+        disabled={stoppingAndUndoing || stopping}
         onClick={onStopAndUndo}
       >
         {stoppingAndUndoing ? "Restoring…" : "Stop & undo"}
       </Button>
     )}
+    <span role="status" className="sr-only">{stopping && "Stopping the run"}</span>
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          aria-label="Stop"
-          className={cn(ROW_BUTTON, "bg-card dark:bg-card")}
-          onClick={onStop}
+          aria-label={stopping ? undefined : "Stop"}
+          // Not `disabled`, which would drop keyboard focus.
+          aria-disabled={stopping || undefined}
+          className={cn(ROW_BUTTON, "bg-card dark:bg-card", stopping && "cursor-default opacity-50")}
+          onClick={() => { if (!stopping) onStop(); }}
         >
-          <SquareIcon className="size-3 fill-current" aria-hidden />
-          Stop
+          {stopping ? (
+            "Stopping…"
+          ) : (
+            <>
+              <SquareIcon className="size-3 fill-current" aria-hidden />
+              Stop
+            </>
+          )}
         </Button>
       </TooltipTrigger>
       <TooltipContent>Stop (Esc twice)</TooltipContent>

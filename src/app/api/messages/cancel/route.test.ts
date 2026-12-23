@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ user: vi.fn(), owned: vi.fn(), query: vi.fn(), mutation: vi.fn(), cancel: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), owned: vi.fn(), query: vi.fn(), mutation: vi.fn(), mark: vi.fn(), dispatch: vi.fn() }));
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.user }));
 vi.mock("@/features/projects/server/require-owned-project", () => ({ requireOwnedProject: mocks.owned }));
 vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
-vi.mock("@/lib/message-processor", () => ({ cancelProcessingMessage: mocks.cancel }));
+vi.mock("@/lib/message-processor", () => ({ markMessageCancelled: mocks.mark, dispatchCancelMessage: mocks.dispatch }));
 
 import { POST } from "./route";
 
@@ -23,12 +23,13 @@ describe("POST /api/messages/cancel", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("waits for cancellation before restoring the authenticated owner's run", async () => {
+  it("restores the authenticated owner's run between its status and its cancel event", async () => {
     const order: string[] = [];
-    mocks.cancel.mockImplementation(async () => { order.push("cancel"); });
+    mocks.mark.mockImplementation(async () => { order.push("status"); });
+    mocks.dispatch.mockImplementation(async () => { order.push("cancel event"); });
     mocks.mutation.mockImplementation(async () => { order.push("restore"); return "undo-checkpoint"; });
     const response = await POST(request({ projectId: "project", messageId: "run", undo: true }));
-    expect(order).toEqual(["cancel", "restore"]);
+    expect(order).toEqual(["status", "restore", "cancel event"]);
     expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", ownerId: "owner", messageId: "run" });
     expect(await response.json()).toMatchObject({ cancelled: true, undoCheckpointId: "undo-checkpoint" });
   });
@@ -36,13 +37,15 @@ describe("POST /api/messages/cancel", () => {
   it("does not cancel a newer run when the undo target is stale", async () => {
     const response = await POST(request({ projectId: "project", messageId: "old-run", undo: true }));
     expect(response.status).toBe(409);
-    expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(mocks.mark).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
   it("keeps plain Stop without restoring", async () => {
     await POST(request({ projectId: "project" }));
-    expect(mocks.cancel).toHaveBeenCalledWith({ internalKey: "internal", messageId: "run" });
+    expect(mocks.mark).toHaveBeenCalledWith({ internalKey: "internal", messageId: "run" });
+    expect(mocks.dispatch).toHaveBeenCalledWith({ messageId: "run" });
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
@@ -50,7 +53,8 @@ describe("POST /api/messages/cancel", () => {
     mocks.query.mockResolvedValue([]);
     const response = await POST(request({ projectId: "project", undo: true, messageId: "run" }));
     expect(await response.json()).toMatchObject({ cancelled: false });
-    expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(mocks.mark).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 });

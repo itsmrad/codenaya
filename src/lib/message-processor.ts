@@ -88,35 +88,47 @@ export async function dispatchProcessMessageOrFail(
   }
 }
 
-/** Cancels in-flight processing for a single assistant message. */
-export async function dispatchCancelMessage(opts: { messageId: Id<"messages"> }) {
-  await inngest.send({
-    name: "message/cancel",
-    data: { messageId: opts.messageId },
-  });
-  return true;
+interface CancelMessageInput {
+  internalKey: string;
+  messageId: Id<"messages">;
 }
 
 /**
- * Stops a processing message: asks the backend to cancel its run, then marks
- * the message cancelled. The status is written even when the backend is
- * unreachable, so an orphaned "processing" message can always be cleared.
- * Run file mutations read this status transactionally: once cancelled, even
- * an in-flight tool cannot commit another file write.
+ * Marks a processing message cancelled, which stops it for the user. Run file
+ * mutations read the status transactionally: once cancelled, even an in-flight
+ * tool cannot commit another file write.
  */
-export async function cancelProcessingMessage(opts: {
-  internalKey: string;
-  messageId: Id<"messages">;
-}) {
-  try {
-    await dispatchCancelMessage(opts);
-  } catch (error) {
-    console.error("[message-processor] Failed to dispatch cancel", error);
-  }
-
+export async function markMessageCancelled(opts: CancelMessageInput) {
   await convex.mutation(api.system.updateMessageStatus, {
     internalKey: opts.internalKey,
     messageId: opts.messageId,
     status: "cancelled",
   });
+}
+
+/**
+ * Asks the backend to cancel a cancelled message's run. It can take long when
+ * the backend is slow, so do everything the user waits for first. Never throws.
+ */
+export async function dispatchCancelMessage(opts: Pick<CancelMessageInput, "messageId">) {
+  try {
+    // The Inngest client retries this itself (5 attempts with backoff).
+    await inngest.send({
+      name: "message/cancel",
+      data: { messageId: opts.messageId },
+    });
+  } catch (error) {
+    // The message stays cancelled; the error log reaches Sentry.
+    console.error(
+      "[message-processor] Failed to dispatch cancel",
+      { messageId: opts.messageId },
+      error,
+    );
+  }
+}
+
+/** Stops a processing message: its status first, then its run. */
+export async function cancelProcessingMessage(opts: CancelMessageInput) {
+  await markMessageCancelled(opts);
+  await dispatchCancelMessage(opts);
 }

@@ -472,6 +472,60 @@ describe("cancelling processing messages while the backend is down", () => {
     cancelledStuckMessage();
   });
 
+  it("Stop writes the cancelled status before it waits on the backend, and logs a failed cancel event", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1" })
+      .mockResolvedValueOnce([{ _id: "m_stuck" }]);
+    let failSend: (error: Error) => void = () => {};
+    mocks.inngestSend.mockReturnValue(new Promise((_resolve, reject) => { failSend = reject; }));
+
+    const response = cancelPOST(post({ projectId: "p1" }));
+    // The backend has not answered yet.
+    await vi.waitFor(() => expect(mocks.inngestSend).toHaveBeenCalledOnce());
+    cancelledStuckMessage();
+
+    failSend(new Error("connect ECONNREFUSED 127.0.0.1:8288"));
+    expect((await response).status).toBe(200);
+    expect(mocks.mutation).toHaveBeenCalledOnce();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("cancel"),
+      expect.objectContaining({ messageId: "m_stuck" }),
+      expect.any(Error),
+    );
+  });
+
+  it("Stop & undo restores the files before it asks the backend, which may never answer", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1" })
+      .mockResolvedValueOnce([{ _id: "m_stuck" }]);
+    const order: string[] = [];
+    mocks.mutation.mockImplementation(async (_ref, args) => {
+      order.push(args.status ?? "restore");
+      return args.status ? null : "undo-checkpoint";
+    });
+    mocks.inngestSend.mockImplementation(() => {
+      order.push("cancel event");
+      return new Promise(() => {});
+    });
+
+    void cancelPOST(post({ projectId: "p1", undo: true, messageId: "m_stuck" }));
+    await vi.waitFor(() => expect(mocks.inngestSend).toHaveBeenCalledOnce());
+    expect(order).toEqual(["cancelled", "restore", "cancel event"]);
+  });
+
+  it("a restore that fails still cancels the run", async () => {
+    mocks.query
+      .mockResolvedValueOnce({ _id: "p1", ownerId: "user_1" })
+      .mockResolvedValueOnce([{ _id: "m_stuck" }]);
+    mocks.mutation.mockImplementation(async (_ref, args) => {
+      if (!args.status) throw new Error("restore failed");
+      return null;
+    });
+
+    await expect(cancelPOST(post({ projectId: "p1", undo: true, messageId: "m_stuck" }))).rejects.toThrow("restore failed");
+    expect(mocks.inngestSend).toHaveBeenCalledWith({ name: "message/cancel", data: { messageId: "m_stuck" } });
+  });
+
   it("a new message clears the stuck one before reporting its own failure", async () => {
     mocks.query
       .mockResolvedValueOnce({ _id: "c1", projectId: "p1" })

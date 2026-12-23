@@ -13,6 +13,7 @@ import {
   setFollowUp,
   updateChatDraft,
 } from "../store/chat-drafts";
+import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
 import { ConversationSidebar } from "./conversation-sidebar";
 
@@ -247,6 +248,34 @@ describe("a slow server", () => {
 });
 
 describe("during a run", () => {
+  it("keeps Stop focused while stopping, and ignores a second click", async () => {
+    await startRun();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS + 50))));
+    let release!: () => void;
+    post.mockImplementation(async (request) => {
+      if (String(request.url).includes("/api/messages/cancel")) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return json({ success: true });
+    });
+    const stop = button("Stop")!;
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    await settle();
+    const stopping = [...host.querySelectorAll("button")].find((element) => element.textContent === "Stopping…")!;
+    expect(stopping.getAttribute("aria-disabled")).toBe("true");
+    expect(stopping.disabled).toBe(false);
+    expect(document.activeElement).toBe(stopping);
+    expect([...host.querySelectorAll("[role=status]")].some((element) => element.textContent === "Stopping the run")).toBe(true);
+    await act(async () => stopping.click());
+    await settle();
+    expect(post.mock.calls.filter(([request]) => String(request.url).includes("/api/messages/cancel"))).toHaveLength(1);
+    release();
+  });
+
   it("queues with the mode picked now, and sends when the run ends", async () => {
     await startRun();
     await act(async () => host.querySelector<HTMLButtonElement>('[role=radio][aria-label="Ask / Plan"]')!.click());
