@@ -156,14 +156,12 @@ export const DeleteProjectDialog = ({
   };
 
   return (
-    // The rename window's look: a `[ PROJECT ]` strip, a large title and a
+    // The rename window's look: a "Project" strip, a large title and a
     // tinted footer, with the destructive action in place of Save.
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md">
-        <div className="flex h-10 items-center border-b border-border bg-muted/40 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          <span className="flex items-center gap-2.5">
-            <span aria-hidden className="h-3 w-0.5 bg-destructive" />[ Project ]
-          </span>
+        <div className="flex h-10 items-center border-b border-border bg-muted/40 px-4 text-xs text-muted-foreground">
+          Project
         </div>
         <AlertDialogHeader className="px-6 py-6 text-left sm:text-left">
           <AlertDialogTitle
@@ -178,7 +176,7 @@ export const DeleteProjectDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="items-center border-t border-border bg-muted/30 px-6 py-3.5 sm:justify-between">
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:block">
+          <span className="hidden text-xs text-muted-foreground sm:block">
             Esc cancel
           </span>
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -232,10 +230,8 @@ export const RenameProjectDialog = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false} className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md">
-        <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          <span className="flex items-center gap-2.5">
-            <span aria-hidden className="h-3 w-0.5 bg-brand" />[ Project ]
-          </span>
+        <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 text-xs text-muted-foreground">
+          <span>Project</span>
           <DialogClose className="grid size-8 place-items-center rounded-md transition-colors hover:bg-muted hover:text-foreground">
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>
@@ -251,7 +247,7 @@ export const RenameProjectDialog = ({
                 Currently “{project.name}”.
               </DialogDescription>
             </DialogHeader>
-            <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+            <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
               <label htmlFor="rename-project">Project name</label>
               <span className={trimmed.length > PROJECT_NAME_MAX_LENGTH ? "text-destructive" : undefined}>
                 {trimmed.length} / {PROJECT_NAME_MAX_LENGTH}
@@ -274,7 +270,7 @@ export const RenameProjectDialog = ({
             )}
           </div>
           <DialogFooter className="items-center border-t border-border bg-muted/30 px-6 py-3.5 sm:justify-between">
-            <span className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:block">
+            <span className="hidden text-xs text-muted-foreground sm:block">
               ↵ Save · Esc cancel
             </span>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -284,7 +280,7 @@ export const RenameProjectDialog = ({
               <Button
                 type="submit"
                 disabled={showError}
-                className="sheen rounded-md bg-brand text-brand-foreground shadow-[inset_0_-4px_8px_rgb(0_0_0/0.12),0_1px_2px_rgb(232_130_79/0.4)] hover:bg-brand/90"
+                className="rounded-md"
               >
                 Save
               </Button>

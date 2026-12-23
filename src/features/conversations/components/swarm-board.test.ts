@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,9 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import type { SwarmTask } from "../swarm-status";
 import { SwarmBoard } from "./swarm-board";
 
-vi.mock("./agent-run", () => ({ AgentRunLog: () => null, FileChip: ({ path, full }: { path: string; full?: boolean }) => (full ? path : path.split("/").pop()) }));
+vi.mock("./agent-run", async (original) => ({ ...(await original<object>()), FileChip: ({ path, full }: { path: string; full?: boolean }) => (full ? path : path.split("/").pop()) }));
+// Closed rows render nothing on the server; their contents are under test too.
+vi.mock("@/components/ui/collapsible", async (original) => ({ ...(await original<object>()), CollapsibleContent: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => 1000 }));
 
 const message: Doc<"messages"> = {
@@ -48,6 +50,11 @@ describe("SwarmBoard", () => {
 
   it("shows no clock for a finished worker that never recorded a start", () => {
     expect(board([{ ...worker(), updatedAt: 0 }]).split('<span class="font-mono tabular-nums">0:01</span>')).toHaveLength(2);
+  });
+
+  it.each([["error", "Failed writing"], ["done", "Stopped writing"]] as const)("closes the open step of a worker that ended as %s", (status, label) => {
+    const step: SwarmTask["steps"][number] = { id: "s1", kind: "tool", tool: "writeFiles", status: "running", targets: ["src/hero.tsx"], startedAt: 0 };
+    expect(board([{ ...worker(), status, steps: [step] }])).toContain(label);
   });
 
   it("leaves legacy workers without a self-check badge", () => {

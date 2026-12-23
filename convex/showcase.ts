@@ -11,9 +11,7 @@ import { remixProject } from "./projectCopy";
 import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { recordProjectEvent } from "./activationEvents";
 import schema from "./schema";
-import { MAX_PROJECT_FILES } from "./files";
-import { buildPathIndex } from "../src/features/conversations/agent-steps";
-import { MAX_ENV_VARS } from "../src/features/integrations/env-keys";
+import { findingLocations, projectTextFiles, publicEnvVars } from "./secretScan";
 import { scanProject } from "../src/features/security/scan-project";
 
 // ─── Queries ───
@@ -350,12 +348,6 @@ const unlistedOwnerIds = () =>
     .filter(Boolean);
 
 /**
- * Text read by the publish scan. One mutation must read and scan it within
- * Convex's transaction and time limits; a larger project gets a clear error.
- */
-const SCAN_BYTE_BUDGET = 4 * 1024 * 1024;
-
-/**
  * High-confidence findings of the pre-export secret scan (#300) on the project's
  * stored files and public env vars, or null when the project is too large to
  * scan in one mutation. Publish runs it here so a client that skips the scan
@@ -363,39 +355,8 @@ const SCAN_BYTE_BUDGET = 4 * 1024 * 1024;
  * can't be read in a mutation; the dialog's route scan covers them.
  */
 const highRiskSecretFindings = async (ctx: QueryCtx, projectId: Id<"projects">) => {
-  const [fileRows, contentRows, envVars] = await Promise.all([
-    ctx.db
-      .query("files")
-      .withIndex("by_project", (q) => q.eq("projectId", projectId))
-      .take(MAX_PROJECT_FILES),
-    // The one paginated read Convex allows per function: it stops at the budget.
-    // One row past the cap, so a project of exactly MAX_PROJECT_FILES files is done, not "too large".
-    ctx.db
-      .query("fileContents")
-      .withIndex("by_project", (q) => q.eq("projectId", projectId))
-      .paginate({ cursor: null, numItems: MAX_PROJECT_FILES + 1, maximumBytesRead: SCAN_BYTE_BUDGET }),
-    ctx.db
-      .query("projectEnvVars")
-      .withIndex("by_project", (q) => q.eq("projectId", projectId))
-      .take(MAX_ENV_VARS),
-  ]);
-  if (!contentRows.isDone || contentRows.page.length > MAX_PROJECT_FILES) return null;
-
-  const contentOf = new Map(contentRows.page.map((row) => [row.fileId, row.content]));
-  const pathOf = buildPathIndex(fileRows);
-  return scanProject(
-    fileRows.flatMap((file) => {
-      const path = pathOf(file._id);
-      return file.type === "file" && !file.storageId && path
-        ? [{ path, content: contentOf.get(file._id) ?? file.content }]
-        : [];
-    }),
-    envVars.flatMap((row) =>
-      row.visibility === "public" && row.plainValue !== undefined
-        ? [{ key: row.key, value: row.plainValue, visibility: "public" as const }]
-        : [],
-    ),
-  ).filter((finding) => finding.severity === "high");
+  const [files, envVars] = await Promise.all([projectTextFiles(ctx, projectId), publicEnvVars(ctx, projectId)]);
+  return files && scanProject(files, envVars).filter((finding) => finding.severity === "high");
 };
 
 /**
@@ -415,15 +376,10 @@ const secretScanGate = async (ctx: QueryCtx, projectId: Id<"projects">, acknowle
   }
   if (findings.length === 0) return undefined;
   if (acknowledged) return { at: Date.now(), findings: findings.length };
-  // Locations and rules only: the matched values never leave the scanner.
-  const where = findings
-    .slice(0, 3)
-    .map((f) => `${f.line === null ? f.file : `${f.file}:${f.line}`} (${f.rule})`)
-    .join(", ");
   throw appError(
     "CONFLICT",
-    `The security scan found ${findings.length} likely secret(s) in this project: ${where}` +
-      `${findings.length > 3 ? ", …" : ""}. Remove them, or choose "Continue anyway" to publish.`,
+    `The security scan found ${findings.length} likely secret(s) in this project: ${findingLocations(findings)}. ` +
+      'Remove them, or choose "Continue anyway" to publish.',
     { reason: "secrets_found" },
   );
 };

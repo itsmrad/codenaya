@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { EditorView, keymap } from "@codemirror/view";
 import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { useTheme } from "next-themes";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { indentWithTab } from "@codemirror/commands";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
 
 import { minimap } from "../extensions/minimap";
-import { customTheme, darkCursorTheme, lightTheme } from "../extensions/theme";
+import { customTheme, darkTheme, lightTheme } from "../extensions/theme";
 import { getLanguageExtension } from "../extensions/language-extension";
 import { customSetup } from "../extensions/custom-setup";
 import { suggestion } from "../extensions/suggestion";
@@ -19,7 +18,7 @@ const MINIMAP_MIN_EDITOR_WIDTH = 600;
 const externalContent = Annotation.define<boolean>();
 
 export const editorTheme = (resolvedTheme?: string) =>
-  resolvedTheme === "light" ? lightTheme : [oneDark, darkCursorTheme];
+  resolvedTheme === "light" ? lightTheme : darkTheme;
 
 interface Props {
   fileName: string;
@@ -63,7 +62,7 @@ export const CodeEditor = ({
         languageExtension,
         readOnly
           ? EditorState.readOnly.of(true)
-          : [suggestion(fileName), quickEdit(), selectionTooltip(fileName), keymap.of([indentWithTab])],
+          : [suggestion(fileName), quickEdit(fileName), selectionTooltip(fileName), keymap.of([indentWithTab])],
         minimap(),
         indentationMarkers(),
         EditorView.contentAttributes.of({ "aria-label": `Editor: ${fileName}` }),

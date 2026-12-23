@@ -17,8 +17,8 @@ const AuthLayout = ({ children }: { children: React.ReactNode }) => {
     <PublicShell>
       <div className="grid border-b border-border lg:min-h-[calc(100vh-8rem)] lg:grid-cols-[1fr_1.1fr]">
         <div className="relative hidden flex-col justify-between border-r border-border lg:flex">
-          <div className="flex h-11 items-center gap-3 border-b border-border px-8 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-            <span aria-hidden className="h-3.5 w-0.5 bg-brand" />[ Codenaya ]
+          <div className="flex h-11 items-center border-b border-border px-8 text-xs text-muted-foreground">
+            Codenaya
           </div>
           <Reveal className="px-8 py-16">
             <p className="text-5xl font-medium leading-[1.04] tracking-[-0.03em] text-foreground">

@@ -161,7 +161,10 @@ released (purchase `terminal`, `pendingPurchaseRef` cleared) only when:
 - the window was fully read, and this run had no failed read;
 - the window ends more than 24 h plus a 5-minute clock-skew margin after the
   session's creation (or after a later `expiresAt`), so every payment and
-  subscription the session could have made is in it;
+  subscription the session could have made is in it. A declined card skips this
+  wait: the session reports its payment failed or cancelled, and this run listed
+  that payment. Dodo wants "a fresh session for each customer and payment
+  attempt", so a declined session takes no second payment;
 - no page of the window listed a payment created since the purchase (minus the
   margin) in any status but failed or cancelled, unless it is a succeeded
   payment already bound to another purchase of another session (a renewal, an
@@ -187,6 +190,12 @@ released purchase by its session ID (top-up and Pro).
   changed, a lock could be released while the hosted page still accepts
   payment; such a payment still settles against the released purchase, and a
   second Pro checkout meanwhile is caught by the duplicate-period guard.
+- Dodo's docs do not say outright that a declined session refuses another
+  payment. In test mode (2026-12-23, two accounts) its link only redirected
+  back. If one were paid after its release, that payment settles as above; if
+  the new checkout were paid too, the second payment is quarantined and needs a
+  refund. Dodo refuses to expire a session that has a payment, so this cannot
+  be closed off first.
 - A list page the provider keeps rejecting (for example past an offset cap)
   keeps its window open and the lock held; it is logged every run.
 - Only 3 known subscriptions and 2 reversal payments are re-read per poll, and

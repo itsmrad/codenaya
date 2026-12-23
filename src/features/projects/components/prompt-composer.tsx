@@ -95,29 +95,29 @@ const ComposerModelSelect = ({ disabled }: { disabled: boolean }) => {
         // Pinned to the list's top and bottom while the models scroll between them.
         header={<MenuHeader className="sticky top-0 z-10 bg-muted">Agent model</MenuHeader>}
         footer={
-          <p className="sticky bottom-0 z-10 border-t border-border bg-popover px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          <p className="sticky bottom-0 z-10 border-t border-border bg-popover px-3 py-2 text-xs text-muted-foreground">
             Shared with the chat · switch any time
           </p>
         }
         // Fill the cell, so the whole cell hovers and clicks like Templates.
-        triggerClassName="h-full data-[size=sm]:h-full w-full max-w-none rounded-none @max-[480px]:[&_[data-slot=select-value]>span:last-child]:sr-only px-3 font-mono text-[10px] uppercase tracking-[0.12em] hover:bg-muted/50 dark:hover:bg-muted/50 aria-expanded:bg-muted/50"
+        triggerClassName="h-full data-[size=sm]:h-full w-full max-w-none rounded-none @max-[480px]:[&_[data-slot=select-value]>span:last-child]:sr-only px-3 text-xs hover:bg-muted/50 dark:hover:bg-muted/50 aria-expanded:bg-muted/50"
       />
     </div>
   );
 };
 
-/** The model list in the menu look (menu-chrome): mono group labels, brand highlight. */
+/** The model list in the menu look (menu-chrome): plain group labels, brand highlight. */
 const MODEL_MENU = cn(
   MENU_CONTENT,
   "model-menu",
-  "[&_[data-slot=select-label]]:font-mono [&_[data-slot=select-label]]:text-[10px] [&_[data-slot=select-label]]:uppercase [&_[data-slot=select-label]]:tracking-[0.14em] [&_[data-slot=select-item]]:py-2 [&_[data-slot=select-item]]:text-[13px] [&_[data-slot=select-item]:focus]:bg-brand/[0.07]",
+  "[&_[data-slot=select-label]]:text-xs [&_[data-slot=select-item]]:py-2 [&_[data-slot=select-item]]:text-[13px] [&_[data-slot=select-item]:focus]:bg-brand/[0.07]",
 );
 
 /** A toolbar cell: full height, divided by lines, like the navbar's cells. */
 const CELL = "flex h-full shrink-0 items-center border-border";
 const TOOL = cn(
   CELL,
-  "gap-1.5 border-r px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground outline-none transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:bg-muted/50 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-muted/50 data-[state=open]:text-foreground",
+  "gap-1.5 border-r px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:bg-muted/50 disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-muted/50 data-[state=open]:text-foreground",
 );
 
 interface PromptComposerProps {
@@ -139,7 +139,7 @@ interface PromptComposerProps {
 }
 
 /**
- * The "describe what to build" box, as a window on the page grid: a mono label
+ * The "describe what to build" box, as a window on the page grid: a label
  * strip, the prompt, and a toolbar of cells (Enhance, the mode, the model; then a
  * character count, Clear and Build). Used by the dashboard hero, the new-project dialog and the
  * landing page.
@@ -179,7 +179,7 @@ export const PromptComposer = ({
   };
 
   return (
-    // A window on the page grid: `+` marks on its corners, a mono label strip,
+    // A window on the page grid: `+` marks on its corners, a label strip,
     // the prompt, and a toolbar of cells ending in the Build cell.
     // @container: the mode toggle shows its labels once the box is wide enough.
     <div className={cn("group/composer @container isolate w-full text-left", className)}>
@@ -189,14 +189,11 @@ export const PromptComposer = ({
         <GridCross className="-bottom-[5px] -left-[5px]" />
         <GridCross className="-right-[5px] -bottom-[5px]" />
 
-        {/* `composer-orbit` (globals.css): an orange light circles the box while it has focus. */}
-        <div data-testid="prompt-composer" className="composer-window composer-orbit rounded-md border border-border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_16px_48px_-28px_rgb(0_0_0/0.3)] transition-[border-color] duration-300 focus-within:border-brand/30">
+        {/* `composer-orbit` (globals.css): a sky light circles the box while it has focus. */}
+        <div data-testid="prompt-composer" className="composer-window composer-orbit rounded-md border border-border bg-card shadow-card transition-[border-color] duration-300 focus-within:border-brand/30">
           {/* Label strip */}
-          <div className="flex h-9 items-center justify-between gap-3 border-b border-border px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-            <span className="flex items-center gap-2.5">
-              <span aria-hidden className="h-3 w-0.5 bg-brand" />
-              <span>[ {isSubmitting ? "Creating project…" : "New project"} ]</span>
-            </span>
+          <div className="flex h-9 items-center justify-between gap-3 border-b border-border px-4 text-xs text-muted-foreground">
+            <span>{isSubmitting ? "Creating project…" : "New project"}</span>
             <span className="flex items-center gap-2 max-sm:hidden">
               <span className={cn("size-1.5 rounded-full bg-brand", isBusy ? "animate-ping" : "animate-pulse")} />
               ↵ Build · ⇧↵ New line
@@ -265,10 +262,10 @@ export const PromptComposer = ({
                   <span
                     className={cn(
                       CELL,
-                      "border-l px-3 font-mono text-[10px] tabular-nums tracking-[0.12em] text-muted-foreground @max-[640px]:hidden",
+                      "border-l px-3 text-xs tabular-nums text-muted-foreground @max-[640px]:hidden",
                     )}
                   >
-                    {input.length.toLocaleString("en-US")} CHARS
+                    {input.length.toLocaleString("en-US")} characters
                   </span>
                 )}
                 {/* Always in the bar, like Enhance; disabled while there's nothing to clear. */}
@@ -285,7 +282,7 @@ export const PromptComposer = ({
                 <PromptInputSubmit
                   disabled={!input.trim() || isBusy}
                   aria-label="Create project"
-                  className="sheen h-full w-auto gap-2 rounded-none rounded-br-[5px] border-l border-border bg-brand px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-brand-foreground hover:bg-brand/90 disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-100 has-[>svg]:px-4"
+                  className="h-full w-auto gap-2 rounded-none rounded-br-[5px] border-l border-border px-4 text-xs disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-100 has-[>svg]:px-4"
                 >
                   <span className="max-sm:hidden">{isSubmitting ? "Building" : "Build"}</span>
                   {isSubmitting ? (

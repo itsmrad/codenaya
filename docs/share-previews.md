@@ -20,6 +20,22 @@ which permits framing by the app origin and removes upstream X-Frame-Options.
 The address bar stays on `/preview/<slug>`; the sandbox host is still visible in
 DevTools. A full same-origin proxy is a later option if needed.
 
+## Project check before sharing
+
+Sharing runs the same secret scan as showcase publishing (`convex/shareCheck.ts`,
+rules for links in `src/features/share/share-findings.ts`). Creating a link, turning
+it back on, switching version mode and updating the snapshot all scan the files that
+will be shared, plus public env vars. High-risk findings refuse the save with
+`secrets_found`, a project past 4 MiB or 100,000 lines with `scan_too_large`. The
+owner reviews them in the scan dialog and may continue; that accepts only what the
+dialog listed. Turning a link off and changing only the keep-live minutes need no scan.
+
+Remix scans the shared files again when it runs, because a "latest" link follows
+every save and saves are far more frequent than copies. Accepted findings are kept
+on the project as salted digests of the rule and matched lines, so only new or
+changed ones count. Remix may be unavailable until the owner updates the link. The
+site keeps running, and the Share popover shows the owner a review button. Links
+saved before this check follow the same rule and need no migration.
 
 ## Frame-origin configuration
 

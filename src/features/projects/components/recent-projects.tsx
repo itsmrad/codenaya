@@ -29,7 +29,7 @@ export const RecentProjects = ({ projects, onViewAll }: RecentProjectsProps) => 
         </h2>
         <button
           onClick={onViewAll}
-          className="group flex shrink-0 items-center gap-1 font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:text-foreground"
+          className="group flex shrink-0 items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
         >
           View all
           <ArrowRightIcon className="size-3.5 transition-transform group-hover:translate-x-0.5" />

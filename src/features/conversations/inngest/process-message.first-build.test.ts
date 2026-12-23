@@ -158,7 +158,7 @@ describe("processMessage first build (#338)", () => {
     }
     expect(system).not.toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("keeps Vite starter guidance and tools even when the original prompt named Next", async () => {
@@ -185,7 +185,7 @@ describe("processMessage first build (#338)", () => {
     expect(user).toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(NEXT_STARTER_IN_PLACE_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
     expect(coding.tools?.map((tool) => tool.function.name)).toContain("writeFiles");
   });
 
@@ -203,7 +203,7 @@ describe("processMessage first build (#338)", () => {
     expect(system).not.toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("uses Start first-build guidance and does not offer the Vite scaffold for a Start starter", async () => {
@@ -216,7 +216,7 @@ describe("processMessage first build (#338)", () => {
     expect(user).toContain(JSON.stringify(START_STARTER_IN_PLACE_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(STARTER_IN_PLACE_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("keeps an explicit Start request on Start when the seed is empty", async () => {
@@ -228,7 +228,7 @@ describe("processMessage first build (#338)", () => {
     expect(user).toContain(JSON.stringify(START_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it.each([
@@ -241,7 +241,7 @@ describe("processMessage first build (#338)", () => {
     const outcome = await drive(MODEL, [{ data: text("Blog") }, { data: text("Built it.") }], prompt);
     expect(codingRequest(outcome.inferenceBodies).system.includes("<tanstack_start>")).toBe(start);
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    if (start) expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    if (start) expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("uses Next first-build guidance and does not offer the Vite scaffold for a Next starter", async () => {
@@ -254,7 +254,7 @@ describe("processMessage first build (#338)", () => {
     expect(user).toContain(JSON.stringify(NEXT_STARTER_IN_PLACE_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(STARTER_IN_PLACE_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
     expect(coding.tools?.map((tool) => tool.function.name)).toContain("writeFiles");
   });
 

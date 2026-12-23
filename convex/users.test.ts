@@ -243,6 +243,15 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       workspaceMode: "chat",
       updatedAt: now,
     });
+    await ctx.db.insert("proWaitlist", { email: `${ownerId}@example.com`, userId: ownerId, createdAt: now });
+    await ctx.db.insert("promoClaims", {
+      userId: ownerId,
+      githubUserId: ownerId === ALICE ? 1 : 2,
+      githubLogin: ownerId,
+      githubCreatedAt: 0,
+      opusRunsUsed: 0,
+      claimedAt: now,
+    });
     const skillId = await ctx.db.insert("skills", {
       ownerId,
       name: "my-skill",
@@ -284,6 +293,8 @@ const OWNED_TABLES = [
   "creditAccounts",
   "modelSpend",
   "activationEvents",
+  "proWaitlist",
+  "promoClaims",
 ] as const;
 
 const countRows = (t: TestConvex) =>
@@ -452,6 +463,9 @@ describe("POST /clerk-users-webhook", () => {
       expect(await ctx.db.get(bob.showcaseId)).toMatchObject({ upvotes: 1 });
     });
 
+    // Running it again changes nothing.
+    await t.mutation(internal.users.purgeUserData, { clerkUserId: ALICE });
+
     // Bob still has exactly his own seed: one of each, plus his 2 files.
     expect(await countRows(t)).toEqual({
       ...Object.fromEntries(OWNED_TABLES.map((table) => [table, 1])),
@@ -549,5 +563,151 @@ describe("users.current / users.ensureCurrent", () => {
       name: "Alice",
       email: "alice@example.com",
     });
+  });
+});
+
+describe("account deletion and waitlist rows matched by email", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubEnv("CLERK_WEBHOOK_SECRET", SECRET);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  /** Clerk's fields for a user whose primary address is `email`. */
+  const primary = (email: string, verification: { status: string } | null | undefined) => ({
+    primary_email_address_id: "idn_1",
+    email_addresses: [
+      { id: "idn_0", email_address: "second@example.com", verification: { status: "verified" } },
+      { id: "idn_1", email_address: email, verification },
+    ],
+  });
+  const verified = { status: "verified" };
+
+  const send = async (t: TestConvex, event: unknown) => {
+    expect((await t.fetch("/clerk-users-webhook", signedRequest(event))).status).toBe(200);
+  };
+  const join = (t: TestConvex, email: string, userId?: string) =>
+    t.run((ctx) => ctx.db.insert("proWaitlist", { email, userId, createdAt: 0 }));
+  const waitlist = (t: TestConvex) =>
+    t.run(async (ctx) => (await ctx.db.query("proWaitlist").collect()).map((row) => row.email).sort());
+
+  test("a verified address is matched whatever its case, and leaves no copy behind", async () => {
+    const t = setup();
+    await join(t, "alice@example.com");
+    await join(t, "bob@example.com");
+    await join(t, "second@example.com");
+    await send(t, userEvent("user.created", ALICE, primary("Alice@Example.COM", verified)));
+
+    await send(t, deletedEvent(ALICE));
+
+    // Gone in the same transaction, before any scheduled step runs.
+    expect(await waitlist(t)).toEqual(["bob@example.com", "second@example.com"]);
+    const [tombstone] = await listUsers(t);
+    expect(tombstone.deletedAt).toBeTypeOf("number");
+    expect(tombstone).not.toHaveProperty("email");
+    expect(tombstone).not.toHaveProperty("emailVerified");
+    const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.length).toBeGreaterThan(0);
+    expect(JSON.stringify(jobs).toLowerCase()).not.toContain("alice@example.com");
+
+    // Whoever joins with the address later is not affected by a repeated event.
+    await join(t, "alice@example.com");
+    await send(t, deletedEvent(ALICE));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await waitlist(t)).toEqual(["alice@example.com", "bob@example.com", "second@example.com"]);
+  });
+
+  test.each([
+    ["unverified", { status: "unverified" }],
+    ["expired", { status: "expired" }],
+    ["null", null],
+    ["missing", undefined],
+  ])("an address whose verification is %s is not matched", async (_, verification) => {
+    const t = setup();
+    await join(t, "alice@example.com");
+    await join(t, "second@example.com");
+    await send(t, userEvent("user.created", ALICE, primary("alice@example.com", verification)));
+
+    await send(t, deletedEvent(ALICE));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await waitlist(t)).toEqual(["alice@example.com", "second@example.com"]);
+  });
+
+  test("a row that names another account goes with the owner of the address", async () => {
+    const t = setup();
+    await join(t, "alice@example.com", BOB);
+    await join(t, "bob@example.com", BOB);
+    await send(t, userEvent("user.created", ALICE, primary("alice@example.com", verified)));
+
+    await send(t, deletedEvent(ALICE));
+
+    expect(await waitlist(t)).toEqual(["bob@example.com"]);
+  });
+
+  test.each([
+    ["verified", verified, ["alice@example.com"]],
+    ["unverified", { status: "unverified" }, ["alice@example.com", "new@example.com"]],
+  ])("after a change to a new, %s address the old one is not matched", async (_, verification, left) => {
+    const t = setup();
+    await join(t, "alice@example.com");
+    await join(t, "new@example.com");
+    await send(t, userEvent("user.created", ALICE, primary("alice@example.com", verified)));
+    await send(
+      t,
+      userEvent("user.updated", ALICE, { ...primary("new@example.com", verification), updated_at: 2_000 }),
+    );
+
+    await send(t, deletedEvent(ALICE));
+
+    expect(await waitlist(t)).toEqual(left);
+  });
+
+  test("a row from ensureCurrent learns the status from the late sign-up event", async () => {
+    const t = setup();
+    await join(t, "alice@example.com");
+    const asAlice = t.withIdentity({ subject: ALICE, email: "alice@example.com", emailVerified: true });
+    await asAlice.mutation(api.users.ensureCurrent, {});
+    // The status comes from the webhook.
+    expect((await listUsers(t))[0].emailVerified).toBeUndefined();
+
+    // Older than the row, and about another address: nothing is learned.
+    await send(t, userEvent("user.created", ALICE, primary("old@example.com", verified)));
+    expect((await listUsers(t))[0]).toMatchObject({ email: "alice@example.com" });
+    expect((await listUsers(t))[0].emailVerified).toBeUndefined();
+
+    await send(t, userEvent("user.created", ALICE, primary("alice@example.com", verified)));
+    await send(t, deletedEvent(ALICE));
+    expect(await waitlist(t)).toEqual([]);
+  });
+
+  test("a signed-in sign-up is removed for an account stored before the status was recorded", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+    const t = setup();
+    await t.run((ctx) =>
+      ctx.db.insert("users", { clerkUserId: ALICE, email: "alice@example.com", updatedAt: 0 }),
+    );
+    await join(t, "bob@example.com", BOB);
+    await t.mutation(api.waitlist.join, { internalKey: "ik", email: "alice@example.com", userId: ALICE });
+
+    await send(t, deletedEvent(ALICE));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await waitlist(t)).toEqual(["bob@example.com"]);
+  });
+
+  test("a row stored before the status was recorded is not matched", async () => {
+    const t = setup();
+    await join(t, "alice@example.com");
+    await t.run((ctx) =>
+      ctx.db.insert("users", { clerkUserId: ALICE, email: "alice@example.com", updatedAt: 0 }),
+    );
+
+    await send(t, deletedEvent(ALICE));
+
+    expect(await waitlist(t)).toEqual(["alice@example.com"]);
   });
 });

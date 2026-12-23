@@ -89,6 +89,9 @@ describe("project-scoped MCP tool loading", () => {
     expect(built.connectedSummaries).toEqual([
       "Supabase (read-only): supabase__list_tables",
     ]);
+    expect(built.connectedServices).toEqual([
+      { label: "Supabase (read-only)", toolNames: ["supabase__list_tables"] },
+    ]);
     expect(built.tools.map((tool) => tool.name)).toEqual([
       "supabase__list_tables",
     ]);

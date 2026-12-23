@@ -8,6 +8,8 @@ import {
   STATIC_CHECKS_FAILED,
   STATIC_CHECKS_PASSED,
   LOST_RUN_MESSAGE,
+  closeOpenSteps,
+  fixedBuildErrors,
   stepsFromToolResults,
 } from "./agent-steps";
 import { AGENT_FAILURE_MESSAGE } from "./failed-run-reply";
@@ -26,6 +28,13 @@ describe("runVerdict", () => {
     expect(verdict(write(), check("done", BUILD_VERIFIED))).toBe("verified");
     expect(verdict(check("done", BUILD_VERIFIED), write())).toBe("unverified");
     expect(verdict(write(), check("done", BUILD_VERIFIED), write("running"))).toBe("unverified");
+  });
+
+  it("does not count a step the run left unfinished as an error", () => {
+    const [openWrite, openCheck] = closeOpenSteps([write("running"), check("running")], false, 2);
+    expect(verdict(write(), openWrite)).toBe("unverified");
+    expect(verdict(write(), openCheck)).toBe("unverified");
+    expect(fixedBuildErrors([openCheck, check("done", BUILD_VERIFIED)])).toBe(0);
   });
 
   it("does not treat static checks, skipped checks or unavailable checks as verification", () => {

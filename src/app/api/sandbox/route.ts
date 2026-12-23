@@ -819,6 +819,9 @@ async function waitForPublicUrl(url: string, maxWaitMs = 10_000): Promise<void> 
   while (Date.now() < deadline) {
     try {
       const response = await fetch(url, {
+        // The app's code writes this answer, so a redirect counts as the answer
+        // (3xx: the server is up) and our server never goes where it points.
+        redirect: "manual",
         signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
       });
       await response.body?.cancel();

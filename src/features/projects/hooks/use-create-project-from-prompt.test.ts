@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HTTPError } from "ky";
 
+import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
+
 import { peekPendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 import { resetProjectHandoff } from "../utils/project-handoff";
 import { createWithPromptBody, useCreateProjectFromPrompt } from "./use-create-project-from-prompt";
@@ -16,6 +18,7 @@ describe("createWithPromptBody", () => {
     await createProject("A blog", undefined, false, "build", framework);
     expect(mocks.post).toHaveBeenLastCalledWith("/api/projects/create-with-prompt", {
       json: expect.objectContaining({ framework }),
+      timeout: SERVER_ROUTE_TIMEOUT_MS,
     });
   });
 

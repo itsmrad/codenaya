@@ -18,6 +18,7 @@ import {
   resetRateLimits,
 } from "@/lib/rate-limit";
 
+import { fakeTimeoutSignal, neverAnswers } from "../model-timeout.mock";
 import { POST } from "./route";
 
 const post = (body: unknown) =>
@@ -113,6 +114,23 @@ describe("POST /api/enhance-prompt", () => {
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "Failed to enhance prompt" });
+  });
+
+  it("gives up on a model that never answers", async () => {
+    fakeTimeoutSignal();
+    mocks.generateObject.mockImplementation(neverAnswers);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let status: number | undefined;
+    void post({ prompt: "todo app" }).then((res) => (status = res.status));
+
+    await vi.advanceTimersByTimeAsync(30_000 - 1);
+    expect(mocks.generateObject).toHaveBeenCalled();
+    expect(status).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(status).toBe(500);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it("rate limits per user", async () => {

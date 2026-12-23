@@ -3,7 +3,12 @@
  * touch Convex or E2B (#235).
  */
 
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Captured before any test stubs the global.
+const nodeFetch = globalThis.fetch;
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -560,6 +565,37 @@ describe("POST /api/sandbox after ready (#492)", () => {
       client.abort();
       await drain(reader);
       forgetSandbox("sbx_ready_proxy502");
+    }
+  });
+
+  it.each([
+    ["the app's own home page redirect", 307, () => "/login"],
+    ["an absolute redirect", 302, (port: number) => `http://127.0.0.1:${port}/target`],
+  ])("counts %s as ready without requesting its target", async (_name, status, location) => {
+    const requested: string[] = [];
+    const server = createServer((req, res) => {
+      requested.push(req.url!);
+      if (req.url === "/") {
+        res.writeHead(status, { location: location((server.address() as AddressInfo).port) });
+      }
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    // Node's own fetch, so the redirect handling under test is real.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => nodeFetch(`http://127.0.0.1:${port}/`, init)),
+    );
+    const { client, reader } = await bootToReady("sbx_ready_redirect");
+    try {
+      // One request: the redirect was the answer, neither followed nor retried.
+      expect(requested).toEqual(["/"]);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ready_redirect");
+      server.close();
     }
   });
 

@@ -406,3 +406,62 @@ describe("sandbox file sync acknowledgements", () => {
     expect(patch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("sandbox file removals", () => {
+  const named = (name: string, content = name): Doc<"files"> => ({ ...file(content), _id: name as Id<"files">, name });
+  const bodies = () => patch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  const sync = async (...next: Doc<"files">[]) => {
+    files = next;
+    render();
+    await vi.advanceTimersByTimeAsync(300);
+  };
+  const app = named("App.tsx", "boot");
+
+  beforeEach(async () => {
+    await sync(app, named("Old.tsx"));
+    patch.mockClear();
+  });
+
+  it("names a deleted file once", async () => {
+    await sync(app);
+    await sync(named("App.tsx", "next"));
+    expect(bodies()).toEqual([
+      { files: [], removed: ["Old.tsx"] },
+      { files: [{ path: "App.tsx", content: "next" }] },
+    ]);
+  });
+
+  it("removes the old path of a rename and writes the new one", async () => {
+    await sync(app, named("New.tsx", "Old.tsx"));
+    expect(bodies()).toEqual([{ files: [{ path: "New.tsx", content: "Old.tsx" }], removed: ["Old.tsx"] }]);
+  });
+
+  it("retries a failed removal until the server confirms it", async () => {
+    patch.mockResolvedValueOnce(Response.json({ success: false }, { status: 500 }));
+    await sync(app);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await sync(named("App.tsx", "boot"));
+    expect(bodies()).toEqual([
+      { files: [], removed: ["Old.tsx"] },
+      { files: [], removed: ["Old.tsx"] },
+    ]);
+  });
+
+  it("writes a path re-created while its removal is in flight, after the removal", async () => {
+    const inflight = deferred<Response>();
+    patch.mockReturnValueOnce(inflight.promise);
+    await sync(app);
+    await sync(app, named("Old.tsx"));
+    expect(patch).toHaveBeenCalledTimes(1);
+    inflight.resolve(Response.json({ success: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bodies()[1]).toEqual({ files: [{ path: "Old.tsx", content: "Old.tsx" }] });
+  });
+
+  it("resends a file re-created after a removal that may or may not have landed", async () => {
+    patch.mockRejectedValueOnce(new TypeError("offline"));
+    await sync(app);
+    await sync(app, named("Old.tsx"));
+    expect(bodies()[1]).toEqual({ files: [{ path: "Old.tsx", content: "Old.tsx" }] });
+  });
+});
