@@ -98,6 +98,12 @@ export const update = mutation({
       return null;
     }
     const until = args.heartbeat ? previewDeadline(Date.now(), project.shareKeepLiveUntil) : active.until;
+    // Visitors poll every 30 s and every write re-runs the owner's project
+    // queries, so a heartbeat that only adds under a minute to the rolling
+    // deadline writes nothing. A keep-live time the owner chose is never skipped.
+    if (args.heartbeat && !args.sandboxId && !args.url && args.ready === undefined && !args.failed &&
+      until >= active.until && until - active.until < 60_000 &&
+      active.until >= (project.shareKeepLiveUntil ?? 0)) return active.until;
     await ctx.db.patch("projects", project._id, { publicPreview: { ...active, until,
       ...(args.sandboxId ? { sandboxId: args.sandboxId } : {}), ...(args.url ? { url: args.url } : {}),
       ...(args.ready !== undefined ? { ready: args.ready } : {}), ...(args.failed ? { failed: true } : {}),
