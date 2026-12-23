@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WebContainer, WebContainerProcess } from "@webcontainer/api";
 
-import {
-  buildFileTree,
-  getFilePath
-} from "@/features/webcontainer-preview/utils/file-tree";
+import { buildFileTree } from "@/features/webcontainer-preview/utils/file-tree";
+import { removeStaleFiles, writeProjectFiles } from "@/features/webcontainer-preview/utils/sync-files";
 import {
   WEBCONTAINER_VITE_PINS,
   pinViteForWebContainer,
@@ -23,6 +21,11 @@ import { Doc } from "../../../../convex/_generated/dataModel";
 // Singleton WebContainer instance
 let webcontainerInstance: WebContainer | null = null;
 let bootPromise: Promise<WebContainer> | null = null;
+/** Project files this page put in that instance, so it can remove those the project drops. */
+const mountedPaths = new Set<string>();
+/** Runs boot cleanup and syncs in order, so a late removal can't undo a newer write. */
+let fsQueue: Promise<void> = Promise.resolve();
+const queueFs = (task: () => Promise<void>) => (fsQueue = fsQueue.then(task).catch(() => {}));
 
 const getWebContainer = async (): Promise<WebContainer> => {
   if (webcontainerInstance) {
@@ -111,6 +114,10 @@ export const useWebContainer = ({
         containerRef.current = container;
 
         const fileTree = buildFileTree(files);
+        const flatFiles = buildFlatFileList(files);
+        // Restart reuses the instance, and `mount` only adds to it.
+        await queueFs(() => removeStaleFiles(container.fs, flatFiles, mountedPaths));
+        for (const file of flatFiles) mountedPaths.add(file.path);
         await container.mount(fileTree);
         // Reports the app's runtime errors to the IDE (#223); only the mounted copy changes.
         const rootIndex = files.find((file) => file.name === "index.html" && !file.parentId);
@@ -227,16 +234,10 @@ export const useWebContainer = ({
     if (!container || !files || status !== "running") return;
 
     const timeoutId = setTimeout(() => {
-      const filesMap = new Map(files.map((f) => [f._id, f]));
-
-      for (const file of files) {
-        if (file.type !== "file" || file.storageId || !file.content) continue;
-
-        const filePath = getFilePath(file, filesMap);
-        const content =
-          filePath === "index.html" ? injectPreviewBridge(file.content) : file.content;
-        container.fs.writeFile(filePath, content).catch(() => {});
-      }
+      const flatFiles = buildFlatFileList(files).map((file) =>
+        file.path === "index.html" ? { ...file, content: injectPreviewBridge(file.content) } : file,
+      );
+      queueFs(() => writeProjectFiles(container.fs, flatFiles, mountedPaths));
     }, 500);
 
     return () => clearTimeout(timeoutId);

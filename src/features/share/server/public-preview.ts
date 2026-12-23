@@ -16,8 +16,12 @@ const update = (token: string, lease: string, extra: { sandboxId?: string; url?:
   convex.mutation(api.publicPreviews.update, { internalKey: key(), token, lease, ...extra });
 
 export async function retirePreview(token: string, state: PreviewState) {
-  const id = state.sandboxId && parsePublicSandboxIdOrNull(state.sandboxId);
-  if (id) await getProvider(id.provider).kill(id.nativeId);
+  if (state.sandboxId) {
+    const id = parsePublicSandboxIdOrNull(state.sandboxId);
+    // Releasing now would forget a sandbox that may still run; the reservation expires with it.
+    if (!id) throw new Error("Invalid saved sandbox");
+    await getProvider(id.provider, id.account).kill(id.nativeId);
+  }
   if (state.lease) await update(token, state.lease, { release: true });
 }
 
@@ -28,7 +32,7 @@ export async function heartbeatPreview(token: string, state: PreviewState) {
   const until = await update(token, state.lease, { heartbeat: true });
   if (!until) return { status: "missing" as const };
   try {
-    await getProvider(id.provider).connect(id.nativeId, { timeoutMs: Math.max(1000, until - Date.now() - 1000), requestTimeoutMs: 10_000 });
+    await getProvider(id.provider, id.account).connect(id.nativeId, { timeoutMs: Math.max(1000, until - Date.now() - 1000), requestTimeoutMs: 10_000 });
     return state;
   } catch (error) {
     if (!(error instanceof SandboxNotFoundError)) throw error;
@@ -65,7 +69,7 @@ export async function bootPreview(token: string, prepared: Awaited<ReturnType<ty
   try {
     const allowedOrigins = publicPreviewOrigins();
     sandbox = await createSandbox({ timeoutMs: Math.max(1000, state.until - Date.now() - 1000), metadata: { publicShare: token }, localHostHeader: true, requestTimeoutMs: 15_000 });
-    const sandboxId = toPublicSandboxId(sandbox.provider, sandbox.id);
+    const sandboxId = toPublicSandboxId(sandbox);
     if (!await update(token, state.lease, { sandboxId })) { await sandbox.kill(); return; }
     const files = await Promise.all(manifest.files.map(async file => {
       if (!file.url) return { path: file.path, data: file.content ?? "" };

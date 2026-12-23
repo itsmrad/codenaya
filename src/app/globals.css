@@ -250,6 +250,10 @@
     /* Special Gothic's space is narrow, so words run together in small bold labels. */
     word-spacing: 0.8px;
   }
+  /* Browsers reset it on form controls. */
+  button, input, select, textarea {
+    word-spacing: inherit;
+  }
   pre, code, kbd, samp, .font-mono, .cm-editor, .xterm {
     word-spacing: normal;
   }
