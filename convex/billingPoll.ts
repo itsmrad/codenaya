@@ -54,6 +54,7 @@ const findingValidator = v.object({
   // createdAt is absent for a resource re-read by id.
   id: v.string(), status: v.string(), createdAt: v.optional(v.number()), paymentId: v.optional(v.string()),
   webhookId: v.string(), bodyDigest: v.string(), readId: v.optional(v.string()),
+  cancelAtNextBillingDate: v.optional(v.boolean()),
 });
 const checkoutValidator = v.object({ purchaseRef: v.id("billingPurchases"), sessionId: v.string() });
 const sessionValidator = v.object({ createdAt: v.number(), paymentId: v.optional(v.string()), paymentStatus: v.optional(v.string()) });
@@ -194,7 +195,9 @@ export const pollCustomer = internalAction({
     const session = checkout ? await read("checkout", () => fetchCheckoutSession(config, checkout.sessionId)) : null;
     for (const id of subscriptionIds.filter(id => !findings.some(f => f.kind === "subscription" && f.id === id))) {
       const subscription = await read("subscription", () => fetchSubscription(config, id));
-      if (subscription && subscription.customerId === customerId) await found("subscription", { id, status: subscription.status });
+      if (subscription && subscription.customerId === customerId) {
+        await found("subscription", { id, status: subscription.status, cancelAtNextBillingDate: subscription.cancelAtNextBillingDate });
+      }
     }
     for (const paymentId of paymentIds) {
       const payment = await read("payment", () => fetchPayment(config, paymentId));
@@ -231,6 +234,12 @@ async function recordFindings(ctx: MutationCtx, customer: Doc<"billingCustomers"
       if (row?.customerRef === customer._id && row.controlPendingAt !== undefined) {
         // Same provider status can resolve distinct control claims and later crash-recovery reads.
         webhookId = `poll:control:${finding.id}:${row.controlRevision}:${finding.readId ?? now}`;
+        bodyDigest = await sha256Hex(new TextEncoder().encode(webhookId));
+      } else if (row && !LOCAL_ENDED.has(row.status) && !ENDED_SUBSCRIPTION.has(finding.status) && row.paidThrough !== undefined &&
+        finding.cancelAtNextBillingDate !== undefined && finding.cancelAtNextBillingDate !== (row.cancelAt !== undefined)) {
+        // A period-end cancellation scheduled or revoked in the portal, whose webhook was missed. The status stays
+        // the same, so the id names the change; `observedAt` moves once it is applied, so the next change is new.
+        webhookId = `poll:schedule:${finding.id}:${finding.cancelAtNextBillingDate}:${row.observedAt ?? 0}`;
         bodyDigest = await sha256Hex(new TextEncoder().encode(webhookId));
       } else if (row && !(ENDED_SUBSCRIPTION.has(finding.status) && !LOCAL_ENDED.has(row.status))) continue;
     } else if (finding.kind === "payment") {

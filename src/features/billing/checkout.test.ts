@@ -69,7 +69,7 @@ describe("billing requests", () => {
     [409, "not_subscribed", /don't have a subscription/],
     [409, "on_hold", /on hold/],
     [409, "control_pending", /already being confirmed/],
-    [409, "expired", /can't be resumed/],
+    [409, "expired", /can't be continued/],
     [503, "unavailable", /temporarily unavailable/],
     [502, "provider_refused", /same as before/],
     [503, "portal_unavailable", /portal isn't available/],
