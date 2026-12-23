@@ -23,7 +23,9 @@ export const LabelBar = ({ label }: { label: string }) => (
 
 /**
  * The top of a section: its label bar, then a headline with an optional accent
- * phrase and a one-line intro. Pages pass `as="h1"` for their title.
+ * phrase and a one-line intro. Pages pass `as="h1"` for their title. A page
+ * title never fades in: it would stay invisible until hydration. Pass `still`
+ * for any other header on the first screen.
  */
 export const SectionHeader = ({
   label,
@@ -31,18 +33,20 @@ export const SectionHeader = ({
   accent,
   description,
   as: Heading = "h2",
+  still = Heading === "h1",
 }: {
   label: string;
   title: ReactNode;
   accent?: string;
   description?: string;
   as?: "h1" | "h2";
+  still?: boolean;
 }) => {
   return (
     <>
       <LabelBar label={label} />
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
+        initial={still ? false : { opacity: 0, y: 8 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.4 }}
         transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}

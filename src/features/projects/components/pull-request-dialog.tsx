@@ -14,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -84,6 +84,7 @@ export const PullRequestDialog = ({
   >
     <DialogContent
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      showCloseButton={!sending}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
         returnFocusRef.current?.focus();
@@ -157,8 +158,12 @@ const PullRequestForm = ({
           maxLength={PR_BODY_MAX}
           rows={10}
           className="max-h-[40dvh] font-mono text-xs"
+          aria-describedby="pull-request-body-hint"
           onChange={(event) => setBody(event.target.value)}
         />
+        <FieldDescription id="pull-request-body-hint">
+          Leave empty to use the generated description
+        </FieldDescription>
       </Field>
       {error && (
         <Alert variant="destructive">

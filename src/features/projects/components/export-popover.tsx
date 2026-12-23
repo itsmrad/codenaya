@@ -89,6 +89,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   // Where focus returns after the dialog: the reopened popover would put it on
   // "Push changes", one Enter away from pushing to the branch.
   const pullRequestButton = React.useRef<HTMLButtonElement>(null);
+  // The draft can answer after Escape closed the popover.
+  const popoverOpen = React.useRef(false);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -100,7 +102,14 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       setGithubNotLinked(false);
       setPopoverError(null);
     }
+    popoverOpen.current = nextOpen;
     setOpen(nextOpen);
+  };
+
+  const failInPopover = (message: string, status: number, code?: string) => {
+    // The popover already shows GithubNotLinkedAlert for this.
+    if (code !== GITHUB_NOT_LINKED) setPopoverError({ message, retry: status === 502 });
+    if (!popoverOpen.current) toast.error(message);
   };
 
   const gate = useSecurityGate(projectId);
@@ -132,6 +141,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     onFail?: (fail: { message: string; status: number; code?: string }) => void
   ) => {
     setGithubNotLinked(false);
+    setPopoverError(null);
     try {
       return await ky.post(url, { json, timeout: SERVER_ROUTE_TIMEOUT_MS }).json<T>();
     } catch (error) {
@@ -205,19 +215,27 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   ) => {
     if (where === "dialog") setDialogError(null);
     else setPopoverError(null);
-    const result = await postGithub<{ upToDate?: boolean }>(
-      "/api/github/push",
-      { projectId, pullRequest: json, acknowledged },
-      "Unable to send the pull request",
-      ({ message, status, code }) => {
-        if (where === "dialog") setDialogError(message);
-        // The popover already shows GithubNotLinkedAlert for this.
-        else if (code !== GITHUB_NOT_LINKED) setPopoverError({ message, retry: status === 502 });
-      }
-    );
-    if (!result) return false;
-    toast.success(result.upToDate ? "Already up to date" : "Sending to the pull request...");
-    return true;
+    setSendingPullRequest(true);
+    try {
+      const result = await postGithub<{ upToDate?: boolean }>(
+        "/api/github/push",
+        { projectId, pullRequest: json, acknowledged },
+        "Unable to send the pull request",
+        ({ message, status, code }) => {
+          const text =
+            status === 0
+              ? "The pull request may have been sent. Check the export panel before trying again."
+              : message;
+          if (where === "dialog") setDialogError(text);
+          else failInPopover(text, status, code);
+        }
+      );
+      if (!result) return false;
+      toast.success(result.upToDate ? "Already up to date" : "Sending to the pull request...");
+      return true;
+    } finally {
+      setSendingPullRequest(false);
+    }
   };
 
   // Asks the server first: an open pull request is updated as it is, and a new
@@ -229,10 +247,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       "/api/github/push/draft",
       { projectId },
       "Unable to prepare the pull request",
-      ({ message, status, code }) => {
-        // The popover already shows GithubNotLinkedAlert for this.
-        if (code !== GITHUB_NOT_LINKED) setPopoverError({ message, retry: status === 502 });
-      }
+      ({ message, status, code }) => failInPopover(message, status, code)
     );
     setDrafting(false);
     if (!result) return;
@@ -395,7 +410,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
                     size="sm"
                     variant="outline"
                     className="mt-2"
-                    disabled={gate.checking || drafting}
+                    disabled={gate.checking || drafting || sendingPullRequest}
                     onClick={() => gate.guard(startPullRequest)}
                   >
                     Try again
@@ -411,7 +426,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
                 size="sm"
                 variant={pullRequest ? "outline" : "default"}
                 className="w-full"
-                disabled={gate.checking || drafting || !unpushed || unpushed.running}
+                disabled={gate.checking || drafting || sendingPullRequest || !unpushed || unpushed.running}
                 onClick={() => gate.guard(startPush)}
               >
                 {gate.checking ? "Checking for secrets..." : "Push changes"}
@@ -421,7 +436,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
                 size="sm"
                 variant={pullRequest ? "default" : "outline"}
                 className="w-full"
-                disabled={gate.checking || drafting || !unpushed || unpushed.running}
+                disabled={gate.checking || drafting || sendingPullRequest || !unpushed || unpushed.running}
                 onClick={() => gate.guard(startPullRequest)}
               >
                 {drafting
@@ -647,9 +662,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           handleOpenChange(true);
         }}
         onSubmit={async ({ title, body, acknowledged }) => {
-          setSendingPullRequest(true);
           const sent = await sendPullRequest({ title, body }, acknowledged, "dialog");
-          setSendingPullRequest(false);
           if (!sent) return;
           setDraft(null);
           handleOpenChange(true);
