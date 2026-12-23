@@ -6,7 +6,7 @@
  */
 import { convexTest } from "convex-test";
 import { getFunctionName, type FunctionReference } from "convex/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
@@ -38,7 +38,7 @@ let t: ReturnType<typeof convexTest>;
 let projectId: Id<"projects">;
 let chatId: Id<"conversations">;
 let botId: Id<"bots">;
-let send: ReturnType<typeof vi.spyOn>;
+let send: MockInstance<typeof inngest.send>;
 /** Runs once, right after the Convex function of that name. */
 let after: Record<string, (() => Promise<unknown>) | undefined>;
 

@@ -1,5 +1,5 @@
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { botRunStoppedByValidator } from "./schema";
 import { FAILURES_TO_DISABLE, RUN_ERROR_MAX_LENGTH } from "../src/features/bots/limits";
 
@@ -38,7 +38,7 @@ export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunE
   return true;
 }
 
-export const runOfMessage = (ctx: Pick<MutationCtx, "db">, messageId: Id<"messages">) =>
+export const runOfMessage = (ctx: QueryCtx | MutationCtx, messageId: Id<"messages">) =>
   ctx.db
     .query("botRuns")
     .withIndex("by_messageId", (q) => q.eq("messageId", messageId))
