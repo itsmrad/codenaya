@@ -2,6 +2,9 @@ import type { Agent, Message, StateData } from "@inngest/agent-kit";
 
 const UNKNOWN_TOOL_ERROR = "Error: There is no tool named";
 
+/** An admitted MCP tool vanished on replay; Inngest should retry, not treat it as unknown. */
+export class AdmittedMcpUnavailableError extends Error {}
+
 /** Whether a tool result is `refuseUnknownTools`' answer: the call never ran, so it changed nothing. */
 export const isUnknownToolResult = (content: unknown) => {
   const data = (content as { data?: unknown } | null)?.data;
@@ -21,7 +24,7 @@ export const refuseUnknownTools = <T extends StateData>(agent: Agent<T>, admitte
     name,
     handler: () => {
       // An admitted call may already have run on an earlier replay.
-      if (admittedMcpNames.includes(name)) throw new Error(`Admitted MCP tool "${name}" is unavailable; retry discovery.`);
+      if (admittedMcpNames.includes(name)) throw new AdmittedMcpUnavailableError(`Admitted MCP tool "${name}" is unavailable; retry discovery.`);
       return `${UNKNOWN_TOOL_ERROR} "${name}" in this run, so nothing was done. Your tools: ${[...tools.keys()].join(", ")}.`;
     },
   };
@@ -38,7 +41,7 @@ export const renameInvalidCalls = (output: Message[], reservedNames: Iterable<st
   for (const message of output) {
     if (message.type !== "tool_call") continue;
     for (const call of message.tools) {
-      if (/^[\w-]{1,64}$/.test(call.name)) continue;
+      if (reserved.has(call.name) || /^[\w-]{1,64}$/.test(call.name)) continue;
       const base = `unknown_${call.name.replace(/[^\w-]/g, "_")}`.slice(0, 64);
       let name = base;
       for (let index = 1; reserved.has(name); index += 1) {

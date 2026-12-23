@@ -58,6 +58,7 @@ export const getById = query({
   },
 });
 
+/** The user's own chats, newest first. A bot's conversations are left out: the newest one opens by default. */
 export const getByProject = query({
   args: {
     projectId: v.id("projects"),
@@ -69,7 +70,7 @@ export const getByProject = query({
 
     return await ctx.db
       .query("conversations")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
+      .withIndex("by_projectId_and_botId", (q) => q.eq("projectId", args.projectId).eq("botId", undefined))
       .order("desc")
       .take(MAX_CONVERSATIONS_LISTED);
   },
