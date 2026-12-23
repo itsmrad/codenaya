@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { LegalContact, LegalPage } from "@/components/legal-page";
+import { LegalContact, LegalEmail, LegalPage } from "@/components/legal-page";
 import { BILLING_RECORD_RETENTION_MONTHS } from "@/features/billing/retention";
 
 export const metadata: Metadata = {
@@ -97,7 +97,7 @@ const PrivacyPage = () => {
         <h2>Your choices</h2>
         <p>
           You can delete projects and stored keys from the app at any time. To delete your account
-          or request a copy of your data, contact us at <LegalContact />.
+          or request a copy of your data, email us at <LegalEmail />.
         </p>
       </section>
 

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { PublicShell } from "@/components/landing/public-shell";
-import { CONTACT_EMAIL } from "@/lib/site";
+import { CONTACT_EMAIL, CONTACT_X_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 /** Body text styles shared by the public text pages (legal, docs). */
@@ -23,13 +23,6 @@ export const LegalPage = ({ title, lastUpdated, children }: LegalPageProps) => {
           {title}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">Last updated {lastUpdated}</p>
-        <p
-          role="note"
-          className="mt-6 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground"
-        >
-          <strong>Template.</strong> This page is placeholder text pending legal review and is
-          not yet a binding agreement.
-        </p>
         <div className={cn("mt-10", PROSE_CLASS_NAME)}>
           {children}
         </div>
@@ -38,9 +31,15 @@ export const LegalPage = ({ title, lastUpdated, children }: LegalPageProps) => {
   );
 };
 
-/** The contact address, flagged as a template value until it is final. */
+/** For requests that must come by email: refunds, account deletion, data copies. */
+export const LegalEmail = () => <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
+
+/** For general questions. */
 export const LegalContact = () => (
   <>
-    <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> (placeholder address)
+    <LegalEmail /> or{" "}
+    <a href={CONTACT_X_URL} target="_blank" rel="noopener noreferrer">
+      @anupamio on X
+    </a>
   </>
 );

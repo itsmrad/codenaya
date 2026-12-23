@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { LegalContact, LegalPage } from "@/components/legal-page";
+import { LegalContact, LegalEmail, LegalPage } from "@/components/legal-page";
 import { formatCredits, PLANS } from "@/features/billing/plans";
 
 export const metadata: Metadata = {
@@ -39,9 +39,14 @@ const RefundsPage = () => {
       <section>
         <h2>When we give a refund</h2>
         <p>
-          We refund a {pro.name} payment in full if you ask within {REFUND_REQUEST_DAYS} days of paying
-          and have used less than 10% of that period&apos;s {formatCredits(pro.monthlyCredits)} credits,
-          which means fewer than {formatCredits(REFUND_CREDIT_LIMIT)} credits.
+          <strong>Your first {pro.name} payment:</strong> we refund it in full if you email us within{" "}
+          {REFUND_REQUEST_DAYS} days of paying and have used less than 10% of that period&apos;s{" "}
+          {formatCredits(pro.monthlyCredits)} credits, which means fewer than{" "}
+          {formatCredits(REFUND_CREDIT_LIMIT)} credits.
+        </p>
+        <p className="mt-3">
+          <strong>Renewal payments:</strong> these are not refunded automatically. Email us and we will
+          review your request and decide case by case.
         </p>
         <p className="mt-3">
           Otherwise, we do not refund a subscription period that has already started, except where the
@@ -52,9 +57,12 @@ const RefundsPage = () => {
       <section>
         <h2>How to ask</h2>
         <p>
-          Write to <LegalContact /> from the email address on your account and tell us the date of the
-          payment. Refunds go back to the original payment method through Dodo Payments, our merchant of
-          record.
+          Refund requests are made by email only. Write to <LegalEmail /> from the email address on your
+          account and tell us the date of the payment. We review each request ourselves. X is for general
+          questions, not refund requests.
+        </p>
+        <p className="mt-3">
+          Refunds go back to the original payment method through Dodo Payments, our merchant of record.
         </p>
       </section>
 

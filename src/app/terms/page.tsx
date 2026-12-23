@@ -78,7 +78,9 @@ const TermsPage = () => {
             same subscription from the same page.
           </li>
           <li>
-            <strong>Refunds</strong> — see our <Link href="/refunds">Refund Policy</Link>.
+            <strong>Refunds</strong> — you ask by email and we review each request. Your first{" "}
+            {pro.name} payment can be refunded within the limits in our{" "}
+            <Link href="/refunds">Refund Policy</Link>; renewals are decided case by case.
           </li>
         </ul>
         <p className="mt-3">
