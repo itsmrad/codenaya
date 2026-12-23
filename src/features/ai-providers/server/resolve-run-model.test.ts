@@ -351,7 +351,7 @@ describe("validateModelChoice (API route)", () => {
       model: { keyId: "key_other", modelId: "gpt-5.6-luna" },
     });
     expect(rejected?.status).toBe(403);
-    expect(await rejected?.json()).toEqual({ error: "AI provider key not found" });
+    expect(await rejected?.json()).toEqual({ error: "AI provider key not found", code: "key_not_found" });
   });
 });
 

@@ -40,6 +40,7 @@ const POLICY = {
 };
 let conversation: Record<string, unknown>;
 let bot: unknown;
+let running: boolean;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => conversation,
@@ -50,6 +51,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectFiles": () => FILES,
   "system:getProjectSkills": () => [skill("seo"), skill("ads")],
   "botPolicy:getForRun": () => bot,
+  "botPolicy:isRunning": () => running,
 };
 
 interface ChatBody { messages: Array<{ role: string; content: unknown }>; tools?: Array<{ function: { name: string } }> }
@@ -72,6 +74,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   conversation = { title: "Existing chat" };
   bot = undefined;
+  running = true;
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
   mocks.mutation.mockResolvedValue(null);
   mocks.buildMcp.mockImplementation(async ({ entries }: { entries: unknown[] }) => ({
@@ -107,7 +110,7 @@ describe("a run without a policy", () => {
       buildProjectTreePromptSection(FILES as never),
     ].join(""));
     expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);
-    expect(called(mocks.query)).not.toContain("botPolicy:getForRun");
+    expect(called(mocks.query).filter((name) => name.startsWith("botPolicy:"))).toEqual([]);
     expect(mocks.buildMcp).toHaveBeenCalledWith(expect.objectContaining({ entries: [link("pc1"), link("pc2")] }));
   });
 });
@@ -173,6 +176,37 @@ describe("a bot's run", () => {
     await drive(MODEL, [write, DONE], "");
     // Not a count: the mock is no step, so each replay calls it again.
     expect(mocks.repairBuild.mock.calls.length > 0).toBe(repaired);
+  });
+
+  it("asks before every model call whether its run is still going, and ends when it is not", async () => {
+    startBot();
+    const list = { data: toolCall("listFiles") };
+    const whole = await drive(MODEL, [list, list, DONE], "");
+    expect(whole.inferenceBodies).toHaveLength(3);
+    expect(called(mocks.query).filter((name) => name === "botPolicy:isRunning")).toHaveLength(3);
+
+    mocks.mutation.mockClear();
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage") running = false;
+      return null;
+    });
+    const stopped = await drive(MODEL, [list, DONE], "");
+    expect(stopped.inferenceBodies).toHaveLength(1);
+    expect(replies()).toEqual([expect.objectContaining({ content: "This run was stopped.", outcome: "error" })]);
+  });
+
+  it("gets no first-build prompt and doesn't end the user's first build", async () => {
+    startBot({ toolNames: ["writeFiles"] });
+    const answer = mocks.query.getMockImplementation()!;
+    mocks.query.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      if (name === "projects:conversationNeedsFirstBuildForServer") return true;
+      return name === "system:getProjectFiles" ? [] : answer(ref);
+    });
+    const body = request(await drive(MODEL, [DONE], ""));
+    expect(system(body)).not.toContain("## First build");
+    expect(called(mocks.query)).not.toContain("projects:conversationNeedsFirstBuildForServer");
+    expect(called(mocks.mutation)).not.toContain("projects:completeFirstBuild");
   });
 
   it("ends with the reason when it is refused, before any inference", async () => {

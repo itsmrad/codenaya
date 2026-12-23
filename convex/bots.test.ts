@@ -1,7 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
 import { api } from "./_generated/api";
@@ -9,6 +9,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
+const INTERNAL_KEY = "test-internal-key";
 const ALICE = "user_alice";
 const BOB = "user_bob";
 
@@ -46,6 +47,9 @@ const addBot = async (t: T, ownerId = ALICE, fields: Partial<typeof FIELDS> = {}
 
 const getBot = (t: T, botId: Id<"bots">) => t.run((ctx) => ctx.db.get("bots", botId)) as Promise<Doc<"bots">>;
 
+beforeEach(() => void vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", INTERNAL_KEY));
+afterEach(() => vi.unstubAllEnvs());
+
 describe("bots", () => {
   test("the owner creates, reads, changes and deletes a bot", async () => {
     const { t, alice } = setup();
@@ -59,11 +63,12 @@ describe("bots", () => {
       { _id: botId, name: "Sweeper", mark: "snail", enabled: false, instructions: FIELDS.instructions },
     ]);
 
-    await alice.mutation(api.bots.remove, { botId });
+    await t.mutation(api.bots.remove, { internalKey: INTERNAL_KEY, ownerId: ALICE, botId });
     expect(await alice.query(api.bots.list, { projectId })).toEqual([]);
     await expect(alice.query(api.bots.get, { botId })).rejects.toMatchObject(code("NOT_FOUND"));
   });
 
+  // `remove` is server only; its owner check is tested with the stops in botRuns.test.ts.
   test("another user is refused on every bot function, and so is a signed-out one", async () => {
     const { t, bob } = setup();
     const { projectId, botId } = await addBot(t);
@@ -73,7 +78,6 @@ describe("bots", () => {
       () => as.query(api.bots.get, { botId }),
       () => as.mutation(api.bots.create, { projectId, ...FIELDS }),
       () => as.mutation(api.bots.update, { botId, name: "Mine" }),
-      () => as.mutation(api.bots.remove, { botId }),
     ];
     for (const call of calls(bob)) {
       await expect(call()).rejects.toMatchObject({ data: { code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) } });

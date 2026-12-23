@@ -119,6 +119,21 @@ describe("processMessage step budget", () => {
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: summary });
   });
 
+  it("makes no summary call for a bot whose run was stopped", async () => {
+    let asked = 0;
+    const bot: Record<string, () => unknown> = {
+      "system:getConversationById": () => ({ title: "Tidy", botId: "bot1" }),
+      "botPolicy:getForRun": () => ({
+        allowed: true, policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: [], connectionIds: [] },
+      }),
+      "botPolicy:isRunning": () => ++asked < MAX_AGENT_STEPS,
+    };
+    mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }]);
+
+    expect(outcome.inferenceBodies).toHaveLength(MAX_AGENT_STEPS - 1);
+  });
+
   it("keeps a summary given on the last step, saying the changes were not checked", async () => {
     const summary = "**What was built:** a cleanup.";
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [

@@ -1,6 +1,10 @@
 import { refusalMessage } from "@/features/integrations/server/mcp/approval";
 import type { McpApprovalGate } from "@/features/integrations/adapters/agentkit";
 
+import { convex } from "@/lib/convex-client";
+
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { BOT_TOOLS } from "../limits";
 
 /**
@@ -77,6 +81,14 @@ export const policyRequest = (policy: Policy, message: string) => {
         `<outside_data>\n${message.trim().replaceAll("<", "&lt;")}\n</outside_data>`
     : request;
 };
+
+/**
+ * Asked before every model call of a bot's run, so a stop ends it even when the
+ * cancel event was lost: why it must end, or null while its run row is
+ * "running". Undefined without a policy: a user's run makes no extra query.
+ */
+export const policyRefusal = (policy: Policy, args: { internalKey: string; messageId: Id<"messages"> }) =>
+  policy && (async () => ((await convex.query(api.botPolicy.isRunning, args)) ? null : "This run was stopped."));
 
 /** The system prompt's section for a bot's run; empty for any other. */
 export const buildBotSection = (policy: Policy) =>

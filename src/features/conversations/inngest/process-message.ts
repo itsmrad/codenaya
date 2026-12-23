@@ -97,6 +97,7 @@ import {
   policyApprovalGate,
   policyConnections,
   policyMode,
+  policyRefusal,
   policyRequest,
   policySkills,
   policyTools,
@@ -309,7 +310,10 @@ export const processMessage = inngest.createFunction(
     }
 
     // Every agent of the run makes its inferences inside this gate.
-    const gate = createInferenceGate({ internalKey, projectId, messageId, source: runModel.metering.source });
+    const gate = createInferenceGate({
+      internalKey, projectId, messageId, source: runModel.metering.source,
+      refusalOf: policyRefusal(policy, { internalKey, messageId }),
+    });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
@@ -685,7 +689,8 @@ export const processMessage = inngest.createFunction(
     // Conversation goes in messages (see onStart).
     const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
-    const soloFirstBuild = !planMode && swarm.tools.length === 0 && await step.run(
+    // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
+    const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
       "check-first-build",
       () => convex.query(api.projects.conversationNeedsFirstBuildForServer, { internalKey, conversationId }),
     );
@@ -734,7 +739,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
@@ -1184,6 +1189,7 @@ export const processMessage = inngest.createFunction(
     // client sees the flag cleared by the time the run is no longer active.
     // The run that ends it gets the one-time publish / export card (#341).
     const firstBuild =
+      !policy &&
       verified &&
       wroteFiles(result.state.results) &&
       (await step.run("complete-first-build", () =>
