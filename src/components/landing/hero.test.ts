@@ -58,10 +58,10 @@ afterEach(() => {
 
 it("has its words in the server HTML, visible without a script", () => {
   const html = renderToStaticMarkup(createElement(LandingHero));
-  const text = html.replace(/<noscript>.*?<\/noscript>/s, "").replace(/<[^>]+>/g, "");
+  const text = html.replace(/<noscript>.*?<\/noscript>/, "").replace(/<[^>]+>/g, "");
   expect(text).toContain("Your words, up and running");
   expect(text).toContain("Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.");
-  expect(html.replace(/<noscript>.*?<\/noscript>/s, "")).not.toMatch(/opacity:\s*0/);
+  expect(html.replace(/<noscript>.*?<\/noscript>/, "")).not.toMatch(/opacity:\s*0/);
 });
 
 it("offers each theme's drawing lazily, so a hidden one is never fetched", () => {
