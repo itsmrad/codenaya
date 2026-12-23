@@ -19,7 +19,7 @@ const setSuggestionEffect = StateEffect.define<string | null>();
 // StateField: Holds our suggestion state in the editor.
 // - create(): Returns the initial value when the editor loads
 // - update(): Called on every transaction (keystroke, etc.) to potentially update the value
-const suggestionState = StateField.define<string | null>({
+export const suggestionState = StateField.define<string | null>({
   create() {
     return null;
   },
@@ -31,6 +31,11 @@ const suggestionState = StateField.define<string | null>({
       if (effect.is(setSuggestionEffect)) {
         return effect.value;
       }
+    }
+    // The text only fits the document and cursor it was requested for. It is
+    // dropped here because the plugin's update() is not allowed to dispatch.
+    if (transaction.docChanged || transaction.selection) {
+      return null;
     }
     return value;
   },
@@ -90,16 +95,39 @@ const generatePayload = (view: EditorView, fileName: string) => {
   }
 }
 
+const isUserEdit = (update: ViewUpdate) =>
+  update.transactions.some(
+    (transaction) =>
+      transaction.isUserEvent("input") || transaction.isUserEvent("delete")
+  );
+
+const cancelSuggestion = () => {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+
+  if (currentAbortController !== null) {
+    currentAbortController.abort();
+    currentAbortController = null;
+  }
+
+  isWaitingForSuggestion = false;
+};
+
 const createDebouncePlugin = (fileName: string) => {
   return ViewPlugin.fromClass(
     class {
-      constructor(view: EditorView) {
-        this.triggerSuggestion(view);
-      }
-
       update(update: ViewUpdate) {
-        if (update.docChanged || update.selectionSet) {
+        // Undo/redo are not input or delete: drop the pending request and
+        // ghost text, same as a cursor move. Typing after that asks again.
+        if (isUserEdit(update)) {
           this.triggerSuggestion(update.view);
+          return;
+        }
+
+        if (update.docChanged || update.selectionSet) {
+          cancelSuggestion();
         }
       }
 
@@ -115,17 +143,17 @@ const createDebouncePlugin = (fileName: string) => {
         isWaitingForSuggestion = true;
 
         debounceTimer = window.setTimeout(async () => {
+          debounceTimer = null;
           const payload = generatePayload(view, fileName);
           if (!payload) {
             isWaitingForSuggestion = false;
             view.dispatch({ effects: setSuggestionEffect.of(null) });
             return;
           }
-          currentAbortController = new AbortController();
-          const suggestion = await fetcher(
-            payload,
-            currentAbortController.signal
-          );
+          const { signal } = (currentAbortController = new AbortController());
+          const suggestion = await fetcher(payload, signal);
+          // A newer edit or cursor move owns the state now.
+          if (signal.aborted) return;
 
           isWaitingForSuggestion = false;
           view.dispatch({
@@ -137,11 +165,15 @@ const createDebouncePlugin = (fileName: string) => {
       destroy() {
         if (debounceTimer !== null) {
           clearTimeout(debounceTimer);
+          debounceTimer = null;
         }
 
         if (currentAbortController !== null) {
           currentAbortController.abort();
+          currentAbortController = null;
         }
+
+        isWaitingForSuggestion = false;
       }
     }
   )
@@ -219,6 +251,7 @@ const acceptSuggestionKeymap = keymap.of([
         changes: { from: cursor, to: cursor + replace, insert },
         selection: { anchor: cursor + insert.length }, // Move cursor to end
         effects: setSuggestionEffect.of(null), // Clear the suggestion
+        userEvent: "input", // Same follow-up request as typing
       });
       return true; // We handled Tab, don't indent
     },

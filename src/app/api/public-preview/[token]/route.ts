@@ -19,7 +19,10 @@ export async function GET(_request: Request, { params }: Context) {
     // A pending replacement must re-enter the rate-limited POST path.
     if (state.status === "retire") return json({ status: "boot" });
     return json(state.status === "ready" ? await heartbeatPreview(token, state) : state);
-  } catch { return Response.json({ status: "error" }, { status: 503 }); }
+  } catch (error) {
+    console.warn("[public-preview] heartbeat failed:", error instanceof Error ? error.name : "unknown error");
+    return Response.json({ status: "error" }, { status: 503 });
+  }
 }
 
 export async function POST(request: Request, { params }: Context) {
@@ -45,5 +48,8 @@ export async function POST(request: Request, { params }: Context) {
     const prepared = retry ? await preparePreview(token, inputs, true) : await preparePreview(token, inputs);
     if (prepared.state.status === "boot") after(() => bootPreview(token, prepared));
     return json(prepared.state.sandboxId ? await heartbeatPreview(token, prepared.state) : prepared.state);
-  } catch { return Response.json({ status: "error" }, { status: 503 }); }
+  } catch (error) {
+    console.warn("[public-preview] start failed:", error instanceof Error ? error.name : "unknown error");
+    return Response.json({ status: "error" }, { status: 503 });
+  }
 }

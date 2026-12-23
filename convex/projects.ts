@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
   internalMutation,
@@ -64,6 +64,17 @@ export async function getOwnedProject(
   }
 
   return project;
+}
+
+/**
+ * Marks the project edited, at most once a minute: every project query reads
+ * this row, so each patch re-runs all of them (ADR 0008).
+ */
+export async function touchProject(ctx: MutationCtx, project: Doc<"projects">) {
+  const now = Date.now();
+  if (now - project.updatedAt >= 60_000) {
+    await ctx.db.patch("projects", project._id, { updatedAt: now });
+  }
 }
 
 function assertValidName(name: string) {
@@ -262,7 +273,7 @@ export const rename = mutation({
 
 /**
  * Copies a project into a new one named "<name> (copy)": files, settings,
- * instructions, theme and project skills with their enabled states.
+ * instructions, theme, sandbox choice and project skills with their enabled states.
  * All env vars, secret files, conversations and integrations stay with the original.
  */
 export const duplicate = mutation({
@@ -280,6 +291,7 @@ export const duplicate = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);
@@ -353,6 +365,7 @@ export const forkFromCheckpoint = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);

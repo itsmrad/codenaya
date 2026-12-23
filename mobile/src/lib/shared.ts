@@ -5,8 +5,11 @@ export {
   BUILD_VERIFIED,
   STALLED_RUN_MS,
   buildPathIndex,
+  closeOpenSteps,
   lastRunActivity,
   sanitizeAgentText,
+  unfinishedLabel,
+  unfinishedStep,
 } from "../../../src/features/conversations/agent-steps";
 export {
   MAX_CHAT_IMAGE_BYTES,

@@ -326,6 +326,28 @@ export const botRunStoppedByValidator = v.union(
   v.literal("limit"),
 );
 
+/** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
+export const sealedKeyFields = {
+  secretRef: v.string(),
+  kekProvider: v.string(),
+  kekKeyId: v.string(),
+  wrappedDek: v.string(),
+  ciphertext: v.string(),
+  iv: v.string(),
+  authTag: v.string(),
+
+  // Last four characters only, e.g. "••••3f2a".
+  maskedPreview: v.string(),
+  // First 12 hex chars of a KEK-keyed HMAC of the key, set on save (#614).
+  // Keys saved before it have none; pickers then fall back to maskedPreview.
+  fingerprint: v.optional(v.string()),
+};
+
+export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
+
+/** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
+export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -348,6 +370,8 @@ export default defineSchema({
   users: defineTable({
     clerkUserId: v.string(),
     email: v.optional(v.string()),
+    /** Clerk's status for `email` itself, from the webhook. Unset: not known yet. */
+    emailVerified: v.optional(v.boolean()),
     name: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
@@ -405,6 +429,9 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // Absent means the owner's default connection, then Codenaya's account.
+    // May outlive its connection; `sandboxConnections.resolve` reports that.
+    sandboxChoice: v.optional(sandboxChoiceValidator),
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
@@ -891,20 +918,8 @@ export default defineSchema({
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
 
-    secretRef: v.string(),
-    kekProvider: v.string(),
-    kekKeyId: v.string(),
-    wrappedDek: v.string(),
-    ciphertext: v.string(),
-    iv: v.string(),
-    authTag: v.string(),
-
-    // Last four characters only, e.g. "••••3f2a".
-    maskedPreview: v.string(),
-    // First 12 hex chars of a KEK-keyed HMAC of the key, set on save (#614).
-    // Keys saved before it have none; pickers then fall back to maskedPreview.
-    fingerprint: v.optional(v.string()),
-    status: v.union(v.literal("active"), v.literal("invalid")),
+    ...sealedKeyFields,
+    status: keyStatusValidator,
     statusMessage: v.optional(v.string()),
     lastTestedAt: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
@@ -913,6 +928,30 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_and_provider", ["userId", "provider"]),
+
+  /**
+   * A user's own sandbox provider account, sealed like `aiProviderKeys`. Rows
+   * with `removingAt` can't be used any more; they keep the key only so the
+   * sandboxes still running on that account can be stopped.
+   */
+  sandboxConnections: defineTable({
+    userId: v.string(),
+    provider: v.literal("e2b"),
+    label: v.string(),
+    // The provider's workspace name, for providers that have one. Not secret.
+    workspace: v.optional(v.string()),
+    ...sealedKeyFields,
+    status: keyStatusValidator,
+    errorCode: v.optional(v.string()),
+    isDefault: v.boolean(),
+    lastTestedAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    removingAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId_and_removingAt", ["userId", "removingAt"])
+    .index("by_removingAt", ["removingAt"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one
@@ -1472,7 +1511,7 @@ export default defineSchema({
   /** "Notify me when Pro launches" sign-ups (#250), one row per email. */
   proWaitlist: defineTable({
     email: v.string(),
-    /** Clerk user id, when the visitor was signed in. */
+    /** Clerk user id, when `email` is one of that user's verified addresses. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
   })

@@ -51,8 +51,9 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   project and conversation are created → redirect to the IDE while the agent starts
   generating. A signed-out landing prompt is saved and submitted after sign-up (#108).
 - Code: `prompt-composer.tsx`, `new-project-dialog.tsx`, `use-create-project-from-prompt.ts`
-  → `POST /api/projects/create-with-prompt` → `system.createProjectWithConversation`,
-  `system.createMessage` → `dispatchProcessMessageOrFail` (`src/lib/message-processor.ts`).
+  → `POST /api/projects/create-with-prompt` → `projectCreate.createSeededProject` (project,
+  conversation, starter files and messages in one transaction) →
+  `dispatchProcessMessageOrFail` (`src/lib/message-processor.ts`).
   Landing: `landing/landing-prompt-composer.tsx` (`savePendingPrompt` /
   `takePendingPrompt`). Prompts containing credentials are rejected (422). Dispatch failure
   returns 502 and the project still opens.
@@ -214,7 +215,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   template's prompt, seeded with the shared Vite starter, and the agent builds it. Signed-out
   picks go through sign-up first.
 - Code: `features/templates/templates.ts`, `components/starter-templates.tsx`,
-  `server/seed-template.ts`, `seed-files.ts` → `POST /api/projects/create-with-prompt`
+  `seed-files.ts`, `convex/projectCreate.ts` → `POST /api/projects/create-with-prompt`
   (`templateId`).
 - E2E: `starter-templates.spec.ts`.
 

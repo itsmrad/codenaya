@@ -1,0 +1,10 @@
+{
+  "shared": 553,
+  "routes": {
+    "/": 602,
+    "/docs": 564,
+    "/privacy": 560,
+    "/settings/skills": 691,
+    "/projects/[projectId]": 1296
+  }
+}
