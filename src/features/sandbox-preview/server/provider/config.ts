@@ -45,6 +45,9 @@ export function parseProviderConfig(
   };
 }
 
+/** Blaxel has no hard cap of its own; the adapter's `create` and `connect` enforce this one. */
+export const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
+
 /** Preserve today's one-hour lifetime, bounded by the provider's account limit. */
 export const sandboxTimeoutMs = (provider: Pick<SandboxProvider, "maxSessionMs">) =>
   Math.min(60 * 60 * 1000, provider.maxSessionMs);
