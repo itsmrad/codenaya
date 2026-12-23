@@ -21,6 +21,7 @@ import {
 import type { ProjectFramework } from "../utils/project-framework";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
 import { EnhancePromptButton } from "@/features/conversations/components/enhance-prompt-button";
+import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { LowCreditsNotice } from "@/features/conversations/components/low-credits-notice";
 import { type ComposerMode, PlanModeToggle } from "@/features/conversations/components/plan-mode-toggle";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
@@ -72,10 +73,10 @@ const useTypedPlaceholder = (enabled: boolean) => {
 };
 
 /** Signed-in credit notice under the dashboard composer; skipped when logged out or on BYOK (#643). */
-const ComposerLowCreditsNotice = () => {
+const ComposerLowCreditsNotice = ({ mode }: { mode: ComposerMode }) => {
   const [agentModel] = useAgentModel();
   if (agentModel.keyId) return null;
-  return <LowCreditsNotice modelId={agentModel.modelId} />;
+  return <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} />;
 };
 
 /** The agent model chip; its own component so signed-out composers skip its queries. */
@@ -298,7 +299,8 @@ export const PromptComposer = ({
           </PromptInput>
         </div>
       </div>
-      {showEnhance && showModelSelect && <ComposerLowCreditsNotice />}
+      {showEnhance && showModelSelect && <ComposerLowCreditsNotice mode={mode} />}
+      {showEnhance && showModelSelect && <FreeLimitsNote />}
     </div>
   );
 };

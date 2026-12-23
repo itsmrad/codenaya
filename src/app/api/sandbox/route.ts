@@ -29,7 +29,7 @@ import {
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { parseProviderConfig } from "@/features/sandbox-preview/server/provider/config";
-import { clientSandboxId, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
+import { canonicalSandboxIdOrNull, clientSandboxId, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
 import {
   createSandbox,
   fanoutHealth,
@@ -42,6 +42,12 @@ import {
   SandboxRateLimitError,
 } from "@/features/sandbox-preview/server/provider/types";
 import { recordSandboxRunning } from "@/features/sandbox-preview/server/record-sandbox-running";
+import {
+  REVOKED_RUNTIME_MESSAGE,
+  RuntimeAdmissionError,
+  admitSecretRuntime,
+  killRevokedRuntimes,
+} from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
   getOwnedSandbox,
@@ -208,6 +214,16 @@ export async function POST(request: Request) {
     if (notFound) {
       return notFound;
     }
+
+    // Retry kills of this project's outdated previews first: one whose kill
+    // failed blocks admission, and one being resumed must not be.
+    const swept = await killRevokedRuntimes(internalKey, { projectId });
+    if (resumeSandboxId && swept.sandboxIds.includes(canonicalSandboxIdOrNull(resumeSandboxId) ?? "")) {
+      return Response.json(
+        { error: REVOKED_RUNTIME_MESSAGE, code: "transient" satisfies SandboxErrorKind },
+        { status: 409 },
+      );
+    }
   }
 
   // A new boot replaces this project's earlier preview, which may be an orphan.
@@ -243,15 +259,23 @@ export async function POST(request: Request) {
       /** From the same resolution as `envEntries`; null hides the output. */
       let secretValues: string[] | null = [];
       const envWarnings: string[] = [];
+      /** The env generation a boot injecting secrets must be admitted at; null when it injects none. */
+      let fenceGeneration: number | null = null;
 
       if (projectId && internalKey) {
         try {
-          const records = await convex.query(api.system.getEnvVarsForSandbox, {
+          // The variables and their generation in one read, so admission
+          // checks the same env state that is injected.
+          const manifest = await convex.query(api.runtimeHandles.getBootManifest, {
             internalKey,
             projectId,
           });
 
-          const resolved = await resolveProjectEnv(records);
+          const resolved = await resolveProjectEnv(manifest?.records ?? []);
+          // Only a boot that injects secrets is fenced; the rest boot as before.
+          if (manifest && resolved.secretEntries.length > 0) {
+            fenceGeneration = manifest.generation;
+          }
 
           // E2B runs server-side, so both public and secret values are safe here.
           // This is the difference from the WebContainer path, which gets public
@@ -429,6 +453,22 @@ export async function POST(request: Request) {
             metadata: projectId ? { userId, projectId } : { userId },
             localHostHeader: true,
           }, (notice) => send({ type: "output", data: `${notice}\n` }), providerConfig);
+        }
+
+        // --- Admit the secret runtime ---
+        //
+        // Registered before any value reaches the sandbox, so an env change
+        // from here on either refuses admission or marks this boot stale. Before
+        // rememberSandbox too: a sync's reinstall runs with the values.
+        if (projectId && internalKey && fenceGeneration !== null) {
+          await admitSecretRuntime({
+            internalKey,
+            projectId,
+            ownerId: userId,
+            sandbox,
+            generation: fenceGeneration,
+            replacesPreviews: !resumeSandboxId,
+          });
         }
 
         // File syncs reuse this handle instead of reconnecting (#179).
@@ -645,7 +685,14 @@ export async function POST(request: Request) {
         });
       } catch (error) {
         // Out of time, not broken: the client boots again on this sandbox.
-        if (sandbox && !handedOff && !request.signal.aborted && budget.left() <= 0) {
+        // Never after a refused admission: that sandbox must be killed.
+        if (
+          sandbox &&
+          !handedOff &&
+          !request.signal.aborted &&
+          budget.left() <= 0 &&
+          !(error instanceof RuntimeAdmissionError)
+        ) {
           handedOff = true;
           rememberSandbox(sandbox, userId);
           send({ type: "resume", sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)) });
@@ -757,11 +804,16 @@ async function waitForServerPort(
   return getDetectedPort();
 }
 
+/** Marks responses that came from our own port-4000 proxy, not a provider edge. */
+const PREVIEW_PROXY_HEADER = "x-preview-proxy";
+
 /**
- * Poll the public preview URL until E2B routes it (it answers 5xx before
- * that), up to `maxWaitMs`. Replaces a fixed 3s wait.
+ * Poll the public preview URL until the provider routes it, up to `maxWaitMs`.
+ * Before that the edge answers 5xx or 404; any answer from our proxy counts.
+ * It returns on the first good answer, so a fast provider (E2B) waits no longer.
+ * The default leaves room for slower edges (Blaxel's first 200 took ~3.6s, #929).
  */
-async function waitForPublicUrl(url: string, maxWaitMs = 3000): Promise<void> {
+async function waitForPublicUrl(url: string, maxWaitMs = 10_000): Promise<void> {
   const deadline = Date.now() + maxWaitMs;
 
   while (Date.now() < deadline) {
@@ -770,7 +822,12 @@ async function waitForPublicUrl(url: string, maxWaitMs = 3000): Promise<void> {
         signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
       });
       await response.body?.cancel();
-      if (response.status < 500) return;
+      if (
+        response.headers.has(PREVIEW_PROXY_HEADER) ||
+        (response.status < 500 && response.status !== 404)
+      ) {
+        return;
+      }
     } catch {
       // Not reachable yet, or the attempt ran out of time.
     }
@@ -814,6 +871,8 @@ const server = http.createServer((req, res) => {
 
   const proxyReq = http.request(options, (proxyRes) => {
     const headers = Object.assign({}, proxyRes.headers);
+    // Only the dev server's own answers are marked, not the 502 below.
+    headers[${JSON.stringify(PREVIEW_PROXY_HEADER)}] = '1';
     const isPage = shouldInjectBridge(req.method, proxyRes.statusCode, headers);
     if (!isPage) {
       res.writeHead(proxyRes.statusCode, headers);

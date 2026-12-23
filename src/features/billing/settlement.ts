@@ -4,14 +4,18 @@
  * pending or quarantine, never a grant.
  */
 import { PLANS, TOP_UP } from "./plans";
+import type { ProviderDispute, ProviderRefund } from "./reversals";
 
 export const BILLING_CATALOG_VERSION = "2026-11-17";
+
+/** `discountId` of a payment whose discount could not be read. */
+export const MALFORMED_DISCOUNT = "malformed";
 
 /** Normalized `GET /payments/{id}`; field meanings follow dodopayments SDK 2.63.0. */
 export type ProviderPayment = {
   paymentId: string; businessId: string; customerId: string;
   status: "succeeded" | "processing" | "failed" | "cancelled" | "other";
-  subscriptionId?: string; sessionId?: string;
+  subscriptionId?: string; sessionId?: string; purchaseIdHint?: string;
   /** SDK `product_cart`: the one-time products only; empty for a pure subscription charge. */
   cart: { productId: string; quantity: number }[];
   totalMinor: number; taxMinor?: number; currency: string; createdAt: number;
@@ -23,6 +27,10 @@ export type ProviderPayment = {
   includesUsage?: boolean;
   /** SDK `is_update_payment_method`: the payment only updates a subscription's card. */
   isUpdatePaymentMethod?: boolean;
+  /** SDK `discount_id` (or the first of `discounts`); `MALFORMED_DISCOUNT` when present but unreadable. */
+  discountId?: string;
+  /** Absent when the provider sent no list or a malformed one (unknown, never empty). */
+  adjustments?: { refunds: ProviderRefund[]; disputes: ProviderDispute[] };
 };
 
 /** Normalized `GET /subscriptions/{id}`. */
@@ -38,7 +46,7 @@ export type SettlementDecision =
   | { kind: "processing"; paymentId: string }
   | { kind: "pending"; paymentId: string; reason: "service_period_unknown" | "charge_type_unknown" }
   | { kind: "no_grant"; paymentId: string; reason: "failed" | "cancelled" | "not_full_period" | "payment_method_update" }
-  | { kind: "quarantine"; paymentId: string; reason: "customer_mismatch" | "cart" | "amount" | "unknown_product" | "subscription_mismatch" };
+  | { kind: "quarantine"; paymentId: string; reason: "customer_mismatch" | "cart" | "amount" | "unknown_product" | "subscription_mismatch" | "discount" };
 
 type Catalog = { proProductId: string; topUpProductId?: string };
 
@@ -72,6 +80,10 @@ export function decideSettlement(input: {
 
 // A zero-priced or discounted-to-zero purchase never mints credits.
 const hasAmount = (payment: ProviderPayment) => payment.totalMinor > 0 && payment.currency !== "";
+// Totals include tax, so an undiscounted USD payment is never below the list price. Other
+// currencies have no price check.
+const belowListPrice = (payment: ProviderPayment, listPriceUsd: number) =>
+  payment.currency === "USD" && payment.totalMinor < listPriceUsd * 100;
 
 function decideOneTime(payment: ProviderPayment, catalog: Catalog): SettlementDecision {
   const { paymentId } = payment;
@@ -80,6 +92,10 @@ function decideOneTime(payment: ProviderPayment, catalog: Catalog): SettlementDe
   if (!hasAmount(payment)) return { kind: "quarantine", paymentId, reason: "amount" };
   if (!catalog.topUpProductId || line.productId !== catalog.topUpProductId) {
     return { kind: "quarantine", paymentId, reason: "unknown_product" };
+  }
+  // Top-up checkouts disable discount codes, so any discount here is unexpected.
+  if (payment.discountId !== undefined || belowListPrice(payment, TOP_UP.priceUsd)) {
+    return { kind: "quarantine", paymentId, reason: "discount" };
   }
   // Provider time keeps the derived top-up expiry identical on replay.
   return { kind: "top_up", paymentId, productId: line.productId, credits: TOP_UP.credits, settledAt: payment.createdAt };
@@ -124,6 +140,11 @@ function decideServicePeriod(payment: ProviderPayment, subscriptionId: string, p
   const factor = Number(period.prorationFactor);
   if (factor > 0 && factor < 1) return { kind: "no_grant", paymentId, reason: "not_full_period" };
   if (factor !== 1) return { kind: "pending", paymentId, reason: "service_period_unknown" };
+  // Only the merchant can create Dodo codes, so a readable discount explains any lower price.
+  if (payment.discountId === MALFORMED_DISCOUNT ||
+    (payment.discountId === undefined && belowListPrice(payment, PLANS.pro.priceUsdPerMonth))) {
+    return { kind: "quarantine", paymentId, reason: "discount" };
+  }
   return {
     kind: "period", paymentId, subscriptionId, productId,
     serviceStart: period.start, serviceEnd: period.end, credits: PLANS.pro.monthlyCredits, settledAt: payment.createdAt,

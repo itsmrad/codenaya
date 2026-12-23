@@ -10,7 +10,7 @@ vi.mock("e2b", async (importOriginal) => ({
 }));
 vi.mock("@/lib/convex-client", () => ({
   convex: {
-    // getProjectFilesWithUrls: root-level rows named by their whole path.
+    // getBuildFiles: root-level rows named by their whole path.
     query: vi.fn(async () =>
       [...convexFiles].map(([path, content], i) => ({ _id: `file_${i}`, name: path, type: "file", content })),
     ),
@@ -63,6 +63,7 @@ import { createTool, openai } from "@inngest/agent-kit";
 import { CommandExitError, type Sandbox as E2bSandbox } from "e2b";
 import { z } from "zod";
 
+import { AccessUnconfirmedError } from "@/features/ai-providers/server/inference-gate";
 import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 import { fromE2bSandbox } from "@/features/sandbox-preview/server/provider/e2b";
 
@@ -520,6 +521,15 @@ describe("verifyAndFix", () => {
         status: "error",
         reason: expect.stringContaining("Repair could not run"),
       });
+    });
+
+    it("hands unread account access to the run's retry instead of escalating", async () => {
+      const requests = modelReplies(() => {
+        throw new AccessUnconfirmedError("Could not confirm the account's access");
+      });
+
+      await expect(run(fakeSandbox(), { maxAttempts: 3, fallback: { model: main, after: 2 } })).rejects.toBeInstanceOf(AccessUnconfirmedError);
+      expect(modelsOf(requests)).toEqual(["stub-haiku"]);
     });
 
     it("fails once the fallback's own repair changes nothing", async () => {

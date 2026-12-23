@@ -5,7 +5,6 @@ import { Check, Minus } from "lucide-react";
 import { PublicShell } from "@/components/landing/public-shell";
 import { CountUp, Reveal } from "@/components/landing/reveal";
 import { SectionHeader } from "@/components/landing/section-header";
-import { ProWaitlist } from "@/features/billing/components/pro-waitlist";
 import {
   Accordion,
   AccordionContent,
@@ -39,7 +38,7 @@ const PLAN_CARDS: { plan: Plan; description: string; features: string[] }[] = [
     plan: free,
     description: "Everything you need to build and ship.",
     features: [
-      `Up to ${formatCredits(free.dailyCreditCap ?? 0)} credits a day`,
+      "Included credits reset monthly",
       "Default model",
       "Unlimited runs with your own key (BYOK)",
       "GitHub import & export, ZIP download",
@@ -68,7 +67,7 @@ const COMPARISON: { feature: string; free: string | boolean; pro: string | boole
   },
   {
     feature: "Daily limit",
-    free: `${formatCredits(free.dailyCreditCap ?? 0)} credits`,
+    free: `${formatCredits(free.dailyCreditCap ?? 0)} on retained paid credits`,
     pro: "No cap",
   },
   { feature: "Models", free: "Default model", pro: "All models" },
@@ -106,9 +105,8 @@ const FAQ: { question: string; answer: string }[] = [
     answer: `Pro members can buy top-ups: ${topUp}. Top-ups are only for paid plans. On Free, you can always add your own key for unlimited runs.`,
   },
   {
-    question: "When can I upgrade to Pro?",
-    answer:
-      "Paid plans are coming soon. Until then, everyone is on Free, and runs on your own key are unlimited.",
+    question: "How do I upgrade to Pro?",
+    answer: `Sign in and subscribe from Billing in Settings. ${pro.name} is $${pro.priceUsdPerMonth} per month, plus tax, and includes ${formatCredits(pro.monthlyCredits)} credits a month.`,
   },
 ];
 
@@ -121,7 +119,7 @@ const CREDIT_FACTS: { prefix?: string; value?: number; suffix: string; caption: 
   {
     value: free.monthlyCredits,
     suffix: " free",
-    caption: `Credits every month on ${free.name}, up to ${formatCredits(free.dailyCreditCap ?? 0)} a day.`,
+    caption: `Included credits every month on ${free.name}.`,
   },
   {
     value: 0,
@@ -173,14 +171,9 @@ const PricingPage = () => {
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-semibold text-foreground">{plan.name}</h2>
                   {plan.id === "pro" && (
-                    <>
-                      <span className="rounded bg-brand px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-brand-foreground">
-                        Best value
-                      </span>
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
-                        Coming soon
-                      </span>
-                    </>
+                    <span className="rounded bg-brand px-1.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-brand-foreground">
+                      Best value
+                    </span>
                   )}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">{description}</p>
@@ -188,7 +181,9 @@ const PricingPage = () => {
                   <span className="font-mono text-5xl font-medium tracking-tight tabular-nums text-foreground">
                     $<CountUp to={plan.priceUsdPerMonth} />
                   </span>
-                  <span className="text-sm text-muted-foreground">/month</span>
+                  <span className="text-sm text-muted-foreground">
+                    /month{plan.id === "pro" && ", plus tax"}
+                  </span>
                 </p>
                 <p className="mt-2 text-sm font-medium text-foreground">
                   {formatCredits(plan.monthlyCredits)} credits a month
@@ -210,8 +205,10 @@ const PricingPage = () => {
                       <Link href={SIGN_UP_URL}>Get started</Link>
                     </Button>
                   ) : (
-                    // Checkout ships with billing (#105); until then, a waitlist (#250).
-                    <ProWaitlist />
+                    // Signed-out visitors go through sign-in and back (settings layout).
+                    <Button asChild variant="outline" className="h-10 w-full rounded-md">
+                      <Link href="/settings/billing">Get {plan.name}</Link>
+                    </Button>
                   )}
                 </div>
               </div>

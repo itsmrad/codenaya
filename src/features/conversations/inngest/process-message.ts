@@ -1,3 +1,4 @@
+import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
@@ -47,12 +48,15 @@ import { STUCK_FALLBACK_REPLY, createLoopGuard, stuckNote } from './loop-detecto
 import type { AgentModelChoice } from '../agent-models';
 import {
   type RunModel,
+  ModelChoiceError,
   ProviderKeyError,
   RUN_IMAGES_REFUSED_MESSAGE,
   isProviderKeyRejection,
   keyFailureMessage,
   resolveRunModel,
+  runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
+import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
 import { forceToolCall, withoutToolCalls, withPromptCache } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
 import { costUsd, creditsForCost, usageOfResponse } from '@/features/billing/credits';
@@ -101,12 +105,12 @@ import {
   markCutOffCalls,
   refuseCutOffCalls,
 } from './lib/output-limit';
-import { runCreditLimit } from "./lib/run-credit-limit";
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import {
   type MessageMode,
   PLAN_MODE,
+  SWARM_MODE,
   PLAN_MODE_PROMPT,
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
@@ -149,6 +153,7 @@ const modelReasoning = (raw?: string): string => {
 export const processMessage = inngest.createFunction(
   {
     id: "process-message",
+    middleware: [InferenceGateMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a new message cancels the running one.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
@@ -182,10 +187,11 @@ export const processMessage = inngest.createFunction(
       conversationId,
       projectId,
       message,
-      model,
-      mode,
+      model: requestedModel,
+      mode: requestedMode,
     } = event.data as MessageEvent;
-    const planMode = mode === PLAN_MODE;
+    let model = requestedModel;
+    let mode = requestedMode;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
@@ -205,6 +211,38 @@ export const processMessage = inngest.createFunction(
       throw new NonRetriableError("Conversation not found");
     }
 
+    // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
+    const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
+      internalKey, messageId, projectId, conversationId, runId, legacyStarted,
+    });
+    const choiceOf = (picked: typeof model): AgentModelChoice =>
+      picked && typeof picked === "object" ? picked : { modelId: picked ?? "" };
+    const budget: unknown = await step.run("get-run-credit-limit", async () => {
+      const admission = creditLimitsEnforced() ? await claim() : null;
+      // Decided once, here: a replay, or a run from before this check, reads as admitted.
+      const refusal = admission?.allowed === false ? null
+        : await runStartRefusal({ internalKey, projectId, choice: choiceOf(admission ? admission.runModel : model) });
+      return { version: 1, admission, refusal };
+    });
+    let admittedLimit: number | null = null;
+    if (creditLimitsEnforced()) {
+      const current = budget as { version?: number; admission?: Awaited<ReturnType<typeof claim>> } | null;
+      const admission = current && typeof current === "object" && current.version === 1 && current.admission
+        ? current.admission : await step.run("claim-legacy-credit-admission", () => claim(true));
+      if (!admission.allowed) {
+        // A duplicate execution must never close or overwrite the admitted one.
+        if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
+          internalKey, messageId, content: admission.reason!, outcome: "error",
+        }));
+        return { success: false, messageId, conversationId };
+      }
+      model = admission.runModel;
+      mode = admission.mode;
+      admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
+    }
+
+    const planMode = mode === PLAN_MODE;
+
     // ─── Model and key ───
     //
     // Resolved in the function body, never in a step: a BYOK model closes over
@@ -213,13 +251,11 @@ export const processMessage = inngest.createFunction(
     // platform key.
     let runModel: RunModel;
     try {
-      runModel = await resolveRunModel({
-        internalKey,
-        projectId,
-        choice: model && typeof model === "object" ? model : { modelId: model ?? "" },
-      });
+      const startRefusal = (budget as { refusal?: string | null } | null)?.refusal;
+      if (startRefusal) throw new ModelChoiceError(startRefusal, 403);
+      runModel = await resolveRunModel({ internalKey, projectId, choice: choiceOf(model) });
     } catch (error) {
-      if (!(error instanceof ProviderKeyError)) {
+      if (!(error instanceof ProviderKeyError) && !(error instanceof ModelChoiceError)) {
         throw error;
       }
       await step.run("ai-provider-key-unavailable", async () => {
@@ -233,8 +269,10 @@ export const processMessage = inngest.createFunction(
       return { success: false, messageId, conversationId };
     }
 
-    const creditLimit = await step.run("get-run-credit-limit", () =>
-      runCreditLimit(internalKey, projectId, runModel.metering.source));
+    // Every agent of the run makes its inferences inside this gate.
+    const gate = createInferenceGate({ internalKey, projectId, source: runModel.metering.source });
+
+    const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
     let codingCostUsd = 0;
     const outOfCredits = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;
@@ -589,7 +627,7 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), request: swarmRequest(earlierTurns, request), internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), model, request: swarmRequest(earlierTurns, request), internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     const soloFirstBuild = !planMode && swarm.tools.length === 0 && await step.run(
       "check-first-build",
@@ -748,7 +786,7 @@ export const processMessage = inngest.createFunction(
       return note;
     };
 
-    // Re-validated by resolveRunModel: the event is the boundary this function
+    // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
     // The base prompt is the same for every run, so runs share its cache.
     const codingModel = withPromptCache(runModel.coding(0.3), CODING_AGENT_SYSTEM_PROMPT);
@@ -975,7 +1013,7 @@ export const processMessage = inngest.createFunction(
     let titleUsageRecorded = false;
     const titleDone =
       conversation.title === DEFAULT_CONVERSATION_TITLE
-        ? generateConversationTitle({
+        ? gate.run(() => generateConversationTitle({
             step,
             runModel,
             request,
@@ -985,7 +1023,7 @@ export const processMessage = inngest.createFunction(
             },
             internalKey,
             conversationId,
-          })
+          }))
         : undefined;
     // Every way out of the run waits for the title and flushes usage once: a
     // failed last record has no later one to catch it up. A cancelled run
@@ -1000,11 +1038,23 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      result = await network.run(
+      result = await gate.run(() => network.run(
         starterNote ? `${request}\n\n${starterNote}` : request,
-      );
+      ));
     } catch (error) {
+      // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
+      if (error instanceof AccessUnconfirmedError) {
+        await titleDone;
+        throw error;
+      }
       await settleRun("record-usage-on-error");
+      const content = gate.refusal();
+      if (content) {
+        await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
+          internalKey, messageId, content, outcome: "error",
+        }));
+        return { success: false, messageId, conversationId };
+      }
       return await endRunOnKeyRejection(error);
     }
 
@@ -1037,14 +1087,14 @@ export const processMessage = inngest.createFunction(
     const utility = repairNeeded ? runModel.title(0.3) : undefined;
     const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? utility : undefined;
     const repair = repairNeeded && !outOfCredits()
-      ? await repairBuild({
+      ? await gate.run(() => repairBuild({
           messageId,
           projectId,
           internalKey,
           runId,
           ...(cheapRepair ? { model: cheapRepair, fallbackModel: codingModel } : { model: codingModel }),
           step: (id, fn) => step.run(id, fn),
-          signal: repairBudget.signal,
+          signal: AbortSignal.any([repairBudget.signal, gate.signal]),
           onResponse: async (raw, onFallback) => {
             await recordUsage(raw, cheapRepair && !onFallback ? runModel.metering.title : runModel.metering.coding);
             if (outOfCredits()) {
@@ -1055,7 +1105,7 @@ export const processMessage = inngest.createFunction(
           recordSteps: async (build) => {
             await recordSteps("record-repair-steps", build, false);
           },
-        })
+        }))
       : null;
 
     await settleRun("record-usage-final");
@@ -1081,9 +1131,9 @@ export const processMessage = inngest.createFunction(
     // The credits note goes on after the split: a reply cut off inside an
     // unclosed block must not swallow it.
     const { content: modelReply, suggestions } = splitSuggestions(assistantResponse);
-    const content = creditStopped || outOfCredits()
-      ? [modelReply, OUT_OF_CREDITS_REPLY].filter(Boolean).join("\n\n")
-      : modelReply;
+    // A refused repair leaves the build unverified; the reply says why.
+    const stopNote = creditStopped || outOfCredits() ? OUT_OF_CREDITS_REPLY : verified ? undefined : gate.refusal();
+    const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
 
     // Update the assistant message with the response (this also sets status to completed)

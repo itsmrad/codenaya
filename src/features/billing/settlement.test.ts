@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { PLANS, TOP_UP } from "./plans";
-import { decideSettlement, type ProviderPayment, type ProviderSubscription } from "./settlement";
+import { decideSettlement, MALFORMED_DISCOUNT, type ProviderPayment, type ProviderSubscription } from "./settlement";
 
 const START = Date.parse("2026-11-01T00:00:00Z");
 const END = Date.parse("2026-12-01T00:00:00Z");
@@ -171,5 +171,49 @@ describe("decideSettlement", () => {
   ])("keeps %s pending, never guessed", (_, servicePeriods) => {
     expect(decide(proPayment({ servicePeriods })))
       .toEqual({ kind: "pending", paymentId: "pay_1", reason: "service_period_unknown" });
+  });
+
+  describe("discount guard", () => {
+    it.each([
+      ["a first payment", { totalMinor: 20 }],
+      ["a renewal", { totalMinor: 20, chargeType: "renewal" }],
+      ["another currency", { totalMinor: 1700, currency: "INR" }],
+    ])("grants the full period for a Pro payment with a readable discount: %s", (_, overrides) => {
+      expect(decide(proPayment({ discountId: "dsc_1", ...overrides }))).toEqual({
+        kind: "period", paymentId: "pay_1", subscriptionId: "sub_1", productId: "prod_pro",
+        serviceStart: START, serviceEnd: END, credits: PLANS.pro.monthlyCredits, settledAt: CREATED,
+      });
+    });
+    it("quarantines a Pro payment whose discount is unreadable, at any price", () => {
+      for (const totalMinor of [20, 2000]) {
+        expect(decide(proPayment({ discountId: MALFORMED_DISCOUNT, totalMinor })))
+          .toEqual({ kind: "quarantine", paymentId: "pay_1", reason: "discount" });
+      }
+    });
+    it("quarantines a Pro payment discounted to zero", () => {
+      expect(decide(proPayment({ discountId: "dsc_1", totalMinor: 0 }))).toMatchObject({ kind: "quarantine", reason: "amount" });
+    });
+    it("quarantines any discounted top-up", () => {
+      for (const totalMinor of [10, 1000]) {
+        expect(decide(topUp({ discountId: "dsc_1", totalMinor }))).toEqual({ kind: "quarantine", paymentId: "pay_1", reason: "discount" });
+      }
+    });
+    it("quarantines a USD total below the list price without a discount id", () => {
+      expect(decide(proPayment({ totalMinor: PLANS.pro.priceUsdPerMonth * 100 - 1 }))).toMatchObject({ reason: "discount" });
+      expect(decide(topUp({ totalMinor: TOP_UP.priceUsd * 100 - 1 }))).toMatchObject({ reason: "discount" });
+    });
+    it("grants a USD total at or above the list price (tax included)", () => {
+      expect(decide(proPayment({ totalMinor: PLANS.pro.priceUsdPerMonth * 100 }))).toMatchObject({ kind: "period" });
+      expect(decide(proPayment({ totalMinor: 2360, taxMinor: 360 }))).toMatchObject({ kind: "period" });
+      expect(decide(topUp({ totalMinor: TOP_UP.priceUsd * 100 }))).toMatchObject({ kind: "top_up" });
+    });
+    it("grants a non-USD total below the USD number without a discount id (documented residual)", () => {
+      expect(decide(proPayment({ currency: "INR", totalMinor: 1500 }))).toMatchObject({ kind: "period" });
+      expect(decide(topUp({ currency: "EUR", totalMinor: 900 }))).toMatchObject({ kind: "top_up" });
+    });
+    it("only guards would-be grants", () => {
+      expect(decide(proPayment({ discountId: "dsc_1", status: "failed" }))).toMatchObject({ kind: "no_grant", reason: "failed" });
+      expect(decide(proPayment({ discountId: "dsc_1", chargeType: "plan_change" }))).toMatchObject({ kind: "no_grant" });
+    });
   });
 });

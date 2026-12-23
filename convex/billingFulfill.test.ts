@@ -20,7 +20,7 @@ const PRO = "pdt_pro";
 const TOP_UP = "pdt_topup";
 type Mode = "test_mode" | "live_mode";
 type Facts = { payments?: PaymentFact[]; subscriptions?: SubscriptionFact[] };
-type PaymentFact = { paymentId: string; decision: Record<string, unknown> & { kind: string; paymentId: string }; sessionId?: string; currency?: string; totalMinor?: number; taxMinor?: number };
+type PaymentFact = { paymentId: string; decision: Record<string, unknown> & { kind: string; paymentId: string }; sessionId?: string; purchaseIdHint?: string; currency?: string; totalMinor?: number; taxMinor?: number; reversal?: unknown };
 type SubscriptionFact = Record<string, unknown> & { subscriptionId: string };
 
 function setup() {
@@ -68,13 +68,13 @@ const period = (paymentId: string, range = P1, subscriptionId = "sub_1") =>
   ({ kind: "period", paymentId, subscriptionId, productId: PRO, ...range, credits: 2000, settledAt: range.serviceStart });
 const topUp = (paymentId: string) => ({ kind: "top_up", paymentId, productId: TOP_UP, credits: 1000, settledAt: NOW });
 const paid = (decision: PaymentFact["decision"], extra: Partial<PaymentFact> = {}): PaymentFact =>
-  ({ paymentId: decision.paymentId, decision, currency: "USD", totalMinor: 2000, taxMinor: 180, ...extra });
+  ({ paymentId: decision.paymentId, decision, currency: "USD", totalMinor: 2000, taxMinor: 180, reversal: { kind: "known", refunds: [], disputes: [] }, ...extra });
 const sub = (extra: Record<string, unknown> = {}, userId = "user_alice"): SubscriptionFact => ({
   subscriptionId: "sub_1", customerId: `cus_${userId}`, productId: PRO, quantity: 1, status: "active",
   nextBillingAt: P1.serviceEnd, cancelAtNextBillingDate: false, ...extra,
 });
 
-/** Claims the customer and commits `facts` for every claimed receipt except refunds and disputes, as the reconciler does. */
+/** Claims the customer and commits `facts` for every claimed receipt but refunds and disputes, which stay unresolved (see billingReversals.test.ts). */
 async function reconcile(t: T, customerRef: Id<"billingCustomers">, facts: Facts) {
   const claim = (await t.mutation(internal.billingQueue.claimCustomer, { customerRef }))!;
   const result = await t.mutation(internal.billingFulfill.commitReconciliation, {
@@ -310,19 +310,49 @@ describe("records", () => {
     expect(await account(t)).toBeNull();
   });
 
-  test("a held owner's positives are blocked while its cancellation still applies", async () => {
+  test("a first held payment earns no period and cancellation never invents one", async () => {
     const t = setup();
     const alice = await customer(t);
     await checkout(t, alice);
     await t.run(ctx => ctx.db.patch("billingCustomers", alice, { hold: true }));
+    const payment = await receive(t, alice, "payment.succeeded", { paymentId: "pay_1" });
+    const cancel = await receive(t, alice, "subscription.cancelled", { subscriptionId: "sub_1" });
+    expect(await reconcile(t, alice, {
+      payments: [paid(period("pay_1"), { sessionId: "cks_1" })],
+      subscriptions: [sub({ status: "cancelled", cancelAtNextBillingDate: true })],
+    })).toBe("blocked");
+    expect(await grants(t)).toEqual([]);
+    const subscription = (await rows(t, "billingSubscriptions"))[0];
+    expect(subscription.status).toBe("cancelled");
+    expect(subscription.paidThrough).toBeUndefined();
+    expect(subscription.serviceEnd).toBeUndefined();
+    expect(subscription.cancelAt).toBeUndefined();
+    expect(await read(t, payment)).toMatchObject({ state: "pending" });
+    expect(await read(t, cancel)).toMatchObject({ state: "processed" });
+  });
+
+  test("a held owner's positives are blocked while its cancellation still applies", async () => {
+    const t = setup();
+    const alice = await customer(t);
+    await checkout(t, alice);
     await receive(t, alice, "payment.succeeded", { paymentId: "pay_1" });
+    expect(await reconcile(t, alice, {
+      payments: [paid(period("pay_1"), { sessionId: "cks_1" })], subscriptions: [sub()],
+    })).toBe("committed");
+    const settledGrants = await grants(t);
+    expect(settledGrants).toHaveLength(1);
+    await t.run(ctx => ctx.db.patch("billingCustomers", alice, { hold: true }));
+    const renewal = await receive(t, alice, "payment.succeeded", { paymentId: "pay_2" });
     const cancel = await receive(t, alice, "subscription.cancelled", { subscriptionId: "sub_1" });
     const result = await reconcile(t, alice, {
-      payments: [paid(period("pay_1"), { sessionId: "cks_1" })], subscriptions: [sub({ status: "cancelled", cancelAtNextBillingDate: true })],
+      payments: [paid(period("pay_2", P2))], subscriptions: [sub({ status: "cancelled", cancelAtNextBillingDate: true })],
     });
     expect(result).toBe("blocked");
-    expect(await grants(t)).toEqual([]);
-    expect((await rows(t, "billingSubscriptions"))[0]).toMatchObject({ status: "cancelled", cancelAt: P1.serviceEnd });
+    expect(await grants(t)).toEqual(settledGrants);
+    expect((await rows(t, "billingSubscriptions"))[0]).toMatchObject({
+      status: "cancelled", cancelAt: P1.serviceEnd, paidThrough: P1.serviceEnd, serviceEnd: P1.serviceEnd,
+    });
+    expect(await read(t, renewal)).toMatchObject({ state: "pending" });
     expect(await read(t, cancel)).toMatchObject({ state: "processed" });
   });
 
@@ -391,19 +421,19 @@ describe("account enablement", () => {
     expect(await grants(t)).toEqual([]);
   });
 
-  test("enabling after 120 legacy Free credits leaves 180 Free this month", async () => {
+  test("enabling after 8 legacy Free credits leaves 12 Free this month", async () => {
     const t = setup();
-    await legacy(t, 120);
+    await legacy(t, 8);
     await settlePro(t);
     const stored = (await account(t))!;
-    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 120 });
-    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(180);
+    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 8 });
+    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(12);
   });
 
   test("paid usage in a period that ends mid-month never counts against that month's Free", async () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", INTERNAL_KEY);
     const t = setup();
-    await legacy(t, 50);
+    await legacy(t, 3);
     const midMonth = { serviceStart: Date.UTC(2026, 9, 20), serviceEnd: Date.UTC(2026, 10, 20) };
     await settlePro(t, midMonth);
     const messageId = await seedMessage(t);
@@ -411,8 +441,8 @@ describe("account enablement", () => {
     vi.setSystemTime(Date.UTC(2026, 10, 21));
     await charge(t, messageId, 10.1); // 15 more, past the period's end
     const stored = (await account(t))!;
-    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 65, creditDebt: 0 });
-    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(235);
+    expect(stored).toMatchObject({ freeMonthStartsAt: Date.UTC(2026, 10, 1), freeUsed: 18, creditDebt: 0 });
+    expect(freeRemaining(currentFreeAllocation(stored, 0, Date.now()).allocation)).toBe(2);
   });
 });
 
@@ -426,7 +456,7 @@ describe("reconcileClaim", () => {
     payment_id: paymentId, business_id: "bus_synthetic", status: "succeeded", customer: { customer_id: "cus_user_alice" },
     subscription_id: "sub_1", product_cart: null, total_amount: 2000, tax: 180, currency: "USD", created_at: iso(NOW - DAY),
     charge_type: "new", service_periods: [{ subscription_id: "sub_1", starts_at: iso(P1.serviceStart), ends_at: iso(P1.serviceEnd), proration_factor: "1" }],
-    ...extra,
+    refunds: [], disputes: [], ...extra,
   });
   const subscriptionBody = {
     subscription_id: "sub_1", status: "active", product_id: PRO, customer: { customer_id: "cus_user_alice" }, quantity: 1,
@@ -448,6 +478,22 @@ describe("reconcileClaim", () => {
   };
   const run = (t: T, customerRef: Id<"billingCustomers">) => t.action(internal.billingQueue.processCustomer, { customerRef });
 
+  test.each(["payment.succeeded", "payment.poll"])("%s recovers an unknown Pro intent from provider metadata", async eventType => {
+    withEnv();
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await checkout(t, alice);
+    await t.run(ctx => ctx.db.patch("billingPurchases", purchaseRef, { state: "unknown", sessionId: undefined }));
+    stubFetch(path => path.startsWith("/payments/") ? paymentBody("pay_recovery", {
+      metadata: { purchaseId: "intent_1" }, refunds: [], disputes: [],
+    }) : subscriptionBody);
+    await receive(t, alice, eventType, { paymentId: "pay_recovery" });
+    await run(t, alice);
+    expect(await read(t, purchaseRef)).toMatchObject({ state: "settled", paymentId: "pay_recovery" });
+    expect(await rows(t, "billingPurchases")).toHaveLength(1);
+    expect(await grants(t)).toHaveLength(1);
+  });
+
   test("reads the provider and grants a settled Pro payment end to end", async () => {
     withEnv();
     const t = setup();
@@ -460,6 +506,21 @@ describe("reconcileClaim", () => {
     expect(await grants(t)).toHaveLength(1);
     expect(await read(t, purchaseRef)).toMatchObject({ state: "settled", paymentId: "pay_1" });
     expect(await read(t, eventRef)).toMatchObject({ state: "processed" });
+  });
+
+  test("a refund receipt reads its payment and revokes in the same commit that grants it", async () => {
+    withEnv();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const t = setup();
+    const alice = await customer(t);
+    const purchaseRef = await checkout(t, alice);
+    const refund = { refund_id: "rfd_1", payment_id: "pay_1", business_id: "bus_synthetic", status: "succeeded", amount: 2000, currency: "USD", is_partial: false };
+    stubFetch(path => path.startsWith("/payments/") ? paymentBody("pay_1", { checkout_session_id: "cks_1", refunds: [refund] }) : subscriptionBody);
+    const eventRef = await receive(t, alice, "refund.succeeded", { paymentId: "pay_1" });
+    await run(t, alice);
+    expect(await read(t, eventRef)).toMatchObject({ state: "processed" });
+    expect(await read(t, purchaseRef)).toMatchObject({ state: "settled", reversedMinor: 2000, totalMinor: 2000, revokedCredits: 2000 });
+    expect((await rows(t, "billingGrants")).map(g => [g.quantity, g.revoked, g.exhausted, g.fullyReversed])).toEqual([[2000, 2000, true, true]]);
   });
 
   test.each([
@@ -721,5 +782,115 @@ describe("review regressions", () => {
     await receive(t, alice, "payment.succeeded", { paymentId: "pay_1" });
     await reconcile(t, alice, { payments: [paid(topUp("pay_1"), { sessionId: "cks_old" })] });
     expect(await grants(t)).toEqual([["top_up", "top_up:pay_1:0", 1200, expect.any(Number)]]);
+  });
+});
+
+
+describe("intent recovery", () => {
+  test.each(["unknown", "preparing"] as const)("a %s intent settles once without a session id", async state => {
+    const t = setup();
+    const alice = await customer(t);
+    const ref = await checkout(t, alice, "top_up");
+    await t.run(ctx => ctx.db.patch("billingPurchases", ref, { state, sessionId: undefined }));
+    const facts = { payments: [paid(topUp("pay_recovery"), { purchaseIdHint: "intent_1" })] };
+    for (let n = 0; n < 2; n++) {
+      await receive(t, alice, "payment.succeeded", { paymentId: "pay_recovery" });
+      expect(await reconcile(t, alice, facts)).toBe("committed");
+    }
+    expect(await read(t, ref)).toMatchObject({ state: "settled", paymentId: "pay_recovery" });
+    expect(await rows(t, "billingPurchases")).toHaveLength(1);
+    expect(await grants(t)).toHaveLength(1);
+    expect((await read(t, alice))?.pendingPurchaseRef).toBeUndefined();
+  });
+
+  test.each(["foreign", "sku", "session", "product", "mode", "payment"])("a %s hint never grants against the intent", async variant => {
+    const t = setup();
+    const alice = await customer(t);
+    const bob = await customer(t, "user_bob");
+    const ref = await checkout(t, alice, "top_up");
+    await t.run(async ctx => {
+      await ctx.db.patch("billingPurchases", ref, { state: "unknown", sessionId: undefined });
+      if (variant === "foreign") await ctx.db.patch("billingCustomers", bob, { pendingPurchaseRef: ref });
+      if (variant === "sku") await ctx.db.patch("billingPurchases", ref, { terms: { sku: "pro_monthly", productId: PRO, catalogVersion: "2026-11-17", quantity: 1, credits: 2000 } });
+      if (variant === "session") await ctx.db.patch("billingPurchases", ref, { sessionId: "cks_existing" });
+      if (variant === "product") await ctx.db.patch("billingPurchases", ref, { terms: { sku: "top_up", productId: "other", catalogVersion: "2026-11-17", quantity: 1, credits: 1000 } });
+      if (variant === "mode") await ctx.db.patch("billingPurchases", ref, { mode: "live_mode" });
+      if (variant === "payment") await ctx.db.patch("billingPurchases", ref, { paymentId: "pay_existing" });
+    });
+    const target = variant === "foreign" ? bob : alice;
+    await receive(t, target, "payment.succeeded", { paymentId: "pay_recovery" });
+    await reconcile(t, target, { payments: [paid(topUp("pay_recovery"), { purchaseIdHint: "intent_1" })] });
+    expect(await grants(t)).toHaveLength(0);
+    expect((await read(t, ref))?.state).not.toBe("settled");
+  });
+
+  test("a late payment settles a released checkout without clearing a newer lock", async () => {
+    const t = setup();
+    const alice = await customer(t);
+    const ref = await checkout(t, alice, "top_up");
+    await t.run(ctx => ctx.db.patch(ref, { state: "open" }));
+    await t.mutation(internal.billingOperator.releaseCheckoutLock, { customerRef: alice, operator: "support", reason: "Dashboard confirms expired and unpaid" });
+    const newer = await checkout(t, alice, "top_up", 2);
+    const facts = { payments: [paid(topUp("pay_late"), { sessionId: "cks_1", purchaseIdHint: "intent_1" })] };
+    for (let n = 0; n < 2; n++) {
+      await receive(t, alice, "payment.succeeded", { paymentId: "pay_late" });
+      await reconcile(t, alice, facts);
+    }
+    expect(await read(t, ref)).toMatchObject({ state: "settled", sessionId: "cks_1" });
+    expect(await grants(t)).toHaveLength(1);
+    expect((await read(t, alice))?.pendingPurchaseRef).toBe(newer);
+  });
+});
+
+
+describe("released intent hint recovery", () => {
+  test.each([[false, false], [true, false], [true, true]])("a late sessionless payment settles once, newer lock: %s, stored session: %s", async (newerLock, storedSession) => {
+    const t = setup();
+    const alice = await customer(t);
+    const ref = await checkout(t, alice, "top_up");
+    await t.run(ctx => ctx.db.patch(ref, { state: "unknown", sessionId: storedSession ? "cks_1" : undefined }));
+    await t.mutation(internal.billingOperator.releaseCheckoutLock, { customerRef: alice, operator: "support", reason: "Dashboard verified" });
+    const newer = newerLock ? await checkout(t, alice, "top_up", 2) : undefined;
+    for (let i = 0; i < 2; i++) {
+      await receive(t, alice, "payment.succeeded", { paymentId: "pay_late_hint" });
+      await reconcile(t, alice, { payments: [paid(topUp("pay_late_hint"), { purchaseIdHint: "intent_1" })] });
+    }
+    expect(await read(t, ref)).toMatchObject({ state: "settled", paymentId: "pay_late_hint" });
+    expect((await read(t, alice))?.pendingPurchaseRef).toBe(newer);
+    expect(await grants(t)).toHaveLength(1);
+    expect((await rows(t, "billingPurchases")).some(p => p.intentId.startsWith("unmatched:"))).toBe(false);
+  });
+
+  test.each(["foreign", "paid", "settled", "quarantined", "product", "sku", "mode"])("an indexed %s intent never binds a new payment", async variant => {
+    const t = setup();
+    const alice = await customer(t);
+    const bob = await customer(t, "user_bob");
+    const ref = await checkout(t, variant === "foreign" ? bob : alice, "top_up");
+    await t.run(async ctx => {
+      await ctx.db.patch(ref, { state: "terminal", sessionId: undefined });
+      await ctx.db.patch(variant === "foreign" ? bob : alice, { pendingPurchaseRef: undefined });
+      if (variant === "paid") await ctx.db.patch(ref, { paymentId: "pay_old" });
+      if (variant === "settled" || variant === "quarantined") await ctx.db.patch(ref, { state: variant });
+      if (variant === "mode") await ctx.db.patch(ref, { mode: "live_mode" });
+      if (variant === "product" || variant === "sku") await ctx.db.patch(ref, {
+        terms: { sku: variant === "sku" ? "pro_monthly" : "top_up", productId: "other", catalogVersion: "2026-11-17", quantity: 1, credits: 1000 },
+      });
+    });
+    await receive(t, alice, "payment.succeeded", { paymentId: "pay_new" });
+    await reconcile(t, alice, { payments: [paid(topUp("pay_new"), { purchaseIdHint: "intent_1" })] });
+    expect((await read(t, ref))?.paymentId).not.toBe("pay_new");
+    expect(await grants(t)).toHaveLength(0);
+    expect((await rows(t, "billingPurchases")).find(p => p.paymentId === "pay_new")).toMatchObject({ state: "quarantined", intentId: "unmatched:pay_new" });
+  });
+
+  test("hint recovery retains a session id supplied by the fresh payment", async () => {
+    const t = setup();
+    const alice = await customer(t);
+    const ref = await checkout(t, alice, "top_up");
+    await t.run(ctx => ctx.db.patch(ref, { state: "unknown", sessionId: undefined }));
+    await receive(t, alice, "payment.succeeded", { paymentId: "pay_hint_session" });
+    await reconcile(t, alice, { payments: [paid(topUp("pay_hint_session"), { purchaseIdHint: "intent_1", sessionId: "cks_recovered" })] });
+    expect(await read(t, ref)).toMatchObject({ state: "settled", sessionId: "cks_recovered" });
+    expect(await grants(t)).toHaveLength(1);
   });
 });

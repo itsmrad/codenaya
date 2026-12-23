@@ -48,9 +48,7 @@ import {
 import { modelAcceptsImages, modelIdsFor } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
-import { INSUFFICIENT_CREDITS_CODE } from "@/features/billing/credits";
-import { MODEL_LIMIT_CODE } from "@/features/billing/model-spend";
-import { isPromoRefusalCode } from "@/features/promotions/github-promo";
+import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { useEditor } from "@/features/editor/hooks/use-editor";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
@@ -85,6 +83,7 @@ import {
   diagnoseStuckMessage,
 } from "../plan-mode";
 import { type AgentModelChoice, nextTier } from "../agent-models";
+import { isSendRefusal } from "../send-refusal";
 import { buildPathIndex, stuckFilePath } from "../agent-steps";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
@@ -421,15 +420,8 @@ export const ConversationSidebar = ({
           openIntegrations();
           return "blocked";
         }
-        // Platform AI has no key, a promo model can't run (ADR 0009), or the
-        // user is out of credits (ADR 0011) or the model hit its limit (ADR 0012):
-        // nothing was saved, so keep the draft.
-        const refused =
-          body.code === "ai_not_configured" ||
-          body.code === INSUFFICIENT_CREDITS_CODE ||
-          body.code === MODEL_LIMIT_CODE ||
-          isPromoRefusalCode(body.code);
-        if (refused && body.error) {
+        // Nothing was saved, so keep the draft.
+        if (isSendRefusal(body.code) && body.error) {
           toast.error(body.error);
           return "blocked";
         }
@@ -822,7 +814,10 @@ export const ConversationSidebar = ({
             />
           )}
           {/* Runs on the user's own key don't use credits. */}
-          {!agentModel.keyId && <LowCreditsNotice modelId={agentModel.modelId} />}
+          {(!agentModel.keyId || processingMessage?.creditAdmission?.swarm) && (
+            <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} continuingSwarm={processingMessage?.creditAdmission?.swarm === true} />
+          )}
+          <FreeLimitsNote />
           {slashMenu.open && (
             <SkillSlashMenu
               items={slashMenu.items}

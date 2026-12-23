@@ -5,7 +5,7 @@
  * rationale). Test files mock Convex with `vi.mock` before importing this.
  */
 
-import type { InngestFunction } from "inngest";
+import type { InngestFunction, Middleware } from "inngest";
 import { StepMode } from "inngest/types";
 
 import { inngest } from "@/inngest/client";
@@ -51,6 +51,8 @@ export interface Outcome {
   inferenceResolvedAt: Array<number | undefined>;
   /** What the function returned. */
   data?: unknown;
+  /** Whether Inngest would retry a run that threw. */
+  retriable?: unknown;
   /** The options of each `step.invoke`, in order. */
   invocations: unknown[];
 }
@@ -62,7 +64,10 @@ export async function drive(
   /** More event fields, such as `mode`. */
   extra: Record<string, unknown> = {},
   /** `cancelWhen`: stop between steps once it holds, like `cancelOn` (finalType "cancelled"). */
-  { cancelWhen, fn = processMessage, eventName, invokeResults = [] }: {
+  { cancelWhen, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+    /** Which try of the function this is, of Inngest's default 4; retry a failed one from its `stepState`. */
+    attempt?: number;
+    initialStepState?: Record<string, unknown>;
     cancelWhen?: () => boolean;
     fn?: InngestFunction.Any;
     /** The triggering event's name, for an `fn` not triggered by `agent-task/run`. */
@@ -82,8 +87,8 @@ export async function drive(
       ...extra,
     },
   };
-  const stepState: Record<string, unknown> = {};
-  const order: string[] = [];
+  const stepState: Record<string, unknown> = { ...initialStepState };
+  const order: string[] = Object.keys(initialStepState);
   const inferenceUrls: string[] = [];
   const inferenceBodies: unknown[] = [];
   const inferenceRequests: number[] = [];
@@ -116,18 +121,24 @@ export async function drive(
         client: inngest,
         runId: "run-under-test",
         stepMode: StepMode.Async,
-        data: { event, events: [event], runId: "run-under-test", attempt: 0 },
+        data: { event, events: [event], runId: "run-under-test", attempt, maxAttempts: 4 },
         stepState: { ...stepState },
         stepCompletionOrder: [...order],
         requestedRunStep,
         reqArgs: [],
         headers: {},
+        // As Inngest's request handler does: the client's middleware, then the function's own.
+        middlewareInstances: [
+          ...inngest.middleware,
+          ...((fn as unknown as { opts: { middleware?: Middleware.Class[] } }).opts.middleware ?? []),
+        ].map((Cls) => new Cls({ client: inngest })),
       },
     });
 
     const result = (await execution.start()) as {
       type: string;
       data?: unknown;
+      retriable?: unknown;
       step?: { id: string; data?: unknown; error?: unknown };
       steps?: Array<{ id: string; op?: string; opts?: { url?: string; body?: unknown } }>;
     };
@@ -187,7 +198,7 @@ export async function drive(
       continue;
     }
 
-    return { ...outcome(result.type), data: result.data };
+    return { ...outcome(result.type), data: result.data, retriable: result.retriable };
   }
   throw new Error("Function did not settle");
 }

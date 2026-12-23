@@ -9,6 +9,7 @@ Production setup for the Next.js host, Convex, Clerk, E2B (plus optional sandbox
 5. **E2B template.** Run `npm run e2b:template` with the production `E2B_API_KEY` and optional `E2B_TEMPLATE` (build and app default: `codenaya-node22`); set the same name on the host if customized. When unset the app warns and uses `codenaya-node22`; a missing template fails sandbox creation with E2B's not-found error. The template also warms the npm cache for the Next.js starter (ADR 0014); rebuild it when either starter's package.json changes. **Blaxel (only when listed, see below):** set `BL_API_KEY`, `BL_WORKSPACE`, optional `BL_REGION` (default `us-was-1`) and `BLAXEL_IMAGE` (default `codenaya-node22`) on the host, and build the image with `npm run blaxel:template` using the same values; rebuild it with the E2B template.
 6. **Inngest Cloud.** Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on the host, leave `INNGEST_DEV` unset, and sync the app at `https://<your-domain>/api/inngest` (the Inngest Vercel integration does both automatically).
 
+7. **Priced platform catalog before traffic.** Configure Convex `ADMIN_EMAIL` for the admin’s verified Clerk email (optionally pin `ADMIN_USER_ID` to their Clerk user ID), then sign in and save the platform catalog through `/admin` with provider routes and real pricing for the default, Auto and swarm worker models. Configure a priced utility route, or let titles fall back to the priced coding model. Production enforces credit gates automatically and rejects unpriced agent routes with `model_pricing_unavailable`; the environment-only fallback catalog has no prices and is insufficient for platform agent traffic. BYOK remains independent.
 
 ## Sandbox provider selection
 
@@ -23,8 +24,8 @@ With fallbacks set, a preview boot (share previews included) that hits a rate
 limit, a quota or a config error continues on the next provider (at most two per
 boot), and the failed one cools down for 10 minutes. A timeout does that only on
 its second boot in a row. The per-user cap, project kills and sandbox lookups span
-every configured provider. The agent paths (check-build, build repair, swarm)
-still use E2B only.
+every configured provider. check-build and build repair follow the same selection;
+swarm worker sandboxes still use E2B only.
 
 **Blaxel keys (runbook).** Set `BL_*` on a host only where Blaxel is meant to be
 live: with its keys set, Blaxel is in the cap, kill and lookup fan-out even when it

@@ -28,7 +28,7 @@ Constraints from the code:
 - **Swarm is a third message `mode`** (`"swarm"`, next to `"plan"`). It is still one
   `processMessage` run with one assistant message.
 - **The orchestrator is the run's model.** It is validated as today
-  (`validateModelChoice` → `resolveRunModel`: promo, spend caps, credits). Auto routes a
+  (`validateModelChoice` → `runStartRefusal`: promo, spend caps, credits). Auto routes a
   build to Sonnet 5.5. Workers are Haiku 5.5, resolved by `resolveWorkerModel` from the
   platform catalog (hidden entries allowed) or the user's key; otherwise the run's model.
 - **Planning is a tool, `delegateTasks`.** The orchestrator writes the shared foundation

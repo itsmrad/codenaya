@@ -20,8 +20,8 @@ vi.mock("e2b", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: mocks.mutation } };
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
 import {
@@ -42,7 +42,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => projectFiles,
-  "system:getProjectFilesWithUrls": () => projectFiles,
+  "files:getBuildFiles": () => projectFiles,
   "system:getEnvVarsForSandbox": () => [],
   "system:getProjectSkills": () => [],
 };
