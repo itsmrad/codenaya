@@ -113,6 +113,13 @@ describe("Blaxel provider", () => {
     expect(sandbox).toMatchObject({ provider: "blaxel", id: config.name });
   });
 
+  it("never asks for more than an hour of life: the runtime fence relies on it", async () => {
+    mocks.create.mockImplementation(async ({ name }) => instance({ name }));
+
+    await provider.create({ timeoutMs: 2 * 60 * 60_000, metadata: {} });
+    expect(mocks.create.mock.calls[0][0].lifecycle.expirationPolicies[0].value).toBe(iso(NOW + 60 * 60_000));
+  });
+
   it("defaults the image and region, rounds the creation timeout up and lets an explicit image win", async () => {
     mocks.create.mockImplementation(async ({ name }) => instance({ name }));
 

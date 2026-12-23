@@ -3,6 +3,7 @@ import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull, toPublicSandboxId } from "./provider/ids";
+import { BLAXEL_MAX_SESSION_MS, isProviderConfigured } from "./provider/config";
 import { getProvider } from "./provider/registry";
 import type { Sandbox } from "./provider/types";
 
@@ -48,11 +49,21 @@ export async function admitSecretRuntime(args: {
   if (admission !== "admitted") throw new RuntimeAdmissionError(admission);
 }
 
-/** Kills one sandbox by public id. A sandbox already gone counts as killed. */
-const killSandbox = async (publicId: string) => {
+/** A Blaxel sandbox's maximum life, plus a margin for clock skew and a late delete. */
+const BLAXEL_EXPIRED_MS = BLAXEL_MAX_SESSION_MS + 5 * 60_000;
+
+/**
+ * Kills one sandbox by public id. A sandbox already gone counts as killed, and so does a
+ * Blaxel one past its maximum life once the keys are removed: no kill can reach it then,
+ * and its handle would block the project's secret previews for good.
+ */
+const killSandbox = async (publicId: string, registeredAt: number) => {
   const parsed = parsePublicSandboxIdOrNull(publicId);
   // Registered from a live sandbox's own id, so a malformed one never booted.
-  if (parsed) await getProvider(parsed.provider).kill(parsed.nativeId);
+  if (!parsed) return;
+  // Registered after the create, so the sandbox is at least as old as its handle.
+  if (parsed.provider === "blaxel" && !isProviderConfigured("blaxel") && Date.now() - registeredAt > BLAXEL_EXPIRED_MS) return;
+  await getProvider(parsed.provider).kill(parsed.nativeId);
 };
 
 /**
@@ -77,8 +88,8 @@ export async function killRevokedRuntimes(
   for (let i = 0; i < handles.length; i += KILL_CONCURRENCY) {
     outcomes.push(
       ...(await Promise.all(
-        handles.slice(i, i + KILL_CONCURRENCY).map(async ({ _id, sandboxId }) => {
-          const killed = await killSandbox(sandboxId).then(
+        handles.slice(i, i + KILL_CONCURRENCY).map(async ({ _id, _creationTime, sandboxId }) => {
+          const killed = await killSandbox(sandboxId, _creationTime).then(
             () => true,
             (error: unknown) => {
               console.error("[runtime-fence] could not kill a revoked runtime", sandboxId, error);

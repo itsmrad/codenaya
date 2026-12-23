@@ -12,9 +12,9 @@ import {
 } from "@blaxel/core";
 
 import { PREVIEW_PROXY_PORT } from "../dev-server";
+import { BLAXEL_MAX_SESSION_MS } from "./config";
 import {
   type ListedSandbox,
-  type ProviderId,
   type RequestOptions,
   type Sandbox,
   SandboxConfigError,
@@ -25,15 +25,11 @@ import {
   SandboxTimeoutError,
 } from "./types";
 
-// Not in PROVIDER_IDS until the adapter is registered; this is its one cast until then.
-const BLAXEL_ID = "blaxel" as string as ProviderId;
-
 /** The Node 22 image, used when BLAXEL_IMAGE is unset. */
 export const DEFAULT_BLAXEL_IMAGE = "codenaya-node22";
 export const DEFAULT_BLAXEL_REGION = "us-was-1";
 /** 4096 MB also gets 2 CPUs (memory / 2048). */
 const MEMORY_MB = 4096;
-const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
 /** The SDK has no HTTP timeout at all; E2B's default is 30 s. Long waits pass their own. */
 const BLAXEL_REQUEST_TIMEOUT_MS = 30_000;
 const LIST_PAGE_SIZE = 200;
@@ -161,7 +157,7 @@ const wrap = (sandbox: SandboxInstance): Sandbox => {
   const name = sandbox.metadata.name;
   const previews = new Map<number, Promise<string>>();
   return {
-    provider: BLAXEL_ID,
+    provider: "blaxel",
     id: name,
     run: async (command, { cwd, envs, timeoutMs = DEFAULT_RUN_TIMEOUT_MS, onStdout, onStderr, requestTimeoutMs } = {}) => {
       // The output comes from the streamed chunks, not the result, which keeps only its last ~64 KB.
@@ -242,12 +238,12 @@ const wrap = (sandbox: SandboxInstance): Sandbox => {
 };
 
 /**
- * The Blaxel adapter; nothing registers it yet. The SDK reads BL_WORKSPACE and BL_API_KEY
+ * The Blaxel adapter. The SDK reads BL_WORKSPACE and BL_API_KEY
  * itself, and at import time also reads ./.env and ./blaxel.toml from the cwd, whose values
  * win over process.env (and ~/.blaxel/config.yaml).
  */
 export const createBlaxelProvider = (): SandboxProvider => ({
-  id: BLAXEL_ID,
+  id: "blaxel",
   maxSessionMs: BLAXEL_MAX_SESSION_MS,
   // localHostHeader is ignored: our :4000 proxy rewrites Host itself.
   create: async ({ image, timeoutMs, metadata, requestTimeoutMs = BLAXEL_REQUEST_TIMEOUT_MS }) => {
@@ -264,7 +260,7 @@ export const createBlaxelProvider = (): SandboxProvider => ({
             region: process.env.BL_REGION?.trim() || DEFAULT_BLAXEL_REGION,
             ports: [{ name: "preview", target: PREVIEW_PROXY_PORT }],
             labels: metadata,
-            lifecycle: lifecycle(Date.now() + timeoutMs),
+            lifecycle: lifecycle(Date.now() + Math.min(timeoutMs, BLAXEL_MAX_SESSION_MS)),
           },
           { timeout: requestTimeoutMs ? Math.min(MAX_CREATION_TIMEOUT_SECONDS, Math.ceil(requestTimeoutMs / 1000)) : undefined },
         )),

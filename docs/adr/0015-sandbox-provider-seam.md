@@ -194,9 +194,11 @@ The boot path is wired for more than one provider:
     it lists a sandbox but then fails: a non-primary `kill` gets 5 s and a failure is
     logged and cools the provider (its id is not reported as killed), and a
     non-primary `inspect` error reads as "no preview";
-  - the cap skips it only while it is cooling down, and otherwise fails closed. A boot
-    with a project runs the kill first, which already cools a failing provider, so
-    only a project-less boot can fail on a failure not yet seen;
+  - the cap skips a fallback only while it is cooling down, and otherwise fails closed.
+    A boot with a project runs the kill first, which already cools a failing provider,
+    so only a project-less boot can fail on a failure not yet seen. A provider that is
+    neither the primary nor a fallback cannot host new sandboxes, so the cap always
+    skips it;
   - the primary (`SANDBOX_PROVIDER`, E2B by default) always fails closed, as before.
 
   **Accepted risk: bounded over-cap.** While a non-primary provider's list is failing,
@@ -219,8 +221,8 @@ The boot path is wired for more than one provider:
   providers exist. The `info().metadata.userId` owner check is unchanged.
 - **`/proc` fallback.** `listCommands`' fallback keeps only tree roots and never PID 1.
 
-Not yet: build-repair and swarm create and look up on the default provider only, and
-there is no sticky provider per project.
+Not yet: swarm creates and looks up on the default provider only, and there is no
+sticky provider per project.
 
 ## Agent paths: check-build
 
@@ -235,3 +237,27 @@ providers, `fanoutHealth` and `createSandbox`.
   own, so it goes to the provider that made the sandbox.
 - **E2B only.** With one provider and no fallbacks, the calls are what they were: one
   list, one connect or one create, and one kill.
+
+## Blaxel status
+
+`blaxel` is registered (`PROVIDER_IDS = ["e2b", "blaxel"]`). It counts as configured
+only when both `BL_API_KEY` and `BL_WORKSPACE` are set (`PROVIDER_KEYS` in `config.ts`,
+which the registry checks too). Defaults are unchanged: `SANDBOX_PROVIDER` is `e2b` and
+the fallbacks are empty, so no sandbox is created on Blaxel until it is listed. Setting
+the keys alone still puts Blaxel in the cap, project-kill and lookup fan-out. As a
+non-primary provider, a failing Blaxel list there is handled as under "Fan-out
+resilience": bounded to 5 s and cooled; kill and lookup skip it, the cap skips it only
+while it is cooling, and E2B as primary still fails closed. To drop Blaxel entirely,
+remove its keys (runbook in docs/DEPLOYMENT.md).
+- **Ids.** The native id is the sandbox name, `cn-` plus 20 lowercase alphanumerics.
+  It passes `NATIVE_ID` unchanged and always reaches the client prefixed (`blaxel:cn-…`).
+- **Ownership.** `metadata` is stored as Blaxel labels. `list` filters them exactly on
+  our side, because Blaxel's `q` search is a substring match.
+- **Lifetime.** A `date` expiration policy deletes the sandbox at `endAt` even if our
+  kill fails. `connect({ timeoutMs })` only extends it.
+- **`/proc` fallback.** Blaxel has no `listCommands`, so it is the first adapter on the
+  `/proc` view. A dev-server restart from it passes the whole inherited environment.
+- **Order.** The intended production order is `blaxel,daytona`, with Daytona last resort
+  (warning page and egress allowlist below its Tier 3).
+- **Privacy.** The privacy page and SECURITY.md subprocessor text must name Blaxel
+  **before** it is listed in production. That wording is a separate, lead-owned change.

@@ -56,8 +56,9 @@ export const MAX_LIVE_SANDBOXES = 3;
  */
 // ponytail: check-then-create, so simultaneous boots can overshoot by a few; the
 // sandbox rate limit bounds that. Use a Convex counter if it ever matters.
-// A non-primary provider whose list fails is left out only while it is cooling down,
-// so during its outage a user can go over the cap by their sandboxes on it (ADR 0015).
+// A fallback whose list fails is left out only while it is cooling down, and a provider
+// that hosts no new sandboxes always is, so during its outage a user can go over the cap
+// by their sandboxes on it (ADR 0015).
 export const atLiveSandboxCap = async (providers: readonly SandboxProvider[], userId: string, health?: FanoutHealth) => {
   // Each provider returns at most the cap, so the sum still answers "at the cap" exactly.
   const running = await listAll(providers, { metadata: { userId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "cooling" });
