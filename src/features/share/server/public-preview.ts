@@ -15,8 +15,12 @@ const update = (token: string, lease: string, extra: { sandboxId?: string; url?:
   convex.mutation(api.publicPreviews.update, { internalKey: key(), token, lease, ...extra });
 
 export async function retirePreview(token: string, state: PreviewState) {
-  const id = state.sandboxId && parsePublicSandboxIdOrNull(state.sandboxId);
-  if (id) await getProvider(id.provider, id.account).kill(id.nativeId);
+  if (state.sandboxId) {
+    const id = parsePublicSandboxIdOrNull(state.sandboxId);
+    // Releasing now would forget a sandbox that may still run; the reservation expires with it.
+    if (!id) throw new Error("Invalid saved sandbox");
+    await getProvider(id.provider, id.account).kill(id.nativeId);
+  }
   if (state.lease) await update(token, state.lease, { release: true });
 }
 

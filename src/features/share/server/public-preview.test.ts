@@ -196,3 +196,11 @@ test("a saved id that names a connected account is passed on with its account, a
   expect(mocks.getProvider.mock.calls).toEqual([["e2b", "conn1"], ["e2b", "conn1"]]);
   expect(mocks.mutation).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ release: true }));
 });
+
+test("an unreadable saved id keeps the reservation; no saved id releases it", async () => {
+  await expect(retirePreview(token, { status: "retire", sandboxId: "e2b~:old", lease: "old" })).rejects.toThrow("Invalid saved sandbox");
+  expect(mocks.kill).not.toHaveBeenCalled();
+  expect(mocks.mutation).not.toHaveBeenCalled();
+  await retirePreview(token, { status: "retire", lease: "old" });
+  expect(mocks.mutation).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ lease: "old", release: true }));
+});

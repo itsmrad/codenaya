@@ -72,7 +72,8 @@ export const getOwnedSandbox = async (
   let owned = sandboxes.get(key);
 
   if (!owned) {
-    if (!parseProviderConfig().configured[parsed.provider]) return null;
+    // Our keys say nothing about a connected account: getProvider refuses that one with an error.
+    if (parsed.account === undefined && !parseProviderConfig().configured[parsed.provider]) return null;
     let sandbox: Sandbox;
     let ownerId: string | undefined;
     try {

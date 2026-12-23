@@ -143,6 +143,16 @@ describe("sandbox registry", () => {
     forgetSandbox("sbx_3");
   });
 
+  it("refuses a connected account's id with an error, not as unknown, when we have no keys for its provider", async () => {
+    const { getProvider } = await vi.importActual<typeof import("./provider/registry")>("./provider/registry");
+    mocks.getProvider.mockImplementation(getProvider);
+    vi.stubEnv("BL_API_KEY", "");
+    vi.stubEnv("BL_WORKSPACE", "");
+
+    await expect(getOwnedSandbox("blaxel~conn1:cn-1", "user_a")).rejects.toThrow("connected account");
+    expect(await getOwnedSandbox("blaxel:cn-1", "user_a")).toBeNull();
+  });
+
   it("refuses an id that names a connected account, with an error, even when ours holds that native id", async () => {
     const { getProvider } = await vi.importActual<typeof import("./provider/registry")>("./provider/registry");
     mocks.getProvider.mockImplementation(getProvider);

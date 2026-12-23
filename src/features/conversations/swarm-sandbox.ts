@@ -156,7 +156,7 @@ export const seedSwarmSnapshot = async ({
     // A failed install is the integration build's to report.
     if (install.exitCode !== 0) return null;
     snapshotId = await provider.snapshot(sandbox, { requestTimeoutMs: CALL_TIMEOUT_MS });
-    const ref = toSnapshotRef({ provider: provider.id, account: provider.account, id: snapshotId });
+    const ref = toSnapshotRef({ provider: sandbox.provider, account: sandbox.account, id: snapshotId });
     await convex.mutation(api.agentTasks.setSeedSnapshot, { internalKey, messageId, snapshotId: ref });
     return ref;
   } catch (error) {

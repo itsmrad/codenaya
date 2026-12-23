@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), inspect: vi.fn(), dev: vi.fn(), url: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), inspect: vi.fn(), dev: vi.fn(), url: vi.fn(), getProvider: vi.fn() }));
 vi.mock("./provider/fanout", () => ({ listAll: mocks.list }));
 vi.mock("./provider/registry", () => ({
   fanoutHealth: () => ({ primary: "e2b", fallbacks: [], cooldown: "cooldown" }),
   getConfiguredProviders: () => [],
-  getProvider: () => ({ inspect: mocks.inspect }),
+  getProvider: mocks.getProvider,
 }));
 vi.mock("./dev-server", () => ({ findPreviewDevServer: mocks.dev, PREVIEW_PROXY_PORT: 4000, SHORT_CALL_MS: 10_000 }));
 import { currentPreviewUrl, PreviewLookupRateLimitError } from "./current-preview-url";
@@ -17,6 +17,7 @@ beforeEach(() => {
   resetRateLimits();
   mocks.list.mockResolvedValue([{ id: "live", provider: "e2b" }]);
   mocks.inspect.mockResolvedValue({ previewUrl: mocks.url });
+  mocks.getProvider.mockReturnValue({ inspect: mocks.inspect });
 });
 
 it("uses the editor's proxy URL for the owner's existing running preview", async () => {
@@ -56,6 +57,17 @@ it("bounds provider lookups per verified user across projects and both page/API 
   expect(mocks.list).toHaveBeenCalledTimes(30);
   await currentPreviewUrl("project", "other-owner");
   expect(mocks.list).toHaveBeenCalledTimes(31);
+});
+
+it("never opens a connected account's preview on ours", async () => {
+  mocks.getProvider.mockImplementation((_id: string, account?: string) => {
+    if (account !== undefined) throw new Error("refused");
+    return { inspect: mocks.inspect };
+  });
+  mocks.list.mockResolvedValue([{ id: "live", provider: "e2b", account: "conn1" }]);
+  mocks.dev.mockResolvedValue({ port: 5173 });
+  expect(await currentPreviewUrl("project", "owner")).toBeNull();
+  expect(mocks.inspect).not.toHaveBeenCalled();
 });
 
 it("treats a fallback provider's failing inspect as no preview; the primary's still throws", async () => {
