@@ -21,9 +21,9 @@ export const withEnvPlatform =
 
 /** The existing entitlement reader is a read-only mutation; keep writes separately observable. */
 export const withEntitlement = (
-  mutation: (...args: never[]) => unknown, account?: () => unknown, view?: () => unknown,
+  mutation: (...args: never[]) => unknown, account?: () => unknown, view?: (args: unknown) => unknown,
 ) => async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
-  if (getFunctionName(ref) === "billingEntitlement:getForServer") return view?.() ?? accountAvailability({
+  if (getFunctionName(ref) === "billingEntitlement:getForServer") return view?.(args) ?? accountAvailability({
     account: (account?.() ?? null) as CreditUsage | null, enabled: false, periodLots: [], activeLots: [], debt: 0, deleted: false, held: false,
   }, Date.now());
   return (mutation as (ref: unknown, args: unknown) => unknown)(ref, args);

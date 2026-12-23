@@ -1,4 +1,5 @@
 import { creditLimitsEnforced, platformCreditRefusal, INSUFFICIENT_CREDITS_CODE } from "@/features/billing/credits";
+import { readPlatformPermission } from "@/features/billing/server/platform-permission";
 import type { LanguageModel } from "ai";
 import { NextResponse } from "next/server";
 
@@ -66,7 +67,7 @@ export async function resolveEditorModel({
 
   if (!byok) {
     if (creditLimitsEnforced()) {
-      const availability = await convex.mutation(api.billingEntitlement.getForServer, { internalKey, userId, requireConsistentMode: true });
+      const availability = await readPlatformPermission({ internalKey, userId });
       const refusal = platformCreditRefusal(availability);
       if (refusal) throw new ModelChoiceError(refusal, 402, INSUFFICIENT_CREDITS_CODE);
     }

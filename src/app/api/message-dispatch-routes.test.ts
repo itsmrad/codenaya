@@ -6,15 +6,16 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
   platform: vi.fn(),
+  entitlement: vi.fn(),
   inngestSend: vi.fn(),
   resolveEnv: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform } = await import("@/features/ai-providers/server/active-platform.mock");
+  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
   return {
-    convex: { query: withEnvPlatform(mocks.query, mocks.platform), mutation: mocks.mutation },
+    convex: { query: withEnvPlatform(mocks.query, mocks.platform), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) },
   };
 });
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({
@@ -98,6 +99,32 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["a billing hold", { plan: "pro", platformAllowed: false, reason: "on_hold" }, 402, "insufficient_credits"],
+    ["a deleted account", { plan: "free", platformAllowed: false, reason: "deleted" }, 402, "insufficient_credits"],
+    ["a model off the Free plan", { plan: "free", platformAllowed: true, reason: null }, 403, "plan_model_unavailable"],
+  ])("refuses %s before creating anything", async (_, view, status, code) => {
+    vi.stubEnv("CODENAYA_BILLING_ENABLED", "true");
+    mocks.entitlement.mockReturnValue(view);
+
+    const res = await call(undefined, "x-ai/grok-4.7");
+
+    expect(res.status).toBe(status);
+    expect(await res.json()).toMatchObject({ code });
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.inngestSend).not.toHaveBeenCalled();
+  });
+
+  it("creates nothing when the entitlement can't be read", async () => {
+    mocks.entitlement.mockImplementation(() => {
+      throw new Error("Policy unavailable");
+    });
+
+    await expect(call()).rejects.toThrow("Policy unavailable");
+    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.inngestSend).not.toHaveBeenCalled();
   });
 
   it("dispatches the assistant placeholder", async () => {

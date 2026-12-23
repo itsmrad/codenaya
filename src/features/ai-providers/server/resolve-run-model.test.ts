@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
+  project: vi.fn(),
   platform: vi.fn(),
   account: vi.fn(), entitlement: vi.fn(),
   openProviderKey: vi.fn(),
@@ -13,8 +14,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  const query = withEnvPlatform(mocks.query, mocks.platform, mocks.account);
   return {
-    convex: { query: withEnvPlatform(mocks.query, mocks.platform, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) },
+    convex: {
+      // Run-side resolution reads the project's owner first; other queries keep their expectations.
+      query: async (ref: Parameters<typeof query>[0], args: unknown) =>
+        getFunctionName(ref) === "system:getProjectById" ? mocks.project(args) : query(ref, args),
+      mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement),
+    },
   };
 });
 vi.mock("./sealed-key", () => ({ openProviderKey: mocks.openProviderKey }));
@@ -131,8 +138,10 @@ const target = (model: unknown) => {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
+  vi.stubEnv("CODENAYA_BILLING_ENABLED", "");
   vi.stubEnv("NEXT_PUBLIC_AI_PROVIDER", "");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
+  mocks.project.mockResolvedValue({ ownerId: "real_owner" });
   mocks.openProviderKey.mockResolvedValue(SECRET);
   mocks.lookup.mockResolvedValue([{ address: "104.18.32.7", family: 4 }]);
 });
@@ -1146,5 +1155,131 @@ describe("enforced platform pricing", () => {
     expect(await validateModelChoice({ internalKey: "ik", userId: "user_1", model: "free" })).toMatchObject({ modelId: "free" });
     const run = await resolveRunModel({ internalKey: "ik", projectId: "p1" as Id<"projects">, choice: { modelId: "free" } });
     expect(run.metering).toMatchObject({ coding: { usdPerMTok: 0 }, title: { usdPerMTok: 0 } });
+  });
+});
+
+describe("plan models (stage 11c)", () => {
+  const GROK = "x-ai/grok-4.7";
+  const HAIKU = "anthropic/claude-haiku-5.5";
+  const DEFAULT = ROUTED_SAVED.defaultModelId;
+  // Auto's pool leaves the default out, and the workers' Haiku is hidden.
+  const catalog = {
+    ...ROUTED_SAVED,
+    models: [...ROUTED_SAVED.models, catalogModel(HAIKU, "Claude Haiku 5.5", { hidden: true })],
+    autoModelIds: [GROK],
+  };
+  const validate = (model: string, withImages = false) =>
+    validateModelChoice({ internalKey: "ik", userId: "user_1", model, withImages });
+  const args = (modelId: string) => ({ internalKey: "ik", projectId: "p1" as never, choice: { modelId } });
+  const on = (plan: "free" | "pro") => mocks.entitlement.mockReturnValue({ plan, platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null });
+
+  beforeEach(() => {
+    mocks.platform.mockReturnValue(catalog);
+    vi.stubEnv("CODENAYA_BILLING_ENABLED", "true");
+  });
+
+  it.each([["free", ""], ["pro", "true"]] as const)("changes nothing for %s with rollout '%s'", async (plan, rollout) => {
+    vi.stubEnv("CODENAYA_BILLING_ENABLED", rollout);
+    on(plan);
+    expect(await validate(GROK)).toMatchObject({ modelId: GROK });
+    expect(await validate("auto")).toMatchObject({ modelId: GROK, label: "Auto · Grok 4.7" });
+    expect(await validate("auto", true)).toMatchObject({ modelId: GROK });
+    expect(await validate("unknown")).toMatchObject({ modelId: DEFAULT });
+    expect((await resolveRunModel(args(GROK))).codingModel.id).toBe(GROK);
+    expect((await resolveWorkerModel(args(GROK))).codingModel.id).toBe(HAIKU);
+  });
+
+  it("gives Free only the default: explicit, Auto, vision and fallback picks", async () => {
+    on("free");
+    await expect(validate(GROK)).rejects.toMatchObject({ status: 403, code: "plan_model_unavailable" });
+    for (const model of ["auto", "unknown", "z-ai/glm-5.3", DEFAULT]) {
+      expect(await validate(model)).toMatchObject({ modelId: DEFAULT });
+    }
+    expect(await validate("auto", true)).toMatchObject({ modelId: DEFAULT, label: "Auto · Gemini 3.8 Flash" });
+  });
+
+  it("never sends Free's images to another model when the default can't read them", async () => {
+    on("free");
+    mocks.platform.mockReturnValue({ ...catalog, models: catalog.models.map((m) => (m.id === DEFAULT ? { ...m, vision: false } : m)) });
+    await expect(validate("auto", true)).rejects.toMatchObject({ status: 400, code: "auto_no_vision_model" });
+  });
+
+  it("checks again at run start; workers run the default, titles keep the utility model", async () => {
+    on("free");
+    await expect(resolveRunModel(args(GROK))).rejects.toMatchObject({ code: "plan_model_unavailable" });
+    for (const role of ["worker", "sub-orchestrator"] as const) {
+      expect((await resolveWorkerModel({ ...args(GROK), role })).codingModel.id).toBe(DEFAULT);
+    }
+    expect(target((await resolveRunModel(args(DEFAULT))).title(0)).id).toBe(ROUTED_SAVED.utilityModelId);
+  });
+
+  it("leaves promo models to their claim", async () => {
+    on("free");
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-platform");
+    mocks.query.mockResolvedValue(null);
+    await expect(validate("anthropic/claude-sonnet-5.5")).rejects.toMatchObject({ code: "promo_not_claimed" });
+    mocks.query.mockResolvedValue(true);
+    expect((await resolveRunModel(args("anthropic/claude-sonnet-5.5"))).metering.source).toBe("promo");
+  });
+});
+
+describe("holds and deletion, with credit limits off (stage 11c)", () => {
+  const PROMO = "anthropic/claude-sonnet-5.5";
+  const BYOK = { keyId: "key_1", modelId: "gpt-6.1-sol" };
+  const validate = (model: Parameters<typeof validateModelChoice>[0]["model"]) =>
+    validateModelChoice({ internalKey: "ik", userId: "user_1", model });
+  const resolve = (choice: { keyId?: string; modelId: string }) =>
+    resolveRunModel({ internalKey: "ik", projectId: "p1" as never, choice });
+  const refused = (reason: "on_hold" | "deleted" | null) =>
+    mocks.entitlement.mockReturnValue({ plan: "free", platformAllowed: false, reason, creditsLeft: 0, dayLeft: null });
+
+  beforeEach(() => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-platform");
+    mocks.platform.mockReturnValue(ROUTED_SAVED);
+  });
+
+  // null: inconsistent paid markers, which carry no reason.
+  it.each(["on_hold", "deleted", null] as const)("refuses platform and promo sends and runs (%s)", async (reason) => {
+    refused(reason);
+    mocks.query.mockResolvedValue({ opusRunsUsed: 0 });
+    for (const modelId of ["x-ai/grok-4.7", PROMO]) {
+      await expect(validate(modelId)).rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
+      await expect(resolve({ modelId })).rejects.toMatchObject({ status: 402, code: "insufficient_credits" });
+    }
+  });
+
+  it("lets the user's own key run through a hold, but not a deletion", async () => {
+    mocks.query.mockResolvedValue(openAiKey);
+    refused("on_hold");
+    expect(await validate(BYOK)).toMatchObject({ keyId: "key_1" });
+    expect((await resolve(BYOK)).metering.source).toBe("byok");
+
+    mocks.openProviderKey.mockClear();
+    refused("deleted");
+    await expect(validate(BYOK)).rejects.toMatchObject({ status: 403 });
+    await expect(resolve(BYOK)).rejects.toBeInstanceOf(ModelChoiceError);
+    expect(mocks.openProviderKey).not.toHaveBeenCalled();
+  });
+
+  it("reads the project owner's entitlement at run start, and refuses a project that is gone", async () => {
+    await resolve({ modelId: "x-ai/grok-4.7" });
+    expect(mocks.project).toHaveBeenCalledWith({ internalKey: "ik", projectId: "p1" });
+    expect(mocks.entitlement).toHaveBeenCalledWith({ internalKey: "ik", userId: "real_owner", requireConsistentMode: true });
+    for (const project of [null, { ownerId: "real_owner", deletingAt: 1 }]) {
+      mocks.project.mockResolvedValue(project);
+      await expect(resolve({ modelId: "x-ai/grok-4.7" })).rejects.toThrow("Project not found");
+    }
+  });
+
+  it("builds no provider when the entitlement can't be read", async () => {
+    mocks.query.mockResolvedValue(openAiKey);
+    mocks.entitlement.mockImplementation(() => {
+      throw new Error("Policy unavailable");
+    });
+    for (const choice of [{ modelId: "x-ai/grok-4.7" }, BYOK]) {
+      await expect(validate(choice)).rejects.toThrow("Policy unavailable");
+      await expect(resolve(choice)).rejects.toThrow("Policy unavailable");
+    }
+    expect(mocks.openProviderKey).not.toHaveBeenCalled();
   });
 });
