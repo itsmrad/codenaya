@@ -1,5 +1,5 @@
 import { readBoundedBody } from "./bounded-body";
-import type { DodoReconcilerConfig } from "./dodo-config";
+import type { DodoEnvironment, DodoManagementConfig, DodoReconcilerConfig } from "./dodo-config";
 import { DODO_READ_TIMEOUT_MS, MAX_PROVIDER_BODY_BYTES } from "./dodo-reads";
 
 // customerId is the owned binding from prepareControl, never browser input.
@@ -8,6 +8,15 @@ type Result = { kind: "confirmed"; cancelAtNextBillingDate: boolean; status: str
   { kind: "unknown" } | { kind: "refused" };
 const BASE = { test_mode: "https://test.dodopayments.com", live_mode: "https://live.dodopayments.com" };
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+async function json(response: Response): Promise<Record<string, unknown>> {
+  if (!response.ok) throw new Error("Provider read unavailable");
+  const bytes = await readBoundedBody(response, MAX_PROVIDER_BODY_BYTES);
+  if (!bytes) throw new Error("Provider read unavailable");
+  const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Provider read unavailable");
+  return body as Record<string, unknown>;
+}
 
 /** One write, no retries; both before and after it, check the subscription's bound owner. */
 export async function setDodoCancellation(
@@ -28,14 +37,6 @@ export async function setDodoCancellation(
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     return response;
-  }
-  async function json(response: Response): Promise<Record<string, unknown>> {
-    if (!response.ok) throw new Error("Provider read unavailable");
-    const bytes = await readBoundedBody(response, MAX_PROVIDER_BODY_BYTES);
-    if (!bytes) throw new Error("Provider read unavailable");
-    const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Provider read unavailable");
-    return body as Record<string, unknown>;
   }
   async function owned() {
     const customer = await json(await request(`/customers/${config.customerId}`));
@@ -65,6 +66,41 @@ export async function setDodoCancellation(
     // No write before ownership verification; after dispatch the outcome is ambiguous.
     return { kind: wrote ? "unknown" : "refused" };
   } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Empty until stage 13 proves each mode's session host AND permitted merchant actions.
+export const DODO_PORTAL_HOSTS: Record<DodoEnvironment, readonly string[]> = {
+  test_mode: [], live_mode: [],
+};
+
+/** Implements the pinned 2.63.0 portal contract, after checking the customer's business; never log or persist the session link. */
+export async function createDodoPortal(
+  config: DodoManagementConfig, customerId: string, fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string } | null> {
+  const hosts = DODO_PORTAL_HOSTS[config.environment];
+  if (!hosts?.length || !ID.test(customerId)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DODO_READ_TIMEOUT_MS);
+  try {
+    const request = (method: "GET" | "POST", path = "") => fetchImpl(`${BASE[config.environment]}/customers/${customerId}${path}`, {
+      method, redirect: "manual", signal: controller.signal,
+      headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
+    });
+    const customer = await json(await request("GET"));
+    if (customer.customer_id !== customerId || customer.business_id !== config.businessId) return null;
+    const body = await json(await request("POST", "/customer-portal/session?send_email=false"));
+    if (typeof body.link !== "string") return null;
+    const url = new URL(body.link);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+      !hosts.includes(url.hostname) || body.link !== body.link.trim()) return null;
+    return { url: url.href };
+  } catch {
+    // Provider errors may contain credentials or the bearer session URL.
+    return null;
+  } finally {
+    controller.abort();
     clearTimeout(timer);
   }
 }
