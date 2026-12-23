@@ -9,7 +9,11 @@ import { readRepoArchive } from "@/features/projects/server/github-archive";
 import { userError, userMessage } from "@/features/projects/server/user-error";
 import { planFolderCreation, splitPath } from "@/features/projects/utils/github-tree";
 import { inspectImportedProject, isRealEnvFile } from "@/features/projects/utils/inspect-imported-project";
-import { MAX_SKIPPED_FILE_PATH_LENGTH, MAX_SKIPPED_FILES_LISTED } from "@/features/projects/constants";
+import {
+  IMPORT_DISPATCH_FAILED,
+  MAX_SKIPPED_FILE_PATH_LENGTH,
+  MAX_SKIPPED_FILES_LISTED,
+} from "@/features/projects/constants";
 import { planSeedTree, type SeedFile } from "@/features/templates/seed-files";
 
 import { api } from "../../../../convex/_generated/api";
@@ -73,9 +77,25 @@ export const importGithubRepo = inngest.createFunction(
     // unauthenticated (#364).
     const githubToken = await getJobGithubToken({ internalKey, userId, projectId });
 
+    const dispatchMarkedFailed = async () => {
+      const project = await convex.query(api.system.getOwnedProject, {
+        internalKey,
+        projectId,
+        userId,
+      });
+      return (
+        project?.importStatus === "failed" &&
+        project.importError === IMPORT_DISPATCH_FAILED
+      );
+    };
+
     // One step: the archive can't be passed between steps (step output is
     // persisted), and a retry starts again from a clean project.
     const importInfo = await step.run("import-files", async () => {
+      // A lost Inngest reply can mark this project failed while the job still
+      // runs. Stop before cleanup so a started import is left alone.
+      if (await dispatchMarkedFailed()) return null;
+
       // Cleanup deletes one bounded batch per call (#212).
       let cleaned = false;
       while (!cleaned) {
@@ -86,6 +106,11 @@ export const importGithubRepo = inngest.createFunction(
       }
 
       const { folders, files } = await readRepoArchive(owner, repo, githubToken, undefined, isRealEnvFile);
+
+      // Recheck after the download: the route may have marked dispatch failed
+      // while the archive was in flight. shortcut: a mark between this check
+      // and the first write can still race.
+      if (await dispatchMarkedFailed()) return null;
 
       const folderIdMap: Record<string, Id<"files">> = {};
 
@@ -163,6 +188,10 @@ export const importGithubRepo = inngest.createFunction(
         }),
       };
     });
+
+    if (!importInfo) {
+      return { success: false, projectId };
+    }
 
     await step.run("set-completed-status", async () => {
       await convex.mutation(api.system.updateImportStatus, {

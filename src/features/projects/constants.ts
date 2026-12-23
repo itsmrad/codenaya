@@ -16,3 +16,7 @@ export const MAX_SKIPPED_FILE_PATH_LENGTH = 512;
 
 /** Longest import-failure text stored on the project. */
 export const MAX_IMPORT_ERROR_LENGTH = 500;
+
+/** Stored when Inngest never accepted the import event. The job matches this exact text. */
+export const IMPORT_DISPATCH_FAILED =
+  "The import service is unavailable, so nothing was imported. Please import the repository again.";

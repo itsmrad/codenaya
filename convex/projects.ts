@@ -24,6 +24,7 @@ import {
   copyProjectName,
   validateProjectName,
 } from "../src/features/projects/utils/project-name";
+import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
 import { acceptedFindingsValidator, projectThemeValidator, shareOptionsValidator } from "./schema";
@@ -603,5 +604,36 @@ export const completeFirstBuild = mutation({
     if (!project?.firstBuildPending) return false;
     await ctx.db.patch("projects", projectId, { firstBuildPending: undefined });
     return true;
+  },
+});
+
+/**
+ * After `inngest.send` throws: if the job already ended or wrote a file,
+ * leave the project alone. Otherwise mark the dispatch failed so a late job
+ * can stop. One mutation, so a completed import cannot be overwritten.
+ */
+export const settleImportDispatch = mutation({
+  args: { internalKey: v.string(), projectId: v.id("projects") },
+  returns: v.object({ started: v.boolean() }),
+  handler: async (ctx, { internalKey, projectId }) => {
+    validateInternalKey(internalKey);
+    const project = await ctx.db.get("projects", projectId);
+    if (!project) throw appError("NOT_FOUND", "Project not found");
+    if (project.deletingAt) return { started: true };
+    // Completed or failed: only the job sets those before this runs.
+    if (project.importStatus !== "importing") return { started: true };
+
+    const file = await ctx.db
+      .query("files")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .first();
+    if (file) return { started: true };
+
+    await ctx.db.patch("projects", projectId, {
+      importStatus: "failed",
+      importError: IMPORT_DISPATCH_FAILED,
+      updatedAt: Date.now(),
+    });
+    return { started: false };
   },
 });
