@@ -87,7 +87,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
           <span>
             <span className="block font-medium">Anyone with the link can view</span>
             <span className="block text-xs text-muted-foreground">
-              The running website only, with Remix. No code, chat or secret env vars.
+              They see the running website and can copy its code with Remix. Chat and secret env vars are not shared.
             </span>
           </span>
           {token && <Switch
