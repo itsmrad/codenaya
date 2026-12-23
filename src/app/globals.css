@@ -247,6 +247,11 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* Special Gothic's space is narrow, so words run together in small bold labels. */
+    word-spacing: 0.8px;
+  }
+  pre, code, kbd, samp, .font-mono, .cm-editor, .xterm {
+    word-spacing: normal;
   }
 }
 
