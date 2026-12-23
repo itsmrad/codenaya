@@ -31,11 +31,12 @@ const image = (files: Record<string, Buffer | string>, links: Record<string, str
   }) as typeof fs.lstatSync);
   vi.mocked(fs.readlinkSync).mockImplementation(((path: string) => Buffer.from(links[path])) as typeof fs.readlinkSync);
   vi.mocked(fs.realpathSync).mockImplementation(((path: string) => links[path]) as typeof fs.realpathSync);
-  vi.mocked(fs.readdirSync).mockImplementation(((path: string) => {
+  vi.mocked(fs.readdirSync).mockImplementation(((path: string, options?: { withFileTypes?: boolean }) => {
     if (!dirs.has(path)) throw new Error(secret);
     const prefix = `${path}/`;
-    return [...dirs, ...Object.keys(files)].filter((entry) => entry.startsWith(prefix) && !entry.slice(prefix.length).includes("/"))
-      .map((entry) => ({ name: entry.slice(prefix.length), isFile: () => entry in files, isDirectory: () => dirs.has(entry) }));
+    const entries = [...dirs, ...Object.keys(files)].filter((entry) => entry.startsWith(prefix) && !entry.slice(prefix.length).includes("/"));
+    return options?.withFileTypes ? entries.map((entry) => ({ name: entry.slice(prefix.length),
+      isFile: () => entry in files, isDirectory: () => dirs.has(entry), isSymbolicLink: () => false })) : entries.map((entry) => entry.slice(prefix.length));
   }) as typeof fs.readdirSync);
 };
 const enrich = (path: string, kind = "token:npm") => enrichFindings([{ path, kind }], patterns, inspect)[0];
