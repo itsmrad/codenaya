@@ -153,10 +153,9 @@ const PricingPage = () => {
 
         {/* Plans */}
         <div className="grid border-t border-border md:grid-cols-2">
-          {PLAN_CARDS.map(({ plan, description, features }, i) => (
-            <Reveal
+          {PLAN_CARDS.map(({ plan, description, features }) => (
+            <div
               key={plan.id}
-              delay={i * 0.12}
               className={cn(
                 "spotlight flex flex-col p-6 md:p-10",
                 plan.id === "free"
@@ -179,7 +178,7 @@ const PricingPage = () => {
                 <p className="mt-1 text-sm text-muted-foreground">{description}</p>
                 <p className="mt-8 flex items-baseline gap-1">
                   <span className="font-mono text-5xl font-medium tracking-tight tabular-nums text-foreground">
-                    $<CountUp to={plan.priceUsdPerMonth} />
+                    ${plan.priceUsdPerMonth}
                   </span>
                   <span className="text-sm text-muted-foreground">
                     /month{plan.id === "pro" && ", plus tax"}
@@ -212,7 +211,7 @@ const PricingPage = () => {
                   )}
                 </div>
               </div>
-            </Reveal>
+            </div>
           ))}
         </div>
         <p className="border-t border-border px-6 py-5 text-sm text-muted-foreground md:px-10">
