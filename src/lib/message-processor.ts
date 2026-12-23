@@ -98,25 +98,30 @@ export async function dispatchCancelMessage(opts: { messageId: Id<"messages"> })
 }
 
 /**
- * Stops a processing message: asks the backend to cancel its run, then marks
- * the message cancelled. The status is written even when the backend is
- * unreachable, so an orphaned "processing" message can always be cleared.
- * Run file mutations read this status transactionally: once cancelled, even
- * an in-flight tool cannot commit another file write.
+ * Stops a processing message: marks it cancelled, then asks the backend to
+ * cancel its run. The status goes first, so a slow or unreachable backend never
+ * holds up a Stop. Run file mutations read it transactionally: once cancelled,
+ * even an in-flight tool cannot commit another file write.
  */
 export async function cancelProcessingMessage(opts: {
   internalKey: string;
   messageId: Id<"messages">;
 }) {
-  try {
-    await dispatchCancelMessage(opts);
-  } catch (error) {
-    console.error("[message-processor] Failed to dispatch cancel", error);
-  }
-
   await convex.mutation(api.system.updateMessageStatus, {
     internalKey: opts.internalKey,
     messageId: opts.messageId,
     status: "cancelled",
   });
+
+  try {
+    // The Inngest client retries this itself (5 attempts with backoff).
+    await dispatchCancelMessage({ messageId: opts.messageId });
+  } catch (error) {
+    // The message stays cancelled; the error log reaches Sentry.
+    console.error(
+      "[message-processor] Failed to dispatch cancel",
+      { messageId: opts.messageId },
+      error,
+    );
+  }
 }

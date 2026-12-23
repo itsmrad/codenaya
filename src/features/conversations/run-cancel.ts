@@ -4,8 +4,8 @@ import ky from "ky";
 export type CancelSource = "esc" | "button";
 
 /**
- * Send turns into Stop in place, so a Stop this soon after the run began is
- * the second click (or Enter) of a double-click on Send, not a decision.
+ * Send turns into Stop in place, so a Stop this soon after the run began may
+ * be the second click of a double-click on Send, not a decision (#608).
  */
 export const STOP_GRACE_MS = 1500;
 
@@ -56,14 +56,20 @@ export const escapeToStop = () => {
   };
 };
 
-/** Stops the project's run unless it's a too-early Stop; resolves to whether it asked. */
-export const cancelRun = async (
-  projectId: string,
-  source: CancelSource,
-  startedAt: number,
-  now = Date.now(),
-) => {
-  if (source === "button" && now - startedAt < STOP_GRACE_MS) return false;
-  await ky.post("/api/messages/cancel", { json: { projectId, source } });
-  return true;
+/**
+ * The Stop button's presses during a run that began at `startedAt`. One within
+ * `STOP_GRACE_MS` returns "confirm" (ask for a second, as Esc does); any other
+ * press stops the run. Make one per run.
+ */
+export const pressToStop = (startedAt: number) => {
+  let asked = false;
+  return (now = Date.now()): "confirm" | "stop" => {
+    if (asked || now - startedAt >= STOP_GRACE_MS) return "stop";
+    asked = true;
+    return "confirm";
+  };
 };
+
+/** Asks the server to stop the project's run. */
+export const cancelRun = (projectId: string, source: CancelSource) =>
+  ky.post("/api/messages/cancel", { json: { projectId, source } });
