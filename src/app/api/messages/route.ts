@@ -198,7 +198,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const content = message.startsWith(FIX_PROMPT_START)
+    const content = message.includes(FIX_PROMPT_START)
       ? await redactFixPrompt(message, internalKey, projectId)
       : message;
 
