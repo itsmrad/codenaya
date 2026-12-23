@@ -3,6 +3,8 @@ import type { ReactElement } from "react";
 import { HTTPError } from "ky";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
+import { toast } from "sonner";
+
 import { Alert } from "@/components/ui/alert";
 import { GITHUB_NOT_LINKED } from "../constants";
 import { ExportPopover } from "./export-popover";
@@ -11,8 +13,11 @@ import { PullRequestDialog } from "./pull-request-dialog";
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
+  toastError: vi.fn(),
   states: [] as unknown[],
   cursor: 0,
+  refs: [] as { current: unknown }[],
+  refCursor: 0,
   project: {
     exportStatus: "completed" as const,
     exportRepoUrl: "https://github.com/acme/app",
@@ -32,7 +37,11 @@ vi.mock("react", async (original) => {
       },
     ];
   };
-  const useRef = (initial: unknown) => ({ current: initial });
+  const useRef = (initial: unknown) => {
+    const index = mocks.refCursor++;
+    if (!(index in mocks.refs)) mocks.refs[index] = { current: initial };
+    return mocks.refs[index];
+  };
   return {
     ...actual,
     useState,
@@ -60,7 +69,7 @@ vi.mock("@/lib/command-palette", () => ({ useProjectCommands: () => {} }));
 vi.mock("@tanstack/react-form", () => ({
   useForm: () => ({ Field: () => null, Subscribe: () => null, handleSubmit: () => {} }),
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: vi.fn() } }));
 
 type Element = ReactElement<Record<string, unknown>>;
 function elements(node: unknown): Element[] {
@@ -70,8 +79,14 @@ function elements(node: unknown): Element[] {
 }
 function render() {
   mocks.cursor = 0;
+  mocks.refCursor = 0;
   return elements(ExportPopover({ projectId: "project" as Id<"projects"> }));
 }
+
+const openPopover = () => {
+  (render().find((element) => typeof element.props.onOpenChange === "function")!.props
+    .onOpenChange as (open: boolean) => void)(true);
+};
 
 const notLinked = () =>
   new HTTPError(
@@ -85,9 +100,18 @@ const click = async (label: string) => {
   await vi.waitFor(() => expect(mocks.post).toHaveBeenCalled());
 };
 
+const refused = (status: number, error: string) =>
+  new HTTPError(
+    new Response(JSON.stringify({ ok: false, error }), { status }),
+    new Request("https://example.test"),
+    {} as never
+  );
+
 beforeEach(() => {
   mocks.states = [];
+  mocks.refs = [];
   mocks.post.mockReset();
+  mocks.toastError.mockReset();
 });
 
 test("a not-linked draft shows only the connect alert in the popover", async () => {
@@ -125,5 +149,97 @@ test("a not-linked send still puts the advice in the dialog", async () => {
     expect(render().find((element) => element.type === PullRequestDialog)?.props.error).toBe(
       "Connect your GitHub account in your account settings, then try again."
     )
+  );
+});
+
+test("a failed draft toasts when the popover is closed, and only alerts when it is open", async () => {
+  mocks.post.mockReturnValue({
+    json: async () => {
+      throw refused(409, "Nothing to send: main already has these files.");
+    },
+  });
+  await click("Open pull request");
+  await vi.waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith("Nothing to send: main already has these files.")
+  );
+
+  mocks.toastError.mockReset();
+  mocks.states = [];
+  mocks.refs = [];
+  openPopover();
+  await click("Open pull request");
+  await vi.waitFor(() =>
+    expect(render().some((element) => element.type === Alert && element.props.variant === "destructive")).toBe(
+      true
+    )
+  );
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+test("starting a push clears the last pull request error", async () => {
+  mocks.post.mockReturnValueOnce({
+    json: async () => {
+      throw refused(429, "Too many requests. Try again in 9 second(s).");
+    },
+  });
+  openPopover();
+  await click("Open pull request");
+  await vi.waitFor(() =>
+    expect(render().some((element) => element.type === Alert && element.props.variant === "destructive")).toBe(
+      true
+    )
+  );
+
+  mocks.post.mockReturnValueOnce({ json: async () => ({}) });
+  await click("Push changes");
+  await vi.waitFor(() =>
+    expect(render().filter((element) => element.type === Alert && element.props.variant === "destructive")).toHaveLength(
+      0
+    )
+  );
+});
+
+test("a lost send reply says the pull request may already have gone", async () => {
+  mocks.post
+    .mockReturnValueOnce({ json: async () => ({ title: "Title", body: "Body" }) })
+    .mockReturnValueOnce({
+      json: async () => {
+        throw new Error("network");
+      },
+    });
+  openPopover();
+  await click("Open pull request");
+  await vi.waitFor(() => expect(render().find((element) => element.type === PullRequestDialog)?.props.draft).toBeTruthy());
+  const dialog = render().find((element) => element.type === PullRequestDialog)!;
+  await (dialog.props.onSubmit as (value: { title: string; body: string; acknowledged: boolean }) => Promise<void>)({
+    title: "Title",
+    body: "Body",
+    acknowledged: false,
+  });
+  await vi.waitFor(() =>
+    expect(render().find((element) => element.type === PullRequestDialog)?.props.error).toBe(
+      "The pull request may have been sent. Check the export panel before trying again."
+    )
+  );
+});
+
+test("the popover buttons stay disabled while an update is sending", async () => {
+  let finish!: (value: unknown) => void;
+  mocks.post
+    .mockReturnValueOnce({ json: async () => ({ open: {} }) })
+    .mockReturnValueOnce({
+      json: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+  openPopover();
+  await click("Open pull request");
+  await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+  const push = render().find((element) => element.props.children === "Push changes")!;
+  expect(push.props.disabled).toBe(true);
+  finish({});
+  await vi.waitFor(() =>
+    expect(render().find((element) => element.props.children === "Push changes")!.props.disabled).toBe(false)
   );
 });
