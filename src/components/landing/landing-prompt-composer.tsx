@@ -16,12 +16,22 @@ import { LandingModelPicker } from "./landing-model-picker";
  * with the picked model and mode. The dashboard's model chip and Enhance need an
  * account, so this box has its own signed-out model picker instead.
  */
-export const LandingPromptComposer = ({ className }: { className?: string }) => {
+export const LandingPromptComposer = ({
+  className,
+  placeholder,
+  onSubmitted,
+}: {
+  className?: string;
+  placeholder?: string;
+  /** Runs after the redirect to sign-in has started. */
+  onSubmitted?: (prompt: string, mode: ComposerMode) => void;
+}) => {
   const router = useRouter();
 
   const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => {
     savePendingPrompt(prompt, mode === "build" ? undefined : mode, framework);
     router.push(SIGN_IN_URL);
+    onSubmitted?.(prompt, mode);
     return true;
   };
 
@@ -35,6 +45,7 @@ export const LandingPromptComposer = ({ className }: { className?: string }) => 
           <LandingModelPicker />
         </HideOnError>
       }
+      placeholder={placeholder}
       className={className}
     />
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useReducedMotion } from "motion/react";
 import {
   ArrowUpIcon,
@@ -44,8 +44,9 @@ const PLACEHOLDER_IDEAS = [
 /**
  * Types the placeholder ideas out one after another. Callers pause it while
  * the box is focused or has text, and when the user prefers reduced motion.
+ * It also rests while the box is off screen: every letter renders the composer.
  */
-const useTypedPlaceholder = (enabled: boolean) => {
+const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElement | null>) => {
   const [text, setText] = useState(PLACEHOLDER_PREFIX + PLACEHOLDER_IDEAS[0]);
 
   useEffect(() => {
@@ -53,7 +54,11 @@ const useTypedPlaceholder = (enabled: boolean) => {
     let idea = 0;
     let length = 0;
     let pause = 0;
+    let onScreen = true;
+    const watch = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
+    if (box.current) watch.observe(box.current);
     const id = window.setInterval(() => {
+      if (!onScreen) return;
       const target = PLACEHOLDER_IDEAS[idea];
       if (length < target.length) {
         length += 1;
@@ -66,8 +71,11 @@ const useTypedPlaceholder = (enabled: boolean) => {
       }
       setText(PLACEHOLDER_PREFIX + PLACEHOLDER_IDEAS[idea].slice(0, length));
     }, 60);
-    return () => window.clearInterval(id);
-  }, [enabled]);
+    return () => {
+      window.clearInterval(id);
+      watch.disconnect();
+    };
+  }, [enabled, box]);
 
   return text;
 };
@@ -134,6 +142,8 @@ interface PromptComposerProps {
   showEnhance?: boolean;
   /** Extra toolbar items, e.g. the landing page's signed-out model picker. */
   tools?: ReactNode;
+  /** Shown instead of the ideas that type themselves out. */
+  placeholder?: string;
   autoFocus?: boolean;
   className?: string;
 }
@@ -153,6 +163,7 @@ export const PromptComposer = ({
   showModelSelect = true,
   showEnhance = true,
   tools,
+  placeholder,
   autoFocus,
   className,
 }: PromptComposerProps) => {
@@ -162,7 +173,7 @@ export const PromptComposer = ({
   const enhancer = useEnhancePrompt(input, setInput);
   const isBusy = isSubmitting || enhancer.isEnhancing;
   const reduceMotion = useReducedMotion();
-  const placeholder = useTypedPlaceholder(!reduceMotion && !input && !isFocused);
+  const typed = useTypedPlaceholder(!placeholder && !reduceMotion && !input && !isFocused, textareaRef);
   const [chosenMode, setMode] = useState<ComposerMode>(initialMode);
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build, as in the chat.
@@ -205,7 +216,7 @@ export const PromptComposer = ({
               <PromptInputTextarea
                 ref={textareaRef}
                 aria-label="Describe what you want to build"
-                placeholder={placeholder}
+                placeholder={placeholder ?? typed}
                 className="min-h-24 px-5 pt-4 pb-3 text-[15px]/7 placeholder:text-muted-foreground/55"
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(event) => {
