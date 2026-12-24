@@ -43,3 +43,8 @@ it("shows resolved checkpoints without the loading or empty state", () => {
   expect(html).not.toContain("Loading version history…");
   expect(html).not.toContain("No checkpoints yet.");
 });
+
+it("gives a checkpoint's name its own line on a phone", () => {
+  const html = render([{ _id: "checkpoint" as Checkpoint["_id"], _creationTime: 0, label: "Before edit", fileCount: 1 } as Checkpoint]);
+  expect(html).toMatch(/<li class="flex flex-wrap[^>]*><div class="[^"]*max-sm:basis-full/);
+});
