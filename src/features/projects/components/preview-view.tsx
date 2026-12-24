@@ -736,7 +736,7 @@ export const PreviewView = ({
               <Button
                 size="icon"
                 variant="ghost"
-                className="h-8 w-5 rounded-lg text-muted-foreground max-md:h-11 max-md:w-7"
+                className="h-8 w-5 rounded-sm text-muted-foreground max-md:h-11 max-md:w-7"
                 title="Refresh options"
                 aria-label="Refresh options"
               >

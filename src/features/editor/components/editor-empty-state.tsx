@@ -14,7 +14,7 @@ import { useEditor } from "../hooks/use-editor";
 import { recentlyChangedFiles } from "../recently-changed";
 import { Id } from "../../../../convex/_generated/dataModel";
 
-const ACTION = "gap-[7px] rounded-lg px-3 text-[13.5px] font-semibold max-md:h-11";
+const ACTION = "gap-[7px] rounded-sm px-3 text-[13.5px] font-semibold max-md:h-11";
 
 /**
  * The editor with no file open (#315): next steps instead of a dead end. The
@@ -61,7 +61,7 @@ export const EditorEmptyState = ({ projectId }: { projectId: Id<"projects"> }) =
                     size="sm"
                     title={path}
                     aria-label={path}
-                    className="h-7 max-w-full rounded-md px-2 font-mono text-xs font-normal max-md:h-11"
+                    className="h-7 max-w-full rounded-[6px] px-2 font-mono text-xs font-normal max-md:h-11"
                     onClick={() => openFile(file._id, { pinned: true })}
                   >
                     <span className="max-w-[16rem] truncate">{file.name}</span>

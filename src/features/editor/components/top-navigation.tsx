@@ -55,9 +55,9 @@ const Tab = ({
         className={cn(
           "grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-opacity outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:h-full pointer-coarse:w-9",
           isActive
-            ? "mr-1 -ml-1.5"
+            ? "mr-1 -ml-1.5 pointer-coarse:-ml-2.5"
             // Over the end of the name until it is needed, so the tabs stand close together.
-            : "absolute right-0 bg-background opacity-0 group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:-ml-2 [@media(hover:none)]:opacity-100"
+            : "absolute right-0 bg-background opacity-0 group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:-ml-2.5 [@media(hover:none)]:opacity-100"
         )}
       >
         <XIcon className="size-3.5" />

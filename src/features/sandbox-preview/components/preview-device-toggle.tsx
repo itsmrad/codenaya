@@ -18,7 +18,7 @@ export const PREVIEW_DEVICE_WIDTHS: Record<PreviewDevice, number | null> = {
 };
 
 /** One quiet tool of the preview bar. */
-export const PREVIEW_BAR_ICON = "size-8 shrink-0 rounded-lg text-muted-foreground max-md:size-11";
+export const PREVIEW_BAR_ICON = "size-8 shrink-0 rounded-sm text-muted-foreground max-md:size-11";
 
 const DEVICES = [
   { value: "desktop", label: "Desktop", icon: MonitorIcon },

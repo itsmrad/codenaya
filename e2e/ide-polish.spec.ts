@@ -128,6 +128,8 @@ test.describe("IDE polish", () => {
       await expect(sheet.getByRole("button", { name: label, exact: true })).toHaveText(label);
     }
     await expect(sheet.getByRole("link", { name: "Account", exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Integrations", exact: true })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     await expect(sheet.getByRole("link", { name: "All projects", exact: true })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeFocused();
@@ -212,7 +214,7 @@ test.describe("IDE polish", () => {
       await expect(page.getByRole("menuitem", { name: "Restart webcontainer", exact: true })).toHaveAttribute("title", "Restart webcontainer");
       await expect(page.getByRole("menuitem", { name: "Restart webcontainer", exact: true })).toHaveText("Restart webcontainer");
       await cloud.click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?engine=sandbox&view=preview&menuTest=keep$`));
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?view=preview&menuTest=keep$`));
     }
 
     expect(errors).toEqual([]);

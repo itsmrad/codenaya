@@ -1,5 +1,5 @@
 /** One line of the tree. */
-export const ROW = "flex h-6.5 w-full items-center gap-[5px] rounded-[7px] text-[13.5px] pointer-coarse:h-11 pointer-coarse:text-[15px]";
+export const ROW = "flex h-6.5 w-full items-center gap-[5px] rounded-[7px] text-[13.5px] pointer-coarse:h-11 pointer-coarse:pr-11 pointer-coarse:text-[15px]";
 
 // Base padding for root level items (after project header)
 export const BASE_PADDING = 8;

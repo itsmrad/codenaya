@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { Allotment } from "allotment";
 import dynamic from "next/dynamic";
@@ -104,6 +104,8 @@ const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 800;
 const DEFAULT_SIDEBAR_WIDTH = 232;
 const DEFAULT_MAIN_SIZE = 808;
+/** On phones the explorer stands above the editor. */
+const STACKED_SIZES = [316, 414];
 
 const noopSubscribe = () => () => {};
 
@@ -134,13 +136,21 @@ const Tab = ({
   </button>
 );
 
+/**
+ * The arrow keys select a tab by moving focus to it. Focus that comes back from a closed dialog must
+ * not select: it would undo "Show source control" from the command palette.
+ */
+const keepTabOnReturn = (event: FocusEvent<HTMLButtonElement>) => {
+  if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) event.preventDefault();
+};
+
 /** The quiet actions of the top bar: plain words. */
-const WORD = "flex h-8 items-center rounded-lg px-[9px] text-[13.5px] font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted data-[state=open]:text-foreground";
+const WORD = "flex h-8 items-center rounded-sm px-[9px] text-[13.5px] font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted data-[state=open]:text-foreground";
 const MENU_ROW = "h-9 justify-start gap-2.5 px-2.5 text-[13.5px] [&_svg]:text-muted-foreground";
 const SHEET_ROW = "h-11 justify-start gap-3.5 rounded-[10px] px-3 text-[15px] has-[>svg]:px-3 [&_svg]:text-muted-foreground [&_svg:not([class*='size-'])]:size-5";
 const SHEET_LINE = "mx-3 my-1.5 w-auto!";
 /** The one strong button of the bar; sun yellow by night, as on the landing page. */
-const PUBLISH = "gap-[7px] rounded-lg text-[13.5px] font-semibold dark:bg-scene-sun dark:text-scene-night dark:hover:bg-scene-sun/90";
+const PUBLISH = "gap-[7px] rounded-sm text-[13.5px] font-semibold dark:bg-scene-sun dark:text-scene-night dark:hover:bg-scene-sun/90";
 /**
  * Integrations, Skills and Export are words where there is room and one menu where there is not, so
  * the project's name can be read at every width. "Needs you" and the board's extra controls take
@@ -151,7 +161,10 @@ const roomFor = (wide: boolean) => wide
       words: "hidden @min-[62rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[64.5rem]/ide:hidden",
       menu: "@min-[62rem]/ide:hidden [nav:has([data-needs-you])_&]:@max-[64.5rem]/ide:grid",
     }
-  : { words: "hidden @min-[78rem]/ide:contents", menu: "@min-[78rem]/ide:hidden" };
+  : {
+      words: "hidden @min-[65rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[78rem]/ide:hidden",
+      menu: "@min-[65rem]/ide:hidden [nav:has([data-needs-you])_&]:@max-[78rem]/ide:grid",
+    };
 
 export const ProjectIdView = ({
   projectId,
@@ -320,7 +333,7 @@ export const ProjectIdView = ({
     <Button
       variant="ghost"
       size="icon-sm"
-      className="rounded-lg text-muted-foreground"
+      className="rounded-sm text-muted-foreground"
       onClick={toggleTheme}
       aria-label="Toggle theme"
       title="Toggle theme"
@@ -415,7 +428,7 @@ export const ProjectIdView = ({
             onClick={() => setChatHidden(false)}
             aria-label="Show chat panel"
             title="Show chat panel"
-            className="mr-2 grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            className="mr-2 grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           >
             <PanelLeftOpenIcon aria-hidden="true" className="size-4" />
           </button>
@@ -494,12 +507,12 @@ export const ProjectIdView = ({
         )}
 
         <div className="ml-auto hidden @min-[48.5rem]/ide:flex items-center shrink-0 pl-2">
+          {mode !== "ide" && (
+            <button onClick={openCode} aria-label="Open code for this session" title="Open code for this session" className={WORD}>
+              Open code
+            </button>
+          )}
           <div className={room.words}>
-            {mode !== "ide" && (
-              <button onClick={openCode} aria-label="Open code for this session" title="Open code for this session" className={WORD}>
-                Open code
-              </button>
-            )}
             <button onClick={() => openIntegrations()} className={WORD}>Integrations</button>
             <button onClick={() => setSkillsDialogOpen(true)} className={WORD}>Skills</button>
             <ExportPopover projectId={projectId} fallbackAnchorRefs={[moreTrigger, actionsTrigger]} className={WORD} />
@@ -510,7 +523,7 @@ export const ProjectIdView = ({
                 ref={moreTrigger}
                 aria-label="More actions"
                 title="More actions"
-                className={cn("grid size-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", room.menu)}
+                className={cn("grid size-8 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", room.menu)}
               >
                 <MoreHorizontalIcon aria-hidden="true" className="size-4" />
               </button>
@@ -520,11 +533,6 @@ export const ProjectIdView = ({
               className="flex w-60 flex-col p-1.5"
               onCloseAutoFocus={(event) => runPendingAction(event, moreTrigger.current)}
             >
-              {mode !== "ide" && (
-                <Button variant="ghost" className={MENU_ROW} onClick={() => closeForAction(openCode)}>
-                  <CodeIcon aria-hidden="true" /> Open code for this session
-                </Button>
-              )}
               <Button variant="ghost" className={MENU_ROW} onClick={() => closeForAction(openIntegrations)}>
                 <Glyph name="connections" /> Integrations
               </Button>
@@ -540,11 +548,11 @@ export const ProjectIdView = ({
           {showcaseId && (
             <PublishedMenu
               showcaseId={showcaseId}
-              className="mr-2 ml-2.5 flex h-8 items-center gap-[7px] rounded-lg border border-input px-3 text-[13.5px] font-semibold transition-colors hover:bg-muted"
+              className="mr-2 ml-2.5 flex h-8 items-center gap-[7px] rounded-sm border border-input px-3 text-[13.5px] font-semibold transition-colors hover:bg-muted"
             />
           )}
           {showcaseId === null && (
-            <Button size="sm" className={cn(PUBLISH, "mr-2 ml-2.5 pr-[13px] pl-[11px]")} onClick={() => setPublishDialogOpen(true)}>
+            <Button size="sm" className={cn(PUBLISH, "mr-2 ml-2.5 has-[>svg]:pr-[13px] has-[>svg]:pl-[11px]")} onClick={() => setPublishDialogOpen(true)}>
               <Glyph name="publish" size={15} />
               Publish
             </Button>
@@ -558,7 +566,7 @@ export const ProjectIdView = ({
           <NeedsYouSlot bar="project" />
           {/* 36 px to look at, 44 px to hit. */}
           {showcaseId === null && (
-            <Button size="sm" className={cn(PUBLISH, "relative ml-1 h-9 px-[13px] before:absolute before:-inset-y-1 before:inset-x-0")} onClick={() => setPublishDialogOpen(true)}>
+            <Button size="sm" className={cn(PUBLISH, "relative mr-0.5 ml-1 h-9 pr-[13px] pl-[11px] before:absolute before:-inset-y-1 before:inset-x-0")} onClick={() => setPublishDialogOpen(true)}>
               Publish
             </Button>
           )}
@@ -574,7 +582,7 @@ export const ProjectIdView = ({
               onCloseAutoFocus={(event) => runPendingAction(event, actionsTrigger.current)}
             >
               <SheetHeader>
-                <SheetTitle>Project menu</SheetTitle>
+                <SheetTitle className="text-xl tracking-[-0.02em]">Project menu</SheetTitle>
                 <SheetDescription className="break-words">{project?.name}</SheetDescription>
               </SheetHeader>
               <div className="flex flex-col px-2">
@@ -665,19 +673,19 @@ export const ProjectIdView = ({
           <Allotment
             key={isMobile ? "stacked" : "side-by-side"}
             vertical={isMobile}
-            defaultSizes={[DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]}
+            defaultSizes={isMobile ? STACKED_SIZES : [DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]}
           >
             <Allotment.Pane
               snap
               minSize={MIN_SIDEBAR_WIDTH}
               maxSize={MAX_SIDEBAR_WIDTH}
-              preferredSize={DEFAULT_SIDEBAR_WIDTH}
+              preferredSize={isMobile ? STACKED_SIZES[0] : DEFAULT_SIDEBAR_WIDTH}
             >
               <div className={cn("h-full bg-background overflow-hidden flex flex-col", isMobile ? "border-b" : "border-r")}>
                 <Tabs value={explorerView} onValueChange={setExplorerView} className="min-h-0 flex-1 gap-0">
                   <TabsPrimitive.List aria-label="Explorer views" className="flex h-11 shrink-0 border-b px-[7px] md:h-[37px]">
-                    <TabsPrimitive.Trigger value="files" className={cn(underlineTabClassName, "text-[13.5px]")}>Files</TabsPrimitive.Trigger>
-                    <TabsPrimitive.Trigger value="source-control" className={cn(underlineTabClassName, "text-[13.5px]")}>Source control</TabsPrimitive.Trigger>
+                    <TabsPrimitive.Trigger value="files" onFocus={keepTabOnReturn} className={cn(underlineTabClassName, "text-[13.5px]")}>Files</TabsPrimitive.Trigger>
+                    <TabsPrimitive.Trigger value="source-control" onFocus={keepTabOnReturn} className={cn(underlineTabClassName, "text-[13.5px]")}>Source control</TabsPrimitive.Trigger>
                   </TabsPrimitive.List>
                   <TabsContent value="files" className="flex min-h-0 flex-col">
                     <FileExplorer projectId={projectId} upload={uploads.upload} />

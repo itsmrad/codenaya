@@ -23,7 +23,7 @@ import type { FileUploads } from "../../hooks/use-file-upload"
 import { filesFromDrop, filesFromPicker } from "./upload-drop"
 import { UploadTargetContext } from "./upload-context"
 
-const HEADER_ICON = "size-6 rounded-md text-muted-foreground max-md:size-10";
+const HEADER_ICON = "size-6 rounded-[6px] text-muted-foreground max-md:size-10";
 
 type FileExplorerProps = {
   projectId: Id<"projects">;
@@ -176,7 +176,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
           <ChevronRightIcon
             className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", isOpen && "rotate-90")}
           />
-          <p className="truncate text-[13px] font-semibold max-md:text-sm" title={project?.name}>
+          <p className="truncate text-[13px] font-semibold" title={project?.name}>
             {project?.name ?? "Loading..."}
           </p>
         </button>
@@ -191,7 +191,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
             className={cn(HEADER_ICON, "md:hidden md:group-focus-within/project:inline-flex md:group-hover/project:inline-flex md:[@media(hover:none)]:inline-flex")}
             aria-label="Upload files"
           >
-            <UploadIcon className="size-[15px] max-md:size-[18px]" />
+            <UploadIcon className="size-[15px]" />
           </Button>
           <Button
             ref={createButtonRef}
@@ -204,7 +204,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
             className={HEADER_ICON}
             aria-label="Create file"
           >
-            <FilePlusCornerIcon className="size-[15px] max-md:size-[18px]" />
+            <FilePlusCornerIcon className="size-[15px]" />
           </Button>
           <Button
             onClick={() => {
@@ -216,7 +216,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
             className={HEADER_ICON}
             aria-label="Create folder"
           >
-            <FolderPlusIcon className="size-[15px] max-md:size-[18px]" />
+            <FolderPlusIcon className="size-[15px]" />
           </Button>
           <Button
             onClick={() => {
@@ -227,7 +227,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
             className={HEADER_ICON}
             aria-label="Collapse all"
           >
-            <CopyMinusIcon className="size-[15px] max-md:size-[18px]" />
+            <CopyMinusIcon className="size-[15px]" />
           </Button>
         </div>
       </div>

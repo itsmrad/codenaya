@@ -15,7 +15,7 @@ export function PreviewAddress({ url, running, loadingLabel, waitingLabel }: {
 }) {
   return (
     <div className="flex-1 min-w-0 flex items-center gap-px">
-      <div className="mx-0 md:mx-1.5 flex-1 min-w-0 h-[34px] md:h-7 flex items-center px-3 bg-muted rounded-lg text-[12.5px] text-muted-foreground">
+      <div className="mx-0 md:mx-1.5 flex-1 min-w-0 h-[34px] md:h-7 flex items-center px-3 bg-muted rounded-sm text-[12.5px] text-muted-foreground">
         {running ? (
           <input aria-label="Preview address" readOnly value={url} onFocus={(event) => event.currentTarget.select()} className="w-full min-w-0 truncate bg-transparent font-mono outline-none" />
         ) : <span className="truncate">{loadingLabel ?? waitingLabel}</span>}

@@ -69,7 +69,7 @@ export const TreeItemWrapper = ({
 
   return (
     <ContextMenu>
-      <div className="flex w-full items-center">
+      <div className="relative">
         <ContextMenuTrigger asChild>
           <button
             ref={rowRef}
@@ -102,7 +102,7 @@ export const TreeItemWrapper = ({
             data-drop-target={dropTarget || undefined}
             className={cn(
               ROW,
-              "group min-w-0 flex-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+              "group text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
               item.type === "folder" && "text-foreground",
               isActive && "bg-accent font-semibold text-foreground hover:bg-accent",
               dropTarget && "bg-accent ring-2 ring-inset ring-ring",
@@ -123,7 +123,7 @@ export const TreeItemWrapper = ({
           type="button"
           aria-label={`Actions for ${item.name}`}
           aria-haspopup="menu"
-          className="mr-0.5 hidden size-11 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:grid"
+          className="absolute top-0 right-0 hidden size-11 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:grid"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
