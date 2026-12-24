@@ -119,6 +119,16 @@ describe("trimFileHistory", () => {
     const data = `${ref(1)}${"x".repeat(RESULT_HEAD_CHARS - 80)}\n${ref(2)}\n${payload}${ref(3)}`;
     const text = trimmedResult("db__get_keys", data);
     for (const n of [1, 2, 3]) expect(text.split(ref(n))).toHaveLength(2);
+    // No half ref is left at the end of the kept start.
+    expect(text.match(/\[env-ref:/g)).toHaveLength(3);
+  });
+
+  it("keeps the name of an env ref when it stands on the line before or after it", () => {
+    const key = (n: number) => `[env-ref:ref_${String(n).repeat(32)} secret]`;
+    const data = `${payload}{\n  "name": "anon_key",\n  "api_key": "${key(1)}"\n}\n${payload}{\n  "api_key": "${key(2)}",\n  "name": "service_role"\n}\n${payload}`;
+    const text = trimmedResult("db__get_keys", data);
+    expect(text).toContain(`"name": "anon_key",\n  "api_key": "${key(1)}"`);
+    expect(text).toContain(`"api_key": "${key(2)}",\n  "name": "service_role"`);
   });
 
   it.each(["openai", "anthropic"] as const)("preserves call/result pairing through the %s adapter", (provider) => {
