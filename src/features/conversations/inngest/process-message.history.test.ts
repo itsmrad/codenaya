@@ -34,7 +34,9 @@ let recentMessages: Stored[] = [];
 let conversationTitle = "Existing chat";
 let contextStartsAt: number | undefined;
 let olderRequests: () => unknown = () => [];
-let projectFiles: { _id: string; name: string; type: "file" | "folder"; parentId?: string }[] = [];
+// An app with a file of its own: a new one would get a design kit's note with its request.
+const OWN_FILES: { _id: string; name: string; type: "file" | "folder"; parentId?: string }[] = [{ _id: "readme", name: "README.md", type: "file" }];
+let projectFiles = OWN_FILES;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => ({ title: conversationTitle, contextStartsAt }),
@@ -278,13 +280,12 @@ describe("processMessage conversation history", () => {
       { _id: "f1", name: "src", type: "folder" },
     ];
     const request = await run();
-    projectFiles = [];
+    projectFiles = OWN_FILES;
 
     expect(String(request?.messages[0].content)).toMatch(/## Project files\n.*\nsrc\/\nsrc\/App\.tsx$/);
   });
 
   it("keeps the system prompt byte-identical across runs with different history", async () => {
-    projectFiles = [{ _id: "readme", name: "README.md", type: "file" }];
     recentMessages = conversation();
     const first = await run();
 

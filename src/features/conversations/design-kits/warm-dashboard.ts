@@ -8,7 +8,7 @@ export const warmDashboard: DesignKit = {
   themes: [
     STYLE_THEMES.daybreak,
     { light: ["#F8F2EE", "#FFFFFF", "#241512", "#6B5751", "#A32A2A", "#FFFFFF"], dark: ["#1A1110", "#291C1A", "#FBEFEB", "#C2A8A1", "#FF8E80", "#2A0B07"], fields: ["#FFB59E", "#F2C14B", "#EAD9CF"] },
-    { light: ["#F5F2E9", "#FFFFFF", "#1B1A16", "#5F5B50", "#1B1A16", "#FFD34D"], dark: ["#131210", "#201E1A", "#F5F2E9", "#AEA899", "#FFD34D", "#1B1A16"], fields: ["#FFD34D", "#FF9470", "#E2DCCB"] },
+    { light: ["#F5F4F1", "#FFFFFF", "#151513", "#5E5C55", "#D63A17", "#FFFFFF"], dark: ["#0E0E0D", "#1A1A18", "#F5F4EF", "#A9A79E", "#FF7A55", "#1B0A04"], fields: ["#FFD23F", "#FF6A45", "#9ADCF2"] },
   ],
   fonts: { heading: ["Bricolage Grotesque", [400, 500, 600, 700]] },
   radius: "1.25rem",
