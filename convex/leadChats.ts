@@ -63,6 +63,29 @@ export const create = mutation({
   },
 });
 
+/**
+ * Changes a lead's limits, never to fewer chats than it started. With no more
+ * credits than its chats used, no other run of them starts; one that is going
+ * keeps the limit it began with.
+ */
+export const setLimits = mutation({
+  args: { conversationId: v.id("conversations"), maxChats: v.number(), maxCredits: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { conversationId, maxChats, maxCredits }) => {
+    const identity = await verifyAuth(ctx);
+    const conversation = await ctx.db.get("conversations", conversationId);
+    if (!conversation) throw appError("NOT_FOUND", "This chat no longer exists.");
+    await getOwnedProject(ctx, conversation.projectId, identity.subject);
+    const { lead } = conversation;
+    if (!lead) throw appError("INVALID_ARGUMENT", "This chat leads no others.");
+    if (!areLeadLimits({ maxChats, maxCredits }) || maxChats < lead.started) {
+      throw appError("INVALID_ARGUMENT", `Set ${Math.max(1, lead.started)} to ${MAX_LEAD_CHATS} chats, which may use at least 1 credit.`);
+    }
+    await ctx.db.patch("conversations", conversationId, { lead: { ...lead, maxChats, maxCredits } });
+    return null;
+  },
+});
+
 /** The lead's limit and its chats, for its owner's screen. Null for any other chat. */
 export const overview = query({
   args: { conversationId: v.id("conversations") },

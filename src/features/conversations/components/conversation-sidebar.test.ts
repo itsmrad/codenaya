@@ -35,7 +35,8 @@ const chat = vi.hoisted(() => {
   });
   return {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
-    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
+    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string; lead?: object; startedBy?: string }[] | undefined,
+    files: undefined as { _id: string; name: string; type: "file" }[] | undefined,
     /** A bot's chat, open because the bots page picked it. */
     botChat: null as null | { _id: string; title: string; botId: string },
     renders: 0,
@@ -96,6 +97,10 @@ vi.mock("../hooks/use-conversations", () => ({
 vi.mock("@/features/projects/hooks/use-projects", async (original) => ({
   ...(await original<typeof import("@/features/projects/hooks/use-projects")>()),
   useProject: () => chat.project,
+}));
+vi.mock("@/features/projects/hooks/use-files", async (original) => ({
+  ...(await original<typeof import("@/features/projects/hooks/use-files")>()),
+  useFiles: () => chat.files,
 }));
 vi.mock("../hooks/use-message-queue", async (original) => ({
   ...(await original<typeof import("../hooks/use-message-queue")>()),
@@ -193,6 +198,7 @@ beforeEach(async () => {
   chat.goal = null;
   chat.stopGoal.mockClear();
   chat.project = undefined;
+  chat.files = undefined;
   chat.swarmEnabled = false;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
@@ -1756,6 +1762,37 @@ describe("while the project is being imported", () => {
     await render();
     expect(status()).toBeUndefined();
     expect(button("Send")).toBeTruthy();
+  });
+});
+
+describe("lead chats", () => {
+  const empty = async (lead?: object) => {
+    chat.project = { name: "hello", _creationTime: 1 };
+    chat.files = [{ _id: "f1", name: "page.tsx", type: "file" }];
+    chat.messages = [];
+    chat.conversations = [{ _id: "c1", title: "Chat", lead }];
+    await render();
+  };
+
+  it("offers a new one in an empty chat, but not in a lead chat or before the project has files", async () => {
+    await empty();
+    await act(async () => byText("New lead chat")[0].click());
+    await act(async () => void (await vi.waitFor(() => expect(document.querySelector("#lead-chats")).not.toBeNull())));
+    await empty({ maxChats: 3, started: 0, maxCredits: 20, creditsUsed: 0 });
+    expect(byText("New lead chat")).toHaveLength(0);
+    await empty();
+    chat.files = [];
+    await render();
+    expect(byText("New lead chat")).toHaveLength(0);
+  });
+
+  it("opens the lead from a chat it started", async () => {
+    chat.conversations = [{ _id: "c1", title: "Page", startedBy: "c2" }, { _id: "c2", title: "Shop" }];
+    await render();
+    const link = "Started by the lead chat “Shop”";
+    await act(async () => void (await vi.waitFor(() => expect(byText(link)).toHaveLength(1))));
+    await act(async () => byText(link)[0].click());
+    expect(useChatStore.getState().selectedConversations).toEqual({ p1: "c2" });
   });
 });
 

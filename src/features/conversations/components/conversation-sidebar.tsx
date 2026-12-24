@@ -107,6 +107,7 @@ const RestoreCheckpointDialog = dynamic(
 const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });
 const LeadChatDialog = dynamic(() => import("./lead-chat").then((mod) => mod.LeadChatDialog), { ssr: false });
 const LeadChatList = dynamic(() => import("./lead-chat").then((mod) => mod.LeadChatList), { ssr: false });
+const LeadLink = dynamic(() => import("./lead-chat").then((mod) => mod.LeadLink), { ssr: false });
 const GoalDialog = dynamic(() => import("./goal-dialog").then((mod) => mod.GoalDialog), { ssr: false });
 
 // One "Press Esc again" hint at a time.
@@ -814,6 +815,9 @@ export const ConversationSidebar = ({
         {activeConversationId && isLead && (
           <LeadChatList conversationId={activeConversationId} onSelect={(id) => selectConversation(projectId, id)} />
         )}
+        {activeConversation?.startedBy && (
+          <LeadLink leadId={activeConversation.startedBy} onSelect={(id) => selectConversation(projectId, id)} />
+        )}
         <ChatTranscript
           projectId={projectId}
           conversationId={activeConversationId}
@@ -829,6 +833,7 @@ export const ConversationSidebar = ({
                 starters={starters}
                 onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
                 onStartFromTask={files?.length ? () => setTasksOpen(true) : undefined}
+                onNewLead={files?.length && !isLead ? () => setLeadOpen(true) : undefined}
               >
                 {idOfPath.has(BRAND_FILE) && (
                   <MakeItMineCard

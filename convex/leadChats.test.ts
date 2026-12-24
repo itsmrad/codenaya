@@ -107,6 +107,41 @@ test("another user is refused, and so are a wrong limit and a wrong key", async 
   await expect(t.query(api.leadChats.forAgent, { internalKey: "wrong", messageId })).rejects.toThrow();
 });
 
+describe("changing the limits", () => {
+  const setLimits = (maxChats: number, maxCredits: number, subject = ALICE, conversationId = leadId) =>
+    as(subject).mutation(api.leadChats.setLimits, { conversationId, maxChats, maxCredits });
+
+  test("lets the lead start more, and keeps what it used", async () => {
+    await started("Page");
+    await started("Form");
+    await t.run((ctx) => ctx.db.patch("conversations", leadId, { lead: { maxChats: 2, started: 2, maxCredits: 10, creditsUsed: 11 } }));
+    expect(await start("Third")).toHaveProperty("refused");
+    await setLimits(3, 30);
+    expect(await overview()).toMatchObject({ maxChats: 3, started: 2, maxCredits: 30, creditsUsed: 11 });
+    expect(await start("Third")).toMatchObject({ left: 0 });
+  });
+
+  test("allows no fewer chats than are started; fewer credits stop what comes next", async () => {
+    await started("Page");
+    await started("Form");
+    await expect(setLimits(1, 10)).rejects.toThrow("2 to 10 chats");
+    await t.run((ctx) => ctx.db.patch("conversations", leadId, { lead: { maxChats: 3, started: 2, maxCredits: 10, creditsUsed: 5 } }));
+    await setLimits(3, 5);
+    expect(await start("Third")).toEqual({ refused: expect.stringContaining("5 credits") });
+  });
+
+  test("is for its owner, within the limits, and for lead chats alone", async () => {
+    await expect(setLimits(3, 10, BOB)).rejects.toThrow();
+    await expect(t.mutation(api.leadChats.setLimits, { conversationId: leadId, maxChats: 3, maxCredits: 10 })).rejects.toThrow();
+    for (const [chats, credits] of [[0, 10], [11, 10], [2.5, 10], [3, 0], [3, 1.5]]) await expect(setLimits(chats, credits)).rejects.toThrow();
+    const page = await started("Page");
+    await expect(setLimits(3, 10, ALICE, page)).rejects.toThrow("leads no others");
+    await t.run((ctx) => ctx.db.delete("conversations", page));
+    await expect(setLimits(3, 10, ALICE, page)).rejects.toThrow("no longer exists");
+    expect(await overview()).toMatchObject({ maxChats: 2, maxCredits: 10 });
+  });
+});
+
 test("a message to a lead always runs read-only, and never starts a goal", async () => {
   await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "completed" }));
   const send = (more: object) => t.mutation(api.messageQueue.send, {
