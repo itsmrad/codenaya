@@ -84,14 +84,18 @@ it("asks whether the preview still runs when its frame loads again, not on its f
 
 it("offers the install and start commands from the menu and on the failed start", async () => {
   mocks.results = { "projects:getById": {} };
-  const dialog = () => document.querySelector('[role="dialog"]')?.textContent;
+  // It loads on the first click.
+  const dialogOpens = () => vi.waitFor(async () => {
+    await act(async () => {});
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Save and restart");
+  });
   await render("about:blank");
   await act(async () => {
     document.querySelector('[aria-label="Refresh options"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) => one.textContent === "Install and start commands")!;
   await act(async () => item.click());
-  expect(dialog()).toContain("Save and restart");
+  await dialogOpens();
 
   await act(async () => root.unmount());
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -107,7 +111,7 @@ it("offers the install and start commands from the menu and on the failed start"
   expect(button()).toBeUndefined();
   await show("transient");
   await act(async () => button()!.click());
-  expect(dialog()).toContain("Save and restart");
+  await dialogOpens();
 });
 
 it("reloads only once the app says it cleared its saved data", async () => {

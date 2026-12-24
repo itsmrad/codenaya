@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Allotment } from "allotment";
 import {
@@ -33,7 +34,6 @@ import { useEsbuildRecovery } from "@/features/sandbox-preview/hooks/use-esbuild
 import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webcontainer";
 import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
-import { ProjectSetupDialog } from "./project-setup-dialog";
 import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
 import { logsAfterClear } from "@/features/sandbox-preview/utils/cleared-logs";
 import { PreviewPane, type PreviewPaneTab } from "@/features/sandbox-preview/components/preview-pane";
@@ -133,6 +133,11 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
+
+const ProjectSetupDialog = dynamic(
+  () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
+  { ssr: false },
+);
 
 const subscribeOrigin = () => () => {};
 
@@ -713,7 +718,7 @@ export const PreviewView = ({
 
   return (
     <div className="h-full flex flex-col bg-background">
-      <ProjectSetupDialog projectId={projectId} files={files} open={setupOpen} onOpenChange={setSetupOpen} />
+      {setupOpen && <ProjectSetupDialog projectId={projectId} files={files} open onOpenChange={setSetupOpen} />}
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
