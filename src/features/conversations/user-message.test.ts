@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { contextText, documentContext } from "./attached-documents";
 import { userMessageBlocks } from "./user-message";
 
 describe("userMessageBlocks", () => {
@@ -33,6 +34,21 @@ describe("userMessageBlocks", () => {
       { kind: "text", text: "Use this:" },
       { kind: "code", text: "const a = 1;" },
       { kind: "text", text: "Thanks" },
+    ]);
+  });
+
+  it.each(["# Setup\n\n```sh\nnpm i\n```\n\n> Then start it.", "An open fence:\n```\nnpm i"])(
+    "shows an attached Markdown file as one block: %j",
+    (file) => {
+      const blocks = userMessageBlocks(`${contextText(documentContext("README.md", file))}\n\nFollow this`);
+      expect(blocks.slice(1)).toEqual([{ kind: "code", text: file }, { kind: "text", text: "Follow this" }]);
+    },
+  );
+
+  it("shows a fence that is still open as code to the end", () => {
+    expect(userMessageBlocks("Use this:\n```ts\nconst a = 1;")).toEqual([
+      { kind: "text", text: "Use this:" },
+      { kind: "code", text: "const a = 1;" },
     ]);
   });
 
