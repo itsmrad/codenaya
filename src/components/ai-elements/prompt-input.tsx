@@ -97,7 +97,14 @@ export type PromptInputFile = FileUIPart & {
   id: string;
   /** Still to be made sendable (see `prepareFile`): it has no `url` yet and can't be submitted. */
   prepare?: () => Promise<File>;
+  /** What `url` shows, for a caller that keeps the files (see `fileState`). */
+  file?: File;
 };
+
+type PromptInputFileState = readonly [
+  PromptInputFile[],
+  (update: (previous: PromptInputFile[]) => PromptInputFile[]) => void,
+];
 
 export type AttachmentsContext = {
   files: PromptInputFile[];
@@ -454,7 +461,8 @@ export const PromptInputActionAddAttachments = ({
 
 export type PromptInputMessage = {
   text: string;
-  files: FileUIPart[];
+  /** With the id each has in `fileState`. */
+  files: (FileUIPart & { id?: string })[];
 };
 
 export type PromptInputProps = Omit<
@@ -478,6 +486,12 @@ export type PromptInputProps = Omit<
    * its concern. Ignored inside a PromptInputProvider, like the limits above.
    */
   prepareFile?: (file: File) => (() => Promise<File>) | null;
+  /**
+   * The files and their setter, for a caller that keeps them past this
+   * component. Otherwise they live and end with it. The setter must be stable
+   * for as long as it is about the same files.
+   */
+  fileState?: PromptInputFileState;
   onError?: (err: {
     code: "max_files" | "max_file_size" | "accept" | "prepare";
     message: string;
@@ -500,6 +514,7 @@ export const PromptInput = ({
   maxFileSize,
   takeFiles,
   prepareFile,
+  fileState,
   onError,
   onSubmit,
   children,
@@ -515,7 +530,8 @@ export const PromptInput = ({
   const submitting = useRef(false);
 
   // ----- Local attachments (only used when no provider)
-  const [items, setItems] = useState<PromptInputFile[]>([]);
+  const ownState = useState<PromptInputFile[]>([]);
+  const [items, setItems]: PromptInputFileState = fileState ?? ownState;
   const files = usingProvider ? controller.attachments.files : items;
 
   // Keep a ref to files for cleanup on unmount (avoids stale closure)
@@ -599,12 +615,13 @@ export const PromptInput = ({
             mediaType: file.type,
             filename: file.name,
             prepare,
+            file,
           });
         }
         return prev.concat(next);
       });
     },
-    [matchesAccept, maxFiles, maxFileSize, prepareFile, onError]
+    [matchesAccept, maxFiles, maxFileSize, prepareFile, onError, setItems]
   );
 
   // One at a time: a decoded phone photo is large. Removing the file, clearing
@@ -623,7 +640,7 @@ export const PromptInput = ({
         setItems((prev) =>
           prev.map((item) =>
             item.id === id
-              ? { ...item, url, mediaType: file.type, prepare: undefined }
+              ? { ...item, url, mediaType: file.type, prepare: undefined, file }
               : item
           )
         );
@@ -641,7 +658,7 @@ export const PromptInput = ({
     return () => {
       wanted = false;
     };
-  }, [preparing]);
+  }, [preparing, setItems]);
 
   const removeLocal = useCallback(
     (id: string) =>
@@ -652,7 +669,7 @@ export const PromptInput = ({
         }
         return prev.filter((file) => file.id !== id);
       }),
-    []
+    [setItems]
   );
 
   const clearLocal = useCallback(
@@ -665,7 +682,7 @@ export const PromptInput = ({
         }
         return [];
       }),
-    []
+    [setItems]
   );
 
   const addHere = usingProvider ? controller.attachments.add : addLocal;
@@ -747,16 +764,17 @@ export const PromptInput = ({
     };
   }, [add, globalDrop]);
 
+  const keepsFiles = !usingProvider && !fileState;
   useEffect(
     () => () => {
-      if (!usingProvider) {
+      if (keepsFiles) {
         for (const f of filesRef.current) {
           if (f.url) URL.revokeObjectURL(f.url);
         }
       }
     },
     // cleanup only on unmount; filesRef always current
-    [usingProvider]
+    [keepsFiles]
   );
 
   const handleChange: ChangeEventHandler<HTMLInputElement> = (event) => {
@@ -819,8 +837,8 @@ export const PromptInput = ({
     // Convert blob URLs to data URLs asynchronously
     const submittedIds = files.map((file) => file.id);
     Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- id is UI-only, not part of FileUIPart
-      files.map(async ({ id, ...item }) => {
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `file` and `prepare` are not for the caller
+      files.map(async ({ file, prepare, ...item }) => {
         if (item.url && item.url.startsWith("blob:")) {
           const dataUrl = await convertBlobUrlToDataUrl(item.url);
           // If conversion failed, keep the original blob URL
@@ -832,7 +850,7 @@ export const PromptInput = ({
         return item;
       })
     )
-      .then(async (convertedFiles: FileUIPart[]) => {
+      .then(async (convertedFiles) => {
         try {
           // Release once this submit has started: a later Enter may queue, and
           // the caller still blocks sending the same message twice.

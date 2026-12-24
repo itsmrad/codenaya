@@ -56,14 +56,14 @@ describe("chat drafts", () => {
     expect((await load()).readChatDraft(a)).toMatchObject({ text: "make it blue", unconfirmed: true });
   });
 
-  it("survive a reload, with code, elements and how many images were lost", async () => {
+  it("survive a reload, with code, elements and which images it had", async () => {
     drafts.setActiveChatDraft(a);
-    drafts.updateChatDraft(a, { text: "make it blue", imageCount: 2 });
+    drafts.updateChatDraft(a, { text: "make it blue", imageIds: ["i1", "i2"] });
     drafts.addChatContext(context);
     drafts.addChatElement(element);
 
     const restored = (await load()).readChatDraft(a);
-    expect(restored).toMatchObject({ text: "make it blue", contexts: [context], elements: [element], imageCount: 2 });
+    expect(restored).toMatchObject({ text: "make it blue", contexts: [context], elements: [element], imageIds: ["i1", "i2"] });
   });
 
   it("leave nothing in storage once empty", () => {
@@ -74,10 +74,10 @@ describe("chat drafts", () => {
 
   it("move into the first conversation, after anything already there", () => {
     const fresh = drafts.chatDraftKey("project_a", null);
-    drafts.updateChatDraft(fresh, { text: "typed early", imageCount: 1 });
+    drafts.updateChatDraft(fresh, { text: "typed early", imageIds: ["i1"] });
     drafts.updateChatDraft(a, { text: "saved" });
     drafts.adoptNewChatDraft("project_a", "conversation_1");
-    expect(drafts.readChatDraft(a)).toMatchObject({ text: "saved\ntyped early", imageCount: 1 });
+    expect(drafts.readChatDraft(a)).toMatchObject({ text: "saved\ntyped early", imageIds: ["i1"] });
     expect(drafts.readChatDraft(fresh).text).toBe("");
     // Nothing left to move, so a second call changes nothing.
     drafts.adoptNewChatDraft("project_a", "conversation_1");
@@ -86,7 +86,7 @@ describe("chat drafts", () => {
 
   it("get an unsent message back before what was typed since", () => {
     drafts.updateChatDraft(a, { text: "next thought" });
-    drafts.restoreChatDraft(a, { text: "not sent", contexts: [{ ...context, id: "c" }], elements: [], imageCount: 0 });
+    drafts.restoreChatDraft(a, { text: "not sent", contexts: [{ ...context, id: "c" }], elements: [], imageIds: [] });
     expect(drafts.readChatDraft(a)).toMatchObject({ text: "not sent\nnext thought", contexts: [context] });
   });
 

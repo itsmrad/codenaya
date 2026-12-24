@@ -97,7 +97,49 @@ describe.each(KITS)("%s", (name, kit) => {
   it("only uses fields it has, and stays a short read", () => {
     for (const [, field] of kit.code.matchAll(/(?:bg|text|fill)-field-(\d)/g)) expect(Number(field)).toBeLessThanOrEqual(kit.themes[0].fields.length);
     // About 4 characters a token.
-    for (const seed of SEEDS.slice(0, 5)) expect(designKitSection(name, seed).length).toBeLessThan(12_500);
+    for (const seed of SEEDS.slice(0, 5)) for (const words of ["", "our wedding", "a birthday"]) expect(designKitSection(name, seed, words).length).toBeLessThan(12_500);
+  });
+});
+
+describe("the invitation's drawings", () => {
+  const codes = (DESIGN_KITS.invitation as DesignKit).drawings!.map(({ code }) => code);
+  const { CAKE, TREE, HOUSE } = Object.assign({}, ...codes.map(load)) as unknown as Record<string, { still: ReactNode; spots: string[] }>;
+  const boxes = [...renderToString(CAKE.still).matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" class="fill-card"/g)].map(([, ...box]) => box.map(Number));
+  const leaves = [...renderToString(TREE.still).matchAll(/translate\((\d+) (\d+)\)/g)].map(([, x, y]) => [Number(x), Number(y)]);
+  // The things are about 33 around their spot.
+  const onCake = (x: number, y: number) => boxes.some(([left, top, width, height]) => x - 33 >= left && x + 33 <= left + width && y - 33 >= top && y + 33 <= top + height);
+  const onTree = (x: number, y: number) => [[-60, 0], [60, 0], [0, -60], [0, 60]].every(([dx, dy]) => leaves.some(([a, b]) => Math.hypot(x + dx - a, y + dy - b) < 40));
+
+  const [left, top, width, height] = renderToString(HOUSE.still).match(/d="M(\d+) (\d+)h(\d+)v(\d+)[^"]*" class="fill-card"/)!.slice(1).map(Number);
+  const onHouse = (x: number, y: number) => x - 33 >= left && x + 33 <= left + width && y - 40 >= top && y + 40 <= top + height;
+
+  it.each([["CAKE", CAKE, onCake], ["TREE", TREE, onTree], ["HOUSE", HOUSE, onHouse]] as const)("%s holds every one of its places, 80 apart", (_, { spots }, holds) => {
+    const places = spots.map((spot) => spot.split(" ").map(Number));
+    expect(places.length).toBeGreaterThanOrEqual(12);
+    expect(places.filter(([x, y]) => !holds(x, y))).toEqual([]);
+    expect(places.flatMap(([x, y], index) => places.slice(index + 1).filter(([a, b]) => Math.hypot(x - a, y - b) < 80))).toEqual([]);
+  });
+});
+
+describe("the invitation's one drawing", () => {
+  const given = (request: string) => [...designKitSection("invitation", "a", request).matchAll(/export const (CAKE|TREE|HOUSE)\b/g)].map(([, name]) => name);
+
+  it.each([
+    ["our wedding in June", "TREE"], ["Nora and Elias are getting married", "TREE"], ["engagement party", "TREE"], ["our wedding anniversary", "TREE"],
+    ["birthday party page with rsvp", "CAKE"], ["birthday party in the garden for a couple of friends", "CAKE"], ["10 year anniversary of our choir", "CAKE"],
+    ["invitation to our housewarming", "HOUSE"], ["street party with the neighbours", "HOUSE"], ["fundraiser for the school", "HOUSE"], ["a page for our guests", "HOUSE"], ["", "HOUSE"],
+    ["a party, not a birthday", "HOUSE"],
+  ])("for %j is %s, marked to be copied", (request, name) => {
+    expect(given(request)).toEqual([name]);
+    expect(designKitSection("invitation", "a", request)).toContain("drawing.tsx: copy this file as it is");
+  });
+
+  it("is code that parses, with nothing we ban", () => {
+    for (const { code } of (DESIGN_KITS.invitation as DesignKit).drawings!) {
+      expect(ts.transpileModule(code, { fileName: "drawing.tsx", reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.ReactJSX } }).diagnostics).toEqual([]);
+      expect(bannedStyles([{ path: "src/drawing.tsx", content: code }], "")).toEqual([]);
+      expect(browserReads(code)).toEqual([]);
+    }
   });
 });
 
@@ -233,7 +275,8 @@ describe("the kit a new app gets", () => {
   });
 
   it("asks for an outline first, and for a photo or type where a drawing would be bad", () => {
-    for (const [name] of KITS) {
+    for (const [name, { drawings }] of KITS) {
+      if (drawings) continue;
       expect(designKitSection(name, "a")).toContain("first the outline");
       expect(designKitSection(name, "a")).toContain("large type on a flat field");
     }
@@ -243,6 +286,7 @@ describe("the kit a new app gets", () => {
     expect(designKitSection(null, "a")).toBe("");
     expect(designKitNote(null, "a")).toBe("");
     expect(designKitNote("small-drawings", "a")).toContain("draw those things yourself");
+    expect(designKitNote("invitation", "a")).toContain("copy its file as it is, places included");
     expect(designKitSection("arcade", "a")).toContain("Only the user can change it: where their own words, references or bans");
   });
 });
