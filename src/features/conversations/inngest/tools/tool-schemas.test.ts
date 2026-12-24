@@ -11,6 +11,7 @@ import { createEditFileTool } from "./edit-file";
 import { createListFilesTool } from "./list-files";
 import { createLoadSkillTool } from "./load-skill";
 import { createReadFilesTool } from "./read-files";
+import { createReportGoalTool } from "./report-goal";
 import { createRenameFileTool } from "./rename-file";
 import { createScaffoldViteAppTool } from "./scaffold-vite-app";
 import { createScrapeUrlsTool } from "./scrape-urls";
@@ -37,6 +38,7 @@ const agentTools: Tool.Any[] = [
   createCheckBuildTool(opts),
   createScrapeUrlsTool(),
   createSetEnvVarFromRefTool({ ...opts, messageId: "m1" as Id<"messages"> }),
+  createReportGoalTool({ internalKey: "k", messageId: "m1" as Id<"messages"> }),
   createLoadSkillTool({ skills: [{ name: "s", description: "d", body: "b", source: "builtin" }] }),
 ];
 

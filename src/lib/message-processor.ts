@@ -20,6 +20,8 @@ interface ProcessMessageDispatchInput {
   model?: AgentModelChoice;
   /** Plan mode (#120): no write tools. Swarm: an orchestrator with parallel workers. Omitted means build. */
   mode?: MessageMode;
+  /** This run is a round of that goal. */
+  goalId?: Id<"chatGoals">;
   /** Inngest runs an event id once per 24 hours, so a send that may be a repeat names its own. */
   eventId?: string;
 }
@@ -47,6 +49,7 @@ export async function dispatchProcessMessage(
         ? { keyId: input.model.keyId, modelId: input.model.modelId }
         : undefined,
       mode: input.mode,
+      ...(input.goalId ? { goalId: input.goalId } : {}),
     },
   });
 

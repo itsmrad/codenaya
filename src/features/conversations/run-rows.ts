@@ -54,6 +54,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   setEnvVarFromRef: { running: "Setting env", done: "Set env" },
   loadSkill: { running: "Loading skill", done: "Used skill" },
   delegateTasks: { running: "Delegating", done: "Delegated" },
+  reportGoal: { running: "Checking the goal", done: "Checked the goal" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
   checkBuild: { running: "Checking build", done: "Checked build" },
 };

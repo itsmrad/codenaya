@@ -19,6 +19,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
+import { stopGoal } from "./chatGoals";
 import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
@@ -177,6 +178,8 @@ export const updateMessageContent = mutation({
     stoppedByLimit: v.optional(v.literal(true)),
     /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
     buildUnchecked: v.optional(v.literal(true)),
+    /** What a goal's round did, when the run got to its end. */
+    goalRound: v.optional(v.object({ wroteFiles: v.boolean(), verified: v.boolean(), buildFailed: v.boolean() })),
   },
   // Whether a message waits for this run's end and may start now (ADR 0020).
   returns: v.boolean(),
@@ -204,7 +207,7 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
-    }, args.buildUnchecked);
+    }, { buildUnchecked: args.buildUnchecked, stoppedByLimit: args.stoppedByLimit, goalRound: args.goalRound });
     return !botRun && (await queueGoesOn(ctx, message.projectId));
   },
 });
@@ -258,7 +261,11 @@ export const updateMessageStatus = mutation({
         // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
-        else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        else {
+          // Its next round may have left the queue already.
+          if (message.goalId) await stopGoal(ctx, message.goalId, QUEUE_PAUSES.cancelled);
+          await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        }
       }
       return;
     }

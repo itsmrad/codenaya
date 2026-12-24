@@ -22,6 +22,7 @@ import { FIX_PROMPT_START } from "@/features/sandbox-preview/utils/app-error";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { GOAL_ACTIVE_CODE, GOAL_ACTIVE_ERROR, type GoalLimits } from "../goal";
 import { type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
 import { type MessageMode, PLAN_MODE } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
@@ -76,9 +77,11 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   source?: "fix";
   /** During this chat's run: goes into its work, or waits for its end (the default). */
   delivery?: Delivery;
+  /** Starts a goal with these limits: this message is its text and first round. */
+  goal?: GoalLimits;
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
-  const { conversationId, message, model, images, elements, mode, source, delivery } = input;
+  const { conversationId, message, model, images, elements, mode, source, delivery, goal } = input;
 
   if (detectCredential(message).detected) {
     return NextResponse.json(
@@ -170,6 +173,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       ...(model ? { model: typeof model === "string" ? { modelId: model } : model } : {}),
       ...(source ? { source } : {}),
       ...(delivery === "steer" ? { steer: true } : {}),
+      ...(goal ? { goal } : {}),
       ...(queued ? { queued } : {}),
       ...started,
     });
@@ -201,7 +205,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       await promoRun.refund();
       return notStarted(sent) ?? queueChanged();
     }
-    const { messageId } = sent;
+    const { messageId, goalId } = sent;
 
     // Again: a bot may have started since the first stop. From here on none can, because the
     // project has a processing message. If this fails, the send must not run beside that bot.
@@ -219,6 +223,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       message: content,
       model: runModel,
       mode,
+      goalId,
     });
 
     if (!dispatch) {
@@ -256,6 +261,8 @@ const notStarted = (sent: (typeof api.messageQueue.send)["_returnType"]) => {
       return NextResponse.json({ success: true, queued: true, queuedId: sent.queuedId });
     case "full":
       return NextResponse.json({ error: QUEUE_FULL_ERROR, code: "queue_full" }, { status: 409 });
+    case "goal":
+      return NextResponse.json({ error: GOAL_ACTIVE_ERROR, code: GOAL_ACTIVE_CODE }, { status: 409 });
     case "gone":
       return queueChanged();
   }

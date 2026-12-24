@@ -10,6 +10,7 @@ import {
 
 import { modelChoiceSchema } from "@/features/ai-providers/server/resolve-run-model";
 import { MAX_CHAT_IMAGES } from "@/features/conversations/chat-images";
+import { MAX_GOAL_LENGTH, areGoalLimits } from "@/features/conversations/goal";
 import { DELIVERIES } from "@/features/conversations/message-queue";
 import {
   MAX_SELECTED_ELEMENTS,
@@ -35,7 +36,12 @@ const requestSchema = z.object({
   source: z.literal("fix").optional(),
   // During this chat's run: read by it at its next turn, or sent after it. Without it, after (ADR 0020).
   delivery: z.enum(DELIVERIES).optional(),
-});
+  // Work until a goal is reached: `message` is the goal, and these are the user's limits.
+  goal: z.object({ maxRounds: z.number(), maxCredits: z.number() }).refine(areGoalLimits).optional(),
+}).refine(({ goal, message, mode, images, elements, delivery }) =>
+  // Build only, and nothing the next rounds wouldn't have.
+  !goal || (message.trim() !== "" && message.length <= MAX_GOAL_LENGTH && !mode && !images?.length && !elements?.length && delivery !== "steer"),
+  { path: ["goal"] });
 
 export async function POST(request: Request) {
   const { userId, unauthorized } = await requireUserId();
