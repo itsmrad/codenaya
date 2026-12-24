@@ -45,7 +45,7 @@ export function SiteHeader({ name, links, action }: { name: string; links: { hre
     <header className="mx-auto flex w-full max-w-[1360px] items-center gap-7 px-5 py-5 whitespace-nowrap md:px-11">
       <a href="#" className="mr-auto min-w-0 text-2xl font-bold tracking-tight">{name}</a>
       <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</nav>
-      {action && <a href={action.href} className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 font-semibold text-primary-foreground">{action.label}</a>}
+      {action && <a href={action.href} className="inline-flex h-11 items-center gap-2 rounded-[calc(var(--radius)*2)] bg-primary px-5 font-semibold text-primary-foreground">{action.label}</a>}
     </header>
   );
 }`;

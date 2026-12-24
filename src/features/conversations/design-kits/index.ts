@@ -19,6 +19,7 @@ import { plainNumbers } from "./plain-numbers";
 import { quietLuxury } from "./quiet-luxury";
 import { ribbonRows } from "./ribbon-rows";
 import { smallDrawings } from "./small-drawings";
+import { softwareSite } from "./software-site";
 import { stepList } from "./step-list";
 import { warmDashboard } from "./warm-dashboard";
 
@@ -42,12 +43,15 @@ export const DESIGN_KITS = {
   "living-scene": livingScene,
   "photo-names": photoNames,
   "plain-numbers": plainNumbers,
+  "software-site": softwareSite,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 /** Kits that suit nearly any app, for a subject no kit knows. */
 const ANY_APP: DesignKitName[] = ["warm-dashboard", "night-lime", "colour-blocks", "small-drawings"];
+/** The same for a website whose subject no kit knows. */
+const ANY_SITE: DesignKitName[] = ["drawn-site", "software-site"];
 /** Looks a user can name that no kit has: the recipes in STYLE_GUIDE cover those. A new kit for one takes its word out here. */
 const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk)\b/i;
 
@@ -79,7 +83,7 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
   const asked = best(({ asked: pattern }) => (pattern && asks(words, new RegExp(pattern.source, "i")) ? 1 : 0));
   const suited = best(({ subject }) => hits(words, subject));
   const both = asked.filter((name) => suited.includes(name));
-  const choice = [both, asked, suited, site ? (["drawn-site"] as const) : ANY_APP].find((names) => names.length > 0)!;
+  const choice = [both, asked, suited, site ? ANY_SITE : ANY_APP].find((names) => names.length > 0)!;
   return choice[hash(seed) % choice.length];
 };
 
@@ -147,7 +151,7 @@ Only the user can change it: where their own words, references or bans, the proj
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
 2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words. Every DRAW HERE comment is a place you fill with this app's own things; none may stay empty.
    How to draw: first the outline, one closed dark shape that people name without colour or label (a loaf: long, domed, flat below); then at most 3 details, all inside that outline. Never a blob with a stroke on it.
-   Food, people and animals are hard to draw. Use a real photo of that very thing in the same place and size, if you have one that works: from the user, a page you read, or createImage. A random stock photo is none. Without one, set its name in large type on a flat field. Never leave a bad drawing in. Keep the sizes, spacing, field colours and few boxes. Add the imports. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
+   Food, people and animals are hard to draw. Use a real photo of that very thing in the same place and size, if you have one that works: from the user, a page you read, or createImage. A random stock photo is none. Without one, set its name in large type on a flat field. Never leave a bad drawing in. Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
 3. Build the rest of the app in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):

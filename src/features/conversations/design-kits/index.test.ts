@@ -88,6 +88,9 @@ describe("the kit a new app gets", () => {
     for (const words of ["website for my business", "landing page for my saas", "landing page for my habit tracker", "a professional website", "web page for my dentist, clean and compact"]) {
       for (const name of picks(words)) expect(sites, words).toContain(name);
     }
+    expect(picks("website for my business")).toEqual(new Set(["drawn-site", "software-site"]));
+    for (const words of ["landing page for my saas", "website for our design agency", "a waitlist for my new AI tool"]) expect(picks(words), words).toEqual(new Set(["software-site"]));
+    for (const words of ["software for invoices", "an app for my startup", "website for a bakery"]) expect(picks(words), words).not.toContain("software-site");
     expect(picks("website to track my habits")).toContain("ribbon-rows");
     expect(picks("revenue and churn dashboard")).not.toContain("drawn-site");
   });
