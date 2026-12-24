@@ -17,7 +17,8 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
 import { useUpdateBot } from "../hooks/use-bots";
-import { FAILURES_TO_DISABLE, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { FAILURES_TO_DISABLE, handoffsPaused, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { HANDOFFS_PAUSED } from "../refusals";
 import { createRunPress, deleteBot, requestError } from "../requests";
 import { BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
 import { ScheduleStatus } from "./bot-schedule";
@@ -34,6 +35,8 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   // Kept with the bot's version, so editing or switching the bot clears it.
   const [refusal, setRefusal] = useState<{ reason: string; version: number } | null>(null);
   const reason = refusal?.version === bot.updatedAt ? refusal.reason : null;
+  const [allowing, setAllowing] = useState(false);
+  const runButton = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLLIElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   // A quick answer can come before the dialog has handed focus back.
@@ -56,6 +59,21 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
     } catch (error) {
       toast.error(convexErrorMessage(error, "Unable to change the bot"));
     }
+  };
+
+  // Any update ends the pause, so this one changes nothing.
+  const allowHandoffs = async (pressed: Element) => {
+    if (allowing) return;
+    setAllowing(true);
+    try {
+      await updateBot({ botId: bot._id });
+      // The button goes with the pause.
+      if (document.activeElement === pressed || document.activeElement === document.body) runButton.current?.focus();
+      toast.success(`Other bots can hand work to ${bot.name} again`);
+    } catch (error) {
+      toast.error(convexErrorMessage(error, "Unable to allow hand-offs"));
+    }
+    setAllowing(false);
   };
 
   const remove = async () => {
@@ -104,6 +122,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
         </label>
         <div className="flex items-center gap-1">
           <Button
+            ref={runButton}
             variant="outline"
             size="sm"
             onClick={() => void run()}
@@ -150,6 +169,23 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
       </div>
 
       <ScheduleStatus bot={bot} />
+
+      {handoffsPaused(bot) && (
+        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warning-surface px-3 py-2">
+          <p className="min-w-0 flex-1 basis-60 text-sm text-warning">{HANDOFFS_PAUSED}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={(event) => void allowHandoffs(event.currentTarget)}
+            aria-disabled={allowing}
+            aria-label={`Allow hand-offs again: ${bot.name}`}
+            className="aria-disabled:opacity-50"
+          >
+            {allowing && <Spinner />}
+            Allow hand-offs again
+          </Button>
+        </div>
+      )}
 
       {reason ? (
         <p role="alert" className="basis-full rounded-md bg-warning-surface px-3 py-2 text-sm text-warning">

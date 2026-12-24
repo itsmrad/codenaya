@@ -8,8 +8,10 @@ import { useProjectSkills } from "@/features/skills/hooks/use-skills";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { BotForm } from "../form";
+import { handoffsPaused } from "../limits";
+import type { BotView } from "./bot-row";
 
-/** The editor's tick lists: tools, and the project's connections and skills. */
+/** The editor's tick lists: tools, the project's connections and skills, and the bots to hand work to. */
 
 export const CheckList = ({
   heading,
@@ -52,6 +54,41 @@ const withStalePicks = (options: { value: string; label: string; note?: string }
     .filter((value) => !options.some((option) => option.value === value))
     .map((value) => ({ value, label: "Removed item", note: "No longer in this project" })),
 ];
+
+/** `others` are the project's other bots. A pick that is gone isn't listed; saving leaves it out. */
+export const HandoffPicks = ({
+  others,
+  picked,
+  onChange,
+}: {
+  others: BotView[];
+  picked: BotForm["handoffBotIds"];
+  onChange: (picked: BotForm["handoffBotIds"]) => void;
+}) => (
+  <FieldSet className="gap-1">
+    <FieldLegend variant="label" className="mb-0">Hand work on to</FieldLegend>
+    <FieldDescription>
+      A run that completes can start one of the bots you tick and tell it what to do. That bot starts by itself and
+      spends on its own limits.
+    </FieldDescription>
+    {others.length === 0 ? (
+      <FieldDescription>This project has no other bot yet.</FieldDescription>
+    ) : (
+      <CheckList
+        options={others.map((bot) => ({
+          value: bot._id,
+          label: bot.name,
+          note: handoffsPaused(bot)
+            ? "Paused: it gets no work until you allow hand-offs again"
+            : bot.enabled ? undefined : "Off: it gets no work until you switch it on",
+        }))}
+        picked={picked}
+        // Ids come from the options; the server checks them.
+        onChange={(ids) => onChange(ids as BotForm["handoffBotIds"])}
+      />
+    )}
+  </FieldSet>
+);
 
 export const ProjectPicks = ({
   projectId,
