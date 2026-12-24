@@ -63,7 +63,7 @@ test.describe("file explorer", () => {
         await user.mutation(api.files.createFile, { projectId, name: rootName, content: "" });
 
         await page.goto(`/projects/${projectId}?engine=webcontainer`);
-        await page.getByRole("button", { name: "Code", exact: true }).click();
+        await page.getByRole("tab", { name: "Code", exact: true }).click();
         const explorer = page.getByTestId("file-explorer");
         for (const name of ["one", "two", "three"]) {
           await explorer.getByRole("button", { name, exact: true }).tap();
