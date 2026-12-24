@@ -376,7 +376,7 @@ export const ConnectApiKeyForm = ({
                   </span>
                 ))}
                 {remaining > 0 && (
-                  <span className="inline-flex items-center px-1 py-0.5 text-[10px] text-muted-foreground/70">
+                  <span className="inline-flex items-center px-1 py-0.5 text-[10px] text-muted-foreground">
                     +{remaining} more
                   </span>
                 )}
