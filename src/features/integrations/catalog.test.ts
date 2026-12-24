@@ -42,6 +42,24 @@ it("requests beehiiv read access without allowlisting unverified tools", () => {
   expect(beehiiv.readOnlyTools).toEqual([]);
 });
 
+describe("key connections for Supabase, Neon and Linear", () => {
+  it.each(["supabase", "neon", "linear"])("offers %s an API key as a Bearer header, with a hint", (id) => {
+    const provider = getProvider(id)!;
+    expect(provider.authModes).toEqual(["oauth", "api_key"]);
+    expect(provider.apiKey).toMatchObject({ header: "Authorization", valuePrefix: "Bearer " });
+    expect(provider.apiKey?.hint).toBeTruthy();
+  });
+
+  it("lists Supabase's feedback and notebook groups, with their writes always asking", () => {
+    const supabase = getProvider("supabase")!;
+    expect(supabase.scopeOptions?.features?.filter(({ enabledByDefault }) => enabledByDefault).map(({ id }) => id))
+      .toEqual(expect.arrayContaining(["feedback", "notebooks"]));
+    expect(supabase.destructiveTools).toEqual(expect.arrayContaining(
+      ["create_notebook", "run_notebook", "delete_notebook", "submit_feedback", "delete_feedback"],
+    ));
+  });
+});
+
 describe("providers hidden until a payment provider is chosen", () => {
   it("leaves Stripe out of the visible list and keeps every other provider", () => {
     const visible = listVisibleProviders().map(({ id }) => id);
