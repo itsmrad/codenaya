@@ -341,11 +341,16 @@ describe("the ending", () => {
     expect((await s.message())?.steps?.at(-1)).toMatchObject(partial("Next, the", 2));
   });
 
-  test("the kept text is cut like other thinking rows, and never inside an emoji", async () => {
+  test("keeps all of the text that was on screen, also at its longest beside a full trail", async () => {
     const s = await setup();
-    await s.write("x".repeat(1_999) + "🙂 and more");
+    // Three bytes a character, the most there is.
+    await s.record(Array.from({ length: 140 }, (_, i) => ({ id: `t-${i}`, kind: "thinking" as const, text: "語".repeat(2_000), status: "done" as const, startedAt: START })));
+    const text = "語".repeat(MAX_LIVE_TEXT);
+    await s.write(text);
     await s.stop();
-    expect((await s.message())?.steps?.[0].text).toBe("x".repeat(1_999));
+    const message = await s.message();
+    expect(message?.steps?.at(-1)?.text).toBe(text);
+    expect(new TextEncoder().encode(JSON.stringify(message)).length).toBeLessThan(1_000_000);
   });
 
   test("says that the kept text is only the end of a longer one", async () => {

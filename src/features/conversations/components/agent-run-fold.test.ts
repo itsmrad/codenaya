@@ -19,8 +19,8 @@ const steps = [
 
 let root: Root;
 let host: HTMLElement;
-const show = (status: "processing" | "completed") =>
-  act(async () => root.render(createElement(AgentRun, { steps, status, startedAt: 0, completedAt: 1_000 })));
+const show = (status: "processing" | "completed", shown = steps) =>
+  act(async () => root.render(createElement(AgentRun, { steps: shown, status, startedAt: 0, completedAt: 1_000 })));
 const button = (name: RegExp) => [...host.querySelectorAll("button")].find((el) => name.test(el.textContent ?? ""))!;
 const click = (name: RegExp) => act(async () => button(name).click());
 
@@ -59,4 +59,30 @@ it("folds shortly after the run ends, unless the user opened it first", async ()
   await click(/^Worked for/);
   await act(async () => vi.advanceTimersByTimeAsync(700));
   expect(button(/^Worked for/).getAttribute("aria-expanded")).toBe("true");
+});
+
+it("keeps reasoning the user has open in view when the next step ends", async () => {
+  const thought: AgentStep = { id: "t", kind: "thinking", text: "Look at a.ts first.", status: "done", startedAt: 0 };
+  const running = tool("a", "readFiles", "a.ts", { status: "running", endedAt: undefined });
+  await show("processing", [thought, running]);
+  await click(/^Thought/);
+  await show("processing", [thought, steps[0]]);
+  expect(host.textContent).toContain("Look at a.ts first.");
+  await click(/^Read 1 file/);
+  expect(host.textContent).not.toContain("Look at a.ts first.");
+
+  // Closed again before the step ends: folded like any other work.
+  await act(async () => root.render(null));
+  await show("processing", [thought, running]);
+  await click(/^Thought/);
+  await click(/^Thought/);
+  await show("processing", [thought, steps[0]]);
+  expect(button(/^Read 1 file/).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("keeps work the user unfolded open when a long run drops its first steps", async () => {
+  await show("processing");
+  await click(/^Changed 1 file/);
+  await show("processing", [...steps.slice(1), tool("d", "updateFile", "d.ts")]);
+  expect(button(/^Changed 2 files/).getAttribute("aria-expanded")).toBe("true");
 });

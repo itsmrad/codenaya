@@ -157,6 +157,9 @@ describe("processMessage when a reply hits the output limit", () => {
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1].messages.at(-1))).toContain(OUTPUT_LIMIT_NOTE);
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: "Done." });
+    // The user read it live, so it stays: recorded once, though the run is replayed, as its live text goes.
+    const records = mutationArgs("system:upsertMessageSteps").filter(({ steps }) => JSON.stringify(steps).includes(PARTIAL));
+    expect(records).toMatchObject([{ endedTurn: 0, steps: [{ id: "words-final-0", words: true, text: PARTIAL }, { id: TURN_HEARTBEAT_ID }] }]);
   });
 
   it("stops retrying after MAX_CUT_OFF_RETRIES cut-off replies", async () => {
