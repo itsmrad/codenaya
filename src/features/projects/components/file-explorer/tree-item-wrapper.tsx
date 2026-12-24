@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { LockIcon, MoreHorizontalIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/context-menu";
 
 import { entryFocusKey, useExplorerFocusTarget } from "./focus";
+import { useUploadTarget } from "./upload-context";
 import { getItemPadding } from "./constants";
 import { api } from "../../../../../convex/_generated/api";
 import { Doc } from "../../../../../convex/_generated/dataModel";
@@ -56,6 +58,8 @@ export const TreeItemWrapper = ({
   onCreateFolder?: () => void;
 }) => {
   const rowRef = useExplorerFocusTarget(item._id);
+  const upload = useUploadTarget();
+  const [dropTarget, setDropTarget] = useState(false);
   const setLocked = useMutation(api.files.setLocked);
   // #307: locks stop AI edits only; the user can still edit by hand.
   const toggleLock = () =>
@@ -78,9 +82,28 @@ export const TreeItemWrapper = ({
                 onRename?.();
               }
             }}
+            onDragOver={(e) => {
+              if (item.type !== "folder" || ![...e.dataTransfer.types].includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = "copy";
+              setDropTarget(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget(false);
+            }}
+            onDrop={(e) => {
+              if (item.type !== "folder" || ![...e.dataTransfer.types].includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setDropTarget(false);
+              upload?.dropFiles(e.dataTransfer, item._id);
+            }}
+            data-drop-target={dropTarget || undefined}
             className={cn(
               "group flex min-w-0 flex-1 items-center gap-1 w-full h-5.5 hover:bg-accent/30 outline-none focus:ring-1 focus:ring-inset focus:ring-ring pointer-coarse:h-11",
               isActive && "bg-accent/30",
+              dropTarget && "bg-accent ring-2 ring-inset ring-ring",
             )}
             style={{ paddingLeft: getItemPadding(level, item.type === "file") }}
           >
@@ -127,6 +150,12 @@ export const TreeItemWrapper = ({
               className="text-sm pointer-coarse:min-h-11"
             >
               New Folder...
+            </ContextMenuItem>
+            <ContextMenuItem
+              onClick={() => upload?.pickFiles(item._id)}
+              className="text-sm pointer-coarse:min-h-11"
+            >
+              Upload files
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>

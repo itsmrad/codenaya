@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { WebContainer, WebContainerProcess } from "@webcontainer/api";
 
 import { buildFileTree } from "@/features/webcontainer-preview/utils/file-tree";
-import { removeStaleFiles, writeProjectFiles } from "@/features/webcontainer-preview/utils/sync-files";
+import { createContainerSync } from "@/features/webcontainer-preview/utils/sync-files";
 import {
   WEBCONTAINER_VITE_PINS,
   pinViteForWebContainer,
 } from "@/features/webcontainer-preview/utils/vite-pin";
 import { injectPreviewBridge } from "@/features/sandbox-preview/utils/preview-bridge";
 import { serialiseDotenv } from "@/features/integrations/dotenv";
-import { buildFlatFileList } from "@/features/sandbox-preview/utils/file-tree";
+import { buildBinaryFileList, buildFlatFileList } from "@/features/sandbox-preview/utils/file-tree";
 import {
   NOTHING_TO_PREVIEW,
   STATIC_SERVE_COMMAND,
@@ -21,11 +21,8 @@ import { Doc } from "../../../../convex/_generated/dataModel";
 // Singleton WebContainer instance
 let webcontainerInstance: WebContainer | null = null;
 let bootPromise: Promise<WebContainer> | null = null;
-/** Project files this page put in that instance, so it can remove those the project drops. */
-const mountedPaths = new Set<string>();
-/** Runs boot cleanup and syncs in order, so a late removal can't undo a newer write. */
-let fsQueue: Promise<void> = Promise.resolve();
-const queueFs = (task: () => Promise<void>) => (fsQueue = fsQueue.then(task).catch(() => {}));
+/** Knows the project files this page put in that instance, so it can remove those the project drops. */
+const containerSync = createContainerSync();
 
 const getWebContainer = async (): Promise<WebContainer> => {
   if (webcontainerInstance) {
@@ -115,10 +112,11 @@ export const useWebContainer = ({
 
         const fileTree = buildFileTree(files);
         const flatFiles = buildFlatFileList(files);
+        const binaryFiles = buildBinaryFileList(files);
         // Restart reuses the instance, and `mount` only adds to it.
-        await queueFs(() => removeStaleFiles(container.fs, flatFiles, mountedPaths));
-        for (const file of flatFiles) mountedPaths.add(file.path);
+        await containerSync.prepare(container.fs, flatFiles, binaryFiles);
         await container.mount(fileTree);
+        await containerSync.copyPictures(container.fs);
         // Reports the app's runtime errors to the IDE (#223); only the mounted copy changes.
         const rootIndex = files.find((file) => file.name === "index.html" && !file.parentId);
         if (rootIndex?.content) {
@@ -237,7 +235,9 @@ export const useWebContainer = ({
       const flatFiles = buildFlatFileList(files).map((file) =>
         file.path === "index.html" ? { ...file, content: injectPreviewBridge(file.content) } : file,
       );
-      queueFs(() => writeProjectFiles(container.fs, flatFiles, mountedPaths));
+      void containerSync
+        .writeText(container.fs, flatFiles, buildBinaryFileList(files))
+        .then(() => containerSync.copyPictures(container.fs));
     }, 500);
 
     return () => clearTimeout(timeoutId);

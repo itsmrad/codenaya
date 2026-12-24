@@ -20,12 +20,12 @@ vi.mock("./tree", () => ({ Tree: () => null }));
 
 it("keeps all explorer header actions visible without hover", () => {
   const html = renderToStaticMarkup(
-    createElement(FileExplorer, { projectId: "project" as Id<"projects"> }),
+    createElement(FileExplorer, { projectId: "project" as Id<"projects">, upload: async () => {} }),
   );
   const actions = html.match(/<div class="([^"]*group-hover\/project:opacity-100[^"]*)">([\s\S]*?)<\/div>/);
 
   expect(actions?.[1]).toContain("[@media(hover:none)]:opacity-100");
-  for (const label of ["Create file", "Create folder", "Collapse all"]) {
+  for (const label of ["Upload files", "Create file", "Create folder", "Collapse all"]) {
     expect(actions?.[2]).toContain(`aria-label="${label}"`);
   }
 });

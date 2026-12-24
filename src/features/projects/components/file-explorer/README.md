@@ -13,6 +13,7 @@ Render `<FileExplorer>` once inside the IDE layout's left sidebar whenever a pro
 | Prop        | Type               | Required | Description                                      |
 |-------------|-------------------|----------|--------------------------------------------------|
 | `projectId` | `Id<"projects">`   | yes      | Convex document ID for the project to display.   |
+| `upload`    | `FileUploads["upload"]` | yes | From `useFileUpload` in the project view, so an upload outlives this panel. |
 
 ### Internal sub-components (not imported directly)
 
@@ -46,12 +47,14 @@ The component tree uses these hooks internally; you can also import them elsewhe
 
 ```tsx
 import { FileExplorer } from "@/features/projects/components/file-explorer";
+import { useFileUpload } from "@/features/projects/hooks/use-file-upload";
 import { Id } from "@/convex/_generated/dataModel";
 
 export function IDESidebar({ projectId }: { projectId: Id<"projects"> }) {
+  const { upload } = useFileUpload(projectId);
   return (
     <aside className="w-64 border-r overflow-y-auto">
-      <FileExplorer projectId={projectId} />
+      <FileExplorer projectId={projectId} upload={upload} />
     </aside>
   );
 }

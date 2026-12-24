@@ -2,7 +2,7 @@ import { FileSystemTree } from "@webcontainer/api";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
 
-type FileDoc = Doc<"files">;
+type FileDoc = Doc<"files"> & { storageUrl?: string | null };
 
 /**
  * Convert flat Convex files to nested FileSystemTree for WebContainer

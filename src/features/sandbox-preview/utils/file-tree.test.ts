@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { getChangedFiles, getRemovedPaths, isRemovablePath } from "./file-tree";
+import { buildBinaryFileList, getChangedFiles, getRemovedPaths, isRemovablePath } from "./file-tree";
+
+describe("buildBinaryFileList", () => {
+  it("lists a stored file with its download URL", () => {
+    const folder = { _id: "dir", name: "public", type: "folder" } as never;
+    const logo = {
+      _id: "logo",
+      name: "logo.png",
+      type: "file",
+      parentId: "dir",
+      storageId: "blob",
+      storageUrl: "https://storage.example/logo",
+    } as never;
+    expect(buildBinaryFileList([folder, logo])).toEqual([
+      { path: "public/logo.png", url: "https://storage.example/logo" },
+    ]);
+  });
+});
 
 describe("getChangedFiles", () => {
   const synced = new Map([
