@@ -60,6 +60,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   saveNotes: { running: "Saving notes", done: "Saved notes" },
   suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
   checkBuild: { running: "Checking build", done: "Checked build" },
+  trySetup: { running: "Trying the install and start commands", done: "Tried the install and start commands" },
 };
 
 const toolLabels = (tool = ""): ToolLabels => {

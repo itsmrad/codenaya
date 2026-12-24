@@ -58,7 +58,7 @@ import {
   SandboxConfigError,
   SandboxRateLimitError,
 } from "@/features/sandbox-preview/server/provider/types";
-import { recordSandboxRunning } from "@/features/sandbox-preview/server/record-sandbox-running";
+import { recordSandboxRunning, recordSetupWorked } from "@/features/sandbox-preview/server/record-sandbox-running";
 import {
   REVOKED_RUNTIME_MESSAGE,
   RuntimeAdmissionError,
@@ -88,7 +88,6 @@ import {
   DevServerStartError,
   PROXY_SCRIPT_PATH,
   installWithDevServerStopped,
-  isPortOpen,
   runDevServer,
   type DevStart,
 } from "@/features/sandbox-preview/server/dev-server";
@@ -97,7 +96,9 @@ import {
   rewriteProxyHeaders,
   shouldInjectBridge,
 } from "@/features/sandbox-preview/server/preview-proxy";
+import { parsePortFromOutput, waitForServerPort } from "@/features/sandbox-preview/server/server-port";
 import { appendHostFlag, detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
+import { activeSetup, needsInstall, type ProjectSetup } from "@/features/sandbox-preview/utils/project-setup";
 import {
   missingReferencedFiles,
   undeclaredPackages,
@@ -145,9 +146,6 @@ export const maxDuration = 300;
 
 const requestSchema = z.object({
   files: projectFilesSchema,
-  settings: z
-    .object({ installCommand: z.string().optional(), devCommand: z.string().optional() })
-    .optional(),
   projectId: z.string().optional(),
   /** A sandbox this user's earlier boot ran out of time on (#492). */
   resumeSandboxId: z.string().optional(),
@@ -162,22 +160,6 @@ const CREATE_TIMEOUT_MS = 60_000;
 
 /** A failed boot in our own words, which are shown as they are. */
 class BootError extends Error {}
-
-/**
- * Regex patterns to detect the port from dev server stdout.
- * Matches URLs like:
- *   http://localhost:5173/
- *   http://0.0.0.0:3000/
- *   http://127.0.0.1:8080
- *   https://localhost:4321/
- *   ➜  Local:   http://localhost:5173/
- *   ➜  Network: http://169.254.0.21:5173/
- */
-const PORT_PATTERNS = [
-  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\d.]+):(\d+)/,
-  /port\s+(\d+)/i,
-  /listening\s+(?:on\s+)?(?:port\s+)?(\d+)/i,
-];
 
 export async function POST(request: Request) {
   const budget = streamBudget(Date.now());
@@ -215,10 +197,12 @@ export async function POST(request: Request) {
     return invalid;
   }
 
-  const { files, settings, resumeSandboxId } = body;
+  const { files, resumeSandboxId } = body;
   const projectId = body.projectId as Id<"projects"> | undefined;
 
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+  /** The project's saved commands and port; read here, never taken from the request. */
+  let setup: ProjectSetup | undefined;
 
   // The project's decrypted secrets go into this sandbox, which runs the
   // caller's files and commands, so only its owner may name it (#208).
@@ -230,7 +214,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { notFound } = await requireOwnedProject({
+    const { found: project, notFound } = await requireOwnedProject({
       internalKey,
       userId,
       projectId,
@@ -239,6 +223,7 @@ export async function POST(request: Request) {
     if (notFound) {
       return notFound;
     }
+    setup = activeSetup(project.settings);
 
     // Retry kills of this project's outdated previews first: one whose kill
     // failed blocks admission, and one being resumed must not be.
@@ -429,7 +414,7 @@ export async function POST(request: Request) {
       let sandbox: Sandbox | null = null;
       /** Started again by a reinstall when no dev server is found running (#486). */
       let devStart: DevStart | undefined;
-      const installCmd = settings?.installCommand || DEFAULT_INSTALL_COMMAND;
+      const installCmd = setup?.installCommand || DEFAULT_INSTALL_COMMAND;
 
       // A non-zero exit resolves; the callers report it as an install
       // failure, which the preview offers to fix (#491).
@@ -482,14 +467,15 @@ export async function POST(request: Request) {
 
       try {
         // Name the missing file now rather than leave Vite's overlay to (#190).
-        const missing = missingReferencedFiles(files);
+        // A saved start command may not need what these two look for, so its own output tells.
+        const missing = setup?.devCommand ? [] : missingReferencedFiles(files);
         if (missing.length > 0) {
           throw new BootError(
             `The project's config points at files that don't exist: ${missing.join(", ")}. ` +
               "Ask the agent to create them, or remove the references.",
           );
         }
-        const undeclared = undeclaredPackages(files);
+        const undeclared = setup?.devCommand ? [] : undeclaredPackages(files);
         if (undeclared.length > 0) {
           throw new BootError(
             `The project imports packages missing from package.json: ${undeclared.join(", ")}. ` +
@@ -498,7 +484,7 @@ export async function POST(request: Request) {
         }
         const plan = bootPlan(
           files.map((file) => file.path),
-          settings?.devCommand,
+          setup?.devCommand,
         );
         if (plan === "none") {
           throw new BootError(NOTHING_TO_PREVIEW);
@@ -650,7 +636,7 @@ export async function POST(request: Request) {
             type: "output",
             data: "No package.json found, serving index.html statically.\n\n",
           });
-        } else {
+        } else if (needsInstall(setup, files.map((file) => file.path))) {
           send({ type: "output", data: `$ ${installCmd}\n` });
 
           const installResult = await runInstall(
@@ -671,7 +657,7 @@ export async function POST(request: Request) {
         const devCmdWithHost =
           plan === "static"
             ? STATIC_SERVE_COMMAND
-            : appendHostFlag(settings?.devCommand || "npm run dev", detectFrameworkFromFiles(files));
+            : setup?.devCommand || appendHostFlag("npm run dev", detectFrameworkFromFiles(files));
         sendPhase("start");
         
         send({ type: "output", data: `$ ${devCmdWithHost}\n` });
@@ -711,15 +697,17 @@ export async function POST(request: Request) {
         // to polling common ports
         send({ type: "output", data: "\nWaiting for dev server...\n" });
 
+        const savedPort = plan === "static" ? undefined : setup?.port;
         const localPort = await waitForServerPort(
           sandbox,
           () => detectedPort,
           Math.min(60_000, budget.left()),
+          savedPort,
         );
 
         if (!localPort) {
           throw new BootError(
-            "Could not detect dev server port. " +
+            `Could not detect dev server port${savedPort ? ` ${savedPort}` : ""}. ` +
               "Check the terminal output above for errors."
           );
         }
@@ -744,6 +732,7 @@ export async function POST(request: Request) {
         send({ type: "status", status: "running" });
         sendPhase("ready");
         if (projectId && internalKey) void recordSandboxRunning(internalKey, projectId, bootHistory);
+        if (projectId && internalKey && setup) void recordSetupWorked(internalKey, projectId, setup);
         send({
           type: "ready",
           sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)),
@@ -830,65 +819,6 @@ export async function POST(request: Request) {
       Connection: "keep-alive",
     },
   });
-}
-
-/**
- * Parse a port number from dev server stdout/stderr.
- * Handles Vite, Next.js, CRA, Express, etc.
- */
-function parsePortFromOutput(output: string): number | null {
-  for (const pattern of PORT_PATTERNS) {
-    const match = output.match(pattern);
-    if (match?.[1]) {
-      const port = parseInt(match[1], 10);
-      if (port > 0 && port < 65536) {
-        return port;
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * Wait for the dev server port to become available.
- *
- * Strategy:
- * 1. Check if the port was already detected from stdout
- * 2. If not, poll common dev server ports
- *
- * Returns the port number, or null if nothing found.
- */
-async function waitForServerPort(
-  sandbox: Sandbox,
-  getDetectedPort: () => number | null,
-  maxWaitMs = 60_000
-): Promise<number | null> {
-  const start = Date.now();
-  const checkInterval = 1500;
-  const commonPorts = [5173, 3000, 3001, 4321, 8080, 8000];
-
-  while (Date.now() - start < maxWaitMs) {
-    // First, check if stdout already told us the port
-    const detected = getDetectedPort();
-    if (detected) {
-      // Verify the port is actually responding
-      const isOpen = await isPortOpen(sandbox, detected);
-      if (isOpen) return detected;
-    }
-
-    // Fall back to scanning common ports
-    for (const port of commonPorts) {
-      if (port === 4000) continue; // Skip proxy port
-      const isOpen = await isPortOpen(sandbox, port);
-      if (isOpen) return port;
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, checkInterval));
-  }
-
-  // Last resort: return the detected port even if we couldn't verify
-  // (the server might be slow to respond to curl but is actually running)
-  return getDetectedPort();
 }
 
 /** Marks responses that came from our own port-4000 proxy, not a provider edge. */
