@@ -46,7 +46,7 @@ const Status = ({ project }: { project: CardProject }) => {
  * A project in the dashboard grid: its cover, and under it (beside it on phones) the name,
  * status and last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
  */
-export const ProjectCard = ({ project }: { project: CardProject }) => {
+export const ProjectCard = ({ project, className }: { project: CardProject; className?: string }) => {
   const href = `/projects/${project._id}`;
   const [renameOpen, setRenameOpen] = useState(false);
   // Remounts the rename dialog per opening, so it starts from the current name.
@@ -64,7 +64,7 @@ export const ProjectCard = ({ project }: { project: CardProject }) => {
   };
 
   return (
-    <div className="group relative min-w-0">
+    <div className={cn("group relative min-w-0", className)}>
       <Link href={href} className="block rounded-xl outline-none max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:pr-9 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
         {/* The inner line keeps a night cover apart from the night page. */}
         <div className="relative overflow-hidden rounded-xl shadow-card max-sm:w-24 max-sm:shrink-0 transition-[translate,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-float after:absolute after:inset-0 after:rounded-xl after:inset-ring after:inset-ring-foreground/10 motion-reduce:transition-none">

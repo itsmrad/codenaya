@@ -105,7 +105,8 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
       ) : (
         <div className={PICTURE_GRID}>
           {projects
-            ? visible.map((project) => <ProjectCard key={project._id} project={project} />)
+            // A lone project takes two columns, so its row does not look unfinished.
+            ? visible.map((project) => <ProjectCard key={project._id} project={project} className={cn(projects.length === 1 && "lg:col-span-2")} />)
             : [...Array(4)].map((_, i) => (
                 <div key={i} className="max-sm:flex max-sm:items-center max-sm:gap-3.5">
                   <div className="aspect-16/10 rounded-xl bg-muted max-sm:w-24" />
