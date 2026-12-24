@@ -80,6 +80,10 @@ describe("designFaults", () => {
     kit.code = code;
   });
 
+  it("lets an app keep the finished drawing its kit told it to copy", () => {
+    for (const { code } of (DESIGN_KITS.invitation as DesignKit).drawings!) expect(designFaults([file("src/components/drawing.tsx", code)], "birthday party page", "invitation")).toEqual([]);
+  });
+
   it.each([
     ["oklch(1 0 0)", "#ffffff"], ["oklch(62.8% 0.2577 29.23)", "#ff0000"], ["hsl(221 83% 53%)", "#2463eb"], ["rgb(1, 2, 3)", "#010203"],
     ["#ABC", "#aabbcc"], ["rgb(0 0 0 / 50%)", null], ["red", null],

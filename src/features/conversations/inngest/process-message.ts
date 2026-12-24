@@ -788,7 +788,8 @@ export const processMessage = inngest.createFunction(
         return null;
       }
     });
-    const guidance = projectGuidance + designKitSection(designKit, projectId);
+    const firstRequest = recentMessages.find(({ role }) => role === "user")?.content ?? message;
+    const guidance = projectGuidance + designKitSection(designKit, projectId, firstRequest);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -812,7 +813,7 @@ export const processMessage = inngest.createFunction(
       return { starter: starterFramework(files), framework: detectFramework(paths) };
     });
     // A failed seed must not turn an explicit Next or Start request into a Vite app on retry.
-    const app = starter ?? framework ?? promptFramework(recentMessages.find((msg) => msg.role === "user")?.content ?? message);
+    const app = starter ?? framework ?? promptFramework(firstRequest);
     const recoveryNote = starter === null && framework === null ? STARTER_NOTES[app].recovery : undefined;
     const firstBuildNote = recoveryNote ?? STARTER_NOTES[app].firstBuild;
     // Start's rules ride only on Start runs; the static prompt stays lean for every other app.
