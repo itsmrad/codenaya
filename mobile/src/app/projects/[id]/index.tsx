@@ -30,6 +30,7 @@ import { DotGrid, HeaderFrame, monoLabel } from "@/components/grid";
 import {
   ChevronDown,
   CodeXml,
+  CornerLeftUp,
   Download,
   ExternalLink,
   Eye,
@@ -58,7 +59,7 @@ import { timeAgo } from "@/lib/format";
 import { postApi, webUrl } from "@/lib/http";
 import { shareProjectZip } from "@/lib/project-zip";
 import { sendOutcome } from "@/lib/send-outcome";
-import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson, withLiveSteps } from "@/lib/shared";
+import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson, leadUsageLine, withLiveSteps } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 /** Same title the web gives a new conversation (DEFAULT_CONVERSATION_TITLE). */
@@ -110,6 +111,8 @@ export default function ProjectChat() {
   const selected = useQuery(api.conversations.getById, selectedId ? { id: selectedId } : "skip");
   const conversationId = (selected === null ? undefined : selectedId) ?? conversations?.[0]?._id;
   const conversation = selected ?? conversations?.find((item) => item._id === conversationId);
+  // Null once the lead was deleted: then there is no way back to show.
+  const leadChat = useQuery(api.conversations.getById, conversation?.startedBy ? { id: conversation.startedBy } : "skip");
   const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
   // Sent while a run was going, here or on the web: the server starts them one after another.
   const queued = useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");
@@ -324,6 +327,25 @@ export default function ProjectChat() {
             <Text style={[monoLabel, { color: c.foreground }]}>New</Text>
           </StripCell>
         </View>
+
+        {leadChat && (
+          <Pressable
+            onPress={() => setSelectedId(leadChat._id)}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.leadRow, { borderColor: c.border }, pressed && { backgroundColor: c.muted }]}
+          >
+            <CornerLeftUp size={16} color={c.mutedForeground} />
+            <Text style={[styles.leadText, styles.flex, { color: c.mutedForeground }]} numberOfLines={1}>
+              Started by the lead chat “{leadChat.title}”
+            </Text>
+          </Pressable>
+        )}
+        {/* Read here; the limits are changed on the web. */}
+        {conversation?.lead && (
+          <View style={[styles.leadRow, { borderColor: c.border }]}>
+            <Text style={[styles.leadText, styles.flex, { color: c.mutedForeground }]}>{leadUsageLine(conversation.lead)}</Text>
+          </View>
+        )}
 
         <View style={styles.flex}>
           <DotGrid />
@@ -702,6 +724,8 @@ const styles = StyleSheet.create({
   // The active tab's orange rule along its top edge.
   tabMark: { position: "absolute", top: -1, left: 0, right: 0, height: 2 },
   list: { padding: 16, gap: 24 },
+  leadRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1 },
+  leadText: { fontSize: 13, fontFamily: font.regular },
   pending: { opacity: 0.6, marginTop: 18 },
   queued: { borderTopWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
   queuedText: { fontSize: 14, fontFamily: font.medium },
