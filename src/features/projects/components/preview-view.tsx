@@ -57,12 +57,14 @@ import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-c
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW } from "@/features/sandbox-preview/utils/boot-plan";
+import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   appErrorKey,
   bannerError,
   buildFixPrompt,
   createAutoFixer,
   isAppStartFailure,
+  logTail,
   mergeAppError,
   trackFixAttempts,
   type AppError,
@@ -562,6 +564,11 @@ export const PreviewView = ({
   // Over the build card too: a fix run on a first build still pending (#501).
   // The app stays mounted underneath, so its bridge still reports errors.
   const cover = autoFixing && !ended ? <PreviewBuilding steps={activeRun?.steps ?? []} fixing /> : building;
+  // Config, limit and account failures already say what to do under their own titles.
+  const failure =
+    error && (errorKind ?? "transient") === "transient"
+      ? startFailure({ error, phase: activeEngine === "sandbox" ? bootPhase : null, log: terminalOutput })
+      : null;
   const content = (
     <PreviewContent
       onPreviewLoad={handlePreviewLoad}
@@ -584,6 +591,7 @@ export const PreviewView = ({
       agentWorking={Boolean(activeRun)}
       building={cover}
       stillBuilding={stillBuilding}
+      failure={failure}
     />
   );
 
@@ -869,6 +877,7 @@ const PreviewContent = ({
   agentWorking,
   building,
   stillBuilding,
+  failure,
 }: {
   onPreviewLoad: () => void;
   iframeRef: RefObject<HTMLIFrameElement | null>;
@@ -895,6 +904,8 @@ const PreviewContent = ({
   building: ReactNode;
   /** The first build's current step, while the agent writes into a running preview. */
   stillBuilding: string | null;
+  /** `error` in plain words; null when its own title already says what to do. */
+  failure: ReturnType<typeof startFailure> | null;
 }) => (
   <div className="size-full rounded-xl overflow-hidden relative isolate">
     <div className="absolute inset-0 rounded-xl ring-1 ring-inset ring-border/50 pointer-events-none z-50" />
@@ -930,16 +941,17 @@ const PreviewContent = ({
     )}
 
     {error && (
-      <div className="size-full flex items-center justify-center text-muted-foreground bg-background p-4">
+      // Scrolls, and leaves room for the fix banner, so opened details stay reachable.
+      <div className={cn("size-full flex overflow-y-auto text-muted-foreground bg-background p-4", errorBanner && "pb-40")}>
         <div
           role="alert"
-          className="flex flex-col items-center gap-2 max-w-md mx-auto text-center"
+          className="m-auto flex w-full max-w-md flex-col items-center gap-2 text-center"
         >
           <AlertTriangleIcon className="size-6" />
           <p className="text-sm font-medium text-foreground">
-            {ERROR_TITLES[errorKind ?? "transient"]}
+            {failure?.title ?? ERROR_TITLES[errorKind ?? "transient"]}
           </p>
-          <p className="text-xs leading-relaxed">{error}</p>
+          <p className="text-xs leading-relaxed">{failure?.hint ?? error}</p>
           <div className="flex flex-wrap justify-center gap-2 mt-1">
             <Button size="sm" variant="outline" onClick={restart}>
               <RefreshCwIcon className="size-4" />
@@ -953,6 +965,16 @@ const PreviewContent = ({
               </Button>
             )}
           </div>
+          {failure && (
+            <details className="w-full text-xs">
+              <summary className="cursor-pointer rounded-md py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                Show details
+              </summary>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/50 bg-muted/30 p-2 text-left font-mono text-[11px]">
+                {[error, logTail(terminalOutput, 30)].filter(Boolean).join("\n\n")}
+              </pre>
+            </details>
+          )}
         </div>
       </div>
     )}
