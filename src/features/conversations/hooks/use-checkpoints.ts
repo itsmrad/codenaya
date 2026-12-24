@@ -37,7 +37,7 @@ export type RunChange = NonNullable<FunctionReturnType<typeof api.checkpoints.li
 
 /**
  * The files a run changed, with line counts (#225). Skipped without a
- * checkpoint. Null when the run touched too many files to diff; an Error when
+ * checkpoint. Null when the run touched too much to diff; an Error when
  * the query failed, returned rather than thrown so it can't take the chat down.
  */
 export const useRunChanges = (
