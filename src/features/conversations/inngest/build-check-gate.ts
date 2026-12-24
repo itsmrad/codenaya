@@ -1,4 +1,5 @@
 import { BUILD_CHECK_UNFINISHED, BUILD_VERIFIED, buildCheckLabel, toolResultError } from "../agent-steps";
+import { INVALID_ARGS_ERROR } from "./lib/json-args";
 import { OUTPUT_LIMIT_ERROR } from "./lib/output-limit";
 import { isUnknownToolResult } from "./lib/unknown-tools";
 
@@ -75,8 +76,9 @@ const buildState = (results: ToolCalls[]) => {
   for (const { tool, content } of results.flatMap((result) => result.toolCalls)) {
     if (isUnknownToolResult(content)) continue;
     if (WRITE_TOOLS.has(tool.name)) {
-      // A refused cut-off call changed nothing.
-      if ((content as { data?: unknown } | null)?.data === OUTPUT_LIMIT_ERROR) continue;
+      // A call refused before it ran changed nothing.
+      const data = (content as { data?: unknown } | null)?.data;
+      if (data === OUTPUT_LIMIT_ERROR || data === INVALID_ARGS_ERROR) continue;
       // Multi-mutation tools may have written some files before failing.
       if (!ATOMIC_WRITE_TOOLS.has(tool.name) || toolResultError(content) === undefined) {
         wrote = true;

@@ -1,7 +1,7 @@
 /**
  * What ends a healthy long run today, reproduced with a fake model.
  * These describe current behaviour, not the goal: the fix for each limit
- * changes its test (see research/long-runs.md in the run's notes).
+ * changes its test.
  */
 
 import { getFunctionName } from "convex/server";
