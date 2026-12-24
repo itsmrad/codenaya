@@ -295,6 +295,13 @@ export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Reading a pull request in the app, and commenting on, approving or merging it. */
+export const GITHUB_PULL_REQUEST_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-pull-request",
+  limit: 30,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",
