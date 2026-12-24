@@ -42,6 +42,7 @@ import {
   ScrollText,
 } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { NeedsYouList } from "@/components/needs-you-list";
 import { Sheet, SheetRow } from "@/components/sheet";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAgentModel } from "@/lib/agent-model";
@@ -364,6 +365,7 @@ export default function ProjectChat() {
           )}
         </View>
         <View style={{ backgroundColor: c.background }}>
+          <NeedsYouList projectId={projectId} bleed={false} />
           {/* shortcut: shown, not changed here; add edit, remove and send with the phone's own queue job. */}
           {queued?.map((message) => (
             <View key={message._id} style={[styles.queued, { borderColor: c.border }]}>

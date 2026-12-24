@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Id } from "../../../convex/_generated/dataModel";
-import { needsYouQuestion, nextNeedsYouLookAt, waitingNeedsYou, type WaitingApproval } from "./needs-you";
+import { needsYouQuestion, nextNeedsYouLookAt, waitingNeedsYou, type WaitingApproval, type WaitingQuestion } from "./needs-you";
 
 const NOW = 1_000_000;
 
@@ -17,7 +17,25 @@ const row = (id: string, overrides: Partial<WaitingApproval> = {}): WaitingAppro
   ...overrides,
 });
 
+const question: WaitingQuestion = {
+  _id: "q" as Id<"runQuestions">,
+  projectId: "p1" as Id<"projects">,
+  projectName: "Shop",
+  conversationId: "c1" as Id<"conversations">,
+  messageId: "m1" as Id<"messages">,
+  question: "Which database?",
+  options: [{ id: "sql", label: "Postgres" }],
+  expiresAt: NOW + 30_000,
+};
+
 describe("waitingNeedsYou", () => {
+  it("puts questions and approvals in one list, the first to lapse first", () => {
+    expect(waitingNeedsYou([row("a"), question], NOW).map(needsYouQuestion)).toEqual([
+      "Which database?",
+      "GitHub wants to run create_issue",
+    ]);
+  });
+
   it("keeps questions that have not lapsed, soonest first", () => {
     const items = waitingNeedsYou(
       [row("late", { expiresAt: NOW + 90_000 }), row("soon", { expiresAt: NOW + 10_000 }), row("gone", { expiresAt: NOW })],
