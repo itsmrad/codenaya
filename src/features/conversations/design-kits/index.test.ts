@@ -96,8 +96,12 @@ describe("the kit a new app gets", () => {
   });
 
   it("knows the third set by its subjects, and not by their other meanings", () => {
-    for (const [words, right] of [["track applicants for our open roles", "side-panel"], ["a crm for my small firm", "side-panel"]] as const) expect(picks(words), words).toContain(right);
-    for (const [words, wrong] of [["website with a contact page", "side-panel"], ["concert tickets", "side-panel"]] as const) expect(picks(words), words).not.toContain(wrong);
+    for (const [words, right] of [["track applicants for our open roles", "side-panel"], ["a crm for my small firm", "side-panel"],
+      ["team chat for our office", "friendly-chat"], ["chatbot for my shop", "friendly-chat"], ["booking app for padel courts", "booking-board"], ["rota for my cafe", "booking-board"],
+      ["a place to write my notes", "quiet-page"], ["wiki for our team", "quiet-page"], ["community for hikers", "photo-feed"], ["restaurant reviews with friends", "photo-feed"]] as const) expect(picks(words), words).toContain(right);
+    for (const [words, wrong] of [["website with a contact page", "side-panel"], ["concert tickets", "side-panel"],
+      ["nicer error messages", "friendly-chat"], ["website for my cafe with a chat", "friendly-chat"], ["notes on court cases", "booking-board"],
+      ["release notes for each version", "quiet-page"], ["baby feed tracker", "photo-feed"], ["5 stars reviews", "photo-feed"]] as const) expect(picks(words), words).not.toContain(wrong);
   });
 
   it("suits the subject and varies between projects", () => {

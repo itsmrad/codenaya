@@ -4,19 +4,23 @@ import { STYLE_BAN } from "../design-style";
 import { asks } from "../inngest/tools/banned-styles";
 import { arcade } from "./arcade";
 import { bigButtons } from "./big-buttons";
+import { bookingBoard } from "./booking-board";
 import { brightShop } from "./bright-shop";
 import { cleanTable } from "./clean-table";
 import { colourBlocks } from "./colour-blocks";
 import { drawnSite } from "./drawn-site";
+import { friendlyChat } from "./friendly-chat";
 import { frontPage } from "./front-page";
 import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
 import { livingScene } from "./living-scene";
 import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
+import { photoFeed } from "./photo-feed";
 import { photoMarket } from "./photo-market";
 import { photoNames } from "./photo-names";
 import { plainNumbers } from "./plain-numbers";
 import { quietLuxury } from "./quiet-luxury";
+import { quietPage } from "./quiet-page";
 import { ribbonRows } from "./ribbon-rows";
 import { sidePanel } from "./side-panel";
 import { smallDrawings } from "./small-drawings";
@@ -46,6 +50,10 @@ export const DESIGN_KITS = {
   "plain-numbers": plainNumbers,
   "software-site": softwareSite,
   "side-panel": sidePanel,
+  "friendly-chat": friendlyChat,
+  "booking-board": bookingBoard,
+  "quiet-page": quietPage,
+  "photo-feed": photoFeed,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
