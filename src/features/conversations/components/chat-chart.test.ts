@@ -41,6 +41,8 @@ it("draws a chart in place, with its numbers in a table and no broken path", asy
   await show(visits);
   expect(host.querySelector("figcaption")?.textContent).toBe("Visits");
   expect(cells()).toEqual([["", "Web", "App"], ["Mon", "12%", "8%"], ["Tue", "-5%", "0%"]]);
+  // Firefox shows the caption of a table that is itself visually hidden.
+  expect(host.querySelector("figure table")?.parentElement?.className).toBe("sr-only");
   expect(host.querySelector("svg")?.closest("[aria-hidden=true]")).toBeTruthy();
   expect(host.querySelectorAll("figure path")).toHaveLength(4);
   expect(host.innerHTML).not.toMatch(/NaN|Infinity/);

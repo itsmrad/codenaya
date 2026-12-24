@@ -163,23 +163,26 @@ export const ChatChart = ({ code }: CustomRendererProps) => {
           </div>
         )}
       </div>
-      <table className="sr-only">
-        <caption>{title}</caption>
-        <thead>
-          <tr>
-            <td />
-            {series.map(({ name }, index) => <th key={index} scope="col">{name}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {labels.map((label, index) => (
-            <tr key={index}>
-              <th scope="row">{label}</th>
-              {series.map(({ values }, at) => <td key={at}>{chartValue(values[index], unit)}</td>)}
+      {/* Around the table: on it, Firefox still shows the caption. */}
+      <div className="sr-only">
+        <table>
+          <caption>{title}</caption>
+          <thead>
+            <tr>
+              <td />
+              {series.map(({ name }, index) => <th key={index} scope="col">{name}</th>)}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {labels.map((label, index) => (
+              <tr key={index}>
+                <th scope="row">{label}</th>
+                {series.map(({ values }, at) => <td key={at}>{chartValue(values[index], unit)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 };

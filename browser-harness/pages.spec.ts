@@ -38,7 +38,7 @@ test("the dashboard on the first visit", async ({ app }) => {
 test("the dashboard with projects", async ({ app }) => {
   const { page, t } = app;
   await t.run(async (ctx) => {
-    for (const name of ["A project with a rather long name that has to wrap somewhere on a small screen", "Blog"]) {
+    for (const name of ["A project with a rather long name that has to wrap somewhere on a small screen", "Blog", ...Array.from({ length: 7 }, (_, i) => `Shop ${i}`)]) {
       await ctx.db.insert("projects", { name, ownerId: ALICE, updatedAt: Date.now() });
     }
   });
@@ -143,7 +143,7 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await expect(dialog.getByText("Uploaded")).toBeVisible();
   await dialog.getByLabel("Category").click();
   await page.getByRole("option", { name: "Blog" }).click();
-  await dialog.getByRole("button", { name: "React", exact: true }).click();
+  await dialog.getByRole("button", { name: "react", exact: true }).click();
   await app.look("publish-filled");
   await dialog.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(page.getByText("Published to showcase!")).toBeVisible();
@@ -169,24 +169,22 @@ test("environment variables", async ({ app }) => {
   const dialog = page.getByRole("dialog", { name: "Environment Variables" });
   await expect(dialog.getByText("RESEND_API_KEY")).toBeVisible();
   await app.look("env-vars");
+  for (const name of ["NEXT_PUBLIC_SITE_NAME", "NEXT_PUBLIC_A_RATHER_LONG_NAME_FOR_A_VARIABLE_ON_A_PHONE"]) {
+    expect(await dialog.getByText(name, { exact: true }).evaluate((el) => el.scrollWidth - el.clientWidth), `cut off of ${name}`).toBeLessThanOrEqual(0);
+  }
   await dialog.getByRole("button", { name: "Edit NEXT_PUBLIC_SITE_NAME" }).click();
   const value = dialog.getByLabel("Value", { exact: true });
   await expect(value).toBeFocused();
   await expect(value).toHaveValue("Bakery");
   await app.look("env-vars-edit");
-  // As many as a project may have, so the server refuses one more.
-  await t.run(async (ctx) => {
-    for (let i = 0; i < 497; i++) {
-      await ctx.db.insert("projectEnvVars", {
-        projectId, ownerId: ALICE, key: `NEXT_PUBLIC_N${i}`, visibility: "public", plainValue: "1", maskedPreview: "1", source: "manual", updatedAt: 1,
-      });
-    }
+  // Saved as a secret meanwhile, so the server refuses to make it public.
+  await t.mutation(api.system.setSecretEnvVar, {
+    internalKey: KEY, projectId, ownerId: ALICE, key: "NEXT_PUBLIC_NEW", secretRef: "n", maskedPreview: "...", source: "manual", ...SEALED,
   });
   await dialog.getByLabel("Key", { exact: true }).fill("NEXT_PUBLIC_NEW");
   await value.fill("x");
   await value.press("Enter");
-  await expect(page.locator("[data-sonner-toast]")).toBeVisible();
-  await expect(page.getByText("Unable to save NEXT_PUBLIC_NEW")).toHaveCount(0);
+  await expect(page.getByText('"NEXT_PUBLIC_NEW" is stored as a secret.')).toBeVisible();
   await app.look("env-vars-refused");
 });
 

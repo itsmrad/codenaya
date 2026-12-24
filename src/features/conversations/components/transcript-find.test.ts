@@ -27,6 +27,7 @@ const render = (reply: string) =>
           createElement(ConversationContent, null,
             createElement(LongRequest),
             createElement("div", { "data-message-text": true }, createElement("p", null, reply)),
+            createElement("details", { "data-message-text": true }, createElement("summary", null, "prices.csv"), createElement("pre", null, "bread")),
           ),
           createElement(TranscriptTools, { conversationId: null, messages: [], panelRef }),
         ),
@@ -118,4 +119,10 @@ it("opens a long request when the match is in the part cut off", async () => {
   await open();
   await type("long");
   expect(host.querySelector("[aria-expanded]")!.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("opens an attached file when the match is in it", async () => {
+  await open();
+  await type("brea");
+  expect(host.querySelector("details")!.open).toBe(true);
 });
