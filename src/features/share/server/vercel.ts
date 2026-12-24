@@ -30,7 +30,6 @@ const CODE_BY_STATUS: Record<number, HostErrorCode> = {
   402: "payment_needed",
   403: "not_allowed",
   404: "gone",
-  409: "name_taken",
   429: "host_limit",
 };
 
@@ -46,13 +45,15 @@ interface CallOptions {
   json?: unknown;
   /** A file's bytes instead of JSON. */
   file?: { data: Uint8Array<ArrayBuffer>; sha: string };
+  /** What a 409 means. */
+  conflict?: HostErrorCode;
 }
 
 async function call<S extends z.ZodType>(
   { token, teamId }: HostAccount,
   path: string,
   schema: S,
-  { method = "GET", query, json, file }: CallOptions = {},
+  { method = "GET", query, json, file, conflict = "host_refused" }: CallOptions = {},
 ): Promise<z.output<S>> {
   const url = new URL(path, API);
   url.search = new URLSearchParams({ ...query, ...(teamId ? { teamId } : {}) }).toString();
@@ -75,6 +76,7 @@ async function call<S extends z.ZodType>(
     throw new HostError("host_unreachable");
   }
   if (!response.ok) {
+    if (response.status === 409) throw new HostError(conflict);
     throw new HostError(CODE_BY_STATUS[response.status] ?? (response.status >= 500 ? "host_unreachable" : "host_refused"));
   }
   const parsed = schema.safeParse(body);
@@ -112,7 +114,11 @@ export const createHostProject = (
   call(account, "/v11/projects", projectSchema, {
     method: "POST",
     json: { name, framework, ...(installCommand ? { installCommand } : {}) },
+    conflict: "name_taken",
   });
+
+export const getHostProject = (account: HostAccount, projectId: string) =>
+  call(account, `/v9/projects/${encodeURIComponent(projectId)}`, projectSchema);
 
 export interface HostVariable {
   key: string;
@@ -153,8 +159,8 @@ export async function uploadFile(account: HostAccount, path: string, data: Uint8
 const deploymentSchema = z.object({
   id: z.string(),
   readyState: z.string(),
-  aliasAssigned: z.unknown(),
-  aliasError: z.unknown(),
+  aliasAssigned: z.unknown().optional(),
+  aliasError: z.unknown().optional(),
   inspectorUrl: z.string().nullish(),
 });
 

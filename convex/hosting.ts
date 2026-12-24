@@ -105,8 +105,8 @@ export const connect = mutation({
 export const getForServer = query({
   args: { ...serverArgs, projectId: v.id("projects") },
   returns: v.object({
-    connection: v.union(v.null(), schema.doc("hostingConnections")),
-    site: v.union(v.null(), schema.doc("hostedSites")),
+    connection: v.union(v.null(), connectionFields.extend({ _id: v.id("hostingConnections"), _creationTime: v.number() })),
+    site: v.union(v.null(), siteFields.extend({ _id: v.id("hostedSites"), _creationTime: v.number() })),
   }),
   handler: async (ctx, { internalKey, userId, projectId }) => {
     validateInternalKey(internalKey);
