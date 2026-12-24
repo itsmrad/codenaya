@@ -47,6 +47,7 @@ const QUERIES: Record<string, (args: Record<string, unknown>) => unknown> = {
   "files:getBuildFiles": () => [],
   "system:getEnvVarsForSandbox": () => [],
   "system:getProjectSkills": () => [],
+  "agentTasks:listStopped": () => [],
   "swarm:getSwarmSettings": () => ({ enabled: true, platformMaxDepth: 2 }),
   "runQuestions:get": ({ invocationId }) => {
     const row = rows.get(String(invocationId));
@@ -293,11 +294,11 @@ describe("a supervised run", () => {
   it("keeps the choice it started with when the owner switches in the middle", async () => {
     askBefore = "changes";
     answers = ["no"];
-    const drop = mocks.query.getMockImplementation()!;
+    const answer = mocks.query.getMockImplementation()!;
     mocks.query.mockImplementation(async (ref, args) => {
-      const value = await drop(ref, args);
-      if (getFunctionName(ref) === "system:getProjectById") askBefore = undefined;
-      return value;
+      // Read after the run's first step.
+      if (getFunctionName(ref) === "system:getRecentMessages") askBefore = undefined;
+      return answer(ref, args);
     });
     await run([write(), DONE]);
     expect(asked).toHaveLength(1);
