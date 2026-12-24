@@ -31,12 +31,14 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
   const platform = usePlatformModelsOrCatalog();
   const { usage, neededFor } = useStartCredits();
 
-  const promptOf = (reply: ChatMessage) =>
-    messages?.slice(0, messages.indexOf(reply)).findLast((m) => m.role === "user");
+  /** `forgotten`: the agent no longer knows what it would continue, so the request before that. */
+  const promptOf = (reply: ChatMessage, forgotten = false) =>
+    messages?.slice(0, messages.indexOf(reply))
+      .findLast((m) => m.role === "user" && !(forgotten && m.content === CONTINUE_MESSAGE));
 
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = async (reply: ChatMessage, model?: AgentModelChoice) => {
-    const prompt = promptOf(reply);
+  const resend = async (reply: ChatMessage, model?: AgentModelChoice, forgotten?: boolean) => {
+    const prompt = promptOf(reply, forgotten);
     return prompt ? await resendPrompt(prompt, reply.mode, model) : false;
   };
 
@@ -99,5 +101,5 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
     };
   };
 
-  return { onRetry: (reply: ChatMessage) => resend(reply), onContinue, creditsFor, stuckRetry };
+  return { onRetry: (reply: ChatMessage, forgotten?: boolean) => resend(reply, undefined, forgotten), onContinue, creditsFor, stuckRetry };
 };

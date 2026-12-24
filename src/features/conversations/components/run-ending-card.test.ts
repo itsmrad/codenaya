@@ -67,13 +67,13 @@ const onPickModel = vi.fn();
 const wrote: AgentStep = {
   id: "s1", kind: "tool", tool: "writeFiles", targets: ["src/App.tsx"], status: "done", startedAt: 0,
 };
-const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean; continueDisabled?: boolean; credits?: RunCredits } = {}) => {
+const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean; continueDisabled?: boolean; credits?: RunCredits; forgotten?: boolean } = {}) => {
   const limits = {
     restrictFree: billing,
     children: createElement(AssistantMessage, {
       message: { ...reply, ...message },
       isLast: props.isLast ?? true,
-      ...(props.botChat ? {} : { onRetry, onContinue, onPickModel, continueDisabled: props.continueDisabled, credits: props.credits }),
+      ...(props.botChat ? {} : { onRetry, onContinue, onPickModel, continueDisabled: props.continueDisabled, credits: props.credits, forgotten: props.forgotten }),
     }),
   };
   return act(async () => root.render(createElement(TooltipProvider, null, createElement(PlanLimitsProvider, limits))));
@@ -251,6 +251,21 @@ describe("its button", () => {
     await show({ ...failed, steps: [wrote] }, { continueDisabled: true });
     await click(action());
     expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Partial<Doc<"messages">>, RunCredits?]>([
+    ["it reached its step limit", { ending: "step_limit", content: "Half of it." }],
+    ["it reached its own credit limit", { ending: "run_limit", content: "This run reached its limit." }],
+    ["it ran out of credits, which are back", { ending: "credits", content: OUT_OF_CREDITS_REPLY }, { back: true }],
+  ])("sends the request again when the agent's memory was cleared after a run and %s", async (_, message, credits) => {
+    const ended = { ...message, steps: [wrote] };
+    await show(ended, { credits });
+    expect(action().textContent).toBe("Continue");
+    await show(ended, { credits, forgotten: true });
+    expect(action().textContent).toBe("Try again");
+    await click(action());
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("tries an undone run again, with nothing said to be done", async () => {
