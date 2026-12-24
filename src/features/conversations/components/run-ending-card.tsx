@@ -173,7 +173,7 @@ export const RunEndingCard = ({
       {done && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{done}</p>}
       {action.kind === "link" ? (
         <Button asChild size="sm" className="max-md:h-11 pointer-coarse:h-11">
-          <Link href={action.href} onClick={() => action.billing && rememberProjectForBilling(projectId)}>{action.label}</Link>
+          <Link href={action.href} onClick={() => "billing" in action && rememberProjectForBilling(projectId)}>{action.label}</Link>
         </Button>
       ) : (
         <Button
