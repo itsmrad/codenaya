@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
 
 import { convexTest, type TestConvex } from "convex-test";
+import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** E2B's side: a key opens the account it belongs to, and both accounts may use the same sandbox id. */
@@ -189,6 +190,19 @@ describe("finding a sandbox by its id", () => {
     expect(await handles()).toEqual([]);
   });
 
+  it("doesn't know the user's own connection by another spelling of its id, which Convex accepts", async () => {
+    mocks.convex = {
+      query: (ref: typeof api.sandboxConnections.getSealed, args: FunctionArgs<typeof ref>) =>
+        t.query(ref, { ...args, connectionId: alices }),
+      mutation: t.mutation,
+    };
+    mocks.auth.mockResolvedValue({ userId: ALICE, unauthorized: null });
+    expect(await getOwnedSandbox("e2b~other:same", ALICE)).toBeNull();
+    const response = await DELETE(new Request("http://localhost/api/sandbox/x", { method: "DELETE" }), { params: Promise.resolve({ sandboxId: "e2b~other:same" }) });
+    expect(response.status).toBe(404);
+    expect(e2b.calls).toEqual([]);
+  });
+
   it("knows none while connected accounts are off", async () => {
     vi.stubEnv("SANDBOX_USER_ACCOUNTS", "");
     expect(await getOwnedSandbox(`e2b~${alices}:same`, ALICE)).toBeNull();
@@ -315,6 +329,8 @@ describe("revoked runtimes on connected accounts", () => {
   it.each([
     ["a dead key", () => { e2b.failures.set("key-a", DEAD_KEY()); }],
     ["a blocked account", () => { e2b.failures.set("key-a", new Error("403: blocked")); }],
+    ["an id E2B refuses", () => { e2b.failures.set("key-a", new Error("400: invalid sandbox id")); }],
+    ["an account that must pay", () => { e2b.failures.set("key-a", new Error("402: payment required")); }],
     ["a removed connection", async () => { await t.run((ctx) => ctx.db.delete("sandboxConnections", alices)); }],
     ["a key that can't be opened", async () => { await t.run((ctx) => ctx.db.patch("sandboxConnections", alices, { ciphertext: "AAAA" })); }],
   ])("%s blocks the project only for as long as the sandbox can live", async (_what, breakIt) => {
@@ -334,6 +350,29 @@ describe("revoked runtimes on connected accounts", () => {
     vi.advanceTimersByTime(2 * MINUTE);
     await killRevokedRuntimes(internalKey, { projectId });
     expect(await boot()).toBe("admitted");
+  });
+
+  it.each([
+    ["E2B doesn't answer", () => { e2b.failures.set("key-a", new TypeError("fetch failed")); }],
+    ["E2B times out", () => { e2b.failures.set("key-a", new e2b.Timeout("timed out")); }],
+    ["E2B throttles us", () => { e2b.failures.set("key-a", new Error("429: slow down")); }],
+    ["Convex can't give us the connection", () => {
+      mocks.convex = {
+        query: async (ref: typeof api.sandboxConnections.getForCleanup, args: FunctionArgs<typeof ref>) => {
+          // The handles are still listed.
+          if (args.connectionId) throw new Error("Convex unavailable");
+          return t.query(ref, args);
+        },
+        mutation: t.mutation,
+      };
+    }],
+  ])("keeps retrying however old the sandbox is while %s", async (_what, breakIt) => {
+    start("key-a", alices, "same");
+    await revoke(`e2b~${alices}:same`);
+    breakIt();
+    vi.advanceTimersByTime(24 * 60 * MINUTE);
+    expect(await killRevokedRuntimes(internalKey)).toMatchObject({ failed: 1 });
+    expect(await handles()).toEqual([`e2b~${alices}:same revoke_failed`]);
   });
 
   it("gets to another user's sandbox behind 26 that a dead key keeps from being killed", async () => {
@@ -428,6 +467,35 @@ describe("removing a connection", () => {
     expect(await sweepRemovedConnections(internalKey)).toEqual({ removed: 0, waiting: 1 });
     expect(idsOn("key-a")).toEqual(["one"]);
     expect(await sweepRemovedConnections(internalKey)).toEqual({ removed: 1, waiting: 0 });
+  });
+
+  it("spends a minute on a pass while E2B hangs, and at most 15 seconds of it on each kill", async () => {
+    for (let i = 0; i < 25; i++) start("key-a", alices, `sbx_${i}`);
+    await beginRemoval(alices);
+    const startedAt = Date.now();
+    const list = e2b.Sandbox.list.getMockImplementation()!;
+    e2b.Sandbox.list.mockImplementationOnce((opts) => {
+      vi.advanceTimersByTime(7_000);
+      return list(opts);
+    });
+    const limits: number[] = [];
+    const read = e2b.Sandbox.getFullInfo.getMockImplementation()!;
+    e2b.Sandbox.getFullInfo.mockImplementation(async (_id, opts) => {
+      const { requestTimeoutMs } = opts as { requestTimeoutMs?: number };
+      const endsAt = Date.now() + (requestTimeoutMs ?? 60_000);
+      limits.push(requestTimeoutMs!);
+      // Five at a time, which all end together.
+      await new Promise((resolve) => setImmediate(resolve));
+      vi.setSystemTime(endsAt);
+      throw new e2b.Timeout("timed out");
+    });
+    try {
+      expect(await sweepRemovedConnections(internalKey)).toEqual({ removed: 0, waiting: 1 });
+    } finally {
+      e2b.Sandbox.getFullInfo.mockImplementation(read);
+    }
+    expect(limits).toEqual([15_000, 15_000, 15_000, 8_000].flatMap((limit) => Array(5).fill(limit)));
+    expect(Date.now() - startedAt).toBe(60_000);
   });
 
   it("covers a deleted account, and one user's dead key doesn't hold up another's", async () => {

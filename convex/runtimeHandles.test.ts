@@ -209,6 +209,17 @@ describe("runtime admission fence", () => {
     expect(await revoked()).toHaveLength(21);
   });
 
+  test("live previews don't use up a connection's room for failed kills", async () => {
+    const { t, projectId, revoked } = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 20; i++) {
+        await ctx.db.insert("runtimeHandles", { projectId, sandboxId: `e2b~conn1:live_${i}`, generation: 0, state: "running" });
+      }
+    });
+    await t.mutation(api.runtimeHandles.recordUnkilled, { internalKey: INTERNAL_KEY, sandboxId: "e2b~conn1:sbx" });
+    expect((await revoked()).map(({ sandboxId }) => sandboxId)).toEqual(["e2b~conn1:sbx"]);
+  });
+
   test("recordKill leaves a live handle alone", async () => {
     const { register, admit, state, recordKill } = await setup();
     const handleId = await register(0);

@@ -304,14 +304,15 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
 - **Lookup.** `connected-accounts.ts` is the only place that opens a stored connection. A user's
   request reaches one only when `connection.userId` is that user: the account's owner can write any
   metadata. Someone else's, unknown and malformed ids get the same 404. A connection that can't be
-  opened is an error, never a reason to look on our account. Handles are kept for 5 minutes.
+  opened is an error, never a reason to look on our account. The cache drops a handle, and so the
+  key in it, 5 minutes after it first got it; a boot under way holds its own until it ends.
 - **Lifetime.** `forAccount` stores when a sandbox ends (`codenayaExpiresAt`, an hour after its
   create) and `connect` never extends past it. So 70 minutes after its create nothing of ours
   still runs there, unless the user paused it or extended it with their own key.
 - **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
   It leaves the handle `revoke_failed`, which denies the project's secret previews until a
-  kill succeeds. On a connected account that ends after those 70 minutes, but only when the
-  key is refused, can't be opened or its connection is gone. No answer means retry. Failed
+  kill succeeds. On a connected account that ends after those 70 minutes, unless E2B didn't
+  answer or throttled us, which means retry, as does a failure of our own database. Failed
   kills take turns, so 25 that can't succeed don't stop the rest.
 - **Failed stops.** A connected sandbox that a DELETE could not kill gets a handle of its own,
   without a project, for the sweep to retry.
