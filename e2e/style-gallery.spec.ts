@@ -19,7 +19,7 @@ for (const [device, viewport, columns] of [
       const styles = gallery.getByRole("radio");
 
       await prompt.fill("a pixel art to-do list");
-      await button.click();
+      await button.press("Enter");
       await expect(gallery).toBeVisible();
       await expect(styles.first()).toHaveAccessibleName("Choose for me");
       await expect(styles.first()).toBeChecked();
@@ -44,6 +44,14 @@ for (const [device, viewport, columns] of [
       await expect(gallery).toHaveCount(0);
       await expect(button).toHaveAccessibleName("Style: Pixel game");
       await expect(button).toBeFocused();
+
+      // It opens again on the picked style, and Escape changes nothing.
+      await button.press("Enter");
+      await expect(gallery.getByRole("radio", { name: "Pixel game" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(gallery).toHaveCount(0);
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAccessibleName("Style: Pixel game");
 
       await button.click();
       await gallery.getByRole("radio", { name: "Bright shop" }).click();

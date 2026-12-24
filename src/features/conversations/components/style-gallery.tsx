@@ -40,6 +40,11 @@ export const StyleGallery = ({
       <DialogContent
         aria-describedby={undefined}
         showCloseButton={false}
+        // Otherwise the Close button, which comes first, takes the focus.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as Element).querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
+        }}
         className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none sm:max-w-3xl lg:max-w-5xl"
       >
         <div className="flex items-center justify-between py-2 pr-2 pl-4 sm:pl-6">
