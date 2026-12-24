@@ -295,7 +295,7 @@ test.describe("needs you", () => {
   test("keeps Help, theme and the avatar on the project row while something waits", async ({ page }) => {
     test.setTimeout(180_000);
     await open(page);
-    const { ask, blog, shop } = await seed(page);
+    const { user, ask, blog, shop } = await seed(page);
     await page.goto(`/projects/${shop.projectId}`);
     await expect(page.getByRole("button", { name: "Publish" })).toBeVisible({ timeout: 60_000 });
     await ask(blog, "create_issue");
@@ -315,11 +315,27 @@ test.describe("needs you", () => {
       await fullyOnScreen(page.locator("nav img").last());
       await fullyOnScreen(entry(page));
     };
+    const projectNav = () => page.locator("nav").filter({ has: page.getByRole("button", { name: "Help" }) });
+    const insideNav = async (locator: Locator) => {
+      await expect(locator).toBeVisible();
+      const box = await locator.boundingBox();
+      const nav = await projectNav().boundingBox();
+      expect(box).toBeTruthy();
+      expect(nav).toBeTruthy();
+      expect(box!.x).toBeGreaterThanOrEqual(nav!.x - 0.5);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(nav!.x + nav!.width + 0.5);
+    };
+    const headerFitsNav = async () => {
+      await insideNav(page.getByRole("button", { name: "Help" }));
+      await insideNav(page.getByRole("button", { name: "Toggle theme" }));
+      await insideNav(page.locator("nav img").last());
+      await insideNav(entry(page));
+    };
 
-    for (const width of [1108, 1130]) {
-      await page.setViewportSize({ width, height: 900 });
-      await headerFits();
-    }
+    await page.setViewportSize({ width: 1108, height: 900 });
+    await headerFits();
+    await page.setViewportSize({ width: 1130, height: 900 });
+    await headerFitsNav();
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(entry(page).locator("[data-label]")).toBeVisible();
@@ -342,5 +358,19 @@ test.describe("needs you", () => {
       )
       .toBeGreaterThan(560);
     await headerFits();
+
+    await user.mutation(api.showcase.publish, {
+      projectId: shop.projectId,
+      title: shop.name,
+      description: "e2e needs-you published header",
+      techStack: [],
+      designStyle: [],
+      category: "tool",
+    });
+    await page.goto(`/projects/${shop.projectId}`);
+    await expect(page.getByRole("button", { name: "Published" })).toBeVisible({ timeout: 60_000 });
+    await expect(entry(page)).toHaveAccessibleName("Needs you 1");
+    await page.setViewportSize({ width: 1152, height: 900 });
+    await headerFitsNav();
   });
 });
