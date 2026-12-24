@@ -298,7 +298,10 @@ describe("connecting an account", () => {
       expect((await send(removeRoute, { id })).status).toBe(200);
       resetRateLimits();
     }
-    expect(await connect(KEY_A)).toEqual(failure(409, "removals_pending"));
+    const refused = await connect(KEY_A);
+    expect(refused).toEqual(failure(409, "removals_pending"));
+    // A dead key's row goes 70 minutes after its removal, at the next sweep.
+    expect(refused.body.error).toContain("which can take over an hour");
     expect(await rows()).toHaveLength(10);
   });
 

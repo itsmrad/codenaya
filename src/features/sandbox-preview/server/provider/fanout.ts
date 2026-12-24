@@ -1,6 +1,6 @@
 import type { ProviderCooldown } from "./failover";
 import { withDeadline } from "./helpers";
-import { accountKey, findProvider } from "./ids";
+import { type AccountKey, accountKey, findProvider } from "./ids";
 import type { AccountRef, ListedSandbox, ProviderId, SandboxMeta, SandboxProvider } from "./types";
 
 type ListQuery = Parameters<SandboxProvider["list"]>[0];
@@ -15,13 +15,16 @@ export interface FanoutHealth {
   cooldown: ProviderCooldown;
 }
 
+/** The same for a boot on a user's account, which is then the primary. */
+export type AccountHealth = Omit<FanoutHealth, "primary"> & { primary: AccountKey };
+
 /**
  * What to do when a non-primary provider's list fails or times out. Either way it
  * goes into cooldown. "failing" skips it (kill, lookups). "cooling" skips a fallback
  * only if it was already cooling, so the cap fails closed until a failure is known;
  * a provider that hosts no new sandboxes is always skipped.
  */
-export type FanoutPolicy = FanoutHealth & { skip: "failing" | "cooling" };
+export type FanoutPolicy = AccountHealth & { skip: "failing" | "cooling" };
 
 /**
  * Lists on enabled providers, including those cooling down for creates. The primary
@@ -60,7 +63,7 @@ export async function listAll(providers: readonly SandboxProvider[], query: List
 export async function killListed(
   providers: readonly SandboxProvider[],
   listed: readonly (AccountRef & { id: string })[],
-  health: FanoutHealth | undefined,
+  health: AccountHealth | undefined,
   what: string,
 ) {
   return Promise.all(listed.map(async ({ provider, account, id }) => {

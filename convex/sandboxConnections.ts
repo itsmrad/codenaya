@@ -462,6 +462,28 @@ export const expireTemplateBuild = internalMutation({
   },
 });
 
+/**
+ * Drops the template in use when the account no longer has it, so that the user can ask for a build
+ * again. Only if it is still `buildId`. That build first looks for this template, in case it is there after all.
+ */
+export const clearTemplate = mutation({
+  args: { ...connectionArgs, buildId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, connectionId, userId, buildId }) => {
+    validateInternalKey(internalKey);
+    const row = assertFound(await getLiveConnectionOrNull(ctx, connectionId, userId));
+    if (row.template?.buildId !== buildId) return null;
+    await ctx.db.patch("sandboxConnections", row._id, {
+      template: undefined,
+      templateBuild: row.templateBuild ?? {
+        ...row.template, attemptId: "", state: "failed", step: "building", errorCode: "template_missing", expiresAt: 0,
+      },
+      updatedAt: Date.now(),
+    });
+    return null;
+  },
+});
+
 /** Records that a sandbox started on the connection, for the settings page. */
 export const markUsed = mutation({
   args: connectionArgs,

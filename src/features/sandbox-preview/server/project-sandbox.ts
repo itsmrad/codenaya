@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { killTreeCommand, SHORT_CALL_MS, stopDevServers } from "./dev-server";
 import { DEFAULT_E2B_TEMPLATE } from "./provider/e2b";
-import { type FanoutHealth, killListed, listAll } from "./provider/fanout";
+import { type AccountHealth, type FanoutHealth, killListed, listAll } from "./provider/fanout";
 import { listCommands, runOrThrow } from "./provider/helpers";
 import { toPublicSandboxId } from "./provider/ids";
 import type { Sandbox as SeamSandbox, SandboxProvider } from "./provider/types";
@@ -78,7 +78,7 @@ export const killProjectPreviews = async (
   providers: readonly SandboxProvider[],
   userId: string,
   projectId: string,
-  health?: FanoutHealth,
+  health?: AccountHealth,
 ) => {
   const running = await listAll(providers, { metadata: { userId, projectId }, limit: MAX_LIVE_SANDBOXES }, health && { ...health, skip: "failing" });
   const killed = await killListed(providers, running, health, "preview");
