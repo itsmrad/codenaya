@@ -65,9 +65,9 @@ export const RunRow = ({ run }: { run: Run }) => {
           )}
         </div>
       </div>
-      <p className="text-xs">
+      <div className="flex text-xs">
         <RunStatus status={run.status} />
-      </p>
+      </div>
       <time dateTime={new Date(at).toISOString()} className="text-right text-xs text-muted-foreground tabular-nums md:text-left">
         {formatRunTime(at)}
       </time>

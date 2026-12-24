@@ -36,6 +36,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   const autoDisabled = !bot.enabled && bot.consecutiveFailures >= FAILURES_TO_DISABLE;
 
   const run = async () => {
+    if (starting) return;
     setStarting(true);
     setRefusal(null);
     const why = await press();
@@ -67,6 +68,9 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-medium text-foreground">{bot.name}</h3>
           <p className="truncate text-sm text-muted-foreground">{bot.instructions.split("\n", 1)[0]}</p>
+          <p className="truncate text-xs text-muted-foreground tabular-nums">
+            About {bot.creditsPerRun.toLocaleString("en-US")} credits a run, {bot.creditsPerDay.toLocaleString("en-US")} a day
+          </p>
         </div>
       </div>
 
@@ -93,9 +97,10 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
             variant="outline"
             size="sm"
             onClick={() => void run()}
-            disabled={starting}
-            aria-label={`${reason ? "Try running" : "Run"} ${bot.name}${reason ? " again" : ""}`}
-            className="min-w-24"
+            // Not `disabled`: that would drop keyboard focus off the button.
+            aria-disabled={starting}
+            aria-label={reason ? `Try again: ${bot.name}` : `Run ${bot.name}`}
+            className="min-w-28 aria-disabled:opacity-50"
           >
             {starting ? <Spinner /> : <PlayIcon aria-hidden="true" />}
             {reason ? "Try again" : "Run"}
