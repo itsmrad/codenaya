@@ -224,11 +224,11 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           {firstRun && (["day", "night"] as const).map((hour) => (
             <picture key={hour} className={cn("absolute inset-0 -z-10", hour === "day" ? "dark:hidden" : "hidden dark:block")}>
               {/* As in the hero, each width has the drawing whose sun and cypresses stand clear of the box. */}
-              <source media="(width < 40rem)" srcSet={`/landing/phone-${hour}.webp`} />
-              <source media="(width < 64rem)" srcSet={`/landing/t1024-${hour}.webp`} />
+              <source media="(width < 40rem)" srcSet={`/landing/v2/phone-${hour}.webp`} />
+              <source media="(width < 64rem)" srcSet={`/landing/v2/t1024-${hour}.webp`} />
               {/* A plain img, lazy, so only the shown theme's drawing is fetched. */}
               <img
-                src={`/landing/d1440-${hour}.webp`}
+                src={`/landing/v2/d1440-${hour}.webp`}
                 alt=""
                 loading="lazy"
                 className="size-full object-cover object-top min-[480px]:object-[0_14%] sm:object-none sm:object-[100%_24%] sm:[image-rendering:pixelated] lg:object-[100%_12%]"
