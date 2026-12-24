@@ -195,15 +195,17 @@ export const updateMessageContent = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     const botRun = await runOfMessage(ctx, message._id);
+    // Nothing waits for an answer beside a run (ADR 0024).
+    const queueWaits = !message.aside;
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
-    if (message.status !== "processing") return await queueGoesOn(ctx, message.projectId);
+    if (message.status !== "processing") return queueWaits && (await queueGoesOn(ctx, message.projectId));
 
     if (args.stoppedByLimit) {
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
-      else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
-    } else if (args.ending === "step_limit" && !botRun && !message.goalId) {
+      else if (queueWaits) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    } else if (args.ending === "step_limit" && !botRun && queueWaits && !message.goalId) {
       // Not `stoppedByLimit`: a bot's run that used up its steps still completed. A goal's next round goes on with the work.
       await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
@@ -219,7 +221,7 @@ export const updateMessageContent = mutation({
       ...(args.firstBuild ? { firstBuild: true } : {}),
       ...(args.ending ? { ending: args.ending } : {}),
     }, { buildUnchecked: args.buildUnchecked, stoppedByLimit: args.stoppedByLimit, goalRound: args.goalRound });
-    return await queueGoesOn(ctx, message.projectId);
+    return queueWaits && (await queueGoesOn(ctx, message.projectId));
   },
 });
 
@@ -272,7 +274,7 @@ export const updateMessageStatus = mutation({
         // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
-        else {
+        else if (!message.aside) {
           // Its next round may have left the queue already.
           if (message.goalId) await stopGoal(ctx, message.goalId, QUEUE_PAUSES.cancelled);
           await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);

@@ -1,6 +1,6 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
+import { ArrowUpIcon, ListEndIcon, ListPlusIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -74,7 +74,7 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
+  /** A run is going: a submit waits for its end, goes into it, or is answered beside it, as `delivery` says (ADR 0020, 0024). */
   running: boolean;
   /** The project's files are still being imported: a submit waits for that. */
   importing: boolean;
@@ -226,6 +226,7 @@ const ComposerBox = ({
   }, [text, textareaRef]);
 
   const steers = running && delivery === "steer";
+  const asks = running && delivery === "aside";
   const queues = running || importing;
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
   const preparing = images.files.some((file) => file.prepare);
@@ -314,24 +315,26 @@ const ComposerBox = ({
                   disabled={
                     enhancer.isEnhancing || sending || preparing || images.loading || waitingForMessages || isEmpty || imageCount > MAX_CHAT_IMAGES || (imageCount > 0 && !acceptsImages)
                   }
-                  aria-label={steers ? "Add to this work" : queues ? "Queue message" : "Send"}
+                  aria-label={asks ? "Ask now" : steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
                     running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
                   )}
                 >
-                  {steers ? "Add" : queues ? "Queue" : "Send"}
+                  {asks ? "Ask" : steers ? "Add" : queues ? "Queue" : "Send"}
                   {/* On a phone the model's name needs the room. */}
-                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                  {asks ? <MessageCircleQuestionMarkIcon className="size-4 max-md:hidden" /> : steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
               <TooltipContent>
-                {steers
-                  ? "Add to this work (Enter)"
-                  : running
-                    ? "Queue (Enter). It waits until this run ends."
-                    : importing
-                      ? "Queue (Enter). It starts when the import is done."
+                {asks
+                  ? "Ask now (Enter). The run goes on."
+                  : steers
+                    ? "Add to this work (Enter)"
+                    : running
+                      ? "Queue (Enter). It waits until this run ends."
+                      : importing
+                        ? "Queue (Enter). It starts when the import is done."
                       : "Send (Enter). Shift+Enter starts a new line."}
               </TooltipContent>
             </Tooltip>

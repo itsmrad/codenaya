@@ -1,3 +1,4 @@
+import dynamic from "next/dynamic";
 import { type ReactNode, useId } from "react";
 import { ImageOffIcon, Loader2Icon, PaperclipIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
 
@@ -19,7 +20,9 @@ import { MAX_CHAT_IMAGES } from "../chat-images";
 import { elementLabel } from "../selected-elements";
 import { type ChatDraft, updateChatDraft } from "../store/chat-drafts";
 import type { VisionSwitch } from "../vision-switch";
-import { MarkUpButton } from "./picture-markup";
+
+// Its own chunk, for the first load budget.
+const MarkUpButton = dynamic(() => import("./picture-markup").then((mod) => mod.MarkUpButton), { ssr: false });
 
 /**
  * What goes with the message, shown above its text: images, code selections and

@@ -60,9 +60,9 @@ export const useManageConversations = () => ({
   removeMany: useMutation(api.conversations.removeMany),
 });
 
-/** The project's run with its live steps: re-renders on every step. */
-export const useActiveRun = (projectId: Id<"projects"> | null) => {
-  return useQuery(api.conversations.getActiveRun, projectId ? { projectId } : "skip");
+/** The project's run with its live steps, or the answer beside it that `messageId` names: re-renders on every step. */
+export const useActiveRun = (projectId: Id<"projects"> | null, messageId?: Id<"messages">) => {
+  return useQuery(api.conversations.getActiveRun, projectId ? { projectId, ...(messageId ? { messageId } : {}) } : "skip");
 };
 
 /** Whether a run is going, without its steps: re-renders only when one starts or ends. */
@@ -76,7 +76,7 @@ export const useRunState = (projectId: Id<"projects">) => {
  */
 export const useLiveReply = (message: Doc<"messages"> | undefined) => {
   const running = message?.status === "processing";
-  const run = useActiveRun(running ? message.projectId : null);
+  const run = useActiveRun(running ? message.projectId : null, message?.aside ? message._id : undefined);
   return running && run === undefined ? undefined : message && withLiveSteps(message, run);
 };
 

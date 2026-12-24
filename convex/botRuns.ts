@@ -6,7 +6,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { recordRunStarted } from "./activationEvents";
 import { closeRun, finishRun, refuseHandoff, runOfMessage, stoppedRunValidator, stoppedRunsValidator } from "./botRunEnd";
 import { getOwnedBot } from "./bots";
-import { MAX_CHECKPOINT_FILES } from "./checkpoints";
+import { MAX_CHECKPOINT_FILES, runningAgent } from "./checkpoints";
 import { creditsOfRun } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -176,10 +176,7 @@ export const admitBotRun = mutation({
     if ((await runningOfOwner(ctx, ownerId)).length >= MAX_PARALLEL_RUNS_PER_OWNER) {
       return refuse("owner_busy");
     }
-    const processing = await ctx.db
-      .query("messages")
-      .withIndex("by_project_status", (q) => q.eq("projectId", bot.projectId).eq("status", "processing"))
-      .first();
+    const processing = await runningAgent(ctx, bot.projectId);
     // An admitted run has no message yet, so its own row counts too.
     if (processing || (await runningInProject(ctx, bot.projectId)).length > 0) {
       return refuse("project_busy");

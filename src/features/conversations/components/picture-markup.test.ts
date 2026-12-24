@@ -64,6 +64,8 @@ beforeEach(async () => {
   root = createRoot(host);
   await act(async () => root.render(createElement(Box)));
   await attach("shot.png");
+  // Its own chunk, which loads with the first picture.
+  await act(async () => void (await vi.waitFor(() => expect(button("Mark up shot.png")).toBeTruthy())));
   await click("Mark up shot.png");
   await act(async () => void query("[role=dialog] img")!.dispatchEvent(new Event("load")));
 });

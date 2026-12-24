@@ -13,6 +13,7 @@ import type { Delivery } from "../message-queue";
 const CHOICES = [
   { value: "after", label: "After this", hint: "Waits until this run ends, with the model and mode picked here." },
   { value: "steer", label: "Add to this work", hint: "The agent reads it at its next step. The run keeps its model and mode." },
+  { value: "aside", label: "Ask now", hint: "Get an answer while the run goes on. It can read your files, not change them." },
 ] as const;
 
 /**

@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { MAX_QUEUED_MESSAGES, QUEUE_FULL_ERROR } from "../src/features/conversations/message-queue";
+import { currentUsage } from "../src/features/billing/credits";
 import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -589,4 +590,205 @@ test("goes with its project", async () => {
   await wait("Other chat", { conversationId: otherChatId });
   while (!(await t.run((ctx) => deleteProjectBatch(ctx, projectId))));
   expect(await t.run((ctx) => ctx.db.query("queuedMessages").collect())).toEqual([]);
+});
+
+describe("asking beside the run (ADR 0024)", () => {
+  const ask = async (content = "Why?", more: SendArgs = {}) => {
+    const sent = await send(content, { aside: true, mode: "plan", ...more });
+    if (sent.state !== "started") throw new Error(sent.state);
+    return sent.messageId;
+  };
+  const stop = (messageId: Id<"messages">) =>
+    t.mutation(api.system.updateMessageStatus, { internalKey, messageId, status: "cancelled" });
+  const running = async () => (await processing()).map(({ _id }) => _id);
+  const events = () => t.run((ctx) => ctx.db.query("activationEvents").collect());
+
+  test("starts at once, read-only, and the run and what waits stay as they are", async () => {
+    const run = await startRun();
+    await wait("After this");
+    expect(await send("Why?", { aside: true, runModel: undefined })).toEqual({ state: "idle" });
+    // Whatever mode the caller names.
+    const answer = await ask("Why?", { mode: "swarm" });
+    expect((await messages()).slice(-2)).toMatchObject([
+      { role: "user", content: "Why?", aside: true }, { _id: answer, aside: true, mode: "plan", status: "processing" },
+    ]);
+    expect(await running()).toEqual([run, answer]);
+    expect(await texts()).toEqual(["After this"]);
+    // Only the run counts as one.
+    expect((await events()).filter(({ name }) => name === "run_started")).toHaveLength(1);
+    await wait("And this");
+    await wait("Use blue", { steer: true });
+    expect(await t.run((ctx) => ctx.db.query("queuedMessages").collect())).toMatchObject([{}, {}, { steer: run }]);
+  });
+
+  test("one at a time, also when two are sent at once", async () => {
+    await startRun();
+    const states = (await Promise.all([send("A", { aside: true }), send("B", { aside: true })])).map(({ state }) => state);
+    expect(states.sort()).toEqual(["answering", "started"]);
+    expect(await processing()).toHaveLength(2);
+    expect(await list()).toEqual([]);
+  });
+
+  test("without a run it is sent as usual, and for a run in another chat it waits", async () => {
+    await ask("Hi");
+    expect((await messages()).some(({ aside }) => aside)).toBe(false);
+    expect(await send("Other chat", { conversationId: otherChatId, aside: true })).toMatchObject({ state: "queued" });
+  });
+
+  test("refuses another user and someone else's picture", async () => {
+    await startRun();
+    await expect(send("Hi", { aside: true, ownerId: "user_stranger" })).rejects.toThrow("Unauthorized");
+    const image = await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob(["x"]));
+      await ctx.db.insert("chatImages", { storageId, projectId, ownerId: "user_stranger" });
+      return storageId;
+    });
+    await expect(send("Hi", { aside: true, images: [image] })).rejects.toThrow("Image not found");
+    expect(await messages()).toHaveLength(2);
+  });
+
+  test("can't start a goal, replace a request or be a waiting message", async () => {
+    const run = await startRun();
+    const goal = { maxRounds: 3, maxCredits: 5 };
+    const replace = { messageId: run, checkpointId: null, lastSeenId: run };
+    const waiting = await send("Second");
+    if (waiting.state !== "queued") throw new Error(waiting.state);
+    const queued = { id: waiting.queuedId, version: 0, asked: true };
+    for (const more of [{ goal }, { replace }, { queued }]) {
+      await expect(send("Why?", { aside: true, ...more })).rejects.toThrow("beside a run");
+    }
+    expect(await processing()).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("chatGoals").collect())).toEqual([]);
+  });
+
+  test.each([
+    ["an answer", (id: Id<"messages">) => end(id)],
+    ["a failure", (id: Id<"messages">) => end(id, { outcome: "error" })],
+    ["no credits left", (id: Id<"messages">) => end(id, { stoppedByLimit: true, ending: "credits" })],
+    ["its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" })],
+    ["a stop", stop],
+    ["a stop just after the end", async (id: Id<"messages">) => { await end(id); await stop(id); }],
+  ])("its ending by %s leaves a goal alone, in a round and between two", async (_name, finish) => {
+    const goals = () => t.run((ctx) => ctx.db.query("chatGoals").collect());
+    const sent = await send("Every page has a footer", { goal: { maxRounds: 3, maxCredits: 5 } });
+    if (sent.state !== "started") throw new Error(sent.state);
+    await finish(await ask());
+    expect(await goals()).toMatchObject([{ status: "active", round: 1 }]);
+
+    const answer = await ask();
+    await end(sent.messageId, { goalRound: { wroteFiles: true, verified: true, buildFailed: false } });
+    await finish(answer);
+    expect(await goals()).toMatchObject([{ status: "active", round: 2 }]);
+    expect(await t.run((ctx) => ctx.db.query("queuedMessages").collect())).toMatchObject([{ goalId: sent.goalId }]);
+    expect(await pauses()).toEqual([undefined]);
+  });
+
+  test("can't write a file, while the run can", async () => {
+    const run = await startRun();
+    const answer = await ask();
+    const file = (messageId: Id<"messages">, name: string) =>
+      t.mutation(api.system.createFile, { internalKey, projectId, messageId, name, content: "x" });
+    await expect(file(answer, "a.ts")).rejects.toThrow("can't change files");
+    await file(run, "b.ts");
+    expect((await t.run((ctx) => ctx.db.query("files").collect())).map(({ name }) => name)).toEqual(["b.ts"]);
+  });
+
+  test.each([
+    ["an answer", (id: Id<"messages">) => end(id)],
+    ["a failure", (id: Id<"messages">) => end(id, { outcome: "error" })],
+    ["going in circles", (id: Id<"messages">) => end(id, { stuck: { reason: "repeated-error" } })],
+    ["no credits left", (id: Id<"messages">) => end(id, { stoppedByLimit: true })],
+    ["its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" })],
+    ["a stop", stop],
+    ["a stop just after the end", async (id: Id<"messages">) => { await end(id); await stop(id); }],
+  ])("its ending by %s leaves the run and the queue alone", async (_name, finish) => {
+    const run = await startRun();
+    await wait("Second");
+    const answer = await ask();
+    await finish(answer);
+    expect(await running()).toEqual([run]);
+    expect(await pauses()).toEqual([undefined]);
+    // Nor does a repeated step start what waits.
+    expect(await end(answer)).toBe(false);
+    expect((await events()).filter(({ name }) => name === "run_finished")).toEqual([]);
+    expect(await end(run)).toBe(true);
+  });
+
+  test("a lost one is closed without pausing the queue", async () => {
+    await startRun();
+    await wait("Second");
+    const answer = await ask();
+    vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+    const [run] = await running();
+    await t.mutation(api.system.upsertMessageSteps, {
+      internalKey, messageId: run, steps: [{ id: "s", kind: "thinking", text: "On it", status: "running", startedAt: Date.now() }],
+    });
+    await t.mutation(internal.maintenance.failLostMessageRuns, {});
+    expect(await running()).toEqual([run]);
+    expect((await messages()).find(({ _id }) => _id === answer)?.status).toBe("completed");
+    expect(await pauses()).toEqual([undefined]);
+  });
+
+  test("the next message starts when the run ends, although an answer is still open", async () => {
+    const run = await startRun();
+    await wait("Second");
+    const answer = await ask();
+    expect(await end(run)).toBe(true);
+    const second = await start((await next())!);
+    expect(second).toMatchObject({ state: "started" });
+    expect(await running()).toContain(answer);
+    expect(await processing()).toHaveLength(2);
+  });
+
+  test("only the run counts as the project's, and each shows its own steps", async () => {
+    const run = await startRun();
+    const answer = await ask();
+    for (const [messageId, text] of [[run, "Building"], [answer, "Reading"]] as const) {
+      await t.mutation(api.system.upsertMessageSteps, {
+        internalKey, messageId, steps: [{ id: "s", kind: "thinking", text, status: "running", startedAt: 1 }],
+      });
+    }
+    const active = (messageId?: Id<"messages">) => owner().query(api.conversations.getActiveRun, { projectId, messageId });
+    expect(await active()).toMatchObject({ messageId: run, steps: [{ text: "Building" }] });
+    expect(await active(answer)).toMatchObject({ messageId: answer, steps: [{ text: "Reading" }] });
+    await expect(stranger().query(api.conversations.getActiveRun, { projectId, messageId: answer })).rejects.toThrow("Unauthorized");
+    const foreign = await t.run((ctx) => ctx.db.insert("projects", { name: "Theirs", ownerId: "user_stranger", updatedAt: 1 }));
+    expect(await stranger().query(api.conversations.getActiveRun, { projectId: foreign, messageId: answer })).toBeNull();
+
+    const archive = () => owner().mutation(api.projects.archive, { id: projectId });
+    await expect(archive()).rejects.toThrow("An agent is working");
+    await end(run);
+    expect(await active()).toBeNull();
+    expect(await owner().query(api.conversations.getRunState, { projectId })).toMatchObject({ isRunning: false });
+    await archive();
+  });
+
+  test("many questions don't hide what was added to the run", async () => {
+    const run = await startRun();
+    for (let i = 0; i < 6; i++) await end(await ask(`Question ${i}`));
+    await wait("Use blue", { steer: true });
+    const read = () => t.mutation(api.messageQueue.readSteers, { internalKey, messageId: run, images: true });
+    expect(await read()).toMatchObject([{ content: "Use blue" }]);
+    expect(await read()).toMatchObject([{ content: "Use blue" }]);
+  });
+
+  test("needs credits and is charged like any run", async () => {
+    await startRun();
+    const answer = await ask();
+    const claim = (runId: string) =>
+      t.mutation(api.credits.claimExecution, { internalKey, messageId: answer, projectId, conversationId: chatId, runId });
+    const left = async (periodUsed: number) => t.run(async (ctx) => {
+      const account = await ctx.db.query("creditAccounts").first();
+      if (account) await ctx.db.patch("creditAccounts", account._id, { periodUsed });
+      else await ctx.db.insert("creditAccounts", { userId: OWNER, plan: "free", ...currentUsage(null, Date.now()), periodUsed });
+    });
+    await left(1_000_000);
+    expect(await claim("r1")).toMatchObject({ allowed: false, reason: expect.stringContaining("credits") });
+    await left(0);
+    expect(await claim("r1")).toMatchObject({ allowed: true, mode: "plan", limit: expect.any(Number) });
+    await t.mutation(api.credits.recordRunUsage, {
+      internalKey, messageId: answer, source: "platform", inputTokens: 1000, outputTokens: 100, costUsd: 0.04,
+    });
+    expect(await t.run((ctx) => ctx.db.query("creditLedger").collect())).toMatchObject([{ userId: OWNER, messageId: answer, credits: 6 }]);
+  });
 });
