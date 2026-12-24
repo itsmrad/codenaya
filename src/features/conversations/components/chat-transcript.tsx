@@ -207,7 +207,7 @@ export const ChatTranscript = ({
               />
             )}
           </ConversationContent>
-          <TranscriptTools key={conversationId} messages={messages} />
+          <TranscriptTools key={conversationId} messages={messages} panelRef={panelRef} />
         </Conversation>
       )}
       <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />

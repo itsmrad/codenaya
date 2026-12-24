@@ -1,13 +1,16 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { ChevronDownIcon, ChevronUpIcon, SearchIcon } from "lucide-react";
 import { useStickToBottomContext } from "use-stick-to-bottom";
 
 import { ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { MessageAction } from "@/components/ai-elements/message";
+import { isMacPlatform } from "@/lib/hooks/use-is-mac";
+import { isFindKey } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 import type { ChatMessage } from "../hooks/use-conversations";
 import { useTranscriptScroll } from "../transcript-scroll";
+import { TranscriptFind } from "./transcript-find";
 
 const FLOATING =
   "size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90";
@@ -23,13 +26,34 @@ const ALIGNED_PX = 2;
  */
 export const TranscriptTools = ({
   messages = [],
+  panelRef,
 }: {
   /** Without those sent into a run: they show in its reply, and are no stops. */
   messages: ChatMessage[] | undefined;
+  /** The whole chat panel: the shortcut for Find works in all of it. */
+  panelRef: RefObject<HTMLElement | null>;
 }) => {
   const { scrollRef, isAtBottom } = useStickToBottomContext();
   const { offsetOf, scrollTo, scrollToEnd } = useTranscriptScroll();
   const [announcement, setAnnouncement] = useState("");
+  const [finding, setFinding] = useState(false);
+  const closeFind = useCallback(() => setFinding(false), []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const panel = panelRef.current;
+      if (!panel || !isFindKey(event, isMacPlatform())) return;
+      // Elsewhere the browser's own search is meant. Reading leaves the focus on the page, so there the pointer says where.
+      const active = document.activeElement;
+      if (!panel.contains(active) && !((!active || active === document.body) && panel.matches(":hover"))) return;
+      event.preventDefault();
+      setFinding(true);
+      panel.querySelector<HTMLInputElement>("[role=search] input")?.select();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [panelRef]);
+
   const isAtTop = useSyncExternalStore(
     useCallback(
       (onChange) => {
@@ -63,30 +87,38 @@ export const TranscriptTools = ({
 
   return (
     <>
+      {finding && <TranscriptFind offsetOf={offsetOf} scrollTo={scrollTo} onClose={closeFind} />}
       {/* A chat that fits has nowhere to go. */}
-      {requests.length > 1 && !(isAtTop && isAtBottom) && (
+      {!(isAtTop && isAtBottom) && (
         <div className="absolute right-4 bottom-3 flex gap-2">
-          {/* Not `disabled`, which would drop the keyboard's focus at each end. */}
-          <MessageAction
-            variant="outline"
-            label="Previous request"
-            tooltip="Previous request"
-            aria-disabled={isAtTop}
-            onClick={() => !isAtTop && jump("previous")}
-            className={JUMP}
-          >
-            <ChevronUpIcon className="size-4" />
+          <MessageAction variant="outline" label="Find in this chat" tooltip="Find in this chat" onClick={() => setFinding(true)} className={JUMP}>
+            <SearchIcon className="size-4" />
           </MessageAction>
-          <MessageAction
-            variant="outline"
-            label="Next request"
-            tooltip="Next request"
-            aria-disabled={isAtBottom}
-            onClick={() => !isAtBottom && jump("next")}
-            className={JUMP}
-          >
-            <ChevronDownIcon className="size-4" />
-          </MessageAction>
+          {requests.length > 1 && (
+            <>
+              {/* Not `disabled`, which would drop the keyboard's focus at each end. */}
+              <MessageAction
+                variant="outline"
+                label="Previous request"
+                tooltip="Previous request"
+                aria-disabled={isAtTop}
+                onClick={() => !isAtTop && jump("previous")}
+                className={JUMP}
+              >
+                <ChevronUpIcon className="size-4" />
+              </MessageAction>
+              <MessageAction
+                variant="outline"
+                label="Next request"
+                tooltip="Next request"
+                aria-disabled={isAtBottom}
+                onClick={() => !isAtBottom && jump("next")}
+                className={JUMP}
+              >
+                <ChevronDownIcon className="size-4" />
+              </MessageAction>
+            </>
+          )}
         </div>
       )}
       <span role="status" className="sr-only">

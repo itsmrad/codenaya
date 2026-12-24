@@ -44,12 +44,12 @@ export const useTranscriptScroll = () => {
     [scrollRef],
   );
 
-  /** Puts a message, or a range of its text, at the top of the view. */
+  /** Puts a message, or a range of its text, at the top of the view, `gap` below its edge. */
   const scrollTo = useCallback(
-    (target: Pick<Element, "getBoundingClientRect">) => {
+    (target: Pick<Element, "getBoundingClientRect">, gap = TOP_GAP_PX) => {
       held.current = true;
       stopScroll();
-      moveBy(state, offsetOf(target));
+      moveBy(state, offsetOf(target) + TOP_GAP_PX - gap);
     },
     [offsetOf, state, stopScroll],
   );
