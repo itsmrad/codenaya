@@ -187,6 +187,9 @@ export const BotEditorForm = ({
   const [projectId, setProjectId] = useState(bot?.projectId ?? (projects.length === 1 ? projects[0]._id : undefined));
   const [error, setError] = useState<string | null>(null);
   const [template, setTemplate] = useState<BotTemplate>();
+  // What picks wrote, so that the next one can tell it from the owner's own choices.
+  const [pickedSchedule, setPickedSchedule] = useState(initialSchedule);
+  const [pickedTools, setPickedTools] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const goneModel = useGoneModel(form.model);
   const others = bots.filter((other) => other.projectId === projectId && other._id !== botId);
@@ -219,19 +222,36 @@ export const BotEditorForm = ({
     setSchedule(next);
     report(form, next);
   };
-  // A ready-made bot never replaces text the owner wrote.
+  // A ready-made bot never replaces what the owner wrote or scheduled.
   const ownText =
     (form.name !== "" && form.name !== template?.name) ||
     (form.instructions !== "" && form.instructions !== template?.instructions);
   const pickTemplate = (picked: BotTemplate) => {
-    const nextForm = { ...form, name: picked.name, instructions: picked.instructions };
-    const nextSchedule = { ...schedule, ...picked.schedule, weekday: picked.schedule.weekday ?? schedule.weekday, on: true };
+    // Tools ticked for the last pick go, unless this one needs them too.
+    const dropped = pickedTools.filter((name) => !picked.toolNames.includes(name));
+    const toolNames = form.toolNames.filter((name) => !dropped.includes(name));
+    const nextForm = { ...form, name: picked.name, instructions: picked.instructions, toolNames };
+    const ownSchedule = Object.entries(schedule).some(
+      ([key, value]) => value !== pickedSchedule[key as keyof ScheduleForm],
+    );
+    const nextSchedule = ownSchedule
+      ? schedule
+      : { ...schedule, ...picked.schedule, weekday: picked.schedule.weekday ?? schedule.weekday, on: true };
     setTemplate(picked);
+    setPickedTools(pickedTools.filter((name) => !dropped.includes(name)));
     setForm(nextForm);
-    setSchedule(nextSchedule);
+    if (!ownSchedule) {
+      setSchedule(nextSchedule);
+      setPickedSchedule(nextSchedule);
+    }
     report(nextForm, nextSchedule);
   };
   const toolsTicked = template?.toolNames.every((name) => form.toolNames.includes(name));
+  const tickTools = (names: string[]) => {
+    const added = names.filter((name) => !form.toolNames.includes(name));
+    setPickedTools([...pickedTools, ...added]);
+    patch({ toolNames: [...form.toolNames, ...added] });
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -381,7 +401,7 @@ export const BotEditorForm = ({
               size="sm"
               aria-disabled={toolsTicked}
               className="aria-disabled:opacity-50"
-              onClick={() => patch({ toolNames: [...new Set([...form.toolNames, ...template.toolNames])] })}
+              onClick={() => tickTools(template.toolNames)}
             >
               {toolsTicked ? "Ticked" : "Tick these"}
             </Button>
@@ -445,6 +465,8 @@ export const BotEditorForm = ({
       </Field>
 
       <ScheduleFields
+        // A pick changes the schedule from outside: start the preview's clock again.
+        key={template?.name}
         value={schedule}
         onChange={patchSchedule}
         botEnabled={form.enabled}

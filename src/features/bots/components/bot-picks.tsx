@@ -28,7 +28,7 @@ export const TemplatePicks = ({
     <FieldDescription>
       {disabled
         ? "Clear the name and instructions to pick one."
-        : "It fills in the name, instructions and schedule. You can change all of it, and nothing is saved yet."}
+        : "It fills in the name, instructions and schedule, and keeps a schedule you set. Its tools you still tick below. Nothing is saved yet."}
     </FieldDescription>
     <div className="grid gap-2 sm:grid-cols-2">
       {BOT_TEMPLATES.map((template) => (

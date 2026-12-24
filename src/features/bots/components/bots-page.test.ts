@@ -797,15 +797,17 @@ test("a second press on Allow hand-offs again while the first is open sends noth
   expect(harness.update).toHaveBeenCalledOnce();
 });
 
+const templateCard = (name: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')].find((element) =>
+    element.textContent?.startsWith(name),
+  )!;
+const choose = (name: string) => act(async () => templateCard(name).click());
+const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+const ticked = () => document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length;
+
 test("a ready-made bot fills the form, ticks nothing by itself and saves only on Create", async () => {
   await draw();
   await press("New bot");
-  const pick = (name: string) =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')].find((element) =>
-      element.textContent?.startsWith(name),
-    )!;
-  const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
-  const choose = (name: string) => act(async () => pick(name).click());
 
   await choose("Build check");
   await choose("Spelling check"); // one ready-made bot replaces another
@@ -813,7 +815,7 @@ test("a ready-made bot fills the form, ticks nothing by itself and saves only on
   expect(value("bot-instructions")).toContain("spelling");
   expect(value("schedule-time")).toBe("09:00");
   expect(scheduleSwitch()).toBe("true");
-  expect(document.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(0);
+  expect(ticked()).toBe(0);
   expect(harness.create).not.toHaveBeenCalled();
 
   await press("Tick these");
@@ -839,4 +841,48 @@ test("a ready-made bot can't replace text the owner wrote, and isn't offered for
   expect(picks).toHaveLength(4);
   expect(picks.every((element) => element.disabled)).toBe(true);
   expect(text()).toContain("Clear the name and instructions to pick one.");
+});
+
+test("another pick keeps the schedule the owner set", async () => {
+  await draw();
+  await press("New bot");
+  await choose("Build check");
+  await type("schedule-time", "06:30");
+  await choose("Build check");
+  expect(value("schedule-time")).toBe("06:30");
+  await choose("Spelling check");
+  expect(value("schedule-time")).toBe("06:30");
+
+  await press("Cancel");
+  await press("Discard");
+  await press("New bot");
+  await flipSchedule();
+  await type("schedule-time", "06:30");
+  await choose("Build check");
+  expect(value("schedule-time")).toBe("06:30");
+});
+
+test("another pick unticks what Tick these added, not what the owner ticked", async () => {
+  await draw();
+  await press("New bot");
+  await act(async () => document.querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')?.click()); // List files
+  await choose("Build check");
+  await press("Tick these");
+  expect(ticked()).toBe(5);
+  await choose("Build check");
+  expect(ticked()).toBe(5);
+  await choose("Spelling check"); // needs no Write files
+  expect(ticked()).toBe(4);
+});
+
+test("the next start after a pick counts from the pick, not from when the dialog opened", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 11, 24, 7, 58).getTime());
+  onTestFinished(() => clock.mockRestore());
+  await draw();
+  await press("New bot");
+  const pickedAt = new Date(2026, 11, 24, 8, 1);
+  clock.mockReturnValue(pickedAt.getTime());
+  await choose("Build check"); // 08:00 has passed today
+  const next = document.querySelector('[role="dialog"] time')?.getAttribute("datetime") ?? "";
+  expect(Date.parse(next)).toBeGreaterThan(pickedAt.getTime());
 });
