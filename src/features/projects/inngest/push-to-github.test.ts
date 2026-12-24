@@ -186,9 +186,9 @@ function project(opts: {
   });
 }
 
-const runJob = () =>
+const runJob = (data: object = {}) =>
   (pushToGithub as unknown as (ctx: unknown) => Promise<unknown>)({
-    event: { data: { projectId: "p1", userId: "user_1" } },
+    event: { data: { projectId: "p1", userId: "user_1", ...data } },
     step: { run: (_name: string, fn: () => unknown) => fn() },
   });
 
@@ -234,6 +234,43 @@ describe("pushToGithub (#343)", () => {
       .filter(([ref]) => getFunctionName(ref) === "system:updateExportStatus")
       .map(([, args]) => args.status);
     expect(statuses).toEqual(["exporting", "completed"]);
+  });
+
+  it("pushes only the picked files, and the rest later in one commit", async () => {
+    const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1", "gone.ts": "v1", "kept.ts": "v1" });
+    const now = {
+      runs: [
+        { prompt: "Edit a", summary: "", checkpointId: null },
+        { prompt: "Edit both", summary: "", checkpointId: "cp2" },
+      ],
+      checkpoints: { cp2: { "a.ts": "half", "b.ts": "v1" } },
+      files: { "a.ts": "v2", "b.ts": "v2", "new.ts": "v1" },
+    };
+    project(now);
+    await expect(runJob({ paths: ["a.ts", "gone.ts"] })).resolves.toMatchObject({ branch: "main", commits: 1 });
+
+    const [first] = gh.log("main");
+    expect(first.message).toBe("Update 2 files\n\n- a.ts\n- gone.ts");
+    // "gone.ts" was deleted here and picked; "kept.ts" was deleted too, but not picked.
+    expect(first.files).toEqual({ "a.ts": gh.sha("v2"), "b.ts": gh.sha("v1"), "kept.ts": gh.sha("v1") });
+    // The runs still count as not pushed.
+    const sync = savedSync();
+    expect(sync).toEqual({ ...LINKED, lastSyncedSha: gh.refs.get("main"), picked: true });
+
+    mocks.mutation.mockClear();
+    project({ ...now, githubSync: sync });
+    await expect(runJob()).resolves.toMatchObject({ commits: 1 });
+    // Not one per run: the tree between the two runs has an older "a.ts".
+    expect(gh.log("main").at(-1)!.files).toEqual({ "a.ts": gh.sha("v2"), "b.ts": gh.sha("v2"), "new.ts": gh.sha("v1") });
+    expect(savedSync()).toEqual({ ...LINKED, lastSyncedSha: gh.refs.get("main"), lastSyncedAt: PLAN_AT });
+  });
+
+  it("says so when the picked files have nothing left to push", async () => {
+    const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1" });
+    project({ runs: [], files: { "a.ts": "v1", "b.ts": "v2" } });
+    await expect(runJob({ paths: ["a.ts"] })).rejects.toThrow(/no changes left to push/);
+    expect(gh.refs.get("main")).toBe("c0");
+    expect(savedSync()).toBeUndefined();
   });
 
   it("pushes to codenaya-sync when the branch moved elsewhere, and keeps going there", async () => {

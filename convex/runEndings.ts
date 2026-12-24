@@ -1,5 +1,6 @@
 import type { GoalRound } from "../src/features/conversations/goal";
-import { type AgentStep, PARTIAL_STEP, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
+import { saysNothingToReport } from "../src/features/bots/limits";
+import { type AgentStep, PARTIAL_STEP, closeOpenSteps, runWrittenPaths, sanitizeAgentText } from "../src/features/conversations/agent-steps";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
@@ -76,7 +77,11 @@ export async function endRun(
   const completedAt = fields.completedAt ?? Date.now();
   const botRun = await runOfMessage(ctx, message._id);
   // Before the patch: it only counts a reply that is still processing.
-  await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
+  const quiet = botRun !== null && outcome === "ok" && saysNothingToReport(fields.content ?? "")
+    // Its word alone would hide a change it made.
+    && runWrittenPaths((await readRun(ctx, message)).steps ?? []).length === 0;
+  await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null, quiet });
+  if (quiet) await ctx.db.patch("botRuns", botRun._id, { nothingToReport: true });
   // Before the pause, so they wait for the person like the rest.
   await releaseSteers(ctx, message);
   if (botRun) await endBotRun(ctx, botRun, outcome);
