@@ -43,6 +43,8 @@ import {
 } from "../hooks/use-conversations";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import type { Delivery } from "../message-queue";
+import { useChatGoal } from "../hooks/use-chat-goal";
+import type { GoalLimits } from "../goal";
 
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -61,6 +63,7 @@ import {
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
+import { GoalDialog, GoalRow } from "./chat-goal";
 import { RunRow, SendFailureRow } from "./composer-tray";
 import { MessageQueueList } from "./message-queue-list";
 import { LowCreditsNotice } from "./low-credits-notice";
@@ -201,6 +204,9 @@ export const ConversationSidebar = ({
   const showingPendingNew = openingConversation && activeConversationId === openingFrom;
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
+  const goal = useChatGoal(activeConversationId);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [dismissedGoal, setDismissedGoal] = useState<Id<"chatGoals"> | null>(null);
   const projectRunning = useRunState(projectId)?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
   const allMessages = useMessages(activeConversationId);
@@ -426,6 +432,7 @@ export const ConversationSidebar = ({
     // The composer shows its own failures in place; other sends may have no composer in view.
     inComposer = false,
     delivery?: Delivery,
+    goal?: GoalLimits,
   ): Promise<SendResult> => {
     let conversationId = activeConversationId;
     const epoch = chatDraftEpoch();
@@ -464,6 +471,7 @@ export const ConversationSidebar = ({
           elements: elements?.length ? elements : undefined,
           mode,
           delivery,
+          goal,
         },
         timeout: SEND_TIMEOUT_MS,
         retry: 0,
@@ -618,6 +626,21 @@ export const ConversationSidebar = ({
     }
   }
 
+  /** Sends a goal's first round; false when nothing was sent, so its dialog stays open. */
+  const startGoal = async (text: string, limits: GoalLimits) => {
+    if (pending || sending.current) {
+      toast.info("Wait until this message finishes sending.");
+      return false;
+    }
+    sending.current = true;
+    try {
+      const result = await sendMessage(text, undefined, undefined, undefined, undefined, false, undefined, limits);
+      return result === "sent" || result === "failed";
+    } finally {
+      sending.current = false;
+    }
+  };
+
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
   const resend = async (messageIndex: number, mode?: MessageMode, model?: AgentModelChoice) => {
     const prompt = conversationMessages
@@ -711,6 +734,7 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
+      <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
       <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
         {/* As high as the top bar beside it, so one line runs under both. */}
@@ -876,6 +900,7 @@ export const ConversationSidebar = ({
           onModelChange={setAgentModel}
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
+          onSetGoal={isProcessing || waitingForMessages || goal?.status === "active" ? undefined : () => setGoalOpen(true)}
           notices={
             <>
               {/* Sits directly above the composer rather than inside the
@@ -914,10 +939,25 @@ export const ConversationSidebar = ({
               stoppingAndUndoing={stoppingAndUndoing}
             />
           )}
+          {/* Once it ended, until the user dismisses it or writes something new. */}
+          {goal && goal._id !== dismissedGoal && (goal.status === "active" ||
+            !conversationMessages?.some(({ role, _creationTime }) => role === "user" && _creationTime > goal.updatedAt)) && (
+            <GoalRow
+              key={goal._id}
+              goal={goal}
+              waiting={queue?.some((message) => message.goal) ?? false}
+              running={processingMessage?.goalId === goal._id}
+              onDismiss={() => {
+                setDismissedGoal(goal._id);
+                panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus();
+              }}
+            />
+          )}
           <MessageQueueList
             key={activeConversationId}
             conversationId={activeConversationId}
-            queue={queue ?? []}
+            // The goal's own row shows its next round.
+            queue={queue?.filter((message) => !message.goal) ?? []}
             adding={pending?.waits ? pending.text : undefined}
             running={projectRunning}
             elsewhere={projectRunning && !isProcessing}
