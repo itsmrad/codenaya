@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-/** The language of the fenced block a chart is written in. */
-export const CHART_LANGUAGE = "chart";
 export const MAX_CHART_LABELS = 24;
 export const MAX_CHART_SERIES = 4;
 /** More slices than this can't be told apart. */

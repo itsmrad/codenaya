@@ -100,6 +100,9 @@ const WHOLE_ROW = /^\s*\|.*\|\s*$/;
 // keeps a long run of them from being tried at every one.
 const BARE_MARK = /(?<![*_~`[])[*_~`[]+$/;
 
+// A chart block still being written: its data is nothing to read, so it shows once it is whole.
+const OPEN_CHART = /(^|\n)```chart[^\n]*(?:\n(?!```)[^\n]*)*$/;
+
 /**
  * Text cut off mid-writing, without an end that would change its look with the
  * next characters. Streamdown closes the rest: open code, bold text and links.
@@ -115,7 +118,7 @@ const settledPart = (text: string) => {
   if (last >= 0 && lines.at(-1) === "" && TABLE_ROW.test(lines[last]) && !TABLE_ROW.test(lines[last - 1] ?? "")) {
     lines.splice(last);
   }
-  return lines.join("\n").replace(BARE_MARK, "");
+  return lines.join("\n").replace(OPEN_CHART, "$1").replace(BARE_MARK, "");
 };
 
 /** The Markdown to show now. */
