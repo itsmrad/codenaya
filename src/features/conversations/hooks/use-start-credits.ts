@@ -1,7 +1,7 @@
 import { usePlatformModelsOrCatalog } from "@/features/ai-providers/hooks/use-ai-providers";
 import { useCreditUsage } from "@/features/billing/hooks/use-credit-usage";
 
-import { creditsNeeded } from "../ending-card";
+import { creditsNeeded } from "../credits-needed";
 
 /** What the user has left, live, and what starting a run on Codenaya AI takes. The server checks every send. */
 export const useStartCredits = () => {

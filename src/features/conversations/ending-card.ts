@@ -1,12 +1,11 @@
-import { AUTO_MODEL_ID, autoMinRunCredits } from "../ai-providers/auto-route";
-import { resolveCatalogModel } from "../ai-providers/platform";
+import { AUTO_MODEL_ID } from "../ai-providers/auto-route";
 import { modelIdsFor } from "../ai-providers/registry";
-import { MIN_SWARM_CREDITS, minRunCredits } from "../billing/credits";
 import { AI_PROVIDERS_SETTINGS_URL, BILLING_SETTINGS_URL } from "../billing/settings-urls";
 import { type usageView, formatResetTime } from "../billing/usage";
 
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { type AgentModelChoice, nextTier } from "./agent-models";
+import { type Platform, creditsNeeded } from "./credits-needed";
 import { AGENT_FAILURE_MESSAGE, BUILD_NOT_BUILT_NOTE, OUT_OF_CREDITS_REPLY } from "./failed-run-reply";
 import { SWARM_MODE } from "./plan-mode";
 import { type RunEnding, endingOf } from "./run-ending";
@@ -139,18 +138,6 @@ export interface RunCredits {
   back: boolean;
   resetsAt?: number;
 }
-
-type Platform = {
-  models: NonNullable<Parameters<typeof autoMinRunCredits>[0]>;
-  defaultModelId: string;
-};
-
-/** What starting a run on Codenaya AI takes. The server checks every send. */
-export const creditsNeeded = (platform: Platform, modelId?: string, swarm = false) => {
-  if (swarm) return MIN_SWARM_CREDITS;
-  if (modelId === AUTO_MODEL_ID) return autoMinRunCredits(platform.models);
-  return minRunCredits(modelId ? resolveCatalogModel(platform, modelId).pricing : undefined);
-};
 
 /** For a run that ended without credits: whether it can go on now, and otherwise when credits come back by themselves. */
 export const creditsFor = (
