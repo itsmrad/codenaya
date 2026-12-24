@@ -95,6 +95,8 @@ const SignedOutTemplateCards = ({ disabled }: { disabled: boolean }) => {
 
 interface StarterTemplatesProps {
   title: string;
+  /** For screen readers only, e.g. under a tab that already says it. */
+  hideTitle?: boolean;
   description: string;
 }
 
@@ -103,13 +105,13 @@ interface StarterTemplatesProps {
  * Picking one creates a project seeded with the template's files: an instant
  * template's finished app (#362), or the starter plus a run on its prompt.
  */
-export const StarterTemplates = ({ title, description }: StarterTemplatesProps) => {
+export const StarterTemplates = ({ title, hideTitle, description }: StarterTemplatesProps) => {
   const { isLoading, isAuthenticated } = useConvexAuth();
 
   return (
     <section aria-labelledby="templates-heading">
       <div className="mb-4">
-        <h2 id="templates-heading" className="text-xl font-semibold tracking-[-0.02em]">
+        <h2 id="templates-heading" className={hideTitle ? "sr-only" : "text-xl font-semibold tracking-[-0.02em]"}>
           {title}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">{description}</p>

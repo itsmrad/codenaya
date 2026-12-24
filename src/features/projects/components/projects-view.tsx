@@ -187,7 +187,8 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const templates = (
     <StarterTemplates
       title="Start from a template"
-      description="Finished starters that open in the preview. Ask for changes from there."
+      hideTitle={!firstRun}
+      description="Finished apps. Pick one, then ask for changes."
     />
   );
 
