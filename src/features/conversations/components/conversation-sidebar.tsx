@@ -15,7 +15,6 @@ import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
 import { cn } from "@/lib/utils";
-import { ApprovalPrompt } from "@/features/integrations/components/approval-prompt";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import {
   useAiProviderKeys,
@@ -24,7 +23,6 @@ import {
 import { modelAcceptsImages } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
-import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
@@ -61,9 +59,9 @@ import {
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
+import { ChatNotices } from "./chat-notices";
 import { RunRow, SendFailureRow } from "./composer-tray";
 import { MessageQueueList } from "./message-queue-list";
-import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
 import {
   type MessageMode,
@@ -825,18 +823,13 @@ export const ConversationSidebar = ({
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
           notices={
-            <>
-              {/* Sits directly above the composer rather than inside the
-                  transcript: the agent is blocked waiting on this answer, and the
-                  message list can be scrolled away from the bottom, which would
-                  hide the prompt exactly when it matters. */}
-              <ApprovalPrompt projectId={projectId} />
-              {/* Runs on the user's own key don't use credits. */}
-              {(!agentModel.keyId || processingMessage?.creditAdmission?.swarm) && (
-                <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} continuingSwarm={processingMessage?.creditAdmission?.swarm === true} />
-              )}
-              <FreeLimitsNote />
-            </>
+            <ChatNotices
+              projectId={projectId}
+              conversationId={showingPendingNew ? null : activeConversationId}
+              model={agentModel}
+              mode={mode}
+              continuingSwarm={processingMessage?.creditAdmission?.swarm === true}
+            />
           }
         >
           {((failure && failure.conversationId === activeConversationId) || unconfirmed) && (
