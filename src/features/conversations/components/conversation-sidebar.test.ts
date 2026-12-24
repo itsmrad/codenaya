@@ -1161,6 +1161,7 @@ describe("while the project is being imported", () => {
   it("shows a sent message as waiting at once, not in the chat", async () => {
     let answer!: (response: Response) => void;
     post.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    chat.create.mockImplementationOnce(async () => "c1");
     chat.renders = 0;
     await type("Add a footer");
     await pressEnter();

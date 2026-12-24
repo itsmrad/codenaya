@@ -188,7 +188,7 @@ describe("during an import", () => {
     expect(await texts()).toHaveLength(MAX_QUEUED_MESSAGES);
   });
 
-  test("what waits can start once it is done, and a new message starts at once", async () => {
+  test("what waits can start once it is done", async () => {
     await wait("First");
     await importStatus("completed");
     expect(await start((await next())!)).toMatchObject({ state: "started" });
