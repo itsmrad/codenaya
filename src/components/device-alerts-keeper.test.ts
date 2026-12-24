@@ -33,7 +33,13 @@ const show = async (userId: string | null | undefined) => {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
-  localStorage.clear();
+  // Newer Node versions put an empty one of their own over the test DOM's.
+  const stored = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+    removeItem: (key: string) => stored.delete(key),
+  });
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: workers });
   root = createRoot(document.createElement("div"));
 });
