@@ -165,8 +165,9 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
         }}
       />
       {/* The actions stand beside a name that leaves them room. Beside a longer one they wrap out of
-          sight, and lie over it on hover or focus, so the name never loses width to them. */}
-      <div className="group/project relative flex h-11 shrink-0 items-center overflow-clip pr-1.5 pl-2.5 md:h-[34px] md:flex-wrap">
+          sight, and lie over it on hover or focus, so the name never loses width to them. An empty
+          project keeps them in sight: its text points to them. */}
+      <div className={cn("group/project relative flex h-11 shrink-0 items-center overflow-clip pr-1.5 pl-2.5 md:h-[34px]", rootFiles?.length !== 0 && "md:flex-wrap")}>
         <button
           type="button"
           aria-expanded={isOpen}
