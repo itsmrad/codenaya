@@ -16,14 +16,14 @@ export const smallDrawings: DesignKit = {
     "Page: top bar, no sidebar, max-w-[1360px] px-5 md:px-11; a wide column and a 340px one, gap-6.",
     "The panel is rounded-[34px] bg-primary, about 400px high: label, h1 at clamp(42px,5vw,70px) font-extrabold leading-[0.95], one plain fact, one button in the inverse colours, the drawing at 340px on the right. It opens with the next thing still to do, never with one that is done.",
     "Tiles are rounded-3xl bg-card with a drawing, no border or shadow. The check list has 28px boxes and 18px text.",
-    "Drawings: seen from above or straight on, a 200 by 200 box, 3-5 flat colours, circles, ellipses and short paths, repeated around a centre with ring(). At least five different ones, one per kind of item, in one file.",
+    "Drawings: seen from above or straight on, a 200 by 200 box, one outline first, at most 3 details inside it, circles, ellipses and short paths, repeated around a centre with ring(). At least five different ones, one per kind of item, in one file.",
     "Vary: the panel's colour and side, tiles as a row, a grid or a week strip.",
   ],
   sample: { about: "a week of things to do", topic: /\b(?:week)/i, names: [] },
   code: `// src/components/drawings.tsx: one drawing per kind of item
 export const ring = (count: number, radius: number, draw: (x: number, y: number, angle: number, key: number) => ReactNode) =>
   Array.from({ length: count }, (_, key) => { const turn = (key / count) * Math.PI * 2; return draw(100 + radius * Math.cos(turn), 100 + radius * Math.sin(turn), (turn * 180) / Math.PI, key); });
-// DRAW HERE: at least five, one per kind of item in this app, each 3 to 5 flat shapes (circle, ellipse, short path)
+// DRAW HERE: at least five, one per kind of item in this app, each one outline and at most 3 details inside it (circle, ellipse, short path)
 // in a 200 by 200 box around 100,100. Colours var(--field-1) to var(--field-3), white and one dark tone.
 // ring(7, 40, (x, y, angle, key) => <circle key={key} cx={x} cy={y} r="12" fill="var(--field-1)" />) repeats a shape around the centre.
 const DRAWINGS: Record<string, ReactNode> = {};

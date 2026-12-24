@@ -103,6 +103,13 @@ describe("the kit a new app gets", () => {
     }
   });
 
+  it("asks for an outline first, and for a photo or type where a drawing would be bad", () => {
+    for (const [name] of KITS) {
+      expect(designKitSection(name, "a")).toContain("first the outline");
+      expect(designKitSection(name, "a")).toContain("large type on a flat field");
+    }
+  });
+
   it("puts the user first in its text, and is empty without a kit", () => {
     expect(designKitSection(null, "a")).toBe("");
     expect(designKitNote(null, "a")).toBe("");
