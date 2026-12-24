@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
@@ -15,11 +15,14 @@ it("scales the same frame element, so a zoom never reloads the app", async () =>
   });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const render = (zoom: PreviewZoom) => act(async () => root.render(createElement(PreviewFrame, {
-    deviceWidth: null,
-    zoom,
-    children: (style) => createElement("iframe", { style }),
-  })));
+  const render = (zoom: PreviewZoom) => act(async () => {
+    const props: ComponentProps<typeof PreviewFrame> = {
+      deviceWidth: null,
+      zoom,
+      children: (style) => createElement("iframe", { style }),
+    };
+    root.render(createElement(PreviewFrame, props));
+  });
 
   await render(1);
   const frame = host.querySelector("iframe")!;
