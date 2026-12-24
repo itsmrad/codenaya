@@ -61,7 +61,7 @@ import {
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
-import { RunRow, SendFailureRow } from "./composer-tray";
+import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
 import { MessageQueueList } from "./message-queue-list";
 import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
@@ -196,6 +196,8 @@ export const ConversationSidebar = ({
     selectedConversationId ?? conversations?.[0]?._id ?? null;
 
   const activeConversation = useConversation(activeConversationId);
+  // Opened from the bots page, to read what the bot answered (ADR 0017).
+  const botChat = activeConversation?.botId !== undefined;
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   // The pending "new" draft shows only while the chat that was open at the click is still open.
   const showingPendingNew = openingConversation && activeConversationId === openingFrom;
@@ -427,7 +429,9 @@ export const ConversationSidebar = ({
     inComposer = false,
     delivery?: Delivery,
   ): Promise<SendResult> => {
-    let conversationId = activeConversationId;
+    // Nobody can write in a bot's chat, so what comes from outside this panel goes to the user's own.
+    let conversationId = botChat ? (conversations?.[0]?._id ?? null) : activeConversationId;
+    if (botChat && conversationId) selectConversation(projectId, conversationId);
     const epoch = chatDraftEpoch();
     const fail = (failure: SendFailure) => {
       // The row is enough only while this instance still shows that conversation.
@@ -689,6 +693,20 @@ export const ConversationSidebar = ({
       : undefined;
   };
 
+  /** Its own button, not the form's submit, so Enter never stops a run (#257). */
+  const runRow = isProcessing && (
+    <RunRow
+      onStop={() => void handleCancel("button")}
+      onStopAndUndo={
+        processingMessage && checkpointByMessage.has(processingMessage._id)
+          ? () => void handleStopAndUndo()
+          : undefined
+      }
+      stopping={stopping}
+      stoppingAndUndoing={stoppingAndUndoing}
+    />
+  );
+
   return (
     <>
       <PastConversationsDialog
@@ -784,7 +802,7 @@ export const ConversationSidebar = ({
                   // The saved copy of the pending message replaces it in place.
                   animate={Boolean(history && !history.messageIds.has(message._id)) && !pending}
                   onRemember={
-                    notes
+                    notes && !botChat
                       ? () => {
                           setNoteDraft({ text: message.content.trim() });
                           dismissProposal(message._id);
@@ -811,25 +829,27 @@ export const ConversationSidebar = ({
                   isLast={messageIndex === conversationMessages.length - 1}
                   pathOf={pathOf}
                   onOpenFile={handleOpenFile}
-                  onRetry={() => void resend(messageIndex, message.mode)}
-                  onBuildPlan={async (build) => {
-                    setMode("build");
-                    return (await sendMessage(build)) === "sent";
-                  }}
-                  stuckRetry={message.stuck && stuckRetry(message, messageIndex)}
-                  onSuggestion={(line) => {
-                    const { label, action } = parseSuggestion(line);
-                    if (action && runSuggestionAction(action)) return;
-                    appendChatDraftText(draftKey, label);
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
-                  onDiagnose={() => {
-                    if (!message.stuck) return;
-                    setMode("plan");
-                    // Added after any draft, not over it, then focused to review and send.
-                    appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
+                  {...(botChat ? {} : {
+                    onRetry: () => void resend(messageIndex, message.mode),
+                    onBuildPlan: async (build: string) => {
+                      setMode("build");
+                      return (await sendMessage(build)) === "sent";
+                    },
+                    stuckRetry: message.stuck && stuckRetry(message, messageIndex),
+                    onSuggestion: (line: string) => {
+                      const { label, action } = parseSuggestion(line);
+                      if (action && runSuggestionAction(action)) return;
+                      appendChatDraftText(draftKey, label);
+                      requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
+                    },
+                    onDiagnose: () => {
+                      if (!message.stuck) return;
+                      setMode("plan");
+                      // Added after any draft, not over it, then focused to review and send.
+                      appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
+                      requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
+                    },
+                  })}
                   checkpointId={
                     checkpoints && (checkpointByMessage.get(message._id)?._id ?? null)
                   }
@@ -859,6 +879,17 @@ export const ConversationSidebar = ({
         </Conversation>
         )}
         <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
+        {botChat ? (
+          <BotChatNote
+            onLeave={() => {
+              const own = conversations?.[0];
+              if (own) selectConversation(projectId, own._id);
+              else void handleCreateConversation();
+            }}
+          >
+            {runRow}
+          </BotChatNote>
+        ) : (
         <ChatComposer
           projectId={projectId}
           conversationId={showingPendingNew ? null : activeConversationId}
@@ -901,19 +932,7 @@ export const ConversationSidebar = ({
               }}
             />
           )}
-          {/* Its own button, not the form's submit, so Enter never stops a run (#257). */}
-          {isProcessing && (
-            <RunRow
-              onStop={() => void handleCancel("button")}
-              onStopAndUndo={
-                processingMessage && checkpointByMessage.has(processingMessage._id)
-                  ? () => void handleStopAndUndo()
-                  : undefined
-              }
-              stopping={stopping}
-              stoppingAndUndoing={stoppingAndUndoing}
-            />
-          )}
+          {runRow}
           <MessageQueueList
             key={activeConversationId}
             conversationId={activeConversationId}
@@ -933,6 +952,7 @@ export const ConversationSidebar = ({
             onDone={() => panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus()}
           />
         </ChatComposer>
+        )}
       </div>
     </>
   );
