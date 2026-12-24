@@ -62,7 +62,7 @@ export const PreviewBootSteps = ({
         <div className="min-w-0 flex-1">
           <p className={LANDSCAPE_TITLE}>
             Starting your app{" "}
-            <span aria-hidden="true" className="ml-1 text-[15px] font-normal tracking-normal text-muted-foreground tabular-nums">
+            <span aria-hidden="true" className="ml-1 text-[15px] leading-none font-normal tracking-normal text-muted-foreground tabular-nums">
               {formatDuration(now - (marks.create?.at ?? startedAt))}
             </span>
           </p>
