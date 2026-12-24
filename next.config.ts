@@ -1,3 +1,4 @@
+import createMDX from "@next/mdx";
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 
@@ -14,7 +15,11 @@ const nextConfig: NextConfig = {
   // Stop `next dev` upserting its agent-rules block into AGENTS.md (#81).
   agentRules: false,
   // Instant template sources are read at request time (#362).
-  outputFileTracingIncludes: { "/api/projects/create-with-prompt": ["./templates/**/*"] },
+  outputFileTracingIncludes: {
+    "/api/projects/create-with-prompt": ["./templates/**/*"],
+    // Each docs page reads its own headings, and search reads them all.
+    "/docs/**": ["./src/app/docs/_pages/*.mdx"],
+  },
   async headers() {
     return [
       {
@@ -64,7 +69,10 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withSentryConfig(nextConfig, {
+// Named, not imported: Turbopack only takes plugin options it can serialise.
+const withMDX = createMDX({ options: { remarkPlugins: ["remark-gfm"] } });
+
+export default withSentryConfig(withMDX(nextConfig), {
   // For all available options, see:
   // https://www.npmjs.com/package/@sentry/webpack-plugin#options
 

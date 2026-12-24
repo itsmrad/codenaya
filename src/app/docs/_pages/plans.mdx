@@ -1,0 +1,42 @@
+import { CREDIT_VALUE_USD, formatCredits, PLANS } from "@/features/billing/plans";
+
+Every plan can build, export and share. The plans differ in how much AI work is included.
+
+| | {PLANS.free.name} | {PLANS.pro.name} |
+| --- | --- | --- |
+| Price | $0 | ${PLANS.pro.priceUsdPerMonth} a month, plus tax |
+| Credits each month | {formatCredits(PLANS.free.monthlyCredits)} | {formatCredits(PLANS.pro.monthlyCredits)} |
+| Models from Codenaya | Default model | All |
+| Your own key | Unlimited runs | Unlimited runs |
+| GitHub, ZIP, share links | Yes | Yes |
+| Private projects, skills, integrations | Yes | Yes |
+
+## What a credit is
+
+One credit is ${CREDIT_VALUE_USD.toFixed(2)}. A run costs one and a half times what the model provider charges for it, rounded up to a whole credit. There is no fixed price per message.
+
+These make a run more expensive:
+
+- a stronger model
+- a long conversation, because the agent reads the earlier messages again
+- many or large files
+- **Swarm**, because several workers read the project
+
+Opening a project, editing files yourself, running the preview, importing and exporting cost nothing.
+
+## When credits reset
+
+On Free, the credits of the month reset at midnight UTC on the first. What is left over is not carried on. On Pro, you get new credits when the subscription renews.
+
+## Get more out of the free plan
+
+- Start from a [template](/docs/templates). It costs no credits.
+- Ask for a plan first when a change is large.
+- Start a new conversation for a new subject.
+- Add [your own key](/docs/own-key). Runs on it use no credits.
+
+## Subscribe or cancel
+
+Subscribe under **Settings**, **Billing**. If that page says that billing isn't enabled yet, Pro is not on sale at the moment. Until it is, Free is not held to the default model.
+
+You pay on the page of our payment partner, Dodo Payments. Codenaya never sees your card number. To stop, open the same page and choose **Cancel subscription**. You keep Pro until the end of the time you paid for. See also the [refund policy](/refunds).
