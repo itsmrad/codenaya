@@ -13,6 +13,8 @@ export type DesignKit = {
   subject: RegExp;
   /** Fits a public website. Only these are picked for a website or landing page. */
   site?: true;
+  /** Holds finished drawings, for a subject small models draw badly; without it a kit has none. */
+  drawings?: true;
   /** Two or three, with the same number of fields; the project's id picks one. */
   themes: KitTheme[];
   /** "one": a site that keeps its light tokens and has no switch. Left out: light and dark, as the system says. */
