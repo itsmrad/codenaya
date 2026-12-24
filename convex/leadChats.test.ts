@@ -107,7 +107,7 @@ test("another user is refused, and so are a wrong limit and a wrong key", async 
 test("a message to a lead always runs read-only, and never starts a goal", async () => {
   await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "completed" }));
   const send = (more: object) => t.mutation(api.messageQueue.send, {
-    internalKey, ownerId: ALICE, conversationId: leadId, content: "Plan a shop", runModel: { keyId: "platform", modelId: "m" } as never, ...more,
+    internalKey, ownerId: ALICE, conversationId: leadId, content: "Plan a shop", runModel: { modelId: "m", label: "M" }, ...more,
   });
   await expect(send({ goal: { maxRounds: 2, maxCredits: 5 } })).rejects.toThrow();
   const sent = await send({ mode: "swarm" });

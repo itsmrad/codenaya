@@ -67,7 +67,8 @@ interface ChatTranscriptProps {
   resend: ReturnType<typeof useResend>;
   /** Opens a request to run it again in place. Unset while nothing can be put back. */
   onRerun?: (requestId: Id<"messages">) => void;
-  onBuildPlan: (message: string) => Promise<boolean>;
+  /** Unset in a lead chat, which builds nothing itself. */
+  onBuildPlan?: (message: string) => Promise<boolean>;
   onPlanMode: () => void;
 }
 

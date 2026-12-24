@@ -64,6 +64,7 @@ import { GoalDialog, GoalRow } from "./chat-goal";
 import { ChatNotices } from "./chat-notices";
 import { ChatTranscript, type PendingMessage } from "./chat-transcript";
 import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
+import { LeadChatDialog, LeadChatList } from "./lead-chat";
 import { MessageQueueList } from "./message-queue-list";
 import type { ComposerMode } from "./plan-mode-toggle";
 import type { MessageMode } from "../plan-mode";
@@ -150,6 +151,7 @@ export const ConversationSidebar = ({
   ] = useState(false);
 
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [leadOpen, setLeadOpen] = useState(false);
   const [checkpointHistoryOpen, setCheckpointHistoryOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
   const checkpoints = useCheckpoints(projectId);
@@ -381,6 +383,7 @@ export const ConversationSidebar = ({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
     },
+    "new-lead-chat": () => setLeadOpen(true),
     "start-from-task": () => setTasksOpen(true),
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
@@ -719,6 +722,7 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
+      <LeadChatDialog projectId={projectId} open={leadOpen} onOpenChange={setLeadOpen} onCreated={(id) => selectConversation(projectId, id)} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
       <RerunDialog
         rerun={rerun}
@@ -785,6 +789,9 @@ export const ConversationSidebar = ({
             </Button>
           </div>
         </div>
+        {activeConversationId && activeConversation?.lead && (
+          <LeadChatList conversationId={activeConversationId} onSelect={(id) => selectConversation(projectId, id)} />
+        )}
         <ChatTranscript
           projectId={projectId}
           conversationId={activeConversationId}
@@ -826,7 +833,8 @@ export const ConversationSidebar = ({
                   else toast.error(RERUN_REFUSALS.tooFar.error);
                 }
           }
-          onBuildPlan={async (build) => {
+          // A lead chat builds nothing: it starts chats that do.
+          onBuildPlan={activeConversation?.lead ? undefined : async (build) => {
             setMode("build");
             return (await sendMessage(build)) === "sent";
           }}

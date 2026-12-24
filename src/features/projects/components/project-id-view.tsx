@@ -18,6 +18,7 @@ import {
   MessageSquareWarningIcon,
   MoreHorizontalIcon,
   MoonIcon,
+  NetworkIcon,
   PanelLeftOpenIcon,
   PlusIcon,
   SettingsIcon,
@@ -638,6 +639,7 @@ export const ProjectIdView = ({
                 {([
                   ["past-conversations", "Past conversations", HistoryIcon],
                   ["new-conversation", "New conversation", PlusIcon],
+                  ["new-lead-chat", "New lead chat", NetworkIcon],
                 ] as const).map(([id, label, Icon]) => (
                   <Button key={id} variant="ghost" className={SHEET_ROW} disabled={!commands[id]} onClick={() => closeForAction(() => commands[id]?.())}>
                     <Icon aria-hidden="true" /> {label}
