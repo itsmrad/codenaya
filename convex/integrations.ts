@@ -26,7 +26,7 @@ import { getOwnedProject } from "./projects";
 const MAX_USER_CONNECTIONS = 100;
 export const MAX_PROJECT_CONNECTIONS = 100;
 
-/** Pending approvals listed per project; a run waits on one at a time. */
+/** Pending approvals listed at once; a run waits on one at a time. */
 const MAX_PENDING_APPROVALS = 50;
 
 /** Connection fields that are safe to send to the browser. */
@@ -408,6 +408,42 @@ export const listPendingApprovals = query({
       .take(MAX_PENDING_APPROVALS);
 
     return pending.sort((a, b) => a.createdAt - b.createdAt);
+  },
+});
+
+/**
+ * Every question waiting for the caller, oldest first. No wall clock, like
+ * `listPendingApprovals`: the client withdraws a lapsed one.
+ */
+export const listOwnPendingApprovals = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await verifyAuth(ctx);
+    const pending = await ctx.db
+      .query("mcpApprovals")
+      .withIndex("by_owner_and_status", (q) =>
+        q.eq("ownerId", identity.subject).eq("status", "pending"),
+      )
+      .take(MAX_PENDING_APPROVALS);
+
+    const listed = await Promise.all(
+      pending.map(async (row) => {
+        const project = await ctx.db.get("projects", row.projectId);
+        if (!project || project.deletingAt !== undefined || project.ownerId !== identity.subject) {
+          return null;
+        }
+        return {
+          _id: row._id,
+          projectId: row.projectId,
+          projectName: project.name,
+          providerId: row.providerId,
+          toolName: row.toolName,
+          argsPreview: row.argsPreview,
+          expiresAt: row.expiresAt,
+        };
+      }),
+    );
+    return listed.filter((row) => row !== null);
   },
 });
 

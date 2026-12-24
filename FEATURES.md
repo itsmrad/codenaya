@@ -178,7 +178,9 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   an API key or an OAuth popup → link it to the project with a scope → the agent gets the MCP
   tools. Settings → Integrations lists and manages connections but can't link them to a
   project (#261). Tools in a provider's destructive list pause for approval in the chat
-  (approve or deny).
+  (approve or deny). While one of your projects waits, the app and project headers
+  also show a "Needs you" list to answer from, and a hidden tab notifies if browser
+  notifications are on.
 - Code: `features/integrations/components/*`, `catalog.ts`, `server/{oauth,mcp,crypto}/*`;
   `/api/integrations/connect`, `/api/integrations/oauth/{start,callback}`;
   `convex/integrations.ts`, `convex/crons.ts` and `maintenance.ts` (pruning).

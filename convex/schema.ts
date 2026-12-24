@@ -1681,6 +1681,7 @@ export default defineSchema({
     consumedAt: v.optional(v.number()),
   })
     .index("by_project_and_status", ["projectId", "status"])
+    .index("by_owner_and_status", ["ownerId", "status"])
     .index("by_message", ["messageId"])
     .index("by_expiresAt", ["expiresAt"])
     .index("by_invocation", ["mcpInvocationId"]),

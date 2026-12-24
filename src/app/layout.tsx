@@ -9,6 +9,7 @@ import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SetupQuestionsDialog } from "@/features/conversations/components/setup-questions-dialog";
 import { CommandPalette } from "@/features/projects/components/command-palette";
+import { NeedsYouGate } from "@/features/integrations/components/needs-you-gate";
 import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 
 import "allotment/dist/style.css";
@@ -90,6 +91,8 @@ export default function RootLayout({
 }>) {
   const app = (
     <Providers>
+      {/* Before the pages, so the keyboard reaches a waiting question first. */}
+      <NeedsYouGate />
       {children}
       <Toaster />
       <ShortcutsDialog />
