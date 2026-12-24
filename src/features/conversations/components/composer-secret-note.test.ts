@@ -15,6 +15,7 @@ vi.mock("@/features/integrations/hooks/use-integrations", () => ({ useEnvVars: (
 vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => [] }));
 vi.mock("@/features/skills/hooks/use-skills", () => ({ useProjectSkills: () => [] }));
 vi.mock("./supervision-picker", () => ({ SupervisionPicker: () => null }));
+vi.mock("./effort-picker", () => ({ EffortPicker: () => null }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn(), success: vi.fn() }) }));
 
