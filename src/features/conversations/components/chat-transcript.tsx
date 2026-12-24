@@ -140,6 +140,7 @@ export const ChatTranscript = ({
   };
 
   const contextStartsAt = useConversation(conversationId)?.contextStartsAt;
+  const isForgotten = ({ _creationTime }: ChatMessage) => contextStartsAt !== undefined && _creationTime < contextStartsAt;
   /** Puts the line where the agent's memory was cleared between the messages, or after all of them. */
   const withMemoryLine = (nodes: ReactElement[] | undefined) => {
     if (!nodes || !messages || !conversationId || contextStartsAt === undefined) return nodes;
@@ -198,10 +199,11 @@ export const ChatTranscript = ({
                   pathOf={pathOf}
                   onOpenFile={onOpenFile}
                   {...(botChat ? {} : {
-                    onRetry: () => resend.onRetry(message),
+                    onRetry: () => resend.onRetry(message, isForgotten(message)),
                     onContinue: () => resend.onContinue(message),
                     continueDisabled: busy,
                     credits: resend.creditsFor(message),
+                    forgotten: isForgotten(message),
                     onRerun: rerunAt(messageIndex - 1),
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
