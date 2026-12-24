@@ -41,7 +41,7 @@ import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import { contextText } from "../attached-documents";
 import type { Delivery } from "../message-queue";
 import { useChatGoal } from "../hooks/use-chat-goal";
-import type { goalShown, GoalLimits } from "../goal";
+import { goalShown, type GoalLimits } from "../goal";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
