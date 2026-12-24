@@ -33,8 +33,9 @@ describe("PendingStartNote (#252)", () => {
 
   it("writes a saved prompt before the app's code runs, cut like the rendered one", () => {
     expect(earlyWords("A habit tracker")).toEqual(["A habit tracker", "It starts building right after you sign up."]);
-    const long = "word ".repeat(60);
-    expect(earlyWords(long)[0]).toBe(previewPrompt(long.trim()));
+    for (const long of ["sentence ".repeat(30), "a".repeat(200), `${"é".repeat(100)}\n${"😀".repeat(100)}`]) {
+      expect(earlyWords(long)[0]).toBe(previewPrompt(long.trim()));
+    }
   });
 
   it("leaves an expired prompt alone", () => {
@@ -45,5 +46,14 @@ describe("PendingStartNote (#252)", () => {
     expect(previewPrompt("A habit tracker")).toBe("A habit tracker");
     const long = `${"a".repeat(PROMPT_PREVIEW_LENGTH - 1)}😀 and more`;
     expect(previewPrompt(long)).toBe(`${"a".repeat(PROMPT_PREVIEW_LENGTH - 1)}😀…`);
+  });
+
+  it("cuts between words, and inside a word only when it has to", () => {
+    expect(previewPrompt("one two three", 9)).toBe("one two…");
+    expect(previewPrompt("one two three", 7)).toBe("one two…");
+    expect(previewPrompt("one two three", 8)).toBe("one two…");
+    expect(previewPrompt("a".repeat(12), 9)).toBe(`${"a".repeat(9)}…`);
+    expect(previewPrompt("Copy https://example.com/a/b", 20)).toBe("Copy https://example…");
+    expect(previewPrompt("one two 😀😀😀", 9)).toBe("one two…");
   });
 });

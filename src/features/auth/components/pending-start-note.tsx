@@ -11,10 +11,16 @@ import { PENDING_TEMPLATE_KEY, peekPendingTemplate } from "@/features/templates/
 /** Longest prompt shown in full; the rest is in the tooltip. */
 export const PROMPT_PREVIEW_LENGTH = 140;
 
-/** Cuts by code points, not UTF-16 units, so an emoji is never split in half. */
+/**
+ * Cuts between words, or inside one that alone fills half the preview (a link, a script without
+ * spaces). Counts code points, not UTF-16 units, so an emoji is never split in half.
+ */
 export const previewPrompt = (prompt: string, max = PROMPT_PREVIEW_LENGTH) => {
   const chars = Array.from(prompt);
-  return chars.length > max ? `${chars.slice(0, max).join("").trimEnd()}…` : prompt;
+  if (chars.length <= max) return prompt;
+  const cut = chars.slice(0, max).join("");
+  const words = /\s/.test(chars[max]) ? cut : cut.replace(/\s+\S*$/, "");
+  return `${(words.length > max / 2 ? words : cut).trimEnd()}…`;
 };
 
 // Nothing on the auth pages changes the pending prompt, so there is nothing to subscribe to.
