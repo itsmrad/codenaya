@@ -177,7 +177,7 @@ export const removeMany = mutation({
 
 const imagesOf = (rows: Pick<Doc<"messages">, "images">[]) => [...new Set(rows.flatMap(({ images }) => images ?? []))];
 
-/** One batch of the messages of deleted chats, with what hangs off them. Reschedules itself until all are gone. */
+/** One batch of the messages and waits of deleted chats, with what hangs off them. Reschedules itself until all are gone. */
 export const deleteBatch = internalMutation({
   args: { projectId: v.id("projects"), ids: v.array(v.id("conversations")) },
   returns: v.null(),
@@ -214,10 +214,15 @@ export const deleteBatch = internalMutation({
       }
     }
     await deleteRows(ctx, "messages", messages);
+    // One that still goes on ends with its row: `watch-for-chat` stops when it finds none.
+    const waits = await readBatch(ctx.db
+      .query("chatWaits")
+      .withIndex("by_conversationId_and_closed", (q) => q.eq("conversationId", conversationId)));
+    await deleteRows(ctx, "chatWaits", waits.rows);
 
     const images = imagesOf(messages);
     if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
-    const ids = more || unfinished.size > 0 ? [conversationId, ...others] : others;
+    const ids = more || unfinished.size > 0 || waits.more ? [conversationId, ...others] : others;
     if (ids.length) await ctx.scheduler.runAfter(0, internal.conversations.deleteBatch, { projectId, ids });
     return null;
   },

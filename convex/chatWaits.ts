@@ -161,14 +161,14 @@ export const end = mutation({
   },
 });
 
-/** What the chat waits for, and reports nobody has closed yet. */
+/** What the chat waits for, and reports nobody has closed yet. Nothing once the chat is deleted. */
 export const list = query({
   args: { conversationId: v.id("conversations") },
   returns: v.array(waitFields.pick("until", "status", "report", "url").extend({ _id: v.id("chatWaits"), waitsFor: v.string() })),
   handler: async (ctx, { conversationId }) => {
     const identity = await verifyAuth(ctx);
     const chat = await ctx.db.get("conversations", conversationId);
-    if (!chat) throw appError("NOT_FOUND", "Conversation not found");
+    if (!chat) return [];
     await getOwnedProject(ctx, chat.projectId, identity.subject);
     const waits = await ctx.db
       .query("chatWaits")

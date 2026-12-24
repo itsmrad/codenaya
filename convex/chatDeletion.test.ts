@@ -56,6 +56,10 @@ const question = (ctx: MutationCtx, conversationId: Id<"conversations">, message
   });
 const report = (ctx: MutationCtx, messageId: Id<"messages">, kind?: "review") =>
   ctx.db.insert("runReports", { projectId, messageId, kind, startedAt: 0 });
+const promise = (ctx: MutationCtx, conversationId: Id<"conversations">, messageId: Id<"messages">, closed?: true) =>
+  ctx.db.insert("chatWaits", {
+    projectId, conversationId, messageId, ownerId: ALICE, target: { kind: "publish" }, until: 1, status: closed ? "stopped" : "waiting", closed,
+  });
 const picture = () =>
   t.run(async (ctx) => {
     const storageId = await ctx.storage.store(new Blob(["png"]));
@@ -199,6 +203,21 @@ describe("a deleted chat", () => {
     expect(await count("runReports")).toBe(1);
     expect(await t.run(async (ctx) => await Promise.all(kept.map((id) => ctx.db.get(id))))).not.toContain(null);
     expect(await remove()).toBe(0);
+  });
+
+  test("takes its waits along, and lists none meanwhile", async () => {
+    const kept = await t.run(async (ctx) => {
+      const reply = await message(ctx, chat, { role: "assistant", status: "completed" });
+      for (let i = 0; i < CASCADE_BATCH_SIZE; i++) await promise(ctx, chat, reply, true);
+      await promise(ctx, chat, reply);
+      return await promise(ctx, other, await message(ctx, other));
+    });
+    const list = () => as(ALICE).query(api.chatWaits.list, { conversationId: chat });
+    expect(await list()).toHaveLength(1);
+    await remove();
+    expect(await list()).toEqual([]);
+    await finish();
+    expect(await t.run((ctx) => ctx.db.query("chatWaits").collect())).toMatchObject([{ _id: kept }]);
   });
 
   test("goes together with others", async () => {
