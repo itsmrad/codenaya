@@ -78,7 +78,7 @@ describe("getForRun", () => {
     await t.run(async (ctx) => {
       const userConnectionId = await ctx.db.insert("userConnections", {
         userId: ALICE, providerId: "p", label: "L", authMode: "none", serverUrl: "https://example.com", status: "active",
-        credentialRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a",
+        credentialRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…",
         scopes: [], createdAt: 1, updatedAt: 1,
       });
       const connectionId = await ctx.db.insert("projectConnections", {
