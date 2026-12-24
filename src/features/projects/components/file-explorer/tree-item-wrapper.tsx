@@ -17,7 +17,7 @@ import {
 
 import { entryFocusKey, useExplorerFocusTarget } from "./focus";
 import { useUploadTarget } from "./upload-context";
-import { getItemPadding } from "./constants";
+import { getItemPadding, ROW } from "./constants";
 import { api } from "../../../../../convex/_generated/api";
 import { Doc } from "../../../../../convex/_generated/dataModel";
 
@@ -101,10 +101,13 @@ export const TreeItemWrapper = ({
             }}
             data-drop-target={dropTarget || undefined}
             className={cn(
-              "group flex min-w-0 flex-1 items-center gap-1 w-full h-5.5 hover:bg-accent/30 outline-none focus:ring-1 focus:ring-inset focus:ring-ring pointer-coarse:h-11",
-              isActive && "bg-accent/30",
+              ROW,
+              "group min-w-0 flex-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+              item.type === "folder" && "text-foreground",
+              isActive && "bg-accent font-semibold text-foreground hover:bg-accent",
               dropTarget && "bg-accent ring-2 ring-inset ring-ring",
             )}
+            aria-current={isActive ? "true" : undefined}
             style={{ paddingLeft: getItemPadding(level, item.type === "file") }}
           >
             {children}
@@ -120,7 +123,7 @@ export const TreeItemWrapper = ({
           type="button"
           aria-label={`Actions for ${item.name}`}
           aria-haspopup="menu"
-          className="mr-0.5 hidden size-11 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent/30 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:grid"
+          className="mr-0.5 hidden size-11 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:grid"
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();

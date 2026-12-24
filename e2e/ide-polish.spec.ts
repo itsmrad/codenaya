@@ -176,9 +176,9 @@ test.describe("IDE polish", () => {
       // Not the header's centre: in the 200px explorer (768/1024) the shown actions
       // cover it, so Playwright's hover never lands on the header (#606).
       await chevron.hover();
-      // The actions' wrapper carries the hover opacity, not the buttons.
-      const actions = page.getByRole("button", { name: "Create file", exact: true }).locator("..");
-      await expect(actions).toHaveCSS("opacity", "1");
+      for (const action of ["Upload files", "Create file", "Create folder", "Collapse all"]) {
+        await expect(page.getByRole("button", { name: action, exact: true })).toBeInViewport({ ratio: 1 });
+      }
       expect((await chevron.boundingBox())!.x).toBe(before.x);
     }
 

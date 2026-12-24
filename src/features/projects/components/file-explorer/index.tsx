@@ -23,6 +23,8 @@ import type { FileUploads } from "../../hooks/use-file-upload"
 import { filesFromDrop, filesFromPicker } from "./upload-drop"
 import { UploadTargetContext } from "./upload-context"
 
+const HEADER_ICON = "size-6 rounded-md text-muted-foreground max-md:size-10";
+
 type FileExplorerProps = {
   projectId: Id<"projects">;
   /** From `useFileUpload` in the project view, which outlives this explorer. */
@@ -162,92 +164,77 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
           event.target.value = "";
         }}
       />
-      <div className="p-2 shrink-0 border-b border-border/40">
-        <div className="group/project relative w-full text-left flex items-center justify-between px-2 h-10 bg-muted/40 hover:bg-muted/60 transition-colors rounded-lg border border-border/50">
-          <button
-            type="button"
-            aria-expanded={isOpen}
-            onClick={() => setIsOpen((value) => !value)}
-            className="flex items-center gap-1.5 overflow-hidden flex-1 text-left min-w-0 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded py-1"
+      {/* The actions stand beside a name that leaves them room. Beside a longer one they wrap out of
+          sight, and lie over it on hover or focus, so the name never loses width to them. */}
+      <div className="group/project relative flex h-11 shrink-0 items-center overflow-clip pr-1.5 pl-2.5 md:h-[34px] md:flex-wrap">
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => setIsOpen((value) => !value)}
+          className="flex h-full min-w-0 flex-auto items-center gap-1 rounded text-left outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:flex-1 md:max-w-full"
+        >
+          <ChevronRightIcon
+            className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", isOpen && "rotate-90")}
+          />
+          <p className="truncate text-[13px] font-semibold max-md:text-sm" title={project?.name}>
+            {project?.name ?? "Loading..."}
+          </p>
+        </button>
+        <div data-explorer-actions className="flex h-full shrink-0 items-center gap-1 bg-background md:group-focus-within/project:absolute md:group-focus-within/project:right-1.5 md:group-hover/project:absolute md:group-hover/project:right-1.5 md:[@media(hover:none)]:absolute md:[@media(hover:none)]:right-1.5">
+          <Button
+            onClick={() => {
+              setIsOpen(true);
+              pickFiles(undefined);
+            }}
+            variant="ghost"
+            size="icon"
+            className={cn(HEADER_ICON, "md:hidden md:group-focus-within/project:inline-flex md:group-hover/project:inline-flex md:[@media(hover:none)]:inline-flex")}
+            aria-label="Upload files"
           >
-            <ChevronRightIcon
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-                isOpen && "rotate-90"
-              )}
-            />
-            <p
-              className="text-sm font-semibold truncate"
-              title={project?.name}
-            >
-              {project?.name ?? "Loading..."}
-            </p>
-          </button>
-          {/* From md up the actions overlay the name until hover/focus, so they take no width. */}
-          <div className="opacity-100 md:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200 flex items-center gap-0.5 shrink-0 md:absolute md:right-1.5 md:top-1/2 md:-translate-y-1/2 md:rounded-md md:bg-[color-mix(in_oklab,var(--muted)_60%,var(--background))]">
-            <Button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setIsOpen(true);
-                pickFiles(undefined);
-              }}
-              variant="ghost"
-              size="icon"
-              className="size-7 hover:bg-muted"
-              aria-label="Upload files"
-            >
-              <UploadIcon className="size-3.5" />
-            </Button>
-            <Button
-              ref={createButtonRef}
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setIsOpen(true);
-                setCreating("file");
-              }}
-              variant="ghost"
-              size="icon"
-              className="size-7 hover:bg-muted"
-              aria-label="Create file"
-            >
-              <FilePlusCornerIcon className="size-3.5" />
-            </Button>
-            <Button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setIsOpen(true);
-                setCreating("folder");
-              }}
-              variant="ghost"
-              size="icon"
-              className="size-7 hover:bg-muted"
-              aria-label="Create folder"
-            >
-              <FolderPlusIcon className="size-3.5" />
-            </Button>
-            <Button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setCollapseKey((prev) => prev + 1);
-              }}
-              variant="ghost"
-              size="icon"
-              className="size-7 hover:bg-muted"
-              aria-label="Collapse all"
-            >
-              <CopyMinusIcon className="size-3.5" />
-            </Button>
-          </div>
+            <UploadIcon className="size-[15px] max-md:size-[18px]" />
+          </Button>
+          <Button
+            ref={createButtonRef}
+            onClick={() => {
+              setIsOpen(true);
+              setCreating("file");
+            }}
+            variant="ghost"
+            size="icon"
+            className={HEADER_ICON}
+            aria-label="Create file"
+          >
+            <FilePlusCornerIcon className="size-[15px] max-md:size-[18px]" />
+          </Button>
+          <Button
+            onClick={() => {
+              setIsOpen(true);
+              setCreating("folder");
+            }}
+            variant="ghost"
+            size="icon"
+            className={HEADER_ICON}
+            aria-label="Create folder"
+          >
+            <FolderPlusIcon className="size-[15px] max-md:size-[18px]" />
+          </Button>
+          <Button
+            onClick={() => {
+              setCollapseKey((prev) => prev + 1);
+            }}
+            variant="ghost"
+            size="icon"
+            className={HEADER_ICON}
+            aria-label="Collapse all"
+          >
+            <CopyMinusIcon className="size-[15px] max-md:size-[18px]" />
+          </Button>
         </div>
       </div>
       {/* Radix wraps the list in a `display: table` box that grows to the longest name. */}
-      <ScrollArea className="flex-1 py-2 [&_[data-slot=scroll-area-viewport]>div]:!block">
+      <ScrollArea className="min-h-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block">
         {isOpen && (
-          <div className="px-1.5">
+          <div className="px-2 pb-2">
             {rootFiles === undefined && <LoadingRow level={0} />}
             {creating && (
               <CreateInput
@@ -258,8 +245,8 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
               />
             )}
             {rootFiles?.length === 0 && !creating && (
-              <p role="status" className="px-2 py-1 text-sm text-muted-foreground">
-                No files yet. Use Create file or Upload files above.
+              <p role="status" className="px-2.5 py-1 text-[13.5px] leading-5 text-muted-foreground">
+                No files yet. Use Create file above.
               </p>
             )}
             {rootFiles?.map((item) => (
