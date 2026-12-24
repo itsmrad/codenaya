@@ -5,6 +5,7 @@ import { showBrowserNotification } from "@/hooks/use-build-signals";
 
 import {
   answerFromList,
+  answerQuestionFromList,
   latchElsewhere,
   needsYouItems,
   notifyNewApprovals,
@@ -12,6 +13,7 @@ import {
   questionsToAnnounce,
   shownInChat,
   type WaitingApproval,
+  type WaitingQuestion,
 } from "./needs-you";
 import type { Id } from "../../../convex/_generated/dataModel";
 
@@ -25,6 +27,20 @@ const row = (id: string, overrides: Partial<WaitingApproval> = {}): WaitingAppro
   providerName: "GitHub",
   toolName: "create_issue",
   argsPreview: '{"title":"secret plan"}',
+  expiresAt: NOW + 60_000,
+  ...overrides,
+});
+
+const question = (id: string, overrides: Partial<WaitingQuestion> = {}): WaitingQuestion => ({
+  _id: id as Id<"runQuestions">,
+  projectId: "p1" as Id<"projects">,
+  projectName: "Shop",
+  conversationId: "c1" as Id<"conversations">,
+  messageId: "m1" as Id<"messages">,
+  question: "Which database?",
+  detail: undefined,
+  options: [{ id: "sql", label: "Postgres" }],
+  allowText: undefined,
   expiresAt: NOW + 60_000,
   ...overrides,
 });
@@ -226,5 +242,38 @@ describe("questionsToAnnounce", () => {
     const second = ask([row("a"), row("b")]);
     expect(second.text).toBe(first.text);
     expect(second.id).not.toBe(first.id);
+  });
+});
+
+describe("the agent's own questions", () => {
+  test("wait in the same list as approvals", () => {
+    const items = needsYouItems([row("a"), question("b", { expiresAt: NOW + 1 })], nothing);
+    expect(states(items)).toEqual([["b", undefined], ["a", undefined]]);
+  });
+
+  test("a lapsed one doesn't claim that nothing ran, because the agent may have gone on", () => {
+    const [item] = needsYouItems([question("b", { expiresAt: NOW })], nothing);
+    expect(item).toMatchObject({ closed: "Expired", note: "The agent stopped waiting." });
+  });
+
+  test.each([
+    ["recorded", "answered", "The agent has your answer."],
+    ["answered", "elsewhere", "No longer waiting."],
+    ["expired", "expired", "The agent stopped waiting."],
+  ] as const)("an answer the server calls %s closes the card", async (result, outcome, note) => {
+    const answer = vi.fn(async () => result);
+    const held = [question("b")];
+    await expect(answerQuestionFromList(held[0]._id, { text: "SQLite" }, answer)).resolves.toBe(outcome);
+    expect(answer).toHaveBeenCalledWith({ id: "b", text: "SQLite" });
+    expect(needsYouItems([], { ...nothing, held, outcomes: { b: outcome } })[0].note).toBe(note);
+  });
+
+  test("a notification says that there is a question, not what it is; the page reads it out", () => {
+    const show = vi.fn();
+    notifyNewApprovals([question("b")], { seen: [], now: NOW, hidden: true, enabled: true, show });
+    expect(show.mock.calls[0][0].body).toBe("Shop: the agent has a question for you.");
+    expect(questionsToAnnounce([question("b")], { heard: new Set(), inChat: new Set(), now: NOW })?.text).toBe(
+      "Needs you: Shop asks: Which database?",
+    );
   });
 });
