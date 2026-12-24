@@ -13,6 +13,8 @@ export type DesignKit = {
   subject: RegExp;
   /** Fits a public website. Only these are picked for a website or landing page. */
   site?: true;
+  /** Finished drawings, each a whole file, for a subject small models draw badly. The first whose `feast` the user asks for goes with the code; the last has none and fits any. */
+  drawings?: { feast?: RegExp; code: string }[];
   /** Two or three, with the same number of fields; the project's id picks one. */
   themes: KitTheme[];
   /** "one": a site that keeps its light tokens and has no switch. Left out: light and dark, as the system says. */
