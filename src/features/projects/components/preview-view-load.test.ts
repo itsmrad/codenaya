@@ -30,6 +30,7 @@ vi.mock("allotment", () => {
 });
 
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { usePreviewErrors } from "@/features/sandbox-preview/hooks/use-preview-errors";
 import { PreviewView } from "./preview-view";
 // Loaded up front, so its lazy import resolves at once.
 import "./project-setup-dialog";
@@ -295,4 +296,109 @@ it("loads the page again before a cloud preview when it is still isolated for th
   await render("about:blank");
   expect(reload).toHaveBeenCalledOnce();
   expect(mocks.sandboxEnabled.at(-1)).toBe(false);
+});
+
+describe("errors of a run", () => {
+  const URL = "https://app.example";
+  const before = mocks.files;
+  const edited = [{ ...before[0], content: '{"name":"half-written"}' }];
+  const read = [{ id: "r", kind: "tool", tool: "readFiles", targets: [], status: "done", startedAt: 1, endedAt: 2 }];
+  const running = { "conversations:getRunState": { isRunning: true }, "conversations:getActiveRun": { messageId: "m", steps: read } };
+  const idle = { "conversations:getRunState": { isRunning: false }, "conversations:getActiveRun": null };
+  const frame = () => document.querySelector("iframe")!;
+  const banner = () => document.querySelector('[role="alert"]')?.textContent;
+  let published: ReturnType<typeof usePreviewErrors>;
+  let chat: ReturnType<typeof createRoot>;
+  const Chat = () => {
+    published = usePreviewErrors();
+    return null;
+  };
+
+  const show = (results: Record<string, unknown>, files = mocks.files, sandbox: Record<string, unknown> = {}) => {
+    mocks.results = results;
+    mocks.files = files;
+    return render(URL, false, { syncedFiles: files, ...sandbox });
+  };
+  const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
+  /** The page on screen throws. */
+  const fails = (message: string) => act(async () => {
+    const event = new MessageEvent("message", { data: { source: "codenaya-preview", version: 1, kind: "runtime", message }, origin: URL });
+    // This DOM loads no page, so its frames have no window.
+    if (!frame().contentWindow) Object.defineProperty(frame(), "contentWindow", { value: { postMessage: vi.fn() } });
+    Object.defineProperty(event, "source", { value: frame().contentWindow });
+    window.dispatchEvent(event);
+  });
+
+  beforeEach(async () => {
+    chat = createRoot(document.body.appendChild(document.createElement("div")));
+    await act(async () => chat.render(createElement(Chat)));
+    await show(idle);
+    // Past the reload that follows a start.
+    await wait(2500);
+  });
+  afterEach(async () => {
+    await act(async () => chat.unmount());
+    mocks.files = before;
+  });
+
+  it("shows and offers to fix one while no run is going", async () => {
+    await fails("Boom");
+    expect(banner()).toContain("Boom");
+    expect(published).toEqual({ count: 1, fix: expect.any(Function) });
+  });
+
+  // The run's own ending is not known here: done, failed and stopped all end it the same way.
+  it("keeps them out while it writes, loads the page once when it ends, and shows only what comes after", async () => {
+    await show(running);
+    await show(running, edited);
+    await fails("Half-written");
+    expect(banner()).toBeUndefined();
+    expect(published).toEqual({ count: 0, fix: null });
+
+    const written = frame();
+    await show(idle);
+    expect(banner()).toBeUndefined();
+    expect(published.count).toBe(0);
+    expect(document.querySelector('[role="status"][aria-label="Agents at work"]')).not.toBeNull();
+    await wait(1000);
+    const reloaded = frame();
+    expect(reloaded).not.toBe(written);
+    expect(banner()).toBeUndefined();
+    expect(published.count).toBe(0);
+
+    await wait(5000);
+    expect(frame()).toBe(reloaded);
+    await fails("Still broken");
+    expect(published).toEqual({ count: 1, fix: expect.any(Function) });
+  });
+
+  it("keeps a dev server's build error back until that reload too", async () => {
+    const appError = { kind: "build", message: "Failed to resolve import" };
+    await show(running);
+    await show(running, edited, { appError });
+    expect(published.count).toBe(0);
+    await show(idle, edited, { appError });
+    expect(published.count).toBe(0);
+    await wait(1000);
+    expect(published.count).toBe(1);
+  });
+
+  it("leaves the page alone after a run that changed nothing", async () => {
+    const page = frame();
+    await show(running);
+    await show(idle);
+    await wait(5000);
+    expect(frame()).toBe(page);
+  });
+
+  it("shows the errors anyway when the last files never reach the preview", async () => {
+    await show(running);
+    await show(running, edited);
+    await show(idle, edited, { syncedFiles: before });
+    await fails("Stuck");
+    await wait(29_000);
+    expect(published.count).toBe(0);
+    await wait(1000);
+    expect(published.count).toBe(1);
+  });
 });
