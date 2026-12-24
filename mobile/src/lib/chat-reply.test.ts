@@ -82,7 +82,7 @@ describe("a run that ended early", () => {
 
 describe("the model of a Continue", () => {
   const reply = { runModel: { modelId: "big", label: "Big" } } as ChatReply;
-  const platform = { models: [{ id: "big" }, { id: "small" }], defaultModelId: "small" } as Parameters<typeof continueModel>[3];
+  const platform = { models: [{ id: "big" }, { id: "small" }], defaultModelId: "small" } as unknown as Parameters<typeof continueModel>[3];
 
   it("keeps the run's model for a user on Auto, and else leaves it to the picker", () => {
     const agent = { model: { modelId: "small" }, wantsAuto: true };
