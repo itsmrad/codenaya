@@ -147,3 +147,58 @@ test("an undone first build is due again, and a later memory cut goes", async ()
   expect((await t.run((ctx) => ctx.db.get("projects", projectId)))!.firstBuildPending).toBe(true);
   expect((await t.run((ctx) => ctx.db.get("conversations", chatId)))!.contextStartsAt).toBeUndefined();
 });
+
+test("a goal whose rounds are replaced stops, and its waiting round goes", async () => {
+  const sent = await send("Work on it", { goal: { maxRounds: 5, maxCredits: 50 } });
+  if (sent.state !== "started") throw new Error(sent.state);
+  await t.mutation(api.system.updateMessageContent, {
+    internalKey, messageId: sent.messageId, content: "Done.", goalRound: { wroteFiles: true, verified: true, buildFailed: false },
+  });
+  const goals = () => t.run((ctx) => ctx.db.query("chatGoals").collect());
+  expect(await goals()).toMatchObject([{ status: "active", round: 2 }]);
+
+  const [request] = await all();
+  const replace = { messageId: request._id, checkpointId: null, lastSeenId: sent.messageId };
+  expect(await send("again", { replace })).toMatchObject({ state: "started" });
+  expect(await goals()).toMatchObject([{ status: "stopped", endReason: "You ran an earlier request again." }]);
+  expect(await t.run((ctx) => ctx.db.query("queuedMessages").collect())).toEqual([]);
+});
+
+test("a goal goes on when only a later message of the user is replaced", async () => {
+  const goalId = await t.run((ctx) => ctx.db.insert("chatGoals", {
+    projectId, conversationId: chatId, ownerId: OWNER, text: "Work", maxRounds: 5, maxCredits: 50,
+    status: "active", round: 2, creditsUsed: 0, idleRounds: 0, updatedAt: 1,
+  }));
+  const one = await run("one");
+  await send("again", { replace: { messageId: one.requestId, checkpointId: one.checkpointId, lastSeenId: one.messageId } });
+  expect((await t.run((ctx) => ctx.db.get("chatGoals", goalId)))!.status).toBe("active");
+});
+
+test("waits and reports of replaced replies go, those of earlier replies stay", async () => {
+  const one = await run("one");
+  const two = await run("two");
+  const wait = (messageId: Id<"messages">, status: "waiting" | "reported") => t.run((ctx) => ctx.db.insert("chatWaits", {
+    projectId, conversationId: chatId, messageId, ownerId: OWNER, target: { kind: "publish" }, until: Date.now() + 1000, status,
+  }));
+  const kept = await wait(one.messageId, "waiting");
+  const going = await wait(two.messageId, "waiting");
+  const told = await wait(two.messageId, "reported");
+  await send("again", { replace: { messageId: two.requestId, checkpointId: two.checkpointId, lastSeenId: two.messageId } });
+
+  expect(await t.query(api.chatWaits.forLook, { internalKey, waitId: going })).toBeNull();
+  const get = (id: Id<"chatWaits">) => t.run((ctx) => ctx.db.get("chatWaits", id));
+  expect(await get(going)).toMatchObject({ status: "stopped", closed: true });
+  expect(await get(told)).toMatchObject({ status: "reported", closed: true });
+  expect(await get(kept)).toMatchObject({ status: "waiting" });
+  expect(await get(kept)).not.toHaveProperty("closed");
+});
+
+test("a goal that has to wait takes its chat out of the archive, like any message", async () => {
+  await t.run(async (ctx) => {
+    await ctx.db.patch("conversations", chatId, { archivedAt: 1 });
+    const other = await ctx.db.insert("conversations", { projectId, title: "Two", updatedAt: 1 });
+    await ctx.db.insert("messages", { conversationId: other, projectId, role: "assistant", content: "", status: "processing" });
+  });
+  expect(await send("Work on it", { goal: { maxRounds: 5, maxCredits: 50 } })).toMatchObject({ state: "queued" });
+  expect(await t.run((ctx) => ctx.db.get("conversations", chatId))).not.toHaveProperty("archivedAt");
+});

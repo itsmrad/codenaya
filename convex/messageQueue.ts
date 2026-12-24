@@ -278,6 +278,7 @@ export const send = mutation({
       }
       const waitingGoal = await newGoal();
       if (waitingGoal) {
+        await unarchive();
         return { state: "queued" as const, queuedId: await queueGoalRound(ctx, { _id: waitingGoal, projectId, conversationId, model }, content) };
       }
       const queuedId = await ctx.db.insert("queuedMessages", {

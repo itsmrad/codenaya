@@ -33,6 +33,7 @@ export const GOAL_STOPS = {
   user: "You stopped it.",
   cancelled: "You stopped the run.",
   removed: "You removed its next round.",
+  replaced: "You ran an earlier request again.",
   error: "The last run ended with a problem.",
   stuck: "The agent got stuck.",
   credits: "It reached its credit limit.",
