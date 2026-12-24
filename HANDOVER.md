@@ -27,10 +27,11 @@ INTEGRATIONS_REDIRECT_URI=http://localhost:3000/api/integrations/oauth/callback 
 # In production, swap the host for your real domain (https required off localhost).
 ```
 
-⚠️ **Use the identical `CODENAYA_LOCAL_KEK` in every environment.** Different values
-mean credentials sealed in one cannot be opened in another, and it surfaces as a
-decryption error, not a config error. **Lose the key and all stored credentials are
-unrecoverable** — keep a copy in a password manager.
+⚠️ **Use a separate `CODENAYA_LOCAL_KEK` for each environment.** Credentials sealed
+with one key cannot be opened with another, so each key stays with its environment's
+data; a mismatch surfaces as a decryption error, not a config error. **Lose a key and
+the credentials sealed with it are unrecoverable** — keep a copy of each in a password
+manager.
 
 Also absent on the original dev machine and needed for full testing:
 `E2B_API_KEY` (sandbox previews), `GOOGLE_VERTEX_PROJECT`/`GOOGLE_CLIENT_EMAIL`/
@@ -222,16 +223,6 @@ top of an unvalidated chain is the main risk right now.
   `MESSAGE_PROCESSOR=workflow` → `inngest` when Vertex credentials are missing.
 - **Vercel MCP excluded** — their docs restrict access to a Vercel-approved client
   allowlist Codenaya isn't on. A test asserts its absence so nobody adds it blindly.
-- **DNS rebinding narrowed, not closed.** Resolved addresses are validated and every
-  transport request re-checked, but `fetch` does its own lookup. The full fix is pinning
-  the validated IP via an undici dispatcher. `checkIp` is exported for that.
-- **Rate limiting is per-instance memory** — with N serverless instances the effective
-  limit is N×. Move behind a gateway limiter if abuse becomes real.
-- **KEK is in an env var.** An attacker with *both* the environment and the database can
-  decrypt everything. A hosted KMS makes the DB alone insufficient. Migration is cheap by
-  design: the KEK only wraps DEKs, so it's a pass over one column, not a re-encryption.
-  `server/crypto/kek/gcp-kms.ts` is written and `rewrap.test.ts` proves ciphertext comes
-  out byte-identical. Set `CODENAYA_KEK_PROVIDER=gcp-kms`. See README.
 
 ---
 
