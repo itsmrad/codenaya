@@ -225,7 +225,7 @@ export const rows = (
 
 /** The rows a quiet chat keeps: no finished work, but every step that failed, each on its own. */
 export const quietRows = (all: RunRow[]): RunRow[] =>
-  all.flatMap((row) =>
+  all.flatMap((row): RunRow[] =>
     row.kind === "work"
       ? row.lines.filter((line) => failedStep(line.step)).map((line) => ({ ...row, key: line.key, lines: [line] }))
       : [row],
