@@ -198,7 +198,7 @@ A new color token needs its :root and .dark values AND its --color-* line in @th
 <visual_design_standards>
 TYPOGRAPHY:
 - The direction picks the typefaces and weights; never fall back to system-ui
-- One type scale with real contrast: display, heading, body (16px), caption (never under 12px)
+- One type scale with real contrast: display, heading, body (16px), caption (never under 14px)
 - Max line length: max-w-prose (65ch) for paragraphs; tabular-nums for numbers that line up or change
 
 COLOR:
