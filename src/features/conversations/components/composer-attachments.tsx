@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import { ImageOffIcon, ImagePlusIcon, Loader2Icon, SquareMousePointerIcon, XIcon } from "lucide-react";
+import { ImageOffIcon, Loader2Icon, PaperclipIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
 
 import {
   PromptInputButton,
@@ -38,14 +38,14 @@ export const ComposerAttachButton = () => {
     <Tooltip>
       <TooltipTrigger asChild>
         <PromptInputButton
-          aria-label="Attach images"
+          aria-label="Attach files"
           className={TOOL_BUTTON}
           onClick={openFileDialog}
         >
-          <ImagePlusIcon className="size-4" />
+          <PaperclipIcon className="size-4" />
         </PromptInputButton>
       </TooltipTrigger>
-      <TooltipContent>Attach images</TooltipContent>
+      <TooltipContent>Attach images or text files</TooltipContent>
     </Tooltip>
   );
 };
@@ -112,12 +112,12 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
           onRemove={() => remove(file.id)}
         />
       ))}
-      {contexts.map(({ id, fileName, startLine, endLine }) => (
+      {contexts.map(({ id, fileName, startLine, endLine, document }) => (
         <Chip
           key={id}
           icon={<FileTypeIcon fileName={fileName} autoAssign className="size-4 shrink-0" />}
           name={fileName}
-          detail={startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}
+          detail={document ? `${endLine} ${endLine === 1 ? "line" : "lines"}` : startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}
           onRemove={() =>
             updateChatDraft(draftKey, { contexts: contexts.filter((context) => context.id !== id) })
           }

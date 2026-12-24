@@ -36,6 +36,7 @@ import { useQuietChat } from "../hooks/use-quiet-chat";
 import { useOpenChat } from "../hooks/use-open-chat";
 import { useResend } from "../hooks/use-resend";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
+import { contextText } from "../attached-documents";
 import type { Delivery } from "../message-queue";
 import { useChatGoal } from "../hooks/use-chat-goal";
 import type { GoalLimits } from "../goal";
@@ -538,9 +539,7 @@ export const ConversationSidebar = ({
     const { contexts, elements } = draft;
     let finalMessage = message.text;
     if (contexts.length > 0) {
-      const contextStrs = contexts.map(
-        (c) => `File: ${c.fileName} (Lines ${c.startLine}-${c.endLine})\n\`\`\`\n${c.content}\n\`\`\``
-      );
+      const contextStrs = contexts.map(contextText);
       // Leading /skill tokens stay first so the server still reads them.
       const { names, rest } = splitSlashSkills(finalMessage);
       const skills = names.map((name) => `/${name} `).join("");

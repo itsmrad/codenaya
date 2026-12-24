@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -25,13 +25,16 @@ import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
+import { DOCUMENT_ACCEPT, documentContext, documentLimit, isDocument, readDocument } from "../attached-documents";
 import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
 import type { Delivery } from "../message-queue";
 import { CHAT_IMAGE_ACCEPT, prepareChatImage, refusedImagesMessage } from "../prepare-chat-image";
 import {
   adoptNewChatDraft,
+  chatDraftEpoch,
   chatDraftKey,
+  readChatDraft,
   setActiveChatDraft,
   updateChatDraft,
   useChatDraft,
@@ -91,6 +94,20 @@ interface ChatComposerProps {
   children: ReactNode;
 }
 
+/** Puts text files in the draft they were given to, also when another chat is open by the time they are read. */
+const attachDocuments = async (draftKey: string, files: File[]) => {
+  const epoch = chatDraftEpoch();
+  for (const file of files) {
+    const read = await readDocument(file);
+    // Signed out meanwhile: nothing may be written back.
+    if (chatDraftEpoch() !== epoch) return;
+    const { contexts } = readChatDraft(draftKey);
+    const refused = "refused" in read ? read.refused : documentLimit(contexts, file.name, read.text);
+    if (refused) toast.error(refused);
+    else if ("text" in read) updateChatDraft(draftKey, { contexts: [...contexts, documentContext(file.name, read.text)] });
+  }
+};
+
 /**
  * The chat's message box. It alone reads the draft, so typing re-renders this
  * and not the messages above it.
@@ -105,6 +122,13 @@ export const ChatComposer = (props: ChatComposerProps) => {
   const slashMenu = useSkillSlashMenu(projectId, draft.text, setText);
   const fileMenu = useFileMentionMenu(projectId, draft.text, setText, textareaRef);
   const keyboardInset = useKeyboardInset();
+  const takeDocuments = useCallback(
+    (files: File[]) => {
+      void attachDocuments(draftKey, files.filter(isDocument));
+      return files.filter((file) => !isDocument(file));
+    },
+    [draftKey],
+  );
 
   // Whatever was written before the first conversation existed belongs to it. That covers the
   // first send and "New conversation", and a failed first send that comes back here.
@@ -131,7 +155,8 @@ export const ChatComposer = (props: ChatComposerProps) => {
         <span aria-live="polite" className="sr-only">{slashMenu.announcement || fileMenu.announcement}</span>
         <PromptInput
           onSubmit={props.onSubmit}
-          accept={CHAT_IMAGE_ACCEPT}
+          accept={`${CHAT_IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`}
+          takeFiles={takeDocuments}
           multiple
           maxFiles={MAX_CHAT_IMAGES}
           maxFileSize={MAX_CHAT_IMAGE_BYTES}

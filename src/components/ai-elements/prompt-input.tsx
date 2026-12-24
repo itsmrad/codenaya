@@ -478,6 +478,8 @@ export type PromptInputProps = Omit<
   // Minimal constraints
   maxFiles?: number;
   maxFileSize?: number; // bytes
+  /** Sees picked, dropped and pasted files first, and returns the ones to attach here. Must be stable. */
+  takeFiles?: (files: File[]) => File[];
   /**
    * Null when a file can go as it is, or the work that makes it sendable. That
    * runs one file at a time and may throw to refuse it; `maxFileSize` is then
@@ -510,6 +512,7 @@ export const PromptInput = ({
   syncHiddenInput,
   maxFiles,
   maxFileSize,
+  takeFiles,
   prepareFile,
   fileState,
   onError,
@@ -682,7 +685,14 @@ export const PromptInput = ({
     [setItems]
   );
 
-  const add = usingProvider ? controller.attachments.add : addLocal;
+  const addHere = usingProvider ? controller.attachments.add : addLocal;
+  const add = useCallback(
+    (fileList: File[] | FileList) => {
+      const rest = takeFiles ? takeFiles(Array.from(fileList)) : fileList;
+      if (rest.length > 0) addHere(rest);
+    },
+    [takeFiles, addHere]
+  );
   const remove = usingProvider ? controller.attachments.remove : removeLocal;
   const clear = usingProvider ? controller.attachments.clear : clearLocal;
   const openFileDialog = usingProvider

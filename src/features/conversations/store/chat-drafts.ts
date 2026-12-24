@@ -25,6 +25,8 @@ export interface ChatContext {
   content: string;
   startLine: number;
   endLine: number;
+  /** A text file the user attached, whole, instead of a selection from the project. */
+  document?: true;
 }
 
 export interface ChatDraft {
@@ -60,6 +62,7 @@ const storedDraftSchema = z.object({
         content: z.string(),
         startLine: z.number(),
         endLine: z.number(),
+        document: z.literal(true).optional().catch(undefined),
       }),
     )
     .catch([]),
