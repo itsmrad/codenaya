@@ -176,7 +176,7 @@ it("a relayed call is priced for a Stop like a direct one", async () => {
 });
 
 describe("a turn's tries", () => {
-  it("use the relay on the first two, then the provider, which clears the relay's text first", async () => {
+  it("use the relay on the first two, then the provider; each retry clears the text of the try before it", async () => {
     // The first turn is over; the second one is tried four times.
     const before = await drive({ modelId: "big" }, TURNS, undefined, {}, {
       cancelWhen: () => count(mocks.mutation, "system:upsertMessageSteps") >= 3,
@@ -194,7 +194,7 @@ describe("a turn's tries", () => {
       expect(outcome.data).toMatchObject({ success: true });
       expect(outcome.inferenceUrls).toEqual([relayed ? RELAY : DIRECT]);
       expect(await claims(outcome.inferenceHeaders)).toEqual([relayed ? expect.objectContaining({ turn: 1, attempt }) : null]);
-      expect(mutationArgs("liveText:clear")).toEqual(relayed ? [] : [{ internalKey: "ik", messageId: "m1", turn: 1, attempt }]);
+      expect(mutationArgs("liveText:clear")).toEqual(attempt === 0 ? [] : [{ internalKey: "ik", messageId: "m1", turn: 1, attempt }]);
       if (relayed) tokens.push(outcome.inferenceHeaders[0][RELAY_CLAIM_HEADER]);
     }
     // Signed again for each try.
@@ -237,14 +237,14 @@ describe("a turn's tries", () => {
     expect(count(mocks.query, "modelRelay:room")).toBe(0);
   });
 
-  it("go on when the text can't be cleared", async () => {
+  it.each([{ attempt: 1, url: RELAY }, { attempt: 2, url: DIRECT }])("go on when the text can't be cleared (try $attempt)", async ({ attempt, url }) => {
     mocks.mutation.mockImplementation(async (ref) => {
       if (getFunctionName(ref) === "liveText:clear") throw new Error("Convex down");
       return null;
     });
-    const outcome = await drive({ modelId: "big" }, TURNS, undefined, {}, { attempt: 2 });
+    const outcome = await drive({ modelId: "big" }, TURNS, undefined, {}, { attempt });
     expect(outcome.data).toMatchObject({ success: true });
-    expect(outcome.inferenceUrls).toEqual([DIRECT, DIRECT]);
+    expect(outcome.inferenceUrls).toEqual([url, url]);
   });
 });
 

@@ -99,7 +99,7 @@ Constraints:
   input is charged, and we pay for the rest of the reply. Hidden reasoning and tool arguments are
   never in the estimate.
 - Convex can't see that a call has failed while Inngest waits to retry it. A Stop in that wait
-  still charges the call's input.
+  still charges the call's input and its text.
 - Editor AI (autocomplete, quick edit, prompt enhance) stays unmetered, with a platform zero-balance gate and rate limits. Meter it if its spend matters.
 - Pro has no way to be bought yet: `plan` is always "free" until Polar (#105) sets it.
 - Revisit for top-ups and Pro rollover (#105), or if per-inference writes on the run path
