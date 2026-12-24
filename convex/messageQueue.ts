@@ -15,16 +15,13 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 import { runModelValidator, selectedElementValidator } from "./schema";
-import { goingOn } from "./waitingMessages";
+import { MAX_QUEUED_PER_PROJECT, goingOn, waitingInProject } from "./waitingMessages";
 
 /**
  * Messages sent while a run is going, a person's or a bot's, wait here and start
  * one after another (ADR 0020). `send` is the one place a person's run begins, so a
  * project never has two, and a waiting message starts at most once.
  */
-
-/** Most messages that wait in one project, over all its conversations. */
-const MAX_QUEUED_PER_PROJECT = 50;
 
 
 /** Why the queue waits for the user, as shown. */
@@ -227,13 +224,18 @@ export const send = mutation({
     }
 
     const running = await runGoing(ctx, projectId);
+    // A chat that is written to is no longer put away, also when the message only waits.
+    const unarchive = async () => {
+      if (conversation.archivedAt !== undefined) await ctx.db.patch("conversations", conversationId, { archivedAt: undefined });
+    };
     if (running) {
       if (row) {
+        await unarchive();
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
         return { state: "queued" as const, queuedId: row._id };
       }
       const waiting = await waitingIn(ctx, conversationId);
-      if (waiting.length >= MAX_QUEUED_MESSAGES || (await countInProject(ctx, projectId)) >= MAX_QUEUED_PER_PROJECT) {
+      if (waiting.length >= MAX_QUEUED_MESSAGES || (await waitingInProject(ctx, projectId)).length >= MAX_QUEUED_PER_PROJECT) {
         return { state: "full" as const };
       }
       const queuedId = await ctx.db.insert("queuedMessages", {
@@ -247,6 +249,7 @@ export const send = mutation({
         position: Math.max(Date.now(), (waiting.at(-1)?.position ?? 0) + 1),
         version: 0,
       });
+      await unarchive();
       return { state: "queued" as const, queuedId };
     }
     if (!runModel) return { state: "idle" as const };
@@ -261,16 +264,10 @@ export const send = mutation({
       conversationId, projectId, role: "assistant", content: "", status: "processing", runModel, ...(mode ? { mode } : {}),
     });
     await recordRunStarted(ctx, projectId);
-    await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now() });
+    await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now(), archivedAt: undefined });
     return { state: "started" as const, messageId };
   },
 });
-
-const countInProject = async (ctx: QueryCtx, projectId: Id<"projects">) =>
-  (await ctx.db
-    .query("queuedMessages")
-    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId))
-    .take(MAX_QUEUED_PER_PROJECT)).length;
 
 // ─── The chat's list ───
 
@@ -285,7 +282,8 @@ const requireOwnedQueued = async (ctx: QueryCtx, id: Id<"queuedMessages">) => {
 const ownedWaiting = async (ctx: QueryCtx, conversationId: Id<"conversations">) => {
   const identity = await verifyAuth(ctx);
   const conversation = await ctx.db.get("conversations", conversationId);
-  if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
+  // Deleted, maybe while another tab shows it: nothing waits there.
+  if (!conversation) return [];
   await getOwnedProject(ctx, conversation.projectId, identity.subject);
   return await waitingIn(ctx, conversationId);
 };

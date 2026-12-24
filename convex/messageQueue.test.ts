@@ -86,6 +86,33 @@ describe("sending", () => {
     expect(await processing()).toHaveLength(1);
   });
 
+  test("takes an archived chat back when it starts or waits, not when it is only asked or full", async () => {
+    const archive = () => t.run((ctx) => ctx.db.patch("conversations", chatId, { archivedAt: 5 }));
+    const archivedAt = async () => (await t.run((ctx) => ctx.db.get("conversations", chatId)))!.archivedAt;
+    await archive();
+    await send("Hi", { runModel: undefined });
+    expect(await archivedAt()).toBe(5);
+    const running = await startRun();
+    expect(await archivedAt()).toBeUndefined();
+
+    await archive();
+    await wait("Later");
+    expect(await archivedAt()).toBeUndefined();
+    for (let i = 1; i < MAX_QUEUED_MESSAGES; i++) await wait(`${i}`);
+    await archive();
+    expect(await send("One too many")).toEqual({ state: "full" });
+    expect(await archivedAt()).toBe(5);
+
+    // A waiting message whose turn it is does so too, also when it has to wait again.
+    const row = (await next())!;
+    await start(row);
+    expect(await archivedAt()).toBeUndefined();
+    await archive();
+    await end(running);
+    await start(row);
+    expect(await archivedAt()).toBeUndefined();
+  });
+
   test("stops at the cap", async () => {
     await startRun();
     for (let i = 0; i < MAX_QUEUED_MESSAGES; i++) await wait(`${i}`);
