@@ -8,7 +8,8 @@ import { GitBranchIcon, GitCompareArrowsIcon, HistoryIcon, RotateCcwIcon } from 
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RestoreCheckpointDialog } from "@/features/conversations/components/checkpoint-dialogs";
-import { LineDelta, RunDiffDialog } from "@/features/conversations/components/run-diff-dialog";
+import { LineDelta } from "@/features/conversations/components/run-delta";
+import { RunDiffDialog } from "@/features/conversations/components/run-diff-dialog";
 import { type Checkpoint, useRunChanges } from "@/features/conversations/hooks/use-checkpoints";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
