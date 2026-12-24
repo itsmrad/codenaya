@@ -389,7 +389,9 @@ export const botScheduleValidator = v.object({
 });
 
 /** What started a bot run. */
-export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"), v.literal("handoff"));
+export const botRunTriggerValidator = v.union(
+  v.literal("manual"), v.literal("schedule"), v.literal("handoff"), v.literal("event"),
+);
 
 /** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
 export const botRunStoppedByValidator = v.union(
@@ -427,6 +429,15 @@ export const sealedKeyFields = {
   // Keys saved before it have none; pickers then fall back to maskedPreview.
   fingerprint: v.optional(v.string()),
 };
+
+/**
+ * How a sender proves itself at a bot's web address (ADR 0017). Of a bearer
+ * secret only the hash is kept; checking a signature takes the secret itself, so it is sealed.
+ */
+export const botHookCheckValidator = v.union(
+  v.object({ kind: v.literal("bearer"), secretHash: v.string() }),
+  v.object({ kind: v.literal("signature"), ...sealedKeyFields }),
+);
 
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
 
@@ -947,6 +958,38 @@ export default defineSchema({
     .index("by_rootRunId", ["rootRunId"])
     .index("by_conversationId", ["conversationId"])
     .index("by_messageId", ["messageId"]),
+
+  // The web address other services call to start a bot (convex/botEvents.ts); its id is in the address.
+  // At most one per bot. Without a row nothing outside can start it.
+  botHooks: defineTable({
+    botId: v.id("bots"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    check: botHookCheckValidator,
+    // When the secret was made.
+    secretAt: v.number(),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_projectId", ["projectId"]),
+
+  // What came in there: the newest EVENTS_KEPT_PER_BOT of each bot, for its owner to read.
+  botEvents: defineTable({
+    botId: v.id("bots"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // A hash of the sender's id for the event (`hasId`) or of its content, to know one that comes twice.
+    key: v.string(),
+    hasId: v.boolean(),
+    // Somebody else's text: data, never instructions. `cut`: only its beginning.
+    body: v.string(),
+    cut: v.optional(v.literal(true)),
+    status: v.union(v.literal("waiting"), v.literal("started"), v.literal("refused")),
+    // Why it started nothing.
+    reason: v.optional(v.string()),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_botId_and_key", ["botId", "key"])
+    .index("by_projectId", ["projectId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a
   // message can only attach its sender's own images. Deleted with the project.

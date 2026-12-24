@@ -372,6 +372,20 @@ export const FEEDBACK_RATE_LIMIT: RateLimitConfig = {
   windowMs: 10 * 60_000,
 };
 
+/** Calls to one bot's web address, right secret or not. What is stored has its own limit in Convex. */
+export const BOT_EVENT_RATE_LIMIT: RateLimitConfig = {
+  scope: "bot-event",
+  limit: 60,
+  windowMs: 60_000,
+};
+
+/** Creating a bot's web address or replacing its secret. */
+export const BOT_HOOK_RATE_LIMIT: RateLimitConfig = {
+  scope: "bot-hook",
+  limit: 10,
+  windowMs: 60_000,
+};
+
 /** Standard 429 response with a `Retry-After` header. */
 export function rateLimitedResponse(result: RateLimitResult): Response {
   return Response.json(

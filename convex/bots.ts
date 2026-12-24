@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertModelChoice } from "./aiProviders";
 import { verifyAuth } from "./auth";
+import { deleteEventsOfBot } from "./botEvents";
 import { runOfMessage, stoppedRunsValidator } from "./botRunEnd";
 import { stopRunsOfBot } from "./botRuns";
 import { appError } from "./errors";
@@ -215,6 +216,7 @@ export const remove = mutation({
     validateInternalKey(internalKey);
     const { bot } = await getOwnedBot(ctx, botId, ownerId);
     const stopped = await stopRunsOfBot(ctx, bot);
+    await deleteEventsOfBot(ctx, bot._id);
     await ctx.db.delete("bots", bot._id);
     return stopped;
   },
