@@ -66,7 +66,7 @@ test.describe("auth routes", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto("/");
-    await page.getByRole("link", { name: "Log in" }).click();
+    await page.getByRole("link", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/sign-in$/);
     await expect(page.locator(".cl-signIn-root")).toBeVisible();
 

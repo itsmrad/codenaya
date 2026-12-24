@@ -26,7 +26,7 @@ vi.mock("../swarm-sandbox", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account, mocks.reply), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement, mocks.reply) } };
 });
 
 import { createAgent } from "@inngest/agent-kit";
@@ -611,6 +611,11 @@ describe("swarmWorker as a sub-orchestrator", () => {
     });
     // Its own ledger row, at the sub-orchestrator's (Sonnet) price.
     expect(mutationArgs("credits:recordRunUsage")[0]).toMatchObject({ agentTaskId: "t1", messageId: "m1", modelId: "anthropic/claude-sonnet-5.5" });
+    // What a Stop during the call would charge, to the same task and model.
+    const [{ agentTaskId, call }] = mocks.reply.mock.calls[0] as [{ agentTaskId: string; call: Record<string, unknown> }];
+    expect({ agentTaskId, call }).toMatchObject({ agentTaskId: "t1", call: { source: "platform", modelId: "anthropic/claude-sonnet-5.5" } });
+    expect(call.inputTokens).toBeGreaterThan(1_000);
+    expect(call.cacheReadTokens).toBeGreaterThan(0);
     expect(mutationArgs("credits:recordRunUsage")[0].costUsd).toBeCloseTo(0.02, 10);
   });
 

@@ -32,7 +32,7 @@ vi.mock("e2b", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement, mocks.reply) } };
 });
 
 vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal) => ({
@@ -256,6 +256,22 @@ describe("processMessage repair after the run", () => {
       content: expect.stringContaining(`${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}`),
       outcome: "error",
     });
+  });
+
+  it("prices a repair call the user could stop at the model that makes it", async () => {
+    // The utility model costs more here, so its price would overcharge the run's own.
+    const utility = { ...PRICED_CATALOG.models[0], id: "utility", providerModelId: "utility", pricing: { mode: "blended", usdPerMTok: 2 } };
+    mocks.catalog.mockReturnValue({ ...PRICED_CATALOG, models: [...PRICED_CATALOG.models, utility], utilityModelId: "utility" });
+    mocks.verifyAndFix.mockImplementation(async ({ model, fallback }: VerifyAndFixOptions) => {
+      for (const used of [model, fallback!.model]) {
+        await createAgent({ name: "repair", system: "Fix it.", model: used! }).run("Fix it.");
+      }
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+    await drive({ modelId: "x-ai/grok-4.7" }, [...FAILED_RUN, { data: text("Fixed.") }, { data: text("Fixed.") }]);
+
+    const prices = mocks.reply.mock.calls.map(([args]) => (args as { call?: { outputUsdPerMTok: number } }).call?.outputUsdPerMTok);
+    expect(prices.filter((price, i) => price !== prices[i - 1])).toEqual([1, 2, 1]);
   });
 
   it("makes no repair call and writes nothing once the reply was ended during the repair", async () => {

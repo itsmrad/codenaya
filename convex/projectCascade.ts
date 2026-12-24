@@ -252,6 +252,12 @@ export async function deleteProjectBatch(
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "runText", liveTexts)) return false;
 
+  const openCalls = await ctx.db
+    .query("openModelCalls")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "openModelCalls", openCalls)) return false;
+
   const chatImages = await ctx.db
     .query("chatImages")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId))

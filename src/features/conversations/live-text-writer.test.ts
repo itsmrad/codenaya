@@ -94,6 +94,19 @@ describe("createLiveTextWriter", () => {
     expect(texts()).toEqual(["", "One.", "One."]);
   });
 
+  it("sends a failed first write again, also when the turn has no text", async () => {
+    let fail = true;
+    const { writer, texts } = setup(async () => {
+      if (fail) throw new Error("no");
+      return "continue";
+    });
+    await vi.advanceTimersByTimeAsync(IDLE_MS);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(10 * IDLE_MS);
+    expect(texts()).toEqual(["", "", ""]);
+    await writer.close();
+  });
+
   it("finishes with the whole text, and has nothing in flight afterwards", async () => {
     let open = 0;
     const { writer, texts } = setup(async () => {

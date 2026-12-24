@@ -206,6 +206,26 @@ export const billingResourceIdsValidator = v.object({
 /** Who pays for a run (ADR 0011). Only "platform" runs cost credits. */
 export const runSourceValidator = v.union(v.literal("platform"), v.literal("promo"), v.literal("byok"));
 
+/** What is known about a model call before its answer, at the route's price. */
+export const openModelCallValidator = v.object({
+  source: runSourceValidator,
+  // The model that runs, when it differs from the one the message or task names.
+  modelId: v.optional(v.string()),
+  model: v.optional(v.string()),
+  inputTokens: v.number(),
+  cacheReadTokens: v.number(),
+  inputUsd: v.number(),
+  outputUsdPerMTok: v.number(),
+  // The run's totals before this call: the ledger can already hold the call itself.
+  before: v.object({
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    cacheReadTokens: v.number(),
+    cacheWriteTokens: v.number(),
+    costUsd: v.number(),
+  }),
+});
+
 /** Workspace layouts (#524); "board" is the agent board (#525), shown only while swarm is on. */
 export const workspaceModeValidator = v.union(v.literal("ide"), v.literal("chat"), v.literal("board"));
 
@@ -691,6 +711,19 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
+
+  /**
+   * The model call a platform or promo run has started and not recorded yet: one
+   * row per run, one per swarm worker. What `endRun` charges when a Stop lands on it.
+   */
+  openModelCalls: defineTable(openModelCallValidator.extend({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    agentTaskId: v.optional(v.id("agentTasks")),
+    startedAt: v.number(),
+  }))
+    .index("by_messageId_and_agentTaskId", ["messageId", "agentTaskId"])
     .index("by_projectId", ["projectId"]),
 
   /**

@@ -1,21 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
-import { readDashboardTab, writeDashboardTab, type DashboardTab } from "../utils/dashboard-tab";
+export type DashboardTab = "projects" | "templates" | "community";
 
-/** The dashboard's selected tab, remembered across visits in this browser. */
+/** The dashboard's tab, in the address: a reload or a shared link keeps it, and a plain visit opens on your projects. */
 export const useDashboardTab = () => {
-  const [tab, setTabState] = useState<DashboardTab>("projects");
+  const param = useSearchParams().get("tab");
+  const tab: DashboardTab = param === "templates" || param === "community" ? param : "projects";
 
-  // Storage can only be read after mount, or the server render would mismatch.
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTabState(readDashboardTab());
-  }, []);
-
-  const setTab = useCallback((next: DashboardTab) => {
-    setTabState(next);
-    writeDashboardTab(next);
-  }, []);
+  const setTab = (next: string) => {
+    const url = new URL(window.location.href);
+    if (next === "projects") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  };
 
   return [tab, setTab] as const;
 };

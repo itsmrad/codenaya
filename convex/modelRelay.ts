@@ -13,7 +13,8 @@ import { StreamAssemblyError, type StreamFormat, createStreamAssembler } from ".
 import { createLiveTextWriter } from "../src/features/conversations/live-text-writer";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { type ActionCtx, httpAction, internalMutation } from "./_generated/server";
+import { type ActionCtx, type QueryCtx, httpAction, internalMutation, query } from "./_generated/server";
+import { validateInternalKey } from "./internalKey";
 import { readCurrentReply } from "./liveText";
 
 /**
@@ -43,28 +44,41 @@ export const HEARTBEAT_MS = 3 * 60_000;
 
 // ─── Slots ───
 
-/** Takes a slot for one call, or says why the relay won't make it. */
+async function hasRoom(ctx: QueryCtx, now: number) {
+  const taken = await ctx.db
+    .query("relaySlots")
+    .withIndex("by_expiresAt", (q) => q.gt("expiresAt", now))
+    .take(MAX_OPEN_RELAYS);
+  return taken.length < MAX_OPEN_RELAYS;
+}
+
+/** Lets a run ask before it chooses the relay for a call. It reserves nothing, so `open` can still refuse. */
+export const room = query({
+  args: { internalKey: v.string(), now: v.number() },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, now }) => {
+    validateInternalKey(internalKey);
+    return await hasRoom(ctx, now);
+  },
+});
+
+/** Takes a slot for one call, or says why the relay won't make it. "ended" is also a claim that a newer turn or attempt has passed. */
 export const open = internalMutation({
-  args: { messageId: v.id("messages") },
+  args: { messageId: v.id("messages"), turn: v.number(), attempt: v.number() },
   returns: v.union(
     v.object({ slotId: v.id("relaySlots") }),
     v.object({ refusal: v.union(v.literal("ended"), v.literal("full")) }),
   ),
-  handler: async (ctx, { messageId }): Promise<{ slotId: Id<"relaySlots"> } | { refusal: "ended" | "full" }> => {
-    const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return { refusal: "ended" };
+  handler: async (ctx, claim): Promise<{ slotId: Id<"relaySlots"> } | { refusal: "ended" | "full" }> => {
+    if (!(await readCurrentReply(ctx, claim))) return { refusal: "ended" };
     const now = Date.now();
-    const taken = await ctx.db
-      .query("relaySlots")
-      .withIndex("by_expiresAt", (q) => q.gt("expiresAt", now))
-      .take(MAX_OPEN_RELAYS);
-    if (taken.length === MAX_OPEN_RELAYS) return { refusal: "full" };
+    if (!(await hasRoom(ctx, now))) return { refusal: "full" };
     const dead = await ctx.db
       .query("relaySlots")
       .withIndex("by_expiresAt", (q) => q.lte("expiresAt", now))
       .take(MAX_OPEN_RELAYS);
     for (const { _id } of dead) await ctx.db.delete("relaySlots", _id);
-    return { slotId: await ctx.db.insert("relaySlots", { messageId, expiresAt: now + SLOT_TTL_MS }) };
+    return { slotId: await ctx.db.insert("relaySlots", { messageId: claim.messageId, expiresAt: now + SLOT_TTL_MS }) };
   },
 });
 
@@ -146,12 +160,16 @@ class ProviderStatusError extends Error {
   }
 }
 
-const RETRIABLE_CLIENT_ERRORS = [408, 409, 425, 429];
+/** 422 is, at one provider, a reply the model got wrong. */
+const RETRIABLE_CLIENT_ERRORS = [408, 409, 422, 425, 429];
 const isFinalStatus = (status: number) => status >= 400 && status < 500 && !RETRIABLE_CLIENT_ERRORS.includes(status);
 /** Error types of both formats that a second call would meet again. */
 const FINAL_ERROR_TYPES = [
   "invalid_request_error", "authentication_error", "permission_error", "billing_error", "not_found_error", "request_too_large",
 ];
+
+/** Codes for output the model wrote badly, sent with a type from the list above: another try can go well. */
+const RETRIABLE_ERROR_CODES = ["tool_use_failed", "json_validate_failed"];
 
 /** A short name for a failure, with no provider text in it, and whether another call would fail the same way. */
 function describeFailure(error: unknown): { code: string; final: boolean } {
@@ -161,7 +179,7 @@ function describeFailure(error: unknown): { code: string; final: boolean } {
   if (error.code === "too_large") return { code: error.code, final: true };
   const { code, type } = (error.providerError ?? {}) as { code?: unknown; type?: unknown };
   if (typeof code === "number") return { code: String(code), final: isFinalStatus(code) };
-  return { code: error.code, final: FINAL_ERROR_TYPES.includes(String(type)) };
+  return { code: error.code, final: FINAL_ERROR_TYPES.includes(String(type)) && !RETRIABLE_ERROR_CODES.includes(String(code)) };
 }
 
 /** The shape both providers' parsers throw on, with this message. */
@@ -178,8 +196,8 @@ export const relayModelCall = httpAction(async (ctx, request) => {
   if (!claim) return refuse("claim");
   const call = await providerCall(request, claim);
   if (!call) return refuse("request");
-  const messageId = claim.messageId as Id<"messages">;
-  const slot = await ctx.runMutation(internal.modelRelay.open, { messageId });
+  const ids = { messageId: claim.messageId as Id<"messages">, turn: claim.turn, attempt: claim.attempt };
+  const slot = await ctx.runMutation(internal.modelRelay.open, ids);
   if ("refusal" in slot) return refuse(slot.refusal);
   const releaseSlot = () => ctx.runMutation(internal.modelRelay.release, slot).catch(() => null);
 
@@ -189,7 +207,6 @@ export const relayModelCall = httpAction(async (ctx, request) => {
   const late = new Promise<undefined>((resolve) => {
     timer = setTimeout(() => resolve(undefined), HEADERS_WAIT_MS);
   });
-  const ids = { messageId, turn: claim.turn, attempt: claim.attempt };
   try {
     const early = await Promise.race([response, late]);
     if (early && !early.ok) {
@@ -276,8 +293,9 @@ async function relayReply(
     const assembler = createStreamAssembler(format);
     const reader = events.getReader();
     for (let part = await reader.read(); !part.done; part = await reader.read()) {
-      heardAt = Date.now();
-      assembler.push(part.value);
+      // Comments and pings keep coming from a provider whose model hangs. A model that only thinks
+      // for long is as safe as in a direct call: its run counts as lost after `LOST_RUN_MS`.
+      if (assembler.push(part.value)) heardAt = Date.now();
       liveText.push(assembler.text());
     }
     body = assembler.finish();
