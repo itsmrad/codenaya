@@ -1,7 +1,8 @@
 import { useUser } from "@clerk/expo";
-import { useQueries, useQuery } from "convex/react";
+import { useQueries } from "convex/react";
 import Constants from "expo-constants";
 import { type Href, useRouter } from "expo-router";
+import { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,6 +11,8 @@ import { Bot, ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, Sparkle
 import { showBotsEntry, type BotsPage } from "@/lib/bots-view";
 import { UserAvatar, useDisplayName } from "@/components/user-avatar";
 import { api } from "@/lib/api";
+import type { BillingSummary } from "@/lib/credits-view";
+import { usageView } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 const BOTS_PAGE = { page: { query: api.botViews.pageState, args: {} } };
@@ -45,9 +48,10 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const { user } = useUser();
   const name = useDisplayName();
-  // No credit account until the first metered run: that's the free plan.
-  const credits = useQuery(api.credits.getMine);
-  const plan = credits === undefined ? undefined : (credits?.plan ?? "free");
+  const [now] = useState(() => Date.now());
+  const billing = useMemo(() => ({ mine: { query: api.billingSummary.mine, args: { now } } }), [now]);
+  const summary = useQueries(billing).mine as BillingSummary | Error | undefined;
+  const plan = summary && !(summary instanceof Error) ? usageView(summary).plan.name : undefined;
   const botsResult = useQueries(BOTS_PAGE).page;
   const botsPage = botsResult instanceof Error ? undefined : (botsResult as BotsPage | undefined);
 
