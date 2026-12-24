@@ -14,25 +14,36 @@
   --k: calc(100cqw / var(--dw));
   /* The ink the land ends in: the next section's, at the same hours (sections.css). */
   --ink: #0e2350;
-  /* The chosen mode and its edge; the box. Everything else is a token. */
-  --chip: #cbe0fb;
-  --edge: #1c5cc8;
-  --card: #fbfdff;
-  --ring: #1c5cc8;
+  /* The box, and the box while someone writes in it; the chosen mode; the cursor; the grass at its foot, front and
+     behind. All in the light of the hour. Everything else is a token. */
+  --card: #fbfdf6;
+  --card-on: #ffffff;
+  --chip: #dcebc9;
+  --caret: #1c6b3a;
+  --blade: #2f7a3c;
+  --blade-behind: #1d5a35;
   height: calc((var(--ph) + var(--down)) * var(--k));
 }
 .land-scene[data-hour="dawn"] {
   --ink: #132248;
+  --blade: #5f9a4e;
 }
 .land-scene[data-hour="dusk"] {
   --ink: #1d1a42;
+  --card: #fffaf1;
+  --chip: #f4e3b8;
+  --caret: #b4531c;
+  --blade: #a9a02c;
+  --blade-behind: #2c5a34;
 }
 .dark .land-scene:not(:where(.dark .light *)) {
   --ink: var(--background);
-  --chip: #1f4a73;
-  --edge: #8fc1ee;
-  --card: #0a0a0a;
-  --ring: #ffd83d;
+  --card: #113039;
+  --card-on: #153b45;
+  --chip: #25565a;
+  --caret: #ffd83d;
+  --blade: #2c6a4c;
+  --blade-behind: #174536;
   --primary: #ffd83d;
   --primary-foreground: #0b1220;
 }
@@ -104,15 +115,48 @@
 .land-composer .composer-window {
   padding: 6px 16px 34px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 16px;
+  background: var(--card);
   box-shadow: var(--lift);
+  transition: background-color 0.25s;
 }
-/* At night the box is nearly as dark as the hill behind it. */
+/* The moon on its upper edge. */
 .dark .land-composer .composer-window:not(:where(.dark .light *)) {
-  box-shadow: 0 0 0 1px var(--edge), var(--lift);
+  box-shadow: inset 0 1px 0 rgb(190 225 255 / 0.16), var(--lift);
 }
+/* No frame: the box lights up a little, the cursor blinks and the grass stirs. High contrast mode draws the outline. */
 .land-composer .composer-window:has(textarea:focus) {
-  outline: 3px solid var(--ring);
+  outline: 3px solid transparent;
+  background: var(--card-on);
+}
+
+.box-grass {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(-26 * var(--k));
+  left: calc(-40 * var(--k));
+  width: calc(614 * var(--k));
+  fill: var(--blade-behind);
+  transform-origin: bottom;
+  mask-image: linear-gradient(#000 76%, transparent 99%);
+  pointer-events: none;
+}
+.box-grass ~ .box-grass {
+  right: calc(-40 * var(--k));
+  left: auto;
+}
+.box-grass path + path {
+  fill: var(--blade);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .land-composer:has(textarea:focus) .box-grass {
+    animation: box-grass 1.4s ease-out;
+  }
+}
+@keyframes box-grass {
+  20% { transform: skewX(-7deg); }
+  45% { transform: skewX(4deg); }
+  70% { transform: skewX(-2deg); }
 }
 .land-composer .composer-window [type="submit"] svg,
 .land-composer [aria-label^="Model:"] > span:first-child {
@@ -127,7 +171,7 @@
   font-weight: 500;
   letter-spacing: -0.01em;
   word-spacing: normal;
-  caret-color: var(--ring);
+  caret-color: var(--caret);
 }
 .land-composer textarea:not(:placeholder-shown) {
   padding-right: 32px; /* room for Clear */
@@ -165,7 +209,7 @@
   height: 38px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
   color: var(--foreground);
   font-family: inherit;
@@ -184,7 +228,6 @@
   background: color-mix(in srgb, var(--chip) 50%, transparent);
 }
 .land-composer [role="radio"][aria-checked="true"] {
-  border-color: var(--edge);
   background: var(--chip);
 }
 /* The model's name keeps to the right and gives way first; its list opens over the box, not the button. */
@@ -215,7 +258,7 @@
   height: 43px;
   padding: 0 17px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 16px;
@@ -310,6 +353,11 @@
   .land-scene {
     --pw: 780; --ph: 1688; --dw: 780; --ox: 0; --down: 40;
     --F: 148; --B1: 260; --B2: 388; --B3: 516; --x: 36; --cx: 24; --cy: 1284; --cw: 732;
+  }
+  /* Smaller and lower: Start stands close to the foot. */
+  .box-grass {
+    bottom: -18px;
+    width: calc(440 * var(--k));
   }
   .land-title i {
     display: block;
