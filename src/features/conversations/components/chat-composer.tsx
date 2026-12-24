@@ -256,7 +256,7 @@ const ComposerBox = ({
           }}
         />
         <ComposerSecretNote projectId={projectId} draftKey={draftKey} text={text} textareaRef={textareaRef} />
-        <div className="relative flex w-full flex-1">
+        <div className="relative flex w-full flex-1 flex-col">
           {!enhancer.isEnhancing && <ComposerTextMarks text={text} textareaRef={textareaRef} className={TEXT} />}
           <PromptInputTextarea
             ref={textareaRef}
