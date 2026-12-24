@@ -33,13 +33,13 @@ export const forAccount = (provider: TaggedProvider, connectionId: string): Sand
     throw error;
   };
 
-  /** False when it was already gone. A kill counts only once the provider no longer has the sandbox. */
+  /** False when it was already gone. Either answer counts only once a read no longer finds the sandbox. */
   const killForSure = async (id: string, timeout: () => number | undefined) => {
-    if (!(await provider.kill(id, { requestTimeoutMs: timeout() }).catch(falseIfGone))) return false;
+    const isKilled = await provider.kill(id, { requestTimeoutMs: timeout() }).catch(falseIfGone);
     if (await provider.readMetadata(id, { requestTimeoutMs: timeout() }).catch(falseIfGone)) {
       throw new SandboxUnreachableError("The provider still has the sandbox after its kill");
     }
-    return true;
+    return isKilled;
   };
   const own = (sandbox: Sandbox): Sandbox => ({
     ...sandbox,

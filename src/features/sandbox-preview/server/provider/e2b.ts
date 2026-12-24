@@ -43,9 +43,9 @@ export const fromE2bError = (error: unknown): unknown => {
 
 /**
  * What a request was for, since E2B types neither a 403 nor most 404s: a create, one sandbox
- * by its id, or that sandbox's own daemon ("envd"), which never sees the account's key.
+ * by its id, that sandbox's kill, or its own daemon ("envd"), which never sees the account's key.
  */
-type Scope = "create" | "sandbox" | "envd";
+type Scope = "create" | "sandbox" | "kill" | "envd";
 type Call = <T>(request: () => Promise<T>, scope?: Scope) => Promise<T>;
 
 /** For our own account. */
@@ -70,15 +70,18 @@ const userErrorFor = (error: unknown, message: string, scope?: Scope, status = 0
     if (status === 401) return SandboxKeyRejectedError;
     if (status === 403) return SandboxAccountBlockedError;
     if (status === 404 && scope === "create") return SandboxImageNotFoundError;
-    if (status === 404 && scope === "sandbox") return SandboxNotFoundError;
+    // `forAccount` reads the sandbox after every kill, so a kill's 404 needs no proof of its own.
+    if (status === 404 && scope === "kill") return SandboxNotFoundError;
+    // A 404 without E2B's own code can be a proxy's, which says nothing about the sandbox.
+    if (status === 404 && scope === "sandbox" && !(error instanceof E2bSandboxNotFoundError)) return SandboxUnreachableError;
     if (status >= 500) return SandboxUnreachableError;
   }
   const known = seamErrorFor(error);
   if (known) return known;
-  // A request that ran out of time or never connected: fetch's own errors, which envd's
+  // A request that ran out of time, never connected or was cut off: fetch's own errors, which envd's
   // client passes on only as text.
   if (message.endsWith("The operation was aborted due to timeout")) return SandboxTimeoutError;
-  if (message.endsWith("fetch failed")) return SandboxUnreachableError;
+  if (message.endsWith("fetch failed") || /^(\[\w+\] )?terminated$/.test(message)) return SandboxUnreachableError;
   return Error;
 };
 
@@ -179,7 +182,7 @@ export const fromE2bSandbox = (sandbox: E2bSandbox, call: Call = callOurs): Sand
     return { metadata, endAt, canSnapshot: envdVersion ? supportsSnapshots(envdVersion) : undefined };
   },
   kill: async (opts) => {
-    await call(() => sandbox.kill(opts), "sandbox");
+    await call(() => sandbox.kill(opts), "kill");
   },
   // envd's own list: each command's root process, with the envs it was started with.
   listCommands: (opts) => call(() => (opts ? sandbox.commands.list(opts) : sandbox.commands.list()), "envd"),
@@ -242,7 +245,7 @@ const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): Ta
       );
       return running.map(({ sandboxId, metadata, endAt }) => ({ id: sandboxId, metadata, endAt }));
     },
-    kill: (id, opts) => call(() => E2bSandbox.kill(id, { ...opts, ...connection }), "sandbox"),
+    kill: (id, opts) => call(() => E2bSandbox.kill(id, { ...opts, ...connection }), "kill"),
     // By id, not through the handle E2B gave us: `forAccount` returns copies of our handles.
     snapshot: async (sandbox, opts) => {
       const account = accountKey(sandbox.provider, sandbox.account);

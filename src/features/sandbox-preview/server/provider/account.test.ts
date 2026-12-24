@@ -170,8 +170,16 @@ describe("a user's account", () => {
   });
 
   it("reports a sandbox that ends between the check and the kill as already gone", async () => {
-    e2b.Sandbox.kill.mockRejectedValueOnce(new e2b.NotFound("not found"));
+    e2b.Sandbox.kill.mockImplementationOnce(async (id, { apiKey }) => {
+      rowsOf(apiKey).delete(id);
+      throw new e2b.NotFound("not found");
+    });
     expect(await conn1().kill("same")).toBe(false);
+  });
+
+  it("does not call a sandbox gone that a read after the kill's 404 still finds", async () => {
+    e2b.Sandbox.kill.mockRejectedValueOnce(new e2b.NotFound("not found"));
+    await expect(conn1().kill("same")).rejects.toBeInstanceOf(SandboxUnreachableError);
   });
 
   it("does not report a kill, by id or on the handle, while the sandbox is still there", async () => {

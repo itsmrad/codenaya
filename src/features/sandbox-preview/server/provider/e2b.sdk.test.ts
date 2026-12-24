@@ -221,6 +221,11 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
       expect(silent.message).toBe(`${status}: E2B gave no reason`);
     });
 
+    it("types a response cut off midway", async () => {
+      const cut = () => new Response(new ReadableStream({ start: (body) => body.error(new TypeError("terminated")) }));
+      expect((await failureOf(route, cut, call)).constructor).toBe(SandboxUnreachableError);
+    });
+
     it.each([
       ["timed out", () => AbortSignal.timeout(0), SandboxTimeoutError],
       ["never connected", null, SandboxUnreachableError],
@@ -237,20 +242,35 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
     });
   });
 
-  it.each([["a code", json(404, { code: 404, message: "not found" })], ["text", json(404, "not found")], ["nothing", empty(404)]])(
-    "tells a missing image from a missing sandbox by a 404 with %s", async (_body, reply) => {
+  it.each([
+    ["a code", json(404, { code: 404, message: "not found" }), SandboxNotFoundError],
+    ["text", json(404, "not found"), SandboxUnreachableError],
+    ["nothing", empty(404), SandboxUnreachableError],
+  ])(
+    "believes that a sandbox is missing, unlike an image, only from a 404 with E2B's code (%s)", async (_body, reply, Expected) => {
       const typeOf = async (name: string) => {
         const [, route, call] = API_CALLS.find(([each]) => each === name)!;
         return (await failureOf(route, reply, call)).constructor;
       };
       for (const name of ["create", "createFromSnapshot"]) expect(await typeOf(name)).toBe(SandboxImageNotFoundError);
-      for (const name of ["connect's tag read", "connect", "inspect", "info", "snapshot"]) expect(await typeOf(name)).toBe(SandboxNotFoundError);
+      for (const name of ["connect's tag read", "connect", "inspect", "info", "snapshot", "kill's tag read"].slice(0, Expected === SandboxNotFoundError ? 5 : 6)) {
+        expect(await typeOf(name)).toBe(Expected);
+      }
 
-      // Already gone is not a failure to kill, and not a kill either.
-      serve({ "DELETE /sandboxes/sbx1": reply });
+      // Already gone, once a read agrees, is not a failure to kill, and not a kill either.
+      let isGone = false;
+      serve({
+        "GET /sandboxes/sbx1": () => json(isGone ? 404 : 200, isGone ? { code: 404, message: "not found" } : running)(),
+        "DELETE /sandboxes/sbx1": () => { isGone = true; return reply(); },
+      });
       const sandbox = await open().connect("sbx1");
       expect(await open().kill("sbx1")).toBe(false);
       await sandbox.kill();
+
+      // While a read still finds it, it is running, whatever the kill was told.
+      serve({ "DELETE /sandboxes/sbx1": reply });
+      expect((await thrown(() => open().kill("sbx1"))).constructor).toBe(SandboxUnreachableError);
+      expect((await thrown(() => sandbox.kill())).constructor).toBe(SandboxUnreachableError);
     },
   );
 
@@ -293,6 +313,20 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
     expect((await thrown(() => sandbox.writeFiles([{ path: "/a", data: "text" }]))).constructor).toBe(SandboxUnreachableError);
     answer(new Response("text"));
     expect(await read).toBe("text");
+
+    // The other way round: the older one fails, and the newer one is not blamed.
+    fetchMock.mockClear();
+    serve({ "POST /files": () => new Promise((resolve) => { answer = resolve; }) });
+    const write = thrown(() => sandbox.writeFiles([{ path: "/a", data: "text" }]));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    let finish = (_response: Response) => {};
+    serve({ "GET /files": () => new Promise((resolve) => { finish = resolve; }) });
+    const newer = sandbox.readFile("/a", "text");
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    answer(empty(503)());
+    expect((await write).constructor).toBe(SandboxUnreachableError);
+    finish(new Response("text"));
+    expect(await newer).toBe("text");
   });
 });
 
