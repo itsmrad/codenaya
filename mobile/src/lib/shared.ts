@@ -38,6 +38,7 @@ export {
   runModelLabel,
 } from "../../../src/features/ai-providers/registry";
 export { splitSlashSkills } from "../../../src/features/skills/parse-slash";
+export { type Todo, liveTodoProgress, todoStateLabel } from "../../../src/features/conversations/run-todos";
 export { getProvider, listVisibleProviders } from "../../../src/features/integrations/catalog";
 export { classifyEnvKey, isValidEnvKey } from "../../../src/features/integrations/env-keys";
 export { BUILTIN_SKILL_ATTRIBUTIONS, BUILTIN_SKILLS } from "../../../src/features/skills/builtin";

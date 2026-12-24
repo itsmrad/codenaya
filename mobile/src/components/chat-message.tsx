@@ -212,9 +212,10 @@ export function AssistantMessage({
           </Text>
         </View>
       )}
-      {(status === "processing" || steps.length > 0) && (
+      {(status === "processing" || steps.length > 0 || message.todos) && (
         <AgentRun
           steps={steps}
+          todos={message.todos}
           status={status}
           defaultOpen={startedProcessing}
           onOpenFile={onOpenFile}
