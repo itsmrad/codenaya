@@ -12,7 +12,7 @@ import { BookOpen, Check, Copy, Hammer, ListChecks, RotateCcw, Undo2 } from "@/c
 import { Logo } from "@/components/logo";
 import { timeAgo } from "@/lib/format";
 import { fadeUp } from "@/lib/motion";
-import { STALLED_RUN_MS, formatDuration, lastRunActivity, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
+import { formatDuration, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
 import { type Colors, font, radius, useColors } from "@/lib/theme";
 
 /**
@@ -151,24 +151,6 @@ function CopyAction({ text, c }: { text: string; c: Colors }) {
 }
 
 /**
- * True once a processing run has gone STALLED_RUN_MS without progress, like
- * the web's useRunStalled: it most likely died without reporting back.
- */
-export const useRunStalled = (message: Doc<"messages"> | undefined) => {
-  const deadline =
-    message?.status === "processing"
-      ? lastRunActivity(message._creationTime, message.steps ?? []) + STALLED_RUN_MS
-      : undefined;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (deadline === undefined) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, deadline - Date.now()));
-    return () => clearTimeout(timer);
-  }, [deadline]);
-  return deadline !== undefined && now >= deadline;
-};
-
-/**
  * An assistant turn, like the web's AssistantMessage: the agent run, then the
  * reply once it completes, with copy, retry and restore. A plan-mode reply is
  * badged and offers "Build this plan". Text passes through sanitizeAgentText.
@@ -195,7 +177,6 @@ export function AssistantMessage({
   const status = message.status ?? "completed";
   const steps = message.steps ?? [];
   const content = sanitizeAgentText(message.content, pathOf);
-  const stalled = useRunStalled(message);
   const reduceMotion = useReducedMotion();
   // Seen running: the reply types out once it completes. History stays still.
   const [startedProcessing] = useState(status === "processing");
@@ -219,7 +200,7 @@ export function AssistantMessage({
     // Seen running: it settles in. A reply loaded from history stays still.
     <Animated.View entering={startedProcessing ? fadeUp() : undefined} style={styles.assistant}>
       {/* While it runs, the run's live line stands alone. */}
-      {(status !== "processing" || stalled) && (
+      {status !== "processing" && (
         <View style={styles.meta}>
           <Logo size={13} wordmark={false} />
           <Text style={[monoLabel, styles.flex, { color: c.mutedForeground }]} numberOfLines={1}>
@@ -231,19 +212,9 @@ export function AssistantMessage({
         <AgentRun
           steps={steps}
           status={status}
-          stalled={stalled}
           defaultOpen={startedProcessing}
           onOpenFile={onOpenFile}
         />
-      )}
-      {stalled && isLast && onRetry && (
-        <View style={styles.stalled}>
-          <Text style={[styles.stalledBadge, { color: c.destructive }]}>Taking too long</Text>
-          <Pressable onPress={onRetry} style={[styles.outline, { borderColor: c.border }]}>
-            <RotateCcw size={13} color={c.foreground} />
-            <Text style={[styles.outlineText, { color: c.foreground }]}>Retry</Text>
-          </Pressable>
-        </View>
       )}
       {status === "cancelled" && steps.length === 0 && (
         <Text style={[styles.muted, { color: c.mutedForeground }]}>Request cancelled</Text>
@@ -306,26 +277,6 @@ const styles = StyleSheet.create({
   actions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: -4 },
   action: { padding: 2 },
   pressed: { opacity: 0.5 },
-  stalled: { flexDirection: "row", alignItems: "center", gap: 8 },
-  stalledBadge: {
-    fontSize: 11.5,
-    fontFamily: font.medium,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    overflow: "hidden",
-    backgroundColor: "rgba(239, 68, 68, 0.12)",
-  },
-  outline: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  outlineText: { fontSize: 13, fontFamily: font.medium },
   planBadge: {
     alignSelf: "flex-start",
     flexDirection: "row",

@@ -41,20 +41,19 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
-import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import {
   type AgentStep,
   BUILD_VERIFIED,
-  STALLED_RUN_MS,
   closeOpenSteps,
   fixedBuildErrors,
-  lastRunActivity,
   previewErrorsNote,
   runWaitHint,
   runWrittenPaths,
 } from "../agent-steps";
 import { useRunChanges } from "../hooks/use-checkpoints";
-import { useActiveRun, useLiveReply, useLiveText } from "../hooks/use-conversations";
+import { useLiveText } from "../hooks/use-conversations";
+import { useReconnecting } from "../hooks/use-reconnecting";
 import { type RunRow, type StepLine, basename, changedCount, changedFiles, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
 import { LineDelta, RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
@@ -381,51 +380,6 @@ export const AgentRunLog = ({
   </div>
 );
 
-interface RunProgress {
-  status?: "processing" | "completed" | "cancelled";
-  _creationTime: number;
-  steps?: AgentStep[];
-}
-
-/**
- * True once a processing run has gone `STALLED_RUN_MS` without progress: it
- * most likely died without reporting back. Wakes once at the deadline rather
- * than ticking, and resets when a new step arrives.
- */
-export const useRunStalled = (run: RunProgress | undefined) => {
-  const deadline =
-    run?.status === "processing"
-      ? lastRunActivity(run._creationTime, run.steps ?? []) + STALLED_RUN_MS
-      : undefined;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (deadline === undefined) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, deadline - Date.now()));
-    return () => clearTimeout(timer);
-  }, [deadline]);
-  return deadline !== undefined && now >= deadline;
-};
-
-/**
- * Reports the id of a run that has stalled, or undefined, and renders nothing.
- * Apart from the chat panel, so a step doesn't re-render every message. Mounted
- * between runs too: a new reply then has its live steps at once.
- */
-export const RunStallWatch = ({
-  projectId,
-  run,
-  onChange,
-}: {
-  projectId: Id<"projects">;
-  run: Doc<"messages"> | undefined;
-  onChange: (stalledId: Id<"messages"> | undefined) => void;
-}) => {
-  useActiveRun(projectId);
-  const stalledId = useRunStalled(useLiveReply(run)) ? run?._id : undefined;
-  useEffect(() => onChange(stalledId), [stalledId, onChange]);
-  return null;
-};
-
 /** Changed-file chips shown before the rest collapse into "+N more". */
 const CHANGED_LIMIT = 4;
 
@@ -513,8 +467,6 @@ interface AgentRunProps {
   completedAt?: number;
   /** "Provider · model" the run used, when recorded. */
   model?: string;
-  /** Processing, but silent for too long (see `useRunStalled`). */
-  stalled?: boolean;
   /** The run failed rather than answering, so a step it left open failed too. */
   failed?: boolean;
   onOpenFile?: (path: string) => void;
@@ -571,7 +523,6 @@ export const AgentRun = ({
   startedAt,
   completedAt,
   model,
-  stalled = false,
   failed = false,
   onOpenFile,
   previewErrors,
@@ -582,12 +533,13 @@ export const AgentRun = ({
   messageId,
   projectId,
 }: AgentRunProps) => {
-  const live = status === "processing" && !stalled;
+  const live = status === "processing";
   // Replies stored before endings closed their steps can still have open ones.
   const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, failed);
   const [open, setOpen] = useState(live);
   const toggled = useRef(false);
   const now = useNow(live);
+  const reconnecting = useReconnecting(live);
   // Mounted mid-run: it settles in front of the user, so the summary and
   // changed files animate in. A finished run loaded from history doesn't.
   const [startedLive] = useState(live);
@@ -629,8 +581,9 @@ export const AgentRun = ({
     startedLive && "animate-in fade-in-0 duration-300 motion-reduce:animate-none";
 
   // A run that ended on a broken preview doesn't get the success state.
-  const previewNote = previewErrorsNote(status, stalled, previewErrors?.count ?? 0);
-  const hint = live ? runWaitHint({ startedAt, steps, now }) : undefined;
+  const previewNote = previewErrorsNote(status, previewErrors?.count ?? 0);
+  // Offline, the steps are as old as the connection: they say nothing about the run.
+  const hint = live && !reconnecting ? runWaitHint({ startedAt, steps, now }) : undefined;
 
   const summary = [
     `${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`,
@@ -650,7 +603,7 @@ export const AgentRun = ({
         toggled.current = true;
         setOpen(next);
       }}
-      data-run-status={live ? "running" : stalled ? "stalled" : status}
+      data-run-status={live ? "running" : status}
       className="@container w-full overflow-hidden rounded-xl border border-border bg-card/60"
     >
       <div className="flex items-center">
@@ -661,10 +614,14 @@ export const AgentRun = ({
           {live ? (
             <>
               <LoaderGrid />
-              <LiveLabel
-                line={current?.line ?? null}
-                reply={projectId && messageId ? { projectId, messageId } : null}
-              />
+              {reconnecting ? (
+                <span className="min-w-0 truncate text-muted-foreground">Reconnecting…</span>
+              ) : (
+                <LiveLabel
+                  line={current?.line ?? null}
+                  reply={projectId && messageId ? { projectId, messageId } : null}
+                />
+              )}
               <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {model && (
                   <span className="hidden max-w-48 truncate @sm:inline" title={model}>
@@ -676,11 +633,11 @@ export const AgentRun = ({
             </>
           ) : (
             <>
-              {errors > 0 || stalled || failed || status === "cancelled" || previewNote ? (
+              {errors > 0 || failed || status === "cancelled" || previewNote ? (
                 <CircleAlertIcon
                   className={cn(
                     "size-3.5 shrink-0",
-                    errors > 0 || stalled || failed || previewNote ? "text-destructive" : "text-muted-foreground",
+                    errors > 0 || failed || previewNote ? "text-destructive" : "text-muted-foreground",
                     settle,
                   )}
                 />
@@ -688,9 +645,7 @@ export const AgentRun = ({
                 <CheckCircle2Icon className={cn("size-3.5 shrink-0 text-muted-foreground", settle)} />
               )}
               <span className={cn("shrink-0 text-foreground/80", settle)}>
-                {stalled
-                  ? "Stopped responding"
-                  : status === "cancelled"
+                {status === "cancelled"
                   ? `Stopped after ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
                   : failed
                   ? `Failed${endedAt ? ` after ${formatDuration(endedAt - startedAt)}` : ""}`
@@ -705,7 +660,7 @@ export const AgentRun = ({
                   · {summary}
                 </span>
               )}
-              {messageId && status !== "processing" && <RunCost messageId={messageId} />}
+              {messageId && <RunCost messageId={messageId} />}
               {/* Outside the truncating summary, so the summary is cut first and
                   the only text signal that a step failed stays visible (#264). */}
               {errors > 0 && (
@@ -749,7 +704,7 @@ export const AgentRun = ({
       </div>
       {/* A quiet run says so honestly instead of looking frozen (#478). The
           live region stays mounted while the run is live, so screen readers
-          announce the hint when it appears. */}
+          announce the hint, or a lost connection, when it appears. */}
       {live && (
         <p
           role="status"
@@ -759,7 +714,7 @@ export const AgentRun = ({
               : "sr-only",
           )}
         >
-          {hint}
+          {reconnecting ? "Reconnecting…" : hint}
         </p>
       )}
       {list.length > 0 && (

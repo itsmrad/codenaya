@@ -212,11 +212,11 @@ describe("lastRunActivity", () => {
 });
 
 describe("run stall thresholds (#493)", () => {
-  it("allow a long model turn before a run is called stalled", () => {
+  it("allow a long model turn before an old client calls a run stalled", () => {
     expect(STALLED_RUN_MS).toBeGreaterThanOrEqual(10 * 60_000);
   });
 
-  it("never fail a run server-side before the user is offered a retry", () => {
+  it("never fail a run server-side before an old client offers a retry", () => {
     expect(LOST_RUN_MS).toBeGreaterThan(STALLED_RUN_MS);
   });
 
@@ -232,15 +232,14 @@ describe("run stall thresholds (#493)", () => {
 
 describe("previewErrorsNote", () => {
   it("replaces the success summary when a finished run left the preview broken", () => {
-    expect(previewErrorsNote("completed", false, 1)).toBe("preview has 1 error");
-    expect(previewErrorsNote("completed", false, 2)).toBe("preview has 2 errors");
+    expect(previewErrorsNote("completed", 1)).toBe("preview has 1 error");
+    expect(previewErrorsNote("completed", 2)).toBe("preview has 2 errors");
   });
 
-  it("leaves running, stalled, stopped and clean runs alone", () => {
-    expect(previewErrorsNote("processing", false, 1)).toBeNull();
-    expect(previewErrorsNote("completed", true, 1)).toBeNull();
-    expect(previewErrorsNote("cancelled", false, 1)).toBeNull();
-    expect(previewErrorsNote("completed", false, 0)).toBeNull();
+  it("leaves running, stopped and clean runs alone", () => {
+    expect(previewErrorsNote("processing", 1)).toBeNull();
+    expect(previewErrorsNote("cancelled", 1)).toBeNull();
+    expect(previewErrorsNote("completed", 0)).toBeNull();
   });
 });
 

@@ -18,8 +18,8 @@ export const capOriginalPrompt = (text: string) =>
     : TRUNCATED_MARK + text.slice(-(MAX_ORIGINAL_PROMPT_CHARS - TRUNCATED_MARK.length));
 /**
  * How long a worker may queue and run before it counts as failed (step.invoke's timeout).
- * Under STALLED_RUN_MS: a hung worker is cancelled and its row failed before the run reads
- * "Stopped responding", not left "Running" while the orchestrator waits on (#649).
+ * Under STALLED_RUN_MS: a hung worker is cancelled and its row failed before the server ends the
+ * whole run as lost, not left "Running" while the orchestrator waits on (#649).
  */
 export const WORKER_TIMEOUT_MS = STALLED_RUN_MS - 60_000;
 export const CHILD_WORKER_TIMEOUT_MS = WORKER_TIMEOUT_MS;

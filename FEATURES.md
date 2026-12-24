@@ -88,7 +88,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   send gets 503 `ai_not_configured`.
 - Env: the active platform provider's key (`NEXT_PUBLIC_AI_PROVIDER`, default `openrouter`; ADR 0005), Inngest; optional `E2B_API_KEY` (build check), `FIRECRAWL_API_KEY` (URL
   scraping).
-- E2E: `chat-panel.spec.ts`, `chat-run-block.spec.ts`, `chat-stalled-run.spec.ts`,
+- E2E: `chat-panel.spec.ts`, `chat-run-block.spec.ts`, `chat-quiet-run.spec.ts`,
   `chat-dispatch-failure.spec.ts`, `chat-overflow.spec.ts`, `agent-model-select.spec.ts`,
   `agent-check-build.spec.ts`, `agent-vite-scaffold.spec.ts`.
 

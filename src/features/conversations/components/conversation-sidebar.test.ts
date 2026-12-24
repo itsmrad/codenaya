@@ -149,8 +149,8 @@ afterEach(async () => {
 });
 
 /** A run in progress, as the last message. */
-const startRun = async () => {
-  chat.messages = [...history, { ...history[1], _id: "run", _creationTime: Date.now(), content: "", status: "processing" }];
+const startRun = async (startedAt = Date.now()) => {
+  chat.messages = [...history, { ...history[1], _id: "run", _creationTime: startedAt, content: "", status: "processing" }];
   await render();
 };
 const pressEnter = () =>
@@ -417,6 +417,17 @@ describe("sending", () => {
     expect(textarea().value).toBe("");
     await act(async () => release());
     await settle();
+  });
+
+  it("queues a message during a run that has been quiet for 11 minutes, and leaves Stop in place", async () => {
+    await startRun(Date.now() - 11 * 60_000);
+    await type("add a footer");
+    await pressEnter();
+    await settle();
+    // Any send would cancel the run.
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "add a footer", afterMessageId: "run" });
+    expect(button("Stop")).toBeTruthy();
   });
 
   it("says why Enter does nothing while a send is still waiting and no run has started", async () => {

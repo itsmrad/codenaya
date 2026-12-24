@@ -14,11 +14,6 @@ vi.mock("convex/react", async (original) => ({
     args === "skip" ? undefined : results[getFunctionName(query)],
   useMutation: () => () => undefined,
 }));
-// Static markup runs no effects; RunStallWatch reports from one.
-vi.mock("react", async (original) => ({
-  ...(await original<object>()),
-  useEffect: (effect: () => void) => void effect(),
-}));
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => Date.now() }));
 vi.mock("@/components/ui/collapsible", async (original) => ({
@@ -26,7 +21,6 @@ vi.mock("@/components/ui/collapsible", async (original) => ({
   CollapsibleContent: ({ children }: { children: ReactNode }) => children,
 }));
 
-import { RunStallWatch } from "./agent-run";
 import { AssistantMessage } from "./chat-message";
 import { ProjectSwarmBoard } from "./project-swarm-board";
 
@@ -61,15 +55,9 @@ it("shows a running swarm's live steps on the agent board", () => {
   expect(renderToStaticMarkup(createElement(ProjectSwarmBoard, { projectId }))).toContain("hero.tsx");
 });
 
-it("reports a stall from the live steps, not from the message's own", () => {
-  const onChange = vi.fn();
-  const watch = () => renderToStaticMarkup(createElement(RunStallWatch, { projectId, run: reply, onChange }));
-  watch();
-  expect(onChange).toHaveBeenLastCalledWith(undefined);
-  results["conversations:getActiveRun"] = undefined; // Still loading: not a stall either.
-  watch();
-  expect(onChange).toHaveBeenLastCalledWith(undefined);
+it("keeps a run that has been quiet for long a running run", () => {
   results["conversations:getActiveRun"] = { messageId: reply._id, steps: [{ ...writing, startedAt: 0 }], firstBuild: false };
-  watch();
-  expect(onChange).toHaveBeenLastCalledWith(reply._id);
+  const html = renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true, onRetry: () => undefined }));
+  expect(html).toContain('data-run-status="running"');
+  expect(html).not.toMatch(/Stopped responding|Taking too long|Stop and retry/);
 });

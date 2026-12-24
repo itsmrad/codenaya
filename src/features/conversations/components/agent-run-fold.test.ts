@@ -7,6 +7,7 @@ import type { AgentStep } from "../agent-steps";
 import { AgentRun } from "./agent-run";
 
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+vi.mock("../hooks/use-reconnecting", () => ({ useReconnecting: () => false }));
 vi.mock("../hooks/use-conversations", async (original) => ({ ...(await original<object>()), useLiveText: () => undefined }));
 
 const tool = (id: string, name: string, target: string, extra: Partial<AgentStep> = {}): AgentStep => ({

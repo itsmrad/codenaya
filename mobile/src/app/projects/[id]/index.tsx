@@ -22,7 +22,7 @@ import { ChatComposer } from "@/components/chat-composer";
 import { FilesPane } from "@/components/files-pane";
 import { PreviewPane } from "@/components/preview-pane";
 import { ChatEmptyState } from "@/components/chat-empty-state";
-import { AssistantMessage, UserMessage, useRunStalled } from "@/components/chat-message";
+import { AssistantMessage, UserMessage } from "@/components/chat-message";
 import { GithubExportSheet } from "@/components/github-export-sheet";
 import { GitHubIcon } from "@/components/github-icon";
 import { DotGrid, HeaderFrame, monoLabel } from "@/components/grid";
@@ -103,7 +103,7 @@ export default function ProjectChat() {
   const conversationId = selectedId ?? conversations?.[0]?._id;
   const conversation = conversations?.find((item) => item._id === conversationId);
   const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
-  // Loading until the running reply's steps are in too, or a long run would read as stalled.
+  // Loading until the running reply's steps are in too, so it never shows without them.
   const activeRun = useQuery(api.conversations.getActiveRun, { projectId });
   const messages = useMemo(
     () => (activeRun === undefined ? undefined : savedMessages?.map((message) => withLiveSteps(message, activeRun))),
@@ -161,10 +161,8 @@ export default function ProjectChat() {
     [checkpoints],
   );
 
-  // A stalled run doesn't count: the composer offers Send (which clears it).
-  const processing = messages?.findLast((message) => message.status === "processing");
-  const stalled = useRunStalled(processing);
-  const running = Boolean(processing) && !stalled;
+  // However quiet it is, until the server says it ended: a send would cancel it.
+  const running = Boolean(messages?.some((message) => message.status === "processing"));
 
   /** Sends to the active conversation, creating one first if there is none. */
   const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {

@@ -39,7 +39,7 @@ export const KEEP_ALIVE_MS = 10_000;
 export const RENEW_MS = 30_000;
 /** Outlives a few missed renewals. */
 export const SLOT_TTL_MS = 4 * RENEW_MS;
-/** Well under `STALLED_RUN_MS`, after which a run counts as stalled. */
+/** Well under `STALLED_RUN_MS`, after which old clients call a run stopped. */
 export const HEARTBEAT_MS = 3 * 60_000;
 
 // ─── Slots ───
@@ -272,7 +272,7 @@ async function relayReply(
   const renew = async () => {
     const verdicts = [await ctx.runMutation(internal.modelRelay.renew, { slotId, ...ids })];
     const now = Date.now();
-    // A provider that went quiet is left to the stalled-run checks.
+    // A provider that went quiet is left to the lost-run sweep.
     if (now - beatAt >= HEARTBEAT_MS && now - heardAt < RENEW_MS) {
       beatAt = now;
       verdicts.push(await ctx.runMutation(internal.liveText.heartbeat, ids));
