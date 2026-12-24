@@ -687,7 +687,7 @@ async function withInstructions(
   internalKey: string,
   projectId: Id<"projects">,
   files: SnapshotFile[],
-) {
+): Promise<SnapshotFile[]> {
   const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
   const extra = getInstructionsExportFile(
     project?.instructions,
