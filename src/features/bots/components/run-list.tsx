@@ -22,7 +22,8 @@ type Run = FunctionReturnType<typeof api.botViews.runs>["runs"][number];
 const STOPPED_BY = {
   owner: "You stopped it",
   user_message: "Stopped by your message in the project",
-  limit: "Stopped at a limit",
+  // Also what an empty balance ends a run with, so it names no particular limit.
+  limit: "Reached a limit",
 };
 
 const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt }: Run) => {
@@ -94,7 +95,11 @@ export const RunRow = ({ run }: { run: Run }) => {
 export const RunList = () => {
   // The `before` of each older page opened; none is the newest page, which stays live.
   const [cursors, setCursors] = useState<number[]>([]);
-  const page = useBotRuns(cursors.at(-1));
+  const loaded = useBotRuns(cursors.at(-1));
+  // The last page in hand stays up while the next loads, so focus and scroll stay put.
+  const [kept, setKept] = useState(loaded);
+  if (loaded && loaded !== kept) setKept(loaded);
+  const page = loaded ?? kept;
 
   if (!page) {
     return (
@@ -107,6 +112,9 @@ export const RunList = () => {
   }
 
   const { olderThan } = page;
+  const loading = !loaded;
+  const noNewer = loading || cursors.length === 0;
+  const noOlder = loading || olderThan === null;
   return (
     <>
       {page.runs.length === 0 ? (
@@ -114,22 +122,30 @@ export const RunList = () => {
           No runs yet. Press Run on a bot and it shows up here.
         </p>
       ) : (
-        <ul>
+        <ul aria-busy={loading}>
           {page.runs.map((run) => (
             <RunRow key={run._id} run={run} />
           ))}
         </ul>
       )}
-      {(cursors.length > 0 || olderThan !== null) && (
+      {(loading || cursors.length > 0 || olderThan !== null) && (
         <nav aria-label="Run pages" className="flex justify-between px-4 py-3 sm:px-6 md:px-8">
-          <Button variant="ghost" size="sm" disabled={cursors.length === 0} onClick={() => setCursors(cursors.slice(0, -1))}>
+          {/* Not `disabled`: that would drop keyboard focus off the button. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-disabled={noNewer}
+            className="aria-disabled:opacity-50"
+            onClick={() => !noNewer && setCursors(cursors.slice(0, -1))}
+          >
             Newer
           </Button>
           <Button
             variant="ghost"
             size="sm"
-            disabled={olderThan === null}
-            onClick={() => olderThan !== null && setCursors([...cursors, olderThan])}
+            aria-disabled={noOlder}
+            className="aria-disabled:opacity-50"
+            onClick={() => !noOlder && olderThan !== null && setCursors([...cursors, olderThan])}
           >
             Older
           </Button>

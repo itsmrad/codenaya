@@ -2,7 +2,7 @@
 
 import { format } from "date-fns";
 import { PencilIcon, PlayIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -17,9 +17,9 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
 import { useUpdateBot } from "../hooks/use-bots";
-import { FAILURES_TO_DISABLE } from "../limits";
+import { FAILURES_TO_DISABLE, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
 import { createRunPress, deleteBot, requestError } from "../requests";
-import { BotMark, RunStatus } from "./bot-look";
+import { BotMark, RunStatus, focusHeading, markOf } from "./bot-look";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
 
@@ -33,13 +33,15 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   // Kept with the bot's version, so editing or switching the bot clears it.
   const [refusal, setRefusal] = useState<{ reason: string; version: number } | null>(null);
   const reason = refusal?.version === bot.updatedAt ? refusal.reason : null;
+  const deleting = useRef(false);
   const autoDisabled = !bot.enabled && bot.consecutiveFailures >= FAILURES_TO_DISABLE;
 
   const run = async () => {
     if (starting) return;
     setStarting(true);
     setRefusal(null);
-    const why = await press();
+    const { lastRun } = bot;
+    const why = await press(lastRun?.status === "running" ? undefined : lastRun?.runId);
     if (why) setRefusal({ reason: why, version: bot.updatedAt });
     setStarting(false);
   };
@@ -64,12 +66,14 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   return (
     <li className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 transition-colors duration-150 last:border-b-0 hover:bg-accent/30 motion-reduce:transition-none sm:px-6 md:px-8">
       <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
-        <BotMark mark={bot.mark} className={bot.enabled ? undefined : "text-muted-foreground"} />
+        <BotMark mark={markOf(bot.mark)} className={bot.enabled ? undefined : "text-muted-foreground"} />
         <div className="min-w-0">
           <h3 className="truncate text-[15px] font-medium text-foreground">{bot.name}</h3>
           <p className="truncate text-sm text-muted-foreground">{bot.instructions.split("\n", 1)[0]}</p>
-          <p className="truncate text-xs text-muted-foreground tabular-nums">
-            About {bot.creditsPerRun.toLocaleString("en-US")} credits a run, {bot.creditsPerDay.toLocaleString("en-US")} a day
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {bot.model.keyId
+              ? `Limit: about ${MAX_OWN_KEY_TOKENS_PER_RUN.toLocaleString("en-US")} tokens a run, on your own key`
+              : `Limit: about ${bot.creditsPerRun.toLocaleString("en-US")} credits a run, ${bot.creditsPerDay.toLocaleString("en-US")} a day`}
           </p>
         </div>
       </div>
@@ -114,16 +118,28 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
                 <Trash2Icon aria-hidden="true" />
               </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent>
+            <AlertDialogContent
+              // The row, and the button the dialog would focus, are about to go.
+              onCloseAutoFocus={(event) => {
+                if (!deleting.current) return;
+                deleting.current = false;
+                event.preventDefault();
+                focusHeading();
+              }}
+            >
               <AlertDialogHeader>
-                <AlertDialogTitle>Delete {bot.name}?</AlertDialogTitle>
+                <AlertDialogTitle className="wrap-anywhere">Delete {bot.name}?</AlertDialogTitle>
                 <AlertDialogDescription>
                   If it is running, the run is stopped. Its past runs stay in the list.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => void remove()}>
+                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => {
+                    deleting.current = true;
+                    void remove();
+                  }}
+                >
                   Delete bot
                 </AlertDialogAction>
               </AlertDialogFooter>

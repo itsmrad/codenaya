@@ -1,6 +1,13 @@
+import { BotIcon } from "lucide-react";
+
 import { Glyph } from "@/components/glyph/glyph";
 import { BOT_MARKS, type GlyphName } from "@/components/glyph/glyphs";
 import { cn } from "@/lib/utils";
+
+export const HEADING_ID = "bots-heading";
+
+/** Where focus goes when what had it, or would get it back, is gone. */
+export const focusHeading = () => document.getElementById(HEADING_ID)?.focus();
 
 /** The bot's face; a missing or unknown name gets the first one. */
 export const markOf = (mark: string | undefined): GlyphName =>
@@ -8,7 +15,12 @@ export const markOf = (mark: string | undefined): GlyphName =>
 
 export const BotMark = ({ mark, className }: { mark: string | undefined; className?: string }) => (
   <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-md border bg-well", className)}>
-    <Glyph name={markOf(mark)} size={20} />
+    {/* No mark is a deleted bot: it must not wear another bot's face. */}
+    {mark === undefined ? (
+      <BotIcon className="size-5 text-muted-foreground" aria-hidden="true" />
+    ) : (
+      <Glyph name={markOf(mark)} size={20} />
+    )}
   </span>
 );
 
