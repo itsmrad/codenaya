@@ -19,7 +19,7 @@ const WIDTH = 360;
 const HEIGHT = 200;
 const TOP = 16;
 const BOTTOM = HEIGHT - 24;
-const CHAR = 6.2;
+const CHAR = 6.6;
 
 const cut = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, Math.max(1, chars - 1))}…` : text);
 
@@ -36,13 +36,14 @@ const AxisChart = ({ type, unit, labels, series }: ChartSpec) => {
   const low = ticks[0];
   const high = ticks[ticks.length - 1];
   const tickLabels = ticks.map((tick) => chartValue(tick, unit, true));
-  const left = Math.max(...tickLabels.map((label) => label.length)) * CHAR + 10;
+  const left = Math.max(...tickLabels.map((label) => label.length)) * CHAR + 12;
   const slot = (WIDTH - left) / labels.length;
   const y = (value: number) => BOTTOM - ((value - low) / (high - low)) * (BOTTOM - TOP);
   const middle = (index: number) => left + slot * (index + 0.5);
   // Narrow slots name every second or third one; the hover text and the table name them all.
-  const every = Math.ceil((4 * CHAR) / slot);
-  const chars = Math.floor((slot * every) / CHAR);
+  const longest = Math.max(...labels.map((label) => label.length));
+  const every = Math.ceil(((Math.min(longest, 4) + 1) * CHAR) / slot);
+  const chars = Math.floor((slot * every) / CHAR) - 1;
   const barWidth = Math.min(32, (slot * 0.75) / series.length);
   const named = bars && series.length === 1 && labels.length <= 8;
 
