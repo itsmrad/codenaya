@@ -33,6 +33,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The landing page's drawings. The pattern names the files, so it never
+        // reaches the /landing route: what `/` answers depends on who is asking.
+        // No version in the names: a repeat visitor can see a changed drawing one visit late.
+        source: "/landing/:file(.+\\.webp)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+      {
         // Apply only when explicitly requesting webcontainer via query param
         source: "/projects/:path*",
         has: [

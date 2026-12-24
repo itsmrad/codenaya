@@ -10,6 +10,7 @@ const row = (id: string, overrides: Partial<WaitingApproval> = {}): WaitingAppro
   projectId: "p1" as Id<"projects">,
   projectName: "Shop",
   providerId: "github",
+  providerName: "GitHub",
   toolName: "create_issue",
   argsPreview: '{"title":"secret plan"}',
   expiresAt: NOW + 60_000,

@@ -319,6 +319,8 @@ export const drawCover = (seed: string, scene?: CoverScene, hour?: keyof typeof 
 
 const drawn = new Map<string, string>();
 
+export const isDrawn = (seed: string) => drawn.has(seed);
+
 /**
  * The picture as a data URL, kept once drawn. A bitmap with a 16 colour palette needs no compression,
  * so it takes these few lines and no library: 9 kB each.

@@ -8,6 +8,7 @@ import {
   latchElsewhere,
   needsYouItems,
   notifyNewApprovals,
+  providerName,
   questionsToAnnounce,
   shownInChat,
   type WaitingApproval,
@@ -21,6 +22,7 @@ const row = (id: string, overrides: Partial<WaitingApproval> = {}): WaitingAppro
   projectId: "p1" as Id<"projects">,
   projectName: "Shop",
   providerId: "github",
+  providerName: "GitHub",
   toolName: "create_issue",
   argsPreview: '{"title":"secret plan"}',
   expiresAt: NOW + 60_000,
@@ -31,6 +33,11 @@ const nothing = { held: [], outcomes: {}, offChat: new Set(["a", "b"]), now: NOW
 const states = (items: ReturnType<typeof needsYouItems>) => items.map((item) => [item.row._id, item.closed]);
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("falls back to the provider's id while the backend does not send its name", () => {
+  expect(providerName(row("a"))).toBe("GitHub");
+  expect(providerName(row("a", { providerName: undefined }))).toBe("github");
+});
 
 describe("needsYouItems", () => {
   test("lists only what was looked for in the chat and not found", () => {

@@ -1,3 +1,4 @@
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { describe, expect, it } from "vitest";
 
 import nextConfig from "../next.config";
@@ -18,4 +19,12 @@ describe("next.config security headers", () => {
     });
     expect(headers["Permissions-Policy"]).toBe("camera=(), microphone=(self), geolocation=()");
   });
+});
+
+it("lets the browser keep the landing drawings, and no page", async () => {
+  const rules = (await nextConfig.headers?.()) ?? [];
+  const cached = rules.filter((rule) => rule.headers.some(({ key }) => key === "Cache-Control"));
+  const isCached = (path: string) => cached.some((rule) => getPathMatch(rule.source)(path) !== false);
+  expect(isCached("/landing/d1440-day.webp")).toBe(true);
+  for (const page of ["/", "/landing", "/landing/", "/landing/pricing", "/projects/a.webp"]) expect(isCached(page), page).toBe(false);
 });
