@@ -452,8 +452,11 @@ test.describe("first build auto-opens the preview", () => {
         await expect(building).toBeVisible();
         await report(kind);
         await repair.complete();
-        // Run end releases this cover and hands the error to the existing auto-fix.
+        // The run's end loads the page once more. Only what that page reports goes to the auto-fix.
+        await expect.poll(() => loads, { timeout: 30_000 }).toBe(3);
         await expect(building).toBeHidden();
+        await expect(page.frameLocator('iframe[title="Preview"]').getByRole("heading")).toHaveText("App");
+        await report(kind);
         await expect(fixing).toBeVisible();
         await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1);
         const fix = await build.startRun();
