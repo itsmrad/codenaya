@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { STYLE_AVOID, STYLE_BAN, STYLE_GUIDE, STYLE_RECIPES, directionSection } from "./design-style";
+import { STYLE_AVOID, STYLE_BAN, STYLE_GUIDE, STYLE_RECIPES, STYLE_THEMES, directionSection } from "./design-style";
 import {
   CODING_AGENT_PROMPT_NO_SCAFFOLD, CODING_AGENT_SYSTEM_PROMPT, FIRST_BUILD_APP_NOTE, NEXT_FIRST_BUILD_APP_NOTE,
   START_FIRST_BUILD_APP_NOTE, SWARM_ORCHESTRATOR_NOTE,
 } from "./inngest/constants";
+import { isPurple } from "./inngest/tools/banned-styles";
 import { INDEX_CSS } from "./inngest/vite-starter";
 import { delegatePlanSchema, validatePlan } from "./swarm";
 
@@ -43,6 +44,41 @@ describe("one style guide", () => {
   it("keeps the contrast and dark mode rules", () => {
     expect(CODING_AGENT_SYSTEM_PROMPT).toContain("4.5:1");
     expect(CODING_AGENT_SYSTEM_PROMPT).toContain("light AND dark mode");
+  });
+});
+
+/** WCAG 2 contrast ratio of two #RRGGBB colours. */
+const contrast = (a: string, b: string) => {
+  const [low, high] = [a, b].map((hex) => {
+    const [r, g, blue] = hex.slice(1).match(/../g)!.map((c) => parseInt(c, 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * blue;
+  }).sort((x, y) => x - y);
+  return (high + 0.05) / (low + 0.05);
+};
+
+describe("the colour themes", () => {
+  it("measures contrast as WCAG does", () => {
+    expect(contrast("#000000", "#FFFFFF")).toBeCloseTo(21);
+    expect(contrast("#767676", "#FFFFFF")).toBeCloseTo(4.54, 2);
+  });
+
+  describe.each(Object.entries(STYLE_THEMES))("%s", (name, { light, dark, fields }) => {
+    it.each([["light", light], ["dark", dark]] as const)("is readable in %s", (_mode, [ground, surface, text, quiet, accent, onAccent]) => {
+      for (const paper of [ground, surface]) {
+        expect(contrast(text, paper)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(quiet, paper)).toBeGreaterThanOrEqual(4.5);
+        // A button or a ring must stand out from what it sits on (WCAG 1.4.11).
+        expect(contrast(accent, paper)).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrast(onAccent, accent)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("has fields that carry near-black text, no purple, and is in the guide", () => {
+      for (const field of fields) expect(contrast("#11110F", field)).toBeGreaterThanOrEqual(4.5);
+      expect([...light, ...dark, ...fields].filter(isPurple)).toEqual([]);
+      expect(STYLE_GUIDE).toContain(`- ${name} (`);
+    });
   });
 });
 
