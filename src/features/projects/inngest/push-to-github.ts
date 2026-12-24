@@ -170,7 +170,8 @@ async function readPlan(octokit: Octokit, internalKey: string, projectId: Id<"pr
 type Plan = Awaited<ReturnType<typeof readPlan>>;
 
 /** A commit's tree as the next one is compared with it. */
-type CommitBase = { tree: string; blobs: Map<string, string>; modes: Map<string, string> };
+type BlobMode = "100644" | "100755";
+type CommitBase = { tree: string; blobs: Map<string, string>; modes: Map<string, BlobMode> };
 
 /** Binaries already downloaded, by storage id. */
 type Binaries = Map<string, { bytes: Buffer; sha: string; uploaded: boolean }>;
@@ -193,11 +194,11 @@ async function readCommitBase(
     throw userError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
   }
   const blobs = new Map<string, string>();
-  const modes = new Map<string, string>();
+  const modes = new Map<string, BlobMode>();
   for (const item of remoteTree.tree) {
     if (item.type === "blob" && item.path && item.sha) {
       blobs.set(item.path, item.sha);
-      if (item.mode) modes.set(item.path, item.mode);
+      if (item.mode === "100644" || item.mode === "100755") modes.set(item.path, item.mode);
     }
   }
   return { tree: commit.tree.sha, blobs, modes };
@@ -209,7 +210,7 @@ async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Bina
   const modes = new Map([...base.modes].filter(([path]) => isPrivatePath(path)));
   const changes: {
     path: string;
-    mode: string;
+    mode: BlobMode;
     type: "blob";
     content?: string;
     sha?: string | null;
