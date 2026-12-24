@@ -22,6 +22,7 @@ import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import type { useAgentModel } from "@/lib/agent-model";
 import {
   adoptNewChatDraft,
+  afterSuccessfulSend,
   clearChatDraft,
   dropChatDraftImage,
   flushChatDrafts,
@@ -205,6 +206,7 @@ export function ChatComposer({
   textRef.current = text;
   imagesRef.current = images;
   const loadedKey = useRef<string | undefined>(undefined);
+  const adoptedKey = useRef<string | undefined>(undefined);
 
   // Android's back gesture closes the keyboard but keeps the box focused: blur
   // it, so the glow and the screen's typing state end with the keyboard.
@@ -242,6 +244,7 @@ export function ChatComposer({
         const projectId = previous.slice(0, -4);
         await adoptNewChatDraft(projectId, draftKey.slice(projectId.length + 1));
         if (cancelled) return;
+        adoptedKey.current = draftKey;
         loadedKey.current = draftKey;
         setReady(true);
         return;
@@ -318,14 +321,22 @@ export function ChatComposer({
       if (running) {
         await onStop();
       } else {
+        const sentKey = draftKeyRef.current;
         const failed = await onSend(text.trim(), images);
         if (failed) {
           setError(failed);
         } else {
-          if (draftKey) await clearChatDraft(draftKey);
-          setText("");
-          setImages([]);
-          reset();
+          const done = afterSuccessfulSend(
+            sentKey,
+            draftKeyRef.current,
+            sentKey && isNewChatDraftKey(sentKey) ? adoptedKey.current : undefined,
+          );
+          for (const key of done.keys) await clearChatDraft(key);
+          if (done.emptyBox) {
+            setText("");
+            setImages([]);
+            reset();
+          }
         }
       }
     } finally {

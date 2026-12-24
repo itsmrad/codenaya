@@ -17,6 +17,8 @@ export type ChatDraftIo = {
   read: (key: string) => Promise<string | null>;
   write: (key: string, value: string) => Promise<void>;
   remove: (key: string) => Promise<void>;
+  /** Deletes the draft JSON only, leaving picture files in place. */
+  removeJson: (key: string) => Promise<void>;
   clear: () => Promise<void>;
   exists: (uri: string) => Promise<boolean>;
   keep: (uri: string, key: string) => Promise<string>;
@@ -144,6 +146,16 @@ const deviceIo = (): ChatDraftIo => {
           }
           file.delete();
         }
+      } catch {
+        // Already gone from memory.
+      }
+    },
+    async removeJson(key) {
+      memory.delete(key);
+      try {
+        const { File } = await import("expo-file-system");
+        const file = new File(await dir(), `${safeName(key)}.json`);
+        if (file.exists) file.delete();
       } catch {
         // Already gone from memory.
       }
@@ -376,7 +388,29 @@ export const adoptNewChatDraft = async (projectId: string, conversationId: strin
   if (!raw) return;
   const existing = (await disk.read(to)) ?? memory.get(to) ?? null;
   if (!existing) await disk.write(to, raw);
-  await disk.remove(from);
+  else {
+    const saved = await loadChatDraft(to);
+    const incoming = await loadChatDraft(from);
+    await writeDraft(to, mergeSavedAndTyped(saved, incoming));
+  }
+  await disk.removeJson(from);
+};
+
+/**
+ * After a send: which drafts to drop, and whether the open box still belongs
+ * to the chat that sent. `adoptedKey` is the conversation a new chat became.
+ */
+export const afterSuccessfulSend = (
+  sentKey: string | undefined,
+  currentKey: string | undefined,
+  adoptedKey?: string,
+) => {
+  const keys = sentKey ? [sentKey] : [];
+  if (adoptedKey && adoptedKey !== sentKey) keys.push(adoptedKey);
+  return {
+    keys,
+    emptyBox: Boolean(sentKey && (currentKey === sentKey || currentKey === adoptedKey)),
+  };
 };
 
 /**

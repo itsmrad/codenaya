@@ -4,6 +4,7 @@ import {
   CHAT_DRAFT_SAVE_MAX_MS,
   CHAT_DRAFT_SAVE_MS,
   adoptNewChatDraft,
+  afterSuccessfulSend,
   chatDraftKey,
   clearAllChatDrafts,
   clearChatDraft,
@@ -34,6 +35,7 @@ const memoryIo = (): ChatDraftIo => ({
     if (!raw) return;
     for (const image of (JSON.parse(raw) as { images?: { file: string }[] }).images ?? []) blobs.delete(uriFor(image.file));
   },
+  removeJson: async (key) => void files.delete(key),
   clear: async () => {
     files.clear();
     blobs.clear();
@@ -189,6 +191,41 @@ describe("chat drafts", () => {
     await adoptNewChatDraft("project_a", "conversation_1");
     expect((await loadChatDraft(a)).text).toBe("first message");
     expect((await loadChatDraft(fresh)).text).toBe("");
+  });
+
+  it("keeps a new-chat picture after the draft is adopted", async () => {
+    const kept = await keepChatDraftImages(fresh, [{ uri: "file://picked.jpg", width: 2, height: 2 }]);
+    await saveChatDraftNow(fresh, { text: "with picture", images: kept });
+    await adoptNewChatDraft("project_a", "conversation_1");
+    expect(blobs.has(kept[0]!.uri)).toBe(true);
+    expect(await loadChatDraft(a)).toMatchObject({
+      text: "with picture",
+      images: [{ uri: kept[0]!.uri }],
+      missingImages: false,
+    });
+  });
+
+  it("merges a new-chat draft into a conversation that already has one", async () => {
+    await saveChatDraftNow(a, { text: "already there", images: [] });
+    await saveChatDraftNow(fresh, { text: "typed early", images: [] });
+    await adoptNewChatDraft("project_a", "conversation_1");
+    expect((await loadChatDraft(a)).text).toBe("already there\ntyped early");
+    expect((await loadChatDraft(fresh)).text).toBe("");
+  });
+});
+
+describe("after a successful send", () => {
+  it("clears the same chat and empties the box", () => {
+    expect(afterSuccessfulSend(a, a)).toEqual({ keys: [a], emptyBox: true });
+  });
+
+  it("clears the new-chat draft and the conversation it was adopted into", () => {
+    expect(afterSuccessfulSend(fresh, a, a)).toEqual({ keys: [fresh, a], emptyBox: true });
+  });
+
+  it("clears the sent chat but leaves the box after a switch", () => {
+    expect(afterSuccessfulSend(a, b)).toEqual({ keys: [a], emptyBox: false });
+    expect(afterSuccessfulSend(fresh, b, a)).toEqual({ keys: [fresh, a], emptyBox: false });
   });
 });
 
