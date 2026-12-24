@@ -1,7 +1,7 @@
 "use client";
 
 import { formatDistanceStrict } from "date-fns";
-import { SquareIcon } from "lucide-react";
+import { CalendarClockIcon, SquareIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -54,16 +54,24 @@ export const RunRow = ({ run }: { run: Run }) => {
         <BotMark mark={run.mark} className="size-8" />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-foreground">{run.botName}</p>
-          {run.projectName === null ? (
-            <p className="truncate text-xs text-muted-foreground">Deleted project</p>
-          ) : (
-            <Link
-              href={`/projects/${run.projectId}`}
-              className="block truncate rounded-sm text-xs text-brand-text underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-            >
-              {run.projectName}
-            </Link>
-          )}
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            {run.projectName === null ? (
+              <span className="truncate">Deleted project</span>
+            ) : (
+              <Link
+                href={`/projects/${run.projectId}`}
+                className="min-w-0 truncate rounded-sm text-brand-text underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              >
+                {run.projectName}
+              </Link>
+            )}
+            {run.trigger === "schedule" && (
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <CalendarClockIcon aria-hidden="true" className="size-3" />
+                Scheduled
+              </span>
+            )}
+          </p>
         </div>
       </div>
       <div className="flex text-xs">
