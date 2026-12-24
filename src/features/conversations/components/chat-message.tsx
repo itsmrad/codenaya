@@ -213,6 +213,9 @@ interface AssistantMessageProps {
   onOpenFile?: (path: string) => void;
   /** Unset in a chat that can't be written in. False when it was not sent. */
   onRetry?: () => Promise<boolean>;
+  /** Goes on where a run that ended early stopped. False when it was not sent. */
+  onContinue?: () => Promise<boolean>;
+  continueDisabled?: boolean;
   /** Opens the model picker, for a run whose model was refused. */
   onPickModel?: () => void;
   /** Set when a checkpoint was taken before this run (#43). */
@@ -238,6 +241,8 @@ export const AssistantMessage = ({
   pathOf,
   onOpenFile,
   onRetry,
+  onContinue,
+  continueDisabled,
   onPickModel,
   onRestore,
   onBuildPlan,
@@ -314,8 +319,11 @@ export const AssistantMessage = ({
     <RunEndingCard
       projectId={message.projectId}
       text={ending.text}
+      done={ending.done}
       action={ending.action}
       onRetry={onRetry}
+      onContinue={onContinue}
+      continueDisabled={continueDisabled}
       onPickModel={onPickModel}
     />
   );

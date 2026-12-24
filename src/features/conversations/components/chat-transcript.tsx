@@ -52,6 +52,8 @@ interface ChatTranscriptProps {
   /** Shown instead of the messages while the chat has none. */
   emptyState: ReactNode;
   running: boolean;
+  /** Something runs in the project or is about to, so an ended run can't be continued now. */
+  busy: boolean;
   /** A bot's chat: read-only, so nothing here may send, fill the composer or save a note. */
   botChat: boolean;
   /** By message; undefined while they load. */
@@ -76,6 +78,7 @@ export const ChatTranscript = ({
   userCount,
   emptyState,
   running,
+  busy,
   botChat,
   checkpoints,
   onRestore,
@@ -167,6 +170,8 @@ export const ChatTranscript = ({
                   onOpenFile={onOpenFile}
                   {...(botChat ? {} : {
                     onRetry: () => resend.onRetry(message),
+                    onContinue: () => resend.onContinue(message),
+                    continueDisabled: busy,
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
                     stuckRetry: message.stuck && resend.stuckRetry(message),
