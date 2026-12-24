@@ -14,7 +14,7 @@ import type { BotView } from "./bot-row";
 
 /** The bots page over fixture data: no backend, no routes. */
 const harness = vi.hoisted(() => ({
-  enabled: true as boolean | undefined,
+  page: "on" as "on" | "off" | null,
   bots: [] as unknown[],
   running: 0,
   /** Run pages by their `before`; a missing one is still loading. */
@@ -32,7 +32,8 @@ const harness = vi.hoisted(() => ({
 const projects = [{ _id: "p1", name: "Field notes" }];
 
 vi.mock("../hooks/use-bots", () => ({
-  useBotsEnabled: () => harness.enabled,
+  useBotsPage: () => harness.page,
+  useBotsOff: () => harness.page === "off",
   useBots: () => ({ projects, bots: harness.bots, truncated: false }),
   useBotRuns: (before?: number) => harness.pages.get(before),
   useRunningBotCount: () => harness.running,
@@ -70,7 +71,7 @@ vi.mock("next/navigation", () => ({
     throw new Error("NOT_FOUND");
   },
 }));
-vi.mock("convex/react", () => ({ useQuery: () => harness.enabled }));
+vi.mock("convex/react", () => ({ useQuery: () => harness.page }));
 vi.mock("@clerk/nextjs", async () => {
   const { createElement: h } = await import("react");
   type Props = { children?: React.ReactNode; label?: string; href?: string };
@@ -118,7 +119,7 @@ const text = () => document.body.textContent ?? "";
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  Object.assign(harness, { enabled: true, bots: [bot()], running: 0, keys: [] });
+  Object.assign(harness, { page: "on", bots: [bot()], running: 0, keys: [] });
   platform.current = catalog;
   harness.pages = new Map([[undefined, { runs: [], olderThan: null }]]);
   vi.clearAllMocks();
@@ -130,14 +131,88 @@ afterEach(async () => {
   host.remove();
 });
 
-test("with bots off there is no page and no menu link", async () => {
+test("without a page there is no menu link either", async () => {
   await draw(createElement(UserMenu, { avatarClassName: "size-7" }));
   expect(document.querySelector('a[href="/bots"]')).not.toBeNull();
 
-  harness.enabled = false;
+  harness.page = null;
   await draw(createElement(UserMenu, { avatarClassName: "size-7" }));
   expect(document.querySelector('a[href="/bots"]')).toBeNull();
   expect(() => BotsView()).toThrow("NOT_FOUND");
+});
+
+/** What the element is described by, as a screen reader is told it. */
+const described = (name: string) =>
+  document.getElementById(button(name).getAttribute("aria-describedby") ?? "")?.textContent;
+
+test("switched off, the page stays: it says why nothing starts and stopping, editing and deleting work", async () => {
+  Object.assign(harness, { page: "off", running: 1 });
+  harness.pages = new Map([
+    [undefined, {
+      runs: [run("r1", "Going"), { ...run("r2", "Sending"), status: "completed", handoff }],
+      olderThan: null,
+    }],
+  ]);
+  await draw(createElement(UserMenu, { avatarClassName: "size-7" }));
+  expect(document.querySelector('a[href="/bots"]')).not.toBeNull();
+
+  await draw(createElement(BotsView));
+  for (const name of ["New bot", "Run Tidy"]) {
+    expect(described(name)).toContain("Bots are turned off. Nothing new will start.");
+    expect(button(name).getAttribute("aria-disabled")).toBe("true");
+    expect(button(name).disabled).toBe(false); // a keyboard can reach it and hear why
+    await press(name);
+  }
+  expect(harness.press).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+  await press("Stop Going");
+  expect(harness.stop).toHaveBeenCalledWith("r1");
+  await press("Stop chain: Sending");
+  expect(harness.stopChain).toHaveBeenCalledWith("r2");
+  await press("Stop all");
+  await act(async () => confirmStopAll().click());
+  await settle();
+  expect(harness.stopAll).toHaveBeenCalled();
+  await press("Edit Tidy");
+  await type("bot-name", "Tidier");
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", name: "Tidier" });
+  await press("Delete Tidy");
+  await press("Delete bot");
+  expect(harness.remove).toHaveBeenCalledWith("b1");
+});
+
+test("switched off, nothing on the page promises a start", async () => {
+  harness.page = "off";
+  harness.bots = [scheduled({}, { lastRun: null })];
+  harness.pages = new Map([
+    [undefined, {
+      runs: [
+        { ...run("r1", "First"), handoff },
+        { ...run("r2", "Second"), status: "completed", handoff },
+        { ...run("r3", "Third"), status: "completed", handoff: { ...handoff, status: "refused", reason: BOT_REFUSALS.bots_off } },
+      ],
+      olderThan: null,
+    }],
+  ]);
+  await draw();
+  expect(text()).toContain("Scheduled, but bots are turned off, so nothing starts.");
+  expect(text()).not.toContain("Next start");
+  for (const name of ["First", "Second"]) {
+    expect(runRow(name)?.textContent).toContain("Review won't start while bots are turned off.");
+  }
+  expect(runRow("Third")?.textContent).not.toContain("try Run");
+
+  await press("Edit Tidy");
+  const dialog = () => document.querySelector('[role="dialog"]')?.textContent;
+  expect(dialog()).toContain("Bots are turned off, so nothing starts.");
+  expect(dialog()).not.toContain("Next start");
+  expect(dialog()).not.toContain("it can be run");
+
+  harness.pages = new Map([[undefined, { runs: [], olderThan: null }]]);
+  await draw();
+  expect(text()).not.toContain("Press Run");
 });
 
 test("a refused start shows its reason on the row", async () => {
@@ -616,6 +691,27 @@ test("the run that asked shows why nothing started, and the brief as plain text"
   expect(row?.querySelector("details")?.textContent).toContain(handoff.brief);
   expect(row?.querySelector("b")).toBeNull();
   expect(row?.textContent).not.toContain("Stop chain");
+});
+
+test("only a reason that also stops a run by hand is said to", async () => {
+  // What `admitBotRun` checks without a parent run, and a failed start whose cause isn't known.
+  const stopsByHand: string[] = [
+    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
+    BOT_REFUSALS.daily_runs, BOT_REFUSALS.daily_credits, HANDOFF_ENDS.unstarted,
+    "The API key this bot runs on was deleted. Pick another model or key for this bot.",
+  ];
+  const all = [...Object.values(BOT_REFUSALS), ...Object.values(HANDOFF_ENDS), "This account is on hold, so its bots don't start by themselves.", stopsByHand.at(-1)!];
+  for (const reason of new Set(all)) {
+    if (reason === HANDOFF_ENDS.deleted) continue;
+    await showRuns({ ...run("r1", "First"), status: "completed", handoff: { ...handoff, status: "refused", reason } });
+    const note = runRow("First")?.textContent;
+    expect(note).toContain(
+      stopsByHand.includes(reason)
+        ? "You can try Run on that bot, but the same reason may stop it."
+        : "You can try Run on that bot.",
+    );
+    expect(note).toContain("A run by hand doesn't get the brief below.");
+  }
 });
 
 test("no run by hand is offered for a bot that was deleted", async () => {

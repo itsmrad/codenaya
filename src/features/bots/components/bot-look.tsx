@@ -5,6 +5,8 @@ import { BOT_MARKS, type GlyphName } from "@/components/glyph/glyphs";
 import { cn } from "@/lib/utils";
 
 export const HEADING_ID = "bots-heading";
+/** The line that says bots are switched off; what can't be used while they are points to it. */
+export const BOTS_OFF_ID = "bots-off";
 
 /** Where focus goes when what had it, or would get it back, is gone. */
 export const focusHeading = () => document.getElementById(HEADING_ID)?.focus();

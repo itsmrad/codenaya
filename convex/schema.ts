@@ -740,6 +740,7 @@ export default defineSchema({
     })),
   }))
     .index("by_projectId", ["projectId"])
+    .index("by_ownerId", ["ownerId"])
     .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
   /**
