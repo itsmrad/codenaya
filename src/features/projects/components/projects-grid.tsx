@@ -62,7 +62,7 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
     <section aria-label="Your projects">
       {long && (
         <div className="mb-5 flex h-9 items-center gap-1 pointer-coarse:h-11 md:absolute md:top-0 md:right-0 md:mb-0">
-          <div className="relative flex h-full flex-1 items-center md:w-52 md:flex-none">
+          <div className="relative flex h-full flex-1 items-center md:w-40 md:flex-none lg:w-52">
             <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
             <input
               ref={searchRef}
