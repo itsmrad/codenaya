@@ -174,9 +174,12 @@ function describeFailure(error: unknown): { code: string; final: boolean } {
   if (!(error instanceof StreamAssemblyError)) return { code: "connection", final: false };
   // A second reply this long costs as much again.
   if (error.code === "too_large") return { code: error.code, final: true };
-  const { code, type } = (error.providerError ?? {}) as { code?: unknown; type?: unknown };
-  if (typeof code === "number") return { code: String(code), final: isFinalStatus(code) };
-  return { code: error.code, final: FINAL_ERROR_TYPES.includes(String(type)) && !RETRIABLE_ERROR_CODES.includes(String(code)) };
+  const { code, type, metadata } = (error.providerError ?? {}) as { code?: unknown; type?: unknown; metadata?: unknown };
+  // A gateway may send a status as the code, with the provider's own error in `metadata`.
+  const named = JSON.stringify([code, metadata]);
+  const badOutput = RETRIABLE_ERROR_CODES.some((retriable) => named.includes(retriable));
+  if (typeof code === "number") return { code: String(code), final: isFinalStatus(code) && !badOutput };
+  return { code: error.code, final: FINAL_ERROR_TYPES.includes(String(type)) && !badOutput };
 }
 
 /** The shape both providers' parsers throw on, with this message. */

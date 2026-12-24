@@ -429,6 +429,11 @@ describe("a failure after the 200", () => {
     ...["tool_use_failed", "json_validate_failed"].map((code) => (
       { name: `${code} in the stream`, code: "provider_error", final: false, act: async (c: ProviderCall) => { c.stream(); await c.send(openai({ type: "invalid_request_error", code })); } }
     )),
+    { name: "a 400 in the stream", code: "400", final: true, act: async (c) => { c.stream(); await c.send(openai({ code: 400 })); } },
+    ...[["tool_use_failed", false], ["json_validate_failed", false], ["context_length_exceeded", true]].map(([code, final]) => (
+      { name: `a 400 around ${code} in the stream`, code: "400", final: final as boolean, act: async (c: ProviderCall) => { c.stream(); await c.send(openai({ code: 400, metadata: { raw: JSON.stringify({ error: { type: "invalid_request_error", code } }) } })); } }
+    )),
+    { name: "context_length_exceeded in the stream", code: "provider_error", final: true, act: async (c) => { c.stream(); await c.send(openai({ type: "invalid_request_error", code: "context_length_exceeded" })); } },
     { name: "an overload in the stream", code: "provider_error", final: false, act: async (c) => { c.stream(); await c.send({ type: "error", ...openai({ type: "overloaded_error" }) }); } },
     { name: "a reply too large to hold", code: "too_large", final: true, act: async (c) => { c.stream(); await c.send(chunk({ reasoning: "x".repeat(MAX_HELD_BYTES / 2) })); } },
   ])("$name: retry unless it would fail the same way ($code)", async ({ code, final, act }) => {
