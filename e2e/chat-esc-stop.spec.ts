@@ -77,8 +77,8 @@ test.describe("chat: Esc twice stops a run", () => {
       await expect(page.getByRole("status").filter({ hasText: "Stopping the run" })).toBeAttached();
       releaseCancel();
       // A run with no steps has no run card once cancelled: the message shows
-      // only its "Request cancelled" line and the composer is idle again.
-      await expect(page.getByText("Request cancelled", { exact: true })).toBeVisible({
+      // only the card that says so, and the composer is idle again.
+      await expect(page.getByText("This run was stopped.")).toBeVisible({
         timeout: 15_000,
       });
       await expect(page.locator("[data-run-status]")).toHaveCount(0);

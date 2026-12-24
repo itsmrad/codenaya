@@ -53,7 +53,7 @@ test.describe("chat when the agent cannot be dispatched", () => {
     await expect(page.locator('[data-run-status="running"]')).toHaveCount(0);
     await expect(composer).toBeEnabled();
 
-    await page.getByRole("button", { name: "Retry" }).last().click();
+    await page.getByRole("button", { name: "Try again" }).click();
     await expect(failedReplies).toHaveCount(2, { timeout: 30_000 });
 
     // The 502s from /api/messages are the failure under test; the WebContainer
