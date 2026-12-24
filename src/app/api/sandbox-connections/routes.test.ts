@@ -109,6 +109,8 @@ const E2B_FAILURES: [string, () => Response, number, string][] = [
   ["E2B being down", () => refusal(503, KEY_A), 502, "provider_unreachable"],
   ["no answer", () => { throw new TypeError("fetch failed", { cause: new Error(KEY_A) }); }, 502, "provider_unreachable"],
   ["a timeout", () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); }, 502, "provider_unreachable"],
+  ["an empty answer", () => new Response(null, { headers: { "Content-Length": "0" } }), 502, "provider_unreachable"],
+  ["an answer of JSON null", () => json(200, null), 502, "provider_unreachable"],
   ["an answer we don't know", () => refusal(418, KEY_A), 500, "internal"],
 ];
 
@@ -317,6 +319,14 @@ describe("testing a saved key", () => {
     expect(await rowOf(id)).toEqual(before);
   });
 
+  it("doesn't take an empty answer for a good key", async () => {
+    const id = await connected(KEY_A);
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", id, { status: "invalid", errorCode: "key_rejected" }));
+    intercept = () => json(200, null);
+    expect(await send(testRoute, { id })).toEqual(failure(502, "provider_unreachable"));
+    expect((await rowOf(id))!.status).toBe("invalid");
+  });
+
   it("says that it's our fault when the saved key can't be opened", async () => {
     const id = await connected(KEY_A);
     await t.run((ctx) => ctx.db.patch("sandboxConnections", id, { ciphertext: "AAAA" }));
@@ -349,6 +359,15 @@ describe("replacing the key", () => {
     accounts.get(KEY_A)!.set("sbx1", id);
     const before = await rowOf(id);
     intercept = (route, key) => (route.startsWith("DELETE ") ? refusal(500, key) : undefined);
+    expect(await replace(id, KEY_C)).toEqual(failure(409, "not_stopped"));
+    expect(await rowOf(id)).toEqual(before);
+  });
+
+  it("keeps the old key when E2B's answer doesn't say what still runs", async () => {
+    const id = await connected(KEY_A);
+    accounts.get(KEY_A)!.set("sbx1", id);
+    const before = await rowOf(id);
+    intercept = (_route, key) => (key === KEY_A ? json(200, null) : undefined);
     expect(await replace(id, KEY_C)).toEqual(failure(409, "not_stopped"));
     expect(await rowOf(id)).toEqual(before);
   });
@@ -464,7 +483,7 @@ describe("removing a connection", () => {
     expect(requests.filter(({ route }) => /sbx[67]/.test(route))).toEqual([]);
   });
 
-  it.each([["a dead key", () => refusal(401, KEY_A)], ["no answer", () => { throw new TypeError("fetch failed"); }]])(
+  it.each([["a dead key", () => refusal(401, KEY_A)], ["no answer", () => { throw new TypeError("fetch failed"); }], ["an empty answer", () => json(200, null)]])(
     "doesn't claim that nothing runs after %s", async (_what, reply) => {
       const id = await connected(KEY_A);
       intercept = reply;

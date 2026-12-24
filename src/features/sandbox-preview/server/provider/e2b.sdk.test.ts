@@ -2,7 +2,7 @@ import { inspect } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { openUserE2bProvider, testE2bKey } from "./e2b";
+import { createE2bProvider, openUserE2bProvider, testE2bKey } from "./e2b";
 import {
   type ConnectedProvider, type Sandbox, SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxKeyRejectedError,
   SandboxNotFoundError, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
@@ -282,6 +282,31 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
     const queries = requests().map(({ url }) => decodeURIComponent(new URL(url).search));
     for (const query of queries) expect(query).toMatch(/state=running,paused/);
     expect(queries.map((query) => query.includes("nextToken=two"))).toEqual([false, true]);
+  });
+
+  it.each<[string, Reply]>([
+    ["no body", () => new Response(null, { headers: { "Content-Length": "0" } })],
+    ["no content", () => new Response(null, { status: 204 })],
+    ["JSON null", json(200, null)],
+    ["no list", json(200, {})],
+    ["a page of a proxy's", () => new Response("<html></html>")],
+  ])("takes a success with %s for no answer, not for an empty list", async (_what, reply) => {
+    serve({ "GET /v2/sandboxes": reply, "GET /snapshots": reply });
+    for (const call of [
+      () => testE2bKey(KEY, {}), () => open().list({}), () => open().listStarted(), () => open().deleteSnapshot!("snap:1"),
+    ]) expect((await thrown(call)).constructor).toBe(SandboxUnreachableError);
+
+    // An empty list is an answer.
+    serve({ "GET /v2/sandboxes": json(200, []), "GET /snapshots": json(200, []) });
+    await testE2bKey(KEY, {});
+    expect(await open().list({})).toEqual([]);
+    expect(await open().listStarted()).toEqual([]);
+    expect(await open().deleteSnapshot!("snap:1")).toBe(false);
+  });
+
+  it("leaves our own account's answers as the SDK reads them", async () => {
+    serve({ "GET /v2/sandboxes": json(200, null) });
+    expect(await createE2bProvider("e2b_our_key").list({})).toEqual([]);
   });
 
   it("never lists with an empty filter, which E2B refuses", async () => {
