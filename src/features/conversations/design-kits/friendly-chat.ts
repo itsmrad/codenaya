@@ -16,7 +16,7 @@ export const friendlyChat: DesignKit = {
     "Bubbles are rounded-[20px] with one 6px corner at the speaker's side, max 560px. Yours are bg-field-1, the others' bg-secondary.",
     "If someone waits for an answer, one quiet strip on top says who and what.",
     "Faces are photos or initials, never drawn. An assistant answers in plain text without a bubble (plain).",
-    "Vary: what the strip reminds of, files or cards inside a bubble, a third column for a support team.",
+    "Vary: files or cards inside a bubble, a third column for a support team.",
   ],
   sample: { about: "a family planning a dinner", topic: /\b(?:family|dinner)/i, names: [] },
   code: `// src/components/face.tsx
@@ -93,7 +93,7 @@ export function Thread({ name, about, messages, newFrom, waiting, writing, plain
         <div ref={end} />
       </div>
       <form className="flex gap-2.5 px-4 pt-1.5 pb-4 md:px-6 md:pb-5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onSend(text.trim()); setText(""); }}>
-        <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message" placeholder="Write a message" autoComplete="off" className="h-[54px] min-w-0 flex-1 rounded-full bg-secondary px-5 text-[17px] placeholder:text-muted-foreground" />
+        <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Message" placeholder="Write a message" autoComplete="off" className="h-[54px] min-w-0 flex-1 rounded-full bg-secondary px-5 text-[17px] outline-3 outline-transparent focus:bg-border placeholder:text-muted-foreground" />
         <button aria-label="Send" className="grid size-[54px] shrink-0 place-items-center rounded-full bg-field-1 text-field-foreground transition active:scale-90"><ArrowUp className="size-6" strokeWidth={2.6} /></button>
       </form>
     </>

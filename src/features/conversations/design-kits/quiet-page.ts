@@ -71,16 +71,16 @@ export function PageEditor({ page, focus, onChange }: { page: Page; focus: boole
   return (
     <div className="mx-auto grid w-full max-w-[930px] grid-cols-1 gap-x-[52px] gap-y-7 px-5 pt-6 pb-[40vh] md:pt-11 xl:grid-cols-[minmax(0,640px)_236px]">
       <textarea rows={1} value={title} autoFocus={!title} onChange={(event) => onChange({ ...page, title: event.target.value.replace("\\n", "") })} aria-label="Title" placeholder="Title"
-        className="field-sizing-content w-full resize-none border-b-3 border-transparent bg-transparent pb-1.5 font-display text-[clamp(38px,4.2vw,58px)] leading-[1.05] tracking-[-0.03em] outline-none placeholder:text-muted-foreground focus:border-field-1 xl:col-span-2 xl:max-w-[640px]" />
+        className="field-sizing-content w-full resize-none border-b-3 border-transparent bg-transparent pb-1.5 font-display text-[clamp(38px,4.2vw,58px)] leading-[1.05] tracking-[-0.03em] outline-3 outline-transparent placeholder:text-muted-foreground focus:border-field-1 xl:col-span-2 xl:max-w-[640px]" />
       <div className="relative grid min-h-72 content-start">
         <div ref={copy} aria-hidden className={cn(same, "text-transparent")}>{cut(text, notes).map((part, index) => (part.id ? <mark key={part.id} data-note={part.id} className="rounded-[3px] bg-field-1 text-transparent dark:bg-field-1/35">{part.text}</mark> : <span key={index}>{part.text}</span>))}{" "}</div>
-        <textarea value={text} onChange={(event) => onChange({ ...page, text: event.target.value })} onSelect={({ currentTarget: { value, selectionStart, selectionEnd } }) => setChosen(value.slice(selectionStart, selectionEnd).trim())} aria-label="Text" placeholder="Start writing" className={cn(same, "h-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-muted-foreground")} />
+        <textarea value={text} onChange={(event) => onChange({ ...page, text: event.target.value })} onSelect={({ currentTarget: { value, selectionStart, selectionEnd } }) => setChosen(value.slice(selectionStart, selectionEnd).trim())} aria-label="Text" placeholder="Start writing" className={cn(same, "h-full resize-none overflow-hidden bg-transparent outline-3 outline-transparent placeholder:text-muted-foreground")} />
         {chosen && !notes.some(({ words }) => words === chosen) && <button onMouseDown={(event) => event.preventDefault()} onClick={mark} className="fixed bottom-6 left-1/2 z-10 flex h-11 -translate-x-1/2 items-center gap-2.5 rounded-[10px] bg-foreground px-4 font-semibold whitespace-nowrap text-background"><i aria-hidden className="size-4 rounded bg-field-1" />Mark and add a note</button>}
       </div>
       <div ref={side} className={cn("relative max-xl:grid max-xl:content-start max-xl:gap-5", focus && "hidden")}>
         {notes.map(({ id, words, note }) => (
           <div key={id} id={id} className="w-full border-l-3 border-field-1 pl-3.5 transition-[top] xl:absolute">
-            <textarea rows={1} value={note} onChange={(event) => onChange({ ...page, notes: notes.map((other) => (other.id === id ? { ...other, note: event.target.value } : other)) })} aria-label={"Note on: " + words} placeholder="Write a note" className="field-sizing-content block w-full resize-none bg-transparent leading-snug outline-none placeholder:text-muted-foreground" />
+            <textarea rows={1} value={note} onChange={(event) => onChange({ ...page, notes: notes.map((other) => (other.id === id ? { ...other, note: event.target.value } : other)) })} aria-label={"Note on: " + words} placeholder="Write a note" className="field-sizing-content block w-full resize-none bg-transparent leading-snug outline-3 outline-transparent placeholder:text-muted-foreground" />
             <button onClick={() => onChange({ ...page, notes: notes.filter((other) => other.id !== id) })} className="h-8 text-[15px] text-muted-foreground hover:text-foreground hover:underline">Remove</button>
           </div>
         ))}

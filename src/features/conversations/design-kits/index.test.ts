@@ -46,6 +46,13 @@ describe.each(KITS)("%s", (name, kit) => {
     }
   });
 
+  it("puts no coloured frame around a big text box, and keeps an outline for high contrast mode", () => {
+    for (const [box] of kit.code.matchAll(/<textarea[\s\S]*?\/>|<input[^\n]*aria-label="Message"[^\n]*/g)) {
+      expect(box).toContain("outline-3 outline-transparent");
+      expect(box).not.toMatch(/focus(?:-visible)?:(?:ring|outline)/);
+    }
+  });
+
   it("holds no finished drawing", () => {
     // A curve this long is a picture, and small models hand on every picture they see.
     expect([...kit.code.matchAll(/\sd="([^"]{40,})"/g)].map(([, path]) => path)).toEqual([]);

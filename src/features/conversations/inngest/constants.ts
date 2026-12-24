@@ -214,7 +214,7 @@ SPACING & LAYOUT:
 
 COMPONENTS:
 - Radius (--radius), borders and shadows come from the direction and are the same everywhere
-- Inputs and interactive elements have a visible focus ring: focus-visible:ring-2 focus-visible:ring-ring
+- Small fields and interactive elements have a visible focus ring: focus-visible:ring-2 focus-visible:ring-ring. A big text or prompt box has none: focus:bg-* a little different, with outline-3 outline-transparent
 - Hover, active and disabled states on every clickable element, in the app's own style
 
 MICRO-ANIMATIONS & INTERACTIONS:

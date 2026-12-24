@@ -113,7 +113,7 @@ export function Answer({ count, text, yes, no, asks, thanks, onSend }: { count: 
           <div role="status"><p className="font-display text-[clamp(30px,3.4vw,46px)] leading-tight tracking-tight text-balance">{thanks(sent)}</p>{sent.coming && <a href="#picture" className="mt-5 inline-block text-lg font-semibold underline underline-offset-4">Look at the picture</a>}</div>
         ) : (
           <form onSubmit={(event) => { event.preventDefault(); void send(new FormData(event.currentTarget)); }} className="grid grid-cols-1 gap-6 text-lg">
-            <label className="font-semibold">Your name<input name="name" required maxLength={80} autoComplete="name" placeholder="First and last name" className="mt-1 block h-[62px] w-full border-b-[3px] border-field-foreground bg-transparent font-display text-[28px] font-normal outline-none placeholder:text-field-foreground/65" /></label>
+            <label className="font-semibold">Your name<input name="name" required maxLength={80} autoComplete="name" placeholder="First and last name" className="mt-1 block h-[62px] w-full border-b-[3px] border-field-foreground bg-transparent font-display text-[28px] font-normal placeholder:text-field-foreground/65" /></label>
             <Choice ask="Are you coming?" options={[yes, no]} onPick={(option) => setComing(option === yes)} />
             {coming && asks.map((question) => <Choice key={question.ask} {...question} />)}
             {state === "failed" && <p role="alert" className="font-semibold">That did not arrive. Please send it again.</p>}
