@@ -159,13 +159,6 @@ const FIRST_BOOT_QUIET_MS = 2000;
 /** How long the preview has to say it cleared its saved data. */
 const CLEAR_DATA_TIMEOUT_MS = 5000;
 
-/** What the collapsed terminal shows until the engine writes its first line. */
-const stripPlaceholder = (building: boolean, isLoading: boolean) => {
-  if (building) return WAITING_FOR_BUILD;
-  if (isLoading) return "Starting...";
-  return "No output yet";
-};
-
 export const PreviewView = ({
   projectId,
   firstBuild,
@@ -637,6 +630,8 @@ export const PreviewView = ({
     (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
       <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
+  // The preview waits for the agent's first files; the user sees a build, not an idle app.
+  const shownStatus = building && status === "idle" ? "building" : status;
   const stillBuilding =
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
@@ -937,7 +932,7 @@ export const PreviewView = ({
             <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
               {showTerminal && (
                 <PreviewPane
-                  status={status}
+                  status={shownStatus}
                   tab={paneTab}
                   onTabChange={setPaneTab}
                   onHide={toggleTerminal}
@@ -957,9 +952,9 @@ export const PreviewView = ({
         </div>
         {!showTerminal && (
           <PreviewTerminalStrip
-            status={status}
+            status={shownStatus}
             output={terminalOutput}
-            placeholder={stripPlaceholder(Boolean(building), isLoading)}
+            placeholder={isLoading ? "Starting..." : "No output yet"}
             onExpand={toggleTerminal}
           />
         )}

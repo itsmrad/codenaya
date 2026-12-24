@@ -37,8 +37,8 @@ const running = (previewUrl: string) => ({
   restart: () => {}, recoverDevServer: async () => "unavailable", checkRunning,
 });
 let root: ReturnType<typeof createRoot>;
-const render = (previewUrl: string, firstBuild = false) => {
-  mocks.sandbox = running(previewUrl);
+const render = (previewUrl: string, firstBuild = false, sandbox: Record<string, unknown> = {}) => {
+  mocks.sandbox = { ...running(previewUrl), ...sandbox };
   return act(async () => root.render(createElement(PreviewView, {
     projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
   })));
@@ -189,6 +189,8 @@ it("listens to the app's console only while its tab is open, and starts over on 
   await press("Toggle terminal");
   await press("Console");
   expect(document.body.textContent).toContain("kept while hidden");
+  // The choice outlives the page.
+  await press("Hide logs");
 });
 
 describe("holding the preview during a first build", () => {
@@ -211,6 +213,17 @@ describe("holding the preview during a first build", () => {
     mocks.results = building;
     await render("about:blank", true);
     expect(mocks.sandboxEnabled).not.toContain(false);
+  });
+
+  it("says that it builds, not that it is idle, while it waits", async () => {
+    const waiting = { status: "idle", previewUrl: null };
+    const strip = () => document.querySelector("[data-status]")!.textContent;
+    mocks.results = building;
+    await render("", true, waiting);
+    expect(strip()).toContain("Building");
+    mocks.results = idle;
+    await render("", false, waiting);
+    expect(strip()).toContain("Idle");
   });
 
   it("still waits for the first build of a project that was opened empty", async () => {
