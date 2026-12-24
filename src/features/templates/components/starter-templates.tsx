@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useConvexAuth } from "convex/react";
 import { Loader2Icon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { ProjectCover } from "@/components/project-cover";
 import { SIGN_UP_URL } from "@/features/auth/constants";
 import { useCreateProjectFromPrompt } from "@/features/projects/hooks/use-create-project-from-prompt";
@@ -47,13 +46,6 @@ const TemplateCards = ({ onSelect, pendingId, disabled }: TemplateCardsProps) =>
               {template.title}
             </h3>
             <p className="line-clamp-2 text-[13px] text-muted-foreground">{template.description}</p>
-            <div className="flex flex-wrap gap-1">
-              {template.techStack.map((tag) => (
-                <Badge key={tag} variant="secondary" className="px-1.5 py-0 text-[11px]">
-                  {tag}
-                </Badge>
-              ))}
-            </div>
           </div>
         </button>
       </div>
