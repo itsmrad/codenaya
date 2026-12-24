@@ -22,6 +22,7 @@ import { photoNames } from "./photo-names";
 import { plainNumbers } from "./plain-numbers";
 import { quietLuxury } from "./quiet-luxury";
 import { quietPage } from "./quiet-page";
+import { retroDial } from "./retro-dial";
 import { ribbonRows } from "./ribbon-rows";
 import { sidePanel } from "./side-panel";
 import { smallDrawings } from "./small-drawings";
@@ -56,6 +57,7 @@ export const DESIGN_KITS = {
   "quiet-page": quietPage,
   "photo-feed": photoFeed,
   invitation,
+  "retro-dial": retroDial,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
