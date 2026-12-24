@@ -20,7 +20,7 @@ import { FIX_PROMPT_START } from "@/features/sandbox-preview/utils/app-error";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { GOAL_ACTIVE_CODE, GOAL_ACTIVE_ERROR, type GoalLimits } from "../goal";
-import { type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
+import { ANSWERING_CODE, ANSWERING_ERROR, type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
 import { type MessageMode, PLAN_MODE } from "../plan-mode";
 import { RERUN_REFUSALS } from "../rerun";
 import type { SelectedElement } from "../selected-elements";
@@ -59,8 +59,8 @@ const redactFixPrompt = async (message: string, internalKey: string, projectId: 
  * Sends a person's message: POST /api/messages, and a waiting message's turn
  * (ADR 0020). Every check runs each time, so a message that waited is judged by
  * what holds when it starts. While a run is going in the project, a person's or
- * a bot's, or its files are being imported, the message waits for the end of both;
- * nothing here ever cancels that run.
+ * a bot's, or its files are being imported, the message waits for the end of both,
+ * or is answered beside a person's run in its own chat; nothing here ever cancels that run.
  *
  * `userId` is the signed-in user or the project's owner, never from a body.
  */
@@ -74,7 +74,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   elements?: SelectedElement[];
   mode?: MessageMode;
   source?: "fix";
-  /** During this chat's run: goes into its work, or waits for its end (the default). */
+  /** During this chat's run: goes into its work, is answered beside it, or waits for its end (the default). */
   delivery?: Delivery;
   /** Starts a goal with these limits: this message is its text and first round. */
   goal?: GoalLimits;
@@ -82,7 +82,9 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   replace?: { messageId: string; checkpointId: string | null; lastSeenId: string };
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
-  const { conversationId, message, model, images, elements, mode, source, delivery, goal, replace } = input;
+  const { conversationId, message, model, images, elements, source, delivery, goal, replace } = input;
+  // What is asked beside a run only reads (ADR 0024), also when that run has just ended.
+  const mode = delivery === "aside" ? PLAN_MODE : input.mode;
 
   if (detectCredential(message).detected) {
     return NextResponse.json(
@@ -174,6 +176,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       ...(model ? { model: typeof model === "string" ? { modelId: model } : model } : {}),
       ...(source ? { source } : {}),
       ...(delivery === "steer" ? { steer: true } : {}),
+      ...(delivery === "aside" ? { aside: true } : {}),
       ...(goal ? { goal } : {}),
       ...(queued ? { queued } : {}),
       ...(replace ? { replace } : {}),
@@ -259,6 +262,8 @@ const notStarted = (sent: (typeof api.messageQueue.send)["_returnType"]) => {
       return NextResponse.json({ success: true, queued: true, queuedId: sent.queuedId });
     case "full":
       return NextResponse.json({ error: QUEUE_FULL_ERROR, code: "queue_full" }, { status: 409 });
+    case "answering":
+      return NextResponse.json({ error: ANSWERING_ERROR, code: ANSWERING_CODE }, { status: 409 });
     case "goal":
       return NextResponse.json({ error: GOAL_ACTIVE_ERROR, code: GOAL_ACTIVE_CODE }, { status: 409 });
     case "gone":

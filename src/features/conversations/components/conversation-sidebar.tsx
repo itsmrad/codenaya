@@ -1,4 +1,5 @@
 import ky from "ky";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +45,6 @@ import type { GoalLimits } from "../goal";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { PastConversationsDialog } from "./past-conversations-dialog";
 import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
 import {
   appendChatDraftText,
@@ -60,11 +60,10 @@ import { forgetDraftImages, leavingDraftImages } from "../store/draft-images";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
-import { GoalDialog, GoalRow } from "./chat-goal";
+import { GoalRow } from "./chat-goal";
 import { ChatNotices } from "./chat-notices";
 import { ChatTranscript, type PendingMessage } from "./chat-transcript";
 import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
-import { LeadChatDialog, LeadChatList } from "./lead-chat";
 import { MessageQueueList } from "./message-queue-list";
 import type { ComposerMode } from "./plan-mode-toggle";
 import type { MessageMode } from "../plan-mode";
@@ -87,11 +86,24 @@ import {
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
-import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
-import { RerunDialog } from "./rerun-dialog";
+import { CONTINUE_MESSAGE } from "../run-progress";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
+
+// Each its own chunk, for the first load budget.
+const PastConversationsDialog = dynamic(
+  () => import("./past-conversations-dialog").then((mod) => mod.PastConversationsDialog),
+  { ssr: false },
+);
+const GithubIssuesDialog = dynamic(
+  () => import("@/features/projects/components/github-issues-dialog").then((mod) => mod.GithubIssuesDialog),
+  { ssr: false },
+);
+const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });
+const LeadChatDialog = dynamic(() => import("./lead-chat").then((mod) => mod.LeadChatDialog), { ssr: false });
+const LeadChatList = dynamic(() => import("./lead-chat").then((mod) => mod.LeadChatList), { ssr: false });
+const GoalDialog = dynamic(() => import("./goal-dialog").then((mod) => mod.GoalDialog), { ssr: false });
 
 // One "Press Esc again" hint at a time.
 const ESC_TOAST_ID = "esc-to-stop";
@@ -264,27 +276,30 @@ export const ConversationSidebar = ({
   };
 
   // A run counts as running until the server says it ended, however quiet it is.
+  // An answer beside it (ADR 0024) isn't the run: only Stop is for both, and stays while either goes.
   const processingMessage = conversationMessages?.findLast(
-    (msg) => msg.status === "processing"
+    (msg) => msg.status === "processing" && !msg.aside
   );
   const isProcessing = Boolean(processingMessage);
+  const stoppable = processingMessage ?? conversationMessages?.findLast((msg) => msg.status === "processing");
+  const canStop = Boolean(stoppable);
 
   // Reset when Send turns into Stop, for the Stop grace period.
   const pressStopRef = useRef(pressToStop(0));
   useEffect(() => {
-    if (isProcessing) pressStopRef.current = pressToStop(Date.now());
-  }, [isProcessing]);
+    if (canStop) pressStopRef.current = pressToStop(Date.now());
+  }, [canStop]);
 
   // The run a Stop was sent for: "Stopping…" until its status changes.
   const [stoppingId, setStoppingId] = useState<Id<"messages"> | null>(null);
-  const stopping = isProcessing && processingMessage?._id === stoppingId;
+  const stopping = canStop && stoppable?._id === stoppingId;
 
   const handleCancel = async (source: CancelSource) => {
     if (source === "button" && pressStopRef.current() === "confirm") {
       toast("Press Stop again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
       return;
     }
-    setStoppingId(processingMessage?._id ?? null);
+    setStoppingId(stoppable?._id ?? null);
     try {
       // No answer in time: offer Stop again if the run is still going.
       if (!(await cancelRun(projectId, source))) setStoppingId(null);
@@ -340,7 +355,7 @@ export const ConversationSidebar = ({
   // something else.
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isProcessing || stopping) return;
+    if (!canStop || stopping) return;
     const pressEscape = escapeToStop();
     const onKeyDown = (event: KeyboardEvent) => {
       const active = document.activeElement;
@@ -363,9 +378,9 @@ export const ConversationSidebar = ({
       document.removeEventListener("keydown", onKeyDown);
       toast.dismiss(ESC_TOAST_ID);
     };
-    // handleCancel only depends on projectId and the processing message.
+    // handleCancel only depends on projectId and the message it stops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isProcessing, stopping, processingMessage?._id, projectId]);
+  }, [canStop, stopping, stoppable?._id, projectId]);
 
   /** Puts a picked task in the message box of a new chat, to read and edit before it is sent. */
   const startFromTask = async (request: string) => {
@@ -568,7 +583,7 @@ export const ConversationSidebar = ({
       imageUrls: message.files.map((file) => file.url),
       elements,
       userCount,
-      waits: isProcessing || importing,
+      waits: (isProcessing && delivery !== "aside") || importing,
     });
     // A starter prompt sends its own text and leaves a typed one in the box.
     // Words typed while images were read stay; the sent prefix does not.
@@ -633,10 +648,10 @@ export const ConversationSidebar = ({
       imageUrls: prompt.imageUrls ?? [],
       elements: prompt.elements,
       userCount,
-      waits: isProcessing || importing,
+      waits: (isProcessing && !prompt.aside) || importing,
     });
     try {
-      return (await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements)) === "sent";
+      return (await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements, false, prompt.aside ? "aside" : undefined)) === "sent";
     } finally {
       sending.current = false;
       setPending(null);
@@ -665,6 +680,8 @@ export const ConversationSidebar = ({
   };
 
   const resend = useResend({ messages: conversationMessages, agentModel, resendPrompt, onModelChange: setAgentModel });
+  const rerunReply = rerun?.content.startsWith(CONTINUE_MESSAGE) && allMessages?.find(({ _id }) => _id === rerun.replyId);
+  const rerunModel = rerunReply ? resend.keptModel(rerunReply) : undefined;
 
   /** Throws (keeping the attachments) when the images can't be sent. */
   const uploadMessageImages = async (files: FileUIPart[]) => {
@@ -681,7 +698,7 @@ export const ConversationSidebar = ({
   };
 
   /** Its own button, not the form's submit, so Enter never stops a run (#257). */
-  const runRow = isProcessing && (
+  const runRow = canStop && (
     <RunRow
       onStop={() => void handleCancel("button")}
       onStopAndUndo={
@@ -727,7 +744,7 @@ export const ConversationSidebar = ({
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
       <RerunDialog
         rerun={rerun}
-        model={agentModel}
+        model={rerunModel ?? agentModel}
         busy={projectRunning || importing || (pending !== null && pending.userCount !== -1)}
         onClose={() => setRerunId(null)}
         onRun={runAgain}

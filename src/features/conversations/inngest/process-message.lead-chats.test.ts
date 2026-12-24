@@ -23,7 +23,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => [],
   "system:getProjectSkills": () => [],
-  "leadChats:forAgent": () => ({ left: 1, chats: [{ title: "Page", state: "Working", reply: "" }] }),
+  "leadChats:forAgent": () => ({ left: 1, creditsLeft: 20, chats: [{ title: "Page", state: "Working", reply: "" }] }),
 };
 
 beforeEach(() => {
@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  conversation = { title: DEFAULT_CONVERSATION_TITLE, lead: { maxChats: 2, started: 0 } };
+  conversation = { title: DEFAULT_CONVERSATION_TITLE, lead: { maxChats: 2, started: 0, maxCredits: 20, creditsUsed: 0 } };
   starts = [];
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
   mocks.mutation.mockImplementation(async (ref, args) => {
@@ -77,4 +77,15 @@ it("reads how its chats are doing, and refuses a call without chats", async () =
   expect((await run([{ data: toolCall("readChats", {}) }, done])).read).toContain("Working");
   expect((await run([{ data: toolCall("startChats", { chats: [] }) }, done])).read).toContain("Error: chats");
   expect(starts).toEqual([]);
+});
+
+it("answers a question beside the lead's run without the tools that start chats", async () => {
+  QUERIES["system:getRecentMessages"] = () => [{ _id: "m1", role: "assistant", content: "", status: "processing", aside: true }];
+  try {
+    const { tools, read } = await run([done], { mode: "plan" });
+    expect(tools).not.toContain("startChats");
+    expect(read).not.toContain("## Lead chat");
+  } finally {
+    QUERIES["system:getRecentMessages"] = () => [];
+  }
 });

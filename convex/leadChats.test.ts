@@ -1,8 +1,9 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { LEAD_CREDITS_REFUSAL } from "../src/features/conversations/lead-chat";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -19,7 +20,7 @@ let leadId: Id<"conversations">;
 let messageId: Id<"messages">;
 
 const as = (subject: string) => t.withIdentity({ subject });
-const create = (maxChats: number, subject = ALICE) => as(subject).mutation(api.leadChats.create, { projectId, title: "Lead", maxChats });
+const create = (maxChats: number, subject = ALICE, maxCredits = 10) => as(subject).mutation(api.leadChats.create, { projectId, title: "Lead", maxChats, maxCredits });
 const reply = (conversationId: Id<"conversations">, status: "processing" | "completed" | "cancelled" = "processing", content = "") =>
   t.run((ctx) => ctx.db.insert("messages", { conversationId, projectId, role: "assistant", content, status }));
 const start = (title: string, task = "Build it", from = messageId) =>
@@ -100,6 +101,8 @@ test("another user is refused, and so are a wrong limit and a wrong key", async 
   await expect(overview(BOB)).rejects.toThrow();
   await expect(t.query(api.leadChats.overview, { conversationId: leadId })).rejects.toThrow();
   for (const maxChats of [0, 11, 1.5]) await expect(create(maxChats)).rejects.toThrow();
+  for (const maxCredits of [0, 1.5, Infinity]) await expect(create(2, ALICE, maxCredits)).rejects.toThrow();
+  await expect(t.query(api.leadChats.creditsForRun, { internalKey: "wrong", messageId })).rejects.toThrow();
   await expect(t.mutation(api.leadChats.startChat, { internalKey: "wrong", messageId, title: "Page", task: "Build it" })).rejects.toThrow();
   await expect(t.query(api.leadChats.forAgent, { internalKey: "wrong", messageId })).rejects.toThrow();
 });
@@ -119,4 +122,62 @@ test("a started chat runs on the lead's model", async () => {
   await t.run((ctx) => ctx.db.patch("messages", messageId, { runModel: { modelId: "m", label: "M" } }));
   await started("Page");
   expect(await queued()).toMatchObject([{ model: { modelId: "m" } }]);
+});
+
+describe("the credit limit", () => {
+  const runModel = { modelId: "m", label: "M" };
+  /** Ends whatever runs, and starts the task that waits in `conversationId` as the send route does. */
+  const begin = async (conversationId: Id<"conversations">) => {
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "completed" }));
+    const row = (await queued()).find((one) => one.conversationId === conversationId)!;
+    const sent = await t.mutation(api.messageQueue.send, {
+      internalKey, ownerId: ALICE, conversationId, content: row.content, runModel, queued: { id: row._id, version: row.version, asked: false },
+    });
+    if (!("messageId" in sent)) throw new Error(sent.state);
+    return sent.messageId;
+  };
+  const claim = (id: Id<"messages">, conversationId: Id<"conversations">) =>
+    t.mutation(api.credits.claimExecution, { internalKey, messageId: id, projectId, conversationId, runId: "run" });
+  const spend = (id: Id<"messages">, credits: number) => t.mutation(api.credits.recordRunUsage, {
+    internalKey, messageId: id, source: "platform", inputTokens: credits, outputTokens: 1, costUsd: credits / 150,
+  });
+  const finish = (id: Id<"messages">) => t.mutation(api.system.updateMessageContent, { internalKey, messageId: id, content: "Done" });
+
+  test("holds over all the chats a lead started", async () => {
+    const page = await started("Page");
+    const form = await started("Form");
+    const first = await begin(page);
+    expect(await claim(first, page)).toMatchObject({ allowed: true, limit: 10 });
+    expect(await t.query(api.leadChats.creditsForRun, { internalKey, messageId: first })).toEqual({ creditsLeft: 10 });
+    await spend(first, 7);
+    await finish(first);
+    expect(await overview()).toMatchObject({ creditsUsed: 7, maxCredits: 10 });
+
+    const second = await begin(form);
+    expect(await claim(second, form)).toMatchObject({ allowed: true, limit: 3 });
+    await spend(second, 4);
+    await finish(second);
+    expect((await overview())?.creditsUsed).toBe(11);
+    expect(await t.query(api.leadChats.forAgent, { internalKey, messageId: await reply(leadId) })).toMatchObject({ creditsLeft: 0 });
+  });
+
+  test("starts nothing once it is used up or the lead is deleted, but does not bind the user's own request", async () => {
+    const page = await started("Page");
+    await t.run((ctx) => ctx.db.patch("conversations", leadId, { lead: { maxChats: 2, started: 1, maxCredits: 10, creditsUsed: 10 } }));
+    expect(await start("Form")).toEqual({ refused: expect.stringContaining("10 credits") });
+    const task = await begin(page);
+    expect(await claim(task, page)).toMatchObject({ allowed: false, reason: LEAD_CREDITS_REFUSAL });
+    await t.run((ctx) => ctx.db.delete("conversations", leadId));
+    expect(await claim(task, page)).toMatchObject({ allowed: false });
+    await finish(task);
+    const own = await t.mutation(api.messageQueue.send, { internalKey, ownerId: ALICE, conversationId: page, content: "Go on", runModel });
+    if (!("messageId" in own)) throw new Error(own.state);
+    expect(await t.query(api.leadChats.creditsForRun, { internalKey, messageId: own.messageId })).toBeNull();
+    expect(await claim(own.messageId, page)).toMatchObject({ allowed: true });
+  });
+});
+
+test("a question beside the lead's run starts nothing", async () => {
+  await t.run((ctx) => ctx.db.patch("messages", messageId, { aside: true }));
+  expect(await start("Page")).toHaveProperty("refused");
 });

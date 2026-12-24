@@ -1,12 +1,13 @@
 import { v } from "convex/values";
 
 import { isFailedRunReply } from "../src/features/conversations/failed-run-reply";
-import { LEAD_CHAT_STATES, MAX_LEAD_CHATS, MAX_LEAD_REPLY_CHARS, MAX_LEAD_TITLE, type LeadChatState } from "../src/features/conversations/lead-chat";
+import { LEAD_CHAT_STATES, MAX_LEAD_CHATS, MAX_LEAD_REPLY_CHARS, MAX_LEAD_TITLE, areLeadLimits, type LeadChatState } from "../src/features/conversations/lead-chat";
 import { detectCredential } from "../src/features/integrations/credential-guard";
 import { MAX_PROMPT_LENGTH } from "../src/lib/prompt-limit";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { leadCreditsLeft } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
@@ -48,17 +49,17 @@ async function startedChats(ctx: QueryCtx, leadId: Id<"conversations">) {
   }));
 }
 
-/** Starts a lead chat. Only its owner can, and sets how many chats it may start in all. */
+/** Starts a lead chat. Only its owner can, and sets how many chats it may start in all and what those may use together. */
 export const create = mutation({
-  args: { projectId: v.id("projects"), title: v.string(), maxChats: v.number() },
+  args: { projectId: v.id("projects"), title: v.string(), maxChats: v.number(), maxCredits: v.number() },
   returns: v.id("conversations"),
-  handler: async (ctx, { projectId, title, maxChats }) => {
+  handler: async (ctx, { projectId, title, maxChats, maxCredits }) => {
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, projectId, identity.subject);
-    if (!Number.isInteger(maxChats) || maxChats < 1 || maxChats > MAX_LEAD_CHATS) {
-      throw appError("INVALID_ARGUMENT", `A lead chat can start 1 to ${MAX_LEAD_CHATS} chats.`);
+    if (!areLeadLimits({ maxChats, maxCredits })) {
+      throw appError("INVALID_ARGUMENT", `A lead chat can start 1 to ${MAX_LEAD_CHATS} chats, which may use at least 1 credit.`);
     }
-    return await ctx.db.insert("conversations", { projectId, title, updatedAt: Date.now(), lead: { maxChats, started: 0 } });
+    return await ctx.db.insert("conversations", { projectId, title, updatedAt: Date.now(), lead: { maxChats, started: 0, maxCredits, creditsUsed: 0 } });
   },
 });
 
@@ -68,6 +69,8 @@ export const overview = query({
   returns: v.union(v.null(), v.object({
     maxChats: v.number(),
     started: v.number(),
+    maxCredits: v.number(),
+    creditsUsed: v.number(),
     chats: v.array(v.object({ conversationId: v.id("conversations"), title: v.string(), state: stateValidator })),
   })),
   handler: async (ctx, { conversationId }) => {
@@ -81,12 +84,24 @@ export const overview = query({
   },
 });
 
+/** What is left of its lead's limit for the run of `messageId`, or null when no lead started it. */
+export const creditsForRun = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.union(v.null(), v.object({ creditsLeft: v.number() })),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    const leadId = (await ctx.db.get("messages", messageId))?.leadId;
+    return leadId ? { creditsLeft: await leadCreditsLeft(ctx, leadId) } : null;
+  },
+});
+
 // ─── The agent's tools ───
 
 /** The lead chat of a reply whose run is going, or null. */
 async function leadOf(ctx: QueryCtx, messageId: Id<"messages">) {
   const reply = await ctx.db.get("messages", messageId);
-  if (reply?.status !== "processing") return null;
+  // A question beside the run is only answered.
+  if (reply?.status !== "processing" || reply.aside) return null;
   const conversation = await ctx.db.get("conversations", reply.conversationId);
   return conversation?.lead ? { reply, conversation, lead: conversation.lead } : null;
 }
@@ -96,6 +111,7 @@ export const forAgent = query({
   args: { internalKey: v.string(), messageId: v.id("messages") },
   returns: v.union(v.null(), v.object({
     left: v.number(),
+    creditsLeft: v.number(),
     chats: v.array(v.object({ title: v.string(), state: v.string(), reply: v.string() })),
   })),
   handler: async (ctx, { internalKey, messageId }) => {
@@ -105,6 +121,7 @@ export const forAgent = query({
     const chats = await startedChats(ctx, found.conversation._id);
     return {
       left: found.lead.maxChats - found.lead.started,
+      creditsLeft: Math.max(0, found.lead.maxCredits - found.lead.creditsUsed),
       chats: chats.map(({ title, state, reply }) => ({ title, state: LEAD_CHAT_STATES[state], reply: reply.slice(0, MAX_LEAD_REPLY_CHARS) })),
     };
   },
@@ -136,6 +153,7 @@ export const startChat = mutation({
     if (same) return { conversationId: same._id, left: lead.maxChats - lead.started };
 
     if (lead.started >= lead.maxChats) return { refused: `The user allowed ${lead.maxChats} chats, and all of them are started.` };
+    if (lead.creditsUsed >= lead.maxCredits) return { refused: `The user allowed its chats ${lead.maxCredits} credits, and all of them are used.` };
     const waiting = await waitingInProject(ctx, projectId);
     if (waiting.length >= MAX_QUEUED_PER_PROJECT) return { refused: "Too many messages are waiting in this project." };
 
@@ -143,7 +161,7 @@ export const startChat = mutation({
       projectId, title, updatedAt: Date.now(), startedBy: leadId, startedByReply: messageId,
     });
     await ctx.db.insert("queuedMessages", {
-      projectId, conversationId, content: task, version: 0,
+      projectId, conversationId, content: task, version: 0, leadId,
       // The model the user picked for the lead, so a run on their own key stays on it.
       ...(runModel ? { model: { modelId: runModel.modelId, ...(runModel.keyId ? { keyId: runModel.keyId } : {}) } } : {}),
       // After everything the user sent before, and after the lead's earlier tasks.

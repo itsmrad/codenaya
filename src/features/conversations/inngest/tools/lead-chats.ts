@@ -18,7 +18,7 @@ You lead this project's work: you plan it and start other chats, which do it. Yo
 - Call startChats only when the user asked for the work to begin. If they only want a plan, reply with the plan and ask whether to start.
 - One chat for each part that stands on its own. They run one after another, in the order you give, never at the same time, and each sees the files the earlier ones left.
 - A chat sees nothing of this one. Its task must say all it needs: what to build, which files or pages it is about, and what must stay as it is.
-- Every chat costs the user credits, and they set how many you may start. Prefer few.
+- Every chat costs the user credits. They set how many you may start and the credits these may use together. Prefer few.
 - When the user asks how it is going, call readChats and answer from what it says. Never guess that a chat is done.
 - After starting chats, finish your reply. They begin once your run has ended, and you are not told when they are done.`;
 
@@ -55,7 +55,7 @@ export const createLeadTools = ({ internalKey, messageId }: { internalKey: strin
   }),
   createTool({
     name: "readChats",
-    description: "How each chat you started is doing, with the start of its latest reply, and how many more you may start.",
+    description: "How each chat you started is doing, with the start of its latest reply, how many more you may start, and the credits left for them.",
     parameters: z.object({}),
     handler: async (_, { step }) => {
       if (!step) throw new Error("readChats runs only inside an Inngest function");

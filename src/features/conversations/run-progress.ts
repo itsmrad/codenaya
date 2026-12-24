@@ -54,7 +54,7 @@ export const runProgress = (steps: readonly AgentStep[] = []): RunProgress | und
 };
 
 /** Endings that leave a request half done. A build's own endings and an undone run are not among them. */
-const EARLY: ReadonlySet<RunEnding> = new Set(["error", "step_limit", "cut_off", "credits", "key", "account", "refused"]);
+const EARLY: ReadonlySet<RunEnding> = new Set(["error", "step_limit", "cut_off", "credits", "run_limit", "key", "account", "refused"]);
 
 /** `runProgress` of a reply whose run ended before its request was done. */
 export const progressOfReply = (reply: Parameters<typeof endingOf>[0] & { steps?: AgentStep[] }) => {

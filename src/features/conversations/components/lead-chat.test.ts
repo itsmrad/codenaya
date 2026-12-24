@@ -37,9 +37,9 @@ it("lists each chat with its state, and opens the one pressed", async () => {
   convex.overview = undefined;
   await show(list);
   expect(host.textContent).toBe("");
-  convex.overview = { maxChats: 3, started: 2, chats: [{ conversationId: "a", title: "Page", state: "working" }, { conversationId: "b", title: "Form", state: "waiting" }] };
+  convex.overview = { maxChats: 3, started: 2, maxCredits: 20, creditsUsed: 7, chats: [{ conversationId: "a", title: "Page", state: "working" }, { conversationId: "b", title: "Form", state: "waiting" }] };
   await show(createElement(LeadChatList, { conversationId: "lead" as Id<"conversations">, onSelect, key: "loaded" }));
-  expect(host.textContent).toContain("2 of 3 chats started");
+  expect(host.textContent).toContain("2 of 3 chats started, 7 of 20 credits used");
   expect([...host.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["PageWorking", "FormWaiting"]);
   await act(async () => button("Form").click());
   expect(onSelect).toHaveBeenCalledWith("b");
@@ -50,17 +50,23 @@ it("creates a lead chat only with a limit in range", async () => {
   const onOpenChange = vi.fn();
   await show(createElement(LeadChatDialog, { projectId: "p" as Id<"projects">, open: true, onOpenChange, onCreated }));
   const input = document.querySelector<HTMLInputElement>("#lead-chats")!;
-  const type = (value: string) => act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+  const type = (value: string, box = input) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, value);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await type("11");
   await act(async () => button("Create").click());
   expect(convex.create).not.toHaveBeenCalled();
   expect(document.querySelector("#lead-chats-help")?.textContent).toContain("from 1 to 10");
   await type("4");
+  const credits = document.querySelector<HTMLInputElement>("#lead-credits")!;
+  await type("", credits);
   await act(async () => button("Create").click());
-  expect(convex.create).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p", maxChats: 4 }));
+  expect(convex.create).not.toHaveBeenCalled();
+  expect(document.querySelector("#lead-credits-help")?.textContent).toContain("at least 1");
+  await type("50", credits);
+  await act(async () => button("Create").click());
+  expect(convex.create).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p", maxChats: 4, maxCredits: 50 }));
   expect(onCreated).toHaveBeenCalledWith("c9");
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });

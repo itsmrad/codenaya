@@ -391,14 +391,17 @@ async function getOwnedCheckpoint(ctx: QueryCtx, checkpointId: Id<"checkpoints">
   return checkpoint;
 }
 
-/** The project's agent run in progress, if any. */
-export const runningAgent = (ctx: QueryCtx, projectId: Id<"projects">) =>
-  ctx.db
+/** The project's newest agent run in progress, if any. An answer beside it changes nothing, so it isn't one (ADR 0024). */
+export async function runningAgent(ctx: QueryCtx, projectId: Id<"projects">) {
+  const processing = ctx.db
     .query("messages")
     .withIndex("by_project_status", (q) =>
       q.eq("projectId", projectId).eq("status", "processing"),
     )
-    .first();
+    .order("desc");
+  for await (const message of processing) if (!message.aside) return message;
+  return null;
+}
 
 /** A running agent would keep writing over the restored files. */
 export async function assertNoRunningAgent(

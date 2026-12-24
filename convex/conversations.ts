@@ -582,6 +582,8 @@ export const olderRequests = query({
 export const getActiveRun = query({
   args: {
     projectId: v.id("projects"),
+    /** An answer beside the run, for its own steps (ADR 0024). */
+    messageId: v.optional(v.id("messages")),
   },
   returns: v.union(
     v.object({
@@ -596,14 +598,11 @@ export const getActiveRun = query({
 
     const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
-    const message = await ctx.db
-      .query("messages")
-      .withIndex("by_project_status", (q) =>
-        q.eq("projectId", args.projectId).eq("status", "processing")
-      )
-      .order("desc")
-      .first();
-    if (!message) return null;
+    const message = args.messageId
+      ? await ctx.db.get("messages", args.messageId)
+      : await runningAgent(ctx, project._id);
+    // The caller owns this project, not every reply it can name.
+    if (message?.status !== "processing" || message.projectId !== project._id) return null;
 
     const { steps = [] } = await readRun(ctx, message);
     return { messageId: message._id, steps, firstBuild: project.firstBuildPending === true };

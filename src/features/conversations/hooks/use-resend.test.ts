@@ -58,6 +58,20 @@ describe("onContinue", () => {
   });
 });
 
+describe("onRetry", () => {
+  it("sends the request itself, not a Continue after it, once the agent's memory was cleared", async () => {
+    resendPrompt.mockReset().mockResolvedValue(true);
+    const goOn = { ...prompt, _id: "u2", content: "Continue where you stopped." } as ChatMessage;
+    const second = replyOf({ _id: "a2" });
+    const { onRetry } = resendFor({
+      messages: [prompt, replyOf({}), goOn, second], agentModel: { modelId: "opus" }, resendPrompt, onModelChange: vi.fn(),
+    });
+    await onRetry(second);
+    await onRetry(second, true);
+    expect(resendPrompt.mock.calls.map(([sent]) => sent.content)).toEqual(["Continue where you stopped.", "Build it"]);
+  });
+});
+
 describe("creditsFor", () => {
   const reply = replyOf({ ending: "credits" });
   const back = (left: number, modelId = "luna", of = reply) => {

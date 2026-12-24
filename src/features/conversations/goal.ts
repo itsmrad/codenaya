@@ -33,10 +33,12 @@ export const GOAL_STOPS = {
   user: "You stopped it.",
   cancelled: "You stopped the run.",
   removed: "You removed its next round.",
+  replaced: "You ran an earlier request again.",
   error: "The last run ended with a problem.",
   stuck: "The agent got stuck.",
   credits: "It reached its credit limit.",
   limit: "The last run ran out of credits.",
+  runLimit: "The last run reached this project's limit for one run.",
   idle: `${MAX_IDLE_ROUNDS} rounds in a row changed no files.`,
   rounds: "It used all its rounds.",
 } as const;
@@ -56,6 +58,8 @@ export interface GoalEnding {
   stuck: boolean;
   /** Out of credits, the goal's or the account's. */
   stoppedByLimit: boolean;
+  /** That limit was the project's for one run. */
+  runLimit?: boolean;
   /** The agent reported the goal as met. */
   met: boolean;
   round?: GoalRound;
@@ -79,7 +83,7 @@ export type GoalDecision =
  * What follows a round. It spends credits by itself, so everything that isn't
  * plainly fine stops it. Only an unfinished build is fine: the next round can fix it.
  */
-export function decideGoal(goal: GoalState, { outcome, stuck, stoppedByLimit, met, round }: GoalEnding): GoalDecision {
+export function decideGoal(goal: GoalState, { outcome, stuck, stoppedByLimit, runLimit, met, round }: GoalEnding): GoalDecision {
   const stop = (reason: keyof typeof GOAL_STOPS): GoalDecision => ({ status: "stopped", endReason: GOAL_STOPS[reason] });
   if (outcome === "cancelled") return stop("cancelled");
   if (stuck) return stop("stuck");
@@ -88,7 +92,7 @@ export function decideGoal(goal: GoalState, { outcome, stuck, stoppedByLimit, me
   const buildFailed = round.wroteFiles ? round.buildFailed : goal.buildFailed;
   if (met && round.verified && !buildFailed && outcome === "ok") return { status: "reached" };
   if (goal.creditsUsed >= goal.maxCredits) return stop("credits");
-  if (stoppedByLimit) return stop("limit");
+  if (stoppedByLimit) return stop(runLimit ? "runLimit" : "limit");
   const idleRounds = round.wroteFiles ? 0 : goal.idleRounds + 1;
   if (idleRounds >= MAX_IDLE_ROUNDS) return stop("idle");
   if (goal.round >= goal.maxRounds) return stop("rounds");

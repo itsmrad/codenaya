@@ -70,12 +70,7 @@ export const unpushedRuns = query({
     const project = await getOwnedProject(ctx, args.projectId, identity.subject);
     if (!project.githubSync) return null;
     const { runs, more } = await runsSince(ctx, project._id, syncedAt(project.githubSync));
-    const running = await ctx.db
-      .query("messages")
-      .withIndex("by_project_status", (q) =>
-        q.eq("projectId", project._id).eq("status", "processing"),
-      )
-      .first();
+    const running = await runningAgent(ctx, project._id);
     return { count: runs.length, more, running: running !== null };
   },
 });

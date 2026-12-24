@@ -32,7 +32,7 @@ export const EditorEmptyState = ({ projectId }: { projectId: Id<"projects"> }) =
   // Render the section only once messages have loaded, so it doesn't push the buttons down.
   const lastSteps = activeRun?.steps.length
     ? activeRun.steps
-    : messages?.findLast((message) => message.role === "assistant" && message.steps?.length)?.steps;
+    : messages?.findLast((message) => message.role === "assistant" && !message.aside && message.steps?.length)?.steps;
   const recent = recentlyChangedFiles((messages && lastSteps) ?? [], files ?? []);
   const recentLabelId = useId();
   const readme = files?.find(
