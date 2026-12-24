@@ -39,9 +39,10 @@ const wrote = (result: AgentResult) =>
  */
 export const swarmRequest = (earlierTurns: readonly TextMessage[], request: string) => {
   const pending: string[] = [];
-  for (let i = earlierTurns.length - 2; i >= 0 && earlierTurns[i + 1].content === UNFINISHED_REPLY; i -= 2) {
-    const { content } = earlierTurns[i];
-    pending.unshift(typeof content === "string" ? content : content.map((part) => part.text).join(""));
+  const textOf = ({ content }: TextMessage) =>
+    typeof content === "string" ? content : content.map((part) => part.text).join("");
+  for (let i = earlierTurns.length - 2; i >= 0 && textOf(earlierTurns[i + 1]).startsWith(UNFINISHED_REPLY); i -= 2) {
+    pending.unshift(textOf(earlierTurns[i]));
   }
   return [...pending, request].join("\n\n");
 };

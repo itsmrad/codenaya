@@ -627,7 +627,7 @@ export const ConversationSidebar = ({
     }
   };
 
-  const resend = useResend({ messages: conversationMessages, resendPrompt, onModelChange: setAgentModel });
+  const resend = useResend({ messages: conversationMessages, agentModel, resendPrompt, onModelChange: setAgentModel });
 
   /** Throws (keeping the attachments) when the images can't be sent. */
   const uploadMessageImages = async (files: FileUIPart[]) => {
@@ -771,6 +771,7 @@ export const ConversationSidebar = ({
             )
           }
           running={isProcessing}
+          busy={projectRunning || importing || Boolean(queue?.some(({ paused }) => paused === undefined))}
           botChat={botChat}
           checkpoints={checkpoints && checkpointByMessage}
           onRestore={setRestoreTarget}

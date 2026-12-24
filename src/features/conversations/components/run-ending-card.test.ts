@@ -30,7 +30,7 @@ import { keyFailureMessage } from "@/features/ai-providers/server/resolve-run-mo
 import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
 import { PLATFORM_UNAVAILABLE_MESSAGE, platformCreditRefusal } from "@/features/billing/credits";
 
-import { LOST_RUN_MESSAGE } from "../agent-steps";
+import { type AgentStep, LOST_RUN_MESSAGE } from "../agent-steps";
 import {
   AGENT_FAILURE_MESSAGE,
   AI_NOT_CONFIGURED_MESSAGE,
@@ -61,14 +61,18 @@ const noCredits = platformCreditRefusal(
 let root: Root;
 let host: HTMLElement;
 const onRetry = vi.fn<() => Promise<boolean>>();
+const onContinue = vi.fn<() => Promise<boolean>>();
 const onPickModel = vi.fn();
-const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean } = {}) => {
+const wrote: AgentStep = {
+  id: "s1", kind: "tool", tool: "writeFiles", targets: ["src/App.tsx"], status: "done", startedAt: 0,
+};
+const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean; continueDisabled?: boolean } = {}) => {
   const limits = {
     restrictFree: billing,
     children: createElement(AssistantMessage, {
       message: { ...reply, ...message },
       isLast: props.isLast ?? true,
-      ...(props.botChat ? {} : { onRetry, onPickModel }),
+      ...(props.botChat ? {} : { onRetry, onContinue, onPickModel, continueDisabled: props.continueDisabled }),
     }),
   };
   return act(async () => root.render(createElement(TooltipProvider, null, createElement(PlanLimitsProvider, limits))));
@@ -82,6 +86,7 @@ const retryIcon = () => [...host.querySelectorAll("button")].filter((button) => 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   onRetry.mockReset().mockResolvedValue(true);
+  onContinue.mockReset().mockResolvedValue(true);
   onPickModel.mockReset();
   useChatStore.setState({ queuedMessage: null, sendPending: false });
   host = document.body.appendChild(document.createElement("div"));
@@ -114,8 +119,8 @@ const rows: Row[] = [
   { name: "never started", ending: "error", content: DISPATCH_FAILED_MESSAGE, says: DISPATCH_FAILED_MESSAGE, button: "Try again" },
   { name: "no answer", ending: "error", content: NO_ANSWER_MESSAGE, says: NO_ANSWER_MESSAGE, button: "Try again" },
   { name: "undone", ending: "undone", content: "I built it.", says: "were undone", button: "Try again", keeps: "I built it.", newOnly: true },
-  { name: "step limit", ending: "step_limit", content: "Half of it.", says: "step limit", button: "Try again", keeps: "Half of it.", newOnly: true },
-  { name: "cut off", ending: "cut_off", content: "I was abo", says: "cut off", button: "Try again", keeps: "I was abo", newOnly: true },
+  { name: "step limit", ending: "step_limit", content: "Half of it.", says: "step limit", button: "Continue", keeps: "Half of it.", newOnly: true },
+  { name: "cut off", ending: "cut_off", content: "I was abo", says: "cut off", button: "Continue", keeps: "I was abo", newOnly: true },
   { name: "no credits to start", ending: "credits", content: refusedRunReply(noCredits), says: noCredits, button: "Get credits", href: "/settings/billing" },
   { name: "credits ran out", ending: "credits", content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}`, says: OUT_OF_CREDITS_REPLY, button: "Get credits", href: "/settings/billing", keeps: "Half of it." },
   { name: "its own limit reached", ending: "run_limit", content: `Half of it.\n\n${LIMIT_REPLY}`, says: LIMIT_REPLY, button: "Continue", keeps: "Half of it.", newOnly: true },
@@ -198,7 +203,34 @@ describe("its button", () => {
   it("does nothing by itself", async () => {
     for (const { content, ending, status } of rows) await show({ content, ending, status: status ?? "completed" });
     expect(onRetry).not.toHaveBeenCalled();
+    expect(onContinue).not.toHaveBeenCalled();
     expect(useChatStore.getState().queuedMessage).toBeNull();
+  });
+
+  it.each([
+    { name: "stopped", status: "cancelled" as const, content: "" },
+    { name: "crashed", ending: "error" as const, content: AGENT_FAILURE_MESSAGE },
+    { name: "lost", ending: "error" as const, content: LOST_RUN_MESSAGE },
+  ])("continues a run that got something done, once: $name", async ({ name: _, ...message }) => {
+    await show({ ...message, steps: [wrote] });
+    expect(card()!.textContent).toContain("Done so far: changed src/App.tsx.");
+    expect(action().textContent).toBe("Continue");
+    await click(action());
+    await click(action());
+    expect(onContinue).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("can't continue while something else runs or waits", async () => {
+    await show({ ...failed, steps: [wrote] }, { continueDisabled: true });
+    await click(action());
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it("tries an undone run again, with nothing said to be done", async () => {
+    await show({ ending: "undone", content: "I built it.", steps: [wrote] });
+    expect(action().textContent).toBe("Try again");
+    expect(card()!.textContent).not.toContain("Done so far");
   });
 
   it("sends the request again once, also when the new reply is slow to show", async () => {

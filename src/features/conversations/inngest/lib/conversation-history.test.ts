@@ -66,6 +66,21 @@ describe("priorTurns", () => {
     expect(priorTurns([first, steer, user("Next")], "current")).toEqual([]);
   });
 
+  it("says what a run that ended early got done, and nothing for one that was undone", () => {
+    const steps = [
+      { id: "s1", kind: "tool" as const, tool: "writeFiles", targets: ["src/App.tsx"], status: "done" as const, startedAt: 0 },
+    ];
+    const replyTo = (extra: object) =>
+      priorTurns([user("Build it"), { ...reply("", "cancelled"), steps, ...extra }, user("Continue")], "current")[1].content;
+    expect(replyTo({})).toContain(UNFINISHED_REPLY);
+    expect(replyTo({})).toContain("- Files it changed: src/App.tsx");
+    expect(replyTo({ ending: "undone" })).toBe(UNFINISHED_REPLY);
+    const limit = replyTo({ status: "completed", content: "Half of it.", ending: "step_limit" });
+    expect(limit).toMatch(/^Half of it\.\n\n/);
+    expect(limit).toContain("src/App.tsx");
+    expect(replyTo({ status: "completed", content: "All done." })).toBe("All done.");
+  });
+
   it("returns earlier turns in order, without the request this run answers", () => {
     const current = reply("", "processing");
     const messages = [

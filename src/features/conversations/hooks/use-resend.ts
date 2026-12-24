@@ -2,30 +2,53 @@ import {
   useAiProviderKeys,
   usePlatformModelsOrCatalog,
 } from "@/features/ai-providers/hooks/use-ai-providers";
+import { AUTO_MODEL_ID } from "@/features/ai-providers/auto-route";
 import { modelIdsFor } from "@/features/ai-providers/registry";
 
 import { type AgentModelChoice, nextTier } from "../agent-models";
-import type { MessageMode } from "../plan-mode";
+import { type MessageMode, SWARM_MODE } from "../plan-mode";
+import { CONTINUE_MESSAGE } from "../run-progress";
 import type { ChatMessage } from "./use-conversations";
 
 interface ResendOptions {
   messages: ChatMessage[] | undefined;
+  /** What the model picker shows. */
+  agentModel: AgentModelChoice;
   /** Sends the prompt again, unless another send is going: the panel holds that lock for every send. False when it was not sent. */
   resendPrompt: (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => Promise<boolean>;
   onModelChange: (model: AgentModelChoice) => void;
 }
 
-/** A reply's own ways to run its prompt again: Retry, and a stuck run's retry. */
-export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptions) => {
+/** A reply's own ways to go on: Retry, Continue, and a stuck run's retry. */
+export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }: ResendOptions) => {
   const modelKeys = useAiProviderKeys();
   const platform = usePlatformModelsOrCatalog();
 
+  const promptOf = (reply: ChatMessage) =>
+    messages?.slice(0, messages.indexOf(reply)).findLast((m) => m.role === "user");
+
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
   const resend = async (reply: ChatMessage, model?: AgentModelChoice) => {
-    const prompt = messages
-      ?.slice(0, messages.indexOf(reply))
-      .findLast((m) => m.role === "user");
+    const prompt = promptOf(reply);
     return prompt ? await resendPrompt(prompt, reply.mode, model) : false;
+  };
+
+  /**
+   * Starts a new run that goes on where a reply's run ended: the history tells it
+   * what is done. The request's pictures and elements go along again, and a swarm
+   * goes on as a normal build.
+   */
+  const onContinue = async (reply: ChatMessage) => {
+    const prompt = promptOf(reply);
+    if (!prompt) return false;
+    // Auto goes by the words, and these say nothing about the work: keep the model it picked before.
+    const { modelId, keyId } = reply.runModel ?? {};
+    const keep = agentModel.modelId === AUTO_MODEL_ID && !keyId && platform.models.some((m) => m.id === modelId);
+    return await resendPrompt(
+      { ...prompt, content: CONTINUE_MESSAGE },
+      reply.mode === SWARM_MODE ? undefined : reply.mode,
+      keep && modelId ? { modelId } : undefined,
+    );
   };
 
   /**
@@ -51,5 +74,5 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
     };
   };
 
-  return { onRetry: (reply: ChatMessage) => resend(reply), stuckRetry };
+  return { onRetry: (reply: ChatMessage) => resend(reply), onContinue, stuckRetry };
 };

@@ -11,10 +11,13 @@ import type { Doc } from "../../../../convex/_generated/dataModel";
 import { AGENT_FAILURE_MESSAGE, BUILD_NOT_BUILT_NOTE } from "../failed-run-reply";
 import { useChatSendBlock, useQueueChatMessage } from "../hooks/use-queue-chat-message";
 import { type RunEnding, endingOf } from "../run-ending";
+import { progressOfReply, progressSummary } from "../run-progress";
 
 /** What the card's button does. */
 type EndingAction =
   | { kind: "retry"; label: string }
+  /** Starts a new run that knows what this one got done. */
+  | { kind: "continue"; label: string }
   /** Sends this as the user's message. */
   | { kind: "send"; label: string; message: string }
   | { kind: "model"; label: string }
@@ -22,8 +25,7 @@ type EndingAction =
   | { kind: "link"; label: string; href: string; billing?: true };
 
 const TRY_AGAIN: EndingAction = { kind: "retry", label: "Try again" };
-/** For a run that may have left work to go on from. It sends the request again until the chat can continue a run. */
-const CONTINUE = TRY_AGAIN;
+const CONTINUE: EndingAction = { kind: "continue", label: "Continue" };
 /** In place of the billing page while that has nothing to offer: the way on that the reason names too. */
 const OWN_KEY = { kind: "link", label: "Use your own key", href: AI_PROVIDERS_SETTINGS_URL } as const;
 
@@ -35,11 +37,13 @@ interface EndingRow {
   /** The reply's note about the build says the same, so it is left out while the card is there. */
   replacesBuildNote?: true;
   action: EndingAction;
+  /** With nothing done there is nothing to go on from: Try again instead. */
+  needsProgress?: true;
 }
 
 const ROWS: Record<RunEnding | "stopped", EndingRow> = {
-  stopped: { text: "This run was stopped. Files it already changed are kept.", action: CONTINUE },
-  error: { action: CONTINUE },
+  stopped: { text: "This run was stopped. Files it already changed are kept.", action: CONTINUE, needsProgress: true },
+  error: { action: CONTINUE, needsProgress: true },
   undone: { text: "The changes of this run were undone.", action: TRY_AGAIN },
   step_limit: {
     text: "This run reached its step limit, so the work may not be finished. Files it already changed are kept.",
@@ -84,17 +88,21 @@ const KEY_LINK = / Update it in \[[^\]]*\]\([^)]*\) and try again\./;
  * on, went in circles (it has its own card), or that no button can help.
  */
 export const endingCard = (
-  message: Pick<Doc<"messages">, "status" | "content" | "stuck" | "ending">,
+  message: Pick<Doc<"messages">, "status" | "content" | "stuck" | "ending" | "steps">,
   content = message.content,
 ) => {
   if (message.status === "processing" || message.stuck) return null;
   const ending = endingOf(message) ?? (message.status === "cancelled" ? "stopped" : undefined);
   if (!ending || (ending === "build_unverified" && message.content.endsWith(BUILD_NOT_BUILT_NOTE))) return null;
-  const { text, replacesBuildNote, action } = ROWS[ending];
-  if (text) return { text, rest: replacesBuildNote ? content.replace(BUILD_NOTE, "") : content, action };
+  const { text, replacesBuildNote, needsProgress, action: usual } = ROWS[ending];
+  const progress = progressOfReply(message);
+  const action = needsProgress && !progress ? TRY_AGAIN : usual;
+  const done = progress && progressSummary(progress);
+  if (text) return { text, done, rest: replacesBuildNote ? content.replace(BUILD_NOTE, "") : content, action };
   const { reason, rest } = splitReason(content);
   return {
     text: !reason || reason === AGENT_FAILURE_MESSAGE ? CRASHED : reason.replace(KEY_LINK, ""),
+    done,
     rest,
     action,
   };
@@ -103,14 +111,27 @@ export const endingCard = (
 interface RunEndingCardProps {
   projectId: string;
   text: string;
+  /** What the run got done before it ended. */
+  done?: string;
   action: EndingAction;
   /** Sends the request again; false when it was not sent. */
   onRetry: () => Promise<boolean>;
+  onContinue?: () => Promise<boolean>;
+  continueDisabled?: boolean;
   onPickModel?: () => void;
 }
 
 /** Under the last reply: why its run ended before it was done, and the one thing to do about it. */
-export const RunEndingCard = ({ projectId, text, action: wanted, onRetry, onPickModel }: RunEndingCardProps) => {
+export const RunEndingCard = ({
+  projectId,
+  text,
+  done,
+  action: wanted,
+  onRetry,
+  onContinue,
+  continueDisabled = false,
+  onPickModel,
+}: RunEndingCardProps) => {
   const billingOn = useBillingOn();
   const queueChatMessage = useQueueChatMessage();
   const sendBlock = useChatSendBlock(projectId);
@@ -122,6 +143,7 @@ export const RunEndingCard = ({ projectId, text, action: wanted, onRetry, onPick
     if (action.kind === "send") queueChatMessage({ projectId, text: action.message, onSent: () => setSent(true) });
     else if (action.kind === "model") onPickModel?.();
     else if (action.kind === "retry" && (await onRetry())) setSent(true);
+    else if (action.kind === "continue" && (await onContinue?.())) setSent(true);
   };
 
   return (
@@ -131,6 +153,7 @@ export const RunEndingCard = ({ projectId, text, action: wanted, onRetry, onPick
       className="flex flex-col items-start gap-3 rounded-xl border border-border bg-muted/40 p-4"
     >
       <p className="text-sm [overflow-wrap:anywhere]">{text}</p>
+      {done && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{done}</p>}
       {action.kind === "link" ? (
         <Button asChild size="sm" className="max-md:h-11 pointer-coarse:h-11">
           <Link href={action.href}>{action.label}</Link>
@@ -140,7 +163,9 @@ export const RunEndingCard = ({ projectId, text, action: wanted, onRetry, onPick
           type="button"
           size="sm"
           className="max-md:h-11 pointer-coarse:h-11"
-          disabled={action.kind !== "model" && (sent || sendBlock !== null)}
+          disabled={
+            action.kind !== "model" && (sent || sendBlock !== null || (action.kind === "continue" && continueDisabled))
+          }
           onClick={() => void run()}
         >
           {action.label}
