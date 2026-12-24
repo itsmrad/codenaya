@@ -120,7 +120,7 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
           const done = progress[step.id];
           const content = (
             <>
-              <Glyph name={done ? "done" : "stopped"} size={15} className={cn("shrink-0", done ? "text-success" : "text-muted-foreground")} />
+              <Glyph name={done ? "done" : "open"} size={15} className={cn("shrink-0", done ? "text-success" : "text-muted-foreground")} />
               <span className={done ? "text-muted-foreground" : "text-foreground"}>{step.label}</span>
               {!done && (
                 <ChevronRightIcon
