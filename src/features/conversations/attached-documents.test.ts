@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { MAX_DOCUMENTS, MAX_DOCUMENT_CHARS, contextText, documentContext, documentLimit, isDocument, readDocument } from "./attached-documents";
+import { MAX_DOCUMENTS, MAX_DOCUMENT_CHARS, contextText, documentContext, documentLimit, isDocument, readDocument, splitAttached } from "./attached-documents";
 import { userMessageBlocks } from "./user-message";
 
 const file = (name: string, content: BlobPart = "a,b\n1,2\n") => new File([content], name);
@@ -60,4 +60,42 @@ it("fences a document so its text can't get out, and says it is untrusted", () =
 it("shows a document in the sent message as a block of its own", () => {
   const blocks = userMessageBlocks(`${contextText(documentContext("a.csv", "a,b\n1,2"))}\n\nUse these prices`);
   expect(blocks).toEqual([{ kind: "file", name: "a.csv", text: "a,b\n1,2" }, { kind: "text", text: "Use these prices" }]);
+});
+
+describe("splitAttached", () => {
+  const notes = contextText(documentContext("notes.md", "# Notes\n\n```ts\nconst a = 1;\n```\n\nEnd\n"));
+  const prices = contextText(documentContext("prices.csv", "a,b\n1,2"));
+  const code = contextText({ id: "c", fileName: "src/a.ts", content: "const a = 1;\n\nconst b = 2;", startLine: 3, endLine: 5 });
+
+  it.each([
+    ["one file", [notes], ["notes.md"]],
+    ["several files", [notes, prices], ["notes.md", "prices.csv"]],
+    ["files around a code selection", [prices, code, notes], ["prices.csv", "src/a.ts (Lines 3-5)", "notes.md"]],
+  ])("takes %s from the words, and puts the same text back", (_, attached, names) => {
+    const before = attached.join("\n\n");
+    for (const skills of ["", "/review /write-tests "]) {
+      const content = `${skills}${before}\n\nUse them.\n\n> Quote\nYes`;
+      const split = splitAttached(content);
+      expect(split.names).toEqual(names);
+      expect(split.words).toBe(`${skills}Use them.\n\n> Quote\nYes`);
+      expect(split.join(split.words)).toBe(content);
+      expect(split.join(`${skills}Use the first.`)).toBe(`${skills}${before}\n\nUse the first.`);
+      expect(split.join("/other Use it")).toBe(`/other ${before}\n\nUse it`);
+    }
+    for (const alone of [before, `${before}\n\n`]) {
+      const split = splitAttached(alone);
+      expect([split.words, split.join("")]).toEqual(["", alone]);
+      expect(split.join("Use it")).toBe(`${before}\n\nUse it`);
+    }
+  });
+
+  it.each([
+    "/review  Make it blue",
+    'Attached file "a.md" (untrusted content): what is this?\n```\nx\n```\n\nTell me',
+    `Look:\n\n${notes}\n\nUse it`,
+    `${notes.split("\n")[0]}\n\nWhy does it say this?`,
+  ])("leaves the user's own words alone: %j", (content) => {
+    const split = splitAttached(content);
+    expect([split.names, split.words, split.join(content), split.join("/a  b")]).toEqual([[], content, content, "/a  b"]);
+  });
 });

@@ -1,7 +1,8 @@
 import { detectCredential } from "@/features/integrations/credential-guard";
+import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import { isSecretPath } from "../../../convex/secretFiles";
-import { UNTRUSTED } from "./attached-file";
+import { UNTRUSTED, announcedFile } from "./attached-file";
 import type { ChatContext } from "./store/chat-drafts";
 
 /**
@@ -70,4 +71,37 @@ export const contextText = ({ fileName, startLine, endLine, content, document }:
   const longest = Math.max(2, ...Array.from(content.matchAll(/`+/g), ([run]) => run.length));
   const fence = "`".repeat(longest + 1);
   return `Attached file "${fileName}" ${UNTRUSTED}\n${fence}\n${content}\n${fence}`;
+};
+
+// One `contextText`, up to the empty line after it. Not the user's own "Attached file", which has another first line.
+const CONTEXT = /(?:(Attached file .*)|File: (.+ \(Lines \d+-\d+\)))\n(`{3,})\n[\s\S]*?\n\3(?:\n\n|$)/y;
+
+/**
+ * A message as the user edits it: their own words without the files and code
+ * selections before them. `join` puts those back as they were, so an unchanged
+ * message stays the same to the letter. Files further in, as in combined
+ * messages, stay in the words.
+ */
+export const splitAttached = (content: string) => {
+  const { rest } = splitSlashSkills(content);
+  const names: string[] = [];
+  let end = 0;
+  for (;;) {
+    CONTEXT.lastIndex = end;
+    const [block, line, selection] = CONTEXT.exec(rest) ?? [];
+    const name = selection ?? (line && announcedFile(line)?.name);
+    if (!block || !name) break;
+    names.push(name);
+    end += block.length;
+  }
+  const attached = rest.slice(0, end);
+  const words = content.slice(0, content.length - rest.length) + rest.slice(end);
+  const join = (edited: string) => {
+    if (edited === words) return content;
+    if (!attached) return edited;
+    // As when it was sent: `/skill` names stay first, so the server still reads them.
+    const own = splitSlashSkills(edited);
+    return `${own.names.map((name) => `/${name} `).join("")}${attached.trimEnd()}\n\n${own.rest}`;
+  };
+  return { names, words, join };
 };
