@@ -147,3 +147,20 @@ test("an undone first build is due again, and a later memory cut goes", async ()
   expect((await t.run((ctx) => ctx.db.get("projects", projectId)))!.firstBuildPending).toBe(true);
   expect((await t.run((ctx) => ctx.db.get("conversations", chatId)))!.contextStartsAt).toBeUndefined();
 });
+
+test("waits for an answer beside the run, and never replaces from a question asked beside one", async () => {
+  const sent = await send("one");
+  if (sent.state !== "started") throw new Error(sent.state);
+  const asked = await send("Why?", { aside: true });
+  if (asked.state !== "started") throw new Error(asked.state);
+  await t.mutation(api.system.updateMessageContent, { internalKey, messageId: sent.messageId, content: "Done." });
+  const [request, , question] = await all();
+  const replace = { messageId: request._id, checkpointId: null, lastSeenId: asked.messageId };
+  expect(await send("one, better", { replace })).toEqual({ state: "busy" });
+  expect(await shown()).toHaveLength(4);
+
+  await t.mutation(api.system.updateMessageContent, { internalKey, messageId: asked.messageId, content: "Because." });
+  expect(await send("Why not?", { replace: { ...replace, messageId: question._id } })).toEqual({ state: "changed" });
+  expect(await send("one, better", { replace })).toMatchObject({ state: "started" });
+  expect(await shown()).toEqual(["one, better", ""]);
+});

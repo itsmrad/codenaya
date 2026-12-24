@@ -647,6 +647,42 @@ describe("asking beside the run (ADR 0024)", () => {
     expect(await messages()).toHaveLength(2);
   });
 
+  test("can't start a goal, replace a request or be a waiting message", async () => {
+    const run = await startRun();
+    const goal = { maxRounds: 3, maxCredits: 5 };
+    const replace = { messageId: run, checkpointId: null, lastSeenId: run };
+    const waiting = await send("Second");
+    if (waiting.state !== "queued") throw new Error(waiting.state);
+    const queued = { id: waiting.queuedId, version: 0, asked: true };
+    for (const more of [{ goal }, { replace }, { queued }]) {
+      await expect(send("Why?", { aside: true, ...more })).rejects.toThrow("beside a run");
+    }
+    expect(await processing()).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("chatGoals").collect())).toEqual([]);
+  });
+
+  test.each([
+    ["an answer", (id: Id<"messages">) => end(id)],
+    ["a failure", (id: Id<"messages">) => end(id, { outcome: "error" })],
+    ["no credits left", (id: Id<"messages">) => end(id, { stoppedByLimit: true, ending: "credits" })],
+    ["its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" })],
+    ["a stop", stop],
+    ["a stop just after the end", async (id: Id<"messages">) => { await end(id); await stop(id); }],
+  ])("its ending by %s leaves a goal alone, in a round and between two", async (_name, finish) => {
+    const goals = () => t.run((ctx) => ctx.db.query("chatGoals").collect());
+    const sent = await send("Every page has a footer", { goal: { maxRounds: 3, maxCredits: 5 } });
+    if (sent.state !== "started") throw new Error(sent.state);
+    await finish(await ask());
+    expect(await goals()).toMatchObject([{ status: "active", round: 1 }]);
+
+    const answer = await ask();
+    await end(sent.messageId, { goalRound: { wroteFiles: true, verified: true, buildFailed: false } });
+    await finish(answer);
+    expect(await goals()).toMatchObject([{ status: "active", round: 2 }]);
+    expect(await t.run((ctx) => ctx.db.query("queuedMessages").collect())).toMatchObject([{ goalId: sent.goalId }]);
+    expect(await pauses()).toEqual([undefined]);
+  });
+
   test("can't write a file, while the run can", async () => {
     const run = await startRun();
     const answer = await ask();
