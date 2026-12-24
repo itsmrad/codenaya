@@ -1,3 +1,5 @@
+import { visibleText } from "@/lib/visible-text";
+
 /** The answer of POST /api/github/issues. Titles, labels and the text in `request` are third-party text. */
 export interface GithubIssueList {
   repo: string;

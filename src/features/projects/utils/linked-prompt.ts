@@ -1,4 +1,4 @@
-import { hasPendingIntent, savePendingIntent, takePendingIntent } from "@/lib/pending-intent";
+import { savePendingIntent, takePendingIntent } from "@/lib/pending-intent";
 import { visibleText } from "@/lib/visible-text";
 
 /** Short enough for every browser and server to carry in an address, and to read before pressing Start. */
@@ -19,8 +19,6 @@ export const parseLinkedPrompt = (search: string): LinkedPrompt | null => {
  * dashboard creates a project from that one by itself.
  */
 export const savePendingLinkedPrompt = (prompt: string) => savePendingIntent({ kind: "prompt-link", prompt });
-
-export const hasPendingLinkedPrompt = () => hasPendingIntent("prompt-link");
 
 /** Returns the saved request at most once: reading it also clears it. */
 export const takePendingLinkedPrompt = (): string | null => {
