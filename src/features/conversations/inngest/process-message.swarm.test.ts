@@ -176,6 +176,7 @@ describe("processMessage swarm mode", () => {
   });
 
   it("hands every worker the project's instruction sections it built, and nothing when there are none", async () => {
+    projectFiles = [{ _id: "readme", name: "README.md", type: "file" }];
     const turns = () => [
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ];

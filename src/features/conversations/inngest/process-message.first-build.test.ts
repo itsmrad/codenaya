@@ -219,6 +219,19 @@ describe("processMessage first build (#338)", () => {
     ]);
   });
 
+  it("gives a new app one design kit, the same to a swarm's workers, and an app of its own none", async () => {
+    projectFiles = VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
+    const kits = async (request: string, options?: Parameters<typeof drive>[3]) =>
+      codingRequest((await drive(MODEL, [{ data: text("Built it.") }], request, options)).inferenceBodies).system.match(/<design_kit name=\\"[\w-]+/g);
+    expect(await kits("professional clinic app")).toEqual(['<design_kit name=\\"warm-dashboard']);
+    expect(await kits("professional clinic app", { mode: "swarm" })).toEqual(['<design_kit name=\\"warm-dashboard']);
+    expect(await kits("professional clinic app", { mode: "plan" })).toBeNull();
+    expect(await kits("minimalist clinic app")).toBeNull();
+
+    projectFiles = [...projectFiles, { _id: "page", name: "clinic.tsx", type: "file" }];
+    expect(await kits("professional clinic app")).toBeNull();
+  });
+
   it.each([
     ["a follow-up", false, undefined],
     ["a plan", true, "plan"],

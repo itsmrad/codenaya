@@ -284,6 +284,7 @@ describe("processMessage conversation history", () => {
   });
 
   it("keeps the system prompt byte-identical across runs with different history", async () => {
+    projectFiles = [{ _id: "readme", name: "README.md", type: "file" }];
     recentMessages = conversation();
     const first = await run();
 
