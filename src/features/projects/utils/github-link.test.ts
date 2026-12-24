@@ -17,7 +17,7 @@ describe("githubLink", () => {
   });
 
   it("says what to do after a failed attempt", () => {
-    expect(githubLink([github("failed", "oauth_access_denied")]).problem).toMatch(/press the green Authorize button/);
+    expect(githubLink([github("failed", "oauth_access_denied")]).problem).toMatch(/press Authorize/);
     expect(githubLink([github("unverified", "external_account_exists")]).problem).toMatch(/another Codenaya account/);
     expect(githubLink([github("failed", "something_new")]).problem).toMatch(/Try again/);
   });

@@ -6,7 +6,7 @@ interface LinkedAccount {
 
 const FAILURES: Record<string, string> = {
   oauth_access_denied:
-    "GitHub didn't give Codenaya access. Try again and press the green Authorize button on GitHub.",
+    "GitHub didn't give Codenaya access. Try again and press Authorize on GitHub.",
   external_account_exists:
     "That GitHub account belongs to another Codenaya account. Sign in with that one, or switch accounts on github.com and try again.",
 };

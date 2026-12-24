@@ -20,7 +20,7 @@ const render = async (projects: unknown[]) => {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  localStorage.clear();
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   onCreate.mockClear();
   clerk.externalAccounts = [];
   host = document.body.appendChild(document.createElement("div"));
