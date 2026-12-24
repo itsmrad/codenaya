@@ -422,7 +422,7 @@ describe("importGithubRepo", () => {
   });
 
   it("stops after the download when the project is gone, without writing files", async () => {
-    vi.mocked(convex.query).mockImplementation(async (fn, _args) =>
+    vi.mocked(convex.query).mockImplementation(async (fn, _args?) =>
       getFunctionName(fn).endsWith("getProjectById") ? null : { _id: "p1", ownerId: "user_1" }
     );
 
