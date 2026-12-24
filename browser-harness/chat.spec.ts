@@ -26,6 +26,11 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
     range.selectNodeContents(cell);
     return range.getClientRects().length;
   }), "lines of a word in a table").toBe(1);
+  const file = app.page.locator("details", { hasText: "README.md" });
+  await expect(file.locator("pre")).toBeHidden();
+  await file.locator("summary").click();
+  await expect(file.locator("pre")).toHaveText(README);
+  await app.look("chat-file");
 });
 
 test("the question card takes an answer", async ({ app }) => {
@@ -126,6 +131,12 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
     await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
   }
   await app.open();
+  await expect.poll(async () => {
+    const last = (await page.locator("[data-message-id]").last().boundingBox())!;
+    const button = (await page.getByRole("button", { name: "Find in this chat" }).boundingBox())!;
+    return button.y - last.y - last.height;
+  }, "the floating buttons are under the chat's end").toBeGreaterThan(0);
+  await app.look("chat-end");
   await app.box.click();
   // Playwright's Safari says it is on a Mac.
   await page.keyboard.press(browserName === "webkit" ? "Meta+f" : "Control+f");

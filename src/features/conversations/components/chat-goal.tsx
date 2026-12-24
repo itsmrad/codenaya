@@ -5,10 +5,10 @@ import { toast } from "sonner";
 import { PromptInputButton } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatCredits } from "@/features/billing/plans";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
+import { goalCreditsLine, goalStatusLine } from "../goal";
 import { type ChatGoal, useStopGoal } from "../hooks/use-chat-goal";
 import { TOOL_BUTTON } from "./composer-attachments";
 import { ROW, ROW_BUTTON, ROW_ICON_BUTTON } from "./composer-tray";
@@ -36,13 +36,9 @@ export const GoalRow = ({ goal, waiting, running, onDismiss }: {
 }) => {
   const stopGoal = useStopGoal();
   const [stopping, setStopping] = useState(false);
-  const { text, status, endReason, round, maxRounds, creditsUsed, maxCredits, ownKey } = goal;
+  const { text, status } = goal;
   const active = status === "active";
-  const used = ownKey
-    ? null
-    : active
-      ? `${formatCredits(creditsUsed)} of ${formatCredits(maxCredits)} credits`
-      : `${formatCredits(creditsUsed)} ${creditsUsed === 1 ? "credit" : "credits"} used`;
+  const used = goalCreditsLine(goal);
 
   const stop = async () => {
     if (stopping) return;
@@ -65,11 +61,7 @@ export const GoalRow = ({ goal, waiting, running, onDismiss }: {
         </p>
         <p className="text-xs text-muted-foreground">
           <span role="status">
-            {active
-              ? `Round ${round} of ${maxRounds}${waiting ? ", waiting" : ""}`
-              : status === "reached"
-                ? "Goal reached."
-                : `Goal stopped. ${endReason ?? ""}${running ? " The round that is going finishes." : ""}`}
+            {goalStatusLine(goal, { waiting, running })}
           </span>
           {used && <span className="tabular-nums"> · {used}</span>}
         </p>

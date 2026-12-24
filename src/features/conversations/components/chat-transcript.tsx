@@ -164,7 +164,8 @@ export const ChatTranscript = ({
     <>
       {emptyState || (
         <Conversation className="flex-1">
-          <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
+          {/* The space at the end is for the buttons of TranscriptTools, which reach 44px up. */}
+          <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-14">
             {withMemoryLine(messages?.map((message, messageIndex) =>
               message.role === "user" ? (
                 <UserMessage
