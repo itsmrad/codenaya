@@ -35,6 +35,51 @@ const withPresentParents = <T extends PathIndexFile>(files: T[]): T[] => {
   return files.filter((file) => present(file));
 };
 
+/** A project's files with their paths, without those of a half-deleted folder. */
+const treePaths = <T extends PathIndexFile>(files: T[]) => {
+  const kept = withPresentParents(files);
+  const pathOf = buildPathIndex(kept);
+  return kept.map((file) => ({ file, path: pathOf(file._id) ?? file.name }));
+};
+
+/** Whether `path` is `folder` or in it. */
+export const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
+/** The folder of the project's second repository (ADR 0022) and where it is now, or undefined when it is gone. */
+export const findFolderRepo = <T extends PathIndexFile & { type: "file" | "folder" }>(
+  files: T[],
+  link: { folderId: string; path: string },
+) => {
+  const folders = treePaths(files).filter(({ file }) => file.type === "folder");
+  return folders.find(({ file }) => file._id === link.folderId) ?? folders.find(({ path }) => path === link.path);
+};
+
+/** Where that folder is, or was while it is gone. */
+export const folderRepoPath = (
+  files: (PathIndexFile & { type: "file" | "folder" })[],
+  link: { folderId: string; path: string },
+) => findFolderRepo(files, link)?.path ?? link.path;
+
+/**
+ * A project's files, split into those of its second repository, by their path
+ * in it, and all others. Null when the folder is gone: then nobody can tell.
+ */
+export const splitFolderRepo = <T extends PathIndexFile & { type: "file" | "folder" }>(
+  files: T[],
+  link: { folderId: string; path: string },
+) => {
+  const folder = findFolderRepo(files, link)?.path;
+  if (folder === undefined) return null;
+  const rows = treePaths(files);
+  return {
+    folder,
+    inside: rows
+      .filter(({ path }) => path.startsWith(`${folder}/`))
+      .map(({ file, path }) => ({ file, path: path.slice(folder.length + 1) })),
+    outside: rows.filter(({ path }) => !isInside(path, folder)).map(({ file }) => file),
+  };
+};
+
 /** Filter before content hydration or storage URL generation, retaining the original tree ids. */
 export const transferableTree = <T extends PathIndexFile & { type: "file" | "folder" }>(files: T[]): T[] => {
   const kept = withPresentParents(files);
