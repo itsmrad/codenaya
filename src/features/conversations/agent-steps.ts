@@ -334,12 +334,13 @@ const TOOL_MARKUP =
 // Convex document ids: ~32 lowercase base32 chars mixing letters and digits.
 const ID_BODY = String.raw`(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{28,34}`;
 const DOC_ID = new RegExp(String.raw`\b${ID_BODY}\b`, "g");
+// The lookbehinds keep a long run of whitespace from being tried at every space.
 const LABELLED_ID = new RegExp(
-  String.raw`\s*\(?\bid:\s*["'\x60]?(${ID_BODY})\b["'\x60]?\)?`,
+  String.raw`(?<!\s)\s*\(?\bid:\s*["'\x60]?(${ID_BODY})\b["'\x60]?\)?`,
   "gi",
 );
 // Tool errors: 'File with ID "abc…" not found.'
-const WITH_ID = new RegExp(String.raw`\s+with ID ["'\x60](${ID_BODY})["'\x60]`, "gi");
+const WITH_ID = new RegExp(String.raw`(?<!\s)\s+with ID ["'\x60](${ID_BODY})["'\x60]`, "gi");
 
 const sanitizeProse = (
   text: string,
