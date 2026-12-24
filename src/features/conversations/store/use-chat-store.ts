@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import type { Id } from "../../../../convex/_generated/dataModel";
+
 /** How a send ended; see `sendMessage` in conversation-sidebar.tsx. */
 export type SendResult = "sent" | "failed" | "blocked" | "unknown";
 
@@ -31,6 +33,9 @@ interface ChatStore {
   unqueueMessage: (message: QueuedMessage) => void;
   /** The chat is sending a message (typed or queued); mirrored from its pending state. */
   sendPending: boolean;
+  /** The chat picked in each project. Here, not in the panel, which remounts when the window crosses the compact width. */
+  selectedConversations: Record<string, Id<"conversations">>;
+  selectConversation: (projectId: string, conversationId: Id<"conversations">) => void;
 }
 
 export const useChatStore = create<ChatStore>()((set, get) => ({
@@ -55,6 +60,11 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
     if (get().queuedMessage === message) set({ queuedMessage: null });
   },
   sendPending: false,
+  selectedConversations: {},
+  selectConversation: (projectId, conversationId) =>
+    set(({ selectedConversations }) => ({
+      selectedConversations: { ...selectedConversations, [projectId]: conversationId },
+    })),
 }));
 
 /**

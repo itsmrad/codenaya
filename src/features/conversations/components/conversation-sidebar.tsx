@@ -22,7 +22,7 @@ import { modelAcceptsImages, modelIdsFor } from "@/features/ai-providers/registr
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
-import { useEditor } from "@/features/editor/hooks/use-editor";
+import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
 import { BRAND_FILE } from "@/features/templates/make-it-mine";
@@ -157,10 +157,8 @@ export const ConversationSidebar = ({
     ? resolveCatalogModel(platform, agentModel.modelId).vision
     : !modelKey || modelAcceptsImages(agentModel.modelId, modelKey);
   const visionSwitch = acceptsImages ? undefined : visionSwitchTarget(agentModel, platform, modelKey);
-  const [
-    selectedConversationId,
-    setSelectedConversationId,
-  ] = useState<Id<"conversations"> | null>(null);
+  const selectedConversationId = useChatStore((state) => state.selectedConversations[projectId]) ?? null;
+  const selectConversation = useChatStore((state) => state.selectConversation);
   const [
     pastConversationsOpen,
     setPastConversationsOpen
@@ -252,7 +250,8 @@ export const ConversationSidebar = ({
 
   // Resolves file ids in agent text to paths, and step chips back to files.
   const files = useFiles(projectId);
-  const { openFile } = useEditor(projectId);
+  // Not useEditor: it draws every message again on each change of tab.
+  const openFile = useEditorStore((state) => state.openFile);
   const { pathOf, idOfPath } = useMemo(() => {
     const index = buildPathIndex(files ?? []);
     const ids = new Map<string, Id<"files">>();
@@ -281,7 +280,7 @@ export const ConversationSidebar = ({
   const handleOpenFile = (path: string) => {
     const fileId = idOfPath.get(path);
     if (!fileId) return;
-    openFile(fileId, { pinned: true });
+    openFile(projectId, fileId, { pinned: true });
     // The workspace may be on Preview (a run switches to it) or, below desktop, on Chat.
     useCommandPalette.getState().commands["show-code"]?.();
   };
@@ -387,7 +386,7 @@ export const ConversationSidebar = ({
           projectId,
           title: DEFAULT_CONVERSATION_TITLE,
         });
-        setSelectedConversationId(newConversationId);
+        selectConversation(projectId, newConversationId);
         return newConversationId;
       } catch {
         toast.error("Unable to create new conversation");
@@ -617,11 +616,26 @@ export const ConversationSidebar = ({
   }
 
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = (messageIndex: number, mode?: MessageMode, model?: AgentModelChoice) => {
+  const resend = async (messageIndex: number, mode?: MessageMode, model?: AgentModelChoice) => {
     const prompt = conversationMessages
       ?.slice(0, messageIndex)
       .findLast((m) => m.role === "user");
-    if (prompt) void sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
+    // One send at a time, as in handleSubmit: a double click would start a second paid run.
+    if (!prompt || pending || sending.current) return;
+    sending.current = true;
+    setPending({
+      text: prompt.content,
+      imageUrls: prompt.imageUrls ?? [],
+      elements: prompt.elements,
+      userCount,
+      waits: isProcessing,
+    });
+    try {
+      await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
+    } finally {
+      sending.current = false;
+      setPending(null);
+    }
   };
 
   /**
@@ -642,7 +656,7 @@ export const ConversationSidebar = ({
       ...next,
       onRetry: () => {
         setAgentModel(choice);
-        resend(messageIndex, message.mode, choice);
+        void resend(messageIndex, message.mode, choice);
       },
     };
   };
@@ -678,7 +692,7 @@ export const ConversationSidebar = ({
         projectId={projectId}
         open={pastConversationsOpen}
         onOpenChange={setPastConversationsOpen}
-        onSelect={setSelectedConversationId}
+        onSelect={(id) => selectConversation(projectId, id)}
       />
       <CheckpointHistoryDialog
         checkpoints={checkpoints}
@@ -785,7 +799,7 @@ export const ConversationSidebar = ({
                   isLast={messageIndex === conversationMessages.length - 1}
                   pathOf={pathOf}
                   onOpenFile={handleOpenFile}
-                  onRetry={() => resend(messageIndex, message.mode)}
+                  onRetry={() => void resend(messageIndex, message.mode)}
                   onBuildPlan={async (build) => {
                     setMode("build");
                     return (await sendMessage(build)) === "sent";
@@ -794,7 +808,7 @@ export const ConversationSidebar = ({
                   onSuggestion={(line) => {
                     const { label, action } = parseSuggestion(line);
                     if (action && runSuggestionAction(action)) return;
-                    updateChatDraft(draftKey, { text: label });
+                    appendChatDraftText(draftKey, label);
                     requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
                   }}
                   onDiagnose={() => {
