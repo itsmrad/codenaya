@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { turnHeartbeat } from "../src/features/conversations/agent-steps";
 import {
+  ENV_VAR_SAVED,
   MAX_ANSWER_LENGTH,
   MAX_OPTION_LENGTH,
   MAX_QUESTION_DETAIL_LENGTH,
@@ -9,6 +10,7 @@ import {
   MAX_QUESTION_OPTIONS,
 } from "../src/features/conversations/run-questions";
 import { detectCredential } from "../src/features/integrations/credential-guard";
+import { isValidEnvKey } from "../src/features/integrations/env-keys";
 import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
@@ -47,7 +49,7 @@ export const create = mutation({
   args: {
     internalKey: v.string(),
     ...ref,
-    ...rowValidator.pick("question", "detail", "options", "allowText", "expiresAt").fields,
+    ...rowValidator.pick("question", "detail", "options", "allowText", "envVarName", "expiresAt").fields,
   },
   returns: v.null(),
   handler: async (ctx, { internalKey, ...asked }) => {
@@ -73,9 +75,9 @@ export const create = mutation({
   },
 });
 
-const assertQuestion = ({ question, detail = "", options, allowText }: Pick<
+const assertQuestion = ({ question, detail = "", options, allowText, envVarName }: Pick<
   Doc<"runQuestions">,
-  "question" | "detail" | "options" | "allowText"
+  "question" | "detail" | "options" | "allowText" | "envVarName"
 >) => {
   if (
     !question.trim() ||
@@ -83,6 +85,8 @@ const assertQuestion = ({ question, detail = "", options, allowText }: Pick<
     detail.length > MAX_QUESTION_DETAIL_LENGTH ||
     options.length > MAX_QUESTION_OPTIONS ||
     (options.length === 0 && !allowText) ||
+    // Words are kept and reach the model, so a card that asks for a value takes none.
+    (envVarName !== undefined && (allowText || !isValidEnvKey(envVarName))) ||
     options.some(({ label }) => !label.trim() || label.length > MAX_OPTION_LENGTH) ||
     new Set(options.map(({ id }) => id)).size !== options.length
   ) {
@@ -125,7 +129,7 @@ export const listOwnPending = query({
   args: {},
   returns: v.array(
     rowValidator
-      .pick("projectId", "conversationId", "messageId", "question", "detail", "options", "allowText", "expiresAt")
+      .pick("projectId", "conversationId", "messageId", "question", "detail", "options", "allowText", "envVarName", "expiresAt")
       .extend({ _id: v.id("runQuestions"), projectName: v.string() }),
   ),
   handler: async (ctx) => {
@@ -136,12 +140,12 @@ export const listOwnPending = query({
       .take(MAX_LISTED);
 
     const listed = await Promise.all(
-      pending.map(async ({ _id, projectId, conversationId, messageId, question, detail, options, allowText, expiresAt }) => {
+      pending.map(async ({ _id, projectId, conversationId, messageId, question, detail, options, allowText, envVarName, expiresAt }) => {
         const project = await ctx.db.get("projects", projectId);
         if (!project || project.deletingAt !== undefined || project.ownerId !== subject) return null;
         return {
           _id, projectId, projectName: project.name, conversationId, messageId,
-          question, detail, options, allowText, expiresAt,
+          question, detail, options, allowText, envVarName, expiresAt,
         };
       }),
     );
@@ -170,6 +174,15 @@ export const answer = mutation({
     if (message?.status !== "processing" || row.expiresAt <= Date.now()) {
       await ctx.db.patch("runQuestions", id, { status: "expired" });
       return "expired";
+    }
+
+    const { envVarName } = row;
+    if (envVarName !== undefined && optionId === ENV_VAR_SAVED) {
+      const saved = await ctx.db
+        .query("projectEnvVars")
+        .withIndex("by_project_and_key", (q) => q.eq("projectId", row.projectId).eq("key", envVarName))
+        .first();
+      if (!saved) throw appError("INVALID_ARGUMENT", `${envVarName} is not saved in this project yet.`);
     }
 
     await ctx.db.patch("runQuestions", id, { status: "answered", answer: checkedAnswer(row, optionId, text) });

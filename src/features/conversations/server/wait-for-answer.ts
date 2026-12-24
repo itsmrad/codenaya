@@ -19,6 +19,8 @@ export interface RunQuestion {
   options: { id: string; label: string }[];
   /** The owner may answer in their own words instead. */
   allowText?: boolean;
+  /** Asks for this environment variable: the owner saves its value with the project's others, and only which option they chose comes back. */
+  envVarName?: string;
 }
 
 /**
@@ -48,7 +50,7 @@ const clip = (text: string, max: number) =>
 export function createWaitForAnswer({ internalKey, messageId }: { internalKey: string; messageId: Id<"messages"> }) {
   const tracker = createInvocationTracker();
 
-  return async (step: unknown, { question, detail, options, allowText }: RunQuestion): Promise<QuestionOutcome> => {
+  return async (step: unknown, { question, detail, options, allowText, envVarName }: RunQuestion): Promise<QuestionOutcome> => {
     const { invocationId } = tracker.next("question", { question, detail, options, allowText });
     const runner = toStepRunner(step);
     // Without durable steps the wait would hold one request open for minutes.
@@ -75,6 +77,7 @@ export function createWaitForAnswer({ internalKey, messageId }: { internalKey: s
           detail: detail && clip(detail, MAX_QUESTION_DETAIL_LENGTH),
           options,
           allowText,
+          ...(envVarName === undefined ? {} : { envVarName }),
           expiresAt,
         });
         return invocationId;

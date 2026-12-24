@@ -37,6 +37,7 @@ import { createWriteFilesTool } from './tools/write-files';
 import { getFileByAgentId } from './tools/get-file';
 import { buildProjectTreePromptSection, getProjectFiles, indexProjectFiles } from './tools/paths';
 import { createScrapeUrlsTool } from './tools/scrape-urls';
+import { createRequestEnvVarTool } from './tools/request-env-var';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
@@ -831,7 +832,7 @@ export const processMessage = inngest.createFunction(
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
-      envVarsPromptSection(envVarNames),
+      envVarsPromptSection(envVarNames, !policy && !planMode),
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
       planMode ? PLAN_MODE_PROMPT : "",
@@ -974,6 +975,8 @@ export const processMessage = inngest.createFunction(
       ...(mcpOwnerId && mcpTools.length > 0
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
+      // A bot has nobody at the screen, and plan mode writes no code that would read it.
+      ...(policy || planMode ? [] : [createRequestEnvVarTool({ projectId, messageId, internalKey, gate })]),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
