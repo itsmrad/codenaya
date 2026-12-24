@@ -234,3 +234,58 @@ test("two accounts of one service", async ({ app }) => {
   await page.getByRole("button", { name: "Deny apply_migration" }).click();
   await expect(page.getByText(/Supabase 2 wants to run/)).toHaveCount(0);
 });
+
+test("picker OLD", async ({ app }) => {
+  const { page, t } = app;
+  await app.file("page.tsx", "export default function Page() { return null }");
+  app.routes["/api/projects/security-scan"] = () => ({ findings: [] });
+  await page.route("**/api/storage/upload**", async (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/png" })));
+    return route.fulfill({ headers, json: { storageId } });
+  });
+  await app.open();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Title")).toBeVisible();
+  await app.look("publish");
+  await dialog.getByLabel("Description").focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("input[type=file]")).toBeFocused();
+  await app.look("publish-upload-focus");
+  const chooser = page.waitForEvent("filechooser", { timeout: 15_000 });
+  await page.evaluate(() => document.addEventListener("click", (event) => console.info("CLICKED", (event.target as Element).tagName), true));
+  page.on("console", (message) => { if (message.text().startsWith("CLICKED")) console.log(test.info().title, message.text()); });
+  await page.keyboard.press("Space");
+  await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
+  await expect(dialog.getByText("Uploaded")).toBeVisible();
+});
+
+test("picker NEW", async ({ app }) => {
+  const { page, t } = app;
+  await app.file("page.tsx", "export default function Page() { return null }");
+  app.routes["/api/projects/security-scan"] = () => ({ findings: [] });
+  await page.route("**/api/storage/upload**", async (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/png" })));
+    return route.fulfill({ headers, json: { storageId } });
+  });
+  await app.open();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Title")).toBeVisible();
+  await app.look("publish");
+  // Before the walk to the button: Chromium has to be told to hand the picker over.
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByLabel("Description").focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("input[type=file]")).toBeFocused();
+  await app.look("publish-upload-focus");
+  await page.evaluate(() => document.addEventListener("click", (event) => console.info("CLICKED", (event.target as Element).tagName), true));
+  page.on("console", (message) => { if (message.text().startsWith("CLICKED")) console.log(test.info().title, message.text()); });
+  await page.keyboard.press("Space");
+  await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
+  await expect(dialog.getByText("Uploaded")).toBeVisible();
+});
