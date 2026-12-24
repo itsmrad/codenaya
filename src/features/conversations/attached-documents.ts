@@ -66,11 +66,11 @@ export const documentContext = (name: string, text: string): ChatContext => ({
 
 /** What the agent reads for one code selection or document. */
 export const contextText = ({ fileName, startLine, endLine, content, document }: ChatContext) => {
-  if (!document) return `File: ${fileName} (Lines ${startLine}-${endLine})\n\`\`\`\n${content}\n\`\`\``;
   // Longer than any run of backticks in the text, so the text can't close it and pose as the user's words.
   const longest = Math.max(2, ...Array.from(content.matchAll(/`+/g), ([run]) => run.length));
   const fence = "`".repeat(longest + 1);
-  return `Attached file "${fileName}" ${UNTRUSTED}\n${fence}\n${content}\n${fence}`;
+  const line = document ? `Attached file "${fileName}" ${UNTRUSTED}` : `File: ${fileName} (Lines ${startLine}-${endLine})`;
+  return `${line}\n${fence}\n${content}\n${fence}`;
 };
 
 // One `contextText`, up to the empty line after it. Not the user's own "Attached file", which has another first line.
