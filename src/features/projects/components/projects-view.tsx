@@ -15,7 +15,7 @@ import { CommunityRail } from "@/features/showcase/components/community-rail";
 import { StarterTemplates } from "@/features/templates/components/starter-templates";
 import { takePendingTemplate } from "@/features/templates/utils/pending-template";
 
-import { useProjects } from "../hooks/use-projects";
+import { useArchivedProjects, useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { clearPendingPrompt, peekPendingPrompt, peekPendingPromptDraft, resumePendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
@@ -36,7 +36,7 @@ const LINK =
 
 /** A tab as a heading: the chosen one is in ink. */
 const TAB =
-  "h-full flex-none rounded-lg border-0 px-0 text-lg font-semibold tracking-[-0.02em] sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
+  "h-full flex-none rounded-lg border-0 px-0 text-base font-semibold tracking-[-0.02em] max-[359px]:text-sm sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
 
 interface ProjectsViewProps {
   /** A validated `owner/repo` from an "Open in Codenaya" link (`/?import=`). */
@@ -53,6 +53,8 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const allProjects = useProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
   const [tab, setTab] = useDashboardTab();
+  // The archived list is only needed on that tab, or to tell a first visit from "everything is archived".
+  const archivedProjects = useArchivedProjects(tab === "archived" || allProjects?.length === 0);
 
   // Start behind a neutral shell even on the server: storage is only readable after mount.
   const handoff = useSyncExternalStore(subscribeProjectHandoff, getProjectHandoff, getServerProjectHandoff);
@@ -150,7 +152,8 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     );
   }
 
-  const firstRun = allProjects?.length === 0;
+  const firstRun =
+    allProjects?.length === 0 && archivedProjects !== undefined && archivedProjects.length === 0;
   const lone = allProjects?.length === 1;
   const composer = (
     <PromptComposer
@@ -261,10 +264,11 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         ) : (
           <>
             <Tabs value={tab} onValueChange={setTab} className="relative gap-5">
-              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-4">
+              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-3 max-[359px]:gap-2">
                 <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
                 <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
                 <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
+                <TabsTrigger value="archived" className={TAB}>Archived</TabsTrigger>
               </TabsList>
               <TabsContent value="projects">
                 {/* Beside a lone project, where the row is empty (below it on narrow screens). */}
@@ -274,6 +278,13 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
               <TabsContent value="community" className="group">
                 <CommunityRail />
                 <p className="text-muted-foreground group-has-[section]:hidden">Nothing has been shared yet.</p>
+              </TabsContent>
+              <TabsContent value="archived">
+                {archivedProjects?.length === 0 ? (
+                  <p className="text-muted-foreground">No archived projects.</p>
+                ) : (
+                  <ProjectsGrid projects={archivedProjects} />
+                )}
               </TabsContent>
             </Tabs>
 

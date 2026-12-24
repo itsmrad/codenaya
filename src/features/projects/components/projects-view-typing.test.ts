@@ -8,7 +8,7 @@ import { ProjectsView } from "./projects-view";
 
 /** The real page and composer; only the data and the sections around them are stand-ins. */
 const data = vi.hoisted(() => ({ projects: undefined as { _id: string }[] | undefined }));
-vi.mock("../hooks/use-projects", () => ({ useProjects: () => data.projects }));
+vi.mock("../hooks/use-projects", () => ({ useProjects: () => data.projects, useArchivedProjects: () => [] }));
 vi.mock("../hooks/use-dashboard-tab", () => ({ useDashboardTab: () => ["projects", vi.fn()] }));
 vi.mock("../hooks/use-create-project-from-prompt", () => ({
   useCreateProjectFromPrompt: () => ({ createProject: vi.fn(), isSubmitting: false }),

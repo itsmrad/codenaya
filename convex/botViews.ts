@@ -79,7 +79,7 @@ export const list = query({
         .withIndex("by_owner", (q) => q.eq("ownerId", subject))
         .order("desc")
         .take(MAX_PROJECTS)
-    ).filter((project) => project.deletingAt === undefined);
+    ).filter((project) => project.deletingAt === undefined && project.archivedAt === undefined);
 
     const bots: Doc<"bots">[] = [];
     for (const project of projects) {

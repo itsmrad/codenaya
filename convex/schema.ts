@@ -528,6 +528,8 @@ export default defineSchema({
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
+    // Set when the owner archives the project. Hidden from normal lists; opening it still works.
+    archivedAt: v.optional(v.number()),
     // Bumped by every env change and project delete; a secret runtime is
     // admitted only at the current value (convex/runtimeHandles.ts). Absent = 0.
     envGeneration: v.optional(v.number()),

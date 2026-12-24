@@ -33,7 +33,7 @@ vi.mock("react", async (importOriginal) => ({
 vi.mock("sonner", () => ({ toast: { error: harness.toast, dismiss: harness.dismiss } }));
 vi.mock("@/lib/command-palette", () => ({ useCommandPalette: () => vi.fn() }));
 vi.mock("@/lib/hooks/use-is-mac", () => ({ useIsMac: () => false }));
-vi.mock("../hooks/use-projects", () => ({ useProjects: () => [] }));
+vi.mock("../hooks/use-projects", () => ({ useProjects: () => [], useArchivedProjects: () => [] }));
 vi.mock("../hooks/use-dashboard-tab", () => ({ useDashboardTab: () => ["projects", vi.fn()] }));
 vi.mock("../hooks/use-create-project-from-prompt", () => ({
   useCreateProjectFromPrompt: () => ({ createProject: (...args: unknown[]) => harness.create(...args), isSubmitting: false }),

@@ -696,7 +696,7 @@ test("the run that asked shows why nothing started, and the brief as plain text"
 test("only a reason that also stops a run by hand is said to", async () => {
   // What `admitBotRun` checks without a parent run, and a failed start whose cause isn't known.
   const stopsByHand: string[] = [
-    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
+    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.project_archived, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
     BOT_REFUSALS.daily_runs, BOT_REFUSALS.daily_credits, HANDOFF_ENDS.unstarted,
     "The API key this bot runs on was deleted. Pick another model or key for this bot.",
   ];
