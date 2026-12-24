@@ -250,6 +250,15 @@ export const runTourValidator = v.object({
   tryOut: v.array(v.string()),
 });
 
+/** A problem a second model found in a run's changes, and what the owner did with it. */
+export const runProblemValidator = v.object({
+  title: v.string(),
+  detail: v.string(),
+  file: v.optional(v.string()),
+  line: v.optional(v.number()),
+  state: v.optional(v.union(v.literal("sent"), v.literal("not_important"))),
+});
+
 /** Where a new project came from (`project_created`). */
 export const projectSourceValidator = v.union(
   v.literal("landing"),
@@ -560,6 +569,11 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
+    // Set while the owner lets the agent fix failed checks of the project's pull
+    // request by itself: at most this many tries per push, and what became of the last.
+    fixFailedChecks: v.optional(
+      v.object({ tries: v.union(v.literal(1), v.literal(2)), note: v.optional(v.string()) }),
+    ),
     // The "Before pull" checkpoint of the pull allowed to write files (#343).
     // Any later sync status (a cancel, a push, another pull) clears it.
     activePullCheckpointId: v.optional(v.id("checkpoints")),
@@ -728,6 +742,9 @@ export default defineSchema({
     runModel: v.optional(runModelValidator),
     // Execution-bound admission; absent on older or not-yet-started replies.
     creditAdmission: v.optional(v.object({ runId: v.string(), limit: v.union(v.number(), v.null()), swarm: v.boolean() })),
+    // Assistant messages only: the createImage calls that may have cost the user
+    // money, by claim id. Bounded: at most the key's `imagesPerRun`.
+    imageClaims: v.optional(v.array(v.string())),
     // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
@@ -863,16 +880,21 @@ export default defineSchema({
     expiresAt: v.number(),
   }).index("by_expiresAt", ["expiresAt"]),
 
-  /** What a model wrote about a finished run on the owner's click; no `tour` yet while it is written. */
+  /**
+   * What a model wrote about a finished run on the owner's click: a `tour`, or
+   * for `kind: "review"` the `problems`. Neither is set while it is written.
+   */
   runReports: defineTable({
     projectId: v.id("projects"),
     messageId: v.id("messages"),
     startedAt: v.number(),
+    kind: v.optional(v.literal("review")),
     tour: v.optional(runTourValidator),
+    problems: v.optional(v.array(runProblemValidator)),
     modelLabel: v.optional(v.string()),
     credits: v.optional(v.number()),
   })
-    .index("by_messageId", ["messageId"])
+    .index("by_messageId_and_kind", ["messageId", "kind"])
     .index("by_projectId", ["projectId"]),
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
@@ -896,6 +918,8 @@ export default defineSchema({
     // Unset on rows created before ADR 0013's per-owner limit.
     ownerId: v.optional(v.string()),
     platform: v.optional(v.boolean()),
+    // The owner stopped this task alone (`agentTasks.stopTask`); its status is "error".
+    stoppedByUser: v.optional(v.boolean()),
   }))
     .index("by_message", ["messageId"])
     .index("by_message_and_taskId", ["messageId", "taskId"])
@@ -1279,6 +1303,8 @@ export default defineSchema({
     baseUrl: v.optional(v.string()),
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
+    // Pictures the agent may make on this key in one run. Unset is off.
+    imagesPerRun: v.optional(v.number()),
 
     ...sealedKeyFields,
     status: keyStatusValidator,
@@ -1949,6 +1975,44 @@ export default defineSchema({
   })
     .index("by_email", ["email"])
     .index("by_userId", ["userId"]),
+
+  /** A user's Slack account, which can start work in one of their projects. One row per user. */
+  chatAppLinks: defineTable({
+    userId: v.string(),
+    // The one-time connect code, until it is used.
+    codeHash: v.optional(v.string()),
+    codeExpiresAt: v.optional(v.number()),
+    // Set once a code was typed in Slack.
+    teamId: v.optional(v.string()),
+    teamName: v.optional(v.string()),
+    slackUserId: v.optional(v.string()),
+    slackUserName: v.optional(v.string()),
+    // Where requests go. None: they are refused.
+    projectId: v.optional(v.id("projects")),
+    dailyLimit: v.number(),
+    // Requests taken on `day`, a UTC date.
+    day: v.optional(v.string()),
+    used: v.optional(v.number()),
+    // The empty chat of a refused request, which the next one takes.
+    unusedConversationId: v.optional(v.id("conversations")),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_codeHash", ["codeHash"])
+    .index("by_teamId_and_slackUserId", ["teamId", "slackUserId"])
+    .index("by_projectId", ["projectId"]),
+
+  /** A Slack command and where its answer goes. Deleted after 30 minutes, when Slack takes no more answers. */
+  chatAppRequests: defineTable({
+    userId: v.string(),
+    requestHash: v.string(),
+    conversationId: v.id("conversations"),
+    // Lets anyone answer in the person's Slack: cleared once used, never logged.
+    responseUrl: v.optional(v.string()),
+    projectUrl: v.string(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_requestHash", ["requestHash"])
+    .index("by_conversationId", ["conversationId"]),
 
   /** Problem reports from the user menu. Deleted with the user, pictures too. */
   feedbackReports: defineTable({

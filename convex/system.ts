@@ -699,6 +699,7 @@ export const releaseUpload = mutation({
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     name: v.string(),
     storageId: v.id("_storage"),
@@ -707,6 +708,7 @@ export const createBinaryFile = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     await assertProjectOpen(ctx, args.projectId);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 

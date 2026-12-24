@@ -295,6 +295,13 @@ export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Each reads the failed checks' logs from GitHub, to write the fix request. */
+export const GITHUB_FIX_CHECKS_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-fix-checks",
+  limit: 5,
+  windowMs: 60_000,
+};
+
 /** Reading a pull request in the app, and commenting on, approving or merging it. */
 export const GITHUB_PULL_REQUEST_RATE_LIMIT: RateLimitConfig = {
   scope: "github-pull-request",
@@ -419,6 +426,27 @@ export const BOT_HOOK_RATE_LIMIT: RateLimitConfig = {
   scope: "bot-hook",
   limit: 10,
   windowMs: 60_000,
+};
+
+/** Commands of one Slack user. Each may start a run; the daily limit is in Convex. */
+export const SLACK_COMMAND_RATE_LIMIT: RateLimitConfig = {
+  scope: "slack-command",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** Connect codes one Slack user may try. A code has 60 random bits and lives ten minutes. */
+export const SLACK_CONNECT_RATE_LIMIT: RateLimitConfig = {
+  scope: "slack-connect",
+  limit: 5,
+  windowMs: 10 * 60_000,
+};
+
+/** Creating a connect code writes a row. */
+export const SLACK_CODE_RATE_LIMIT: RateLimitConfig = {
+  scope: "slack-code",
+  limit: 10,
+  windowMs: 10 * 60_000,
 };
 
 /** Standard 429 response with a `Retry-After` header. */

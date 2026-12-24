@@ -352,6 +352,14 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "skills", projectSkills)) return false;
 
+  // The owner's Slack account stays connected; its requests are refused until they pick another project.
+  const chatAppLinks = await ctx.db
+    .query("chatAppLinks")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  for (const { _id } of chatAppLinks) await ctx.db.patch("chatAppLinks", _id, { projectId: undefined });
+  if (chatAppLinks.length > 0) return false;
+
   const showcase = await ctx.db
     .query("showcaseProjects")
     .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
