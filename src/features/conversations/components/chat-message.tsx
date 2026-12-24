@@ -1,7 +1,6 @@
 "use client";
 
-import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
-import { useReducedMotion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpenIcon,
   CheckIcon,
@@ -20,7 +19,6 @@ import {
 import {
   MessageAction,
   MessageActions,
-  MessageResponse,
 } from "@/components/ai-elements/message";
 import { Suggestion } from "@/components/ai-elements/suggestion";
 import { Badge } from "@/components/ui/badge";
@@ -37,10 +35,12 @@ import { useLiveReply } from "../hooks/use-conversations";
 import { buildPlanMessage, isPlanReply } from "../plan-mode";
 import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
+import { splitKeptText } from "../run-rows";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
 import { AgentRun, useRunStalled } from "./agent-run";
 import { ForkCheckpointButton } from "./checkpoint-dialogs";
 import { PlanEditor } from "./plan-editor";
+import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { SwarmBoard } from "./swarm-board";
@@ -196,40 +196,6 @@ export const UserMessage = ({
   );
 };
 
-/**
- * Reveals text a few characters per frame, so a reply that arrives while the
- * user is watching types out instead of appearing all at once. Text already
- * complete on mount (history) shows in full.
- */
-const useTypewriter = (text: string, animate: boolean) => {
-  const [shown, setShown] = useState(animate ? 0 : text.length);
-  useEffect(() => {
-    if (shown >= text.length) return;
-    // One character per frame when close, up to 8 when far behind, so a long
-    // reply catches up in seconds rather than minutes.
-    const frame = requestAnimationFrame(() =>
-      setShown((s) => {
-        const step = Math.min(8, Math.max(1, Math.ceil((text.length - s) / 40)));
-        return Math.min(text.length, s + step);
-      }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [shown, text.length]);
-  // Animation turned off mid-reply (e.g. reduced motion): show it all.
-  return animate ? text.slice(0, shown) : text;
-};
-
-/**
- * Plan replies are checklists (#263). Their checkboxes are display-only, so
- * screen readers skip them and read the step text instead.
- */
-const replyComponents = {
-  input: ({ node, ...props }: ComponentProps<"input"> & { node?: unknown }) => {
-    void node;
-    return <input {...props} aria-hidden="true" tabIndex={-1} />;
-  },
-};
-
 interface AssistantMessageProps {
   message: Doc<"messages">;
   /** Last message in the conversation: gets the retry action. */
@@ -288,7 +254,7 @@ export const AssistantMessage = ({
   // Cancel hands focus back to "Edit plan", which mounts again.
   const refocusEdit = useRef(false);
   const status = message.status ?? "completed";
-  const steps = message.steps ?? [];
+  const { steps, keptText } = splitKeptText(message.steps ?? []);
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
   // Safety net for a run that died without reporting back (e.g. the worker
@@ -317,8 +283,6 @@ export const AssistantMessage = ({
     }
   };
   const tasks = useAgentTasks(message.mode === "swarm" ? message._id : null);
-  const reduceMotion = useReducedMotion();
-  const shown = useTypewriter(content, startedProcessing && !reduceMotion);
 
   const restoreAction = onRestore && status !== "processing" && (
     <MessageAction
@@ -396,34 +360,35 @@ export const AssistantMessage = ({
           {RUN_VERDICT_LABELS[verdict]}
         </Badge>
       )}
+      {status === "completed" && isPlan && (
+        <Badge variant="outline" className={cn("-mb-1 text-muted-foreground", settle)}>
+          <ListChecksIcon />
+          Plan
+        </Badge>
+      )}
+      {editingPlan && status === "completed" ? (
+        <PlanEditor
+          value={planDraft}
+          onChange={setPlanDraft}
+          onBuild={buildPlan}
+          onCancel={() => {
+            refocusEdit.current = true;
+            setPlanDraft(null);
+          }}
+          building={buildingPlan}
+        />
+      ) : (
+        // One element from the first live text to the finished reply, so its text never remounts.
+        <ReplyText
+          projectId={message.projectId}
+          messageId={message._id}
+          running={status === "processing"}
+          text={[keptText, status === "completed" && content].filter(Boolean).join("\n\n")}
+          className={cn(settle)}
+        />
+      )}
       {status === "completed" && content && (
         <>
-          {isPlan && (
-            <Badge variant="outline" className={cn("-mb-1 text-muted-foreground", settle)}>
-              <ListChecksIcon />
-              Plan
-            </Badge>
-          )}
-          {editingPlan ? (
-            <PlanEditor
-              value={planDraft}
-              onChange={setPlanDraft}
-              onBuild={buildPlan}
-              onCancel={() => {
-                refocusEdit.current = true;
-                setPlanDraft(null);
-              }}
-              building={buildingPlan}
-            />
-          ) : (
-            <MessageResponse
-              className={cn("chat-prose", settle)}
-              controls={{ code: { copy: true, download: false } }}
-              components={replyComponents}
-            >
-              {shown}
-            </MessageResponse>
-          )}
           {verdict === "no-changes" && (
             <p className="text-xs text-muted-foreground">No files were changed in this run.</p>
           )}

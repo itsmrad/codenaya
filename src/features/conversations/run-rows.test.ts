@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, turnHeartbeat } from "./agent-steps";
-import { changedFiles, liveStepLabel, rows } from "./run-rows";
+import { changedFiles, liveStepLabel, rows, splitKeptText } from "./run-rows";
 
 const tool = (id: string, name: string, targets: string[] = [], extra: Partial<AgentStep> = {}): AgentStep => ({
   id, kind: "tool", tool: name, targets, status: "done", startedAt: 0, endedAt: 4_000, ...extra,
@@ -83,6 +83,14 @@ it("labels what a live run is doing", () => {
   expect(liveStepLabel([tool("a", "writeFiles", ["src/a.ts", "b.ts", "c.ts"], running)])).toBe("Writing a.ts and 2 more…");
   expect(liveStepLabel([tool("a", "readFiles", ["a.ts", "b.ts"], running)])).toBe("Reading 2 files…");
   expect(liveStepLabel([tool("a", "handOff", [], running)])).toBe("Handing work to another bot…");
+});
+
+it("splits off only a marked text its run left unfinished", () => {
+  const read = tool("read", "readFiles");
+  expect(splitKeptText([read, words("partial-2", "I was")])).toEqual({ steps: [read], keptText: "I was" });
+  for (const last of [words("words-1", "Next"), thought("partial-2", "Old")]) {
+    expect(splitKeptText([read, last])).toEqual({ steps: [read, last], keptText: "" });
+  }
 });
 
 it("lists a run's changed files once, without deleted ones", () => {

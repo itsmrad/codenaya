@@ -4,6 +4,7 @@ import {
   type AgentStep,
   FILE_WRITE_TOOLS,
   MAX_STEP_TEXT,
+  PARTIAL_STEP,
   TURN_HEARTBEAT_ID,
   closeOpenSteps,
   unfinishedLabel,
@@ -189,6 +190,18 @@ export const liveStepLabel = (steps: AgentStep[]) => {
 
 /** A step keeps only the start of a very long text: say so. */
 const wholeOrCut = (text: string) => (text.length >= MAX_STEP_TEXT - 1 ? `${text}…` : text);
+
+/**
+ * The text an ended run left unfinished, which stays in place as the reply it
+ * was becoming, and the steps before it. Replies stored without the mark keep
+ * it as a row.
+ */
+export const splitKeptText = (steps: AgentStep[]) => {
+  const last = steps.at(-1);
+  return last?.words && last.id.startsWith(PARTIAL_STEP)
+    ? { steps: steps.slice(0, -1), keptText: wholeOrCut(last.text ?? "") }
+    : { steps, keptText: "" };
+};
 
 /** Files a run created, edited or renamed into, in the order first written. */
 export const changedFiles = (toolSteps: AgentStep[]) => [
