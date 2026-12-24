@@ -311,9 +311,11 @@ async function buildCommits(
   from: string,
   paths?: string[]
 ) {
-  const [owner, repo] = plan.githubSync.repo.split("/");
-  // After a push of picked files an earlier run's tree would take them back.
-  const inOne = !!paths || !!plan.githubSync.picked;
+  const { repo: slug } = plan.githubSync;
+  const [owner, repo] = slug.split("/");
+  // After a push of picked files an earlier run's tree would take them back, and
+  // it can have the second repository's folder under another name (ADR 0022).
+  const inOne = !!paths || !!plan.githubSync.picked || !!plan.folderRepo;
 
   // The tree of run i is the checkpoint taken before run i + 1; the last
   // run's is the project as it is now, manual edits included.
@@ -339,14 +341,25 @@ async function buildCommits(
     plan.runs.length > 0 &&
     !snapshots.slice(0, -1).some(({ files }) => holdsSecrets(files, plan.env));
 
-  let parent = from;
-  let base = await readCommitBase(octokit, owner, repo, parent);
-  const original = base.blobs;
+  const base = await readCommitBase(octokit, owner, repo, from);
   const whole = perRun
     ? snapshots
     : [{ message: summaryMessage(plan.runs, plan.more), files: current }];
   const commits = paths ? [{ message: pickedMessage(paths), files: onlyPicked(paths, current, base) }] : whole;
+  return createCommits(octokit, slug, from, base, commits);
+}
 
+/** Creates these commits on top of `from`, whose tree is `base`. Leaves out one that changes nothing; moves no branch. */
+async function createCommits(
+  octokit: Octokit,
+  slug: string,
+  from: string,
+  base: CommitBase,
+  commits: { message: string; files: SnapshotFile[] }[]
+) {
+  const [owner, repo] = slug.split("/");
+  const original = base.blobs;
+  let parent = from;
   const binaries: Binaries = new Map();
   let committed = 0;
   for (const commit of commits) {
@@ -437,6 +450,54 @@ async function pushCommits(
     }
 
     return { repo: sync.repo, branch: committed > 0 ? target.branch : sync.branch, commits: committed };
+  } catch (error) {
+    // The branch moved meanwhile: a retry sends the push to the sync branch.
+    if (error instanceof RequestError && error.status === 422) throw error;
+    throw explainGithubError(error, sync.repo);
+  }
+}
+
+/**
+ * Commits the folder of the project's second repository on top of that
+ * repository's branch, by the same rules as any push (ADR 0022).
+ */
+export async function pushFolder(
+  octokit: Octokit,
+  internalKey: string,
+  projectId: Id<"projects">,
+  acknowledged?: boolean
+) {
+  const linked = await convex.query(api.folderRepo.files, { internalKey, projectId }).catch(refusalForUser);
+  if (!linked) throw userError("This project has no second repository to push to.");
+  const { sync, folder, files } = linked;
+  if (files.length === 0) {
+    throw userError(`${folder} has no files, so nothing was sent. A push would delete every file on GitHub.`);
+  }
+  assertNoSecrets(files, { acknowledged }, await storedScanEnv(internalKey, projectId));
+  const [owner, repo] = sync.repo.split("/");
+
+  try {
+    const at = Date.now();
+    const target = await pushTarget(octokit, owner, repo, sync);
+    const base = await readCommitBase(octokit, owner, repo, target.parent);
+    const message = `Update from Codenaya\n\nChanges made in ${folder}`;
+    const { head, committed } = await createCommits(octokit, sync.repo, target.parent, base, [{ message, files }]);
+    if (committed > 0) {
+      await moveBranch(octokit, owner, repo, target, head);
+      await convex
+        .mutation(api.folderRepo.saveSync, {
+          internalKey,
+          projectId,
+          folder,
+          expected: sync,
+          sync:
+            target.branch === sync.branch
+              ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: at }
+              : { ...sync, syncBranchSha: head, syncBranchAt: at },
+        })
+        .catch(refusalForUser);
+    }
+    return { repo: sync.repo, branch: target.branch, commits: committed };
   } catch (error) {
     // The branch moved meanwhile: a retry sends the push to the sync branch.
     if (error instanceof RequestError && error.status === 422) throw error;
@@ -654,12 +715,14 @@ async function moveBranch(
   }
 }
 
+/** What Convex refuses with a reason (too many files, the second repository's folder is gone) is final. */
+export function refusalForUser(error: unknown): never {
+  const refusal = getAppError(error);
+  throw refusal ? userError(refusal.message) : error;
+}
+
 export async function currentFiles(internalKey: string, projectId: Id<"projects">) {
-  const files = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch(error => {
-    const refusal = getAppError(error);
-    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
-    throw error;
-  });
+  const files = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch(refusalForUser);
   const byId = new Map(files.map((file) => [file._id, file]));
   return await withInstructions(
     internalKey,

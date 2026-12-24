@@ -13,6 +13,7 @@ import { exportToGithub } from "@/features/projects/inngest/export-to-github";
 import { pushToGithub } from "@/features/projects/inngest/push-to-github";
 import { fixFailedChecks } from "@/features/projects/inngest/fix-failed-checks";
 import { pullFromGithub } from "@/features/projects/inngest/pull-from-github";
+import { syncFolderRepo } from "@/features/projects/inngest/folder-repo";
 import { buildSandboxTemplate } from "@/features/sandbox-preview/inngest/build-sandbox-template";
 import { sweepRevokedRuntimes } from "@/features/sandbox-preview/inngest/sweep-revoked-runtimes";
 import { rewrapEnvKeys } from "@/features/integrations/inngest/rewrap-env-keys";
@@ -29,6 +30,7 @@ export const { GET, POST, PUT } = serve({
     exportToGithub,
     pushToGithub,
     pullFromGithub,
+    syncFolderRepo,
     fixFailedChecks,
     sweepRevokedRuntimes,
     buildSandboxTemplate,

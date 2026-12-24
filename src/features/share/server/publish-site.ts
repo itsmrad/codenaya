@@ -44,7 +44,7 @@ const isText = (file: SiteFile): file is { path: string; content: string } => "c
 
 /** The project's files without private ones and build output, as an export has them. */
 async function readSiteFiles(internalKey: string, projectId: Id<"projects">): Promise<SiteFile[]> {
-  const rows = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch((error: unknown) => {
+  const rows = await convex.query(api.files.getTransferFiles, { internalKey, projectId, withFolderRepo: true }).catch((error: unknown) => {
     throw getAppError(error)?.code === "LIMIT_EXCEEDED" ? new HostingFailure("too_large") : error;
   });
   const pathOf = buildPathIndex(rows);

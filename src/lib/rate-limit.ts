@@ -330,6 +330,13 @@ export const GITHUB_COMMITS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Adding a second repository to a project, or pushing its folder back. */
+export const GITHUB_FOLDER_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-folder",
+  limit: 10,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",
