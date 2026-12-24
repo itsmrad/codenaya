@@ -54,12 +54,39 @@ function itemAt<T>(items: Map<number, T>, index: unknown, create: () => T): T {
   return item;
 }
 
+interface ToolCall {
+  index: number;
+  fields: Fields;
+  fn: Fields;
+}
+
+/** The `index` of a tool call sent without one: after the rest. */
+const UNINDEXED = Number.MAX_SAFE_INTEGER;
+
+/** The call a piece belongs to, made when it starts one: at a new index, or with an id not seen there. */
+function toolCallAt(calls: ToolCall[], sentIndex: unknown, id: unknown, keep: Keep): ToolCall {
+  const index = sentIndex ?? UNINDEXED;
+  if (typeof index !== "number") throw new StreamAssemblyError("malformed", "The stream sent a part without its index");
+  const there = index === UNINDEXED ? calls : calls.filter((call) => call.index === index);
+  const newest = there.at(-1);
+  const known = id ? there.findLast((call) => call.fields.id === id) : newest;
+  if (known) return known;
+  if (index === UNINDEXED && !id) throw new StreamAssemblyError("malformed", "The stream continued a tool call it never started");
+  // The id of a call can come after its first piece.
+  if (index !== UNINDEXED && newest && !newest.fields.id) return newest;
+  const call = keep({ index, fields: {}, fn: {} });
+  calls.push(call);
+  return call;
+}
+
 /** Adds a delta's fields: text in `appended` grows, arrays extend, anything else is set. Empty values never overwrite. */
 function merge(target: Fields, delta: Fields, keep: Keep, appended: string[] = []) {
   for (const [key, value] of Object.entries(delta)) {
     if (value === null || value === undefined || value === "") target[key] ??= value ?? null;
-    else if (appended.includes(key)) target[key] = ((target[key] as string | null) ?? "") + keep(value);
-    else if (Array.isArray(value)) target[key] = [...((target[key] as unknown[] | null) ?? []), ...keep(value)];
+    else if (appended.includes(key)) {
+      if (typeof value !== "string") throw new StreamAssemblyError("malformed", "The stream sent text that is not a string");
+      target[key] = ((target[key] as string | null) ?? "") + keep(value);
+    } else if (Array.isArray(value)) target[key] = [...((target[key] as unknown[] | null) ?? []), ...keep(value)];
     else if (target[key] !== value) target[key] = keep(value);
   }
 }
@@ -76,8 +103,10 @@ function openAiAssembly(keep: Keep): Assembly {
   const choices = new Map<number, {
     fields: Fields;
     message: Fields;
-    toolCalls: Map<number, { fields: Fields; fn: Fields }>;
+    toolCalls: ToolCall[];
     reasoning: Map<number, Fields>;
+    /** Details sent without an index, which is optional: each is an entry of its own. */
+    unindexedReasoning: Fields[];
   }>();
 
   return {
@@ -93,17 +122,21 @@ function openAiAssembly(keep: Keep): Assembly {
       for (const { index, delta, ...fields } of (deltas ?? []) as (Fields & { delta?: OpenAiDelta | null })[]) {
         if (fields.finish_reason === "error") throw providerFailure(fields.error);
         const choice = itemAt(choices, index, () =>
-          keep({ fields: {}, message: {}, toolCalls: new Map(), reasoning: new Map() }));
+          keep({ fields: {}, message: {}, toolCalls: [], reasoning: new Map(), unindexedReasoning: [] }));
         merge(choice.fields, fields, keep);
         const { tool_calls, reasoning_details, ...message } = delta ?? {};
         merge(choice.message, message, keep, ["content", "refusal", "reasoning", "reasoning_content"]);
         for (const { index: at, function: fn, ...call } of tool_calls ?? []) {
-          const toolCall = itemAt(choice.toolCalls, at, () => keep({ fields: {}, fn: {} }));
+          const toolCall = toolCallAt(choice.toolCalls, at, call.id, keep);
+          if (fn?.name && toolCall.fn.name && fn.name !== toolCall.fn.name) {
+            throw new StreamAssemblyError("malformed", "The stream mixed two tool calls");
+          }
           merge(toolCall.fields, call, keep);
           merge(toolCall.fn, fn ?? {}, keep, ["arguments"]);
         }
         for (const detail of reasoning_details ?? []) {
-          merge(itemAt(choice.reasoning, detail.index, () => keep({})), detail, keep, ["text", "summary", "data"]);
+          if (detail.index === undefined || detail.index === null) choice.unindexedReasoning.push(keep(detail));
+          else merge(itemAt(choice.reasoning, detail.index, () => keep({})), detail, keep, ["text", "summary", "data"]);
         }
       }
     },
@@ -113,18 +146,20 @@ function openAiAssembly(keep: Keep): Assembly {
         ...head,
         object: "chat.completion",
         choices: [...choices.keys()].sort((a, b) => a - b).map((index) => {
-          const { fields, message, toolCalls, reasoning } = choices.get(index)!;
+          const { fields, message, toolCalls, reasoning, unindexedReasoning } = choices.get(index)!;
           return {
             index,
             ...fields,
             message: {
               ...message,
               // A reply of tool calls alone has no content; its stream opens with an empty one.
-              content: message.content || (toolCalls.size ? null : ""),
-              ...(toolCalls.size && {
-                tool_calls: byIndex(toolCalls).map((call) => ({ ...call.fields, function: call.fn })),
+              content: message.content || (toolCalls.length ? null : ""),
+              ...(toolCalls.length && {
+                tool_calls: [...toolCalls].sort((a, b) => a.index - b.index).map((call) => ({ ...call.fields, function: call.fn })),
               }),
-              ...(reasoning.size && { reasoning_details: byIndex(reasoning) }),
+              ...((reasoning.size || unindexedReasoning.length) && {
+                reasoning_details: [...byIndex(reasoning), ...unindexedReasoning],
+              }),
             },
           };
         }),
@@ -162,7 +197,7 @@ function anthropicAssembly(keep: Keep): Assembly {
             throw new StreamAssemblyError("malformed", "The stream continued a block it never started");
           });
           const delta = data.delta as Fields & { type: string };
-          if (delta.type === "input_json_delta") block.inputJson += keep(delta.partial_json as string);
+          if (delta.type === "input_json_delta") merge(block, { inputJson: delta.partial_json }, keep, ["inputJson"]);
           else if (delta.type === "citations_delta") merge(block.fields, { citations: [delta.citation] }, keep);
           else {
             const field = ANTHROPIC_DELTA_FIELDS[delta.type as keyof typeof ANTHROPIC_DELTA_FIELDS];
@@ -223,6 +258,7 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   let held = 0;
   /** Characters read since the last whole event: what the parser may be holding. */
   let pending = 0;
+  let ended = false;
   let failure: StreamAssemblyError | undefined;
 
   const checkSize = () => {
@@ -245,14 +281,15 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   });
   const decoder = new TextDecoder();
 
+  const incomplete = () => new StreamAssemblyError("incomplete", "The stream ended before the reply was finished");
   const guarded = <T>(work: () => T): T => {
     if (failure) throw failure;
     try {
       return work();
     } catch (error) {
-      failure = error instanceof StreamAssemblyError
-        ? error
-        : new StreamAssemblyError("malformed", "The stream sent an event that could not be read");
+      if (error instanceof StreamAssemblyError) failure = error;
+      // Once the stream has ended, an unreadable event is one that was cut.
+      else failure = ended ? incomplete() : new StreamAssemblyError("malformed", "The stream sent an event that could not be read");
       throw failure;
     }
   };
@@ -265,10 +302,11 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   return {
     push: (bytes: Uint8Array) => guarded(() => feed(decoder.decode(bytes, { stream: true }))),
     finish: () => guarded(() => {
-      // The newline completes a last event whose own line ending is a lone CR.
-      feed(`${decoder.decode()}\n`);
+      ended = true;
+      // Completes a last event sent without its line endings.
+      feed(`${decoder.decode()}\n\n`);
       const reply = assembly.result();
-      if (!reply) throw new StreamAssemblyError("incomplete", "The stream ended before the reply was finished");
+      if (!reply) throw incomplete();
       return JSON.stringify(reply);
     }),
   };

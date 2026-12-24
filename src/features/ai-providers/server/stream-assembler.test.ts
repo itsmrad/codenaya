@@ -170,6 +170,10 @@ describe.each(FORMATS)("createStreamAssembler: $format", ({ format, events, repl
     }
   });
 
+  it("accepts a last event without a line ending", () => {
+    expect(JSON.parse(assemble(format, sse(events).trimEnd(), 5))).toEqual(reply);
+  });
+
   it("refuses a reply over the cap, and stays refused", () => {
     const assembler = createStreamAssembler(format, 2000);
     const bytes = new TextEncoder().encode(sse(events));
@@ -217,9 +221,62 @@ describe("createStreamAssembler: OpenAI details", () => {
     expect(failureOf(() => assemble("openai-chat", sse([chunk({ content: "a" }), "[DONE]"]))).code).toBe("incomplete");
   });
 
-  it("refuses a tool call without an index", () => {
-    const stream = sse([chunk({ tool_calls: [{ id: "c", function: { name: "x", arguments: "{}" } }] })]);
-    expect(failureOf(() => assemble("openai-chat", stream)).code).toBe("malformed");
+  it("refuses a stream without choices", () => {
+    expect(failureOf(() => assemble("openai-chat", sse([openAiUsage, "[DONE]"]))).code).toBe("incomplete");
+  });
+
+  it("refuses text that is not a string", () => {
+    for (const delta of [
+      { content: [{ type: "text", text: "a" }] },
+      { tool_calls: [{ index: 0, id: "a", function: { name: "x", arguments: { p: 1 } } }] },
+    ]) {
+      expect(failureOf(() => assemble("openai-chat", sse([chunk(delta), chunk({}, "stop"), "[DONE]"]))).code).toBe("malformed");
+    }
+  });
+
+  it("keeps a reasoning detail without an index as its own entry", () => {
+    const [indexed, first, second] = [
+      { type: "reasoning.text", index: 0, text: "a" }, { type: "reasoning.text", text: "b" }, { type: "reasoning.encrypted", data: "c" },
+    ];
+    const reply = JSON.parse(assemble("openai-chat", sse([
+      ...[first, indexed, second].map((detail) => chunk({ reasoning_details: [detail] })), chunk({ content: "ok" }, "stop"), "[DONE]",
+    ])));
+    expect(reply.choices[0].message.reasoning_details).toEqual([indexed, first, second]);
+  });
+
+  /** The reply's calls as [id, name, arguments], from pieces of [index, id, name, arguments], one per event. */
+  const callsOf = (...parts: [number | undefined, string | undefined, string | undefined, string][]) => JSON.parse(assemble("openai-chat", sse([
+    ...parts.map(([index, id, name, args]) => chunk({ tool_calls: [{ index, id, function: { name, arguments: args } }] })),
+    chunk({}, "tool_calls"),
+    "[DONE]",
+  ]))).choices[0].message.tool_calls.map((call: { id: string; function: Fields }) => [call.id, call.function.name, call.function.arguments]);
+
+  it.each<[string, Parameters<typeof callsOf>, string[][]]>([
+    ["starts a call at a new id without an index",
+      [[undefined, "a", "x", "{}"], [undefined, "b", "y", '{"p"'], [undefined, undefined, undefined, ":1}"], [undefined, "a", "x", " "]],
+      [["a", "x", "{} "], ["b", "y", '{"p":1}']]],
+    ["continues an indexed call without index or id",
+      [[0, "a", "x", '{"p"'], [undefined, "", "", ":1}"]],
+      [["a", "x", '{"p":1}']]],
+    ["starts a call at another id on a used index, and continues the newest there",
+      [[0, "a", "x", ""], [0, "b", "y", '{"p"'], [1, "c", "z", "{}"], [0, undefined, undefined, ":1}"], [0, "a", undefined, "{}"]],
+      [["a", "x", "{}"], ["b", "y", '{"p":1}'], ["c", "z", "{}"]]],
+    ["keeps calls with and without an index apart",
+      [[0, "a", "x", "{"], [undefined, "b", "y", "{}"], [0, undefined, undefined, "}"]],
+      [["a", "x", "{}"], ["b", "y", "{}"]]],
+    ["takes an id that comes after the call's first piece",
+      [[0, undefined, "x", "{"], [0, "a", undefined, "}"]],
+      [["a", "x", "{}"]]],
+  ])("%s", (_name, parts, calls) => {
+    expect(callsOf(...parts)).toEqual(calls);
+  });
+
+  it("refuses a piece of a tool call it cannot place", () => {
+    // Nothing to continue.
+    expect(failureOf(() => callsOf([undefined, undefined, "x", "{}"])).code).toBe("malformed");
+    // Another name without an id is another call: merged, the first would be lost.
+    expect(failureOf(() => callsOf([undefined, "a", "x", ""], [undefined, undefined, "y", "{}"])).code).toBe("malformed");
+    expect(failureOf(() => callsOf([0, "a", "x", ""], [0, undefined, "y", "{}"])).code).toBe("malformed");
   });
 
   it("throws the provider's error sent mid-stream", () => {
@@ -252,6 +309,22 @@ describe("createStreamAssembler: Anthropic details", () => {
   it("refuses a kind of delta it does not know", () => {
     const stream = sse([start, ...block(0, { type: "text", text: "" }, [{ type: "new_delta", new: "x" }]), ...end("end_turn")]);
     expect(failureOf(() => assemble("anthropic", stream)).code).toBe("malformed");
+  });
+
+  it("refuses text that is not a string", () => {
+    for (const [content_block, delta] of [
+      [{ type: "text", text: "" }, { type: "text_delta", text: ["a"] }],
+      [{ type: "tool_use", id: "t", name: "x", input: {} }, { type: "input_json_delta", partial_json: { p: 1 } }],
+    ]) {
+      // At the output limit broken tool input is let through, so only the check on the piece refuses it.
+      const stream = sse([start, ...block(0, content_block, [delta]), ...end("max_tokens")]);
+      expect(failureOf(() => assemble("anthropic", stream)).code).toBe("malformed");
+    }
+  });
+
+  it("refuses message_stop without a stop reason", () => {
+    const stream = sse([start, ...block(0, { type: "text", text: "Hal" }, []), { type: "message_stop" }]);
+    expect(failureOf(() => assemble("anthropic", stream)).code).toBe("incomplete");
   });
 
   it("collects citations", () => {
