@@ -343,6 +343,8 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
   paused sandboxes included, then deletes the row and its key. It waits at least 10 minutes, for
   a start that was under way, and at most 70, whether or not the kills worked. A template build
   under way, which E2B can't stop, holds the row until it ends or its attempt's 20 minutes are up.
+  A sweep takes 10 rows, longest waiting first, and a user can have 10 in all, live or being
+  removed, so one user's removals don't hold up another's.
 - **Replacing a key.** `replaceConnectionKey` first stops everything with the old key, or refuses:
   the new key may open another account, where "not found" proves nothing. For the same reason a
   runtime registered up to 10 minutes after the change is not killed by a "not found". The connection

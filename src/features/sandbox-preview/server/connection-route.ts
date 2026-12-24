@@ -22,6 +22,7 @@ const FAILURES = {
   invalid_request: [400, "Enter an E2B API key, and a name of at most 80 characters if you want one"],
   not_found: [404, "Sandbox connection not found"],
   limit_exceeded: [409, "You can't connect more sandbox accounts. Remove one first"],
+  removals_pending: [409, "Accounts you removed are still being cleaned up, which can take an hour. Try again later"],
   conflict: [409, "This connection was changed meanwhile. Try again"],
   not_stopped: [409, "We couldn't stop everything started with the old key, so we kept it. Add the new key as a new connection"],
   key_rejected: [400, "E2B rejected this API key. It may be wrong or revoked"],
@@ -47,7 +48,9 @@ const APP_ERRORS: Record<string, RouteFailureCode> = { NOT_FOUND: "not_found", C
 
 const codeOf = (error: unknown): RouteFailureCode => {
   if (error instanceof RouteFailure) return error.code;
-  const code = APP_ERRORS[getAppError(error)?.code ?? ""] ?? failureCode(error);
+  const refusal = getAppError(error);
+  if (refusal?.reason === "removals_pending") return "removals_pending";
+  const code = APP_ERRORS[refusal?.code ?? ""] ?? failureCode(error);
   return code in FAILURES ? (code as RouteFailureCode) : "internal";
 };
 

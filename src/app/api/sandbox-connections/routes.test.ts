@@ -274,6 +274,16 @@ describe("connecting an account", () => {
     expect(await rows()).toHaveLength(5);
   });
 
+  it("says when too many removals are still under way", async () => {
+    for (let i = 0; i < 10; i++) {
+      const id = await connected(KEY_A);
+      expect((await send(removeRoute, { id })).status).toBe(200);
+      resetRateLimits();
+    }
+    expect(await connect(KEY_A)).toEqual(failure(409, "removals_pending"));
+    expect(await rows()).toHaveLength(10);
+  });
+
   it("asks E2B nothing while our environment would leak into the request", async () => {
     vi.stubEnv("E2B_ACCESS_TOKEN", "e2b_our_token");
     expect(await connect(KEY_A)).toEqual(failure(500, "cannot_open"));
