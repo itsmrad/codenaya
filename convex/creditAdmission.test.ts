@@ -94,6 +94,18 @@ test("completed workers only replay for their bound execution under a live paren
   expect((await t.mutation(api.credits.workerAdmission, worker)).allowed).toBe(true);
   expect((await t.mutation(api.credits.workerAdmission, { ...worker, runId: "other" })).allowed).toBe(false);
 });
+test("a worker the user stopped may replay to its report, and no other execution starts", async () => {
+  const t = setup(); const args = await seed(t);
+  await t.mutation(api.credits.claimExecution, args);
+  const tasks = ["a", "b"].map(taskId => ({ taskId, title: "A", brief: "A", role: "worker" as const, ownedPaths: ["src/a.ts"], modelId: "model", model: "Model" }));
+  const [startedId, waitingId] = await t.mutation(api.agentTasks.createTasks, { internalKey: ik, messageId: args.messageId, projectId: args.projectId, tasks });
+  const worker = { internalKey: ik, messageId: args.messageId, projectId: args.projectId, agentTaskId: startedId, runId: "worker-1" };
+  expect((await t.mutation(api.credits.workerAdmission, worker)).allowed).toBe(true);
+  for (const agentTaskId of [startedId, waitingId]) await t.withIdentity({ subject: "owner" }).mutation(api.agentTasks.stopTask, { agentTaskId });
+  expect((await t.mutation(api.credits.workerAdmission, worker)).allowed).toBe(true);
+  expect((await t.mutation(api.credits.workerAdmission, { ...worker, runId: "other" })).allowed).toBe(false);
+  expect((await t.mutation(api.credits.workerAdmission, { ...worker, agentTaskId: waitingId })).allowed).toBe(false);
+});
 test("legacy Free courtesy caps charged credits while preserving cost, including repeated writes", async () => {
   const t = setup(); const args = await seed(t);
   await t.mutation(api.credits.claimExecution, args);
