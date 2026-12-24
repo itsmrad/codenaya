@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ReactElement } from "react";
+import { toast } from "sonner";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { PublishDialog } from "./publish-dialog";
 
@@ -44,12 +45,29 @@ test("Publish waits for the upload, and publishing again does not resend the use
   const upload = (input.onChange as (event: unknown) => Promise<void>)({ target: { files: [{ type: "image/png" }] } });
   await vi.waitFor(() => expect(finish).toBeDefined());
   expect(submit().disabled).toBe(true);
-  finish({ json: async () => ({ storageId: "image" }) });
+  finish({ ok: true, json: async () => ({ storageId: "image" }) });
   await upload;
   expect(submit().disabled).toBe(false);
 
   await (submit().onClick as () => Promise<void>)();
   await (submit().onClick as () => Promise<void>)();
   expect(mocks.publish.mock.calls.map(([args]) => args.previewImageId)).toEqual(["image", undefined]);
+  vi.unstubAllGlobals();
+});
+
+test("a failed upload says so and keeps the earlier screenshot", async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ storageId: "image" }) })
+    .mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+  vi.stubGlobal("fetch", fetch);
+  (find(element => typeof element.props.onValueChange === "function").onValueChange as (value: string) => void)("tools");
+  const pick = () => (find(element => element.props.type === "file").onChange as (event: unknown) => Promise<void>)(
+    { target: { files: [{ type: "image/png" }] } },
+  );
+  await pick();
+  await pick();
+  expect(toast.error).toHaveBeenCalledWith("Failed to upload image");
+  await (submit().onClick as () => Promise<void>)();
+  expect(mocks.publish.mock.calls[0][0].previewImageId).toBe("image");
   vi.unstubAllGlobals();
 });

@@ -87,6 +87,8 @@ export const PublishDialog = ({
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Cleared so that picking the same file again, after a failure, fires a change.
+    e.target.value = "";
     if (!file) return;
 
     setUploading(true);
@@ -97,6 +99,7 @@ export const PublishDialog = ({
         headers: { "Content-Type": file.type },
         body: file,
       });
+      if (!result.ok) throw new Error("Upload failed");
       const { storageId } = await result.json();
       setPreviewImageId(storageId);
     } catch {
@@ -205,7 +208,7 @@ export const PublishDialog = ({
                   accept="image/*"
                   className="hidden"
                   onChange={handleImageUpload}
-                  disabled={uploading}
+                  disabled={uploading || submitting || gate.checking}
                 />
               </label>
               {previewImageId && (
