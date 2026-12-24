@@ -635,3 +635,34 @@ describe("conversations.listRecent", () => {
     expect((await alice.query(api.conversations.listRecent, {}))[0]).toMatchObject({ title: "Asks", projectName: "Oldest" });
   });
 });
+
+describe("conversations.setFreshStart", () => {
+  const add = (t: T, ids: { projectId: Id<"projects">; conversationId: Id<"conversations"> }, status: "completed" | "processing") =>
+    t.run((ctx) => ctx.db.insert("messages", { ...ids, role: "assistant", content: "Done", status }));
+  const startsAt = async (t: T, id: Id<"conversations">) => (await t.run((ctx) => ctx.db.get("conversations", id)))!.contextStartsAt;
+
+  test("cuts right after the last message, and gives the whole chat back", async () => {
+    const { t, alice } = setup();
+    const ids = await seedProject(t);
+    await alice.mutation(api.conversations.setFreshStart, { id: ids.conversationId, fresh: true });
+    expect(await startsAt(t, ids.conversationId)).toBeUndefined();
+
+    const last = await add(t, ids, "completed");
+    await alice.mutation(api.conversations.setFreshStart, { id: ids.conversationId, fresh: true });
+    const cut = (await startsAt(t, ids.conversationId))!;
+    expect(cut).toBeGreaterThan((await t.run((ctx) => ctx.db.get("messages", last)))!._creationTime);
+
+    await alice.mutation(api.conversations.setFreshStart, { id: ids.conversationId, fresh: false });
+    expect(await startsAt(t, ids.conversationId)).toBeUndefined();
+  });
+
+  test("refuses another user, and a chat with a run going", async () => {
+    const { t, alice, bob } = setup();
+    const ids = await seedProject(t);
+    await add(t, ids, "processing");
+    const args = { id: ids.conversationId, fresh: true };
+    await expect(bob.mutation(api.conversations.setFreshStart, args)).rejects.toThrow("Unauthorized");
+    await expect(alice.mutation(api.conversations.setFreshStart, args)).rejects.toThrow("Stop the running agent");
+    expect(await startsAt(t, ids.conversationId)).toBeUndefined();
+  });
+});

@@ -6,6 +6,8 @@
 
 /** Newest messages a run reads whole. */
 export const RECENT_MESSAGES = 10;
+/** The user's newest messages from before those that a run looks at. */
+export const MAX_OLDER_REQUESTS = 50;
 /** Characters kept of each older request, and of all of them. */
 export const MAX_OLDER_REQUEST_CHARS = 300;
 export const MAX_OLDER_REQUESTS_CHARS = 6_000;
@@ -58,4 +60,28 @@ export function chatMemory<T extends ChatMessage>(
     older.unshift({ content: text, ...(steeredInto ? { added: true } : {}) });
   }
   return { recent: fresh, older };
+}
+
+/**
+ * How many of the chat's requests the next run knows: whole, or only their
+ * start. `messages` is the chat as the page has it. Counted with what a run
+ * uses, so the two agree. What was added to a run belongs to its request.
+ */
+export function memoryCount(
+  messages: readonly (ChatMessage & { content: string })[],
+  contextStartsAt?: number,
+): { whole: number; short: number; total: number } {
+  const rows = [...messages].sort((a, b) => a._creationTime - b._creationTime);
+  const isRequest = ({ role, steeredInto }: ChatMessage) => role === "user" && !steeredInto;
+  // The next request and its reply take two places, and are not counted. "Infinity" keeps them after any clear.
+  const next = [{ _creationTime: Infinity, role: "user" as const, content: "" }, { _creationTime: Infinity, role: "assistant" as const, content: "" }];
+  const recent = [...rows, ...next].slice(-RECENT_MESSAGES);
+  const before = firstRecentRequest(recent)!._creationTime;
+  const requests = rows.filter(({ role, _creationTime }) => role === "user" && _creationTime < before).slice(-MAX_OLDER_REQUESTS);
+  const memory = chatMemory(recent, requests, contextStartsAt);
+  return {
+    whole: memory.recent.filter(isRequest).length - 1,
+    short: memory.older.filter(({ added }) => !added).length,
+    total: rows.filter(isRequest).length,
+  };
 }

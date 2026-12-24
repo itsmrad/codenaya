@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useState } from "react";
+import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 
 import {
   Conversation,
@@ -18,7 +18,7 @@ import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-m
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { stuckFilePath } from "../agent-steps";
 import type { Checkpoint } from "../hooks/use-checkpoints";
-import { type ChatMessage, useMessages } from "../hooks/use-conversations";
+import { type ChatMessage, useConversation, useMessages } from "../hooks/use-conversations";
 import type { useResend } from "../hooks/use-resend";
 import { diagnoseStuckMessage } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
@@ -26,6 +26,7 @@ import { appendChatDraftText } from "../store/chat-drafts";
 import { MAX_REPLACED_MESSAGES } from "../rerun";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { openModelPicker } from "./agent-model-select";
+import { MemoryDivider } from "./chat-memory";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { TranscriptTools } from "./transcript-tools";
 
@@ -137,12 +138,25 @@ export const ChatTranscript = ({
       : undefined;
   };
 
+  const contextStartsAt = useConversation(conversationId)?.contextStartsAt;
+  /** Puts the line where the agent's memory was cleared between the messages, or after all of them. */
+  const withMemoryLine = (nodes: ReactElement[] | undefined) => {
+    if (!nodes || !messages || !conversationId || contextStartsAt === undefined) return nodes;
+    const after = messages.findIndex(({ _creationTime }) => _creationTime >= contextStartsAt);
+    const at = after === -1 ? nodes.length : after;
+    return [
+      ...nodes.slice(0, at),
+      <MemoryDivider key="memory-cleared" conversationId={conversationId} disabled={running} />,
+      ...nodes.slice(at),
+    ];
+  };
+
   return (
     <>
       {emptyState || (
         <Conversation className="flex-1">
           <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
-            {messages?.map((message, messageIndex) =>
+            {withMemoryLine(messages?.map((message, messageIndex) =>
               message.role === "user" ? (
                 <UserMessage
                   key={message._id}
@@ -216,7 +230,7 @@ export const ChatTranscript = ({
                   }
                 />
               ),
-            )}
+            ))}
             {pending && !pending.waits && userCount <= pending.userCount && (
               <UserMessage
                 content={pending.text}

@@ -7,6 +7,7 @@ import { useWaitingQuestions } from "@/features/integrations/hooks/use-run-quest
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
 import { ChatWaits } from "./chat-waits";
+import { ChatMemory } from "./chat-memory";
 import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
 
@@ -40,6 +41,7 @@ export const ChatNotices = ({ projectId, conversationId, model, mode, continuing
         <LowCreditsNotice modelId={model.modelId} swarmMode={mode === "swarm"} continuingSwarm={continuingSwarm} />
       )}
       <FreeLimitsNote />
+      {conversationId && <ChatMemory conversationId={conversationId} />}
     </>
   );
 };
