@@ -16,8 +16,9 @@ export const invitation: DesignKit = {
   radius: "1.5rem",
   rules: [
     "No header and no menu: names, one button and the drawing are the first screen.",
-    "The drawing: take the one that fits the feast (CAKE, TREE) and change its colours and details. Draw your own only when none fits, in the same form: a still part (outline first, at most 3 details), a thing wide enough for two letters, spots that all lie on the still part, 80 apart.",
+    "The drawing: CAKE for a birthday or anniversary, TREE for a wedding or garden, HOUSE for a housewarming, neighbours, a street or community evening; change its colours and details. Draw your own only when none fits, in the same form: a still part (outline first, at most 3 details), a thing wide enough for two letters, spots that all lie on the still part, 80 apart.",
     "Answers are saved in the app's data. The page shows initials only; full names, food and refusals are for the hosts.",
+    "The count: with nobody yet, a sentence that invites (Be the first to say yes), never a 0; one is singular (1 guest is coming).",
     "No cards, 2px lines, round buttons. Words are short and warm.",
     "Vary: the joining word (and, turns, for), what the second band tells.",
   ],
@@ -66,6 +67,17 @@ export const TREE: Drawing = {
   </>,
   thing: <><path d="M-2-46h5v20h-5z" fill="#5B3320" /><path d="M0-30C24-30 33-10 33 6 33 26 18 38 7 41 5 48-5 48-7 41-18 38-33 26-33 6-33-10-24-30 0-30z" className="fill-field-1" /></>,
   spots: "285 345,440 215,350 470,215 245,545 330,330 150,215 480,400 330,540 440,150 380,455 440,530 230,290 560,125 285,435 535,245 130,412 125,130 475".split(","),
+};
+
+const WINDOWS = "285 410,415 530,155 530,545 410,415 290,155 290,285 650,545 650,155 410,545 770,285 530,415 410,545 290,155 770,415 650,285 290,155 650,545 530".split(",");
+export const HOUSE: Drawing = {
+  still: <>
+    <path d="M470 60h56v120h-56z" className="fill-field-2" /><path d="M60 210L350 20 640 210z" className="fill-foreground" /><path d="M90 210h520v650H90z" className="fill-card" />
+    {WINDOWS.map((at) => <g key={at} transform={\`translate(\${at})\`}><path d="M-54-40H54v80H-54z" className="fill-field-3" /><path d="M-36-40h72v88h-72z" className="fill-card" /><path d="M-32-40h30v34h-30zM2-40h30v34H2zM-32-2h30v42h-30zM2-2h30v42H2z" className="fill-foreground/80" /></g>)}
+    <path d="M300 860V762a50 50 0 0 1 100 0v98z" className="fill-field-2" /><circle cx="382" cy="808" r="5" className="fill-foreground" />
+  </>,
+  thing: <path d="M-32-40h64v80h-64z" className="fill-field-1" />,
+  spots: WINDOWS,
 };
 
 // src/components/growing-picture.tsx: one thing for everyone who comes

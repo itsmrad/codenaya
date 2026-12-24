@@ -96,20 +96,23 @@ describe.each(KITS)("%s", (name, kit) => {
 
   it("only uses fields it has, and stays a short read", () => {
     for (const [, field] of kit.code.matchAll(/(?:bg|text|fill)-field-(\d)/g)) expect(Number(field)).toBeLessThanOrEqual(kit.themes[0].fields.length);
-    // About 4 characters a token.
-    for (const seed of SEEDS.slice(0, 5)) expect(designKitSection(name, seed).length).toBeLessThan(12_500);
+    // About 4 characters a token. Finished drawings may take a little more.
+    for (const seed of SEEDS.slice(0, 5)) expect(designKitSection(name, seed).length).toBeLessThan(kit.drawings ? 14_000 : 12_500);
   });
 });
 
 describe("the invitation's drawings", () => {
-  const { CAKE, TREE } = load(DESIGN_KITS.invitation.code) as unknown as Record<string, { still: ReactNode; spots: string[] }>;
+  const { CAKE, TREE, HOUSE } = load(DESIGN_KITS.invitation.code) as unknown as Record<string, { still: ReactNode; spots: string[] }>;
   const boxes = [...renderToString(CAKE.still).matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" class="fill-card"/g)].map(([, ...box]) => box.map(Number));
   const leaves = [...renderToString(TREE.still).matchAll(/translate\((\d+) (\d+)\)/g)].map(([, x, y]) => [Number(x), Number(y)]);
   // The things are about 33 around their spot.
   const onCake = (x: number, y: number) => boxes.some(([left, top, width, height]) => x - 33 >= left && x + 33 <= left + width && y - 33 >= top && y + 33 <= top + height);
   const onTree = (x: number, y: number) => [[-60, 0], [60, 0], [0, -60], [0, 60]].every(([dx, dy]) => leaves.some(([a, b]) => Math.hypot(x + dx - a, y + dy - b) < 40));
 
-  it.each([["CAKE", CAKE, onCake], ["TREE", TREE, onTree]] as const)("%s holds every one of its places, 80 apart", (_, { spots }, holds) => {
+  const [left, top, width, height] = renderToString(HOUSE.still).match(/d="M(\d+) (\d+)h(\d+)v(\d+)[^"]*" class="fill-card"/)!.slice(1).map(Number);
+  const onHouse = (x: number, y: number) => x - 33 >= left && x + 33 <= left + width && y - 40 >= top && y + 40 <= top + height;
+
+  it.each([["CAKE", CAKE, onCake], ["TREE", TREE, onTree], ["HOUSE", HOUSE, onHouse]] as const)("%s holds every one of its places, 80 apart", (_, { spots }, holds) => {
     const places = spots.map((spot) => spot.split(" ").map(Number));
     expect(places.length).toBeGreaterThanOrEqual(12);
     expect(places.filter(([x, y]) => !holds(x, y))).toEqual([]);
