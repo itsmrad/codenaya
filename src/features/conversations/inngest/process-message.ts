@@ -227,7 +227,7 @@ export const processMessage = inngest.createFunction(
       : undefined;
     if (bot && !bot.allowed) {
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
-        internalKey, messageId, content: bot.reason!, outcome: "error",
+        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
       }));
       return { success: false, messageId, conversationId };
     }
@@ -269,7 +269,7 @@ export const processMessage = inngest.createFunction(
       if (!admission.allowed) {
         // A duplicate execution must never close or overwrite the admitted one.
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: admission.reason!, outcome: "error",
+          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
         }));
         return { success: false, messageId, conversationId };
       }

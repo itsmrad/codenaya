@@ -235,6 +235,8 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
+    expect(mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1])
+      .toMatchObject({ content: refusedRunReply("You have 0 credits left."), outcome: "error" });
   });
 
   it("lets an admitted parent finish past zero and replay its final success", async () => {
