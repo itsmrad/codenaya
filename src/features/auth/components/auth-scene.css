@@ -81,17 +81,17 @@
   isolation: isolate;
   container-type: inline-size;
 }
-/* No star may pass for a full stop between the words. */
+/* No star may pass for a full stop between the words. It fades out slowly, or its edge shows in the dots. */
 .dark .auth-words::before {
   content: "";
   position: absolute;
   z-index: -1;
-  inset: -24px 0 -24px -24px;
+  inset: -60px 0 -120px calc(var(--pad) * -1);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  -webkit-mask: linear-gradient(90deg, transparent, #000 24px calc(100% - 24px), transparent), linear-gradient(transparent, #000 24px calc(100% - 24px), transparent);
+  -webkit-mask: linear-gradient(-90deg, transparent, #000 120px), linear-gradient(transparent, #000 60px calc(100% - 120px), transparent);
   -webkit-mask-composite: source-in;
-  mask: linear-gradient(90deg, transparent, #000 24px calc(100% - 24px), transparent) intersect, linear-gradient(transparent, #000 24px calc(100% - 24px), transparent);
+  mask: linear-gradient(-90deg, transparent, #000 120px) intersect, linear-gradient(transparent, #000 60px calc(100% - 120px), transparent);
 }
 .auth-words h1 {
   --size: 11.6cqw;
