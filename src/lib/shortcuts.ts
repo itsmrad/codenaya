@@ -31,7 +31,7 @@ export const SHORTCUTS: Shortcut[] = [
   { label: "Send message", keys: [["enter"]], scope: "Chat" },
   { label: "New line", keys: [["shift", "enter"]], scope: "Chat" },
   { label: "Toggle Ask / Plan mode", description: "Build ↔ Ask / Plan; Swarm is not in this cycle.", keys: [["alt", "m"]], scope: "Chat" },
-  { label: "Stop the agent", keys: [["esc"]], scope: "Chat" },
+  { label: "Stop the agent (press twice)", keys: [["esc"]], scope: "Chat" },
   { label: "Start or stop dictation", keys: [["alt", "v"]], scope: "Chat" },
 
   { label: "Quick edit the selection", keys: [["mod", "k"]], scope: "Editor" },

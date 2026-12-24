@@ -1,0 +1,49 @@
+An app keeps its data in the visitor's browser unless you give it a database. For user accounts, or for data that follows people to another device, connect one. The built-in way is Supabase.
+
+## What you need
+
+- A free account and a project at Supabase
+- The address of that project and its publishable key, from its settings
+
+## Set it up
+
+1. Press **Skills** in the project bar and turn on `supabase-auth-db`.
+2. Press **Environment variables** above the preview and add the two values below.
+3. Ask for what you want.
+
+| | Vite apps | Next.js apps |
+| --- | --- | --- |
+| Address | `VITE_SUPABASE_URL` | `NEXT_PUBLIC_SUPABASE_URL` |
+| Key | `VITE_SUPABASE_PUBLISHABLE_KEY` | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` |
+
+```prompt
+Add sign-up and sign-in with email and password. Each user sees only their own notes, and notes are saved in the database.
+```
+
+<Warning>
+Never use the secret key or the `service_role` key in the app. Whoever has it can read and change everything.
+</Warning>
+
+## Create the tables
+
+The agent writes the tables as SQL. You can run it in two ways:
+
+- **By hand:** copy it into the SQL editor at Supabase and run it.
+- **Through the integration:** connect Supabase under [Integrations](/docs/integrations) and allow changes. The agent then runs the SQL after you approve it.
+
+The skill also has the agent turn on Row Level Security for every table. These rules make sure that each user can reach only their own rows. Don't switch them off to get rid of an error.
+
+## Test it
+
+1. Restart the preview, so that it gets the new variables.
+2. Sign up with an address you can read. Supabase may send a mail to confirm it.
+3. Save something, then sign up as a second user in a private window. The second user must not see it.
+
+## If it does not work
+
+| What you see | Likely cause |
+| --- | --- |
+| The app says that a variable is missing | The name has a typing error, or the preview was not restarted. |
+| Sign-up works, sign-in does not | The mail address is not confirmed yet. |
+| The link in the mail opens the wrong page | Add the preview's address to the allowed addresses at Supabase. |
+| Lists stay empty | A security rule is missing. Ask the agent to check the rules of that table. |

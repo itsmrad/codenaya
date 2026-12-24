@@ -1,0 +1,64 @@
+import { BUILTIN_SKILLS } from "@/features/skills/builtin";
+import { MAX_SLASH_SKILLS } from "@/features/skills/parse-slash";
+import { MAX_LIBRARY_SKILLS, MAX_PROJECT_SKILLS, SKILL_BODY_MAX_LENGTH, SKILL_NAME_MAX_LENGTH } from "@/features/skills/limits";
+
+A skill is a set of written instructions for one kind of work, such as "how we write forms". The agent sees the name and description of each skill that is on, and reads the rest when a task matches.
+
+## Turn a skill on
+
+1. Open the project and press **Skills** in the project bar.
+2. Turn on the skills you want for this project.
+
+Built-in and library skills are off in every project until you turn them on. A skill that you make for one project is on at once.
+
+## Built-in skills
+
+<DataTable head={["Skill", "What it covers"]} rows={BUILTIN_SKILLS.map(({ name, description }) => [<code>{name}</code>, description])} />
+
+You can read them but not change them. To make your own version, duplicate one to your library.
+
+## Use one for a single message
+
+Start your message with `/` and pick a skill from the list:
+
+```prompt
+/supabase-auth-db Add sign-in with a magic link.
+```
+
+You can name up to {MAX_SLASH_SKILLS} skills at the start of a message. The list shows the skills that are on in this project.
+
+## Write your own
+
+1. Open **Settings**, **Skills** and press **New skill**.
+2. Give it a name, a description and the instructions.
+3. Save it. It goes to your library, for all your projects.
+
+To keep a skill to one project, open **Skills** in that project, press **New skill** and choose **This project only**.
+
+The description matters most, because the agent uses it to decide when to read the skill. Say what it does and when to use it:
+
+```md
+name: invoice-tables
+description: How we build invoice tables. Use when a page lists invoices, amounts or VAT.
+```
+
+## Import a skill
+
+Under **Settings**, **Skills**, choose to import and paste the address of a GitHub folder that has a `SKILL.md`, or of a skill on skills.sh.
+
+<Warning>
+An imported skill was written by someone else and tells your agent what to do. Read the text in the preview before you save it.
+</Warning>
+
+Only the `SKILL.md` is used, not scripts or other files beside it.
+
+## Limits
+
+| | |
+| --- | --- |
+| Skills in your library | {MAX_LIBRARY_SKILLS} |
+| Skills that belong to one project | {MAX_PROJECT_SKILLS} |
+| Length of the instructions | {SKILL_BODY_MAX_LENGTH.toLocaleString("en-US")} characters |
+| Name | Up to {SKILL_NAME_MAX_LENGTH} lowercase letters, digits and single hyphens |
+
+Deleting a skill from your library also removes it from every project that uses it.
