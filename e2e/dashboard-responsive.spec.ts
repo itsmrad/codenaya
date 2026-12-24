@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
-import { addNineProjects, userConvexClient } from "./convex-client";
+import { userConvexClient } from "./convex-client";
 
 test.describe("signed-in dashboard layout", () => {
   test.skip(!hasClerkCredentials(), "needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
@@ -110,45 +110,37 @@ test.describe("signed-in dashboard layout", () => {
     await expect(page.getByPlaceholder("Type a command or search...")).toBeVisible();
   });
 
-  test("project search filters the grid", async ({ page }) => {
+  test("nine projects are rows on phones and can be searched", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page);
-    const removeFillers = await addNineProjects(await userConvexClient(page));
+    const client = await userConvexClient(page);
+    test.skip((await client.query(api.projects.get, {})).length === 0, "needs a project");
+    // One test for both: duplicating is refused past 20 new projects an hour, and these count.
+    const fillers = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => client.mutation(api.projects.create, { name: `e2e filler ${i + 1}` })),
+    );
     try {
       await page.goto("/");
 
       const grid = page.getByRole("region", { name: "Your projects" });
       const cards = grid.getByRole("link");
-      await expect(cards.first()).toBeVisible();
-      const name = (await cards.first().getByRole("paragraph").first().textContent())!;
-
-      await grid.getByRole("searchbox", { name: "Search projects" }).fill(name);
-      await expect(cards.first()).toContainText(name);
-      await grid.getByRole("searchbox", { name: "Search projects" }).fill("zz-no-such-project-zz");
-      await expect(grid.getByText(/No projects match/)).toBeVisible();
-    } finally {
-      await removeFillers();
-    }
-  });
-
-  test("on phones a project is a row, with its menu beside the name", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await signIn(page);
-    const removeFillers = await addNineProjects(await userConvexClient(page));
-    try {
-      await page.goto("/");
-
-      const grid = page.getByRole("region", { name: "Your projects" });
-      const third = (await grid.getByRole("link").nth(2).boundingBox())!;
+      const third = (await cards.nth(2).boundingBox())!;
       expect(third.y + third.height).toBeLessThanOrEqual(844);
-
       const menu = grid.getByRole("button", { name: /^Actions for/ }).first();
       await expect(menu).toHaveCSS("opacity", "1");
       const button = (await menu.boundingBox())!;
       expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
-      const name = (await grid.getByRole("link").first().getByRole("paragraph").boundingBox())!;
-      expect(name.x + name.width).toBeLessThanOrEqual(button.x);
+      const name = cards.first().getByRole("paragraph").first();
+      const box = (await name.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(button.x);
+
+      const text = (await name.textContent())!;
+      await grid.getByRole("searchbox", { name: "Search projects" }).fill(text);
+      await expect(cards.first()).toContainText(text);
+      await grid.getByRole("searchbox", { name: "Search projects" }).fill("zz-no-such-project-zz");
+      await expect(grid.getByText(/No projects match/)).toBeVisible();
     } finally {
-      await removeFillers();
+      await Promise.all(fillers.map((id) => client.mutation(api.projects.remove, { id })));
     }
   });
 

@@ -3,14 +3,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
-import { addNineProjects, userConvexClient } from "./convex-client";
+import { userConvexClient } from "./convex-client";
 
 const projectsGrid = (page: Page) => page.getByRole("region", { name: "Your projects" });
 
-/** Opens the dashboard with the grid filtered down to `name`. */
+/** Opens the dashboard with the grid filtered down to `name`. With eight projects or fewer all are shown and there is no search. */
 const openDashboard = async (page: Page, name: string) => {
   await page.goto("/");
-  await projectsGrid(page).getByRole("searchbox", { name: "Search projects" }).fill(name);
+  await expect(projectsGrid(page).getByRole("link").first()).toBeVisible();
+  const search = projectsGrid(page).getByRole("searchbox", { name: "Search projects" });
+  if (await search.isVisible()) await search.fill(name);
 };
 
 const cardMenu = (page: Page, name: string) =>
@@ -46,7 +48,6 @@ test.describe("project actions", () => {
         name: "index.html",
         content: "<h1>hi</h1>",
       });
-      const removeFillers = await addNineProjects(user);
 
       try {
         // Dashboard → Duplicate: a "(copy)" card appears.
@@ -107,7 +108,7 @@ test.describe("project actions", () => {
         await expect(cardMenu(page, name)).toHaveCount(0);
         await page.reload();
         await openDashboard(page, name);
-        await expect(page.getByText(`No projects match “${name}”`)).toBeVisible();
+        await expect(cardMenu(page, name)).toHaveCount(0);
 
         // Its URL shows the not-found view.
         await page.goto(copyUrl);
@@ -116,7 +117,6 @@ test.describe("project actions", () => {
         });
       } finally {
         await user.mutation(api.projects.remove, { id: projectId }).catch(() => {});
-        await removeFillers();
       }
 
       // The not-found view logs the refused Convex query; nothing else may error.
