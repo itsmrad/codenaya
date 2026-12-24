@@ -126,7 +126,7 @@ export const RunEndingCard = ({ projectId, text, action: wanted, onRetry, onPick
     <div
       role="group"
       aria-label="How this run ended"
-      className="flex flex-col items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3"
+      className="flex flex-col items-start gap-3 rounded-xl border border-border bg-muted/40 p-4"
     >
       <p className="text-sm [overflow-wrap:anywhere]">{text}</p>
       {action.kind === "link" ? (
