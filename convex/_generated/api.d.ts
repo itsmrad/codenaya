@@ -57,6 +57,7 @@ import type * as integrations from "../integrations.js";
 import type * as internalKey from "../internalKey.js";
 import type * as liveText from "../liveText.js";
 import type * as maintenance from "../maintenance.js";
+import type * as messageQueue from "../messageQueue.js";
 import type * as messageSteps from "../messageSteps.js";
 import type * as modelRelay from "../modelRelay.js";
 import type * as modelSpend from "../modelSpend.js";
@@ -137,6 +138,7 @@ declare const fullApi: ApiFromModules<{
   internalKey: typeof internalKey;
   liveText: typeof liveText;
   maintenance: typeof maintenance;
+  messageQueue: typeof messageQueue;
   messageSteps: typeof messageSteps;
   modelRelay: typeof modelRelay;
   modelSpend: typeof modelSpend;

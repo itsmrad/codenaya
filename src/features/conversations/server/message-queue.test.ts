@@ -1,0 +1,228 @@
+/// <reference types="vite/client" />
+/**
+ * The message queue end to end (ADR 0020): the routes and the real
+ * `processMessage` against the real Convex functions.
+ */
+import { convexTest } from "convex-test";
+import { getFunctionName, type FunctionReference } from "convex/server";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn() }));
+vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+
+import { POST as stop } from "@/app/api/messages/cancel/route";
+import { POST as sendNow } from "@/app/api/messages/queued/route";
+import { POST as sendMessage } from "@/app/api/messages/route";
+import { inngest } from "@/inngest/client";
+import { AGENT_MESSAGE_RATE_LIMIT, checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
+
+import type { Id } from "../../../../convex/_generated/dataModel";
+import schema from "../../../../convex/schema";
+import { drive, text } from "../inngest/process-message.driver";
+
+const modules = import.meta.glob("../../../../convex/**/*.ts");
+const OWNER = "user_owner";
+const MODEL = { modelId: "x-ai/grok-4.7" };
+
+type AnyRef = FunctionReference<"query" | "mutation">;
+let t: ReturnType<typeof convexTest>;
+let projectId: Id<"projects">;
+let chatId: Id<"conversations">;
+let otherChatId: Id<"conversations">;
+let sent: MockInstance<typeof inngest.send>;
+let catalog: string[];
+/** Runs once, right before the Convex function of that name. */
+let before: Record<string, (() => Promise<unknown>) | undefined>;
+
+const call = (kind: "query" | "mutation") => async (ref: AnyRef, args: Record<string, unknown>) => {
+  const name = getFunctionName(ref);
+  const hook = before[name];
+  before[name] = undefined;
+  await hook?.();
+  if (name === "platformCatalog:getForServer") {
+    const models = catalog.map((id) => ({
+      id, name: id, vendor: "x", provider: "openrouter", providerModelId: id, vision: false,
+      tools: "confirmed", access: "everyone", hidden: false, pricing: { mode: "blended", usdPerMTok: 1 },
+    }));
+    return { models, defaultModelId: catalog[0], utilityModelId: catalog[0] };
+  }
+  return await (t[kind] as (ref: AnyRef, args: unknown) => Promise<unknown>)(ref, args);
+};
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  resetRateLimits();
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+  vi.stubEnv("OPENROUTER_API_KEY", "sk-or-dummy");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  sent = vi.spyOn(inngest, "send").mockResolvedValue({ ids: ["e1"] });
+  mocks.auth.mockResolvedValue({ userId: OWNER });
+  mocks.query.mockImplementation(call("query"));
+  mocks.mutation.mockImplementation(call("mutation"));
+  catalog = [MODEL.modelId];
+  before = {};
+  t = convexTest(schema, modules);
+  await t.run(async (ctx) => {
+    projectId = await ctx.db.insert("projects", { name: "App", ownerId: OWNER, updatedAt: 1 });
+    chatId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    otherChatId = await ctx.db.insert("conversations", { projectId, title: "Other", updatedAt: 1 });
+  });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const post = (body: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
+/** What an old client sends: no word about waiting. */
+const send = async (message: string, conversationId = chatId) => {
+  const response = await sendMessage(post({ conversationId, message, model: MODEL }));
+  expect(response.status).toBe(200);
+  return (await response.json()) as { queued?: true; queuedId: Id<"queuedMessages">; messageId?: Id<"messages"> };
+};
+const messages = () => t.run((ctx) => ctx.db.query("messages").collect());
+const waiting = () => t.run((ctx) => ctx.db.query("queuedMessages").collect());
+const running = async () => (await messages()).filter(({ status }) => status === "processing");
+const events = (name: string) =>
+  sent.mock.calls.map(([event]) => event as { name: string; data: Record<string, unknown> })
+    .filter((event) => event.name === name).map(({ data }) => data);
+/** The agent on the newest event sent, answering with `answers`. */
+const run = (answers: object[] = [text("Done.")], options: object = {}) => {
+  const { model, message, ...ids } = events("message/sent").at(-1)!;
+  return drive(model as never, answers as never, message as string, ids, options);
+};
+const answer = [{ data: text("Done.") }];
+
+describe("a message sent during a run", () => {
+  it("waits, cancels nothing, and starts when the run completes", async () => {
+    const first = await send("First");
+    expect(await send("Second")).toMatchObject({ queued: true });
+    expect(await send("From the other chat", otherChatId)).toMatchObject({ queued: true });
+    expect((await running()).map(({ _id }) => _id)).toEqual([first.messageId]);
+    expect(events("message/cancel")).toEqual([]);
+
+    await run(answer);
+    expect(events("message/sent").at(-1)).toMatchObject({ message: "Second", conversationId: chatId, ownerId: OWNER, model: MODEL });
+    expect(await running()).toHaveLength(1);
+    await run(answer);
+    expect(events("message/sent").at(-1)).toMatchObject({ message: "From the other chat", conversationId: otherChatId });
+    await run(answer);
+    expect(events("message/sent")).toHaveLength(3);
+    expect(await waiting()).toEqual([]);
+    expect(await running()).toEqual([]);
+  });
+
+  it("starts once however often the ended run's steps repeat", async () => {
+    await send("First");
+    await send("Second");
+    await send("Third");
+    const first = events("message/sent")[0];
+    const ended = await run(answer);
+    const { model, message, ...ids } = first;
+    // The whole ending again, as after a lost answer.
+    await drive(model as never, [], message as string, ids, { initialStepState: ended.stepState });
+    const partial = Object.fromEntries(Object.entries(ended.stepState).slice(0, -1));
+    await drive(model as never, [], message as string, ids, { initialStepState: partial, attempt: 1 });
+    expect(events("message/sent").map(({ message }) => message)).toEqual(["First", "Second"]);
+    expect(await waiting()).toMatchObject([{ content: "Third" }]);
+    expect(await running()).toHaveLength(1);
+  });
+
+  it("sends the text of an edit made while it was starting", async () => {
+    await send("First");
+    const { queuedId } = await send("Second");
+    before["messageQueue:send"] = () =>
+      t.run((ctx) => ctx.db.patch("queuedMessages", queuedId, { content: "Second, changed", version: 1 }));
+    await run(answer);
+    expect(events("message/sent").map(({ message }) => message)).toEqual(["First", "Second, changed"]);
+  });
+
+  it("is told when too many wait", async () => {
+    await send("First");
+    resetRateLimits();
+    for (let i = 0; i < 10; i++) await send(`${i}`);
+    resetRateLimits();
+    const response = await sendMessage(post({ conversationId: chatId, message: "More", model: MODEL }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "queue_full", error: expect.stringContaining("already waiting") });
+  });
+});
+
+describe("a refusal when its turn comes", () => {
+  it.each([
+    ["the model's access", () => vi.stubEnv("OPENROUTER_API_KEY", ""), /\w/],
+    ["the rate limit", () => { for (let i = 0; i < 10; i++) checkRateLimit(OWNER, AGENT_MESSAGE_RATE_LIMIT); }, /a lot of runs/],
+    ["a credential", async () => {
+      const [row] = await waiting();
+      await t.run((ctx) => ctx.db.patch("queuedMessages", row._id, { content: `ghp_${"a1B2".repeat(9)}` }));
+    }, /Credentials/],
+  ])("of %s pauses the queue with the reason and keeps the message", async (_name, change, reason) => {
+    await send("First");
+    await send("Second");
+    await send("Third");
+    before["messageQueue:next"] = async () => change();
+    await run(answer);
+    expect((await waiting()).map(({ paused }) => paused)).toEqual([expect.stringMatching(reason), expect.stringMatching(reason)]);
+    expect(events("message/sent")).toHaveLength(1);
+    expect(await running()).toEqual([]);
+  });
+
+  it("whose event can't be sent is in the chat as failed, and the rest waits", async () => {
+    await send("First");
+    await send("Second");
+    await send("Third");
+    before["messageQueue:next"] = async () => { sent.mockRejectedValue(new Error("connect ECONNREFUSED")); };
+    await run(answer);
+    expect((await messages()).slice(-2)).toMatchObject([{ content: "Second" }, { status: "completed", content: expect.stringContaining("couldn't start") }]);
+    expect(await waiting()).toMatchObject([{ content: "Third", paused: expect.any(String) }]);
+  });
+});
+
+describe("Stop and Send now", () => {
+  const stopRun = () => stop(post({ projectId, source: "button" }));
+  const now = (queuedId: string) => sendNow(post({ queuedId }));
+
+  it("keeps what waits until its owner sends it", async () => {
+    await send("First");
+    const { queuedId } = await send("Second");
+    await stopRun();
+    expect(await waiting()).toMatchObject([{ content: "Second", paused: expect.stringContaining("You stopped") }]);
+    expect(await running()).toEqual([]);
+
+    mocks.auth.mockResolvedValue({ userId: "user_stranger" });
+    expect((await now(queuedId)).status).toBe(404);
+    mocks.auth.mockResolvedValue({ userId: OWNER });
+    expect((await now(queuedId)).status).toBe(200);
+    expect(events("message/sent").at(-1)).toMatchObject({ message: "Second" });
+    expect(await waiting()).toEqual([]);
+    expect((await now(queuedId)).status).toBe(404);
+  });
+
+  it("sent from two tabs at once it starts once", async () => {
+    await send("First");
+    const { queuedId } = await send("Second");
+    await stopRun();
+    await Promise.all([now(queuedId), now(queuedId)]);
+    expect(events("message/sent").map(({ message }) => message)).toEqual(["First", "Second"]);
+  });
+
+  it("shows why it still can't go", async () => {
+    await send("First");
+    const { queuedId } = await send("Second");
+    await stopRun();
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const response = await now(queuedId);
+    expect(response.ok).toBe(false);
+    const { error } = (await response.json()) as { error: string };
+    expect(await waiting()).toMatchObject([{ paused: error }]);
+    // During a run, that says nothing about what waits for it.
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-dummy");
+    await send("Other");
+    await send("After other");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    await now(queuedId);
+    expect((await waiting()).map(({ paused }) => paused)).toEqual([error, undefined]);
+  });
+});

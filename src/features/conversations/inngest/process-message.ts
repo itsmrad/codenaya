@@ -130,6 +130,7 @@ import {
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import { refusedRunReply } from '../failed-run-reply';
+import { startNextQueued } from '../server/start-queued';
 import {
   type MessageMode,
   PLAN_MODE,
@@ -164,7 +165,7 @@ export const processMessage = inngest.createFunction(
     id: "process-message",
     middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
-    // One per project already holds: a new message cancels the running one.
+    // One per project already holds: a message sent during a run waits for its end (ADR 0020).
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -227,7 +228,7 @@ export const processMessage = inngest.createFunction(
       : undefined;
     if (bot && !bot.allowed) {
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
-        internalKey, messageId, content: bot.reason!, outcome: "error",
+        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
       }));
       return { success: false, messageId, conversationId };
     }
@@ -269,7 +270,7 @@ export const processMessage = inngest.createFunction(
       if (!admission.allowed) {
         // A duplicate execution must never close or overwrite the admitted one.
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: admission.reason!, outcome: "error",
+          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
         }));
         return { success: false, messageId, conversationId };
       }
@@ -438,6 +439,7 @@ export const processMessage = inngest.createFunction(
           internalKey,
           messageId,
           content: RUN_IMAGES_REFUSED_MESSAGE,
+          outcome: "error",
         });
       });
       return { success: false, messageId, conversationId };
@@ -1215,8 +1217,8 @@ export const processMessage = inngest.createFunction(
     const reply = content || DEFAULT_REPLY_MESSAGE;
 
     // Update the assistant message with the response (this also sets status to completed)
-    await step.run("update-assistant-message", async () => {
-      await convex.mutation(api.system.updateMessageContent, {
+    const messagesWait = await step.run("update-assistant-message", async () => {
+      return await convex.mutation(api.system.updateMessageContent, {
         internalKey,
         messageId,
         content: buildNote && !stuck ? `${reply}\n\n${buildNote}` : reply,
@@ -1225,10 +1227,14 @@ export const processMessage = inngest.createFunction(
         ...(suggestions.length ? { suggestions } : {}),
         ...(firstBuild ? { firstBuild: true } : {}),
         // A loop ended the run before its summary reached the limit, so that stays a failure.
-        ...(policy && limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
+        ...(!verified && !stuck && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
       })
     });
     if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
+    // Null in a run that ended before there was a queue.
+    if (messagesWait === true) await startNextQueued({ internalKey, projectId, step });
 
     return { success: true, messageId, conversationId };
   }

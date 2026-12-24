@@ -469,8 +469,8 @@ describe("a user's message and a bot in one project", () => {
   });
 
   it.each([
-    // The run found by the first read, its message created after the processing messages were read.
-    ["after the route read the processing messages", "system:getProcessingMessages"],
+    // Found by the first read, though the project had no run a moment before.
+    ["after the route found the project idle", "messageQueue:send"],
     // Not found by the first read: only the second one sees it.
     ["after the route looked for running bots", "botPolicy:listRunning"],
   ])("stops a bot that starts %s", async (_name, read) => {

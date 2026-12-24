@@ -19,6 +19,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
+import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -172,19 +173,27 @@ export const updateMessageContent = mutation({
     suggestions: v.optional(v.array(v.string())),
     /** The run completed the project's first build (#341). */
     firstBuild: v.optional(v.boolean()),
-    /** A credit or token limit ended this bot's run (ADR 0017). */
+    /** A credit or token limit ended this run (ADR 0017). */
     stoppedByLimit: v.optional(v.literal(true)),
+    /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
+    buildUnchecked: v.optional(v.literal(true)),
   },
+  // Whether a message waits for this run's end and may start now (ADR 0020).
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
-    // The first ending stands: a late reply or failure must not replace it.
-    if (message.status !== "processing") return;
+    const botRun = await runOfMessage(ctx, message._id);
+    // The first ending stands: a late reply or failure must not replace it. A
+    // repeated step still hears what waits.
+    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
 
-    // The bot's run first, so it records this reason and not its message's outcome.
-    const botRun = args.stoppedByLimit && (await runOfMessage(ctx, message._id));
-    if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
+    if (args.stoppedByLimit) {
+      // The bot's run first, so it records this reason and not its message's outcome.
+      if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
+      else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    }
 
     // A run the loop guard stopped (#452) did not succeed either.
     await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
@@ -195,7 +204,8 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
-    });
+    }, args.buildUnchecked);
+    return !botRun && (await queueGoesOn(ctx, message.projectId));
   },
 });
 
@@ -245,9 +255,10 @@ export const updateMessageStatus = mutation({
       if (message.status === "processing") {
         await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
       } else if (args.status === "cancelled") {
-        // Nor may that Stop let a bot's finished run start the next one.
+        // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
+        else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
       }
       return;
     }

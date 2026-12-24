@@ -1,0 +1,157 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { api } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import { hasClerkCredentials, signIn } from "./clerk-auth";
+import { collectConsoleErrors } from "./console-errors";
+import { userConvexClient } from "./convex-client";
+import { STUB_MODEL, startStubProvider } from "./stub-provider";
+
+/**
+ * Messages sent during a run wait on the server and start one after another
+ * (ADR 0020). A stub provider plays the model and holds each run until the test
+ * lets it go, so this needs the Inngest dev server, as in `byok-agent-run.spec.ts`.
+ */
+test.describe.serial("message queue", () => {
+  test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
+
+  const apiKey = `sk-e2e-queue-${Date.now()}-wxyz`;
+  const label = `Queue ${Date.now()}`;
+  let stub: Awaited<ReturnType<typeof startStubProvider>>;
+  let page: Page;
+  let keyId: Id<"aiProviderKeys"> | undefined;
+  let projectId: Id<"projects">;
+  let release = () => {};
+  let held = Promise.resolve();
+  const holdRuns = () => {
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  };
+
+  const composer = () => page.getByPlaceholder("Describe a change or ask a question…");
+  const waiting = () => page.getByRole("region", { name: "Waiting messages" });
+  const running = () => page.locator('[data-run-status="running"]');
+  const open = async () => {
+    await page.goto(`/projects/${projectId}?engine=webcontainer`);
+    // The dev-tools badge covers the composer's bottom-left corner.
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    await expect(composer()).toBeVisible({ timeout: 60_000 });
+  };
+  const send = async (text: string) => {
+    await composer().fill(text);
+    await composer().press("Enter");
+    await expect(composer()).toHaveValue("");
+  };
+  /** What was asked in the project's newest chat, in order. */
+  const asked = async () => {
+    const user = await userConvexClient(page);
+    const [chat] = await user.query(api.conversations.getByProject, { projectId });
+    const messages = await user.query(api.conversations.getMessages, { conversationId: chat._id });
+    return messages.filter(({ role }) => role === "user").map(({ content }) => content);
+  };
+
+  test.beforeAll(async ({ browser }) => {
+    stub = await startStubProvider(apiKey, {
+      reply: "Done with this one.",
+      hold: (request) => (request.tools?.length ? held : undefined),
+    });
+    page = await browser.newPage();
+    await signIn(page);
+    const response = await page.request.post("/api/ai-providers", {
+      data: { provider: "custom", apiKey, label, baseUrl: stub.baseUrl, modelIds: [STUB_MODEL] },
+    });
+    expect(response.status()).toBe(200);
+    keyId = (await response.json()).keyId;
+  });
+
+  test.beforeEach(async () => {
+    const user = await userConvexClient(page);
+    projectId = await user.mutation(api.projects.create, { name: `e2e-queue-${Date.now()}` });
+    await open();
+    const trigger = page.getByRole("combobox", { name: "Agent model" });
+    await trigger.click();
+    await page.getByRole("group", { name: new RegExp(label) }).getByRole("option", { name: STUB_MODEL }).click();
+    holdRuns();
+    await send("First");
+    await expect(running()).toBeVisible({ timeout: 60_000 });
+  });
+
+  test.afterEach(async () => {
+    release();
+    const user = await userConvexClient(page);
+    await user.mutation(api.projects.remove, { id: projectId }).catch(() => {});
+  });
+
+  test.afterAll(async () => {
+    if (keyId) await (await userConvexClient(page)).mutation(api.aiProviders.remove, { keyId }).catch(() => {});
+    await page?.close();
+    stub?.server.close();
+  });
+
+  test("keeps several through a reload, lets them be changed, and starts them with no tab open", async () => {
+    test.setTimeout(240_000);
+    const errors = collectConsoleErrors(page);
+    await send("Add a footer");
+    await send("Add a header");
+    await send("Never mind this");
+    await expect(waiting().getByRole("listitem")).toHaveText([/Add a footer/, /Add a header/, /Never mind this/]);
+    // An empty Enter does nothing, and the run lives on.
+    await composer().press("Enter");
+    await expect(running()).toBeVisible();
+
+    await page.reload();
+    await expect(waiting().getByRole("listitem")).toHaveCount(3, { timeout: 60_000 });
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+
+    await waiting().getByRole("button", { name: "Remove queued message" }).last().click();
+    await waiting().getByRole("button", { name: "Edit queued message" }).first().click();
+    const edit = waiting().getByRole("textbox", { name: "Edit queued message" });
+    await edit.fill("Add a footer with links");
+    await edit.press("Enter");
+    await waiting().getByRole("button", { name: "Move queued message" }).first().click();
+    await page.getByRole("menuitem", { name: "Move down" }).click();
+    await expect(waiting().getByRole("listitem")).toHaveText([/Add a header/, /Add a footer with links/]);
+
+    // Another device: the same list.
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.getByRole("region", { name: "Waiting messages" }).getByRole("listitem")).toHaveCount(2, { timeout: 60_000 });
+    await other.close();
+
+    await page.goto("about:blank");
+    release();
+    await expect.poll(asked, { timeout: 120_000 }).toEqual(["First", "Add a header", "Add a footer with links"]);
+    await open();
+    await expect(page.getByText("Done with this one.")).toHaveCount(3, { timeout: 60_000 });
+    await expect(waiting()).toHaveCount(0);
+    expect(errors.filter((error) => !/webcontainer-api\.io/.test(error))).toEqual([]);
+  });
+
+  test("Stop holds them until they are sent, on a phone too", async () => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open();
+    await expect(running()).toBeVisible({ timeout: 60_000 });
+    await send("Add a footer");
+    await send("Add a header");
+    await expect(waiting().getByRole("listitem")).toHaveCount(2);
+
+    // Past the time in which a Stop asks for a second press.
+    await page.waitForTimeout(1_600);
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(waiting().getByRole("status")).toContainText("You stopped the run.", { timeout: 30_000 });
+    await expect(running()).toHaveCount(0);
+    expect(await asked()).toEqual(["First"]);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(390);
+
+    await waiting().getByRole("button", { name: "Combine into one" }).click();
+    await expect(waiting().getByRole("listitem")).toHaveCount(1);
+    release();
+    await waiting().getByRole("button", { name: "Send now" }).click();
+    await expect.poll(asked, { timeout: 60_000 }).toEqual(["First", "Add a footer\n\nAdd a header"]);
+    await expect(waiting()).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+});

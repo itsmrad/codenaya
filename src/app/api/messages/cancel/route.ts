@@ -71,6 +71,8 @@ export async function POST(request: Request) {
   });
 
   if (processingMessages.length === 0) {
+    // The run may have ended a moment before this Stop: then it stops what would start next (ADR 0020).
+    await convex.mutation(api.messageQueue.pause, { internalKey, projectId: project._id });
     return NextResponse.json({ success: true, cancelled: false });
   }
 

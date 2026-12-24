@@ -129,9 +129,3 @@ export async function dispatchCancelMessage(opts: Pick<CancelMessageInput, "mess
     );
   }
 }
-
-/** Stops a processing message: its status first, then its run. */
-export async function cancelProcessingMessage(opts: CancelMessageInput) {
-  await markMessageCancelled(opts);
-  await dispatchCancelMessage(opts);
-}
