@@ -45,12 +45,55 @@ export function installPreviewBridge(
     outline?.remove();
     outline = null;
   };
+  // "Clear saved data": only this page can reach its own origin's storage.
+  // Cookies its server marked HttpOnly and the browser's HTTP cache are out of reach.
+  const clearData = () => {
+    let failed = false;
+    const attempt = (step: () => unknown) =>
+      new Promise((resolve) => resolve(step())).catch(() => {
+        failed = true;
+      });
+    return Promise.all([
+      attempt(() => win.localStorage.clear()),
+      attempt(() => win.sessionStorage.clear()),
+      attempt(() =>
+        win.document.cookie.split(";").forEach((cookie) => {
+          const expired = cookie.split("=")[0].trim() + "=; Max-Age=0; Path=/";
+          win.document.cookie = expired;
+          // An embedded app's cookies are usually cross-site or partitioned.
+          win.document.cookie = expired + "; Secure; SameSite=None; Partitioned";
+        }),
+      ),
+      attempt(() =>
+        win.caches?.keys().then((keys) => Promise.all(keys.map((key) => win.caches.delete(key)))),
+      ),
+      attempt(() =>
+        win.navigator.serviceWorker?.getRegistrations().then((all) => Promise.all(all.map((one) => one.unregister()))),
+      ),
+      attempt(() =>
+        win.indexedDB?.databases().then((databases) =>
+          Promise.all(databases.map((database) => new Promise((resolve, reject) => {
+            const request = win.indexedDB.deleteDatabase(database.name as string);
+            request.onsuccess = resolve;
+            request.onerror = reject;
+            // Still open here: it is deleted as this page unloads for the reload.
+            request.onblocked = resolve;
+          }))),
+        ),
+      ),
+    ]).then(() => failed);
+  };
   win.addEventListener("message", (event) => {
     try {
       if (!parentOrigin || event.origin !== parentOrigin || event.source !== win.parent ||
         event.data?.source !== source || event.data?.version !== version) return;
       if (event.data.kind === "select:on") selecting = true;
       if (event.data.kind === "select:off") stopSelecting();
+      if (event.data.kind === "data:clear") {
+        void clearData().then((failed) =>
+          win.parent.postMessage({ source, version, kind: "data:cleared", failed }, parentOrigin),
+        );
+      }
     } catch {
       // Page objects must never break the app.
     }
@@ -294,6 +337,7 @@ const previewMessage = z.discriminatedUnion("kind", [
   z.object({ ...envelope, kind: z.literal("page"), message: z.string() }),
   z.object({ ...envelope, kind: z.literal("select:picked"), element: pickedElement }),
   z.object({ ...envelope, kind: z.literal("select:off") }),
+  z.object({ ...envelope, kind: z.literal("data:cleared"), failed: z.boolean() }),
 ]);
 
 /**
@@ -319,7 +363,13 @@ export const readPreviewMessage = (
   event: Pick<MessageEvent, "data" | "origin" | "source">,
   frame: Window | null | undefined,
   previewUrl: string | null | undefined,
-): AppError | { kind: "page" } | { kind: "select:off" } | { kind: "select:picked"; element: PickedElement } | null => {
+):
+  | AppError
+  | { kind: "page" }
+  | { kind: "select:off" }
+  | { kind: "select:picked"; element: PickedElement }
+  | { kind: "data:cleared"; failed: boolean }
+  | null => {
   const origin = previewTargetOrigin(previewUrl);
   if (!frame || !origin || event.source !== frame || event.origin !== origin) return null;
   const parsed = previewMessage.safeParse(event.data);
@@ -327,6 +377,7 @@ export const readPreviewMessage = (
   if (parsed.data.kind === "select:picked") return { kind: "select:picked", element: parsed.data.element };
   if (parsed.data.kind === "select:off") return { kind: "select:off" };
   if (parsed.data.kind === "page") return { kind: "page" };
+  if (parsed.data.kind === "data:cleared") return { kind: "data:cleared", failed: parsed.data.failed };
   if (parsed.data.kind === "build") return overlayError(parsed.data.message, parsed.data.file);
   return {
     kind: "runtime",
@@ -341,10 +392,12 @@ export const routePreviewMessage = (
   onError: (error: AppError | null) => void,
   onPick: (element: PickedElement) => void,
   onSelectOff: () => void,
+  onDataCleared: (failed: boolean) => void,
 ) => {
   if (!reported) return;
   if (reported.kind === "select:picked") onPick(reported.element);
   else if (reported.kind === "select:off") onSelectOff();
+  else if (reported.kind === "data:cleared") onDataCleared(reported.failed);
   else if (reported.kind === "page") onError(null);
   else onError(reported);
 };

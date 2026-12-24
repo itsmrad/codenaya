@@ -26,6 +26,7 @@ import {
   LockIcon,
   KeyRoundIcon,
   PowerOffIcon,
+  EraserIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -51,6 +52,8 @@ import {
   usePreviewDevice,
   type PreviewDevice,
 } from "@/features/sandbox-preview/components/preview-device-toggle";
+import { PreviewFrame, PreviewZoomMenu } from "@/features/sandbox-preview/components/preview-zoom";
+import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
 import { buildFlatFileList, hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
@@ -143,6 +146,8 @@ const AUTO_FIX_WINDOW_MS = 2 * 60_000;
  * server don't start against a burst of writes. The run's end boots it anyway.
  */
 const FIRST_BOOT_QUIET_MS = 2000;
+/** How long the preview has to say it cleared its saved data. */
+const CLEAR_DATA_TIMEOUT_MS = 5000;
 
 /** What the collapsed terminal shows until the engine writes its first line. */
 const stripPlaceholder = (building: boolean, isLoading: boolean) => {
@@ -186,6 +191,7 @@ export const PreviewView = ({
   const [refreshKey, setRefreshKey] = useState(0);
   const refreshKeyRef = useRef(refreshKey);
   const [device, setDevice] = usePreviewDevice();
+  const [zoom, setZoom] = useState<PreviewZoom>(1);
   
   // URL dictates isolation mode via next.config.ts conditional headers
   const engineParam = searchParams.get("engine") as PreviewEngine | null;
@@ -264,16 +270,36 @@ export const PreviewView = ({
   // and runtime errors and Vite overlay errors (#497) posted by the bridge
   // script injected into the preview.
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const sendSelectMode = useCallback(() => {
+  const postToPreview = useCallback((kind: "select:on" | "select:off" | "data:clear") => {
     const origin = previewTargetOrigin(previewUrl);
     if (!origin) return;
     iframeRef.current?.contentWindow?.postMessage({
       source: PREVIEW_MESSAGE_SOURCE,
       version: PREVIEW_PROTOCOL_VERSION,
-      kind: selecting ? "select:on" : "select:off",
+      kind,
     }, origin);
-  }, [previewUrl, selecting]);
+  }, [previewUrl]);
+  const sendSelectMode = useCallback(
+    () => postToPreview(selecting ? "select:on" : "select:off"),
+    [postToPreview, selecting],
+  );
   useEffect(sendSelectMode, [sendSelectMode]);
+  // The app is another origin, so only its bridge can clear what it saved. Set while waiting for it.
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopWaitingForClear = useCallback(() => {
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    clearTimer.current = null;
+  }, []);
+  useEffect(() => stopWaitingForClear, [previewUrl, stopWaitingForClear]);
+  const clearDataAndReload = () => {
+    stopWaitingForClear();
+    // A preview started before this bridge, or one that can't verify this page, never answers.
+    clearTimer.current = setTimeout(() => {
+      clearTimer.current = null;
+      toast.error("Couldn't clear this app's saved data. Restart the preview and try again.");
+    }, CLEAR_DATA_TIMEOUT_MS);
+    postToPreview("data:clear");
+  };
   const [runtimeError, setRuntimeError] = useState<AppError | null>(null);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -290,11 +316,19 @@ export const PreviewView = ({
           onElementPicked();
         },
         () => setSelectChosen(false),
+        (failed) => {
+          // Only when asked: the app can't make the IDE reload it.
+          if (!clearTimer.current) return;
+          stopWaitingForClear();
+          if (failed) toast.warning("Reloaded, but some saved data couldn't be cleared");
+          else toast.success("Cleared saved data. Server-set cookies and the browser cache stay.");
+          setRefreshKey((key) => key + 1);
+        },
       );
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [previewUrl, onElementPicked]);
+  }, [previewUrl, onElementPicked, stopWaitingForClear]);
   // An edit or a reload may have fixed it; the bridge reports it again if not.
   const [runtimeErrorScope, setRuntimeErrorScope] = useState({ files, previewUrl, refreshKey });
   if (
@@ -577,6 +611,7 @@ export const PreviewView = ({
       previewUrl={previewUrl}
       refreshKey={refreshKey}
       device={device}
+      zoom={zoom}
       restart={restart}
       errorKind={errorKind}
       onUseWebContainer={() => switchEngine("webcontainer")}
@@ -695,6 +730,14 @@ export const PreviewView = ({
               <DropdownMenuContent align="start">
                 <DropdownMenuGroup>
                   <DropdownMenuItem
+                    disabled={status !== "running" || !previewUrl}
+                    onSelect={clearDataAndReload}
+                    title="Clears the app's local storage, databases, caches and script cookies, then reloads. Cookies set by its server stay."
+                  >
+                    <EraserIcon />
+                    Clear saved data and reload
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
                     disabled={isLoading}
                     onSelect={restart}
                     title={`Restart ${activeEngine}`}
@@ -733,6 +776,7 @@ export const PreviewView = ({
             disabled={status !== "running"}
             onActiveChange={setSelectChosen}
           />
+          <PreviewZoomMenu zoom={zoom} disabled={!previewUrl} onChange={setZoom} />
         </div>
 
         {/* A phone-width panel is already a phone-sized frame. */}
@@ -862,6 +906,7 @@ const PreviewContent = ({
   previewUrl,
   refreshKey,
   device,
+  zoom,
   restart,
   errorKind,
   onUseWebContainer,
@@ -885,6 +930,7 @@ const PreviewContent = ({
   previewUrl: string | null | undefined;
   refreshKey: number;
   device: PreviewDevice;
+  zoom: PreviewZoom;
   restart: () => void;
   errorKind: SandboxErrorKind | null;
   onUseWebContainer: () => void;
@@ -984,23 +1030,25 @@ const PreviewContent = ({
     )}
 
     {previewUrl && (
-      <div className="size-full flex justify-center bg-muted/30">
-        <iframe
-          ref={iframeRef}
-          key={refreshKey}
-          src={previewUrl}
-          className="h-full w-full max-w-full border-0 bg-background data-[framed=true]:border-x data-[framed=true]:border-border/50"
-          style={{ width: PREVIEW_DEVICE_WIDTHS[device] ?? undefined }}
-          data-framed={device !== "desktop"}
-          title="Preview"
-          // Covered: out of reach of keyboard and screen readers, but still
-          // mounted so its bridge reports errors.
-          inert={Boolean(building)}
-          onLoad={onPreviewLoad}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-          allow="cross-origin-isolated"
-        />
-      </div>
+      <PreviewFrame deviceWidth={PREVIEW_DEVICE_WIDTHS[device]} zoom={zoom}>
+        {(style) => (
+          <iframe
+            ref={iframeRef}
+            key={refreshKey}
+            src={previewUrl}
+            className="h-full w-full max-w-full border-0 bg-background data-[framed=true]:border-x data-[framed=true]:border-border/50"
+            style={style}
+            data-framed={device !== "desktop"}
+            title="Preview"
+            // Covered: out of reach of keyboard and screen readers, but still
+            // mounted so its bridge reports errors.
+            inert={Boolean(building)}
+            onLoad={onPreviewLoad}
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+            allow="cross-origin-isolated"
+          />
+        )}
+      </PreviewFrame>
     )}
 
     {errorBanner}

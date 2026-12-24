@@ -59,3 +59,34 @@ it("asks whether the preview still runs when its frame loads again, not on its f
   await loadFrame();
   expect(checkRunning).toHaveBeenCalledOnce();
 });
+
+it("reloads only once the app says it cleared its saved data", async () => {
+  await render("https://app.example");
+  const app = { postMessage: vi.fn() };
+  const frame = () => document.querySelector("iframe")!;
+  const first = frame();
+  Object.defineProperty(first, "contentWindow", { value: app });
+  const cleared = () => act(async () => {
+    const event = new MessageEvent("message", {
+      data: { source: "codenaya-preview", version: 1, kind: "data:cleared", failed: false },
+      origin: "https://app.example",
+    });
+    Object.defineProperty(event, "source", { value: app });
+    window.dispatchEvent(event);
+  });
+
+  // Unasked: the app can't make the IDE reload it.
+  await cleared();
+  expect(frame()).toBe(first);
+
+  await act(async () => {
+    document.querySelector('[aria-label="Refresh options"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) => one.textContent === "Clear saved data and reload")!;
+  await act(async () => item.click());
+  expect(app.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:clear" }), "https://app.example");
+  expect(frame()).toBe(first);
+
+  await cleared();
+  expect(frame()).not.toBe(first);
+});
