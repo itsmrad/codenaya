@@ -7,8 +7,8 @@ import { revealTheme } from "@/lib/reveal-theme";
 
 /**
  * The landing page's own light/dark choice, separate from the app theme so it
- * never changes the dashboard or the IDE. Light until the visitor toggles it;
- * remembered in this browser.
+ * never changes the dashboard or the IDE. It follows the visitor's local time,
+ * dark at night, until they toggle it; that choice is remembered in this browser.
  */
 type LandingTheme = "light" | "dark";
 
@@ -26,13 +26,20 @@ const subscribe = (onChange: () => void) => {
   };
 };
 
-// Storage can throw (private mode, blocked site data); fall back to light.
+/** Night where the visitor is, by their device's time zone: no location lookup or permission. LandingThemeScript repeats these hours. */
+const byClock = (): LandingTheme => {
+  const hour = new Date().getHours();
+  return hour >= 20 || hour < 5 ? "dark" : "light";
+};
+
+// Storage can throw (private mode, blocked site data); fall back to the clock.
 const read = (): LandingTheme => {
   if (unsaved) return unsaved;
   try {
-    return localStorage.getItem(STORAGE_KEY) === "dark" ? "dark" : "light";
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return stored === "dark" || stored === "light" ? stored : byClock();
   } catch {
-    return "light";
+    return byClock();
   }
 };
 
@@ -42,7 +49,9 @@ export const useLandingTheme = () => {
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
     try {
-      localStorage.setItem(STORAGE_KEY, next);
+      // Back to what the clock shows: follow the clock again.
+      if (next === byClock()) localStorage.removeItem(STORAGE_KEY);
+      else localStorage.setItem(STORAGE_KEY, next);
       unsaved = undefined;
     } catch {
       unsaved = next;
@@ -54,7 +63,7 @@ export const useLandingTheme = () => {
 };
 
 /**
- * Applies a stored dark choice before the first paint, on the element it sits in.
+ * Applies a stored choice, or the visitor's night, before the first paint, on the element it sits in.
  * React never runs a script it renders in the browser, and warns about one unless it is a data block.
  */
 export const LandingThemeScript = () => (
@@ -62,7 +71,7 @@ export const LandingThemeScript = () => (
     type={typeof window === "undefined" ? undefined : "text/plain"}
     suppressHydrationWarning
     dangerouslySetInnerHTML={{
-      __html: `try{if(localStorage.getItem("${STORAGE_KEY}")==="dark")document.currentScript.parentElement.classList.replace("light","dark")}catch{}`,
+      __html: `{let t,h=new Date().getHours();try{t=localStorage.getItem("${STORAGE_KEY}")}catch{}if(t==="dark"||t!=="light"&&(h>=20||h<5))document.currentScript.parentElement.classList.replace("light","dark")}`,
     }}
   />
 );
