@@ -28,12 +28,12 @@ export const EditorView = ({ projectId }: { projectId: Id<"projects"> }) => {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="flex items-center">
+      <div className="flex shrink-0 items-center">
         <TopNavigation projectId={projectId} />
       </div>
       {activeTabId && <FileBreadcrumbs projectId={projectId} />}
       <div className="flex-1 min-h-0 bg-background">
-        {!activeFile && <EditorEmptyState projectId={projectId} />}
+        {(!activeTabId || activeFile === null) && <EditorEmptyState projectId={projectId} />}
         {isActiveFileText && activeFile && (
           <FileEditor key={activeFile._id} file={activeFile} sessions={sessions} />
         )}

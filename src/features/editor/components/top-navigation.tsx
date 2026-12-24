@@ -8,7 +8,7 @@ import { useEditor } from "../hooks/use-editor";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
-import { FileTypeIcon } from "@/components/file-type-icon";
+import { underlineTabClassName } from "@/components/ui/tabs";
 import { XIcon } from "lucide-react";
 
 const Tab = ({
@@ -37,43 +37,27 @@ const Tab = ({
   const fileName = file?.name ?? "Loading...";
 
   return (
-    <div
-      className={cn(
-        "flex items-center gap-1.5 h-8 pl-3 pr-1.5 text-muted-foreground group transition-all duration-200 select-none shrink-0",
-        "rounded-md text-sm font-medium",
-        isActive
-          ? "bg-muted text-foreground shadow-sm ring-1 ring-border/50 border border-transparent"
-          : "hover:bg-muted/50 hover:text-foreground"
-      )}
-    >
+    <div className="group relative flex shrink-0 items-center text-[13.5px]">
       <button
         type="button"
         aria-current={isActive ? "true" : undefined}
         onClick={() => setActiveTab(fileId)}
         onDoubleClick={() => openFile(fileId, { pinned: true })}
-        className="flex items-center gap-2 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
+        className={cn(underlineTabClassName, "gap-2 px-2.5 after:inset-x-2.5", !isActive && "font-medium", isPreview && "italic")}
       >
-        {file === undefined ? (
-          <Spinner className="text-ring" />
-        ) : (
-          <FileTypeIcon fileName={fileName} autoAssign className="size-4" />
-        )}
-        <span
-          className={cn(
-            "text-sm whitespace-nowrap",
-            isPreview && "italic"
-          )}
-        >
-          {fileName}
-        </span>
+        {file === undefined && <Spinner className="text-ring" />}
+        {fileName}
       </button>
       <button
         type="button"
         aria-label={`Close ${fileName}`}
         onClick={() => closeTab(fileId)}
         className={cn(
-          "p-0.5 rounded-sm hover:bg-muted-foreground/20 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring transition-opacity cursor-pointer [@media(hover:none)]:opacity-100",
-          isActive && "opacity-100"
+          "grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-opacity outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:h-full pointer-coarse:w-9",
+          isActive
+            ? "mr-1 -ml-1.5"
+            // Over the end of the name until it is needed, so the tabs stand close together.
+            : "absolute right-0 bg-background opacity-0 group-hover:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:-ml-2 [@media(hover:none)]:opacity-100"
         )}
       >
         <XIcon className="size-3.5" />
@@ -89,11 +73,13 @@ export const TopNavigation = ({
 }) => {
   const { openTabs } = useEditor(projectId);
 
+  if (openTabs.length === 0) return null;
+
   return (
-    <ScrollArea className="flex-1">
+    <ScrollArea className="min-w-0 flex-1">
       {/* Not a tablist: each file pairs a select button with a close button,
           and a tablist may only hold tabs (#265). */}
-      <nav aria-label="Open files" className="bg-background flex items-center h-12 px-2 gap-2 border-b border-border/40">
+      <nav aria-label="Open files" className="flex h-11 border-b pl-[11px] md:h-[37px]">
         {openTabs.map((fileId) => (
           <Tab
             key={fileId}

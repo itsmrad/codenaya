@@ -148,7 +148,7 @@ export const CodeEditor = ({
     // stack above them. `!` because CodeMirror's unlayered styles beat Tailwind's.
     <div
       ref={editorRef}
-      className="isolate size-full pl-4 bg-background data-narrow:[&_.cm-minimap-gutter]:hidden!"
+      className="isolate size-full bg-background data-narrow:[&_.cm-minimap-gutter]:hidden!"
     />
   );
 };
