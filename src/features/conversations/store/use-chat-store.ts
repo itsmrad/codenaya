@@ -34,7 +34,7 @@ interface ChatStore {
   /** The chat is sending a message (typed or queued); mirrored from its pending state. */
   sendPending: boolean;
   /** The chat picked in each project. Here, not in the panel, which remounts when the window crosses the compact width. */
-  selectedConversations: Record<string, Id<"conversations">>;
+  selectedConversations: Partial<Record<string, Id<"conversations">>>;
   selectConversation: (projectId: string, conversationId: Id<"conversations">) => void;
 }
 
