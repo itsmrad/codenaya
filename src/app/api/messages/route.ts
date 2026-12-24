@@ -35,6 +35,8 @@ const requestSchema = z.object({
   source: z.literal("fix").optional(),
   // During this chat's run: read by it at its next turn, or sent after it. Without it, after (ADR 0020).
   delivery: z.enum(DELIVERIES).optional(),
+  // An earlier request run again: this one takes its place, and that of everything after it. See convex/rerun.ts.
+  replace: z.object({ messageId: z.string(), checkpointId: z.string().nullable(), lastSeenId: z.string() }).optional(),
 });
 
 export async function POST(request: Request) {

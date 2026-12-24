@@ -76,6 +76,7 @@ import type * as projects from "../projects.js";
 import type * as promoClaims from "../promoClaims.js";
 import type * as pushSend from "../pushSend.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
+import type * as rerun from "../rerun.js";
 import type * as runQuestions from "../runQuestions.js";
 import type * as runReports from "../runReports.js";
 import type * as runtimeHandles from "../runtimeHandles.js";
@@ -167,6 +168,7 @@ declare const fullApi: ApiFromModules<{
   promoClaims: typeof promoClaims;
   pushSend: typeof pushSend;
   pushSubscriptions: typeof pushSubscriptions;
+  rerun: typeof rerun;
   runQuestions: typeof runQuestions;
   runReports: typeof runReports;
   runtimeHandles: typeof runtimeHandles;

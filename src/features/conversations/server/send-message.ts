@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { NextResponse } from "next/server";
 
 import { convex } from "@/lib/convex-client";
@@ -20,6 +21,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
 import { type MessageMode, PLAN_MODE } from "../plan-mode";
+import { RERUN_REFUSALS } from "../rerun";
 import type { SelectedElement } from "../selected-elements";
 import { swarmOffResponse } from "./swarm-off";
 
@@ -73,9 +75,11 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   source?: "fix";
   /** During this chat's run: goes into its work, or waits for its end (the default). */
   delivery?: Delivery;
+  /** The earlier request this one takes the place of, as the user saw the chat. */
+  replace?: { messageId: string; checkpointId: string | null; lastSeenId: string };
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
-  const { conversationId, message, model, images, elements, mode, source, delivery } = input;
+  const { conversationId, message, model, images, elements, mode, source, delivery, replace } = input;
 
   if (detectCredential(message).detected) {
     return NextResponse.json(
@@ -168,6 +172,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       ...(source ? { source } : {}),
       ...(delivery === "steer" ? { steer: true } : {}),
       ...(queued ? { queued } : {}),
+      ...(replace ? { replace } : {}),
       ...started,
     });
 
@@ -231,6 +236,10 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
     });
   } catch (error) {
     await promoRun.refund();
+    // Its files don't fit in a checkpoint any more; the transaction changed nothing.
+    if (replace && error instanceof ConvexError && error.data?.code === "LIMIT_EXCEEDED") {
+      return NextResponse.json(RERUN_REFUSALS.tooLarge, { status: 409 });
+    }
     throw error;
   }
 }
@@ -247,5 +256,9 @@ const notStarted = (sent: (typeof api.messageQueue.send)["_returnType"]) => {
       return NextResponse.json({ error: QUEUE_FULL_ERROR, code: "queue_full" }, { status: 409 });
     case "gone":
       return queueChanged();
+    case "busy":
+    case "changed":
+    case "tooFar":
+      return NextResponse.json(RERUN_REFUSALS[sent.state], { status: 409 });
   }
 };
