@@ -1030,6 +1030,37 @@ it("stays in the chosen chat when the window's width mounts the panel elsewhere"
   expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
 });
 
+it("comes back to the chosen chat after a reload, and to the newest when that one is gone", async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+  });
+  chat.conversations = [{ _id: "c1", title: "Chat" }, { _id: "c2", title: "Older" }];
+  await render();
+  await openConversation("Older");
+  const reload = async () => {
+    await act(async () => root.render(null));
+    useChatStore.setState({ selectedConversations: {} });
+    await render();
+  };
+  await reload();
+  await type("for the older chat");
+  expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+
+  chat.conversations = [{ _id: "c1", title: "Chat" }];
+  await reload();
+  await type("for the newest chat");
+  expect(readChatDraft(DRAFT).text).toBe("for the newest chat");
+});
+
+it("opens the newest chat for a link to one that isn't this project's", async () => {
+  await act(async () => useChatStore.getState().selectConversation("p1", "elsewhere" as Id<"conversations">));
+  await type("hello");
+  expect(readChatDraft(DRAFT).text).toBe("hello");
+});
+
 it("does not draw the messages again when a file is opened", async () => {
   const before = chat.renders;
   await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));

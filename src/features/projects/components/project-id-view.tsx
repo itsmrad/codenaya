@@ -70,6 +70,8 @@ import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
 import { EnvVarsDialog } from "./env-vars-dialog";
 import { useDownloadZip } from "../hooks/use-download-zip";
+import { useLinkedChat } from "../hooks/use-linked-chat";
+import { usePaneShare } from "../hooks/use-pane-share";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
 import { useProject } from "../hooks/use-projects";
@@ -293,6 +295,9 @@ export const ProjectIdView = ({
     setSelectedView("chat");
     if (firstBuild) setViewPickedDuringBuild(true);
   }, [isCompact, firstBuild]);
+  useLinkedChat(projectId, useCallback(() => {
+    if (isCompact) setSelectedView("chat");
+  }, [isCompact]));
   const [explorerView, setExplorerView] = useState("files");
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
@@ -326,6 +331,7 @@ export const ProjectIdView = ({
   const [envVarsOpen, setEnvVarsOpen] = useState(false);
   const zipExport = useDownloadZip(projectId);
   const { isHidden: isChatHidden, setHidden: setChatHidden } = useChatPanelStore();
+  const explorerPane = usePaneShare(projectId, "explorerShare", [DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]);
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
@@ -668,12 +674,13 @@ export const ProjectIdView = ({
             "absolute inset-0 flex transition-none",
             activeView !== "editor" && "invisible"
           )}
+          onDoubleClick={isMobile ? undefined : explorerPane.onDoubleClick}
         >
           {/* Phones stack the explorer above the editor. */}
           <Allotment
             key={isMobile ? "stacked" : "side-by-side"}
             vertical={isMobile}
-            defaultSizes={isMobile ? STACKED_SIZES : [DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]}
+            {...(isMobile ? { defaultSizes: STACKED_SIZES } : explorerPane.panes)}
           >
             <Allotment.Pane
               snap

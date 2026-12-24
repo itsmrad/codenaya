@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ideSessionKey, loadIdeSession, restorableTabs, saveIdeSession } from "./ide-session";
+import {
+  ideLayoutKey,
+  ideSessionKey,
+  loadIdeLayout,
+  loadIdeSession,
+  restorableTabs,
+  saveIdeLayout,
+  saveIdeSession,
+} from "./ide-session";
 
 const memoryStorage = () => {
   const store = new Map<string, string>();
@@ -52,5 +60,45 @@ describe("IDE session (#315)", () => {
       activeTabId: "f1",
     });
     expect(restorableTabs(session, new Set())).toEqual({ openTabs: [], activeTabId: null });
+  });
+});
+
+describe("IDE layout", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("saves one part without losing the others or the session, separately per project", () => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    saveIdeSession("a", { view: "preview", openTabs: ["f1"], activeTabId: "f1" });
+    expect(loadIdeLayout("a")).toEqual({});
+
+    saveIdeLayout("a", { chatShare: 0.4, chatId: "c1" });
+    saveIdeLayout("a", { chatHidden: true });
+    saveIdeLayout("a", { explorerShare: 0.2, chatId: "c2" });
+
+    expect(loadIdeLayout("a")).toEqual({ chatShare: 0.4, chatHidden: true, explorerShare: 0.2, chatId: "c2" });
+    expect(loadIdeLayout("b")).toEqual({});
+    expect(loadIdeSession("a")).toEqual({ view: "preview", openTabs: ["f1"], activeTabId: "f1" });
+  });
+
+  it("ignores what it can't use, part by part", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    for (const raw of ["not json", "null", "7", '"text"', '{"chatId":7,"chatHidden":"yes","chatShare":400,"explorerShare":-1}']) {
+      storage.setItem(ideLayoutKey("p"), raw);
+      expect(loadIdeLayout("p")).toEqual({});
+    }
+    storage.setItem(ideLayoutKey("p"), '{"chatId":"c1","chatShare":0,"explorerShare":null}');
+    expect(loadIdeLayout("p")).toEqual({ chatId: "c1" });
+  });
+
+  it("does nothing, and loads nothing, when storage is unavailable", () => {
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
+    expect(() => saveIdeLayout("p", { chatHidden: true })).not.toThrow();
+    expect(loadIdeLayout("p")).toEqual({});
   });
 });

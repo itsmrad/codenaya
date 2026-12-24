@@ -96,6 +96,7 @@ import {
   dismissNoteProposal,
   isNoteProposalDismissed,
 } from "@/features/projects/utils/note-proposals";
+import { loadIdeLayout } from "@/features/projects/utils/ide-session";
 import { looksLikeLastingPreference } from "@/features/projects/notes";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
@@ -160,7 +161,9 @@ export const ConversationSidebar = ({
     ? resolveCatalogModel(platform, agentModel.modelId).vision
     : !modelKey || modelAcceptsImages(agentModel.modelId, modelKey);
   const visionSwitch = acceptsImages ? undefined : visionSwitchTarget(agentModel, platform, modelKey);
-  const selectedConversationId = useChatStore((state) => state.selectedConversations[projectId]) ?? null;
+  // Picked in this visit, or the one before it.
+  const [savedConversationId] = useState(() => loadIdeLayout(projectId).chatId);
+  const pickedConversationId = useChatStore((state) => state.selectedConversations[projectId]) ?? savedConversationId;
   const selectConversation = useChatStore((state) => state.selectConversation);
   const [
     pastConversationsOpen,
@@ -193,7 +196,8 @@ export const ConversationSidebar = ({
   const conversations = useConversations(projectId);
 
   const activeConversationId =
-    selectedConversationId ?? conversations?.[0]?._id ?? null;
+    // One that is gone, or came in a link and isn't this project's, falls back to the newest.
+    (conversations?.find(({ _id }) => _id === pickedConversationId) ?? conversations?.[0])?._id ?? null;
 
   const activeConversation = useConversation(activeConversationId);
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
