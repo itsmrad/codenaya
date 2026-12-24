@@ -20,8 +20,9 @@ export const cleanTable: DesignKit = {
   sample: { about: "a shop's orders", topic: /\b(?:order|shop|shipping|warehouse)/i, names: ["To pack", "Mark as packed"] },
   code: `${SIDEBAR}
 
-// src/components/order-table.tsx
+// src/components/order-table.tsx: on phones the state stands under the name
 const STATES = { "To pack": "bg-field-1", Late: "bg-field-2", "On its way": "bg-field-3", Delivered: "bg-field-4" };
+const State = ({ state, className }: { state: keyof typeof STATES; className?: string }) => <span className={cn("rounded-lg px-3 py-1 text-[15px] font-semibold whitespace-nowrap text-field-foreground", STATES[state], className)}>{state}</span>;
 type Order = { id: string; name: string; detail: string; state: keyof typeof STATES; due: string; total: string };
 export function OrderTable({ orders, onPacked }: { orders: Order[]; onPacked: (ids: string[]) => void }) {
   const [tab, setTab] = useState<string>("All"), [search, setSearch] = useState(""), [ticked, setTicked] = useState<string[]>([]);
@@ -37,13 +38,13 @@ export function OrderTable({ orders, onPacked }: { orders: Order[]; onPacked: (i
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search orders" placeholder="Search" className="h-11 rounded-xl bg-secondary px-4 placeholder:text-muted-foreground max-md:w-full md:ml-auto md:w-64" />
       </div>
       <table className="w-full text-left">
-        <thead className="text-[15px] text-muted-foreground"><tr><th className="w-10 py-3"><span className="sr-only">Pick</span></th><th className="font-medium">Customer</th><th className="font-medium">State</th><th className="font-medium max-md:hidden">Due</th><th className="text-right font-medium">Total</th></tr></thead>
+        <thead className="text-[15px] text-muted-foreground"><tr><th className="w-10 py-3"><span className="sr-only">Pick</span></th><th className="font-medium max-md:pl-3">Customer</th><th className="font-medium max-md:hidden">State</th><th className="font-medium max-md:hidden">Due</th><th className="text-right font-medium">Total</th></tr></thead>
         <tbody>
           {shown.map(({ id, name, detail, state, due, total }) => (
             <tr key={id} className="h-16 border-t border-border hover:bg-secondary/50">
               <td><input type="checkbox" aria-label={"Pick " + name} checked={ticked.includes(id)} onChange={() => setTicked(ticked.includes(id) ? ticked.filter((other) => other !== id) : [...ticked, id])} className="block size-5 accent-primary" /></td>
-              <td><b className="font-semibold">{name}</b><span className="block text-sm text-muted-foreground">{detail}</span></td>
-              <td><span className={cn("rounded-lg px-3 py-1 text-[15px] font-semibold whitespace-nowrap text-field-foreground", STATES[state])}>{state}</span></td>
+              <td className="max-md:w-full max-md:max-w-0 max-md:px-3 max-md:py-3"><b className="block truncate font-semibold">{name}</b><span className="block truncate text-sm text-muted-foreground">{detail}</span><State state={state} className="mt-2 inline-block md:hidden" /></td>
+              <td className="max-md:hidden"><State state={state} /></td>
               <td className="max-md:hidden">{due}</td><td className="text-right tabular-nums">{total}</td>
             </tr>
           ))}

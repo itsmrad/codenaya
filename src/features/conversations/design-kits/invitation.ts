@@ -15,10 +15,10 @@ export const invitation: DesignKit = {
   radius: "1.5rem",
   rules: [
     "First screen: names at the left, the drawing at the right down to the bottom edge, no header and no menu. On phones the drawing stands under the button.",
-    "The drawing comes from this feast's own words: a cake that gets candles for a birthday, a harbour that gets boats for a wedding by the sea, a street that gets lit windows for a neighbours' evening. The still part is large and calm; the small thing is bright, bg-field-1 colour, and readable with two letters on it. The drawing may bring two or three colours of its own (leaves, wood, water).",
+    "The drawing comes from this feast's own words: balloons on strings over a birthday table, boats in the harbour for a wedding by the sea, lit windows for a neighbours' evening. The still part is large and calm; the small thing is bright and wide enough for two letters: never a candle or a flower stem. It lies on the still part or can float. The drawing may bring two or three colours of its own (leaves, wood, water).",
     "Every answer is saved in the app's data and shows up on the drawing at once. The page shows initials only; full names, food and refusals are for the hosts.",
     "Three bands: the ground, the day on bg-card, the answer on bg-field-1. No cards, 2px lines, round buttons.",
-    "Words are short and warm, as the hosts would say them. Dates, times and the place are real text, never part of the drawing.",
+    "Words are short and warm. Dates, times and the place are real text, never part of the drawing.",
     "Vary: what grows, what the joining word is (and, turns, for), what the second band tells (the day, the way there, what the money does).",
   ],
   sample: { about: "a wedding page", topic: /\b(?:wedding|married)/i, names: [] },
@@ -61,14 +61,14 @@ export function GrowingPicture({ label, guests, newest }: { label: string; guest
 function Still() {
   return (
     <g>
-      {/* DRAW HERE the large still part, x 40 to 660, from y 20 down to y 860: one outline people name at once, behind all SPOTS, in 2 or 3 near shades so that it stays calm */}
+      {/* DRAW HERE the large still part, x 40 to 660, from y 20 down to y 860: one outline people name at once, in 2 or 3 near shades so that it stays calm. Then set SPOTS to 20 places on it, 90 apart, where such a thing belongs */}
     </g>
   );
 }
 function Thing() {
   return (
     <g>
-      {/* DRAW HERE one small thing that sits on it, centred on 0,0, 66 to 76 wide and high: one closed outline, className="fill-field-1", one detail at its edge, the middle free for two letters */}
+      {/* DRAW HERE one small thing that sits on it, centred on 0,0, 66 to 76 wide and high, 60 wide where the letters stand: one closed outline, className="fill-field-1", one detail at its edge, the middle free for two letters */}
     </g>
   );
 }
