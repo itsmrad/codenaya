@@ -24,6 +24,8 @@ const SAMPLES: Record<string, string> = {
   "tool markup": `Before\n<tool_call>\n<invoke\n  name="x"\n  id="${ID}"\n>\n<parameter name="p">v</parameter>\n</invoke></tool_call>\nAfter <think>hm</think>, a <b>tag</b> and x < y.\n`,
   "unclosed markup": "Before <tool_call\nname a\n\nmore\n```js\na > b;\n```\nAfter > all.\n",
   "markup inside an id": `Opened j977re57j3<|x\n|>xkq2m8d4fz6t1vn0c5ab7e.\nMade (id: j977re57j3<|x\n|>xkq2m8d4fz6t1vn0c5ab7e).\n`,
+  "markup inside markup": "Ok <in<|x|>voke\nid=1\n>x\n",
+  "tags inside an id": "Opened j977re57j3<think></think>xkq2m8d4<|x\n|>fz6t1vn0c5ab7e.\n",
   "long words": `sha256 ${ID}${UNKNOWN_ID} of ${"0123456789abcdef".repeat(4)}\n${"x1".repeat(40)}`,
   "fence at the end of a line": "Use `[publish]` or `[publish] so```\nThen\n",
   suggestions: `- Built it.\n\n${BLOCK}\n`,
@@ -107,6 +109,13 @@ describe("partialReplyText", () => {
     expect(partialReplyText("Ok.\n<invoke\nname\n>\nNext.\n")).toBe("Ok.\n\nNext.");
     expect(partialReplyText("Ok.\n<|a\n")).toBe("Ok.");
     expect(partialReplyText(`Ok.\n<|${"a".repeat(65)}\n`)).toBe(`Ok.\n<|${"a".repeat(65)}`);
+  });
+
+  it("stays fast on a long run of backticks", () => {
+    const text = `${"`".repeat(32_000)}x\ny\n`;
+    const start = performance.now();
+    partialReplyText(text);
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("resolves ids with pathOf", () => {

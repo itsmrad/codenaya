@@ -2,7 +2,8 @@ import { CODE_BLOCK, MODEL_TOKEN_START, TOOL_MARKUP_START, sanitizeAgentText, st
 import { splitSuggestions } from "./suggestions";
 
 const SUGGESTIONS = /<suggestions>/i;
-const ENDS_IN_FENCE = /`{3,}[^`\n]*\n$/;
+// The lookbehind keeps a long run of backticks from being tried at every one.
+const ENDS_IN_FENCE = /(?<!`)`{3,}[^`\n]*\n$/;
 const MARKUP_START = /[<`[(]/;
 // A word may still become a document id, also joined to the text before a tag
 // that closes right in front of it. Half an emoji is not text.
