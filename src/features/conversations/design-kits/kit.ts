@@ -1,5 +1,8 @@
 import type { StyleTheme } from "../design-style";
 
+/** `dark` may be missing where the kit keeps one look. */
+export type KitTheme = Pick<StyleTheme, "light" | "fields"> & Partial<Pick<StyleTheme, "dark">>;
+
 /** One design as code to build from. Each kit is one file next to this one. */
 export type DesignKit = {
   /** What it looks like, for the model and the log. */
@@ -8,22 +11,23 @@ export type DesignKit = {
   asked?: RegExp;
   /** Words of the apps it suits; the kit with the most hits is taken. */
   subject: RegExp;
-  theme: StyleTheme;
+  /** Two or three, with the same number of fields; the project's id picks one. */
+  themes: KitTheme[];
   /** "one": a site that keeps its light tokens and has no switch. Left out: light and dark, as the system says. */
-  modes?: "one" | "dark first" | "own switch";
+  modes?: "one" | "dark first";
   /** Google Fonts name and weights: headings, then text when it is another face. */
   fonts: { heading: [string, number[]]; text?: [string, number[]] };
   /** The --radius token. */
   radius: string;
   /** Sizes, spacing and how to vary it: one rule per line. */
   rules: string[];
-  /** What the example data and drawings are about: no app may end up with them by copying. */
-  sample: string;
-  /** TSX of the parts that carry the look; no backticks, so it reads as is. */
+  /** What the example is about. `names` are its words in the code: an app off this `topic` must not hold them (see design-check). */
+  sample: { about: string; topic: RegExp; names: string[] };
+  /** TSX of the parts that carry the look; no backticks, so it reads as is. No drawings: a DRAW HERE comment says what to draw, since small models hand on any picture they see. */
   code: string;
 };
 
-/** One icon button; a kit with its own switch or a single look goes without. */
+/** One icon button; a kit with a single look goes without. */
 export const THEME_SWITCH = `// src/components/theme-switch.tsx: in the header, the only switch
 export function ThemeSwitch({ first }: { first: "light" | "dark" | "system" }) {
   const [dark, setDark] = useState(() => (localStorage.getItem("theme") ?? (first === "system" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : first)) === "dark");

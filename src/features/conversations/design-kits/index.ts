@@ -7,7 +7,7 @@ import { cleanTable } from "./clean-table";
 import { colourBlocks } from "./colour-blocks";
 import { drawnSite } from "./drawn-site";
 import { frontPage } from "./front-page";
-import { THEME_SWITCH, type DesignKit } from "./kit";
+import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
 import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
 import { photoMarket } from "./photo-market";
@@ -63,6 +63,9 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
   return choice[hash(seed) % choice.length];
 };
 
+/** One of the kit's palettes, so that two bakeries differ in colour too. */
+export const kitTheme = ({ themes }: DesignKit, seed: string) => themes[hash(`${seed}:colours`) % themes.length];
+
 /** `share` of `over` laid on `under`, both #RRGGBB. */
 const mix = (over: string, under: string, share: number) => {
   const [top, bottom] = [over, under].map((hex) => hex.slice(1).match(/../g)!.map((pair) => parseInt(pair, 16)));
@@ -70,8 +73,8 @@ const mix = (over: string, under: string, share: number) => {
 };
 
 /** The starter's token names with the kit's colours. */
-export const kitTokens = ({ theme }: DesignKit, mode: "light" | "dark"): Record<string, string> => {
-  const [ground, surface, text, quiet, accent, onAccent] = theme[mode];
+export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<string, string> => {
+  const [ground, surface, text, quiet, accent, onAccent] = theme[mode] ?? theme.light;
   const soft = mix(text, ground, 0.07);
   const line = mix(text, ground, 0.14);
   return {
@@ -92,38 +95,38 @@ const MODES = {
   one: "No theme switch and no dark mode: this site keeps the :root tokens.",
   both: 'Light and dark: ThemeSwitch in the header with first="system".',
   "dark first": 'Light and dark: ThemeSwitch in the header with first="dark".',
-  "own switch": "Light and dark: the switch below, saved in localStorage as a dark class on the html element; a first visit follows the system.",
 };
 
 const fontLine = (use: string, [name, weights]: [string, number[]]) =>
   `${use} ${name} ${weights.join(", ")} (Vite: @fontsource/${name.toLowerCase().replace(/ /g, "-")})`;
 
 /** Goes with the request: a small model follows what it read last, and the kit stands far above. */
-export const designKitNote = (name: DesignKitName | null) => {
+export const designKitNote = (name: DesignKitName | null, seed: string) => {
   if (!name) return "";
-  const { theme, fonts, sample }: DesignKit = DESIGN_KITS[name];
-  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${fonts.heading[0]}, then build the main screen from its components. Their sample (${sample}) is not my app: first list for yourself the things my app is about, then name and draw those instead. Change the look only where my own words ask for it.`;
+  const kit: DesignKit = DESIGN_KITS[name];
+  const theme = kitTheme(kit, seed);
+  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. The kit has no drawings; at each DRAW HERE comment draw those things yourself and remove the comment. Change the look only where my own words ask for it.`;
 };
 
 /** The prompt section with one kit, "" for none. */
-export const designKitSection = (name: DesignKitName | null) => {
+export const designKitSection = (name: DesignKitName | null, seed: string) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const { fonts } = kit;
-  // A site with one look only needs the dark tokens where a part of it stands on them.
-  const dark = kit.modes === "one" && !kit.code.includes('className="dark ') ? "" : `${block(".dark", kitTokens(kit, "dark"))}\n`;
-  const names = [...kit.theme.fields.map((_, index) => `field-${index + 1}`), "field-foreground"];
+  const theme = kitTheme(kit, seed);
+  const dark = theme.dark ? `${block(".dark", kitTokens(theme, "dark"))}\n` : "";
+  const names = [...theme.fields.map((_, index) => `field-${index + 1}`), "field-foreground"];
   return `
 
 <design_kit name="${name}">
 The design direction of this new app is decided: ${kit.look}. Do not write or name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
 Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
-2. Build the main screen from the components below, with the app's real names, data and drawings. Their sample is about ${kit.sample}: replace every name, text, glyph and drawing of it with ones from this app's own subject. Keep the sizes, spacing, field colours and few boxes. Add the imports.
+2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words. Every DRAW HERE comment is a place you fill with flat shapes of this app's own things; none may stay empty. Keep the sizes, spacing, field colours and few boxes. Add the imports. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button; a row puts its button under the text.
 3. Build the rest of the app in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):
-${block(":root", { radius: kit.radius, ...kitTokens(kit, "light") })}
+${block(":root", { radius: kit.radius, ...kitTokens(theme, "light") })}
 ${dark}In @theme inline add ${names.map((token) => `--color-${token}: var(--${token});`).join(" ")}
 Fields are flat areas and always carry text-field-foreground, in both modes.
 Fonts: ${fonts.text ? `${fontLine("headings", fonts.heading)} as --font-display; ${fontLine("text", fonts.text)} as --font-sans` : `${fontLine("everything", fonts.heading)} as --font-sans`}.

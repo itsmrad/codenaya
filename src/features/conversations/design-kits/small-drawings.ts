@@ -2,10 +2,14 @@ import { STYLE_THEMES } from "../design-style";
 import type { DesignKit } from "./kit";
 
 export const smallDrawings: DesignKit = {
-  look: "small drawings: blush ground, one deep raspberry panel with the thing of the moment drawn large, the rest of the week as small tiles with their own drawings, a check list beside it",
+  look: "small drawings: pale ground, one deep coloured panel with the thing of the moment drawn large, the rest of the week as small tiles with their own drawings, a check list beside it",
   asked: /\b(?:cute|friendly|cosy|cozy|warm|soft|hand-?drawn icons?)\b/gi,
   subject: /\b(?:recipes?|meals?|cook(?:ing|book)?|food|dinner|groceries|grocery|plants?|pets?|dogs?|cats?|family|kids?|babies|baby|chores?|household|wardrobe|outfits?|habits?|journal|mood|skincare|beauty)\b/gi,
-  theme: STYLE_THEMES.raspberry,
+  themes: [
+    STYLE_THEMES.raspberry,
+    { light: ["#FFF7E8", "#FFFFFF", "#2A1606", "#71583F", "#B23A00", "#FFFFFF"], dark: ["#221204", "#35200E", "#FFF0DB", "#D8B896", "#FFA45C", "#2A1302"], fields: ["#FFC93C", "#FF8F70", "#BFDDA0"] },
+    { light: ["#FFF9E3", "#FFFFFF", "#221A05", "#665B3B", "#221A05", "#FFD44A"], dark: ["#191405", "#2A230F", "#FFF5D1", "#C9BC8E", "#FFD44A", "#221A05"], fields: ["#FFD44A", "#FF9A76", "#F5B7C8"] },
+  ],
   fonts: { heading: ["Gabarito", [400, 500, 600, 700, 800]] },
   radius: "0.9375rem",
   rules: [
@@ -13,31 +17,29 @@ export const smallDrawings: DesignKit = {
     "The panel is rounded-[34px] bg-primary, about 400px high: label, h1 at clamp(42px,5vw,70px) font-extrabold leading-[0.95], one plain fact, one button in the inverse colours, the drawing at 340px on the right.",
     "Tiles are rounded-3xl bg-card with a drawing, no border or shadow. The check list has 28px boxes and 18px text.",
     "Drawings: seen from above or straight on, a 200 by 200 box, 3-5 flat colours, circles, ellipses and short paths, repeated around a centre with ring(). At least five different ones, one per kind of item, in one file.",
-    "Vary: what is drawn (plates, leaves, pets, shoes), the panel's colour and side, tiles as a row, a grid or a week strip.",
+    "Vary: the panel's colour and side, tiles as a row, a grid or a week strip.",
   ],
-  sample: "dinners for a week",
+  sample: { about: "a week of things to do", topic: /week/i, names: [] },
   code: `// src/components/drawings.tsx: one drawing per kind of item
-const ring = (count: number, radius: number, draw: (x: number, y: number, angle: number, key: number) => ReactNode) =>
+export const ring = (count: number, radius: number, draw: (x: number, y: number, angle: number, key: number) => ReactNode) =>
   Array.from({ length: count }, (_, key) => { const turn = (key / count) * Math.PI * 2; return draw(100 + radius * Math.cos(turn), 100 + radius * Math.sin(turn), (turn * 180) / Math.PI, key); });
-const DRAWINGS = {
-  tomato: <><circle cx="100" cy="100" r="62" fill="#E8432D" />{ring(7, 40, (x, y, _, key) => <g key={key}><circle cx={x} cy={y} r="15" fill="#FF8A6B" /><circle cx={x} cy={y} r="6" fill="#FFD9A0" /></g>)}{ring(3, 12, (x, y, angle, key) => <ellipse key={key} cx={x} cy={y} rx="15" ry="7" fill="#2E7D4F" transform={"rotate(" + angle + " " + x + " " + y + ")"} />)}</>,
-  egg: <><circle cx="100" cy="100" r="62" fill="#C8D96F" />{ring(9, 44, (x, y, angle, key) => <ellipse key={key} cx={x} cy={y} rx="19" ry="8" fill="#3E8E57" transform={"rotate(" + (angle + 50) + " " + x + " " + y + ")"} />)}<path d="M100 62c24-3 40 14 37 37s-15 38-38 37-37-17-36-39 14-32 37-35z" fill="#FFF9EC" /><circle cx="101" cy="99" r="18" fill="#FFB21F" /></>,
-  noodles: <><circle cx="100" cy="100" r="62" fill="#F2A541" /><path d="M52 92c18-20 34 18 52 0s32 16 44-2M54 112c18-20 34 18 52 0s30 14 40 0" fill="none" stroke="#FFE9B0" strokeWidth="7" strokeLinecap="round" /><circle cx="126" cy="72" r="19" fill="#FFF9EC" /><circle cx="126" cy="72" r="10" fill="#FF8A1F" /></>,
-} satisfies Record<string, ReactNode>;
-export type DrawingName = keyof typeof DRAWINGS;
-export function Drawing({ name, className }: { name: DrawingName; className?: string }) {
-  return <svg viewBox="0 0 200 200" aria-hidden="true" className={className}><circle cx="100" cy="100" r="96" fill="#FFF9F2" /><circle cx="100" cy="100" r="78" fill="none" stroke="#F0DACB" strokeWidth="3" />{DRAWINGS[name]}</svg>;
+// DRAW HERE: at least five, one per kind of item in this app, each 3 to 5 flat shapes (circle, ellipse, short path)
+// in a 200 by 200 box around 100,100. Colours var(--field-1) to var(--field-3), white and one dark tone.
+// ring(7, 40, (x, y, angle, key) => <circle key={key} cx={x} cy={y} r="12" fill="var(--field-1)" />) repeats a shape around the centre.
+const DRAWINGS: Record<string, ReactNode> = {};
+export function Drawing({ name, className }: { name: string; className?: string }) {
+  return <svg viewBox="0 0 200 200" aria-hidden="true" className={className}><circle cx="100" cy="100" r="96" className="fill-secondary" />{DRAWINGS[name]}</svg>;
 }
 
 // src/components/now-panel.tsx
-export function NowPanel({ when, title, fact, action, drawing, onAction }: { when: string; title: string; fact: string; action: string; drawing: DrawingName; onAction: () => void }) {
+export function NowPanel({ when, title, fact, action, drawing, onAction }: { when: string; title: string; fact: string; action: string; drawing: string; onAction: () => void }) {
   return (
     <section className="grid items-center gap-6 overflow-hidden rounded-[34px] bg-primary p-7 text-primary-foreground md:grid-cols-[1fr_340px] md:p-10">
       <div>
         <p className="text-lg font-medium">{when}</p>
         <h1 className="mt-3 mb-5 text-[clamp(42px,5vw,70px)] leading-[0.95] font-extrabold tracking-[-0.04em] text-balance">{title}</h1>
         <p className="text-lg font-medium">{fact}</p>
-        <button onClick={onAction} className="mt-6 h-12 rounded-[15px] bg-primary-foreground px-6 font-semibold whitespace-nowrap text-primary">{action}</button>
+        <button onClick={onAction} className="mt-6 inline-flex h-12 items-center gap-2 rounded-[15px] bg-primary-foreground px-6 font-semibold whitespace-nowrap text-primary">{action}</button>
       </div>
       <Drawing name={drawing} className="w-full max-md:mx-auto max-md:max-w-72" />
     </section>
@@ -45,7 +47,7 @@ export function NowPanel({ when, title, fact, action, drawing, onAction }: { whe
 }
 
 // src/components/tile-row.tsx: pressing a tile puts it in the panel
-export function TileRow({ items, picked, onPick }: { items: { id: string; label: string; title: string; drawing: DrawingName }[]; picked: string; onPick: (id: string) => void }) {
+export function TileRow({ items, picked, onPick }: { items: { id: string; label: string; title: string; drawing: string }[]; picked: string; onPick: (id: string) => void }) {
   return (
     <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {items.map(({ id, label, title, drawing }) => (

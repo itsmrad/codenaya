@@ -2,20 +2,24 @@ import { STYLE_THEMES } from "../design-style";
 import type { DesignKit } from "./kit";
 
 export const nightLime: DesignKit = {
-  look: "night lime: near-black ground, one lime accent, a very large number and one wide picture of the day, plain rows under it",
+  look: "night: near-black ground, one bright accent, a very large number and one wide picture of the day, plain rows under it",
   asked: /\b(?:dark (?:ui|look|design|and bold)|black and (?:green|lime)|neon|sleek)\b/gi,
   subject: /\b(?:gym|fitness|workouts?|training|runn(?:ing|er)|sports?|music|podcasts?|analytics|metrics|monitor(?:ing)?|crypto|trading|stocks?|servers?|developers?|api|timers?|focus|sleep|cars?|energy)\b/gi,
-  theme: STYLE_THEMES["night lime"],
+  themes: [
+    STYLE_THEMES["night lime"],
+    { light: ["#F6F4EE", "#FFFFFF", "#161410", "#5E594E", "#161410", "#FFB52E"], dark: ["#0D0C0A", "#1A1814", "#F6F2E8", "#ABA493", "#FFB52E", "#161410"], fields: ["#FFB52E", "#FF7A59", "#8ED6C0"] },
+    { light: ["#F7F3F1", "#FFFFFF", "#181312", "#635753", "#181312", "#FF9A85"], dark: ["#0E0C0C", "#1C1817", "#F8F0EE", "#B0A29E", "#FF7F66", "#1A0B08"], fields: ["#FF7F66", "#FFD34D", "#9ADCF2"] },
+  ],
   modes: "dark first",
   fonts: { heading: ["Onest", [400, 500, 600, 700]] },
   radius: "1.375rem",
   rules: [
     "Page: top bar, no sidebar, max-w-[1360px] px-6 md:px-11. The h1 is 56-84px, leading-[0.95], tracking-[-0.05em], and holds the live number in a sentence.",
-    "Under it one picture of the whole day at full width, straight on the ground, 260-300px high. Lime marks now and nothing else on the page except the main button.",
+    "Under it one picture of the whole day at full width, straight on the ground, 260-300px high. The accent marks now and nothing else on the page except the main button.",
     "Below: two columns, 1.5 to 1, gap-14, as rows with hairlines on the ground. At most one coloured field (coral) for the single thing that is wrong.",
-    "Vary: redraw the picture from the subject (plates on a barbell, a sound wave, a lap track, a rack of servers) and keep its logic: past solid, now lime, later quiet.",
+    "Vary: redraw the picture from the subject (plates on a barbell, a sound wave, a lap track, a rack of servers) and keep its logic: past solid, now in the accent, later quiet.",
   ],
-  sample: "sessions at a gym",
+  sample: { about: "sessions at a gym", topic: /gym|fitness|training|class/i, names: ["Left today", "Add a session"] },
   code: `// src/components/day-picture.tsx: one shape per hour, height is the amount
 export function DayPicture({ hours, now }: { hours: { label: string; value: number }[]; now: number }) {
   const top = Math.max(1, ...hours.map(({ value }) => value));
@@ -25,14 +29,14 @@ export function DayPicture({ hours, now }: { hours: { label: string; value: numb
         <span aria-hidden className="absolute inset-x-0 h-3.5 rounded-full bg-muted-foreground/50" />
         {hours.map(({ label, value }, index) => (
           <div key={label} style={{ height: Math.max(16, (value / top) * 100) + "%" }}
-            className={cn("relative grid flex-1 place-items-center rounded-xl text-sm font-bold tabular-nums md:text-base",
+            className={cn("relative grid min-w-0 flex-1 place-items-center rounded-xl text-sm font-bold tabular-nums md:text-base",
               index === now ? "bg-field-1 text-field-foreground" : index < now ? "bg-foreground text-background" : "bg-secondary text-foreground")}>
             {value}
           </div>
         ))}
       </div>
       <figcaption className="mt-3 flex gap-1 px-[4%] text-center text-sm text-muted-foreground md:gap-1.5">
-        {hours.map(({ label }, index) => <span key={label} className={cn("flex-1", index === now ? "font-bold text-foreground" : index % 2 ? "max-md:invisible" : "")}>{index === now ? "Now" : label}</span>)}
+        {hours.map(({ label }, index) => <span key={label} className={cn("min-w-0 flex-1", index === now ? "font-bold text-foreground" : index % 2 ? "max-md:invisible" : "")}>{index === now ? "Now" : label}</span>)}
       </figcaption>
     </figure>
   );
@@ -48,7 +52,7 @@ export function SessionList({ items, onBook, onAdd }: { items: { id: string; tim
         {items.map(({ id, time, name, who, left }) => (
           <li key={id} className="flex flex-wrap items-center gap-x-5 gap-y-2 py-4">
             <time className="w-16 text-[22px] font-bold tracking-tight tabular-nums">{time}</time>
-            <div className="min-w-0 flex-1"><h3 className="text-lg font-semibold">{name}</h3><p className="text-[15px] text-muted-foreground">{who}</p></div>
+            <div className="min-w-0 flex-1 basis-40"><h3 className="text-lg font-semibold">{name}</h3><p className="text-[15px] text-muted-foreground">{who}</p></div>
             <span className="font-semibold">{left ? left + " spots left" : "Full"}</span>
             {left > 0 && <Button variant="secondary" className="h-11 rounded-full px-5" onClick={() => onBook(id)}>Book</Button>}
           </li>

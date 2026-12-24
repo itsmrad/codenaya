@@ -781,7 +781,7 @@ export const processMessage = inngest.createFunction(
         return null;
       }
     });
-    const guidance = projectGuidance + designKitSection(designKit);
+    const guidance = projectGuidance + designKitSection(designKit, projectId);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -840,7 +840,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit)].filter(Boolean).join("\n\n");
+    const starterNote = policy ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message

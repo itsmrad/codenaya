@@ -2,10 +2,13 @@ import { STYLE_THEMES } from "../design-style";
 import type { DesignKit } from "./kit";
 
 export const colourBlocks: DesignKit = {
-  look: "colour blocks: white ground, very large headline, the data as one wall of flat coloured blocks sized by amount, a plain list beside it",
+  look: "colour blocks: light ground, very large headline, the data as one wall of flat coloured blocks sized by amount, a plain list beside it",
   asked: /\b(?:colou?rful|bold|vibrant|bright|flat colou?rs?|colou?r blocks?)\b/gi,
   subject: /\b(?:money|budget(?:ing|s)?|expenses?|spending|finance|savings?|habits?|planner|planning|tasks?|to-?dos?|projects?|kanban|goals?|study|courses?|notes?|time tracking|calendar|survey|polls?)\b/gi,
-  theme: STYLE_THEMES["paint box"],
+  themes: [
+    STYLE_THEMES["paint box"],
+    { light: ["#FFFAF2", "#F4EDE0", "#14120D", "#615A4C", "#14120D", "#FFFFFF"], dark: ["#100F0C", "#1E1C17", "#F8F3E8", "#AAA392", "#F8F3E8", "#14120D"], fields: ["#FF8FA8", "#FFB02E", "#8FD9B6", "#F6E27A", "#FF7A4D"] },
+  ],
   fonts: { heading: ["Schibsted Grotesk", [400, 500, 600, 700]] },
   radius: "1.25rem",
   rules: [
@@ -14,7 +17,7 @@ export const colourBlocks: DesignKit = {
     "Main button is an ink pill, h-11. Beside the wall: rows with hairlines and a small bar in the block's colour. Clicking a block filters the list and dims the others.",
     "Vary: change what the wall is (a week as seven columns, a shelf, a street of houses with height as amount), its proportions and which two field colours lead.",
   ],
-  sample: "a month of spending",
+  sample: { about: "a month of spending", topic: /money|budget|spend|expens|financ/i, names: [] },
   code: `// src/components/block-wall.tsx: area is the amount; the largest block takes its own column
 const FIELDS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4", "bg-field-5"];
 type Group = { id: string; name: string; amount: number };
@@ -59,7 +62,7 @@ export function EntryList({ title, entries, onAdd }: { title: string; entries: {
         ))}
       </ul>
       <form className="mt-4 flex gap-2 rounded-full bg-secondary p-1.5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) onAdd(text.trim()); setText(""); }}>
-        <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Add an entry" placeholder="Coffee 4.50" className="min-w-0 flex-1 rounded-full bg-transparent px-4 placeholder:text-muted-foreground" />
+        <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Add an entry" placeholder="Add an entry" className="min-w-0 flex-1 rounded-full bg-transparent px-4 placeholder:text-muted-foreground" />
         <Button className="h-11 rounded-full px-5">Add</Button>
       </form>
     </section>

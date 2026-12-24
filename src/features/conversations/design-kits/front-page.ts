@@ -1,15 +1,14 @@
 import type { DesignKit } from "./kit";
 
 export const frontPage: DesignKit = {
-  look: "front page: near-white paper, a wide serif masthead over a thick rule, one lead story with a photo, columns divided by hairlines, one red for sections",
+  look: "front page: light paper, a wide serif masthead over a thick rule, one lead story with a photo, columns divided by hairlines, one red for sections",
   asked: /\b(?:editorial|newspaper|magazine(?: style)?|broadsheet|print-?like)\b/gi,
   subject: /\b(?:news|newsletters?|blogs?|articles?|stories|journalis[mt]|magazine|essays?|writers?|reading list|press|publication|recipes blog|local paper)\b/gi,
-  theme: {
-    fits: "things to read",
-    light: ["#FFFDF8", "#FFFFFF", "#161411", "#615B52", "#B3261E", "#FFFFFF"],
-    dark: ["#141311", "#1E1C19", "#F5F1E8", "#ADA69A", "#FF8674", "#161411"],
-    fields: ["#FFD84A", "#F1E9DA"],
-  },
+  themes: [
+    { light: ["#FFFDF8", "#FFFFFF", "#161411", "#615B52", "#B3261E", "#FFFFFF"], fields: ["#FFD84A", "#F1E9DA"] },
+    { light: ["#FFF9F0", "#FFFFFF", "#17130F", "#655B50", "#9A3412", "#FFFFFF"], fields: ["#FFC7A8", "#F0E4D2"] },
+    { light: ["#FFE9DC", "#FFF6F0", "#1A1210", "#6A4F45", "#8E1B2E", "#FFFFFF"], fields: ["#FFD84A", "#F7D3C0"] },
+  ],
   modes: "one",
   fonts: { heading: ["Newsreader", [400, 500, 600, 700]], text: ["Public Sans", [400, 500, 600, 700]] },
   radius: "0rem",
@@ -19,7 +18,7 @@ export const frontPage: DesignKit = {
     "All stories are in the serif (font-display), with headlines from 26px; names, times and controls in the sans. Section names in the accent, no pills, cards or shadows.",
     "Vary: one column as a large number or a quote, the lead's side, a flat yellow strip for the newsletter. Real headlines with a fact in them.",
   ],
-  sample: "a harbour town's paper",
+  sample: { about: "a town's paper", topic: /news|paper/i, names: [] },
   code: `// src/components/masthead.tsx
 export function Masthead({ name, date, fact, sections, current, onSection }: { name: string; date: string; fact: string; sections: string[]; current: string; onSection: (section: string) => void }) {
   return (

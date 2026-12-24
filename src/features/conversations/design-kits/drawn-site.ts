@@ -5,7 +5,11 @@ export const drawnSite: DesignKit = {
   look: "drawn site: one flat scene from the subject fills the first screen edge to edge, a large serif line above it, the main action sits on the scene",
   asked: /\b(?:illustrat(?:ed|ions?)|drawn|storybook|whimsical|charming)\b/gi,
   subject: /\b(?:website|landing page|home ?page|restaurant|cafe|café|bakery|hotel|travel|trips?|tours?|trains?|camping|festival|events?|wedding|museum|farm|garden|portfolio|agency|non-?profit|charity)\b/gi,
-  theme: STYLE_THEMES["night pine"],
+  themes: [
+    STYLE_THEMES["night pine"],
+    { light: ["#FFF3E2", "#FFFAF1", "#2B130C", "#6B4E43", "#7A1F12", "#FFE3B0"], dark: ["#43150D", "#5E2417", "#FFF0DC", "#EBCBB5", "#FFC145", "#2B130C"], fields: ["#FFC145", "#FF8A5C", "#F2D3B0"] },
+    { light: ["#FBF3E1", "#FFFBF2", "#1C1A17", "#625A4C", "#1C1A17", "#FFCB3D"], dark: ["#1C1A17", "#302C26", "#FBF3E1", "#CFC5B0", "#FF7A4D", "#1D0A02"], fields: ["#FFCB3D", "#FF7A4D", "#CFE0B8"] },
+  ],
   modes: "one",
   fonts: { heading: ["Young Serif", [400]], text: ["Figtree", [400, 500, 600, 700]] },
   radius: "1.375rem",
@@ -16,14 +20,14 @@ export const drawnSite: DesignKit = {
     "Below: ruled rows (2px lines, serif names, 25px padding), wide margins, py-24 between sections, no cards.",
     "Vary: time of day, what the scene shows and where the action sits (a sign, a counter, a ticket). For a daytime subject use the light ground in the first screen.",
   ],
-  sample: "a night train",
+  sample: { about: "a traveller's site", topic: /travel|train|trip/i, names: [] },
   code: `// src/components/hero.tsx
-export function Hero({ children }: { children: ReactNode }) {
+export function Hero({ first, second, text, children }: { first: string; second: string; text: string; children: ReactNode }) {
   return (
     <section className="dark relative flex min-h-[900px] flex-col overflow-hidden bg-background text-foreground">
       <div className="mx-auto w-full max-w-7xl px-5 pt-32 md:px-11">
-        <h1 className="font-display text-[clamp(46px,7.3vw,104px)] leading-[0.98] tracking-[-0.035em]">Fall asleep in Paris.<br /><span className="text-field-1">Wake up in Vienna.</span></h1>
-        <p className="mt-5 max-w-xl text-xl text-muted-foreground">A bed, a door that locks, and fresh coffee before you arrive.</p>
+        <h1 className="font-display text-[clamp(46px,7.3vw,104px)] leading-[0.98] tracking-[-0.035em]">{first}<br /><span className="text-field-1">{second}</span></h1>
+        <p className="mt-5 max-w-xl text-xl text-muted-foreground">{text}</p>
       </div>
       <Scene />
       <div className="absolute inset-x-0 bottom-8 z-10 px-4">{children}</div>
@@ -31,30 +35,18 @@ export function Hero({ children }: { children: ReactNode }) {
   );
 }
 
-// Far, middle, near: each depth one flat tone. No strokes, no shading.
+// The frame is ready, the picture is yours: 25 to 50 flat shapes from this app's own subject.
 function Scene() {
   return (
     <svg viewBox="0 0 1440 470" preserveAspectRatio="xMidYMax slice" aria-hidden="true" className="mt-auto h-[470px] w-full">
-      <circle cx="1130" cy="84" r="70" className="fill-field-1" />
-      <path d="M0 250 190 120 330 215 520 70 720 235 880 150 1060 250 1240 130 1440 240V470H0z" className="fill-card" />
-      <path d="M520 70 575 116 540 128 512 112 474 104z" className="fill-foreground" />
-      <path d="M0 300C200 230 330 300 540 270s360-40 520 0 260-10 380-20V470H0z" fill="#28624E" />
-      <path d="M470 236l34-26 34 26v34h-68z" className="fill-background" /><path d="M484 242h13v13h-13zM510 242h13v13h-13z" className="fill-field-1" />
-      <rect y="372" width="1440" height="98" fill="#0C231C" />
-      <g className="motion-safe:animate-[ride_1.1s_ease-in-out_infinite_alternate]">
-        {[0, 1, 2, 3].map((car) => (
-          <g key={car} transform={"translate(" + (car * 292 - 38) + " 284)"}>
-            <rect width="284" height="80" rx="9" className="fill-primary" /><rect y="58" width="284" height="8" className="fill-foreground" />
-            {[22, 76, 130, 184].map((x) => <rect key={x} x={x} y="16" width="42" height="30" rx="6" className={(car + x) % 3 ? "fill-field-1" : "fill-background"} />)}
-            <circle cx="32" cy="82" r="9" className="fill-foreground" /><circle cx="252" cy="82" r="9" className="fill-foreground" />
-          </g>
-        ))}
-        <path d="M1130 284h96c62 0 104 34 118 66v14H1130z" className="fill-primary" /><path d="M1238 298c38 4 66 20 80 38h-80z" className="fill-background" />
-      </g>
+      {/* DRAW HERE, far (y 70 to 300): one skyline or horizon, className="fill-card"; a sun, lamp or clock, "fill-field-1" */}
+      {/* DRAW HERE, middle (y 230 to 370): the street, room or land it happens in, "fill-card" and "fill-secondary", lit windows "fill-field-1" */}
+      {/* DRAW HERE, near (y 280 to 470): the bright subject, 300 to 900 wide, "fill-primary" with "fill-foreground" and "fill-background" details; a dark floor from y 372 */}
+      {/* Wrap one part in <g className="motion-safe:animate-[ride_2s_ease-in-out_infinite_alternate]"> */}
     </svg>
   );
 }
-// theme file: @keyframes ride { to { transform: translateY(-1.6px) } }
+// theme file: @keyframes ride { to { transform: translateY(-2px); } }
 
 // src/components/action-bar.tsx: the main action, on the scene
 export function ActionBar({ fields, action }: { fields: { label: string; options: string[] }[]; action: string }) {

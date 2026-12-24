@@ -4,12 +4,10 @@ export const cleanTable: DesignKit = {
   look: "clean table: a quiet stone frame with a folding sidebar, one large white sheet, a headline that says what is waiting, one good table with states in coloured words",
   asked: /\b(?:clean|proper|tidy|data-?heavy|spreadsheet-?like)\b/gi,
   subject: /\b(?:orders?|inventory|stock|warehouse|shipping|shipments?|suppliers?|invoices?|crm|leads?|pipeline|records?|tables?|admin|back ?office|applicants?|tickets?|issues?|logs?|users?)\b/gi,
-  theme: {
-    fits: "lists people work through all day",
-    light: ["#F2F1EC", "#FFFFFF", "#191A17", "#62635B", "#191A17", "#FFFFFF"],
-    dark: ["#121311", "#1D1E1B", "#F2F2EC", "#A8A99F", "#F2F2EC", "#191A17"],
-    fields: ["#FFD75E", "#FF9C82", "#BFE3F2", "#CDEBB4"],
-  },
+  themes: [
+    { light: ["#F2F1EC", "#FFFFFF", "#191A17", "#62635B", "#191A17", "#FFFFFF"], dark: ["#121311", "#1D1E1B", "#F2F2EC", "#A8A99F", "#F2F2EC", "#191A17"], fields: ["#FFD75E", "#FF9C82", "#BFE3F2", "#CDEBB4"] },
+    { light: ["#F5EFE8", "#FFFFFF", "#201A15", "#695E54", "#A63D12", "#FFFFFF"], dark: ["#15110E", "#221C18", "#F7EFE7", "#B6A99C", "#FF9A6B", "#1E0E05"], fields: ["#FFD75E", "#FF9C82", "#BFE3F2", "#CDEBB4"] },
+  ],
   fonts: { heading: ["Instrument Sans", [400, 500, 600, 700]] },
   radius: "0.75rem",
   rules: [
@@ -19,7 +17,7 @@ export const cleanTable: DesignKit = {
     "A state is a word on its own field colour, the same everywhere. Ticked rows bring up one bar at the bottom with what can be done to them.",
     "Vary: a detail panel at the right, groups by day, or a small bar in the amount column. Keep one table per page.",
   ],
-  sample: "a wine shop's orders",
+  sample: { about: "a shop's orders", topic: /order|shop|shipping|warehouse/i, names: ["To pack", "Mark as packed"] },
   code: `${SIDEBAR}
 
 // src/components/order-table.tsx
@@ -36,7 +34,7 @@ export function OrderTable({ orders, onPacked }: { orders: Order[]; onPacked: (i
             {name} {name === "All" ? orders.length : orders.filter(({ state }) => state === name).length}
           </button>
         ))}
-        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search orders" placeholder="Search name or wine" className="h-11 rounded-xl bg-secondary px-4 placeholder:text-muted-foreground max-md:w-full md:ml-auto md:w-64" />
+        <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search orders" placeholder="Search" className="h-11 rounded-xl bg-secondary px-4 placeholder:text-muted-foreground max-md:w-full md:ml-auto md:w-64" />
       </div>
       <table className="w-full text-left">
         <thead className="text-[15px] text-muted-foreground"><tr><th className="w-10 py-3"><span className="sr-only">Pick</span></th><th className="font-medium">Customer</th><th className="font-medium">State</th><th className="font-medium max-md:hidden">Due</th><th className="text-right font-medium">Total</th></tr></thead>

@@ -1,16 +1,14 @@
 import type { DesignKit } from "./kit";
 
 export const photoMarket: DesignKit = {
-  look: "photo market: a sunny yellow wall, large photos in window frames of different shapes, the search is a sentence, plain text under each photo",
+  look: "photo market: one warm coloured wall, large photos in window frames of different shapes, the search is a sentence, plain text under each photo",
   asked: /\b(?:photo-?(?:led|heavy|based)|big photos|large photos)\b/gi,
   subject: /\b(?:rentals?|rent|stays?|homes?|houses?|apartments?|rooms?|real estate|propert(?:y|ies)|listings?|marketplace|second-?hand|vintage|classifieds|gallery|photograph(?:y|ers?)|venues?|hosts?|guests?|places?)\b/gi,
-  theme: {
-    fits: "places and things people choose by eye",
-    light: ["#F3C64B", "#FFF8E4", "#22170B", "#594316", "#B8290F", "#FFFFFF"],
-    dark: ["#1D1411", "#2C1F19", "#FFF1D6", "#CDB393", "#FFC94A", "#22170B"],
-    fields: ["#FFC94A", "#FF9F7A", "#A9CDA0"],
-  },
-  modes: "own switch",
+  themes: [
+    { light: ["#F3C64B", "#FFF8E4", "#22170B", "#594316", "#B8290F", "#FFFFFF"], dark: ["#1D1411", "#2C1F19", "#FFF1D6", "#CDB393", "#FFC94A", "#22170B"], fields: ["#FFC94A", "#FF9F7A", "#A9CDA0"] },
+    { light: ["#F2B8A0", "#FFF6EF", "#2A120A", "#5E3322", "#8C1D18", "#FFFFFF"], dark: ["#20110C", "#331E17", "#FFEDE3", "#D3B0A0", "#FFAF8F", "#2A120A"], fields: ["#FFC94A", "#FFAF8F", "#D9E0A8"] },
+    { light: ["#EFE9DC", "#FFFFFF", "#1E1A14", "#5C5446", "#A63D12", "#FFFFFF"], dark: ["#161310", "#25201B", "#F7F0E2", "#B8AD9A", "#FF9A6B", "#1E0E05"], fields: ["#FFC94A", "#FF9F7A", "#A9CDA0"] },
+  ],
   fonts: { heading: ["Fraunces", [400, 500, 600]], text: ["Figtree", [400, 500, 600, 700]] },
   radius: "0.75rem",
   rules: [
@@ -19,7 +17,7 @@ export const photoMarket: DesignKit = {
     "Text sits under the photo on the ground: name in serif 25px, place left, price right in bold. No box, badge, star or shadow. Add a map or a filter row only when there are more than about twelve items.",
     "Vary: the ground colour, the frame (window, polaroid, shelf, shop front, plain rounded 20px) and the sentence. For a buy-and-sell app use a square grid and a category row with own drawings.",
   ],
-  sample: "holiday homes",
+  sample: { about: "places to stay", topic: /stay|home|house|rent|holiday|travel/i, names: ["I want to wake up to", "any view"] },
   code: `// src/components/sentence-search.tsx: the headline is the filter
 export function SentenceSearch({ view, nights, onView, onNights, count }: { view: string; nights: number; onView: (view: string) => void; onNights: (nights: number) => void; count: number }) {
   const word = "max-w-full cursor-pointer appearance-none border-b-[0.05em] border-primary bg-transparent pb-[0.08em] leading-tight text-primary [field-sizing:content]";
@@ -65,16 +63,6 @@ export function WindowGrid({ homes, kept, onKeep }: { homes: Home[]; kept: strin
         );
       })}
     </div>
-  );
-}
-
-// src/components/lamp-toggle.tsx: use it as the light/dark toggle; at night the frames glow
-export function LampToggle({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
-  return (
-    <button aria-pressed={dark} onClick={onToggle} className="flex h-12 items-center gap-3 rounded-full whitespace-nowrap bg-foreground pr-5 pl-3 font-semibold text-background">
-      <svg viewBox="0 0 26 30" className="h-7 w-6" aria-hidden="true"><path d="M8 3h10v3H8zM5 9l3-3h10l3 3v12l-3 4H8l-3-4z" fill="currentColor" /><path d="M8.5 10h9v10l-2 2.5h-5l-2-2.5z" fill="#FF9F1C" opacity={dark ? 1 : 0.25} /></svg>
-      {dark ? "Turn off the lights" : "Turn on the lights"}
-    </button>
   );
 }`,
 };

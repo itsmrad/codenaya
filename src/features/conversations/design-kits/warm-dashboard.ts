@@ -2,19 +2,23 @@ import { STYLE_THEMES } from "../design-style";
 import { SIDEBAR, type DesignKit } from "./kit";
 
 export const warmDashboard: DesignKit = {
-  look: "warm dashboard: cream ground, dark sidebar, one yellow field with today's number, roomy rows with one action each",
+  look: "warm dashboard: warm ground, dark sidebar, one bright field with today's number, roomy rows with one action each",
   asked: /\b(?:professional|business(?:-like)?|corporate)\b/gi,
   subject: /\b(?:dashboards?|admin|clinic|patients?|doctors?|customers?|clients?|staff|employees?|team|bookings?|appointments?|reports?|manage(?:ment|r)?|school|salon|tickets?|support)\b/gi,
-  theme: STYLE_THEMES.daybreak,
+  themes: [
+    STYLE_THEMES.daybreak,
+    { light: ["#F8F2EE", "#FFFFFF", "#241512", "#6B5751", "#A32A2A", "#FFFFFF"], dark: ["#1A1110", "#291C1A", "#FBEFEB", "#C2A8A1", "#FF8E80", "#2A0B07"], fields: ["#FFB59E", "#F2C14B", "#EAD9CF"] },
+    { light: ["#F5F2E9", "#FFFFFF", "#1B1A16", "#5F5B50", "#1B1A16", "#FFD34D"], dark: ["#131210", "#201E1A", "#F5F2E9", "#AEA899", "#FFD34D", "#1B1A16"], fields: ["#FFD34D", "#FF9470", "#E2DCCB"] },
+  ],
   fonts: { heading: ["Bricolage Grotesque", [400, 500, 600, 700]] },
   radius: "1.25rem",
   rules: [
     "Page: sidebar plus one grid of three columns, gap-5, p-8. Surfaces are bg-card rounded-[20px] p-6, no border, no shadow.",
-    "The h1 is 36-44px and says what needs doing today. First row: the yellow field with one 76px number, the ring, one set of bars. Second row: the list over two columns, the bar chart beside it.",
+    "The h1 is 36-44px and says what needs doing today. First row: the bright field with one 76px number, the ring, one set of bars. Second row: the list over two columns, the bar chart beside it.",
     "Only the most urgent row has the filled button; the others are bg-secondary.",
     "Vary: swap the ring for something from the subject (a filling glass, a shelf, a week strip), move the field to the right or make it full width, or drop the sidebar for a top bar when there are under four pages.",
   ],
-  sample: "a clinic's patients",
+  sample: { about: "a clinic's patients", topic: /clinic|patient|doctor/i, names: [] },
   code: `${SIDEBAR}
 
 // src/components/today.tsx
@@ -48,10 +52,10 @@ export function PeopleList({ title, people, onAct }: { title: string; people: { 
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       <ul className="mt-2 divide-y divide-border">
         {people.map(({ id, name, reason, action }, index) => (
-          <li key={id} className="flex items-center gap-4 py-4">
+          <li key={id} className="grid grid-cols-[44px_1fr] items-center gap-x-4 gap-y-3 py-4 sm:grid-cols-[44px_1fr_auto]">
             <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-secondary text-sm font-semibold">{name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span>
-            <div className="min-w-0 flex-1"><h3 className="font-semibold">{name}</h3><p className="text-[15px] text-muted-foreground">{reason}</p></div>
-            <Button variant={index === 0 ? "default" : "secondary"} className="h-11 w-28 rounded-xl" onClick={() => onAct(id)} aria-label={action + " " + name}>{action}</Button>
+            <div className="min-w-0"><h3 className="font-semibold">{name}</h3><p className="text-[15px] text-muted-foreground">{reason}</p></div>
+            <Button variant={index === 0 ? "default" : "secondary"} className="h-11 w-28 rounded-xl max-sm:col-start-2" onClick={() => onAct(id)} aria-label={action + " " + name}>{action}</Button>
           </li>
         ))}
       </ul>

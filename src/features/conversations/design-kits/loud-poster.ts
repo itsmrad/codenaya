@@ -1,15 +1,14 @@
 import type { DesignKit } from "./kit";
 
 export const loudPoster: DesignKit = {
-  look: "loud poster: yellow ground, one enormous black word, thick black lines, hard offset shadows, blocks in red, pink and green",
+  look: "loud poster: one loud flat ground, one enormous black word, thick black lines, hard offset shadows, blocks in red, pink and green",
   asked: /\b(?:(?:neo-?)?brutalis[tm]|poster|loud|punk|edgy|crazy)\b/gi,
   subject: /\b(?:festivals?|concerts?|gigs?|bands?|dj|club nights?|party|parties|events?|line-?up|skate(?:board(?:ing)?)?|street ?wear|zine|hackathon|conference)\b/gi,
-  theme: {
-    fits: "events, music, anything that should shout",
-    light: ["#FFE51F", "#FFFBEA", "#0D0D0B", "#3D3A12", "#0D0D0B", "#FFE51F"],
-    dark: ["#0D0D0B", "#1D1C17", "#FFFBEA", "#C9C4A8", "#FFE51F", "#0D0D0B"],
-    fields: ["#FF5A3C", "#FF9ECF", "#7BE05A", "#FFFBEA"],
-  },
+  themes: [
+    { light: ["#FFE51F", "#FFFBEA", "#0D0D0B", "#3D3A12", "#0D0D0B", "#FFE51F"], fields: ["#FF5A3C", "#FF9ECF", "#7BE05A", "#FFFBEA"] },
+    { light: ["#FF9ECF", "#FFF7FB", "#120A0E", "#4A2438", "#120A0E", "#FFE51F"], fields: ["#FFE51F", "#FF6A45", "#8FE3B0", "#FFF7FB"] },
+    { light: ["#FF6A3D", "#FFF8EC", "#140B06", "#2E1509", "#140B06", "#FFE51F"], fields: ["#FFE51F", "#FFB3D1", "#9BE08A", "#FFF8EC"] },
+  ],
   modes: "one",
   fonts: { heading: ["Archivo", [600, 700, 800, 900]] },
   radius: "0rem",
@@ -19,7 +18,7 @@ export const loudPoster: DesignKit = {
     "Blocks differ in width and colour, so the headliner is seen first. Black bands divide the page.",
     "Vary: the ground colour, the word, one rough shape (star, ticket, arrow) and the grid's widths. For a tool in this style use the lines and shadows with a 40-60px headline.",
   ],
-  sample: "a music weekend",
+  sample: { about: "a music weekend", topic: /music|festival|concert|band|line-?up/i, names: ["Who plays when", "On my list"] },
   code: `// src/components/poster-hero.tsx
 export const PRESS = "border-4 border-foreground shadow-[8px_8px_0_var(--foreground)] transition duration-100 hover:translate-1 hover:shadow-[4px_4px_0_var(--foreground)] active:translate-2 active:shadow-none";
 export function PosterHero({ word, line, action, links, date }: { word: string; line: string; action: string; links: { href: string; label: string }[]; date: string }) {

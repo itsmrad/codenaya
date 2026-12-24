@@ -1,15 +1,14 @@
 import type { DesignKit } from "./kit";
 
 export const quietLuxury: DesignKit = {
-  look: "quiet luxury: ivory ground, very large light serif, one tall photo, thin lines, almost no colour",
+  look: "quiet luxury: one quiet ground, very large light serif, one tall photo, thin lines, almost no colour",
   asked: /\b(?:luxur(?:y|ious)|elegant|premium|high-?end|refined|exclusive|upscale)\b/gi,
   subject: /\b(?:hotels?|villas?|resorts?|spa|wine(?:ry)?|architects?|interiors?|jewel(?:le)?ry|perfume|couture|yachts?|law firm|consult(?:ing|ancy)|fine dining)\b/gi,
-  theme: {
-    fits: "places and services that sell calm",
-    light: ["#F4EEE3", "#FBF7EF", "#221C15", "#6A5F50", "#221C15", "#F4EEE3"],
-    dark: ["#1B1611", "#262019", "#F4EEE3", "#B9AC98", "#F4EEE3", "#221C15"],
-    fields: ["#E6DAC5", "#D9C3A0"],
-  },
+  themes: [
+    { light: ["#F4EEE3", "#FBF7EF", "#221C15", "#6A5F50", "#221C15", "#F4EEE3"], fields: ["#E6DAC5", "#D9C3A0"] },
+    { light: ["#EFEBE6", "#F9F7F4", "#1F1D1B", "#625D57", "#4A2C22", "#F7EFE8"], fields: ["#DDD3C7", "#C9B8A6"] },
+    { light: ["#1B1611", "#262019", "#F4EEE3", "#B9AC98", "#E3C58F", "#221C15"], fields: ["#E3C58F", "#C9B8A6"] },
+  ],
   modes: "one",
   fonts: { heading: ["Cormorant", [300, 400, 500]], text: ["Jost", [300, 400, 500]] },
   radius: "0rem",
@@ -19,7 +18,7 @@ export const quietLuxury: DesignKit = {
     "Buttons are a 1px outline that fills on hover. No icons, badges, cards, shadows or corners. 130-150px between sections.",
     "Vary: the side of the photo, one sentence alone on a page, and what the list opens (rooms, wines, projects).",
   ],
-  sample: "a small villa hotel",
+  sample: { about: "a small hotel", topic: /hotel|villa|room|guest/i, names: [] },
   code: `// src/components/quiet-hero.tsx
 export function QuietHero({ title, text, action, photo, alt }: { title: string; text: string; action: string; photo: string; alt: string }) {
   return (

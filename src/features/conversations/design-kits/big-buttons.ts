@@ -1,15 +1,13 @@
 import type { DesignKit } from "./kit";
 
 export const bigButtons: DesignKit = {
-  look: "big buttons: a sky-blue scene, one friendly drawn creature, one question at a time, huge coloured answer buttons with a solid lower edge, a path of steps at the bottom",
+  look: "big buttons: one flat bright scene, one friendly drawn creature, one question at a time, huge coloured answer buttons with a solid lower edge, a path of steps at the bottom",
   asked: /\b(?:for (?:kids|children|toddlers)|child-?friendly|playful|gamified learning|fun and friendly)\b/gi,
   subject: /\b(?:kids?|child(?:ren)?|toddlers?|preschool|lessons?|spelling|maths?|multiplication|reading practice|quiz(?:zes)?|flashcards?|language learning|vocabulary)\b/gi,
-  theme: {
-    fits: "children, lessons, short daily practice",
-    light: ["#BFE8F5", "#FFFDF3", "#20310F", "#3F5430", "#20310F", "#FFFDF3"],
-    dark: ["#10202A", "#1B303C", "#FFFDF3", "#B5CBD4", "#FFD21A", "#20310F"],
-    fields: ["#FFD21A", "#FF9F7A", "#9BE08A", "#FFB3D1"],
-  },
+  themes: [
+    { light: ["#BFE8F5", "#FFFDF3", "#20310F", "#3F5430", "#20310F", "#FFFDF3"], dark: ["#10202A", "#1B303C", "#FFFDF3", "#B5CBD4", "#FFD21A", "#20310F"], fields: ["#FFD21A", "#FF9F7A", "#9BE08A", "#FFB3D1"] },
+    { light: ["#FFE38A", "#FFFDF3", "#33210A", "#5F4717", "#33210A", "#FFFDF3"], dark: ["#2A1D0A", "#3F2D13", "#FFF6DC", "#DCC69A", "#FFD21A", "#33210A"], fields: ["#FF9F7A", "#9BE08A", "#8FD8F0", "#FFB3D1"] },
+  ],
   fonts: { heading: ["Baloo 2", [500, 600, 700, 800]] },
   radius: "2rem",
   rules: [
@@ -18,7 +16,7 @@ export const bigButtons: DesignKit = {
     "Every button has a solid darker lower edge and sinks when pressed. A right answer makes the creature hop and fills a step; a wrong one is said kindly and can be tried again.",
     "Vary: the creature, the place (garden, sea, space), the path's shape and what is counted.",
   ],
-  sample: "sums with a frog",
+  sample: { about: "questions with four answers", topic: /quiz|question/i, names: [] },
   code: `// src/components/answers.tsx
 const LOOKS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4"];
 export function Answers({ options, wrong, onAnswer }: { options: string[]; wrong: string[]; onAnswer: (option: string) => void }) {
@@ -38,13 +36,8 @@ export function Answers({ options, wrong, onAnswer }: { options: string[]; wrong
 export function Creature({ happy }: { happy: boolean }) {
   return (
     <svg viewBox="0 0 400 340" aria-hidden="true" className={cn("max-h-[440px] w-full", happy && "motion-safe:animate-[hop_.55s_2]")}>
-      <ellipse cx="200" cy="318" rx="140" ry="16" fill="#8CCBDD" />
-      <path d="M70 300c-40 0-44-44-8-52 6-88 60-138 138-138s132 50 138 138c36 8 32 52-8 52z" fill="#69BE5A" />
-      <ellipse cx="200" cy="262" rx="84" ry="42" fill="#D6F0A8" />
-      <circle cx="132" cy="100" r="44" fill="#69BE5A" /><circle cx="268" cy="100" r="44" fill="#69BE5A" />
-      <circle cx="132" cy="98" r="29" fill="#FFFDF3" /><circle cx="268" cy="98" r="29" fill="#FFFDF3" />
-      <circle cx="138" cy="102" r="14" fill="#20310F" /><circle cx="262" cy="102" r="14" fill="#20310F" />
-      <path d={happy ? "M140 176q60 62 120 0z" : "M150 184q50 26 100 0"} fill={happy ? "#20310F" : "none"} stroke="#20310F" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" />
+      {/* DRAW HERE: this app's own animal, robot or thing with a face, 5 to 9 flat shapes, 260 to 300 wide, standing at y 310 */}
+      {/* Two round eyes with dark pupils about 130 apart; the mouth is a filled open smile when happy, a small curved line when not */}
     </svg>
   );
 }

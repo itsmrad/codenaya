@@ -4,12 +4,10 @@ export const arcade: DesignKit = {
   look: "arcade: near-black ground, chunky pixel headlines, own pixel drawings, progress as a track your figure walks, stepped corners",
   asked: /\b(?:pixel(?:ated| art)?|arcade|8-?bit|retro gam(?:e|ing)|gamif(?:y|ied|ication))\b/gi,
   subject: /\b(?:games?|quests?|levels?|points|streaks?|rewards?|badges?|trivia|leaderboards?|challenges?|xp)\b/gi,
-  theme: {
-    fits: "games, streaks, rewards",
-    light: ["#F6F5EC", "#FFFFFF", "#14150F", "#5C5E50", "#14150F", "#C9F23C"],
-    dark: ["#0B0C0A", "#171915", "#F5F7EE", "#A9AE9E", "#C9F23C", "#0B0C0A"],
-    fields: ["#FFD21A", "#FF7A59", "#5CC8FF", "#7DDB6A"],
-  },
+  themes: [
+    { light: ["#F6F5EC", "#FFFFFF", "#14150F", "#5C5E50", "#14150F", "#C9F23C"], dark: ["#0B0C0A", "#171915", "#F5F7EE", "#A9AE9E", "#C9F23C", "#0B0C0A"], fields: ["#FFD21A", "#FF7A59", "#5CC8FF", "#7DDB6A"] },
+    { light: ["#FFF6E0", "#FFFFFF", "#1A1206", "#665738", "#1A1206", "#FFD21A"], dark: ["#120E08", "#211A10", "#FFF6E0", "#B8AA8C", "#FFD21A", "#1A1206"], fields: ["#FF7A59", "#FFD21A", "#8EE3C0", "#FFB3D1"] },
+  ],
   modes: "dark first",
   fonts: { heading: ["Jersey 10", [400]], text: ["Onest", [400, 500, 600, 700]] },
   radius: "0rem",
@@ -18,21 +16,17 @@ export const arcade: DesignKit = {
     "Every filled box has stepped corners (the steps class), never a radius, border or shadow. Movement goes in steps(), not smooth.",
     "The track is the signature: the figure stands where the points are, what lies behind it is collected, the goal waits at the end.",
     "Draw one 8 by 8 glyph per item, figure and trophy in one file, in the four field colours and white. Invent your own figures; never copy one from a known game.",
-    "Vary: the figure and its road (a snail to a flag, a diver to a chest, a rocket to a moon), the glyphs, and which field colour leads.",
+    "Vary: the figure and its road from the app's subject, the glyphs, and which field colour leads.",
   ],
-  sample: "a snail with daily quests",
+  sample: { about: "daily quests", topic: /quest|game/i, names: [] },
   code: `// theme file
 // @utility steps { clip-path: polygon(8px 0, calc(100% - 8px) 0, calc(100% - 8px) 8px, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px), 0 8px, 8px 8px); }
 
 // src/components/pixel.tsx: one letter per pixel, "." is empty
-const INK: Record<string, string> = { y: "#FFD21A", r: "#FF7A59", b: "#5CC8FF", g: "#7DDB6A", w: "#FFFFFF", k: "#0B0C0A" };
+const INK: Record<string, string> = { "1": "var(--field-1)", "2": "var(--field-2)", "3": "var(--field-3)", "4": "var(--field-4)", w: "#FFFFFF", k: "#0B0C0A" };
 const GLYPHS = {
-  snail: ["..rrr...", ".rryrr..", ".ryryr.g", ".rryrr.g", "..rrr.gg", "gggggggg", ".ggggggg", "........"],
-  flag: ["wyyyy...", "wyyyyyy.", "wyyyyy..", "wyyy....", "w.......", "w.......", "w.......", "www....."],
-  book: ["........", "bbb.bbb.", "bwwbwwb.", "bwwbwwb.", "bwwbwwb.", "bbbbbbb.", "...b....", "........"],
-  drop: ["...b....", "...b....", "..bbb...", ".bbbbb..", ".bwbbb..", ".bwbbb..", "..bbb...", "........"],
-  shoe: ["........", ".rr.....", ".rrr....", ".rrrrr..", ".rrrrrr.", ".wwwwww.", "........", "........"],
-  cup: ["yyyyyyyy", "y.yyyy.y", "y.yyyy.y", ".yyyyyy.", "...yy...", "...yy...", "..yyyy..", "........"],
+  tick: ["........", ".......1", "......11", "1....11.", "11..11..", ".1111...", "..11....", "........"],
+  // DRAW HERE in the same way, 8 rows of 8: a figure, its goal, and one glyph per kind of item in this app
 };
 export type GlyphName = keyof typeof GLYPHS;
 export function Pixel({ name, className }: { name: GlyphName; className?: string }) {
@@ -44,7 +38,7 @@ export function Pixel({ name, className }: { name: GlyphName; className?: string
 }
 
 // src/components/track.tsx
-export function Track({ points, total, level }: { points: number; total: number; level: number }) {
+export function Track({ points, total, level, figure, goal }: { points: number; total: number; level: number; figure: GlyphName; goal: GlyphName }) {
   const at = total ? (points / total) * 86 : 0;
   return (
     <section className="steps my-9 bg-card p-7" aria-label={points + " of " + total + " points"}>
@@ -52,8 +46,8 @@ export function Track({ points, total, level }: { points: number; total: number;
         {Array.from({ length: 20 }, (_, index) => index * 4.5 + 3).filter((x) => x > at + 5).map((x, index) => (
           <span key={x} aria-hidden className={cn("absolute top-1/2 -translate-1/2", index % 5 === 4 ? "size-5 bg-field-1" : "size-2.5 bg-muted-foreground/60")} style={{ left: x + "%" }} />
         ))}
-        <div className="absolute inset-0 transition-transform duration-700 ease-[steps(9)]" style={{ transform: "translateX(" + at + "%)" }}><Pixel name="snail" className="size-16" /></div>
-        <Pixel name="flag" className="absolute top-0 right-0 size-16" />
+        <div className="absolute inset-0 transition-transform duration-700 ease-[steps(9)]" style={{ transform: "translateX(" + at + "%)" }}><Pixel name={figure} className="size-16" /></div>
+        <Pixel name={goal} className="absolute top-0 right-0 size-16" />
       </div>
       <div className="mt-3 flex justify-between font-medium text-muted-foreground"><span>Level {level}</span><span><b className="text-foreground">{points}</b> of {total} points</span></div>
     </section>
@@ -75,7 +69,7 @@ export function QuestList({ quests, onToggle, onAdd }: { quests: { id: string; n
         </button>
       ))}
       <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onAdd(name.trim()); setName(""); }}>
-        <input value={name} onChange={(event) => setName(event.target.value)} aria-label="New quest" placeholder="Call grandma" className="h-14 min-w-0 flex-1 border-b-3 border-muted-foreground/60 bg-transparent placeholder:text-muted-foreground" />
+        <input value={name} onChange={(event) => setName(event.target.value)} aria-label="New quest" placeholder="New quest" className="h-14 min-w-0 flex-1 border-b-3 border-muted-foreground/60 bg-transparent placeholder:text-muted-foreground" />
         <Button className="steps h-14 rounded-none px-6 text-base">Add quest</Button>
       </form>
     </section>
