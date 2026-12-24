@@ -138,6 +138,28 @@ export interface ConnectedProvider extends SandboxProvider {
   listStarted(opts?: RequestOptions): Promise<string[]>;
 }
 
+export type ConnectedE2b = ConnectedProvider & { readonly templates: TemplateBuilder };
+
+/** A template and one build of it, as the provider names them. */
+export interface TemplateBuildRef {
+  templateId: string;
+  buildId: string;
+}
+
+/**
+ * Builds our template in a user's account. It may hold templates of their own, so pass only
+ * names and ids that we saved on the connection.
+ */
+export interface TemplateBuilder {
+  /** The template with this name, and its newest build. Null when the name is free. */
+  find(name: string): Promise<{ templateId: string; buildId?: string } | null>;
+  /** Registers a template and a build, which stays "waiting" until `start`. */
+  create(name: string): Promise<TemplateBuildRef>;
+  start(build: TemplateBuildRef): Promise<void>;
+  /** "missing": the account has no such build. */
+  status(build: TemplateBuildRef): Promise<"waiting" | "building" | "ready" | "error" | "missing">;
+}
+
 /** Missing or rejected credentials; routes report it as the `config` failure. */
 export class SandboxConfigError extends Error {
   name = "SandboxConfigError";
@@ -154,6 +176,11 @@ export class SandboxKeyRejectedError extends SandboxConfigError {
 /** The key works but the account may not do this (403): blocked, or out of credit. */
 export class SandboxAccountBlockedError extends Error {
   name = "SandboxAccountBlockedError";
+}
+
+/** The account has no template to create from yet: its build must be finished first. */
+export class SandboxTemplateNotReadyError extends SandboxConfigError {
+  name = "SandboxTemplateNotReadyError";
 }
 
 /** The account has no such image or snapshot to create from. */

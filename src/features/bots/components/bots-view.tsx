@@ -19,19 +19,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { usePlatformModelsOrCatalog, useAiPreferences } from "@/features/ai-providers/hooks/use-ai-providers";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 
-import { useBots, useBotsEnabled, useRunningBotCount } from "../hooks/use-bots";
+import { useBots, useBotsOff, useBotsPage, useRunningBotCount } from "../hooks/use-bots";
 import { MAX_BOTS_PER_PROJECT } from "../limits";
 import { requestError, stopAllBotRuns } from "../requests";
 import { BotEditorDialog, type BotEditorTarget } from "./bot-editor-dialog";
-import { HEADING_ID, focusHeading, focusHeadingFrom } from "./bot-look";
+import { BOTS_OFF_ID, HEADING_ID, focusHeading, focusHeadingFrom } from "./bot-look";
 import { BotRow } from "./bot-row";
 import { RunList } from "./run-list";
 
-/** The bots page. With bots switched off there is no such page. */
+/** The bots page. Switched off, it is there only for someone who has bots. */
 export const BotsView = () => {
-  const enabled = useBotsEnabled();
-  if (enabled === undefined) return <Loading />;
-  if (!enabled) notFound();
+  const page = useBotsPage();
+  if (page === undefined) return <Loading />;
+  if (page === null) notFound();
   return <Bots />;
 };
 
@@ -44,6 +44,7 @@ const Loading = () => (
 );
 
 export const Bots = () => {
+  const off = useBotsOff();
   const data = useBots();
   const running = useRunningBotCount() ?? 0;
   const preferences = useAiPreferences();
@@ -59,6 +60,18 @@ export const Bots = () => {
   const defaultModel = preferences?.defaultKeyId
     ? { keyId: preferences.defaultKeyId, modelId: preferences.defaultModelId }
     : { modelId: resolveCatalogModel(platform, preferences?.defaultModelId).id };
+  const newBot = (
+    <Button
+      onClick={off ? undefined : create}
+      // Not `disabled`: a keyboard has to reach it to hear why.
+      aria-disabled={off}
+      aria-describedby={off ? BOTS_OFF_ID : undefined}
+      className="aria-disabled:opacity-50"
+    >
+      <PlusIcon aria-hidden="true" />
+      New bot
+    </Button>
+  );
 
   return (
     <>
@@ -75,13 +88,14 @@ export const Bots = () => {
             Set an agent up once, run it when you like or on a schedule, and see what it did.
           </p>
         </div>
-        {bots.length > 0 && (
-          <Button onClick={create}>
-            <PlusIcon aria-hidden="true" />
-            New bot
-          </Button>
-        )}
+        {bots.length > 0 && newBot}
       </header>
+
+      {off && (
+        <p id={BOTS_OFF_ID} className="border-b bg-warning-surface px-4 py-3 text-sm text-warning sm:px-6 md:px-8">
+          Bots are turned off. Nothing new will start. You can still stop, edit and delete.
+        </p>
+      )}
 
       {/* Always here, so a screen reader hears the first run start and the last one end. */}
       <p role="status" className="sr-only">
@@ -107,10 +121,7 @@ export const Bots = () => {
             </EmptyHeader>
             <EmptyContent>
               {projects.length > 0 ? (
-                <Button onClick={create}>
-                  <PlusIcon aria-hidden="true" />
-                  New bot
-                </Button>
+                newBot
               ) : (
                 <Button asChild>
                   <Link href="/">Create a project</Link>

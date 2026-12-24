@@ -75,7 +75,7 @@ describe("ownership", () => {
     await expect(t.query(api.botViews.list)).rejects.toThrow();
     await expect(t.query(api.botViews.runs, {})).rejects.toThrow();
     await expect(t.query(api.botViews.runningCount)).rejects.toThrow();
-    expect(await t.query(api.botViews.enabled)).toBe(false);
+    expect(await t.query(api.botViews.pageState)).toBeNull();
   });
 
   test("a project that moved to someone else keeps its name to itself", async () => {
@@ -89,19 +89,27 @@ describe("ownership", () => {
   });
 });
 
-test.each(["false", ""])("with BOTS_ENABLED=%j there is nothing to see", async (value) => {
-  const { t, alice } = setup();
+test.each(["false", ""])("with BOTS_ENABLED=%j an owner with bots keeps the page and reads only their own", async (value) => {
+  const { t, alice, bob } = setup();
   await addRun(t, await addBot(t), { status: "running" });
+  await addRun(t, await addBot(t, BOB, "Theirs"), { ownerId: BOB, botName: "Theirs", status: "running" });
   vi.stubEnv("BOTS_ENABLED", value);
 
-  expect(await alice.query(api.botViews.enabled)).toBe(false);
-  expect(await alice.query(api.botViews.list)).toEqual({ projects: [], bots: [], truncated: false });
-  expect(await alice.query(api.botViews.runs, {})).toEqual({ runs: [], olderThan: null });
-  expect(await alice.query(api.botViews.runningCount)).toBe(0);
+  expect(await alice.query(api.botViews.pageState)).toBe("off");
+  const page = await alice.query(api.botViews.list);
+  expect(page.bots.map((bot) => bot.name)).toEqual(["Tidy"]);
+  expect(page.projects.map((project) => project.name)).toEqual(["Tidy app"]);
+  expect((await alice.query(api.botViews.runs, {})).runs.map((run) => run.botName)).toEqual(["Tidy"]);
+  expect(await alice.query(api.botViews.runningCount)).toBe(1);
+  expect((await bob.query(api.botViews.list)).bots.map((bot) => bot.name)).toEqual(["Theirs"]);
+
+  // Other people's bots give nobody else a page.
+  expect(await t.withIdentity({ subject: "user_carol" }).query(api.botViews.pageState)).toBeNull();
+  expect(await t.query(api.botViews.pageState)).toBeNull();
 });
 
-test("the switch query says yes when bots are on", async () => {
-  expect(await setup().alice.query(api.botViews.enabled)).toBe(true);
+test("with bots on, every signed-in user has the page", async () => {
+  expect(await setup().alice.query(api.botViews.pageState)).toBe("on");
 });
 
 test("runs page newest first across statuses, with none lost or repeated", async () => {

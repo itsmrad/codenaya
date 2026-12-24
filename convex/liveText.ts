@@ -1,8 +1,8 @@
 import { v } from "convex/values";
 
 import { turnHeartbeat } from "../src/features/conversations/agent-steps";
-import type { Doc } from "./_generated/dataModel";
-import { internalMutation, query } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { type QueryCtx, internalMutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { readLiveText, recordProgress, replaceLiveText } from "./messageSteps";
 import { getOwnedProject } from "./projects";
@@ -15,6 +15,14 @@ const nextStep = v.union(v.literal("continue"), v.literal("stop"));
 type Attempt = Pick<Doc<"runText">, "turn" | "attempt">;
 /** Above 0 when `a` is a later turn or attempt than `b`. */
 const compareAttempts = (a: Attempt, b: Attempt) => a.turn - b.turn || a.attempt - b.attempt;
+
+/** The reply an attempt writes, or null once it ended or a newer turn or attempt began. */
+export async function readCurrentReply(ctx: QueryCtx, { messageId, ...attempt }: Attempt & { messageId: Id<"messages"> }) {
+  const message = await ctx.db.get("messages", messageId);
+  if (message?.status !== "processing") return null;
+  const row = await readLiveText(ctx, messageId);
+  return row && compareAttempts(attempt, row) < 0 ? null : message;
+}
 
 /**
  * Stores the text of a running reply's current turn, already cleaned for the
@@ -59,11 +67,9 @@ export const write = internalMutation({
 export const heartbeat = internalMutation({
   args: { messageId: v.id("messages"), turn: v.number(), attempt: v.number() },
   returns: nextStep,
-  handler: async (ctx, { messageId, ...attempt }) => {
-    const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return "stop";
-    const row = await readLiveText(ctx, messageId);
-    if (row && compareAttempts(attempt, row) < 0) return "stop";
+  handler: async (ctx, attempt) => {
+    const message = await readCurrentReply(ctx, attempt);
+    if (!message) return "stop";
     await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
     return "continue";
   },

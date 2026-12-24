@@ -35,7 +35,7 @@ import {
   scheduleFormOf,
   toFields,
 } from "../form";
-import { useCreateBot, useSetBotSchedule, useUpdateBot } from "../hooks/use-bots";
+import { useBotsOff, useCreateBot, useSetBotSchedule, useUpdateBot } from "../hooks/use-bots";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
@@ -173,6 +173,7 @@ export const BotEditorForm = ({
   const createBot = useCreateBot();
   const updateBot = useUpdateBot();
   const setBotSchedule = useSetBotSchedule();
+  const off = useBotsOff();
   const bot = target.kind === "edit" ? target.bot : undefined;
 
   const [initial] = useState(() => (bot ? formOfBot(bot, markOf(bot.mark)) : emptyForm(BOT_MARKS[0], defaultModel)));
@@ -404,7 +405,7 @@ export const BotEditorForm = ({
       <Field orientation="horizontal">
         <Switch id="bot-enabled" checked={form.enabled} onCheckedChange={(enabled) => patch({ enabled })} />
         <FieldLabel htmlFor="bot-enabled" className="font-normal">
-          {form.enabled ? "On: it can be run" : "Off: it can't be run"}
+          {form.enabled ? (off ? "On" : "On: it can be run") : "Off: it can't be run"}
         </FieldLabel>
       </Field>
 

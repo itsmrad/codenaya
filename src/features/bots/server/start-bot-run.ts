@@ -12,6 +12,7 @@ import { DISPATCH_FAILED_ERROR, DISPATCH_FAILED_MESSAGE, dispatchProcessMessage 
 
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { ON_HOLD_REFUSAL } from "../refusals";
 
 /** `auto`: the refused model was Auto's pick of the moment, not the owner's. */
 type Refusal = { started: false; code: string; error: string; status: number; auto?: boolean };
@@ -52,7 +53,7 @@ async function checkBotModel({ creditsPerRun, trigger, ...args }: {
         return { refusal: refused("bot_key_invalid", "The provider rejected the API key this bot runs on. Update the key, or pick another model for this bot.") };
       }
       if (trigger !== "manual" && (await readPlatformPermission({ internalKey, userId })).reason === "on_hold") {
-        return { refusal: refused("account_on_hold", "This account is on hold, so its bots don't start by themselves.", 402) };
+        return { refusal: refused("account_on_hold", ON_HOLD_REFUSAL, 402) };
       }
       return { runModel };
     }

@@ -12,8 +12,8 @@ import { Spinner } from "@/components/ui/spinner";
 
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
-import { useBotRuns } from "../hooks/use-bots";
-import { HANDOFF_ENDS } from "../refusals";
+import { useBotRuns, useBotsOff } from "../hooks/use-bots";
+import { HANDOFF_ENDS, HANDOFF_ONLY_REASONS } from "../refusals";
 import { requestError, stopBotChain, stopBotRun } from "../requests";
 import { BotMark, RunStatus } from "./bot-look";
 import { formatRunTime } from "./bot-row";
@@ -36,8 +36,9 @@ const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt }: Run) => {
 
 /** What a run handed on to another bot, told on the run that asked. */
 const HandoffNote = ({ status, handoff }: { status: Run["status"]; handoff: NonNullable<Run["handoff"]> }) => {
-  const { botName, brief, reason } = handoff;
+  const { botName, brief, reason = "" } = handoff;
   const refused = handoff.status === "refused";
+  const off = useBotsOff();
   return (
     <div className="col-span-full min-w-0 space-y-1 text-xs wrap-anywhere text-muted-foreground md:pl-11">
       <p>
@@ -45,11 +46,15 @@ const HandoffNote = ({ status, handoff }: { status: Run["status"]; handoff: NonN
           ? `${botName} didn't start. ${reason}`
           : handoff.status === "started"
             ? `Handed work to ${botName}.`
-            : status === "running"
+            : off
+              ? `${botName} won't start while bots are turned off.`
+              : status === "running"
               ? `Will hand work to ${botName} when this run finishes.`
               : `About to start ${botName}.`}
-        {refused && reason !== HANDOFF_ENDS.deleted &&
-          " You can try Run on that bot, but the same reason may stop it. A run by hand doesn't get the brief below."}
+        {refused && !off && reason !== HANDOFF_ENDS.deleted &&
+          ` You can try Run on that bot${
+            HANDOFF_ONLY_REASONS.has(reason) ? "." : ", but the same reason may stop it."
+          } A run by hand doesn't get the brief below.`}
       </p>
       <details>
         <summary className="w-fit cursor-pointer rounded-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden">
@@ -153,6 +158,7 @@ export const RunRow = ({ run }: { run: Run }) => {
 
 /** Every bot run of the account, newest first, a page at a time. */
 export const RunList = () => {
+  const off = useBotsOff();
   // The `before` of each older page opened; none is the newest page, which stays live.
   const [cursors, setCursors] = useState<number[]>([]);
   const loaded = useBotRuns(cursors.at(-1));
@@ -179,7 +185,7 @@ export const RunList = () => {
     <>
       {page.runs.length === 0 ? (
         <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-          No runs yet. Press Run on a bot and it shows up here.
+          {off ? "No runs yet." : "No runs yet. Press Run on a bot and it shows up here."}
         </p>
       ) : (
         <ul aria-busy={loading}>

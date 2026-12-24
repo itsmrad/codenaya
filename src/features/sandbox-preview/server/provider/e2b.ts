@@ -10,10 +10,11 @@ import {
 } from "e2b";
 
 import { forAccount } from "./account";
+import { templateBuilder } from "./e2b-templates";
 import { sharedTimeout } from "./helpers";
 import { accountKey } from "./ids";
 import {
-  type ConnectedProvider,
+  type ConnectedE2b,
   type CreateOptions,
   type ListedSandbox,
   type RequestOptions,
@@ -28,6 +29,7 @@ import {
   SandboxTimeoutError,
   SandboxUnreachableError,
   type TaggedProvider,
+  type TemplateBuilder,
 } from "./types";
 
 const seamErrorFor = (error: unknown) => {
@@ -48,7 +50,7 @@ export const fromE2bError = (error: unknown): unknown => {
  * by its id, that sandbox's kill, or its own daemon ("envd"), which never sees the account's key.
  */
 type Scope = "create" | "sandbox" | "kill" | "envd";
-type Call = <T>(request: () => Promise<T>, scope?: Scope) => Promise<T>;
+export type Call = <T>(request: () => Promise<T>, scope?: Scope) => Promise<T>;
 
 /** For our own account. */
 const callOurs: Call = async (request) => {
@@ -315,7 +317,7 @@ export interface UserE2bConnection {
  * pass for ours. The SDK fills every empty option from our environment, so nothing here may be
  * left for it to fill.
  */
-const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): TaggedProvider => {
+const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): { provider: TaggedProvider; templates: TemplateBuilder } => {
   const apiKey = key.trim();
   // Without a key the SDK uses E2B_API_KEY, ours. fetch quotes a header it can't send, key included, in its error.
   if (!/^[\x21-\x7e]+$/.test(apiKey)) throw new SandboxConfigError("The connected E2B account's key is empty or malformed");
@@ -323,7 +325,7 @@ const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): Ta
   const connection = { apiKey, ...E2B_PUBLIC, logger: statusLogger };
   const call = callAs(apiKey);
 
-  return e2bProvider({
+  const provider = e2bProvider({
     connection,
     call,
     imageFor: (image) => {
@@ -340,8 +342,11 @@ const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): Ta
       return false;
     },
   });
+  return { provider, templates: templateBuilder(connection, call) };
 };
 
 /** A user's own E2B account, as their saved connection `connectionId`. */
-export const openUserE2bProvider = (connectionId: string, connection: UserE2bConnection): ConnectedProvider =>
-  forAccount(createUserE2bProvider(connection), connectionId);
+export const openUserE2bProvider = (connectionId: string, connection: UserE2bConnection): ConnectedE2b => {
+  const { provider, templates } = createUserE2bProvider(connection);
+  return { ...forAccount(provider, connectionId), templates };
+};

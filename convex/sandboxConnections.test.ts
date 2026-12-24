@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
+import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
@@ -51,6 +52,9 @@ function setup() {
   };
 }
 
+const ATTEMPT = { attemptId: "attempt-1", name: "codenaya-node22-r1-x", recipeVersion: 1 };
+const TESTING = { attemptId: "attempt-1", secretRef: KEY.secretRef, change: { to: "testing" as const } };
+
 const code = (value: string) => ({ data: { code: value } });
 
 beforeEach(() => vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", internalKey));
@@ -63,6 +67,7 @@ describe("who may call", () => {
   test("another user is refused by every function and changes nothing", async () => {
     const { t, bob, connect, project, resolve, row } = setup();
     const connectionId = await connect();
+    await t.mutation(api.sandboxConnections.beginTemplateBuild, { internalKey, userId: ALICE, connectionId, ...ATTEMPT });
     const projectId = await project();
     const bobsProject = await project(BOB);
     const before = await row(connectionId);
@@ -78,8 +83,10 @@ describe("who may call", () => {
       () => t.mutation(api.sandboxConnections.markUsed, asBob),
       () => t.mutation(api.sandboxConnections.beginRemoval, asBob),
       () => t.mutation(api.sandboxConnections.finishRemoval, asBob),
+      () => t.mutation(api.sandboxConnections.beginTemplateBuild, { ...asBob, ...ATTEMPT }),
     ];
     for (const call of refused) await expect(call()).rejects.toMatchObject(code("NOT_FOUND"));
+    expect(await t.mutation(api.sandboxConnections.updateTemplateBuild, { ...asBob, ...TESTING })).toBe(false);
     await expect(
       bob.mutation(api.sandboxConnections.setProjectChoice, { projectId, choice: "platform" }),
     ).rejects.toMatchObject(code("FORBIDDEN"));
@@ -117,6 +124,8 @@ describe("who may call", () => {
       () => alice.query(api.sandboxConnections.listSealed, { internalKey: wrong, userId }),
       () => alice.query(api.sandboxConnections.getForCleanup, { internalKey: wrong, connectionId: args.connectionId }),
       () => alice.mutation(api.sandboxConnections.claimRemovals, { internalKey: wrong }),
+      () => alice.mutation(api.sandboxConnections.beginTemplateBuild, { ...args, ...ATTEMPT }),
+      () => alice.mutation(api.sandboxConnections.updateTemplateBuild, { ...args, ...TESTING }),
     ]) {
       await expect(call()).rejects.toMatchObject(code("UNAUTHENTICATED"));
     }
@@ -142,6 +151,7 @@ describe("connections", () => {
     expect(results[0]).toEqual([{
       _id: connectionId, provider: "e2b", label: "Renamed", maskedPreview: "••••1234", status: "invalid",
       errorCode: "key_rejected", isDefault: false, lastTestedAt: expect.any(Number), lastUsedAt: expect.any(Number),
+      isReady: false,
     }]);
     expect(JSON.stringify(results)).not.toContain("SEALED");
   });
@@ -151,6 +161,9 @@ describe("connections", () => {
     const connectionId = await connect();
     await expect(t.mutation(api.sandboxConnections.markTested, {
       internalKey, userId: ALICE, connectionId, secretRef: KEY.secretRef, status: "invalid", errorCode: "Invalid key e2b_123abc",
+    })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    await expect(t.mutation(api.sandboxConnections.updateTemplateBuild, {
+      internalKey, userId: ALICE, connectionId, ...TESTING, change: { to: "failed", errorCode: "Build log: e2b_123abc", isBuildOver: true },
     })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
   });
 
@@ -332,6 +345,7 @@ describe("removal", () => {
       () => t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, secretRef: "ref-2", replaces: KEY.secretRef } }),
       () => t.mutation(api.sandboxConnections.markTested, { ...args, secretRef: KEY.secretRef, status: "active" }),
       () => t.mutation(api.sandboxConnections.markUsed, args),
+      () => t.mutation(api.sandboxConnections.beginTemplateBuild, { ...args, ...ATTEMPT }),
     ]) {
       await expect(call()).rejects.toMatchObject(code("NOT_FOUND"));
     }
@@ -378,6 +392,35 @@ describe("removal", () => {
     expect((await row(bobs))?.removingAt).toBeUndefined();
     // A connection test that was still running can't add a row nobody would remove.
     await expect(connect()).rejects.toMatchObject(code("NOT_FOUND"));
+  });
+});
+
+describe("template builds", () => {
+  const begin = { internalKey, userId: ALICE, ...ATTEMPT };
+
+  test("an attempt that ended can't be written to, so a late job makes nothing ready", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    const write = (change: FunctionArgs<typeof api.sandboxConnections.updateTemplateBuild>["change"]) =>
+      t.mutation(api.sandboxConnections.updateTemplateBuild, { internalKey, userId: ALICE, connectionId, ...TESTING, change });
+    await t.mutation(api.sandboxConnections.beginTemplateBuild, { ...begin, connectionId });
+    expect(await write({ to: "created", templateId: "t1", buildId: "b1" })).toBe(true);
+    await t.mutation(internal.sandboxConnections.expireTemplateBuild, { connectionId, attemptId: ATTEMPT.attemptId });
+    expect(await write({ to: "ready" })).toBe(false);
+    expect(await row(connectionId)).toMatchObject({ templateBuild: { state: "failed", errorCode: "timed_out" } });
+    expect((await row(connectionId))?.template).toBeUndefined();
+  });
+
+  test("a new recipe doesn't take over an earlier recipe's build", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", connectionId, {
+      templateBuild: { attemptId: "old", name: "old", recipeVersion: 0, templateId: "t0", buildId: "b0", state: "failed", step: "building", expiresAt: 0 },
+    }));
+    await t.mutation(api.sandboxConnections.beginTemplateBuild, { ...begin, connectionId });
+    const build = (await row(connectionId))?.templateBuild;
+    expect(build).toMatchObject({ name: ATTEMPT.name, recipeVersion: 1 });
+    expect(build?.buildId).toBeUndefined();
   });
 });
 

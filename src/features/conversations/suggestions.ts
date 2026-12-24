@@ -1,5 +1,5 @@
-import { getProvider, isProviderVisible } from "@/features/integrations/catalog";
-import { HIDDEN_UNTIL_PAYMENT_PROVIDER_CHOSEN } from "@/features/integrations/hidden-until-payment-provider";
+import { getProvider, isProviderVisible } from "../integrations/catalog";
+import { HIDDEN_UNTIL_PAYMENT_PROVIDER_CHOSEN } from "../integrations/hidden-until-payment-provider";
 
 /**
  * Next steps a build reply ends with (#256), in a `<suggestions>` block of one

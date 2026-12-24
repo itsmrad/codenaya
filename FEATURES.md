@@ -30,7 +30,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 **F1. Sign in / sign out**: Works
 - Steps: signed-out `/` → landing page → Log in / Sign up (Clerk `<SignIn/>`, `<SignUp/>`) →
   land on the dashboard (or on `redirect_url`). Sign out from the user menu.
-- Code: `src/app/page.tsx`, `src/app/(auth)/*`, `src/components/landing/*`,
+- Code: `src/app/page.tsx`, `src/app/landing/page.tsx` (what `src/proxy.ts` serves at `/` when signed
+  out), `src/app/(auth)/*`, `src/components/landing/*`,
   `src/components/user-menu.tsx`, `features/auth/*` (`ConvexAuthBoundary`,
   `useEnsureCurrentUser` → `users.ensureCurrent`), `convex/auth.ts` (`verifyAuth`),
   `convex/http.ts` (`/clerk-users-webhook`).
