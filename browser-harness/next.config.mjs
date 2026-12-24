@@ -16,6 +16,8 @@ export default {
       "@": path.join(root, "src"),
       "@clerk/nextjs$": fake("clerk.tsx"),
       "@clerk/nextjs/server$": fake("clerk-server.ts"),
+      // Exported for `import` only, which webpack misses from outside the app's folder.
+      "@react-symbols/icons/utils$": path.join(root, "node_modules/@react-symbols/icons/build/utils/index.mjs"),
       "convex/react-clerk$": fake("convex.tsx"),
     };
     return config;
