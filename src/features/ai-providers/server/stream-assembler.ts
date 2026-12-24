@@ -268,6 +268,8 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   /** Characters read since the last whole event: what the parser may be holding. */
   let pending = 0;
   let ended = false;
+  /** Events that carried more than a sign of life. */
+  let events = 0;
   let failure: StreamAssemblyError | undefined;
 
   const checkSize = () => {
@@ -285,6 +287,7 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
       pending = 0;
       const parsed = data === "[DONE]" ? { done: true } : (JSON.parse(data) as Fields);
       if (parsed.error) throw providerFailure(parsed.error);
+      if (parsed.type !== "ping") events += 1;
       assembly.onData(parsed);
     },
   });
@@ -311,7 +314,12 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   return {
     text: assembly.text,
     hasUsage: assembly.hasUsage,
-    push: (bytes: Uint8Array) => guarded(() => feed(decoder.decode(bytes, { stream: true }))),
+    /** True when the bytes completed an event other than a ping. */
+    push: (bytes: Uint8Array) => guarded(() => {
+      const before = events;
+      feed(decoder.decode(bytes, { stream: true }));
+      return events > before;
+    }),
     finish: () => guarded(() => {
       ended = true;
       // Completes a last event sent without its line endings.
