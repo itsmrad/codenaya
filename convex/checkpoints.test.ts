@@ -104,6 +104,31 @@ describe("checkpoints", () => {
     vi.useRealTimers();
   });
 
+  test("a 6 MiB project can be restored, and the restore undone, within a transaction's limits", async () => {
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const alice = t.withIdentity({ subject: ALICE });
+    const { projectId, conversationId } = await seedProject(t);
+    const big = "x".repeat(900 * 1024);
+    const fileIds: Id<"files">[] = [];
+    for (let i = 0; i < 7; i++) {
+      fileIds.push(await t.run(async (ctx) => {
+        const fileId = await ctx.db.insert("files", { projectId, name: `big${i}.json`, type: "file", updatedAt: 0 });
+        await ctx.db.insert("fileContents", { fileId, projectId, content: big });
+        return fileId;
+      }));
+    }
+    const checkpointId = await snapshot(t, projectId, await addRun(t, projectId, conversationId));
+    await alice.mutation(api.files.updateFile, { id: fileIds[0]!, content: "changed by the run" });
+    const text = () => t.run(async (ctx) =>
+      (await ctx.db.query("fileContents").withIndex("by_file", (q) => q.eq("fileId", fileIds[0]!)).unique())!.content);
+
+    const undoId = await alice.mutation(api.checkpoints.restore, { checkpointId });
+    expect(await text()).toBe(big);
+
+    await alice.mutation(api.checkpoints.restore, { checkpointId: undoId });
+    expect(await text()).toBe("changed by the run");
+  });
+
   test("stop during a multi-batch folder delete, restore, then Undo keeps the logical pre-stop tree", async () => {
     vi.useFakeTimers();
     const { t, alice } = setup();
