@@ -299,6 +299,7 @@ describe("checkpoints", () => {
   });
 
   test(`keeps the newest ${MAX_CHECKPOINTS_PER_PROJECT} per project`, async () => {
+    vi.useFakeTimers();
     const { t, alice } = setup();
     const { projectId, conversationId } = await seedProject(t);
     const ids: Id<"checkpoints">[] = [];
@@ -310,6 +311,7 @@ describe("checkpoints", () => {
     expect(list).toHaveLength(MAX_CHECKPOINTS_PER_PROJECT);
     expect(list[0].label).toBe(`run ${MAX_CHECKPOINTS_PER_PROJECT}`);
     expect(await t.run((ctx) => ctx.db.get("checkpoints", ids[0]))).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     const orphans = await t.run((ctx) =>
       ctx.db
         .query("checkpointFiles")
