@@ -1,76 +1,58 @@
-/* The landing hero: a real headline and the real prompt box standing in one drawn landscape.
-   Every screen shape has its own drawing (public/landing), and all positions below are dots of
-   that drawing: --k is the width of one dot. Unlayered, so it wins over utility classes.
+/* The landing hero: a real headline and the real prompt box standing in one drawn land (land-scene.css).
+   All positions are dots of the drawing: 2560 by 1600, on phones 780 by 1688. --k is the width of one dot.
+   Unlayered, so it wins over utility classes.
    `:not(:where(.dark .light *))`: the nearest theme wins, as in globals.css, so a dark app keeps a light landing page. */
 .land {
   container-type: inline-size;
 }
 .land-scene {
-  /* The drawing's size, headline size, baselines, left edge; the box's left, foot and width; the sentence's size. */
-  --dw: 1440; --dh: 900; --F: 164; --B1: 242; --B2: 384; --B3: 384; --x: 52; --cx: 600; --cy: 742; --cw: 560; --sf: 20;
+  /* The drawing's size; how many of its dots the screen shows, and from which one; how far it stands below the
+     page's top, which gives the headline a sky of its own. */
+  --pw: 2560; --ph: 1600; --dw: 2560; --ox: 0; --down: 60;
+  /* The headline's size, baselines and left edge; the box's left, foot, width and height; the sentence's size. */
+  --F: 278; --B1: 400; --B2: 641; --x: 92; --cx: 706; --cy: 1366; --cw: 1148; --ch: 316; --sf: 34;
   --k: calc(100cqw / var(--dw));
-  /* Day: the ink the drawing ends in, the chosen mode and its edge, the sentence. Everything else is a token. */
+  /* The ink the land ends in: the next section's, at the same hours (sections.css). */
   --ink: #0e2350;
-  --chip: #cbe4fb;
+  /* The chosen mode and its edge; the box. Everything else is a token. */
+  --chip: #cbe0fb;
   --edge: #1c5cc8;
-  --say: #ffffff;
   --card: #fbfdff;
   --ring: #1c5cc8;
-  position: relative;
-  isolation: isolate;
-  height: calc(var(--dh) * var(--k));
-  overflow: clip;
-  background: linear-gradient(#3f9aee, #3f9aee) top / 100% calc(100% - 2px) no-repeat, var(--ink);
+  --front: url("/landing/hero-front-day.webp");
+  height: calc((var(--ph) + var(--down)) * var(--k));
 }
 .land-scene[data-hour="dawn"] {
   --ink: #132248;
+  --front: url("/landing/hero-front-dawn.webp");
 }
 .land-scene[data-hour="dusk"] {
   --ink: #1d1a42;
-  --chip: #ebd3e2;
-  --edge: #6a52a8;
-  --card: #fffbfc;
-  --ring: #6a52a8;
+  --front: url("/landing/hero-front-dusk.webp");
 }
 .dark .land-scene:not(:where(.dark .light *)) {
-  --ink: #050a18;
-  --chip: #2b4a80;
-  --edge: #92afe6;
-  --say: #dce8ff;
+  --ink: var(--background);
+  --chip: #1f4a73;
+  --edge: #8fc1ee;
   --card: #0a0a0a;
-  --ring: #ffc93f;
-  background-image: linear-gradient(#0f1b3a, #0f1b3a);
+  --ring: #ffd83d;
+  --primary: #ffd83d;
+  --primary-foreground: #0b1220;
+  --front: url("/landing/hero-front-night.webp");
 }
-
-/* Lazy pictures that are not displayed are never fetched, so only the shown theme's drawing loads. */
-.land-scene picture[data-theme="dark"],
-.dark .land-scene picture[data-theme="light"]:not(:where(.dark .light *)) {
-  display: none;
+.land-scene .scene-art {
+  bottom: 0;
+  left: calc(var(--ox) * var(--k) * -1);
+  width: calc(var(--pw) * var(--k));
+  height: calc(var(--ph) * var(--k));
 }
-.dark .land-scene picture[data-theme="dark"]:not(:where(.dark .light *)) {
-  display: inline;
-}
-.land-scene canvas,
-.land-scene picture img {
+/* The foot runs into the next section, whatever the hour and the theme. */
+.land-scene .scene-art::after {
+  content: "";
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: auto;
-  pointer-events: none;
-}
-.land-scene [data-land="front"] {
-  z-index: 3;
-}
-/* The live print (land.js) fades in over the still one. */
-.land-scene canvas {
-  opacity: 0;
-  transition: opacity 0.9s ease-out;
-}
-
-/* The open model list reaches over the hill's grass, which would print on top of it: only the box keeps its blades. */
-.land-scene:has([aria-expanded="true"]) [data-land="front"] {
-  clip-path: inset(calc((var(--cy) - 40) * var(--k)) 0 0);
+  inset: auto 0 -1px;
+  height: calc(30 * var(--k) + 1px);
+  background: linear-gradient(transparent, var(--ink) 75%);
 }
 
 /* The font's baseline sits .855em below the top of a 1em line. */
@@ -79,6 +61,7 @@
   z-index: 1;
   top: calc(var(--B1) * var(--k) - 0.855em);
   left: calc(var(--x) * var(--k));
+  color: var(--words);
   font-size: calc(var(--F) * var(--k));
   line-height: 1;
   font-weight: 600;
@@ -99,25 +82,44 @@
 .land-composer {
   position: absolute;
   z-index: 2;
-  bottom: calc((var(--dh) - var(--cy)) * var(--k));
-  left: calc(var(--cx) * var(--k));
+  bottom: calc((var(--ph) - var(--cy)) * var(--k));
+  left: calc((var(--cx) - var(--ox)) * var(--k));
   width: calc(var(--cw) * var(--k));
 }
+/* On the plain hill at the end of the sentence's line. */
+.land-composer .scene-pause {
+  right: 0;
+  top: 0;
+}
+/* The grass that stands before the box: its own drawing, laid where the land's grass ends. */
+.land-composer::after {
+  --up: 76; --left: 16; --fw: 1210; --fh: 106;
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: calc(100% - var(--up) * var(--k));
+  left: calc(var(--left) * var(--k) * -1);
+  width: calc(var(--fw) * var(--k));
+  height: calc(var(--fh) * var(--k));
+  background: var(--front) 0 0 / 100% 100% no-repeat;
+  pointer-events: none;
+}
 .land-say {
-  max-width: 18.6em;
-  margin-bottom: 16px;
+  max-width: 19em;
+  margin: 0 auto calc(26 * var(--k));
   color: var(--say);
   font-size: max(16.5px, calc(var(--sf) * var(--k)));
   line-height: 1.32;
   font-weight: 500;
   letter-spacing: -0.01em;
   word-spacing: normal;
+  text-align: center;
   text-wrap: balance;
 }
 
 /* The app's prompt box, in the hero's clothes. Its markup and behaviour stay PromptComposer's. */
 .land-composer .composer-window {
-  padding: 6px 16px 26px;
+  padding: 6px 16px 34px;
   border: 0;
   border-radius: 12px;
   box-shadow: none;
@@ -134,7 +136,7 @@
   display: none;
 }
 .land-composer textarea {
-  min-height: 92px;
+  min-height: calc(var(--ch) * var(--k) - 83px);
   max-height: 168px;
   padding: 14px 4px 16px;
   font-size: 21px;
@@ -246,38 +248,42 @@
   display: none;
 }
 
+/* Low screens: the headline a little smaller and higher, so that Start stays above the fold. */
 @media (min-width: 1181px) and (min-aspect-ratio: 5/3) {
   .land-scene {
-    --dw: 1920; --dh: 1080; --F: 196.8; --B1: 290.4; --B2: 460.8; --B3: 460.8; --x: 62.4; --cx: 720; --cy: 890.4; --cw: 672; --sf: 24;
+    --F: 264; --B1: 392; --B2: 622; --down: 40;
   }
 }
+/* Tablets see the middle of the land, from the boat to the lavender; the headline ends before the sun. */
 @media (max-width: 1180px) {
   .land-scene {
-    --dw: 1024; --dh: 768; --F: 121; --B1: 203; --B2: 308; --B3: 308; --x: 36; --cx: 440; --cy: 644; --cw: 520;
+    --dw: 1900; --ox: 350; --F: 237; --B1: 390; --B2: 595; --x: 66; --down: 0;
   }
 }
-@media (max-width: 1180px), (max-height: 760px) {
+/* Large screens: the box and its words grow with the land. */
+@media (min-width: 1800px) {
+  .land-composer .composer-window {
+    zoom: 1.3;
+  }
   .land-composer textarea {
-    min-height: 70px;
-    padding-bottom: 8px;
+    min-height: calc(var(--ch) * var(--k) / 1.3 - 83px);
   }
 }
-/* The desktop drawings at their smallest: a shorter box keeps the sentence off the hill's bright edge. */
-@media (min-width: 1181px) and (max-width: 1399px) {
+@media (min-width: 2400px) {
+  .land-composer .composer-window {
+    zoom: 1.75;
+  }
   .land-composer textarea {
-    min-height: 54px;
-    padding-bottom: 8px;
+    min-height: calc(var(--ch) * var(--k) / 1.75 - 83px);
   }
 }
 @media (max-width: 900px) {
-  .land-say {
-    margin-bottom: 12px;
-  }
   .land-composer .composer-window {
     padding: 2px 10px 24px;
   }
   .land-composer textarea {
     min-height: 50px; /* keeps the sentence above the box off the hill's bright edge */
+    padding-bottom: 8px;
     font-size: 19px;
   }
   .land-composer [data-slot="input-group-addon"] {
@@ -310,19 +316,28 @@
 }
 @media (max-width: 700px) {
   .land-scene {
-    --dw: 390; --dh: 844; --F: 74; --B1: 132; --B2: 196; --B3: 260; --x: 18; --cy: 640;
+    --pw: 780; --ph: 1688; --dw: 780; --ox: 0; --down: 40;
+    --F: 148; --B1: 260; --B2: 388; --B3: 516; --x: 36; --cx: 24; --cy: 1284; --cw: 732;
+    --front: url("/landing/hero-phone-front-day.webp");
+  }
+  .land-scene[data-hour="dawn"] {
+    --front: url("/landing/hero-phone-front-dawn.webp");
+  }
+  .land-scene[data-hour="dusk"] {
+    --front: url("/landing/hero-phone-front-dusk.webp");
+  }
+  .dark .land-scene:not(:where(.dark .light *)) {
+    --front: url("/landing/hero-phone-front-night.webp");
   }
   .land-title i {
     display: block;
     margin-top: calc((var(--B3) - var(--B2)) * var(--k) - 1em);
   }
-  .land-composer {
-    left: 12px;
-    width: calc(100% - 24px);
+  .land-composer::after {
+    --up: 48; --left: 24; --fw: 780; --fh: 64;
   }
   .land-say {
-    margin: 0 6px 12px;
-    font-size: 16.5px;
+    font-size: max(14px, calc(30 * var(--k)));
   }
 }
 @media (max-width: 379px), (min-width: 701px) and (max-width: 767px) {
@@ -355,7 +370,9 @@
 /* The hill is lowest here: a short box, and a sentence in line with its text, keep the words off the bright edge. */
 @media (max-width: 480px), (min-width: 701px) and (max-width: 767px) {
   .land-say {
-    margin: 0 0 6px 14px;
+    max-width: none;
+    margin: 0 44px 8px 14px;
+    text-align: left;
   }
   .land-composer .composer-window {
     padding-bottom: 14px;
@@ -402,8 +419,9 @@
     left: 0;
   }
 }
-@media (max-width: 379px) {
-  .land-say {
-    font-size: 15.5px;
+/* Three lines above the box here: it stands lower in the grass, so they stay off the river. */
+@media (max-width: 359px) {
+  .land-scene {
+    --cy: 1420;
   }
 }

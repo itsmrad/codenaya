@@ -259,32 +259,56 @@ test.describe("the end of the landing page", () => {
 });
 
 test.describe("landing hero picture", () => {
-  const posters = (page: Page) => {
-    const files: string[] = [];
+  const drawings = (page: Page) => {
+    const files = new Set<string>();
     page.on("request", (request) => {
-      const file = request.url().match(/\/landing\/([\w-]+)\.webp$/);
-      if (file && !files.includes(file[1])) files.push(file[1]);
+      const file = request.url().match(/\/landing\/([\w-]+\.)(webp|webm|mp4)$/);
+      // The browser picks one of the loop's two formats.
+      if (file) files.add(file[1] + (file[2] === "webp" ? "webp" : "loop"));
     });
     return files;
   };
 
   for (const theme of ["light", "dark"] as const) {
-    test(`downloads only the ${theme} drawing for this screen`, async ({ page }) => {
-      const files = posters(page);
+    test(`downloads only the ${theme} drawing and its loop for this screen`, async ({ page }) => {
+      const files = drawings(page);
+      await page.clock.setFixedTime(new Date(2026, 0, 15, 12));
       await page.addInitScript((value) => localStorage.setItem("codenaya-landing-theme", value), theme);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/");
-      await page.waitForLoadState("networkidle");
+      await expect(page.locator(".land-scene video[data-live]")).toBeVisible();
       const hour = theme === "dark" ? "night" : "day";
-      expect(files.sort()).toEqual([`phone-${hour}`, `phone-${hour}-feet`]);
+      const heroFiles = [...files].filter((file) => file.startsWith("hero-")).sort();
+      expect(heroFiles).toEqual([`hero-phone-${hour}.loop`, `hero-phone-${hour}.webp`, `hero-phone-front-${hour}.webp`].sort());
     });
   }
 
+  test("can be paused", async ({ page }) => {
+    await page.goto("/");
+    const paused = () => page.locator(".land-scene video").evaluate((video: HTMLVideoElement) => video.paused);
+    await expect.poll(paused).toBe(false);
+    await page.getByRole("button", { name: "Pause the moving picture" }).click();
+    await expect.poll(paused).toBe(true);
+    await page.getByRole("button", { name: "Play the moving picture" }).click();
+    await expect.poll(paused).toBe(false);
+  });
+
   test("stays a still picture under reduced motion", async ({ page }) => {
+    const files = drawings(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
-    await expect(page.locator(".land-scene canvas")).toHaveCount(0);
+    await expect(page.locator(".land-scene video")).toHaveCount(0);
+    expect([...files].filter((file) => file.endsWith(".loop"))).toEqual([]);
+  });
+
+  test("stays a still picture for a visitor who saves data", async ({ page }) => {
+    const files = drawings(page);
+    await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".land-scene video")).toHaveCount(0);
+    expect([...files].filter((file) => file.endsWith(".loop"))).toEqual([]);
   });
 
   test("shows its words without JavaScript", async ({ browser }) => {
@@ -319,7 +343,7 @@ test.describe("time of day", () => {
 
         const land = page.locator(".land-scene");
         await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
-        await expect(land.locator(`img[data-land="back"][data-hour="${hour}"]`)).toBeVisible();
+        await expect(land.locator(`picture[data-hour="${hour}"] img`)).toBeVisible();
 
         const other = theme === "dark" ? "light" : "dark";
         await page.getByRole("button", { name: `Switch to ${other} theme` }).first().click();
@@ -341,7 +365,7 @@ test.describe("time of day", () => {
     await page.clock.setFixedTime(new Date(2026, 0, 15, 12));
     await page.goto("/");
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-    await expect(page.locator('.land-scene img[data-land="back"][data-hour="day"]')).toBeVisible();
-    await expect(page.locator('.land-scene img[data-land="back"][data-hour="night"]')).toBeHidden();
+    await expect(page.locator('.land-scene picture[data-hour="day"] img')).toBeVisible();
+    await expect(page.locator('.land-scene picture[data-hour="night"] img')).toBeHidden();
   });
 });
