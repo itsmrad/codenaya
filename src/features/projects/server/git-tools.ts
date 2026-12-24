@@ -4,12 +4,13 @@ import { type Octokit, RequestError } from "octokit";
 
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
+import { uploadBlob } from "@/lib/upload-blob";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_SYNC_BRANCH } from "../constants";
 import type { CommitDetails, CommitList } from "../git-tools";
-import { MAX_TEXT_FILE_BYTES, uploadBlob } from "../inngest/import-github-repo";
+import { MAX_TEXT_FILE_BYTES } from "../inngest/import-github-repo";
 import { readCommitBase } from "../inngest/push-to-github";
 import { fileChanges, visibleText } from "../utils/github-files";
 import { lastPushedSha } from "../utils/github-checks";
