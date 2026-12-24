@@ -89,11 +89,12 @@ const fakeBrowser = (events: Array<[method: string, params: object]>, visible: u
     for (const text of chunk.toString().split("\0").filter(Boolean)) {
       const message = JSON.parse(text) as Message;
       calls.push(message);
-      const result = {
+      const results: Record<string, object> = {
         "Target.createTarget": { targetId: "t" },
         "Target.attachToTarget": { sessionId: "s" },
         "Runtime.evaluate": { result: { value: visible } },
-      }[message.method] ?? {};
+      };
+      const result = results[message.method] ?? {};
       if (message.method === "Broken.call") emit({ id: message.id, error: { message: "no such call" } });
       else if (message.method !== "Silent.call") emit({ id: message.id, result });
       if (message.method === "Page.navigate") {
@@ -211,7 +212,7 @@ describe("openApp", () => {
       const { status, stdout, stderr } = spawnSync("sh", ["-c", command], {
         cwd, timeout: timeoutMs, encoding: "utf8",
         // Only the stand-ins and the system's own tools, so a browser on this machine is never started.
-        env: { PATH: `${dir}:${join(process.execPath, "..")}:/usr/bin:/bin` },
+        env: { PATH: `${dir}:${join(process.execPath, "..")}:/usr/bin:/bin` } as unknown as NodeJS.ProcessEnv,
       });
       return { exitCode: status ?? 1, stdout, stderr };
     });
@@ -225,7 +226,8 @@ describe("openApp", () => {
     serves(200);
     browser(true);
     expect(await open()).toEqual({ opened: "browser", failed: false, details: undefined });
-    expect([isAlive("server.pid"), isAlive("browser.pid")]).toEqual([false, false]);
+    // Killed, but the system may take a moment to clear them away.
+    await vi.waitFor(() => expect([isAlive("server.pid"), isAlive("browser.pid")]).toEqual([false, false]));
   });
 
   it("fails on what the page throws", { timeout: 30_000 }, async () => {
@@ -239,7 +241,7 @@ describe("openApp", () => {
   it("fails on a server error with the server's own output", { timeout: 30_000 }, async () => {
     serves(500);
     expect(await open()).toEqual({ opened: null, failed: true, reason: "The first page answered with HTTP 500.", details: "server says hello" });
-    expect(isAlive("server.pid")).toBe(false);
+    await vi.waitFor(() => expect(isAlive("server.pid")).toBe(false));
   });
 
   it("only notes a server that ends, with what it printed", { timeout: 30_000 }, async () => {

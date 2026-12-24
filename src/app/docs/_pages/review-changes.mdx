@@ -22,6 +22,14 @@ You can revert when no run is going. Pictures and very large files are listed wi
 
 **Verified** means that the code holds together. It does not mean that the app does what you had in mind. Always click through it.
 
+## What the agent checks
+
+Before it says that it is done, the agent installs your packages, checks the types, makes the production build and opens the first page of the built app. If the page answers with a server error, it repairs that. Where the check has a browser, it does the same for a page that throws an error or stays blank. If the repairs it may make are used up, the reply says so.
+
+Under the reply, **Checked** and **Not checked** say how far the check got this time. It never clicks, fills in a form or opens other pages, so try those yourself.
+
+The check does not get your environment variables. If your project has any, a page that breaks without them is not counted as an error. In that case **Not checked** says that nobody has seen the app open.
+
 ## Approve an action in a connected service
 
 If you use [integrations](/docs/integrations), the agent can work in services such as a database. Before an action there that can change or delete data, it stops and asks in the chat. The card shows the service, the action and the exact input.
