@@ -4,14 +4,16 @@ const GITHUB_URL_PREFIX = "https://github.com/";
 const REPO_SLUG = /^[A-Za-z0-9-]{1,39}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
 
 /**
- * Normalises `owner/repo` or a github.com URL to `owner/repo`, or returns
- * null. URLs may point inside the repo (`/tree/<ref>`, `/blob/...`) or carry
- * a trailing `/`, `.git`, `?query` or `#hash`; only owner and repo are kept
- * (the ref is ignored for now). Strict on the result: it is sent to the
- * GitHub API and put into URLs.
+ * Normalises `owner/repo` or a github.com URL (with or without its scheme) to
+ * `owner/repo`, or returns null. URLs may point inside the repo
+ * (`/tree/<ref>`, `/blob/...`) or carry a trailing `/`, `.git`, `?query` or
+ * `#hash`; only owner and repo are kept (the ref is ignored for now). Strict on
+ * the result: it is sent to the GitHub API and put into URLs.
  */
 export const parseGithubRepo = (input: string): string | null => {
   let path = input.trim();
+  // An owner has no dots, so this is never an `owner/repo`.
+  if (/^(www\.)?github\.com\//i.test(path)) path = `https://${path}`;
   // Any scheme (https, ssh, git): only the host and path matter.
   if (/^[a-z][a-z\d+.-]*:/i.test(path)) {
     let url: URL;
