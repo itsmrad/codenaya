@@ -410,8 +410,9 @@ type McpCallOutcome =
  * For a destructive tool, `claim()` is taken as the first act inside the step. It
  * is an atomic single-use transition on the approval row, so it survives exactly
  * the failure that loses a step result. If it comes back false the mutation has
- * already been issued once (or the reply has ended), and we refuse instead of reapplying — telling the
- * model to verify rather than retry. Failing closed is the only safe direction
+ * already been issued once, or the reply has ended, and we refuse instead of
+ * applying it — telling the model to verify rather than retry.
+ * Failing closed is the only safe direction
  * for a migration: reapplying a `create table` fails loudly, but reapplying an
  * `insert` or a destructive `alter` corrupts data silently.
  *
