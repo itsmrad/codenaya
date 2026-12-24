@@ -47,6 +47,8 @@ main {
   --shade: #030a1f;
   --rule: #ffffff14;
   --ask: #e8efff;
+  --ask-ink: #0e1526;
+  --file: #e8efff;
   --lead: #c4d3f7;
   --body: #d5e0fb;
   --body-code: #dbe5ff;
@@ -66,6 +68,28 @@ main:has(.land-scene[data-hour="dawn"]) .watch {
 }
 main:has(.land-scene[data-hour="dusk"]) .watch {
   --ink: #1d1a42;
+}
+/* Dark theme: the page's near-black, and the window in three close steps of it. */
+.dark .watch:not(:where(.dark .light *)) {
+  --ink: var(--background);
+  --frame: var(--border);
+  --window: var(--card);
+  --code: var(--background);
+  --app: var(--popover);
+  --tile: var(--accent);
+  --shade: #000000;
+  --rule: var(--border);
+  /* The chat's own user bubble. */
+  --ask: var(--muted);
+  --ask-ink: var(--foreground);
+  --file: var(--foreground);
+  --lead: var(--muted-foreground);
+  --body: var(--foreground);
+  --body-code: var(--foreground);
+  --soft: var(--muted-foreground);
+  --dim: var(--muted-foreground);
+  --comment: var(--muted-foreground);
+  color: var(--foreground);
 }
 .watch .w-wrap {
   max-width: 1440px;
@@ -161,7 +185,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 .watch .w-ask {
   align-self: flex-end;
   background: var(--ask);
-  color: #0e1526;
+  color: var(--ask-ink);
   font-size: 15px;
   line-height: 1.35;
   padding: 10px 14px;
@@ -215,7 +239,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   background: #ffffff12;
   padding: 5px 7px;
   border-radius: 6px;
-  color: var(--ask);
+  color: var(--file);
   margin-right: 4px;
   display: inline-block;
   overflow-wrap: normal;
@@ -505,10 +529,10 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
     box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 20%, transparent);
   }
 }
+/* Moves only, never fades: a number and a sentence stay readable all the way. */
 @keyframes w-bump {
   0% {
     transform: translateY(14px) scale(0.8);
-    opacity: 0;
   }
 }
 
@@ -560,7 +584,8 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   border-radius: 14px;
   background: var(--chip);
   cursor: pointer;
-  transition: background 0.2s, color 0.2s, transform 0.15s;
+  /* No colour fade: halfway, the name would vanish into its button. */
+  transition: transform 0.15s;
 }
 .yours .k-list button:hover {
   background: var(--chip-hover);
@@ -658,7 +683,6 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 @keyframes k-in {
   0% {
     transform: translateY(12px);
-    opacity: 0;
   }
 }
 
