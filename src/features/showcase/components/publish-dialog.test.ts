@@ -71,3 +71,8 @@ test("a failed upload says so and keeps the earlier screenshot", async () => {
   expect(mocks.publish.mock.calls[0][0].previewImageId).toBe("image");
   vi.unstubAllGlobals();
 });
+
+test("a keyboard can reach the screenshot upload", () => {
+  // `hidden` takes the input out of the tab order, and its label can't be focused.
+  expect(find(element => element.props.type === "file").className).toBe("sr-only");
+});

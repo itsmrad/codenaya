@@ -151,7 +151,7 @@ export const CheckpointHistoryDialog = ({
               key={checkpoint._id}
               className="flex flex-wrap items-center gap-2 rounded-md px-2 py-2 hover:bg-accent/40"
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 max-sm:basis-full">
                 <p className="truncate text-sm" title={checkpoint.label}>
                   {checkpoint.label || "Agent run"}
                 </p>
