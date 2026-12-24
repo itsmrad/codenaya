@@ -230,7 +230,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
               src={`/landing/d1440-${hour}.webp`}
               alt=""
               loading="lazy"
-              className={cn("absolute inset-0 -z-10 size-full object-none object-[100%_12%] [image-rendering:pixelated]", hour === "day" ? "dark:hidden" : "hidden dark:block")}
+              className={cn("absolute inset-0 -z-10 size-full object-none object-[74%_12%] md:object-[100%_12%] [image-rendering:pixelated]", hour === "day" ? "dark:hidden" : "hidden dark:block")}
             />
           ))}
           <h2

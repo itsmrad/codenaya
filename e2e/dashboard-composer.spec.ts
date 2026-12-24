@@ -111,7 +111,7 @@ test.describe("dashboard prompt composer", () => {
     await page.waitForFunction(() => Boolean((window as { Clerk?: { session?: unknown } }).Clerk?.session));
     const client = await userConvexClient(page);
     const projects = await client.query(api.projects.get, {});
-    test.skip(projects.length > 0, "the e2e user already has projects");
+    test.skip(projects.length > 0, "needs E2E_EMAIL set to a user without projects: the setup gives everyone else a fixture");
 
     await expect(page.getByRole("button", { name: "Import from GitHub" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Start from a template" })).toBeVisible();
