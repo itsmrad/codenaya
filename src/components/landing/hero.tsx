@@ -30,7 +30,7 @@ const focusPrompt = (event: MouseEvent<HTMLDivElement>) => {
 
 /**
  * The hero: a headline in the sky of a drawn land, with the working prompt box
- * standing in its grass. The land moves (land-scene.tsx); the words and the box are HTML.
+ * lifted over its meadow. The land moves (land-scene.tsx); the words and the box are HTML.
  */
 export const LandingHero = ({ restrictFree }: { restrictFree?: boolean }) => {
   const example = useExample(!useHydratedReducedMotion());

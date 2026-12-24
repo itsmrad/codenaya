@@ -54,6 +54,7 @@ vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal)
 }));
 
 import { createProviderCooldown } from "@/features/sandbox-preview/server/provider/failover";
+import { convex } from "@/lib/convex-client";
 import { SandboxRateLimitError } from "@/features/sandbox-preview/server/provider/types";
 import type { VerifyAndFixOptions } from "../server/sandbox-repair";
 import { killRepairSandboxes, repairBuild } from "./build-repair";
@@ -201,6 +202,35 @@ describe("build repair on any provider", () => {
     expect(e2b.kill.mock.calls).toEqual([["e2b_a"]]);
     expect(blaxel.kill).not.toHaveBeenCalled();
     expect(state.cooldown.isCoolingDown(BLAXEL)).toBe(true);
+  });
+
+  it("also kills a stopped run's swarm sandboxes and deletes its snapshot, and lists nothing for a run without one", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+    const deleteSnapshot = vi.fn(async () => true);
+    Object.assign(e2b, { deleteSnapshot });
+    const stop = (eventName: string) => drive({}, [], "", {
+      function_id: "codenaya-process-message", run_id: "run_7", event: { name: "message/sent", data: { messageId: "m7" } },
+    }, { fn: stopRepairSandboxes, eventName });
+
+    for (const eventName of ["inngest/function.cancelled", "inngest/function.failed"]) {
+      e2b.list.mockReset().mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ ...listed("worker"), metadata: { purpose: "swarm-worker" } }, { ...listed("preview"), metadata: { purpose: "preview" } }]);
+      e2b.kill.mockClear();
+      deleteSnapshot.mockClear();
+      vi.mocked(convex.query).mockClear().mockResolvedValueOnce("snap_7" as never);
+      expect((await stop(eventName)).finalType).toBe("function-resolved");
+      expect(convex.query).toHaveBeenCalledWith(expect.anything(), { internalKey: "ik", messageId: "m7" });
+      expect(e2b.list).toHaveBeenLastCalledWith({ metadata: { messageId: "m7" }, limit: 100 });
+      expect(e2b.kill.mock.calls).toEqual([["worker"]]);
+      expect(deleteSnapshot).toHaveBeenCalledExactlyOnceWith("snap_7");
+    }
+
+    e2b.list.mockReset().mockResolvedValue([]);
+    deleteSnapshot.mockClear();
+    vi.mocked(convex.query).mockResolvedValueOnce(null as never);
+    await stop("inngest/function.cancelled");
+    expect(e2b.list).toHaveBeenCalledTimes(1); // The repair sandboxes only.
+    expect(deleteSnapshot).not.toHaveBeenCalled();
   });
 
   it("does nothing without a configured provider", async () => {

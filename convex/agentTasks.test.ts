@@ -165,6 +165,9 @@ describe("agentTasks", () => {
     await stopAs(t, ALICE, agentTaskId);
     expect(await call(agentTaskId)).toEqual({ running: false });
     expect(await call(siblingId)).toEqual({ running: true });
+    // The run goes on, but a stopped task starts no self-check.
+    await t.mutation(api.agentTasks.setSeedSnapshot, { internalKey: INTERNAL_KEY, messageId: parent.messageId, snapshotId: "snap" });
+    expect(await t.mutation(api.agentTasks.claimSelfCheck, { internalKey: INTERNAL_KEY, agentTaskId, max: 2 })).toEqual({ skipped: "task finished" });
 
     // The step it was on still finishes: what it wrote belongs on the board and in the report.
     const step = { id: "w", kind: "tool" as const, tool: "writeFiles", targets: ["src/page.tsx"], startedAt: 10, status: "done" as const };
@@ -352,12 +355,12 @@ describe("agentTasks", () => {
     const [otherId] = await create(t, other);
     const claim = (agentTaskId: (typeof ids)[number]) =>
       t.mutation(api.agentTasks.claimSelfCheck, { internalKey: INTERNAL_KEY, agentTaskId, max: 2 });
-    expect(await claim(ids[0])).toEqual({ skipped: "no snapshot yet" });
+    expect(await claim(ids[0])).toEqual({ skipped: "its test sandbox was not ready in time" });
     await t.mutation(api.agentTasks.setSeedSnapshot, { internalKey: INTERNAL_KEY, messageId: parent.messageId, snapshotId: "snap" });
     expect(await claim(ids[0])).toEqual({ seedSnapshotId: "snap" });
     expect(await claim(ids[0])).toEqual({ seedSnapshotId: "snap" });
     expect(await claim(ids[1])).toEqual({ seedSnapshotId: "snap" });
-    expect(await claim(ids[2])).toEqual({ skipped: "swarm sandbox cap reached" });
+    expect(await claim(ids[2])).toEqual({ skipped: "limit of 2 per run reached" });
     await t.mutation(api.agentTasks.finishTask, { internalKey: INTERNAL_KEY, agentTaskId: ids[1], status: "done", selfCheck: "skipped (E2B rate limit)" });
     expect(await claim(ids[2])).toEqual({ seedSnapshotId: "snap" });
     expect((await get(t, parent.messageId)).map((row) => row.selfCheck)).toEqual(["running", "skipped (E2B rate limit)", "running"]);
@@ -387,7 +390,26 @@ describe("agentTasks", () => {
     });
     expect(await claim(early[0])).toEqual({ seedSnapshotId: "snap" });
     expect(await claim(late[0])).toEqual({ seedSnapshotId: "snap" });
-    expect(await claim(late[1])).toEqual({ skipped: "swarm sandbox cap reached" });
+    expect(await claim(late[1])).toEqual({ skipped: "limit of 2 per run reached" });
+  });
+
+  test("an ended run stores no snapshot and gives no self-check, but its stored snapshot can still be read", async () => {
+    const t = setup();
+    const parent = await seedMessage(t);
+    const seed = (snapshotId: string) =>
+      t.mutation(api.agentTasks.setSeedSnapshot, { internalKey: INTERNAL_KEY, messageId: parent.messageId, snapshotId });
+    const stored = (internalKey = INTERNAL_KEY) => t.query(api.agentTasks.getSeedSnapshot, { internalKey, messageId: parent.messageId });
+    // No rows to store it on (the project's tasks were deleted).
+    await expect(seed("snap")).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+    const [agentTaskId] = await create(t, parent);
+    expect(await stored()).toBeNull();
+    await seed("snap");
+    await t.run((ctx) => ctx.db.patch("messages", parent.messageId, { status: "cancelled" }));
+    await expect(seed("late")).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+    expect(await stored()).toBe("snap");
+    expect(await t.mutation(api.agentTasks.claimSelfCheck, { internalKey: INTERNAL_KEY, agentTaskId, max: 2 }))
+      .toEqual({ skipped: "run stopped" });
+    await expect(stored("wrong")).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
   });
 
   test("startTask rejects a task from another message or project", async () => {

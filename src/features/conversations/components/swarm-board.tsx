@@ -50,7 +50,9 @@ const SwarmRow = ({
   const startedAt = swarmRowStart(task, status);
   const end = task.endedAt ?? (status === "running" || status === "queued" ? now : parent.completedAt ?? task.updatedAt);
   const role = ROLE_LABELS[task.role];
-  const selfCheck = task.role === "worker" ? swarmSelfCheckStatus(task.selfCheck) : undefined;
+  // Leads take one of the run's self-checks too. A task that ended during its check never stored a result.
+  const selfCheckText = task.selfCheck === "running" && status !== "running" ? "skipped (stopped before it finished)" : task.selfCheck;
+  const selfCheck = swarmSelfCheckStatus(selfCheckText);
   const label = `${task.title}, ${STATUS_LABELS[status]}`;
   return (
     <Collapsible defaultOpen={defaultOpen} className={cn("min-w-0", !nested && "border-t border-border")}>
@@ -71,7 +73,7 @@ const SwarmRow = ({
             </span>
             {startedAt !== undefined && <span className="font-mono tabular-nums">{swarmElapsed(startedAt, end)}</span>}
             <span>· {paths.length} {paths.length === 1 ? "file" : "files"} touched</span>
-            {selfCheck && <Badge variant="outline" className={cn("text-[10px] font-normal", selfCheck === "failed" && "border-destructive/50 text-destructive")} title={task.selfCheck}>Self-check {selfCheck}</Badge>}
+            {selfCheck && <Badge variant="outline" className={cn("text-[10px] font-normal", selfCheck === "failed" && "border-destructive/50 text-destructive")} title={selfCheckText}>Self-check {selfCheck}</Badge>}
           </span>
           {paths.length > 0 && (
             <span className="flex min-w-0 flex-wrap items-center gap-1">
@@ -86,7 +88,7 @@ const SwarmRow = ({
           {helper && <SwarmTaskBrief task={helper} onOpenFile={onOpenFile} />}
           {children ?? <AgentRunLog steps={task.steps} live={status === "running"} failed={status === "error"} onOpenFile={onOpenFile} />}
           {task.steps.length === 0 && <p className="pr-2 pl-10 text-xs text-muted-foreground">{status === "queued" || status === "running" ? (task.role === "worker" ? "Starting…" : "Planning…") : "No activity recorded"}</p>}
-          {selfCheck && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">Self-check: {task.selfCheck}</p>}
+          {selfCheck && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">Self-check: {selfCheckText}</p>}
           {task.summary && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.summary}</p>}
           {task.error && <p className={cn("pr-2 pl-10 text-xs [overflow-wrap:anywhere]", status === "stopped" ? "text-muted-foreground" : "text-destructive")}>{task.error}</p>}
           {helper && <SwarmTaskActions task={helper} message={parent} />}

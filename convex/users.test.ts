@@ -232,6 +232,13 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       updatedAt: now,
       ...sealed,
     });
+    await ctx.db.insert("hostingConnections", {
+      userId: ownerId, accountId: "team", accountName: "Team", secretRef: `hosting-${ownerId}`,
+      maskedPreview: "••••1234", createdAt: now, ...sealed,
+    });
+    await ctx.db.insert("hostedSites", {
+      projectId, accountId: "team", attemptId: "a", state: "ready", startedAt: now, sendsSecrets: false,
+    });
     await ctx.db.insert("userAiPreferences", {
       userId: ownerId,
       defaultKeyId: aiProviderKeyId,
@@ -285,6 +292,8 @@ const OWNED_TABLES = [
   "showcaseEvents",
   "showcaseViews",
   "aiProviderKeys",
+  "hostingConnections",
+  "hostedSites",
   "userAiPreferences",
   "userWorkspacePreferences",
   "skills",

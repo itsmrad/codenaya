@@ -119,5 +119,6 @@ Constraints from the code:
   `SWARM_WORKER_SANDBOXES` (off by default), capped at 2 worker sandboxes per swarm
   (one constant, env-overridable, until the E2B plan is confirmed), and draws on a shared
   sandbox budget where previews always win.
+  A run that is stopped or fails is cleaned up by `stop-repair-sandboxes`: worker sandboxes killed, snapshot deleted.
   Filtered per-worker results can only be "scoped-ok" (the checks ignore sibling files);
   the integration verify is always unfiltered and stays the only "verified" signal.
