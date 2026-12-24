@@ -127,7 +127,7 @@ export interface CreateMcpToolsOptions {
  * Returns undefined outside a workflow engine, in which case the handler runs
  * everything inline — correct, just not durable. That is the path unit tests take.
  */
-function toStepRunner(step: unknown): McpStepRunner | undefined {
+export function toStepRunner(step: unknown): McpStepRunner | undefined {
   const tools = step as
     | {
         run?: (id: string, fn: () => unknown) => Promise<unknown>;

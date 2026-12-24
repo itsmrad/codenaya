@@ -144,7 +144,7 @@ describe("processMessage build-check gate", () => {
   it("does not end on a failed check: the fix turn repairs it and the run finishes verified", async () => {
     vi.stubEnv("E2B_API_KEY", "e2b_key");
     projectFiles = VITE_FILES.map((file) => ({ ...file }));
-    const run = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+    const run = vi.fn(async () => ({ exitCode: 0, stdout: '{"status":200}', stderr: "" }));
     mocks.createSandbox.mockResolvedValue(fakeSandbox(run));
     // This run ends a seeded project's first build (#341).
     const base = mocks.mutation.getMockImplementation()!;
@@ -168,11 +168,15 @@ describe("processMessage build-check gate", () => {
     expect(requests[3].messages.at(-1)).toEqual({ role: "user", content: BUILD_REPAIR_NUDGE });
     expect(JSON.stringify(requests[4].messages)).not.toContain(BUILD_REPAIR_NUDGE);
 
-    // The static failure stops before the sandbox; the fixed tree installs and builds.
-    expect(run).toHaveBeenCalledTimes(2);
+    // The static failure stops before the sandbox; the fixed tree installs, builds and opens.
+    expect(run).toHaveBeenCalledTimes(3);
     expect(recordedSteps().filter((step) => step.tool === "checkBuild").at(-1)).toMatchObject({
       status: "done",
       text: "Build verified",
+      checks: {
+        checked: ["packages install", "types", "production build", "first page responds"],
+        notChecked: expect.arrayContaining(["errors in the browser", "forms and clicks"]),
+      },
     });
     expect(recordedSteps().find((step) => step.id === "build-repair-1")).toMatchObject({
       kind: "thinking",
@@ -195,7 +199,7 @@ describe("processMessage build-check gate", () => {
     const timeout = new Error("deadline_exceeded");
     const run = vi.fn().mockRejectedValueOnce(timeout);
     if (retryTimesOut) run.mockRejectedValueOnce(timeout);
-    run.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+    run.mockResolvedValue({ exitCode: 0, stdout: '{"status":200}', stderr: "" });
     mocks.createSandbox.mockResolvedValue(fakeSandbox(run));
     const summary = "**What was built:** a script.";
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
@@ -211,7 +215,7 @@ describe("processMessage build-check gate", () => {
     const requests = codingRequests(outcome.inferenceBodies);
     expect(requests).toHaveLength(5);
     expect(requests[3].messages.at(-1)).toEqual({ role: "user", content: BUILD_RETRY_NUDGE });
-    expect(run).toHaveBeenCalledTimes(retryTimesOut ? 2 : 3);
+    expect(run).toHaveBeenCalledTimes(retryTimesOut ? 2 : 4);
     const update = mutationArgs("system:updateMessageContent").at(-1);
     if (retryTimesOut) {
       expect(update).toMatchObject({ content: `${summary}\n\n${BUILD_UNVERIFIED_NOTE}`, outcome: "error" });

@@ -4,6 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { MAX_QUEUED_MESSAGES, QUEUE_FULL_ERROR } from "../src/features/conversations/message-queue";
+import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { deleteProjectBatch } from "./projectCascade";
@@ -184,6 +185,76 @@ describe("the next one", () => {
   });
 });
 
+describe("during an import", () => {
+  const REASON = "That branch is gone from octocat/hello. Pick another branch and import again.";
+  const importStatus = (status: "completed" | "failed", error?: string) =>
+    t.mutation(api.system.updateImportStatus, { internalKey, projectId, status, error });
+  const later = async () => {
+    vi.advanceTimersByTime(90_000);
+    await t.finishInProgressScheduledFunctions();
+  };
+  beforeEach(() => t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "importing" })));
+
+  test("a message waits like during a run, and starts nothing", async () => {
+    await wait("First", { runModel: undefined });
+    await wait("Second", { steer: true });
+    expect(await list()).toMatchObject([{ content: "First", steer: false }, { content: "Second", steer: false }]);
+    // Neither by its turn nor by "Send now".
+    await t.mutation(api.messageQueue.pause, { internalKey, projectId });
+    const [row] = await t.run((ctx) => ctx.db.query("queuedMessages").collect());
+    expect(await start(row, true)).toEqual({ state: "queued", queuedId: row._id });
+    expect(await pauses()).toEqual([undefined, expect.any(String)]);
+    expect(await start((await next())!)).toMatchObject({ state: "queued" });
+    expect(await messages()).toEqual([]);
+  });
+
+  test("an import that was lost hours ago holds nothing back", async () => {
+    await wait("First");
+    vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
+    expect(await start((await next())!)).toMatchObject({ state: "started" });
+  });
+
+  test("keeps the cap, and refuses another user", async () => {
+    for (let i = 0; i < MAX_QUEUED_MESSAGES; i++) await wait(`${i}`);
+    expect(await send("One too many")).toEqual({ state: "full" });
+    await expect(send("Hi", { ownerId: "user_stranger" })).rejects.toThrow("Unauthorized");
+    expect(await texts()).toHaveLength(MAX_QUEUED_MESSAGES);
+  });
+
+  test("what waits can start once it is done", async () => {
+    await wait("First");
+    await importStatus("completed");
+    expect(await start((await next())!)).toMatchObject({ state: "started" });
+    expect(await texts()).toEqual([]);
+    await later();
+    expect(await processing()).toHaveLength(1);
+  });
+
+  test("pauses in view when nothing starts it after the import", async () => {
+    await wait("First");
+    await importStatus("completed");
+    expect(await pauses()).toEqual([undefined]);
+    await later();
+    expect(await pauses()).toEqual([expect.stringContaining("couldn't be started")]);
+  });
+
+  test.each([
+    ["with its reason", () => importStatus("failed", REASON), `The import failed. ${REASON}`],
+    ["without a reason for the user", () => importStatus("failed"), "The import failed."],
+    ["with a reason too long for the list", () => importStatus("failed", "x".repeat(300)), "The import failed."],
+    ["because it was never dispatched", () => t.mutation(api.projects.settleImportDispatch, { internalKey, projectId }), `The import failed. ${IMPORT_DISPATCH_FAILED}`],
+    ["because nothing started it", () => t.mutation(internal.projects.failUnstartedImport, { projectId }), `The import failed. ${IMPORT_DISPATCH_FAILED}`],
+  ])("a failed import keeps it, paused, %s", async (_name, fail, reason) => {
+    await wait("First");
+    await fail();
+    expect(await list()).toMatchObject([{ content: "First", paused: reason }]);
+    expect(await next()).toBeNull();
+    // The project can still be used: it starts when its owner asks.
+    const [row] = await t.run((ctx) => ctx.db.query("queuedMessages").collect());
+    expect(await start(row, true)).toMatchObject({ state: "started" });
+  });
+});
+
 describe("pausing", () => {
   test.each([
     ["a stop", (id: Id<"messages">) => t.mutation(api.system.updateMessageStatus, { internalKey, messageId: id, status: "cancelled" }), "You stopped"],
@@ -198,6 +269,9 @@ describe("pausing", () => {
     ["a failed or refused run", (id: Id<"messages">) => end(id, { outcome: "error" }), "problem"],
     ["a stuck run", (id: Id<"messages">) => end(id, { stuck: { reason: "repeated-error" } }), "problem"],
     ["a run out of credits", (id: Id<"messages">) => end(id, { stoppedByLimit: true }), "limit"],
+    ["a run at its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" }), "limit"],
+    ["a run at its step limit whose build nobody could check",
+      (id: Id<"messages">) => end(id, { outcome: "error", buildUnchecked: true, ending: "step_limit" }), "limit"],
   ])("%s keeps everything and starts nothing", async (_name, finish, words) => {
     const running = await startRun();
     await wait("Second");
@@ -213,6 +287,16 @@ describe("pausing", () => {
     const running = await startRun();
     await wait("Second");
     expect(await end(running, { outcome: "error", buildUnchecked: true })).toBe(true);
+    expect(await pauses()).toEqual([undefined]);
+  });
+
+  test.each([
+    ["a cut-off answer", { ending: "cut_off" }],
+    ["a build nobody could check", { outcome: "error", buildUnchecked: true, ending: "build_unverified" }],
+  ] as const)("the ending of %s holds nothing by itself", async (_name, fields) => {
+    const running = await startRun();
+    await wait("Second");
+    expect(await end(running, fields)).toBe(true);
     expect(await pauses()).toEqual([undefined]);
   });
 
@@ -290,6 +374,7 @@ describe("pausing", () => {
       ["completed", (id) => end(id)],
       ["failed", (id) => end(id, { outcome: "error" })],
       ["reached its limit", (id) => end(id, { stoppedByLimit: true })],
+      ["used up its steps", (id) => end(id, { ending: "step_limit" })],
     ])("that %s goes on with what waits, before the next bot", async (_name, finish) => {
       const { runId, admit } = await startBot();
       const reply = await open(runId);
@@ -312,6 +397,31 @@ describe("pausing", () => {
       vi.advanceTimersByTime(2 * 60_000);
       await t.finishInProgressScheduledFunctions();
       expect(await pauses()).toEqual([expect.stringContaining("couldn't be started")]);
+    });
+
+    test.each(["bot", "import"])("beside an import: what waits starts once, after both are over, the %s first", async (first) => {
+      const { runId } = await startBot();
+      const reply = await open(runId);
+      await t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "importing" }));
+      await wait("Second");
+      const ends = [
+        () => end(reply),
+        () => t.mutation(api.system.updateImportStatus, { internalKey, projectId, status: "completed" }),
+      ];
+      if (first === "import") ends.reverse();
+
+      await ends[0]();
+      expect(await start((await next())!)).toMatchObject({ state: "queued" });
+      // Longer than a start may take: it waits for the other one, so it doesn't pause.
+      vi.advanceTimersByTime(2 * 60_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await pauses()).toEqual([undefined]);
+
+      await ends[1]();
+      const row = (await next())!;
+      expect(await start(row)).toMatchObject({ state: "started" });
+      expect(await start(row)).toEqual({ state: "gone" });
+      expect((await messages()).filter(({ content }) => content === "Second")).toHaveLength(1);
     });
   });
 

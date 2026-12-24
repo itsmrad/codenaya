@@ -11,7 +11,7 @@ import type { AgentModelChoice } from "../../agent-models";
 import { runWrittenPaths } from "../../agent-steps";
 import {
   CHILD_WORKER_TIMEOUT_MS, MAX_SWARM_AGENTS, MAX_SWARM_DEPTH, SUBORCH_TIMEOUT_MS, type SwarmPlan,
-  WORKER_TIMEOUT_MS, capOriginalPrompt, swarmPlanSchema, validatePlan,
+  WORKER_TIMEOUT_MS, capOriginalPrompt, delegatePlanSchema, validatePlan,
 } from "../../swarm";
 import { cleanupSwarmSandboxes, seedSwarmSnapshot } from "../../swarm-sandbox";
 import { type SwarmWorkerEvent, type SwarmWorkerResult, swarmWorker } from "../swarm-worker";
@@ -27,6 +27,8 @@ interface DelegateTasksToolOptions {
   originalPrompt?: string;
   /** The project's instruction sections, handed to each worker as built (`processMessage`). */
   projectGuidance?: string;
+  /** The owner is asked before files are deleted: the workers can't delete (`supervise.ts`). */
+  supervised?: boolean;
   /** A sub-orchestrator's call (depth 1): its task, whose owned paths its workers split. */
   parent?: { taskId: string; agentTaskId: Id<"agentTasks">; ownedPaths: string[]; depth: number };
   /** Collects the paths its workers wrote, for the sub-orchestrator's own report. */
@@ -77,7 +79,7 @@ const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>
  * gets it too (`parent`), for 2-3 workers inside its own paths (depth 2).
  */
 export const createDelegateTasksTool = ({
-  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
+  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, supervised, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
   // Rebuilt on every replay: handlers re-run in order, so the first valid call sets it again.
   state = { delegated: false }, soloRefusal,
 }: DelegateTasksToolOptions) => {
@@ -90,7 +92,7 @@ export const createDelegateTasksTool = ({
       "Root config and the shared files (index.html, package.json, configs; Vite: src/App.tsx, src/main.tsx, src/index.css; Next.js: src/app/layout.tsx, src/app/globals.css, src/app/page.tsx, src/app/providers.tsx, src/middleware.ts) are yours: write them before delegating. Call it once, after writing the shared foundation. " +
       "Returns each task's report: done, unfinished or failed, the files it wrote, and its NEEDS: requests." +
       (subOrchestrators ? " A task with role \"sub-orchestrator\" (at most 2) splits its own paths among up to 3 workers." : ""),
-    parameters: swarmPlanSchema,
+    parameters: delegatePlanSchema,
     handler: async (input, { step }) => {
       if (state.delegated) return "Error: already delegated, integrate now.";
       if (depth >= MAX_SWARM_DEPTH) return "Error: Workers cannot delegate; build it yourself.";
@@ -175,9 +177,11 @@ export const createDelegateTasksTool = ({
               ownerId,
               model,
               planOverview,
+              ...(plan.design ? { design: plan.design } : {}),
               siblingOwnedPaths: plan.tasks.filter((other) => other.id !== task.id).flatMap((other) => other.ownedPaths),
               ...(originalPrompt ? { originalPrompt: capOriginalPrompt(originalPrompt) } : {}),
               ...(projectGuidance ? { projectGuidance } : {}),
+              ...(supervised ? { supervised } : {}),
               depth: depth + 1,
             } satisfies SwarmWorkerEvent,
             timeout: parent ? CHILD_WORKER_TIMEOUT_MS : task.role === "sub-orchestrator" ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,

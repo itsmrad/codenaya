@@ -286,6 +286,8 @@ export const BUILD_NOT_CHECKED = "Build not checked";
 export const BUILD_CHECK_UNFINISHED = "Error: The build check could not finish";
 /** Starts a checkBuild result whose in-process static checks found problems. */
 export const STATIC_CHECKS_FAILED = "Error: Static checks failed";
+/** Starts a checkBuild result whose build passed, but whose first page is broken. */
+export const APP_NOT_OPENING = "Error: The app does not open correctly";
 
 /**
  * The first line of a passing checkBuild result ("Build verified", "Static

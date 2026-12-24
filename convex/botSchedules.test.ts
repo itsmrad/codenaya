@@ -319,6 +319,14 @@ describe("a schedule that asks whether a file changed", () => {
     expect(await admit("schedule")).toMatchObject({ admitted: true });
   });
 
+  test("a look around and a run that does the work each count only for their own kind", async () => {
+    await work("completed", "manual");
+    expect(await admit("schedule")).toMatchObject(refused);
+    await set(true, { ...DAILY, onlyIfChanged: true, suggestOnly: true });
+    await work("completed");
+    expect(await admit("schedule")).toMatchObject(refused);
+  });
+
   test("a trial doesn't count as a look, nor does how it ends", async () => {
     const run = await t.mutation(api.botRuns.admitBotRun, {
       internalKey: INTERNAL_KEY, botId, ownerId: ALICE, dedupeKey: "trial", trigger: "manual", trial: true,
@@ -330,6 +338,21 @@ describe("a schedule that asks whether a file changed", () => {
     expect((await bot()).consecutiveFailures).toBe(1);
     expect(await admit("schedule")).toMatchObject({ admitted: true });
   });
+});
+
+test("only a scheduled run of a bot set to suggest just looks around", async () => {
+  const suggests = async (trigger: "manual" | "schedule") => {
+    const run = await admit(trigger);
+    if (!run.admitted) throw new Error(run.reason);
+    const row = await t.run((ctx) => ctx.db.get("botRuns", run.runId));
+    await t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId: run.runId, end: { status: "completed" } });
+    return row?.suggests;
+  };
+  await set();
+  expect(await suggests("schedule")).toBeUndefined();
+  await set(true, { ...DAILY, suggestOnly: true });
+  expect(await suggests("schedule")).toBe(true);
+  expect(await suggests("manual")).toBeUndefined();
 });
 
 test("a run says what started it; an older app starts by hand", async () => {

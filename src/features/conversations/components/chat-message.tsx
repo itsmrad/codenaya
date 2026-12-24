@@ -42,6 +42,7 @@ import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
 import { parseSuggestion } from "../suggestions";
 import { SwarmBoard } from "./swarm-board";
+import { RunEndingCard, endingCard } from "./run-ending-card";
 import { type StuckRetry, StuckRunCard } from "./stuck-run-card";
 import { ElementChips } from "./element-chips";
 import type { SelectedElement } from "../selected-elements";
@@ -210,7 +211,10 @@ interface AssistantMessageProps {
   isLast: boolean;
   pathOf?: (fileId: string) => string | undefined;
   onOpenFile?: (path: string) => void;
-  onRetry?: () => void;
+  /** Unset in a chat that can't be written in. False when it was not sent. */
+  onRetry?: () => Promise<boolean>;
+  /** Opens the model picker, for a run whose model was refused. */
+  onPickModel?: () => void;
   /** Set when a checkpoint was taken before this run (#43). */
   onRestore?: () => void;
   /** The checkpoint taken before this run; null once pruned (#225). */
@@ -234,6 +238,7 @@ export const AssistantMessage = ({
   pathOf,
   onOpenFile,
   onRetry,
+  onPickModel,
   onRestore,
   onBuildPlan,
   stuckRetry,
@@ -255,6 +260,9 @@ export const AssistantMessage = ({
   const { steps, keptText } = splitKeptText(message.steps ?? []);
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
+  // It takes what it says out of the reply's text.
+  const ending = isLast && onRetry ? endingCard(message, content) : null;
+  const replyText = ending?.rest ?? content;
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
   // Seen running: the reply settles in once it completes. A reply loaded
@@ -302,6 +310,16 @@ export const AssistantMessage = ({
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const endedCard = ending && onRetry && (
+    <RunEndingCard
+      projectId={message.projectId}
+      text={ending.text}
+      action={ending.action}
+      onRetry={onRetry}
+      onPickModel={onPickModel}
+    />
+  );
+
   const run = (status === "processing" || steps.length > 0 || added) && (
     <AgentRun
       steps={steps}
@@ -328,7 +346,7 @@ export const AssistantMessage = ({
           {run ? <div className={MARGIN}>{run}</div> : undefined}
         </SwarmBoard>
       ) : run}
-      {status === "cancelled" && steps.length === 0 && (
+      {status === "cancelled" && steps.length === 0 && !ending && (
         <p className="text-sm text-muted-foreground">Request cancelled</p>
       )}
       {/* A stopped run may still have changed files. */}
@@ -362,22 +380,23 @@ export const AssistantMessage = ({
           projectId={message.projectId}
           messageId={message._id}
           running={status === "processing"}
-          text={keptText || (status === "completed" ? content : "")}
+          text={keptText || (status === "completed" ? replyText : "")}
           className={cn(settle)}
         />
       )}
-      {status === "cancelled" && keptText && (
+      {status === "cancelled" && (endedCard || (keptText && (
         <p className="text-xs text-muted-foreground">The run was stopped here.</p>
-      )}
+      )))}
       {/* Apart from the text the run left: code or bold text left open there must not run on into this. */}
-      {status === "completed" && keptText && content && (
-        <ReplyText projectId={message.projectId} messageId={message._id} running={false} text={content} />
+      {status === "completed" && keptText && replyText && (
+        <ReplyText projectId={message.projectId} messageId={message._id} running={false} text={replyText} />
       )}
       {status === "completed" && content && (
         <>
           {verdict === "no-changes" && (
             <p className="text-xs text-muted-foreground">No files were changed in this run.</p>
           )}
+          {endedCard}
           {message.stuck && (
             <StuckRunCard
               stuck={message.stuck}
@@ -436,8 +455,8 @@ export const AssistantMessage = ({
             >
               {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
             </MessageAction>
-            {isLast && onRetry && (
-              <MessageAction label="Retry" tooltip="Retry" onClick={onRetry} className={MESSAGE_ACTION}>
+            {isLast && onRetry && ending?.action.kind !== "retry" && (
+              <MessageAction label="Retry" tooltip="Retry" onClick={() => void onRetry()} className={MESSAGE_ACTION}>
                 <RotateCcwIcon className="size-4" />
               </MessageAction>
             )}

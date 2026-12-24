@@ -13,6 +13,8 @@ import { CASCADE_BATCH_BYTES, CASCADE_BATCH_SIZE, deleteRows, readBatch, release
 import { getOwnedProject } from "./projects";
 import schema, { messageStepValidator } from "./schema";
 import { waitingInProject } from "./waitingMessages";
+import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
+import { MAX_RECENT_CHATS, orderRecentChats, recentChatStatus } from "../src/features/conversations/recent-chats";
 
 /** Newest conversations listed per project (#53). */
 const MAX_CONVERSATIONS_LISTED = 200;
@@ -22,6 +24,16 @@ const MAX_MESSAGES_LISTED = 500;
 
 /** Most requests `olderRequests` returns as agent context. */
 const MAX_OLDER_REQUESTS = 50;
+
+/** Last edited projects `listRecent` reads, and those of them it takes chats from. */
+const MAX_RECENT_PROJECTS_READ = 30;
+const MAX_RECENT_PROJECTS = 10;
+/** Newest waiting approvals it reads, and as many of the agent's own questions; a run waits on one at a time. */
+const MAX_RECENT_WAITING = 20;
+/** Replies being written in one project: one of a person, and its bots'. */
+const MAX_RUNNING_REPLIES = 10;
+/** Paused messages it reads per project, only for which chat they are in. */
+const MAX_PAUSED_READ = 10;
 
 /** Most chats deleted at once: as many as are listed. */
 const MAX_CONVERSATIONS_REMOVED = MAX_CONVERSATIONS_LISTED;
@@ -298,6 +310,101 @@ export const listArchived = query({
         q.eq("projectId", projectId).eq("botId", undefined).gt("archivedAt", 0))
       .order("desc")
       .take(MAX_CONVERSATIONS_LISTED);
+  },
+});
+
+/**
+ * The dashboard's recent chats, those that need the owner first (see
+ * recent-chats.ts). Left out: a bot's chats, archived ones and untouched new ones.
+ * Runs again when one of these chats, or a run, question or paused message in
+ * its project, starts or ends: never while a reply is written, whose steps and
+ * text have their own tables. A query isn't rerun as time passes, so the page
+ * decides when a question has expired.
+ * shortcut: a chat doesn't mark its project edited, so one in a project outside
+ * the last edited ones is missed; put the owner on `conversations` if that shows up.
+ */
+export const listRecent = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      conversationId: v.id("conversations"),
+      projectId: v.id("projects"),
+      title: v.string(),
+      projectName: v.string(),
+      updatedAt: v.number(),
+      running: v.boolean(),
+      paused: v.boolean(),
+      approvalExpiresAt: v.optional(v.number()),
+    }),
+  ),
+  handler: async (ctx) => {
+    const { subject: ownerId } = await verifyAuth(ctx);
+    const isListed = (project: Doc<"projects">) =>
+      project.ownerId === ownerId && project.deletingAt === undefined && project.archivedAt === undefined;
+
+    const approvals = await ctx.db
+      .query("mcpApprovals")
+      .withIndex("by_owner_and_status", (q) => q.eq("ownerId", ownerId).eq("status", "pending"))
+      .order("desc")
+      .take(MAX_RECENT_WAITING);
+    const questions = await ctx.db
+      .query("runQuestions")
+      .withIndex("by_ownerId_and_status", (q) => q.eq("ownerId", ownerId).eq("status", "pending"))
+      .order("desc")
+      .take(MAX_RECENT_WAITING);
+    const waiting = [...approvals, ...questions];
+    const lastEdited = await ctx.db
+      .query("projects")
+      .withIndex("by_ownerId_and_updatedAt", (q) => q.eq("ownerId", ownerId))
+      .order("desc")
+      .take(MAX_RECENT_PROJECTS_READ);
+    const projects = lastEdited.filter(isListed).slice(0, MAX_RECENT_PROJECTS);
+    // A run waiting for an answer doesn't edit its project.
+    for (const projectId of new Set(waiting.map((row) => row.projectId))) {
+      if (projects.some(({ _id }) => _id === projectId)) continue;
+      const project = await ctx.db.get("projects", projectId);
+      if (project && isListed(project)) projects.push(project);
+    }
+
+    const chats = await Promise.all(
+      projects.map(async ({ _id: projectId, name: projectName }) => {
+        const conversations = await ctx.db
+          .query("conversations")
+          .withIndex("by_projectId_and_botId_and_archivedAt_and_updatedAt", (q) =>
+            q.eq("projectId", projectId).eq("botId", undefined).eq("archivedAt", undefined),
+          )
+          .order("desc")
+          .take(MAX_RECENT_CHATS);
+        // Still empty: a reply gets its text when it ends.
+        const replies = await ctx.db
+          .query("messages")
+          .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "processing"))
+          .take(MAX_RUNNING_REPLIES);
+        const paused = await ctx.db
+          .query("queuedMessages")
+          .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId).gt("paused", undefined))
+          .take(MAX_PAUSED_READ);
+        return conversations.map(({ _id: conversationId, title, updatedAt }) => {
+          const running = replies.filter((reply) => reply.conversationId === conversationId);
+          const waitsFor = waiting.find(({ messageId }) => running.some(({ _id }) => _id === messageId));
+          return {
+            conversationId,
+            projectId,
+            title,
+            projectName,
+            updatedAt,
+            running: running.length > 0,
+            paused: paused.some((message) => message.conversationId === conversationId),
+            approvalExpiresAt: waitsFor?.expiresAt,
+          };
+        });
+      }),
+    );
+    // At 0 every question still waits; the page drops the expired ones.
+    return orderRecentChats(
+      chats.flat().filter((chat) => chat.title !== DEFAULT_CONVERSATION_TITLE || recentChatStatus(chat, 0) !== "idle"),
+      0,
+    ).slice(0, MAX_RECENT_CHATS);
   },
 });
 

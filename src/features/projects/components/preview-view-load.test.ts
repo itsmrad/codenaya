@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { getFunctionName } from "convex/server";
+import { MotionGlobalConfig } from "motion/react";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +31,8 @@ vi.mock("allotment", () => {
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { PreviewView } from "./preview-view";
+// Loaded up front, so its lazy import resolves at once.
+import "./project-setup-dialog";
 
 const checkRunning = vi.fn(async () => {});
 const running = (previewUrl: string) => ({
@@ -37,8 +40,8 @@ const running = (previewUrl: string) => ({
   restart: () => {}, recoverDevServer: async () => "unavailable", checkRunning,
 });
 let root: ReturnType<typeof createRoot>;
-const render = (previewUrl: string, firstBuild = false) => {
-  mocks.sandbox = running(previewUrl);
+const render = (previewUrl: string, firstBuild = false, sandbox: Record<string, unknown> = {}) => {
+  mocks.sandbox = { ...running(previewUrl), ...sandbox };
   return act(async () => root.render(createElement(PreviewView, {
     projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
   })));
@@ -47,6 +50,7 @@ const loadFrame = () => act(async () => { document.querySelector("iframe")!.disp
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  MotionGlobalConfig.skipAnimations = true;
   // The DOM logs that it loads no frame.
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.useFakeTimers();
@@ -61,6 +65,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  MotionGlobalConfig.skipAnimations = false;
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -77,6 +82,34 @@ it("asks whether the preview still runs when its frame loads again, not on its f
   await render("about:blank#two");
   await loadFrame();
   expect(checkRunning).toHaveBeenCalledOnce();
+});
+
+it("offers the install and start commands from the menu and on the failed start", async () => {
+  mocks.results = { "projects:getById": {} };
+  const dialog = () => document.querySelector('[role="dialog"]')?.textContent;
+  await render("about:blank");
+  await act(async () => {
+    document.querySelector('[aria-label="Refresh options"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) => one.textContent === "Install and start commands")!;
+  await act(async () => item.click());
+  expect(dialog()).toContain("Save and restart");
+
+  await act(async () => root.unmount());
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  const show = (errorKind: string) => {
+    mocks.sandbox = { ...running(""), status: "error", previewUrl: null, error: "Could not detect dev server port.", errorKind };
+    return act(async () => root.render(createElement(PreviewView, {
+      key: errorKind, projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+    })));
+  };
+  const button = () => [...document.querySelectorAll("button")].find((one) => one.textContent === "Install and start commands");
+  // Not a problem the commands can solve.
+  await show("rate_limit");
+  expect(button()).toBeUndefined();
+  await show("transient");
+  await act(async () => button()!.click());
+  expect(dialog()).toContain("Save and restart");
 });
 
 it("reloads only once the app says it cleared its saved data", async () => {
@@ -189,6 +222,8 @@ it("listens to the app's console only while its tab is open, and starts over on 
   await press("Toggle terminal");
   await press("Console");
   expect(document.body.textContent).toContain("kept while hidden");
+  // The choice outlives the page.
+  await press("Hide logs");
 });
 
 describe("holding the preview during a first build", () => {
@@ -209,6 +244,28 @@ describe("holding the preview during a first build", () => {
     expect(mocks.sandboxEnabled.at(-1)).toBe(true);
     mocks.sandboxEnabled = [];
     mocks.results = building;
+    await render("about:blank", true);
+    expect(mocks.sandboxEnabled).not.toContain(false);
+  });
+
+  it("says that it builds, not that it is idle, while it waits", async () => {
+    const waiting = { status: "idle", previewUrl: null };
+    const strip = () => document.querySelector("[data-status]")!.textContent;
+    mocks.results = building;
+    await render("", true, waiting);
+    expect(strip()).toContain("Building");
+    mocks.results = idle;
+    await render("", false, waiting);
+    expect(strip()).toContain("Idle");
+  });
+
+  it("keeps a preview that only a saved start command can run through later runs", async () => {
+    const project = { "projects:getById": { settings: { devCommand: "python3 app.py", setBy: "user" } } };
+    mocks.files = [{ _id: "a", name: "app.py", type: "file", content: "" }];
+    mocks.results = { ...idle, ...project };
+    await render("about:blank");
+    mocks.sandboxEnabled = [];
+    mocks.results = { ...building, ...project };
     await render("about:blank", true);
     expect(mocks.sandboxEnabled).not.toContain(false);
   });

@@ -108,7 +108,7 @@ test.describe("after a run", () => {
     // One card, under the first build's reply. Each button opens the IDE's own UI.
     const card = page.getByRole("group", { name: "Share your app" });
     await expect(card).toHaveCount(1);
-    await expect(card).toContainText("Your app is running in the preview");
+    await expect(card).toContainText("Your app is running");
     await page.screenshot({ path: testInfo.outputPath("ship-card.png") });
     await card.getByRole("button", { name: "Publish to showcase" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
