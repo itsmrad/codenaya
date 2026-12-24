@@ -398,6 +398,18 @@ async function purgeUserDataBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "activationEvents", activationEvents)) return false;
 
+  const chatAppLinks = await ctx.db
+    .query("chatAppLinks")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatAppLinks", chatAppLinks)) return false;
+
+  const chatAppRequests = await ctx.db
+    .query("chatAppRequests")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatAppRequests", chatAppRequests)) return false;
+
   // Matched by user ID.
   const waitlist = await ctx.db
     .query("proWaitlist")
