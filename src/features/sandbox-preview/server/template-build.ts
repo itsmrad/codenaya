@@ -101,11 +101,16 @@ const save = ({ connectionId, userId, attemptId }: TemplateBuildJob, { secretRef
     internalKey: requireInternalKey(), connectionId, userId, attemptId, secretRef, change,
   });
 
-/** Ends the attempt, if it is still under way. */
+/** Ends the attempt, if it is still under way. Throws only a code: Convex's own error can quote our internal key. */
 export async function failTemplateBuild(job: TemplateBuildJob, reason: string) {
   const errorCode = reason in FAILURES ? (reason as FailureCode) : "internal";
-  const attempt = await findAttempt(job);
-  if (attempt) await save(job, attempt.row, { to: "failed", errorCode, isBuildOver: FAILURES[errorCode].isBuildOver });
+  try {
+    const attempt = await findAttempt(job);
+    if (attempt) await save(job, attempt.row, { to: "failed", errorCode, isBuildOver: FAILURES[errorCode].isBuildOver });
+  } catch (error) {
+    console.error("[template-build] could not save a failure", job.connectionId, errorCode, errorLabel(error));
+    throw new TemplateBuildError(errorCode);
+  }
 }
 
 interface Attempt {
@@ -135,7 +140,7 @@ async function runStep<T extends string>(job: TemplateBuildJob, work: (attempt: 
     console.warn("[template-build] step failed", job.connectionId, code, errorLabel(error));
     // A new error, without a cause: Inngest stores what a step throws.
     if (!FAILURES[code].isFinal) throw new TemplateBuildError(code);
-    await failTemplateBuild(job, code).catch(() => { throw new TemplateBuildError(code); });
+    await failTemplateBuild(job, code);
     return "over";
   }
 }

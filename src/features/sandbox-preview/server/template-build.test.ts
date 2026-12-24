@@ -708,6 +708,27 @@ describe("failures", () => {
     expect(made(CREATE)).toHaveLength(tries);
   });
 
+  it.each([
+    // A last try that failed is recorded by onFailure, one that repeating can't help by the step itself.
+    ["onFailure", 500, "provider_unreachable"],
+    ["a step", 401, "key_rejected"],
+  ])("throws only a code when Convex refuses the failure that %s records", async (_who, status, code) => {
+    await press();
+    intercept = (route, key) => (CREATE.test(route) ? refusal(status, key) : undefined);
+    mocks.convex = {
+      query: t.query,
+      mutation: async (ref: typeof api.sandboxConnections.updateTemplateBuild, args: Parameters<typeof t.mutation<typeof ref>>[1]) => {
+        if (args!.change?.to !== "failed") return t.mutation(ref, args);
+        const quoted = `ArgumentValidationError: ${JSON.stringify(args)}`;
+        throw new Error(quoted, { cause: new Error(quoted) });
+      },
+    };
+    await expect(runJob()).rejects.toMatchObject({ name: "TemplateBuildError", message: code });
+    for (const kept of [stored, logged.mock.calls]) {
+      expect(inspect(kept, { depth: null, showHidden: true })).not.toMatch(new RegExp(`${internalKey}|ArgumentValidationError|cause`));
+    }
+  });
+
   it("stores a failed build without its logs, and builds anew when asked", async () => {
     await press();
     await runJob({ before: (id) => { if (id === "check-build-1") templatesOn("e2b_key_a")[0][1].builds[0].result = "error"; } });
