@@ -233,7 +233,7 @@ test("a question for the owner is one alert, that ends with the question", async
       kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a",
     });
     const projectConnectionId = await ctx.db.insert("projectConnections", {
-      projectId, ownerId: ALICE, userConnectionId, enabled: true, readOnly: false, createdAt: now, updatedAt: now,
+      projectId, ownerId: ALICE, userConnectionId, enabled: true, readOnly: false, providerScope: {}, createdAt: now, updatedAt: now,
     });
     return { projectId, messageId, projectConnectionId, expiresAt: now + 60_000 };
   });

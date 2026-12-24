@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { readStoredAlerts } from "@/lib/push/stored-alerts";
+
 export type BuildSignalStatus = "idle" | "building" | "done";
 
 /** The run going, whatever is known of it: only its presence counts. */
@@ -190,13 +192,16 @@ export const updateFaviconBadge = (status: BuildSignalStatus) => {
 
 // ─── Browser Notification ──────────────────────────────────────────────
 
-/** Sends only if permission is already granted. A click focuses the tab first. */
+/**
+ * Sends only if permission is already granted, and not where this device's own
+ * alerts are on: those tell the same, also without a tab. A click focuses the tab first.
+ */
 export const showBrowserNotification = (
   title: string,
   options: NotificationOptions,
   onClick?: () => void,
 ) => {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  if (!("Notification" in window) || Notification.permission !== "granted" || readStoredAlerts()) return;
   try {
     const notif = new Notification(title, { icon: "/icon.svg", ...options });
     notif.onclick = () => {
