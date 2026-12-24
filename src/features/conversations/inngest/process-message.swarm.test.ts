@@ -248,13 +248,13 @@ describe("processMessage swarm mode", () => {
       { data: toolCall("delegateTasks", plan) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ], [DONE, NAV_DONE]);
     expect(outcome.invocations).toHaveLength(2);
-    for (const { payload } of outcome.invocations) expect(payload).toMatchObject({ data: { design: plan.design } });
+    for (const invocation of outcome.invocations) expect(invocation).toMatchObject({ payload: { data: { design: plan.design } } });
 
     const old = await swarm([
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ], [DONE, NAV_DONE]);
     expect(old.invocations).toHaveLength(2);
-    for (const { payload } of old.invocations) expect((payload as { data: object }).data).not.toHaveProperty("design");
+    for (const invocation of old.invocations) expect(invocation).not.toHaveProperty("payload.data.design");
   });
 
   it("runs a sub-orchestrator on Sonnet beside a worker, with room for its own workers", async () => {
