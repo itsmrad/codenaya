@@ -1,3 +1,4 @@
+import { useAuth } from "@clerk/expo";
 import { useMutation, useQueries } from "convex/react";
 import { useRouter } from "expo-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import { Button, Field } from "@/components/form";
 import { LabelStrip, monoLabel } from "@/components/grid";
 import { ChevronRight } from "@/components/icons";
 import { api } from "@/lib/api";
+import { saveEnvVar } from "@/lib/env-vars";
 import { errorMessage } from "@/lib/format";
 import { PULSE } from "@/lib/motion";
 import {
@@ -23,7 +25,7 @@ import {
   type WaitingQuestion,
   type WaitingRow,
 } from "@/lib/needs-you";
-import { MAX_ANSWER_LENGTH } from "@/lib/shared";
+import { classifyEnvKey, ENV_VAR_SAVED, ENV_VAR_SKIPPED, MAX_ANSWER_LENGTH } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 const QUERIES = {
@@ -97,7 +99,12 @@ export function NeedsYouList({ bleed = true, projectId }: { bleed?: boolean; pro
       />
       {shown.map((row) => {
         const props = { lapsed: row.expiresAt <= now, inChat: Boolean(projectId) };
-        return isQuestion(row) ? <Question key={row._id} row={row} {...props} /> : <Approval key={row._id} row={row} {...props} />;
+        if (!isQuestion(row)) return <Approval key={row._id} row={row} {...props} />;
+        return row.envVarName ? (
+          <SecretQuestion key={row._id} row={row} name={row.envVarName} {...props} />
+        ) : (
+          <Question key={row._id} row={row} {...props} />
+        );
       })}
     </View>
   );
@@ -222,6 +229,98 @@ function Question({ row, lapsed, inChat }: { row: WaitingQuestion; lapsed: boole
             multiline
           />
           <Button label="Send answer" variant="outline" busy={sending} disabled={!text.trim()} onPress={() => void send({ text })} />
+        </>
+      )}
+    </Item>
+  );
+}
+
+/**
+ * Asks for an environment variable, as the web's card does. The value goes from
+ * this private field to the project's variables; the agent only hears that it is saved.
+ */
+function SecretQuestion({ row, name, lapsed, inChat }: { row: WaitingQuestion; name: string; lapsed: boolean; inChat: boolean }) {
+  const c = useColors();
+  const { getToken } = useAuth();
+  const answer = useMutation(api.runQuestions.answer);
+  const setPublicEnvVar = useMutation(api.envVars.setPublicEnvVar);
+  const [value, setValue] = useState("");
+  const [sending, setSending] = useState<typeof ENV_VAR_SAVED | typeof ENV_VAR_SKIPPED>();
+  const [tooLate, setTooLate] = useState(false);
+  // State arrives a render later than a second tap can.
+  const busy = useRef(false);
+  const closed = lapsed || tooLate;
+
+  const send = async (optionId: typeof ENV_VAR_SAVED | typeof ENV_VAR_SKIPPED) => {
+    if (busy.current) return;
+    busy.current = true;
+    setSending(optionId);
+    const saving = optionId === ENV_VAR_SAVED;
+    let saved = false;
+    try {
+      if (saving) {
+        const refused = await saveEnvVar(
+          // A copied key often brings a space along.
+          { projectId: row.projectId, key: name, value: value.trim() },
+          (args) => setPublicEnvVar({ projectId: row.projectId, ...args }),
+          getToken,
+        );
+        if (refused) return void toast.error(refused);
+        saved = true;
+        setValue("");
+      }
+      const result = await answer({ id: row._id, optionId });
+      if (result === "expired") setTooLate(true);
+      if (result !== "recorded" && saving) toast.success(`Saved ${name}`, "The agent had stopped waiting, so tell it to go on.");
+    } catch (error) {
+      toast.error(
+        errorMessage(error, saved ? `Saved ${name}, but the agent could not be told. Please try again.` : `Unable to send. Please try again.`),
+      );
+    } finally {
+      busy.current = false;
+      setSending(undefined);
+    }
+  };
+
+  return (
+    <Item row={row} inChat={inChat}>
+      {row.detail ? <Detail text={row.detail} /> : null}
+      <Text accessibilityLiveRegion="polite" style={[styles.detail, { color: c.mutedForeground }]}>
+        {closed
+          ? "The agent stopped waiting. You can still add it under Integrations & env."
+          : `Waiting for the value · expires ${formatDeadline(row.expiresAt)}`}
+      </Text>
+      {!closed && (
+        <>
+          <Field
+            label={`Value for ${name}`}
+            accessibilityLabel={`Value for ${name}`}
+            hint={
+              classifyEnvKey(name) === "public"
+                ? "The agent never sees it. Everyone who opens your app can read it, because the name is public."
+                : "Stored encrypted with this project. The agent never sees it."
+            }
+            value={value}
+            onChangeText={setValue}
+            secureTextEntry
+            autoComplete="off"
+            textContentType="none"
+          />
+          <View style={styles.buttons}>
+            <Button
+              label="Save"
+              busy={sending === ENV_VAR_SAVED}
+              disabled={!value.trim() || sending !== undefined}
+              onPress={() => void send(ENV_VAR_SAVED)}
+            />
+            <Button
+              label="Not now"
+              variant="outline"
+              busy={sending === ENV_VAR_SKIPPED}
+              disabled={sending !== undefined}
+              onPress={() => void send(ENV_VAR_SKIPPED)}
+            />
+          </View>
         </>
       )}
     </Item>
