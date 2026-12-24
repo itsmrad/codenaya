@@ -45,7 +45,7 @@ export const isPurple = (color: string): boolean => {
 
 const NEGATION = /\b(?:no|not|never|don'?t|do not|without|avoid|ban|remove|replace|stop|drop|instead of|rid of|hate|less)\b/i;
 /** Whether the user names it in a clause that does not turn it down. */
-const asks = (words: string, name: RegExp) =>
+export const asks = (words: string, name: RegExp) =>
   words.split(/[.!?;\n]|\bbut\b/i).some((clause) => {
     const at = clause.search(name);
     return at >= 0 && !NEGATION.test(clause.slice(0, at));
