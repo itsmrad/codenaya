@@ -326,7 +326,7 @@ export const PreviewView = ({
           if (!clearTimer.current) return;
           stopWaitingForClear();
           if (failed) toast.warning("Reloaded, but some saved data couldn't be cleared");
-          else toast.success("Cleared saved data. Server-set cookies and the browser cache stay.");
+          else toast.success("Cleared saved data. HttpOnly cookies and the browser cache stay.");
           setRefreshKey((key) => key + 1);
         },
       );

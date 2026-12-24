@@ -3,11 +3,16 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ sandbox: {} as Record<string, unknown>, files: [{ _id: "f", name: "package.json", type: "file", content: "{}" }] }));
+const mocks = vi.hoisted(() => ({
+  sandbox: {} as Record<string, unknown>,
+  files: [{ _id: "f", name: "package.json", type: "file", content: "{}" }],
+  toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
+}));
 vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: () => undefined, useMutation: () => async () => undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/projects/p", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({ useSandbox: () => mocks.sandbox }));
 vi.mock("../hooks/use-files", () => ({ useFilesWithContent: () => mocks.files }));
+vi.mock("sonner", () => ({ toast: mocks.toast }));
 // Lays out by measuring, which this DOM can't.
 vi.mock("allotment", () => {
   const Box = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
@@ -37,6 +42,9 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.useFakeTimers();
   checkRunning.mockClear();
+  mocks.toast.error.mockClear();
+  mocks.toast.success.mockClear();
+  mocks.toast.warning.mockClear();
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
@@ -91,4 +99,5 @@ it("reloads only once the app says it cleared its saved data", async () => {
 
   await cleared();
   expect(frame()).not.toBe(first);
+  expect(mocks.toast.success).toHaveBeenCalledWith("Cleared saved data. HttpOnly cookies and the browser cache stay.");
 });
