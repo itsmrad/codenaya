@@ -46,9 +46,9 @@ test.describe("first-run checklist", () => {
     if ((await client.query(api.projects.get, {})).length === 0) {
       await expect(firstStep).toHaveAttribute("data-done", "false");
       const id = await client.mutation(api.projects.create, { name: "e2e first-run" });
-      // With a project the dashboard switches layout and the card remounts as a pill.
-      await expect(checklistPill(page)).toBeVisible();
-      await checklistPill(page).click();
+      // With a project the dashboard switches layout; the steps stand beside a lone one.
+      await expect(page.getByRole("tab", { name: "Projects" })).toBeVisible();
+      await expandChecklist(page);
       await expect(firstStep).toHaveAttribute("data-done", "true");
       await client.mutation(api.projects.remove, { id });
       // Back to zero projects: the first-run layout returns with the full card.
@@ -69,6 +69,8 @@ test.describe("first-run checklist", () => {
   });
 
   test("the pill expands to the full card with the same progress", async ({ page }) => {
+    // Below 1024 px it is a pill for a lone project too.
+    await page.setViewportSize({ width: 900, height: 900 });
     await openDashboard(page);
     await page.waitForFunction(() => Boolean((window as { Clerk?: { session?: unknown } }).Clerk?.session));
     const client = await userConvexClient(page);

@@ -151,6 +151,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   }
 
   const firstRun = allProjects?.length === 0;
+  const lone = allProjects?.length === 1;
   const composer = (
     <PromptComposer
       key={generation}
@@ -258,7 +259,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
                 <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
                 <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
               </TabsList>
-              <TabsContent value="projects"><ProjectsGrid projects={allProjects} /></TabsContent>
+              <TabsContent value="projects">
+                {/* Beside a lone project, where the row is empty (below it on narrow screens). */}
+                <ProjectsGrid projects={allProjects} aside={lone && <div className="max-lg:col-span-full">{checklist}</div>} />
+              </TabsContent>
               <TabsContent value="templates">{templates}</TabsContent>
               <TabsContent value="community" className="group">
                 <CommunityRail />
@@ -267,7 +271,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
             </Tabs>
 
             {/* After the projects, so it never stands before the most recent one (#572). */}
-            <div className="mt-10">{checklist}</div>
+            {!(lone && tab === "projects") && <div className="mt-10">{checklist}</div>}
           </>
         )}
       </main>

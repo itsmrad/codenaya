@@ -42,7 +42,8 @@ test.describe("signed-in dashboard layout", () => {
         const client = await userConvexClient(page);
         test.skip((await client.query(api.projects.get, {})).length === 0, "needs a project");
         await page.goto("/");
-        const pill = page.getByRole("button", { name: /^Getting started:/ });
+        // From 1024 px the steps stand open beside a lone project.
+        const pill = page.getByRole("button", { name: /^Getting started:/ }).or(page.getByRole("region", { name: "Get started" }));
         // The e2e user has no GitHub account linked, so the checklist never completes on its own.
         await expect(pill).toBeVisible();
         if (!withPill) {

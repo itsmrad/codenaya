@@ -86,25 +86,23 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
     { id: "ship", label: "Publish or export to GitHub", href: latestProject },
   ];
 
-  if (projects.length > 0 && !expanded) {
-    return (
-      <button
-        onClick={() => setExpanded(true)}
-        className="group flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="sr-only">Getting started:</span>
-        Setup, {doneCount} of {steps.length} done
-        <ChevronDownIcon aria-hidden className="size-3.5" />
-      </button>
-    );
-  }
+  const line = (
+    <button
+      onClick={() => setExpanded(true)}
+      className="group flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="sr-only">Getting started:</span>
+      Setup, {doneCount} of {steps.length} done
+      <ChevronDownIcon aria-hidden className="size-3.5" />
+    </button>
+  );
 
   const handleDismiss = () => {
     dismissFirstRun(user.id);
     listeners.forEach((listener) => listener());
   };
 
-  return (
+  const list = (
     <section aria-labelledby="first-run-heading">
       <div className="flex items-center gap-3">
         <h2 id="first-run-heading" ref={headingRef} tabIndex={-1} className="text-xl font-semibold tracking-[-0.02em] outline-none">
@@ -122,7 +120,7 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
         </button>
       </div>
 
-      <ol className="mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col">
+      <ol className={cn("mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col", projects.length === 1 && "lg:flex-col")}>
         {steps.map((step) => {
           const done = progress[step.id];
           const actionable = !done && Boolean(step.onClick || step.href);
@@ -164,5 +162,15 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
         })}
       </ol>
     </section>
+  );
+
+  if (projects.length === 0 || expanded) return list;
+  // Beside a lone project on wide screens the steps stand open; otherwise they are one line.
+  if (projects.length > 1) return line;
+  return (
+    <>
+      <div className="lg:hidden">{line}</div>
+      <div className="max-lg:hidden">{list}</div>
+    </>
   );
 };

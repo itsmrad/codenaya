@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useRef, useState } from "react";
+import { startTransition, useRef, useState, type ReactNode } from "react";
 import { ArrowUpDownIcon, SearchIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -33,10 +33,12 @@ const PICTURE_GRID = "grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid
 
 interface ProjectsGridProps {
   projects: (Doc<"projects"> & ProjectCardStatus)[] | undefined;
+  /** Stands after the last picture. */
+  aside?: ReactNode;
 }
 
 /** "Your projects", last edited first: a searchable, sortable grid. Its controls sit on the tab row when there is room. */
-export const ProjectsGrid = ({ projects }: ProjectsGridProps) => {
+export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("updated");
   const [showAll, setShowAll] = useState(false);
@@ -111,6 +113,7 @@ export const ProjectsGrid = ({ projects }: ProjectsGridProps) => {
                   <div className="mt-2 h-3 w-1/3 rounded bg-muted" />
                 </div>
               ))}
+          {aside}
         </div>
       )}
       {!query && filtered.length > COLLAPSED_COUNT && (
