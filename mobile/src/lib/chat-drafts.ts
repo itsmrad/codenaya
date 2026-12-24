@@ -394,23 +394,6 @@ export const adoptNewChatDraft = async (projectId: string, conversationId: strin
 };
 
 /**
- * After a send: which drafts to drop, and whether the open box still belongs
- * to the chat that sent. `adoptedKey` is the conversation a new chat became.
- */
-export const afterSuccessfulSend = (
-  sentKey: string | undefined,
-  currentKey: string | undefined,
-  adoptedKey?: string,
-) => {
-  const keys = sentKey ? [sentKey] : [];
-  if (adoptedKey && adoptedKey !== sentKey) keys.push(adoptedKey);
-  return {
-    keys,
-    emptyBox: Boolean(sentKey && (currentKey === sentKey || currentKey === adoptedKey)),
-  };
-};
-
-/**
  * Clear drafts only on a real sign-out or a different account.
  * Convex `isAuthenticated` can flicker on a bad connection or token refresh.
  */

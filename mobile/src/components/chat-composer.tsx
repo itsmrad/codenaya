@@ -1,7 +1,7 @@
 import { useAuth } from "@clerk/expo";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -20,20 +20,8 @@ import { Corners, LabelStrip, Orbit, monoLabel } from "@/components/grid";
 import { ArrowUp, Check, ChevronDown, ListChecks, Paperclip, Slash, Sparkle, Square, Undo2, WandSparkles, X } from "@/components/icons";
 import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import type { useAgentModel } from "@/lib/agent-model";
-import {
-  adoptNewChatDraft,
-  afterSuccessfulSend,
-  clearChatDraft,
-  dropChatDraftImage,
-  flushChatDrafts,
-  isNewChatDraftKey,
-  keepChatDraftImages,
-  loadChatDraft,
-  mergeSavedAndTyped,
-  onClearChatDrafts,
-  saveChatDraftNow,
-  scheduleChatDraft,
-} from "@/lib/chat-drafts";
+import { dropChatDraftImage, keepChatDraftImages, onClearChatDrafts } from "@/lib/chat-drafts";
+import { createDraftBox } from "@/lib/draft-box";
 import { postApi } from "@/lib/http";
 import { MAX_CHAT_IMAGES } from "@/lib/shared";
 import { type Colors, font, useColors } from "@/lib/theme";
@@ -190,26 +178,17 @@ export function ChatComposer({
   onFocusChange?: (focused: boolean) => void;
 }) {
   const c = useColors();
-  const [text, setText] = useState("");
-  const [images, setImages] = useState<ImagePicker.ImagePickerAsset[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [sheet, setSheet] = useState<"model" | "skills">();
   const [focused, setFocused] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [box] = useState(() => createDraftBox(setError));
+  const draft = useSyncExternalStore(box.subscribe, box.get, box.get);
+  const text = draft.text;
+  const images = draft.images as ImagePicker.ImagePickerAsset[];
+  const setText = (next: string) => box.change((current) => ({ ...current, text: next }));
   const { enhance, enhancing, canUndo, undo, reset } = useEnhancePrompt(text, setText, setError);
   const input = useRef<TextInputInstance>(null);
-  const draftKeyRef = useRef(draftKey);
-  const textRef = useRef(text);
-  const imagesRef = useRef(images);
-  const loadedKey = useRef<string | undefined>(undefined);
-  const adoptedKey = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    draftKeyRef.current = draftKey;
-    textRef.current = text;
-    imagesRef.current = images;
-  }, [draftKey, text, images]);
 
   // Android's back gesture closes the keyboard but keeps the box focused: blur
   // it, so the glow and the screen's typing state end with the keyboard.
@@ -218,84 +197,19 @@ export function ChatComposer({
     return () => subscription.remove();
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const previous = loadedKey.current;
-    const typed = { text: textRef.current, images: imagesRef.current };
-    const adopt =
-      Boolean(previous && draftKey && isNewChatDraftKey(previous) && !isNewChatDraftKey(draftKey) && draftKey.startsWith(`${previous.slice(0, -4)}:`));
-    const switching = Boolean(previous && draftKey && previous !== draftKey && !adopt);
-
-    const apply = (draft: { text: string; images: typeof images; missingImages: boolean }, merge: boolean) => {
-      if (cancelled) return;
-      const next = merge ? mergeSavedAndTyped(draft, { text: textRef.current, images: imagesRef.current }) : draft;
-      setText(next.text);
-      setImages(next.images as ImagePicker.ImagePickerAsset[]);
-      if (draft.missingImages) setError("Add the picture again.");
-      loadedKey.current = draftKey;
-      setReady(true);
-    };
-
-    const run = async () => {
-      if (switching && previous) await saveChatDraftNow(previous, typed);
-      if (!draftKey) {
-        loadedKey.current = undefined;
-        setReady(true);
-        return;
-      }
-      if (adopt && previous) {
-        const projectId = previous.slice(0, -4);
-        await adoptNewChatDraft(projectId, draftKey.slice(projectId.length + 1));
-        if (cancelled) return;
-        adoptedKey.current = draftKey;
-        loadedKey.current = draftKey;
-        setReady(true);
-        return;
-      }
-      if (switching) {
-        textRef.current = "";
-        imagesRef.current = [];
-        setText("");
-        setImages([]);
-        setError(undefined);
-      }
-      setReady(false);
-      try {
-        apply(await loadChatDraft(draftKey), true);
-      } catch {
-        if (!cancelled) {
-          loadedKey.current = draftKey;
-          setReady(true);
-        }
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-      void flushChatDrafts();
-    };
-  }, [draftKey]);
-
-  useEffect(() => {
-    if (!ready || !draftKey) return;
-    scheduleChatDraft(draftKey, { text, images });
-  }, [draftKey, text, images, ready]);
+  useEffect(() => box.open(draftKey), [box, draftKey]);
 
   useEffect(() => {
     const app = AppState.addEventListener("change", (next) => {
-      if (next !== "active") void flushChatDrafts();
+      if (next !== "active") void box.flush();
     });
-    const stopClear = onClearChatDrafts(() => {
-      setText("");
-      setImages([]);
-      setError(undefined);
-    });
+    const stopClear = onClearChatDrafts(box.reset);
     return () => {
       app.remove();
       stopClear();
-      void flushChatDrafts();
+      box.open(undefined);
     };
-  }, []);
+  }, [box]);
 
   const pickImages = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -306,9 +220,8 @@ export function ChatComposer({
       quality: 0.8,
     });
     if (!result.canceled) {
-      const key = draftKeyRef.current;
-      const kept = key ? await keepChatDraftImages(key, result.assets) : result.assets;
-      setImages((current) => [...current, ...(kept as ImagePicker.ImagePickerAsset[])].slice(0, MAX_CHAT_IMAGES));
+      const kept = draftKey ? await keepChatDraftImages(draftKey, result.assets) : result.assets;
+      box.change((current) => ({ ...current, images: [...current.images, ...kept].slice(0, MAX_CHAT_IMAGES) }));
     }
   };
 
@@ -324,22 +237,12 @@ export function ChatComposer({
       if (running) {
         await onStop();
       } else {
-        const sentKey = draftKeyRef.current;
         const failed = await onSend(text.trim(), images);
         if (failed) {
           setError(failed);
         } else {
-          const done = afterSuccessfulSend(
-            sentKey,
-            draftKeyRef.current,
-            sentKey && isNewChatDraftKey(sentKey) ? adoptedKey.current : undefined,
-          );
-          for (const key of done.keys) await clearChatDraft(key);
-          if (done.emptyBox) {
-            setText("");
-            setImages([]);
-            reset();
-          }
+          await box.sent(draftKey);
+          reset();
         }
       }
     } finally {
@@ -349,7 +252,7 @@ export function ChatComposer({
 
   const insertSkill = (name: string) => {
     // Slash skills lead the message: `/name rest of the prompt`.
-    setText((current) => `/${name} ${current.trimStart()}`);
+    setText(`/${name} ${text.trimStart()}`);
     setSheet(undefined);
   };
 
@@ -391,7 +294,7 @@ export function ChatComposer({
                     <Pressable
                       onPress={() => {
                         void dropChatDraftImage(image.uri);
-                        setImages((current) => current.filter((item) => item.uri !== image.uri));
+                        box.change((current) => ({ ...current, images: current.images.filter((item) => item.uri !== image.uri) }));
                       }}
                       hitSlop={13}
                       accessibilityLabel="Remove image"
