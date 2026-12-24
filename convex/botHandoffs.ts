@@ -5,7 +5,7 @@ import { internalMutation, mutation, query, type QueryCtx } from "./_generated/s
 import { refuseHandoff, runOfMessage } from "./botRunEnd";
 import { validateInternalKey } from "./internalKey";
 import schema, { botHandoffValidator } from "./schema";
-import { HANDOFF_BRIEF_MAX_LENGTH, MAX_BOT_DEPTH } from "../src/features/bots/limits";
+import { HANDOFF_BRIEF_MAX_LENGTH, handoffsPaused, MAX_BOT_DEPTH } from "../src/features/bots/limits";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 
 /**
@@ -14,11 +14,11 @@ import { HANDOFF_ENDS } from "../src/features/bots/refusals";
  * and `admitBotRun` checks everything again and marks the hand-off as started.
  */
 
-/** The bots `run` may hand work to now: its owner's picks that are still there and on. None from the last depth. */
+/** The bots `run` may hand work to now: its owner's picks that are still there, on and not paused. None from the last depth. */
 export async function handoffTargets(ctx: QueryCtx, run: Doc<"botRuns">, bot: Doc<"bots">) {
   if (run.depth >= MAX_BOT_DEPTH) return [];
   const targets = await Promise.all((bot.handoffBotIds ?? []).map((id) => ctx.db.get("bots", id)));
-  return targets.flatMap((target) => (target?.enabled ? [target] : []));
+  return targets.flatMap((target) => (target?.enabled && !handoffsPaused(target) ? [target] : []));
 }
 
 /** Records what the run behind `messageId` hands on. Returns what to tell the model when it can't, or null. */

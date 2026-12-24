@@ -714,6 +714,9 @@ export default defineSchema({
     ownerId: v.string(),
     // Back to 0 after a completed run, and when the owner switches the bot on again.
     consecutiveFailures: v.number(),
+    // Runs in a row that another bot handed over and that didn't complete; enough of
+    // them pause hand-offs to this bot (`handoffsPaused`). Unset counts as 0.
+    handoffMisses: v.optional(v.number()),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
     schedule: v.optional(botScheduleValidator.extend({

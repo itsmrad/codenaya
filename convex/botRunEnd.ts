@@ -46,6 +46,7 @@ export async function closeRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEn
  * it. Failures in a row switch the bot off; a run that was stopped or never
  * started counts neither way. A bot's schedule is stricter, because nobody
  * watches it: any of its runs that didn't complete counts, unless its owner stopped it.
+ * Runs handed over by another bot are counted like that too, on their own.
  */
 export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd): Promise<boolean> {
   const ended = await closeRun(
@@ -67,14 +68,19 @@ export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunE
   }
 
   const { schedule } = bot;
+  const completed = started && end.status === "completed";
   const stoppedByOwner = end.status === "stopped" && end.stoppedBy !== "limit";
   if (run.trigger === "schedule" && schedule?.nextRunAt !== undefined && !stoppedByOwner) {
-    const misses = started && end.status === "completed" ? 0 : schedule.misses + 1;
+    const misses = completed ? 0 : schedule.misses + 1;
     await ctx.db.patch("bots", bot._id, {
       schedule: misses < MISSES_TO_STOP_SCHEDULE
         ? { ...schedule, misses }
         : { ...schedule, misses, nextRunAt: undefined, offReason: `${misses} scheduled runs in a row didn't finish.` },
     });
+  }
+  // A completed scheduled run says nothing here: it would hide that the handed-over ones never finish.
+  if (completed ? run.trigger !== "schedule" : run.trigger === "handoff" && !stoppedByOwner) {
+    await ctx.db.patch("bots", bot._id, { handoffMisses: completed ? undefined : (bot.handoffMisses ?? 0) + 1 });
   }
   return true;
 }

@@ -24,8 +24,13 @@ export const MAX_OWN_KEY_TOKENS_PER_RUN = 1_000_000;
 /** An admitted run without a message after this long failed to start. */
 export const RUN_START_TIMEOUT_MS = 5 * 60_000;
 
-/** Scheduled runs in a row that didn't complete and switch the schedule off. */
+/**
+ * Scheduled runs in a row that didn't complete and switch the schedule off, and
+ * as many handed-over ones that end the hand-offs to a bot.
+ */
 export const MISSES_TO_STOP_SCHEDULE = 3;
+/** Whether other bots may hand no more work to this one, because it didn't finish the last of it. */
+export const handoffsPaused = ({ handoffMisses = 0 }: { handoffMisses?: number }) => handoffMisses >= MISSES_TO_STOP_SCHEDULE;
 /**
  * A due time older than this is skipped, not started late: a morning run isn't
  * wanted at noon. Six ticks, so a short outage loses nothing, and half of the
