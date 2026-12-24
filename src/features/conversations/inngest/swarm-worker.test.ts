@@ -90,7 +90,7 @@ beforeEach(() => {
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   mocks.query.mockImplementation(async (ref) =>
     getFunctionName(ref) === "system:getProjectById" ? { ownerId: "user_1" } :
-      ["system:getProjectFiles", "files:getBuildFiles"].includes(getFunctionName(ref)) ? [] : null);
+      ["system:getProjectFiles", "files:getBuildFiles", "agentTasks:listStopped"].includes(getFunctionName(ref)) ? [] : null);
   mocks.mutation.mockImplementation(async (ref, args) => MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
 });
 
