@@ -25,7 +25,9 @@ const compare = async (app: App) => {
     const style = document.getElementById("probe") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "probe" }));
     style.textContent = `
       [data-testid=composer-text-marks], textarea { background: none !important; caret-color: transparent !important; }
-      [data-testid=composer-text-marks] * { background: none !important; box-shadow: none !important; -webkit-text-stroke: 0 !important; }
+      [data-testid=composer-text-marks] * { left: 0 !important; }
+      ::highlight(composer-code) { background-color: transparent !important; }
+      ::highlight(composer-bold) { color: #888 !important; }
       form * { transition: none !important; border-color: transparent !important; }
       ${text}`;
   }, css);
@@ -38,7 +40,7 @@ const compare = async (app: App) => {
   const own = await shoot("textarea { color: #888 !important; } [data-testid=composer-text-marks] { visibility: hidden !important; }");
   const layer = "textarea { color: transparent !important; } [data-testid=composer-text-marks] { color: #888 !important; }";
   const marks = await shoot(layer);
-  const moved = await shoot(`${layer} [data-testid=composer-text-marks] { transform: translateX(1px); }`);
+  const moved = await shoot(`${layer} [data-testid=composer-text-marks] { margin-left: 1px; margin-right: -1px; }`);
   const none = await shoot("textarea { color: transparent !important; } [data-testid=composer-text-marks] { visibility: hidden !important; }");
   await paint("");
   await page.evaluate(() => document.getElementById("probe")!.remove());
@@ -55,10 +57,10 @@ const exact = async (app: App, name: string) => {
       box.scrollTop = to === "top" ? 0 : to === "end" ? room : Math.round(room / 2);
       return room > 0;
     }, place);
-    await app.page.waitForTimeout(100);
+    await app.page.waitForTimeout(50);
     const heights = await layer.evaluate((node) => {
       const box = document.querySelector("textarea")!;
-      return { layer: node.scrollHeight, box: box.scrollHeight, top: node.scrollTop - box.scrollTop, bar: box.offsetWidth - box.clientWidth };
+      return { layer: node.firstElementChild!.scrollHeight, box: box.scrollHeight, bar: box.offsetWidth - box.clientWidth };
     });
     const { ink, off, control } = await compare(app);
     console.log(`MARKS ${test.info().project.name} | ${test.info().title} | ${name} ${place} | ink ${ink} off ${(off * 100).toFixed(2)}% (1 px gives ${(control * 100).toFixed(0)}%) ${JSON.stringify(heights)}`);
@@ -97,6 +99,7 @@ test("typing, undo, selection, the menus, height and placeholder", async ({ app 
   const { page, box } = app;
   await app.file("Header.tsx", "export {}");
   await app.file("Hero.tsx", "export {}");
+  await app.skill("review", "Looks for mistakes");
   await app.open();
   await app.shot("box-empty");
   const empty = (await box.boundingBox())!.height;
