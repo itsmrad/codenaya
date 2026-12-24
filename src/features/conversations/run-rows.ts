@@ -6,7 +6,6 @@ import {
   BUILD_CHECK_UNFINISHED,
   FILE_WRITE_TOOLS,
   MAX_STEP_TEXT,
-  PARTIAL_STEP,
   TURN_HEARTBEAT_ID,
   closeOpenSteps,
   toolLabels,
@@ -30,6 +29,8 @@ export type RunRow =
   | { kind: "added"; key: string }
   /** What a live run does now, null between steps. One key, so the next step updates it in place. */
   | { kind: "current"; key: "current"; line: StepLine | null };
+
+export { splitKeptText } from "./agent-steps";
 
 export const basename = (path: string) => path.split("/").pop() || path;
 
@@ -198,18 +199,6 @@ export const liveStepLabel = (steps: AgentStep[]) => {
 
 /** A step keeps only the start of a very long text: say so. */
 const wholeOrCut = (text: string) => (text.length >= MAX_STEP_TEXT - 1 ? `${text}…` : text);
-
-/**
- * The text an ended run left unfinished, which stays in place as the reply it
- * was becoming, and the steps before it. Replies stored without the mark keep
- * it as a row.
- */
-export const splitKeptText = (steps: AgentStep[]) => {
-  const last = steps.at(-1);
-  return last?.words && last.id.startsWith(PARTIAL_STEP)
-    ? { steps: steps.slice(0, -1), keptText: last.text ?? "" }
-    : { steps, keptText: "" };
-};
 
 /** Files a run created, edited or renamed into, in the order first written. */
 export const changedFiles = (toolSteps: AgentStep[]) => [

@@ -11,7 +11,7 @@ import { monoLabel } from "@/components/grid";
 import { BookOpen, Check, Copy, Hammer, ListChecks, RotateCcw, Undo2 } from "@/components/icons";
 import { Logo } from "@/components/logo";
 import { splitAttachedFiles } from "@/lib/attached-files";
-import { canBuildPlan } from "@/lib/chat-reply";
+import { canBuildPlan, replyParts } from "@/lib/chat-reply";
 import { timeAgo } from "@/lib/format";
 import { fadeUp } from "@/lib/motion";
 import { formatDuration, isPlanReply, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
@@ -209,7 +209,7 @@ export function AssistantMessage({
 }) {
   const c = useColors();
   const status = message.status ?? "completed";
-  const steps = message.steps ?? [];
+  const { steps, keptText, note } = replyParts(message);
   const content = sanitizeAgentText(message.content, pathOf);
   const reduceMotion = useReducedMotion();
   // Seen running: the reply types out once it completes. History stays still.
@@ -251,9 +251,8 @@ export function AssistantMessage({
           onOpenFile={onOpenFile}
         />
       )}
-      {status === "cancelled" && steps.length === 0 && (
-        <Text style={[styles.muted, { color: c.mutedForeground }]}>Request cancelled</Text>
-      )}
+      {keptText ? <Reply content={keptText} /> : null}
+      {note ? <Text style={[styles.muted, { color: c.mutedForeground }]}>{note}</Text> : null}
       {/* A stopped run may still have changed files. */}
       {status === "cancelled" && restore && <View style={styles.actions}>{restore}</View>}
       {status === "completed" && content ? (
