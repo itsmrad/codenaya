@@ -40,7 +40,7 @@ export const MAX_TRY_STEPS = 8;
 export const tryStepSchema = z.object({
   action: z.enum(["click", "type", "look"]),
   target: z.string().min(1).max(200).describe(
-    'click: the words on the button, link or checkbox. type: the field\'s label or placeholder. look: a text the page must show now',
+    "click: the words on the button, link or checkbox. type: the field's label or placeholder. look: a text the page must show now",
   ),
   text: z.string().max(500).optional().describe("type only: what to type. It replaces what is in the field"),
 });
@@ -95,7 +95,7 @@ export interface OpenedApp {
   tried?: TriedSteps;
 }
 
-export interface TriedSteps {
+interface TriedSteps {
   worked: number;
   total: number;
   /** One line per step, then what the page threw. Untrusted, not redacted yet. */

@@ -632,6 +632,20 @@ describe("opening the built app", () => {
     );
   });
 
+  it("reports the steps the agent wanted tried, redacted, without failing the check", async () => {
+    const steps = [{ action: "click" as const, target: "Add" }, { action: "look" as const, target: "Milk" }];
+    const tried = { ...works, tried: [{}, { problem: "missing", saw: "token abc123def" }] };
+    const { result, commands } = await checkOpening(opening(tried), { steps, secrets: ["abc123def"] });
+    expect(commands.find(isOpening)).toContain('"steps":[{"action":"click","target":"Add"}');
+    expect(result.split("\n").slice(0, 3)).toEqual([
+      BUILD_VERIFIED, "Checked: packages install, types, production build, first page opens, 1 of 2 steps tried in the app worked.",
+      "Not checked: other forms and clicks, other pages.",
+    ]);
+    expect(result).toContain('1. click "Add": worked\n2. look "Milk": DID NOT WORK, not found on the page (page text: token [redacted])');
+    // Without a browser.
+    expect((await checkOpening(opening(), { steps })).result).toContain("were not tried, because the app was not seen in a browser");
+  });
+
   it("only notes a broken page when the project has variables, which the check does not get", async () => {
     for (const { result } of [
       await checkOpening(opening(CRASH), { hasEnvVars: true }),
@@ -1504,6 +1518,20 @@ describe("checkBuild tool (#465)", () => {
     const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
     return tool.handler({}, { step } as unknown as Parameters<typeof tool.handler>[1]);
   };
+
+  it("tries steps in three checks of a run, never in the preview's sandbox", async () => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1" });
+    const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
+    const results: string[] = [];
+    for (let check = 0; check < 4; check++) {
+      fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+      results.push(await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1]));
+    }
+    expect(results.map((result) => result.includes("this run used its 3"))).toEqual([false, false, false, true]);
+    expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
+  });
 
   const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };
   const withViolet = () => mocks.query.mockImplementation(async (ref) =>
