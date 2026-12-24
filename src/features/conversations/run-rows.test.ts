@@ -67,9 +67,9 @@ describe("rows", () => {
 
   it("keeps the keys of a live run's rows from step to step, so none mounts again", () => {
     const keys = (steps: AgentStep[]) => rows({ steps }, true).map((row) => row.key);
-    expect(keys([read])).toEqual(["work-read", "current"]);
-    expect(keys([read, { ...edit, ...running }])).toEqual(["work-read", "current"]);
-    expect(keys([read, edit])).toEqual(["work-read", "current"]);
+    expect(keys([read])).toEqual(["work-first", "current"]);
+    expect(keys([read, { ...edit, ...running }])).toEqual(["work-first", "current"]);
+    expect(keys([read, edit])).toEqual(["work-first", "current"]);
   });
 
   it("says when a step holds only the start of a long text", () => {
@@ -87,7 +87,10 @@ it("labels what a live run is doing", () => {
 
 it("splits off only a marked text its run left unfinished", () => {
   const read = tool("read", "readFiles");
-  expect(splitKeptText([read, words("partial-2", "I was")])).toEqual({ steps: [read], keptText: "I was" });
+  // Kept whole, however long: no mark that it was cut.
+  for (const text of ["I was", "x".repeat(5_000)]) {
+    expect(splitKeptText([read, words("partial-2", text)])).toEqual({ steps: [read], keptText: text });
+  }
   for (const last of [words("words-1", "Next"), thought("partial-2", "Old")]) {
     expect(splitKeptText([read, last])).toEqual({ steps: [read, last], keptText: "" });
   }

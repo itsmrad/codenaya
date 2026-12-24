@@ -502,6 +502,26 @@ export const withLiveSteps = <M extends { _id: string; steps?: AgentStep[] }>(
   run: { messageId: string; steps: AgentStep[] } | null | undefined,
 ): M => (run?.messageId === message._id ? { ...message, steps: run.steps } : message);
 
+/** A turn's words to the user, cleaned like the reply, whose suggestions block is never shown. */
+const turnWords = (output: AgentResult["output"], pathOf?: (id: string) => string | undefined) =>
+  clampStepText(sanitizeAgentText(
+    output.map((m) => m.type === "text" && m.role === "assistant"
+      ? typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("") : "")
+      .filter(Boolean).join("\n\n").split(/<suggestions>/i, 1)[0],
+    pathOf,
+  ));
+
+/** The words of a turn without tool calls that was not the run's last: the reply will not hold them. */
+export const wordsSentBack = (
+  { output }: Pick<AgentResult, "output">,
+  turn: number,
+  now: number,
+  pathOf?: (id: string) => string | undefined,
+): AgentStep[] => {
+  const words = output.some((m) => m.type === "tool_call") ? "" : turnWords(output, pathOf);
+  return words ? [{ id: `words-final-${turn}`, kind: "thinking", words: true, text: words, status: "done", startedAt: now }] : [];
+};
+
 /**
  * Pure response-to-display rows, shared by the main agent and the workers. A
  * turn with tool calls records its words to the user apart from its reasoning;
@@ -522,13 +542,7 @@ export const stepsFromResponse = (
   } catch { /* Providers without reasoning need no thinking row. */ }
   const thinking = { kind: "thinking" as const, status: "done" as const, startedAt: now };
   if (!calls.length) return reasoning ? [{ ...thinking, id: `thinking-final-${turn}`, text: clampStepText(reasoning) }] : [];
-  // Cleaned like the reply, whose suggestions block is never shown.
-  const words = clampStepText(sanitizeAgentText(
-    result.output.map((m) => m.type === "text" && m.role === "assistant"
-      ? typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("") : "")
-      .filter(Boolean).join("\n\n").split(/<suggestions>/i, 1)[0],
-    pathOf,
-  ));
+  const words = turnWords(result.output, pathOf);
   // The two share one step's cap, so a long run's document stays as small as before.
   const thought = clampStepText(reasoning.slice(0, MAX_STEP_TEXT - words.length));
   return [

@@ -383,9 +383,13 @@ export const AssistantMessage = ({
           projectId={message.projectId}
           messageId={message._id}
           running={status === "processing"}
-          text={[keptText, status === "completed" && content].filter(Boolean).join("\n\n")}
+          text={keptText || (status === "completed" ? content : "")}
           className={cn(settle)}
         />
+      )}
+      {/* Apart from the text the run left: code or bold text left open there must not run on into this. */}
+      {status === "completed" && keptText && content && (
+        <ReplyText projectId={message.projectId} messageId={message._id} running={false} text={content} />
       )}
       {status === "completed" && content && (
         <>

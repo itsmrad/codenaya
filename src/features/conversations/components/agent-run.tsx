@@ -175,11 +175,11 @@ const Targets = ({
 const RULE_ICON =
   "relative z-10 size-3.5 shrink-0 bg-card text-muted-foreground transition-colors duration-150 group-hover/step:bg-[color-mix(in_srgb,var(--accent)_40%,var(--card))] motion-reduce:transition-none";
 
-const ThinkingRow = ({ step }: { step: AgentStep }) => {
+const ThinkingRow = ({ step, onOpenChange }: { step: AgentStep; onOpenChange?: (open: boolean) => void }) => {
   const [expanded, setExpanded] = useState(false);
   const text = step.text ?? "";
   return (
-    <Collapsible>
+    <Collapsible onOpenChange={onOpenChange}>
       <CollapsibleTrigger className="group/step flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-foreground/80 outline-none transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none">
         <BrainIcon className={RULE_ICON} />
         <span>
@@ -220,15 +220,18 @@ const StepRow = ({
   row,
   live = false,
   onOpenFile,
+  onOpenChange,
 }: {
   row: StepLine;
   /** The step is still running. */
   live?: boolean;
   onOpenFile?: (path: string) => void;
+  /** The user opened or closed the row's reasoning. */
+  onOpenChange?: (open: boolean) => void;
 }) => {
   const [errorExpanded, setErrorExpanded] = useState(false);
 
-  if (row.step.kind === "thinking") return <ThinkingRow step={row.step} />;
+  if (row.step.kind === "thinking") return <ThinkingRow step={row.step} onOpenChange={onOpenChange} />;
   const failed = failedStep(row.step);
   const verified = row.step.tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   return (
@@ -319,7 +322,10 @@ const WorkRow = ({
       )}
       {lines
         .filter((line) => single || open || failedStep(line.step))
-        .map((line) => <StepRow key={line.key} row={line} onOpenFile={onOpenFile} />)}
+        .map((line) => (
+          // Reasoning opened while it is alone stays in view when the next step makes a fold of the two.
+          <StepRow key={line.key} row={line} onOpenFile={onOpenFile} onOpenChange={single ? setOpen : undefined} />
+        ))}
     </>
   );
 };

@@ -156,6 +156,23 @@ describe("a running reply's text", () => {
     expect(text()).toContain(ending);
   });
 
+  it("keeps a failure's message out of code the run left open", async () => {
+    const code = "```ts\nlet a = 1;";
+    await write(code);
+    await pass(500);
+    await change({ "liveText:get": null }, { status: "completed", content: "It went wrong.", steps: [words("partial-1", code)] });
+    await pass(1_000);
+    expect(host.querySelector("pre")?.textContent).toContain("let a = 1;");
+    expect([...host.querySelectorAll("p")].filter((p) => p.textContent === "It went wrong.")).toHaveLength(1);
+  });
+
+  it("leaves no timer behind when it goes away mid-write", async () => {
+    await write("I will read the page.");
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await act(async () => root.render(null));
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("shows a write at once with reduced motion", async () => {
     motion.reduced = true;
     await write("I will read the page.");

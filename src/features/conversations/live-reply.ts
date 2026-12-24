@@ -93,8 +93,9 @@ export const revealMore = (reveal: Reveal): Reveal => {
 };
 
 // A line that means something else until it is whole: a table row, a code fence.
-const HALF_LINE = /^\s*(?:\||`{1,3}(?!.*`)|~{1,3})/;
+const HALF_LINE = /^\s*(?:\||`{1,3}(?!.*`)|~{3})/;
 const TABLE_ROW = /^\s*\|/;
+const WHOLE_ROW = /^\s*\|.*\|\s*$/;
 // The start of bold text, code or a link, with nothing in it yet. The lookbehind
 // keeps a long run of them from being tried at every one.
 const BARE_MARK = /(?<![*_~`[])[*_~`[]+$/;
@@ -105,7 +106,10 @@ const BARE_MARK = /(?<![*_~`[])[*_~`[]+$/;
  */
 const settledPart = (text: string) => {
   const lines = text.split("\n");
-  if (HALF_LINE.test(lines.at(-1)!)) lines[lines.length - 1] = "";
+  // A whole row under a table's first two shows: the stored text has no final newline to tell it by.
+  const row = WHOLE_ROW.test(lines.at(-1)!) && lines.length > 2 && lines.slice(-3, -1).every((line) => TABLE_ROW.test(line))
+    && lines.at(-1)!.split("|").length >= lines.at(-2)!.split("|").length;
+  if (!row && HALF_LINE.test(lines.at(-1)!)) lines[lines.length - 1] = "";
   // A table's first row reads as plain text until the row under it is there.
   const last = lines.length - 2;
   if (last >= 0 && lines.at(-1) === "" && TABLE_ROW.test(lines[last]) && !TABLE_ROW.test(lines[last - 1] ?? "")) {

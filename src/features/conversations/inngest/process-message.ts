@@ -67,6 +67,7 @@ import {
   buildCheckLabel,
   buildPathIndex,
   stepsFromResponse,
+  wordsSentBack,
   toolResultError,
   toolResultRecipeIds,
   turnHeartbeat,
@@ -888,10 +889,21 @@ export const processMessage = inngest.createFunction(
         : tools,
       lifecycle: {
         onStart: async ({ agent, prompt, history, network }) => {
-          relay?.startTurn(network?.state.results.length ?? 0);
+          const turn = network?.state.results.length ?? 0;
+          relay?.startTurn(turn);
+          // The turn before may have ended in words and been sent back: they stay in the chat too.
+          const before = network?.state.results.at(-1);
+          const sentBack = (pathOf?: (fileId: string) => string | undefined) =>
+            before ? wordsSentBack(before, turn - 1, Date.now(), pathOf) : [];
+          const hasWords = sentBack().length > 0;
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
-          await recordSteps("record-turn-start", () => [turnHeartbeat(Date.now())], false);
+          await recordSteps(
+            "record-turn-start",
+            (pathOf) => [...sentBack(pathOf), turnHeartbeat(Date.now())],
+            hasWords,
+            hasWords ? turn - 1 : undefined,
+          );
           const trimmed = trimFileHistory([...earlierTurns, ...(history ?? [])]);
           const { stuck } = loopGuard;
           const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
