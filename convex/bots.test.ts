@@ -146,6 +146,10 @@ describe("bots", () => {
 
     await expect(update({ model: { keyId: seeded.bobsKey, modelId: "my-model" } })).rejects.toMatchObject(code("NOT_FOUND"));
     await expect(update({ model: { keyId: seeded.myKey, modelId: "other-model" } })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    // Never stored, so a start never looks up a malformed key id.
+    for (const id of ["nope", projectId]) {
+      await expect(update({ model: { keyId: id as Id<"aiProviderKeys">, modelId: "my-model" } })).rejects.toThrow("Validator error");
+    }
     for (const id of [seeded.otherSkill, seeded.bobsSkill]) {
       await expect(update({ skillKeys: [`user:${id}`] })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
     }

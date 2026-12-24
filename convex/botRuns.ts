@@ -10,7 +10,7 @@ import { creditsOfRun } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { endRun as endMessage } from "./runEndings";
-import schema, { botFieldsValidator, botRunStoppedByValidator, runModelValidator } from "./schema";
+import schema, { botFieldsValidator, botRunStoppedByValidator, botRunTriggerValidator, runModelValidator } from "./schema";
 import {
   DEDUPE_KEY_MAX_LENGTH,
   MAX_BOT_DEPTH,
@@ -87,11 +87,13 @@ export const admitBotRun = mutation({
     botId: v.string(),
     ownerId: v.string(),
     dedupeKey: v.string(),
+    /** Unset from an app older than schedules: by hand. */
+    trigger: v.optional(botRunTriggerValidator),
     /** The run handing work to this one. */
     parentRunId: v.optional(v.id("botRuns")),
   },
   returns: v.union(
-    schema.tables.botRuns.validator.pick("status", "error", "reservedCredits").extend({
+    schema.tables.botRuns.validator.pick("status", "stoppedBy", "error", "reservedCredits").extend({
       admitted: v.literal(true),
       runId: v.id("botRuns"),
       existing: v.boolean(),
@@ -104,6 +106,7 @@ export const admitBotRun = mutation({
       reason: v.union(
         v.literal("bots_off"),
         v.literal("bot_disabled"),
+        v.literal("schedule_off"),
         v.literal("other_project"),
         v.literal("depth_limit"),
         v.literal("chain_limit"),
@@ -116,7 +119,7 @@ export const admitBotRun = mutation({
       message: v.string(),
     }),
   ),
-  handler: async (ctx, { internalKey, ownerId, dedupeKey, parentRunId, ...args }) => {
+  handler: async (ctx, { internalKey, ownerId, dedupeKey, trigger, parentRunId, ...args }) => {
     validateInternalKey(internalKey);
     const { bot } = await getOwnedBot(ctx, args.botId, ownerId);
     const botId = bot._id;
@@ -127,13 +130,15 @@ export const admitBotRun = mutation({
     // First, so a retry gets its run back whatever has changed since.
     const existing = await runOfKey(ctx, botId, dedupeKey);
     if (existing) {
-      const { _id: runId, status, error, reservedCredits } = existing;
+      const { _id: runId, status, stoppedBy, error, reservedCredits } = existing;
       const opened = await openedRun(ctx, existing);
-      return { admitted: true as const, runId, existing: true, status, error, reservedCredits, opened, model: bot.model };
+      return { admitted: true as const, runId, existing: true, status, stoppedBy, error, reservedCredits, opened, model: bot.model };
     }
 
     if (!botsEnabled()) return refuse("bots_off");
     if (!bot.enabled) return refuse("bot_disabled");
+    // It may have been switched off since the tick claimed this due time.
+    if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 
     const parent = parentRunId && (await getOwnedRun(ctx, parentRunId, ownerId));
     const depth = parent ? parent.depth + 1 : 0;
@@ -179,6 +184,7 @@ export const admitBotRun = mutation({
       projectId: bot.projectId,
       ownerId,
       dedupeKey,
+      trigger: trigger ?? "manual",
       ...(parent ? { parentRunId: parent._id, rootRunId: parent.rootRunId ?? parent._id } : {}),
       depth,
       status: "running",

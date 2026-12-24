@@ -15,6 +15,7 @@ import {
   stuckRunValidator,
   runModelValidator,
 } from "./schema";
+import { finishRun, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
@@ -160,6 +161,8 @@ export const updateMessageContent = mutation({
     suggestions: v.optional(v.array(v.string())),
     /** The run completed the project's first build (#341). */
     firstBuild: v.optional(v.boolean()),
+    /** A credit or token limit ended this bot's run (ADR 0017). */
+    stoppedByLimit: v.optional(v.literal(true)),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
@@ -167,6 +170,10 @@ export const updateMessageContent = mutation({
     if (!message) throw appError("NOT_FOUND", "Message not found");
     // The first ending stands: a late reply or failure must not replace it.
     if (message.status !== "processing") return;
+
+    // The bot's run first, so it records this reason and not its message's outcome.
+    const botRun = args.stoppedByLimit && (await runOfMessage(ctx, message._id));
+    if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
 
     // A run the loop guard stopped (#452) did not succeed either.
     await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
