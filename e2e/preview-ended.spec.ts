@@ -4,6 +4,8 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { hasPreviewFixtureEnv, seedPreviewProject } from "./preview-fixtures";
 
 const PREVIEW_URL = "https://preview.e2e.test/";
+/** The view reloads a new preview's frame by itself after 2.5 s, which asks too: end it only after that. */
+const OWN_RELOAD_MS = 4_000;
 const LAYOUTS = [
   { name: "desktop", viewport: { width: 1440, height: 900 } },
   { name: "phone", viewport: { width: 390, height: 844 } },
@@ -45,8 +47,7 @@ test.describe("a cloud preview that ended", () => {
       await page.getByRole("tab", { name: "Preview" }).click();
       const app = page.frameLocator('iframe[title="Preview"]').getByRole("heading", { name: "Hello from the sandbox" });
       await expect(app).toBeVisible({ timeout: 60_000 });
-      // The view reloads a new preview's frame by itself after 2.5 s.
-      await page.waitForTimeout(4_000);
+      await page.waitForTimeout(OWN_RELOAD_MS);
 
       // Stopped elsewhere: noticed when the frame loads again.
       isGone = true;
@@ -61,16 +62,16 @@ test.describe("a cloud preview that ended", () => {
       endsInMs = 6_000;
       await notice.getByRole("button", { name: "Restart preview" }).click();
       await expect(app).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(OWN_RELOAD_MS);
       isGone = true;
       await expect(notice).toContainText("Previews stop after an hour. Your files are saved.", { timeout: 15_000 });
       await expect(page.getByTitle("Preview", { exact: true })).toHaveCount(0);
 
+      await page.addStyleTag({ content: "nextjs-portal { display: none }" });
       for (const colorScheme of ["light", "dark"] as const) {
-        await page.evaluate((theme) => {
-          localStorage.setItem("theme", theme);
-          document.documentElement.classList.toggle("dark", theme === "dark");
-          document.documentElement.classList.toggle("light", theme === "light");
-        }, colorScheme);
+        await page.evaluate((isDark) => document.documentElement.classList.toggle("dark", isDark), colorScheme === "dark");
+        // The colours change with a transition.
+        await page.waitForTimeout(1_000);
         await testInfo.attach(`preview-ended-${viewport.width}-${colorScheme}`, { body: await page.screenshot(), contentType: "image/png" });
       }
     });
