@@ -1195,9 +1195,7 @@ export const processMessage = inngest.createFunction(
     try {
       // Only here: in `request` the note would count toward splitting a swarm request.
       const asking = withMentionNote(request, message);
-      const runNetwork = () => network.run([asking, starterNote, goal && goalNote(goal)].filter(Boolean).join("
-
-"));
+      const runNetwork = () => network.run([asking, starterNote, goal && goalNote(goal)].filter(Boolean).join("\n\n"));
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
