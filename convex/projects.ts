@@ -647,19 +647,22 @@ export const settleImportDispatch = mutation({
 /**
  * Inngest has the import event, so the job owns the end state from here.
  * Without this, a queued or still downloading import would be failed.
+ * The route and every attempt of the job call it, so a check that already ran
+ * or was cancelled is left alone: cancelling it again can throw.
  */
 export const confirmImportDispatch = mutation({
   args: { internalKey: v.string(), dispatchCheckId: v.id("_scheduled_functions") },
   returns: v.null(),
   handler: async (ctx, { internalKey, dispatchCheckId }) => {
     validateInternalKey(internalKey);
-    await ctx.scheduler.cancel(dispatchCheckId);
+    const check = await ctx.db.system.get("_scheduled_functions", dispatchCheckId);
+    if (check?.state.kind === "pending") await ctx.scheduler.cancel(dispatchCheckId);
     return null;
   },
 });
 
 /**
- * Fires after IMPORT_STUCK_CHECK_MS unless the route confirmed the dispatch.
+ * Fires after IMPORT_STUCK_CHECK_MS unless the route or the job confirmed the dispatch.
  * Same end state as settleImportDispatch, including when the route could not
  * reach Convex after send threw.
  */

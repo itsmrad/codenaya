@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
 import {
@@ -77,7 +77,8 @@ export async function POST(request: Request) {
     ownerId: userId,
   });
 
-  // Best effort: if this fails, the check still leaves a project with files alone.
+  // Best effort, and only after the response: the import has started, so a slow
+  // Convex must not hold up the answer. The job cancels the check itself too.
   const confirmDispatch = async () => {
     try {
       await convex.mutation(api.projects.confirmImportDispatch, { internalKey, dispatchCheckId });
@@ -98,6 +99,7 @@ export async function POST(request: Request) {
         repo,
         projectId,
         userId,
+        dispatchCheckId,
       },
     });
   } catch (error) {
@@ -114,7 +116,7 @@ export async function POST(request: Request) {
       console.error("[github-import] Failed to settle the import dispatch", settleError);
     }
     if (started) {
-      await confirmDispatch();
+      after(confirmDispatch);
       return NextResponse.json({
         success: true,
         projectId,
@@ -127,7 +129,7 @@ export async function POST(request: Request) {
     );
   }
 
-  await confirmDispatch();
+  after(confirmDispatch);
 
   return NextResponse.json({ 
     success: true, 
