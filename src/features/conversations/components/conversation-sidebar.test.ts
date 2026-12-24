@@ -91,6 +91,9 @@ vi.mock("./past-conversations-dialog", () => ({
       : null,
 }));
 vi.mock("./checkpoint-dialogs", () => ({ CheckpointHistoryDialog: () => null, RestoreCheckpointDialog: () => null }));
+vi.mock("@/features/skills/hooks/use-skills", () => ({
+  useProjectSkills: () => [{ name: "review", enabled: true }],
+}));
 
 const history = chat.messages;
 const DRAFT = chatDraftKey("p1", "c1");
@@ -514,6 +517,181 @@ describe("sending", () => {
     expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the new chat");
     expect(readChatDraft(DRAFT).text).toBe("");
     expect(textarea().value).toBe("for the new chat");
+  });
+
+  it("does not send to the old chat when Enter is pressed while New conversation is still creating", async () => {
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("for the new chat");
+    await pressEnter();
+    await settle();
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("new conversation"))).toBe(true);
+    expect(post.mock.calls.filter(([request]) => String(typeof request === "string" ? request : request?.url).includes("/api/messages"))).toHaveLength(0);
+    expect(textarea().value).toBe("for the new chat");
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+  });
+
+  it("does not queue a follow-up on the pending new chat while a run is going", async () => {
+    await startRun();
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("new conversation"))).toBe(true);
+    expect(readChatDraft(NEW_DRAFT).followUp).toBeUndefined();
+    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    expect(textarea().value).toBe("why is it slow?");
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+  });
+
+  it("shows the other chat's draft if the user switches away while New conversation is creating", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    updateChatDraft(chatDraftKey("p1", "c2"), { text: "saved in other" });
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("for the new chat");
+    await openConversation("Other");
+    expect(textarea().value).toBe("saved in other");
+    post.mockImplementation(async () => json({ success: true }));
+    await type("from other");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c2");
+    chat.conversations = [
+      { _id: "c3", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await act(async () => finish("c3"));
+    await settle();
+  });
+
+  it("creates only one conversation when New conversation is clicked twice", async () => {
+    chat.create.mockClear();
+    let finish!: (id: string) => void;
+    chat.create.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await act(async () => button("New conversation")!.click());
+    expect(chat.create).toHaveBeenCalledTimes(1);
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+  });
+
+  it("does not write a failed follow-up back after sign-out cleared the drafts", async () => {
+    await startRun();
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    chat.messages = chat.messages.map((message) => (message._id === "run" ? { ...message, status: "completed", content: "Done." } : message));
+    await render();
+    await settle();
+    await act(async () => clearAllChatDrafts());
+    await act(async () => release());
+    await settle();
+    expect(readChatDraft(DRAFT).text).toBe("");
+  });
+
+  it("does not write an outside queued message back after sign-out cleared the drafts", async () => {
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await act(async () => useChatStore.getState().queueMessage({ projectId: "p1", text: "fix the header" }));
+    await settle();
+    await act(async () => clearAllChatDrafts());
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(readChatDraft(DRAFT).text).toBe("");
+  });
+
+  it("lets Enter pick a skill while a send is waiting, instead of the still-sending toast", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await type("/");
+    await pressEnter();
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("finishes sending"))).toBe(false);
+    expect(textarea().value).toBe("/review ");
+    await act(async () => release());
+    await settle();
+  });
+
+  it("does not show the still-sending toast when Enter confirms an IME word", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await type("and a footer");
+    await act(async () => {
+      textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
+    });
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("finishes sending"))).toBe(false);
+    expect(textarea().value).toBe("and a footer");
+    await act(async () => release());
+    await settle();
   });
 
   it("sends once when Enter is pressed twice while images are still being read", async () => {

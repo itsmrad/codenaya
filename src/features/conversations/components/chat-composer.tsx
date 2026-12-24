@@ -50,6 +50,8 @@ interface ChatComposerProps {
   projectId: Id<"projects">;
   /** Null until the project has a conversation; its draft then moves there. */
   conversationId: Id<"conversations"> | null;
+  /** False while "+ New conversation" is still creating, so a switch does not take the pending draft. */
+  adoptNewDraft?: boolean;
   /** Throws to keep the attached images. */
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
@@ -74,7 +76,7 @@ interface ChatComposerProps {
  * and not the messages above it.
  */
 export const ChatComposer = (props: ChatComposerProps) => {
-  const { projectId, conversationId, running, mode, model, notices, children } = props;
+  const { projectId, conversationId, running, mode, model, notices, children, adoptNewDraft = true } = props;
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
   const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
@@ -85,8 +87,8 @@ export const ChatComposer = (props: ChatComposerProps) => {
   // first send and "New conversation", and a failed first send that comes back here.
   const newDraft = useChatDraft(chatDraftKey(projectId, null));
   useEffect(() => {
-    if (conversationId) adoptNewChatDraft(projectId, conversationId);
-  }, [projectId, conversationId, newDraft]);
+    if (conversationId && adoptNewDraft) adoptNewChatDraft(projectId, conversationId);
+  }, [projectId, conversationId, newDraft, adoptNewDraft]);
 
   useEffect(() => {
     setActiveChatDraft(draftKey);
@@ -207,7 +209,14 @@ const ComposerBox = ({
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             // Send stays disabled until the POST finishes; Enter should still say why.
-            if (event.key === "Enter" && !event.shiftKey && sending && !running) {
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              sending &&
+              !running &&
+              !slashMenu.open &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               toast.info("Wait until this message finishes sending.");
               return;

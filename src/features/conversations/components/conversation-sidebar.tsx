@@ -173,6 +173,8 @@ export const ConversationSidebar = ({
     };
   }, []);
   const [openingConversation, setOpeningConversation] = useState(false);
+  const creating = useRef<Promise<Id<"conversations"> | null> | null>(null);
+  const openingFrom = useRef<Id<"conversations"> | null>(null);
   const checkpointByMessage = useMemo(
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
@@ -187,8 +189,11 @@ export const ConversationSidebar = ({
   const activeConversation = useConversation(activeConversationId);
   // Each conversation keeps its own follow-up (#257); only the open one's shows.
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
-  // While "+ New conversation" is creating, typing belongs to the chat that does not exist yet.
-  const draftKey = chatDraftKey(projectId, openingConversation ? null : activeConversationId);
+  // The pending "new" draft shows only while the chat that was open at the click is still open.
+  const showingPendingNew = openingConversation && activeConversationId === openingFrom.current;
+  const showingPendingNewRef = useRef(showingPendingNew);
+  showingPendingNewRef.current = showingPendingNew;
+  const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const followUp = useFollowUp(draftKey);
   const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
@@ -355,25 +360,33 @@ export const ConversationSidebar = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isProcessing, stopping, processingMessage?._id, projectId]);
 
-  const handleCreateConversation = async () => {
+  const handleCreateConversation = () => {
+    if (creating.current) return creating.current;
+    openingFrom.current = activeConversationId;
     setOpeningConversation(true);
-    try {
-      const newConversationId = await createConversation({
-        projectId,
-        title: DEFAULT_CONVERSATION_TITLE,
-      });
-      setSelectedConversationId(newConversationId);
-      return newConversationId;
-    } catch {
-      toast.error("Unable to create new conversation");
-      return null;
-    } finally {
-      setOpeningConversation(false);
-    }
+    creating.current = (async () => {
+      try {
+        const newConversationId = await createConversation({
+          projectId,
+          title: DEFAULT_CONVERSATION_TITLE,
+        });
+        setSelectedConversationId(newConversationId);
+        return newConversationId;
+      } catch {
+        toast.error("Unable to create new conversation");
+        return null;
+      } finally {
+        creating.current = null;
+        setOpeningConversation(false);
+      }
+    })();
+    return creating.current;
   };
 
   useProjectCommands({
-    "new-conversation": () => void handleCreateConversation(),
+    "new-conversation": () => {
+      if (!creating.current) void handleCreateConversation();
+    },
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
   });
@@ -485,10 +498,11 @@ export const ConversationSidebar = ({
     // Syncing with the chat store: the send is the external effect.
     sendQueuedMessage(projectId, async (text) => {
       setPending({ text, imageUrls: [], userCount });
+      const epoch = chatDraftEpoch();
       try {
         const result = await sendMessage(text);
         // The queue slot is cleared either way; an unanswered send stays in the box.
-        if (result === "unknown") {
+        if (result === "unknown" && chatDraftEpoch() === epoch) {
           appendChatDraftText(draftKey, text);
           updateChatDraft(draftKey, { unconfirmed: true });
         }
@@ -507,9 +521,10 @@ export const ConversationSidebar = ({
   const sendFollowUp = async ({ text, mode, model }: QueuedFollowUp) => {
     // Like a typed message, it shows at once as pending.
     setPending({ text, imageUrls: [], userCount });
+    const epoch = chatDraftEpoch();
     try {
       const result = await sendMessage(text, undefined, mode, model, undefined, true);
-      if (result === "blocked" || result === "unknown") {
+      if ((result === "blocked" || result === "unknown") && chatDraftEpoch() === epoch) {
         appendChatDraftText(draftKey, text);
         if (result === "unknown") updateChatDraft(draftKey, { unconfirmed: true });
       }
@@ -544,6 +559,10 @@ export const ConversationSidebar = ({
   }, [draftKey, followUpNext]);
 
   const handleSubmit = async (message: PromptInputMessage) => {
+    if (creating.current && showingPendingNewRef.current) {
+      toast.info("Wait until the new conversation is ready.");
+      throw new Error("New conversation not ready");
+    }
     // During a run, a submit only queues one follow-up for when it ends
     // (#257); stopping is the Stop button's or Esc's job.
     const action = composerSubmitAction({
@@ -737,7 +756,9 @@ export const ConversationSidebar = ({
               variant="highlight"
               aria-label="New conversation"
               title="New conversation"
-              onClick={handleCreateConversation}
+              onClick={() => {
+                if (!creating.current) void handleCreateConversation();
+              }}
             >
               <PlusIcon className="size-3.5" />
             </Button>
@@ -851,7 +872,8 @@ export const ConversationSidebar = ({
         <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
         <ChatComposer
           projectId={projectId}
-          conversationId={openingConversation ? null : activeConversationId}
+          conversationId={showingPendingNew ? null : activeConversationId}
+          adoptNewDraft={!openingConversation}
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}

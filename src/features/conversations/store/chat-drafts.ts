@@ -243,8 +243,6 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export const isChatComposerMounted = () => activeKey !== null;
-
 /** True when the composer on screen is the one for this draft. */
 export const isChatComposerShowing = (key: string) => activeKey === key;
 
