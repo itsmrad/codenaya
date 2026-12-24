@@ -37,11 +37,19 @@ jobs:
       - run: npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Build
-        run: npx next build browser-harness --webpack
+        run: npx next build browser-harness
         env:
           # The same non-secret placeholders as in ci.yml. Nothing is called.
           NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+
+      - name: Built with Turbopack, and with the fakes instead of Clerk
+        working-directory: browser-harness/.next
+        run: |
+          grep -rlq TURBOPACK static
+          grep -rlq user_alice static
+          grep -rlq user_alice server
+          ! grep -rl --include='*.js' clerk.browser.js static server
 
       - run: npx playwright test -c browser-harness --project='${{ matrix.browser }}-*'
 
