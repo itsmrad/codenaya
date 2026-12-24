@@ -235,7 +235,7 @@ export const Tree = ({
         onRename={() => setIsRenaming(true)}
         onDelete={() => { deleteFocus.current = undefined; setConfirmingDelete(true); }}
       >
-        <FileTypeIcon fileName={fileName} autoAssign className="size-4" />
+        <FileTypeIcon fileName={fileName} autoAssign className="size-4 shrink-0" />
         <span className="truncate text-sm" title={fileName}>{fileName}</span>
       </TreeItemWrapper>
       {deleteDialog}
@@ -254,7 +254,7 @@ export const Tree = ({
             isOpen && "rotate-90"
           )}
         />
-        <FolderTypeIcon folderName={folderName} className="size-4" />
+        <FolderTypeIcon folderName={folderName} className="size-4 shrink-0" />
       </div>
       <span className="truncate text-sm" title={folderName}>{folderName}</span>
     </>

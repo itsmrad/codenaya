@@ -162,7 +162,8 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
           </div>
         </div>
       </div>
-      <ScrollArea className="flex-1 py-2">
+      {/* Radix wraps the list in a `display: table` box that grows to the longest name. */}
+      <ScrollArea className="flex-1 py-2 [&_[data-slot=scroll-area-viewport]>div]:!block">
         {isOpen && (
           <div className="px-1.5">
             {rootFiles === undefined && <LoadingRow level={0} />}
