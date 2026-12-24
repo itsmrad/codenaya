@@ -487,6 +487,21 @@ describe("who may do what", () => {
     expect(await waiting()).toHaveLength(1);
   });
 
+  test("the next round knows which environment variables were asked for, and other questions don't count", async () => {
+    const ask = (messageId: Id<"messages">, invocationId: string, envVarName?: string) => t.mutation(api.runQuestions.create, {
+      internalKey, messageId, invocationId, question: "Which?", options: [{ id: "skip", label: "Not now" }],
+      expiresAt: Date.now() + 60_000, ...(envVarName ? { envVarName } : {}),
+    });
+    const first = await startGoal();
+    await ask(first, "one", "MAPS_KEY");
+    await ask(first, "one", "MAPS_KEY");
+    await ask(first, "two", "MAPS_KEY");
+    await ask(first, "three");
+    await end(first);
+    const second = (await startNext())!;
+    expect(await t.query(api.chatGoals.getForRun, { internalKey, messageId: second })).toMatchObject({ round: 2, askedEnvVars: ["MAPS_KEY"] });
+  });
+
   test("the agent's functions need the internal key", async () => {
     const messageId = await startGoal();
     await expect(t.query(api.chatGoals.getForRun, { internalKey: "no", messageId })).rejects.toThrow("Invalid internal key");

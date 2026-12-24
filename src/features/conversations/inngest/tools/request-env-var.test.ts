@@ -17,8 +17,8 @@ const step = {
   },
 };
 const gate = { steps: vi.fn(() => 0), addSteps: vi.fn() };
-const make = () => createRequestEnvVarTool({
-  projectId: "p1" as Id<"projects">, messageId: "m1" as Id<"messages">, internalKey: "ik", gate,
+const make = (askedBefore?: string[]) => createRequestEnvVarTool({
+  projectId: "p1" as Id<"projects">, messageId: "m1" as Id<"messages">, internalKey: "ik", gate, askedBefore,
 });
 const call = (tool: ReturnType<typeof make>, name = "MAPS_KEY", withStep: unknown = step) =>
   tool.handler({ name, reason: "To draw the map." }, { step: withStep } as never) as Promise<string>;
@@ -63,6 +63,16 @@ describe("requestEnvVar", () => {
     expect(await call(tool)).toContain("Not asked");
     await call(tool, "MAIL_KEY");
     expect(mocks.ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't ask again for what an earlier round of the goal asked for, unless it is set by now", async () => {
+    expect(await call(make(["MAPS_KEY"]))).toContain("Not asked: an earlier round");
+    expect(mocks.ask).not.toHaveBeenCalled();
+    await call(make(["MAPS_KEY"]), "MAIL_KEY");
+    expect(mocks.ask).toHaveBeenCalledOnce();
+
+    mocks.query.mockResolvedValue([{ key: "MAPS_KEY" }]);
+    expect(await call(make(["MAPS_KEY"]))).toContain("already set");
   });
 
   it.each(["expired", "unavailable"])("asks nothing more once a request ended as %s, and doesn't call it a no", async (state) => {

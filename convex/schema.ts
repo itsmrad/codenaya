@@ -905,6 +905,8 @@ export default defineSchema({
     buildFailed: v.optional(v.boolean()),
     // What the agent said about the goal in that reply's run.
     report: v.optional(v.object({ messageId: v.id("messages"), met: v.boolean(), remaining: v.string() })),
+    // Names of the environment variables its rounds asked the user for. A later round doesn't ask again.
+    askedEnvVars: v.optional(v.array(v.string())),
     updatedAt: v.number(),
   })
     .index("by_conversationId", ["conversationId"])
