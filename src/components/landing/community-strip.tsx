@@ -57,9 +57,6 @@ export const CommunityStrip = () => {
           </li>
         ))}
       </ul>
-      <p className="built-more">
-        <Link href="/showcase">See everything people shared</Link>
-      </p>
     </section>
   );
 };

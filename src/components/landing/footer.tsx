@@ -59,7 +59,7 @@ export const LandingFooter = ({ night = false }: { night?: boolean }) => (
   <footer
     className={cn(
       "w-full px-[18px] pb-8 text-foreground",
-      night ? "dark bg-[#050a18] pt-8 md:px-[clamp(18px,3.6vw,62px)]" : "border-t border-border pt-14 md:px-8",
+      night ? "dark bg-[#050a18] pt-8 md:px-[clamp(18px,3.6vw,62px)]" : "-mt-px border-t border-border pt-14 md:px-8",
     )}
   >
     <div className={cn("mx-auto", !night && "max-w-[1136px]")}>
@@ -73,7 +73,7 @@ export const LandingFooter = ({ night = false }: { night?: boolean }) => (
         </div>
         <nav
           aria-label="Footer"
-          className="grid w-full gap-x-16 gap-y-9 text-base min-[700px]:w-auto min-[700px]:grid-cols-3 lg:gap-x-24"
+          className="grid w-full gap-x-16 gap-y-9 text-base min-[700px]:w-auto min-[700px]:grid-cols-[repeat(3,auto)] lg:gap-x-24"
         >
           {FOOTER_COLUMNS.map((column) => (
             <div key={column.title}>

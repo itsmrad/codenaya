@@ -65,20 +65,10 @@
   text-decoration: underline 0.08em;
   text-underline-offset: 0.2em;
 }
-.built-more {
-  margin-top: 32px;
-}
-.built-more,
-.faq-more {
-  font-size: clamp(17px, 1.4vw, 22px);
-  line-height: 1.45;
-}
-.built-more a,
 .faq-more a {
   text-decoration: underline 1px;
   text-underline-offset: 0.2em;
 }
-.built-more a:hover,
 .faq-more a:hover {
   text-decoration-thickness: 2px;
 }
@@ -92,6 +82,8 @@
 .faq-more {
   max-width: 19em;
   margin-top: 1.6em;
+  font-size: clamp(17px, 1.4vw, 22px);
+  line-height: 1.45;
   text-wrap: pretty;
 }
 .faq details {
