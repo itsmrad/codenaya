@@ -33,6 +33,7 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { sanitizeAgentText, stuckFilePath } from "../agent-steps";
 import { useChatSendBlock } from "../hooks/use-queue-chat-message";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
+import { useLiveReply } from "../hooks/use-conversations";
 import { buildPlanMessage, isPlanReply } from "../plan-mode";
 import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
@@ -261,7 +262,7 @@ const ACTION_ICONS: Record<SuggestionAction["kind"], typeof PlugIcon> = {
 };
 
 export const AssistantMessage = ({
-  message,
+  message: saved,
   isLast,
   pathOf,
   onOpenFile,
@@ -276,6 +277,8 @@ export const AssistantMessage = ({
   stoppingAndUndoing,
   revertDisabled,
 }: AssistantMessageProps) => {
+  const live = useLiveReply(saved);
+  const message = live ?? saved;
   const [copied, setCopied] = useState(false);
   // The plan's Markdown while the user edits it; null when not editing.
   const [planDraft, setPlanDraft] = useState<string | null>(null);
@@ -291,7 +294,7 @@ export const AssistantMessage = ({
   // Safety net for a run that died without reporting back (e.g. the worker
   // crashed): after a long silence, offer a retry instead of a bare spinner.
   // The server fails such a run for good after LOST_RUN_MS.
-  const stalled = useRunStalled(message);
+  const stalled = useRunStalled(live);
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
   // Seen running: the reply settles in once it completes. A reply loaded

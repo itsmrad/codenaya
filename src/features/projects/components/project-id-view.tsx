@@ -74,7 +74,7 @@ import { useChatPanelStore } from "../store/use-chat-panel-store";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
 import { useProject } from "../hooks/use-projects";
 import { useFiles } from "../hooks/use-files";
-import { useActiveRun } from "@/features/conversations/hooks/use-conversations";
+import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useBuildSignals } from "@/hooks/use-build-signals";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
@@ -187,7 +187,9 @@ export const ProjectIdView = ({
   // Phones keep the chat and get a toast (#254). Board mode keeps the board:
   // the preview still mounts, but never takes the active view (#525).
   const buildOpensPreview = buildMayOpenPreview(mode);
-  const activeRun = useActiveRun(projectId);
+  const runState = useRunState(projectId);
+  // undefined while loading, null when no run is going.
+  const activeRun = runState && (runState.isRunning ? runState : null);
   const project = useProject(projectId);
   const files = useFiles(projectId);
   const hasPackageJson = files ? hasRootPackageJson(files) : false;

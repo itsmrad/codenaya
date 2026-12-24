@@ -38,7 +38,7 @@ test.describe("typography", () => {
       }
 
       await page.goto("/");
-      await expect.poll(() => fontOf(page, ".font-mono")).toMatch(/^"?IBM Plex Mono/);
+      await expect.poll(() => fontOf(page, ".run-step code")).toMatch(/^"?IBM Plex Mono/);
     });
   }
 });

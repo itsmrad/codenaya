@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
+import { readRun } from "./messageSteps";
 import { endRun } from "./runEndings";
 import {
   LOST_RUN_MESSAGE,
@@ -236,8 +237,11 @@ export const failLostMessageRuns = internalMutation({
 
     let failed = 0;
     for (const message of processing) {
-      const steps = message.steps ?? [];
-      const lastActivity = lastRunActivity(message._creationTime, steps);
+      const { live, steps = [] } = await readRun(ctx, message);
+      const lastActivity = Math.max(
+        lastRunActivity(message._creationTime, steps),
+        live?.heartbeatAt ?? 0,
+      );
       if (now - lastActivity < LOST_RUN_MS) continue;
 
       await endRun(ctx, message, "error", {

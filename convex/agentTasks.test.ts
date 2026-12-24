@@ -194,7 +194,7 @@ describe("agentTasks", () => {
       await t.mutation(api.agentTasks.upsertTaskSteps, { internalKey: INTERNAL_KEY, agentTaskId, steps });
       await t.mutation(api.system.upsertMessageSteps, { internalKey: INTERNAL_KEY, messageId: parent.messageId, steps });
       const [row] = await get(t, parent.messageId);
-      expect(row.steps).toEqual(await t.run(async (ctx) => (await ctx.db.get("messages", parent.messageId))?.steps));
+      expect(row.steps).toEqual(await t.run(async (ctx) => (await ctx.db.query("runLive").withIndex("by_messageId", (q) => q.eq("messageId", parent.messageId)).unique())?.steps));
       if (steps[0].id === "first") {
         expect(row.steps[0]).toMatchObject({ startedAt: 10, targets: ["src/page.tsx"], tool: "write" });
       }

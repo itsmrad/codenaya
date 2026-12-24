@@ -29,7 +29,7 @@ import { Id } from "../../../../convex/_generated/dataModel";
 
 const formSchema = z.object({
   url: z
-    .url({ message: "Please enter a valid URL", abort: true })
+    .string()
     .refine((url) => parseGithubRepo(url) !== null, "Enter a GitHub repository URL like https://github.com/owner/repo"),
 });
 

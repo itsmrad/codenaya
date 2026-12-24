@@ -1,10 +1,9 @@
 import { LandingHero } from "./hero";
-import { LandingModelMarquee } from "./model-marquee";
-import { LandingHowItWorks } from "./how-it-works";
-import { LandingFeatures } from "./features";
-import { LandingProviders } from "./providers";
+import { WatchItWork } from "./watch-it-work";
+import { YourModel } from "./your-model";
+import { FromGithub } from "./from-github";
+import { InControl } from "./in-control";
 import { LandingCommunityStrip } from "./community-strip";
-import { LandingTrust } from "./trust";
 import { LandingFaq } from "./faq";
 import { LandingCTA } from "./cta-section";
 import { PublicShell } from "./public-shell";
@@ -12,12 +11,11 @@ import { PublicShell } from "./public-shell";
 export const LandingPage = () => {
   return (
     <PublicShell hero={<LandingHero />}>
-      <LandingModelMarquee />
-      <LandingHowItWorks />
-      <LandingFeatures />
-      <LandingProviders />
+      <WatchItWork />
+      <YourModel />
+      <FromGithub />
+      <InControl />
       <LandingCommunityStrip />
-      <LandingTrust />
       <LandingFaq />
       <LandingCTA />
     </PublicShell>

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   files: undefined as unknown,
   messages: undefined as unknown,
+  activeRun: null as unknown,
   commands: {} as Record<string, () => void>,
   openFile: vi.fn(),
   // Static markup can't click: the Button stub records each onClick by its label.
@@ -22,6 +23,7 @@ vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => mocks.fi
 vi.mock("@/features/conversations/hooks/use-conversations", () => ({
   useConversations: () => [{ _id: "c1" }],
   useMessages: () => mocks.messages,
+  useActiveRun: () => mocks.activeRun,
 }));
 // zustand renders its initial state on the server, so the registered commands come from here.
 vi.mock("@/lib/command-palette", () => ({
@@ -39,6 +41,7 @@ describe("EditorEmptyState (#315)", () => {
   beforeEach(() => {
     mocks.files = [];
     mocks.messages = undefined;
+    mocks.activeRun = null;
     mocks.clicks = {};
     mocks.openFile.mockClear();
     mocks.commands = {};
@@ -76,6 +79,20 @@ describe("EditorEmptyState (#315)", () => {
     expect(html).toContain("Recently changed");
     expect(html).toContain("page.tsx");
     expect(html).not.toContain("old.ts");
+  });
+
+  it("lists what the run in progress wrote, whose steps are not on its message yet", () => {
+    const wrote = (path: string) => [{ id: path, kind: "tool", tool: "writeFiles", targets: [path], status: "done", startedAt: 0 }];
+    mocks.files = [
+      { _id: "f1", name: "old.tsx", type: "file" },
+      { _id: "f2", name: "new.tsx", type: "file" },
+    ];
+    mocks.messages = [{ role: "assistant", steps: wrote("old.tsx") }, { role: "assistant", status: "processing" }];
+    expect(render()).toContain("old.tsx");
+    mocks.activeRun = { steps: wrote("new.tsx") };
+    const html = render();
+    expect(html).toContain("new.tsx");
+    expect(html).not.toContain("old.tsx");
   });
 
   it("opens a clicked entry pinned, and tells same-named files apart by path", () => {
