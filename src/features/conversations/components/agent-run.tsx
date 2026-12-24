@@ -38,7 +38,7 @@ import { type RunRow, type StepLine, basename, changedCount, changedFiles, comma
 import { RunCost } from "./run-cost";
 import { totalDelta } from "./run-delta";
 import { RunTodoList } from "./run-todo-list";
-import { type Todo, todoProgress } from "../run-todos";
+import { type Todo, liveTodoProgress } from "../run-todos";
 
 export { liveStepLabel } from "../run-rows";
 
@@ -517,9 +517,6 @@ const LiveLabel = ({
   );
 };
 
-/** A question, or a connector call that may wait for an approval: the live line says so, not the checklist's step. */
-const waitsForUser = (tool = "") => tool === "askUser" || tool === "requestEnvVar" || tool.includes("__");
-
 /**
  * One assistant turn's agent activity: a single collapsible block, live while
  * the run is going and collapsed to a one-line summary once it finishes.
@@ -648,7 +645,7 @@ export const AgentRun = ({
                 <span className="min-w-0 truncate">Reconnecting…</span>
               ) : (
                 <LiveLabel
-                  progress={waitsForUser(current?.line?.step.tool) ? null : todoProgress(todos)}
+                  progress={liveTodoProgress(todos, current?.line?.step.tool)}
                   line={current?.line ?? null}
                   reply={projectId && messageId ? { projectId, messageId } : null}
                 />
