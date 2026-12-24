@@ -176,7 +176,8 @@ export const seedSwarmSnapshot = async ({
 };
 
 /**
- * After every worker settled, or the run failed or was stopped (`stop-repair-sandboxes.ts`): kills the swarm's leftover sandboxes on every
+ * After every worker settled, or once the run failed or was stopped
+ * (`stop-repair-sandboxes.ts`): kills the swarm's leftover sandboxes on every
  * configured provider (the fan-out kill policy), then deletes its snapshot on
  * the provider that made it. Never throws.
  */
