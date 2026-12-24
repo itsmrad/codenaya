@@ -36,7 +36,7 @@ const LINK =
 
 /** A tab as a heading: the chosen one is in ink. */
 const TAB =
-  "h-full flex-none rounded-lg border-0 px-0 text-lg font-semibold tracking-[-0.02em] sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
+  "h-full flex-none rounded-lg border-0 px-0 text-base font-semibold tracking-[-0.02em] max-[359px]:text-sm sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
 
 interface ProjectsViewProps {
   /** A validated `owner/repo` from an "Open in Codenaya" link (`/?import=`). */
@@ -264,7 +264,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         ) : (
           <>
             <Tabs value={tab} onValueChange={setTab} className="relative gap-5">
-              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-4">
+              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-3 max-[359px]:gap-2">
                 <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
                 <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
                 <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
