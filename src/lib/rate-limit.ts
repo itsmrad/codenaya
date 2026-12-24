@@ -344,6 +344,13 @@ export const ADMIN_MODELS_FETCH_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** A model reads a finished run's changes: one long, charged call. */
+export const RUN_REPORT_RATE_LIMIT: RateLimitConfig = {
+  scope: "run-report",
+  limit: 5,
+  windowMs: 60_000,
+};
+
 /** The Pro waitlist (#250) is open to signed-out visitors, so it is keyed by IP. */
 export const WAITLIST_RATE_LIMIT: RateLimitConfig = {
   scope: "waitlist",

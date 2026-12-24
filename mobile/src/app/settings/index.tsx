@@ -7,7 +7,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LabelStrip, TileRow, monoLabel } from "@/components/grid";
-import { Bot, ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
+import { Bot, ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, ScrollText, SunMoon, User } from "@/components/icons";
 import { showBotsEntry, type BotsPage } from "@/lib/bots-view";
 import { UserAvatar, useDisplayName } from "@/components/user-avatar";
 import { api } from "@/lib/api";
@@ -32,7 +32,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     title: "Agent",
     items: [
       { href: "/settings/ai-providers", label: "AI providers", detail: "Your own API keys and default model", icon: KeyRound },
-      { href: "/settings/skills", label: "Skills", detail: "Reusable instructions for your agent", icon: Sparkles },
+      { href: "/settings/skills", label: "Skills", detail: "Reusable instructions for your agent", icon: ScrollText },
       { href: "/settings/integrations", label: "Integrations", detail: "Services your agent can use", icon: Plug },
     ],
   },

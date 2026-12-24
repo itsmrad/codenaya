@@ -44,3 +44,17 @@ it("thins a landscape out only at the edge where the work begins", () => {
   expect(inked(rows >> 1)).toBe(cols);
   expect(inked(rows - 1)).toBeLessThan(cols / 4);
 });
+
+it("hangs the cloud's puffs unevenly, never on one straight foot", () => {
+  const inks = Object.keys(INKS);
+  const cloud = [inks.indexOf("high"), inks.indexOf("sky")]; // by night, above the hill, no other shape has these
+  for (const id of IDS.slice(0, 12)) {
+    const dots = drawCover(id, "cloud", "night");
+    const onRow = new Array<number>(73).fill(0);
+    for (let x = 0; x < WIDTH; x++) {
+      const foot = onRow.findLastIndex((_, y) => cloud.includes(dots[y * WIDTH + x]));
+      if (foot >= 0) onRow[foot]++;
+    }
+    expect(Math.max(...onRow), id).toBeLessThan(WIDTH / 2);
+  }
+});

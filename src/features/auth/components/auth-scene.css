@@ -6,7 +6,6 @@
   --pw: 2560; --ph: 1600; --least: 1280px; --foot-y: 1420; --side: 93; --cw: 710; --top: 236;
   --k: calc(max(100cqw, var(--least)) / var(--pw));
   --card-w: max(400px, calc(var(--cw) * var(--k)));
-  --front: url("/landing/auth-front-day.webp");
   --ring: #1c5cc8;
   display: grid;
   grid-template: minmax(calc((var(--foot-y) - var(--top)) * var(--k)), auto) / minmax(0, 1fr) var(--card-w);
@@ -15,14 +14,7 @@
   min-height: max(100svh, calc(var(--ph) * var(--k)));
   padding: 84px calc(var(--side) * var(--k)) calc((var(--ph) - var(--foot-y)) * var(--k));
 }
-.auth[data-hour="dawn"] {
-  --front: url("/landing/auth-front-dawn.webp");
-}
-.auth[data-hour="dusk"] {
-  --front: url("/landing/auth-front-dusk.webp");
-}
 .dark .auth:not(:where(.dark .light *)) {
-  --front: url("/landing/auth-front-night.webp");
   --ring: #ffd83d;
   --primary: #ffd83d;
   --primary-foreground: #0b1220;
@@ -44,18 +36,6 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-}
-/* The grass before the card's foot: its own drawing, laid where the land's grass ends. */
-.auth-stand::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: calc(100% - 70 * var(--k));
-  left: -2.3%;
-  right: -1.8%;
-  height: calc(80 * var(--k));
-  background: var(--front) 0 0 / 100% 100% no-repeat;
-  pointer-events: none;
 }
 
 /* ---- The words ---- */
@@ -118,13 +98,17 @@
   overflow: clip; /* not hidden: Clerk's code input is wider than the card, and a click would scroll it sideways */
   border: 0;
   border-radius: 16px;
-  box-shadow: none;
+  box-shadow: var(--lift);
+}
+.auth-wait,
+.auth-ask {
+  box-shadow: var(--lift);
 }
 /* At night the card is nearly as dark as the hill behind it. */
 .dark .auth-card .cl-cardBox:not(:where(.dark .light *)),
 .dark .auth-wait:not(:where(.dark .light *)),
 .dark .auth-ask:not(:where(.dark .light *)) {
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18), var(--lift);
 }
 .auth-card .cl-card {
   gap: 22px;
@@ -224,7 +208,7 @@
   color: var(--muted-foreground);
   opacity: 1;
 }
-/* Room under Clerk's name for the grass. */
+/* Room under Clerk's name. */
 .auth-card .cl-footer {
   padding-bottom: 14px;
 }
@@ -305,19 +289,9 @@
 @media (max-width: 555px) {
   .auth {
     --pw: 780; --ph: 1688; --least: 390px; --foot-y: 1490; --side: 24;
-    --front: url("/landing/auth-phone-front-day.webp");
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0;
     padding-top: 74px;
-  }
-  .auth[data-hour="dawn"] {
-    --front: url("/landing/auth-phone-front-dawn.webp");
-  }
-  .auth[data-hour="dusk"] {
-    --front: url("/landing/auth-phone-front-dusk.webp");
-  }
-  .dark .auth:not(:where(.dark .light *)) {
-    --front: url("/landing/auth-phone-front-night.webp");
   }
   .auth .scene-pause {
     top: auto;
@@ -328,12 +302,6 @@
   .auth-stand {
     grid-column: 1;
     min-height: calc(1022 * var(--k));
-  }
-  .auth-stand::after {
-    top: calc(100% - 58 * var(--k));
-    left: calc(var(--side) * var(--k) * -1);
-    right: calc(var(--side) * var(--k) * -1);
-    height: calc(68 * var(--k));
   }
   .auth-card .cl-socialButtons {
     grid-template-columns: 1fr 1fr;
@@ -356,7 +324,8 @@
     --size: 31px;
   }
   .auth-words h1[data-long="2"] {
-    --size: 20.8px;
+    --size: 19px;
+    padding-right: 38px; /* ends before the sun */
     text-wrap: wrap;
   }
   .auth-words p {
