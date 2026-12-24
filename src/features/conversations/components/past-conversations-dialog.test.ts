@@ -22,9 +22,9 @@ vi.mock("@/components/ui/command", () => {
 
 const render = (
   conversations: ReturnType<typeof useConversations>,
-  hits: ReturnType<typeof useMessageSearch> = null,
+  hits: ReturnType<typeof useMessageSearch> | "loading" = null,
 ) => {
-  vi.mocked(useMessageSearch).mockReturnValue(hits);
+  vi.mocked(useMessageSearch).mockReturnValue(hits === "loading" ? undefined : hits);
   vi.mocked(useConversations).mockReturnValue(conversations);
   return renderToStaticMarkup(createElement(PastConversationsDialog, {
     projectId: "project" as Parameters<typeof useConversations>[0],
@@ -67,7 +67,7 @@ it("lists the messages found, with their chat, instead of the empty state", () =
 });
 
 it("says it is searching before it says nothing was found", () => {
-  const html = render([], undefined);
+  const html = render([], "loading");
   expect(html).toMatch(/role="status"[^>]*>Searching messages…</);
   expect(html).not.toContain("No conversations found.");
 });
