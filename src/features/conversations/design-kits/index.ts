@@ -11,6 +11,7 @@ import { colourBlocks } from "./colour-blocks";
 import { drawnSite } from "./drawn-site";
 import { friendlyChat } from "./friendly-chat";
 import { frontPage } from "./front-page";
+import { invitation } from "./invitation";
 import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
 import { livingScene } from "./living-scene";
 import { loudPoster } from "./loud-poster";
@@ -54,6 +55,7 @@ export const DESIGN_KITS = {
   "booking-board": bookingBoard,
   "quiet-page": quietPage,
   "photo-feed": photoFeed,
+  invitation,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
