@@ -6,7 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { FileExplorer } from "./index";
 
-const upload = vi.hoisted(() => vi.fn(async () => {}));
+const upload = vi.fn(async () => {});
+const notify = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notify }));
 vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
 vi.mock("../../hooks/use-projects", () => ({ useProject: () => ({ name: "Project" }) }));
 vi.mock("../../hooks/use-files", () => ({
@@ -20,9 +22,6 @@ vi.mock("./tree", async () => {
   const { TreeItemWrapper } = await import("./tree-item-wrapper");
   return { Tree: ({ item }: { item: never }) => createElement(TreeItemWrapper, { item, level: 0 }, "public") };
 });
-vi.mock("../../hooks/use-file-upload", () => ({
-  useFileUpload: () => ({ rows: null, conflict: null, upload }),
-}));
 
 let root: Root;
 let host: HTMLElement;
@@ -40,7 +39,7 @@ beforeEach(async () => {
   upload.mockClear();
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => root.render(createElement(FileExplorer, { projectId: "project" as Id<"projects"> })));
+  await act(async () => root.render(createElement(FileExplorer, { projectId: "project" as Id<"projects">, upload })));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -63,4 +62,9 @@ it("marks the folder under the pointer, and clears both marks after a drop on it
 it("has one Upload files control: the file input is no tab stop", () => {
   expect(host.querySelectorAll('[aria-label="Upload files"]')).toHaveLength(1);
   expect(host.querySelector('input[type="file"]')!.className).toBe("hidden");
+});
+
+it("says so when a dropped folder holds no files", async () => {
+  await drag("drop", tree(), []);
+  expect(notify).toHaveBeenCalledWith("No files found in that folder");
 });

@@ -1,5 +1,3 @@
-import { isSecretPath } from "../../../convex/secretFiles";
-
 /** A single path segment the explorer can store: no separators, no `.` / `..`. */
 export const uploadEntryName = (raw: string): string | null => {
   const name = raw.trim();
@@ -7,8 +5,6 @@ export const uploadEntryName = (raw: string): string | null => {
   if (/[\\/\0]/.test(name)) return null;
   return name;
 };
-
-export const isSecretUploadName = (name: string) => isSecretPath(name);
 
 /** `logo.png` → `logo (2).png`, then `(3)`, skipping names already taken. */
 export const keepBothName = (name: string, taken: Iterable<string>) => {

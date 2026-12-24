@@ -19,21 +19,26 @@ import { CreateInput } from "./create-input"
 import { LoadingRow } from "./loading-row"
 import { Tree } from "./tree"
 import { entryFocusKey, createEntryFocusRequest, focusEntryWhenMounted, ExplorerFocusContext, useExplorerFocusController, useExplorerFocusTarget } from "./focus"
-import { useFileUpload } from "../../hooks/use-file-upload"
+import type { FileUploads } from "../../hooks/use-file-upload"
 import { filesFromDrop, filesFromPicker } from "./upload-drop"
 import { UploadTargetContext } from "./upload-context"
-import { UploadConflictDialog, UploadProgressPanel } from "./upload-panel"
 
-export const FileExplorer = ({ projectId }: { projectId: Id<"projects"> }) => {
+type FileExplorerProps = {
+  projectId: Id<"projects">;
+  /** From `useFileUpload` in the project view, which outlives this explorer. */
+  upload: FileUploads["upload"];
+};
+
+export const FileExplorer = ({ projectId, upload }: FileExplorerProps) => {
   const focus = useExplorerFocusController();
   return (
     <ExplorerFocusContext.Provider value={focus}>
-      <FileExplorerContents projectId={projectId} />
+      <FileExplorerContents projectId={projectId} upload={upload} />
     </ExplorerFocusContext.Provider>
   );
 };
 
-const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
+const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
   const { requestFocus } = useContext(ExplorerFocusContext)!;
   const createButtonRef = useExplorerFocusTarget(null);
   const createFocus = useRef<AbortController | null>(null);
@@ -46,7 +51,6 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
   const [dropActive, setDropActive] = useState(false);
   const pickerRef = useRef<HTMLInputElement>(null);
   const pickParent = useRef<Id<"files"> | undefined>(undefined);
-  const uploads = useFileUpload(projectId);
 
   const pickFiles = (parentId?: Id<"files">) => {
     pickParent.current = parentId;
@@ -57,7 +61,8 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
     try {
       const { files, foldersSkipped } = await filesFromDrop(data);
       if (foldersSkipped) toast.error("Only files can be uploaded. Open the folder and drop the files inside.");
-      await uploads.upload(files, parentId);
+      if (files.length === 0) toast("No files found in that folder");
+      await upload(files, parentId);
     } catch {
       toast.error("Couldn't read the dropped files. Try again, or use Upload files.");
     }
@@ -153,7 +158,7 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
         className="hidden"
         onChange={(event) => {
           const list = event.target.files;
-          if (list?.length) void uploads.upload(filesFromPicker(list), pickParent.current);
+          if (list?.length) void upload(filesFromPicker(list), pickParent.current);
           event.target.value = "";
         }}
       />
@@ -268,20 +273,6 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
           </div>
         )}
       </ScrollArea>
-      {uploads.rows && (
-        <UploadProgressPanel
-          rows={uploads.rows}
-          onCancel={uploads.cancel}
-          onDismiss={() => uploads.setRows(null)}
-        />
-      )}
-      {uploads.conflict && (
-        <UploadConflictDialog
-          name={uploads.conflict.name}
-          canUndo={uploads.conflict.canUndo}
-          onChoose={uploads.answerConflict}
-        />
-      )}
     </div>
     </UploadTargetContext.Provider>
   )

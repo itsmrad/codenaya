@@ -28,9 +28,9 @@ export const UploadProgressPanel = ({
   const done = rows.filter((row) => row.state !== "waiting" && row.state !== "uploading").length;
   const running = done < rows.length;
   return (
-    <div className="shrink-0 border-t border-border/40 p-2" role="status" aria-live="polite">
+    <div className="shrink-0 border-t border-border/40 p-2">
       <div className="mb-1 flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
+        <p role="status" className="text-xs text-muted-foreground">
           {running ? `Uploading ${done} of ${rows.length}` : `Uploaded ${rows.filter((r) => r.state === "saved").length} of ${rows.length}`}
         </p>
         {running ? (
@@ -70,7 +70,7 @@ export const UploadConflictDialog = ({
     <Dialog open onOpenChange={(open) => { if (!open) onChoose("skip", false); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>A file named {name} already exists</DialogTitle>
+          <DialogTitle className="wrap-anywhere">A file named {name} already exists</DialogTitle>
           <DialogDescription>
             Replace it, keep both files, or skip this one.
             {!canUndo && " This project is too large to undo a replace."}

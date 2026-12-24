@@ -17,6 +17,7 @@ import {
   action,
   internalMutation,
   mutation,
+  query,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
@@ -101,6 +102,17 @@ const canSnapshot = async (ctx: QueryCtx | MutationCtx, projectId: Id<"projects"
     .take(MAX_CHECKPOINT_FILES + 1);
   return rows.length <= MAX_CHECKPOINT_FILES;
 };
+
+/** Whether the project is still small enough to restore an upload's checkpoint. */
+export const canUndo = query({
+  args: { projectId: v.id("projects") },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.projectId, identity.subject);
+    return await canSnapshot(ctx, args.projectId);
+  },
+});
 
 const releaseIfUnclaimed = async (ctx: MutationCtx, storageId: Id<"_storage">) => {
   try {

@@ -62,6 +62,7 @@ import {
 import { ACCOUNT_SETTINGS_URL } from "@/features/settings/nav";
 
 import { FileExplorer } from "./file-explorer";
+import { UploadConflictDialog, UploadProgressPanel } from "./file-explorer/upload-panel";
 import { SourceControlPane } from "./source-control-pane";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -75,6 +76,7 @@ import { useChatPanelStore } from "../store/use-chat-panel-store";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
 import { useProject } from "../hooks/use-projects";
 import { useFiles } from "../hooks/use-files";
+import { useFileUpload } from "../hooks/use-file-upload";
 import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useBuildSignals } from "@/hooks/use-build-signals";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
@@ -148,6 +150,7 @@ export const ProjectIdView = ({
 }) => {
   const isMobile = useIsMobile();
   useEditorLeaveGuard(projectId);
+  const uploads = useFileUpload(projectId);
   // Below desktop width the chat is a tab rather than a side panel.
   const isCompact = useIsCompact();
   // Switching preview engines reloads the page with `?view=preview` so the user
@@ -346,6 +349,13 @@ export const ProjectIdView = ({
         open={envVarsOpen}
         onOpenChange={setEnvVarsOpen}
       />
+      {uploads.conflict && (
+        <UploadConflictDialog
+          name={uploads.conflict.name}
+          canUndo={uploads.conflict.canUndo}
+          onChoose={uploads.answerConflict}
+        />
+      )}
       {/* The palette's Export ZIP; the Export popover's button has its own. */}
       <SecurityScanDialog pending={zipExport.gate.pending} onDismiss={zipExport.gate.dismiss} />
       {project && (
@@ -637,12 +647,19 @@ export const ProjectIdView = ({
                       <TabsTrigger value="source-control" className="text-xs">Source control</TabsTrigger>
                     </TabsList>
                     <TabsContent value="files" className="flex min-h-0 flex-col border-t">
-                      <FileExplorer projectId={projectId} />
+                      <FileExplorer projectId={projectId} upload={uploads.upload} />
                     </TabsContent>
                     <TabsContent value="source-control" className="flex min-h-0 flex-col border-t">
                       {activeView === "editor" && <SourceControlPane projectId={projectId} project={project} disabled={activeRun !== null} />}
                     </TabsContent>
                   </Tabs>
+                  {uploads.rows && (
+                    <UploadProgressPanel
+                      rows={uploads.rows}
+                      onCancel={uploads.cancel}
+                      onDismiss={() => uploads.setRows(null)}
+                    />
+                  )}
                 </div>
               </div>
             </Allotment.Pane>

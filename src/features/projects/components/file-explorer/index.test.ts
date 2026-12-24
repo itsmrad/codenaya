@@ -17,20 +17,10 @@ vi.mock("@/features/editor/hooks/use-editor", () => ({
   useEditor: () => ({ openFile: vi.fn() }),
 }));
 vi.mock("./tree", () => ({ Tree: () => null }));
-vi.mock("../../hooks/use-file-upload", () => ({
-  useFileUpload: () => ({
-    rows: null,
-    setRows: () => {},
-    conflict: null,
-    answerConflict: () => {},
-    cancel: () => {},
-    upload: async () => {},
-  }),
-}));
 
 it("keeps all explorer header actions visible without hover", () => {
   const html = renderToStaticMarkup(
-    createElement(FileExplorer, { projectId: "project" as Id<"projects"> }),
+    createElement(FileExplorer, { projectId: "project" as Id<"projects">, upload: async () => {} }),
   );
   const actions = html.match(/<div class="([^"]*group-hover\/project:opacity-100[^"]*)">([\s\S]*?)<\/div>/);
 

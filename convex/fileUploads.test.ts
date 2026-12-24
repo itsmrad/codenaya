@@ -198,6 +198,18 @@ describe("fileUploads.saveUploadedFile", () => {
     });
   });
 
+  test("canUndo turns false once the project is too large to restore, and only the owner may ask", async () => {
+    const { t, alice, bob, projectId } = await setup();
+    expect(await alice.query(api.fileUploads.canUndo, { projectId })).toBe(true);
+    await expect(bob.query(api.fileUploads.canUndo, { projectId })).rejects.toThrow(/Unauthorized/);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_CHECKPOINT_FILES; i++) {
+        await ctx.db.insert("files", { projectId, name: `${i}.txt`, type: "file", updatedAt: 0 });
+      }
+    });
+    expect(await alice.query(api.fileUploads.canUndo, { projectId })).toBe(false);
+  });
+
   test("stores editor text as content and a png as binary", async () => {
     const { t, alice, projectId, store } = await setup();
     const textId = await store("export const n = 1;\n");

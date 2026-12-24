@@ -1,7 +1,7 @@
 "use client";
 
-import { useAction, useMutation } from "convex/react";
-import { useCallback, useRef, useState } from "react";
+import { useAction, useConvex, useMutation } from "convex/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api } from "../../../../convex/_generated/api";
@@ -9,7 +9,9 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { undoAction, useRestoreCheckpoint } from "@/features/conversations/hooks/use-checkpoints";
 import {
+  MAX_UPLOAD_FILE_BYTES,
   MAX_UPLOAD_FILES,
+  uploadTooLargeMessage,
   uploadTooManyMessage,
 } from "../upload-limits";
 import { uploadEntryName } from "../upload-names";
@@ -30,12 +32,17 @@ type ConflictAsk = {
   resolve: (choice: ConflictChoice) => void;
 };
 
+/** An error with a message written for the user; any other error may carry server text. */
+class UploadError extends Error {}
+
+/** Call it above the explorer, which unmounts with its tab, the view mode and a phone rotation. */
 export const useFileUpload = (projectId: Id<"projects">) => {
   const generateUploadUrl = useMutation(api.fileUploads.generateUploadUrl);
   const releaseUpload = useMutation(api.fileUploads.releaseUpload);
   const ensureFolder = useMutation(api.fileUploads.ensureFolder);
   const saveUploadedFile = useAction(api.fileUploads.saveUploadedFile);
   const restore = useRestoreCheckpoint();
+  const convex = useConvex();
 
   const [rows, setRows] = useState<UploadRow[] | null>(null);
   const [conflict, setConflict] = useState<ConflictAsk | null>(null);
@@ -51,9 +58,11 @@ export const useFileUpload = (projectId: Id<"projects">) => {
 
   const cancel = () => {
     running.current?.abort();
-    conflict?.resolve("skip");
     setConflict(null);
   };
+
+  // Leaving the project stops the upload: nobody could answer or cancel it any more.
+  useEffect(() => () => running.current?.abort(), []);
 
   const upload = useCallback(
     async (dropped: DroppedUpload[], parentId: Id<"files"> | undefined) => {
@@ -88,7 +97,10 @@ export const useFileUpload = (projectId: Id<"projects">) => {
         const choice = applyAll.current;
         if (choice && (choice !== "replace" || canUndo || toldNoUndo)) return choice;
         if (!canUndo) toldNoUndo = true;
-        return new Promise<ConflictChoice>((resolve) => setConflict({ name, canUndo, resolve }));
+        return new Promise<ConflictChoice>((resolve) => {
+          signal.addEventListener("abort", () => resolve("skip"), { once: true });
+          setConflict({ name, canUndo, resolve });
+        });
       };
 
       const folderFor = async (dir: string) => {
@@ -100,7 +112,7 @@ export const useFileUpload = (projectId: Id<"projects">) => {
           built = built ? `${built}/${part}` : part;
           if (!folderIds.has(built)) {
             const name = uploadEntryName(part);
-            if (!name) throw new Error("That folder name can't be used.");
+            if (!name) throw new UploadError("That folder name can't be used.");
             current = await ensureFolder({ projectId, parentId: current, name });
             folderIds.set(built, current);
           } else {
@@ -127,7 +139,9 @@ export const useFileUpload = (projectId: Id<"projects">) => {
         try {
           const segments = path.split("/").filter(Boolean);
           const name = uploadEntryName(segments.pop() ?? "");
-          if (!name) throw new Error("That file name can't be used.");
+          if (!name) throw new UploadError("That file name can't be used.");
+          // The server decides from the stored size; this only saves sending it.
+          if (file.size > MAX_UPLOAD_FILE_BYTES) throw new UploadError(uploadTooLargeMessage());
           const parent = await folderFor(segments.join("/"));
 
           const url = await generateUploadUrl({ projectId });
@@ -137,14 +151,15 @@ export const useFileUpload = (projectId: Id<"projects">) => {
             body: file,
             signal,
           });
-          if (!posted.ok) throw new Error("The file could not be stored.");
+          if (!posted.ok) throw new UploadError("The file could not be stored.");
           storageId = ((await posted.json()) as { storageId: Id<"_storage"> }).storageId;
 
           signal.throwIfAborted();
           const args = { projectId, parentId: parent, name, storageId };
           let result = await saveUploadedFile(args);
           while (result.status === "conflict") {
-            const choice = await askConflict(result.name, result.canUndo || undoCheckpointId !== null);
+            signal.throwIfAborted();
+            const choice = await askConflict(result.name, result.canUndo);
             signal.throwIfAborted();
             if (choice === "skip") break;
             result = await saveUploadedFile({
@@ -159,7 +174,7 @@ export const useFileUpload = (projectId: Id<"projects">) => {
             setRow(i, { state: "skipped" });
             continue;
           }
-          if (result.status === "error") throw new Error(result.message);
+          if (result.status === "error") throw new UploadError(result.message);
           saved++;
           undoCheckpointId ??= result.undoCheckpointId;
           setRow(i, { state: "saved" });
@@ -171,7 +186,9 @@ export const useFileUpload = (projectId: Id<"projects">) => {
             setRow(i, { state: "cancelled" });
             continue;
           }
-          const reason = convexErrorMessage(error, error instanceof Error ? error.message : "Upload failed");
+          const reason = error instanceof UploadError
+            ? error.message
+            : convexErrorMessage(error, "Upload failed. Check your connection and try again.");
           failed.push({ path, reason });
           setRow(i, { state: "failed", detail: reason });
         }
@@ -179,7 +196,13 @@ export const useFileUpload = (projectId: Id<"projects">) => {
 
       running.current = null;
       const checkpointId = undoCheckpointId;
-      const action = checkpointId
+      // Files added after the first replacement can take the project past what a restore accepts.
+      const canUndo = checkpointId !== null &&
+        await convex.query(api.fileUploads.canUndo, { projectId }).catch(() => true);
+      const description = checkpointId && !canUndo
+        ? "The project is now too large to undo the replaced files."
+        : undefined;
+      const action = checkpointId && canUndo
         ? undoAction(() =>
             restore({ checkpointId }).then(
               () => toast.success("Restored the files from before the first replacement"),
@@ -189,19 +212,21 @@ export const useFileUpload = (projectId: Id<"projects">) => {
         : undefined;
       if (failed.length === 0 && !signal.aborted) {
         if (saved === 0) toast("No files uploaded");
-        else toast.success(saved === 1 ? "Uploaded 1 file" : `Uploaded ${saved} files`, { action });
+        else toast.success(saved === 1 ? "Uploaded 1 file" : `Uploaded ${saved} files`, { action, description });
       } else {
         const lines = failed.map(({ path, reason }) => `${path}: ${reason}`).join("\n");
         toast.error(
           signal.aborted
             ? `Upload stopped. ${saved} saved.`
             : `${saved} uploaded, ${failed.length} failed.\n${lines}`,
-          { action },
+          { action, description },
         );
       }
     },
-    [ensureFolder, generateUploadUrl, projectId, releaseUpload, restore, saveUploadedFile],
+    [convex, ensureFolder, generateUploadUrl, projectId, releaseUpload, restore, saveUploadedFile],
   );
 
   return { rows, setRows, conflict, answerConflict, cancel, upload };
 };
+
+export type FileUploads = ReturnType<typeof useFileUpload>;
