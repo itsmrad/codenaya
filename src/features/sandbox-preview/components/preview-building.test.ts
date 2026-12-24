@@ -41,7 +41,7 @@ describe("PreviewBuilding", () => {
     expect(render([write("a", "writeFiles", paths)])).toContain("+3 more");
   });
 
-  it("moves one pen instead of pinging, and stops for reduced motion", () => {
+  it("moves one glyph instead of pinging, and stops for reduced motion", () => {
     const html = render([]);
     expect(html).not.toContain("animate-ping");
     expect(html).toContain("prefers-reduced-motion:no-preference");
@@ -50,13 +50,19 @@ describe("PreviewBuilding", () => {
 
   it("ends the live step like a sentence", () => {
     const html = render([write("a", "createFiles", ["src/App.tsx"], "running")]);
-    expect(html).toContain("Creating App.tsx. The preview appears");
+    expect(html).toContain("Creating App.tsx. The preview appears with your first page");
+  });
+
+  it("says who is at work, and on what", () => {
+    const html = render([]);
+    expect(html).toContain('aria-label="Agents at work"');
+    expect(html).toContain("Codenaya is building your app right now.");
   });
 
   it("says it is fixing, not building, while an automatic fix runs (#305)", () => {
     const html = render([write("a", "editFile", ["src/App.tsx"], "running")], true);
     expect(html).toContain('aria-label="Fixing an error"');
     expect(html).toContain("The preview comes back once the fix is in");
-    expect(html).not.toContain("Building your app");
+    expect(html).not.toContain("Agents at work");
   });
 });
