@@ -13,21 +13,6 @@ const moveBy = (state: ReturnType<typeof useStickToBottomContext>["state"], pixe
 };
 
 /**
- * Keeps the chat at its end when its own box gets taller: the browser then
- * scrolls it back, which the library takes for the reader scrolling up. It
- * ignores that only while the messages change size, so this says they do.
- */
-const ignoreOwnResize = (state: ReturnType<typeof useStickToBottomContext>["state"], scroller: Element) => {
-  const observer = new ResizeObserver(() => {
-    state.resizeDifference ||= 1;
-    // As the library does: the scroll event may come a frame later, and is looked at after a timeout.
-    requestAnimationFrame(() => setTimeout(() => (state.resizeDifference = 0), 1));
-  });
-  observer.observe(scroller);
-  return () => observer.disconnect();
-};
-
-/**
  * Moves the chat to a place and keeps it there while a run writes on. Only
  * inside `<Conversation>`, whose auto-scroll would otherwise take the view back.
  */
@@ -46,8 +31,6 @@ export const useTranscriptScroll = () => {
       for (const type of READER_INPUT) scroller?.removeEventListener(type, release);
     };
   }, [scrollRef]);
-
-  useEffect(() => (scrollRef.current ? ignoreOwnResize(state, scrollRef.current) : undefined), [state, scrollRef]);
 
   // The library follows again when the transcript gets shorter near its end, as when a step's line goes away.
   useEffect(() => {
