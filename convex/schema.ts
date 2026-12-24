@@ -653,6 +653,9 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // On a snapshot taken before a restore: the endings that restore replaced, so
+    // undoing it puts them back. Bounded: one per checkpoint kept.
+    replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
   })
     .index("by_project", ["projectId"])
     .index("by_message", ["messageId"]),
