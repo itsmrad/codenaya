@@ -383,9 +383,11 @@ export const processMessage = inngest.createFunction(
     const outOfCredits = () => balanceUsed() || capReached() || codingTokens >= tokenLimit;
     // Without credits a new run can't start, so that is the one to tell.
     const stoppedByCap = () => capReached() && !balanceUsed();
+    // The goal's own limit: the account may still have credits.
+    const goalLimited = goal ? creditLimit !== null && creditLimit >= goal.creditsLeft : false;
     const limitTexts = () => stoppedByCap() ? runCap.texts
       : policyLimitTexts(policy, creditLimit)
-        ?? (goal && creditLimit !== null && creditLimit >= goal.creditsLeft ? { note: GOAL_LIMIT_NOTE, reply: GOAL_LIMIT_REPLY } : undefined)
+        ?? (goalLimited ? { note: GOAL_LIMIT_NOTE, reply: GOAL_LIMIT_REPLY } : undefined)
         ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
@@ -1403,7 +1405,7 @@ export const processMessage = inngest.createFunction(
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined
       : noAnswer ? "error"
-      : limitReached ? (stoppedByCap() ? "run_limit" : "credits")
+      : limitReached ? (stoppedByCap() || goalLimited ? "run_limit" : "credits")
       : refusal ? refusalEnding(refusal)
       : lastResult?.agentName === SUMMARY_AGENT_NAME ? "step_limit"
       : hitOutputLimit(lastResult?.raw) ? "cut_off"

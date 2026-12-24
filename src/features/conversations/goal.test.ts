@@ -36,6 +36,7 @@ describe("decideGoal", () => {
     ["stops with more than its credits used", { creditsUsed: 23 }, { ...failed, round: broken }, stopped("credits")],
     ["goes on with one credit left", { creditsUsed: 19 }, ok, goesOn],
     ["stops when the account ran out first", {}, { ...ok, stoppedByLimit: true }, stopped("limit")],
+    ["stops at the project's limit for one run, and says that one", {}, { ...ok, stoppedByLimit: true, runLimit: true }, stopped("runLimit")],
 
     ["stops with the run its user stopped", {}, { ...ok, outcome: "cancelled", met: true, round: undefined }, stopped("cancelled")],
     ["stops when the agent is stuck", {}, { ...failed, stuck: true, met: true }, stopped("stuck")],

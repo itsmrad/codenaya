@@ -276,6 +276,11 @@ describe("it stops by itself", () => {
     await expectStopped(GOAL_STOPS.limit);
   });
 
+  test("at the project's limit for one run, which is not the account running out", async () => {
+    await end(await startGoal(), { goalRound: wrote, stoppedByLimit: true, ending: "run_limit" });
+    await expectStopped(GOAL_STOPS.runLimit);
+  });
+
   test("when the agent is stuck, though it changed files", async () => {
     await end(await startGoal(), { goalRound: wrote, stuck: { reason: "repeated-error" } });
     await expectStopped(GOAL_STOPS.stuck);
