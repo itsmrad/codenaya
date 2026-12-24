@@ -31,6 +31,44 @@ export const parseGithubRepo = (input: string): string | null => {
   return REPO_SLUG.test(slug) ? slug : null;
 };
 
+// GitHub's branch names follow git-check-ref-format: no spaces or ~^:?*[\,
+// no "..", "@{", leading/trailing slash, trailing dot, or ".lock" / hidden parts.
+const MAX_BRANCH_LENGTH = 255;
+
+/**
+ * A branch name safe to send to the GitHub API, or null. Callers still
+ * `encodeURIComponent` it: a name may contain `/`.
+ */
+export const parseGithubBranch = (input: string): string | null => {
+  const name = input.trim();
+  if (!name || name.length > MAX_BRANCH_LENGTH || name === "@") return null;
+  if (name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) return null;
+  if (name.includes("..") || name.includes("//") || name.includes("@{") || name.includes("\\")) {
+    return null;
+  }
+  if (/[\u0000-\u0020\u007f ~^:?*\[]/.test(name)) return null;
+  for (const part of name.split("/")) {
+    if (!part || part.startsWith(".") || part.endsWith(".lock")) return null;
+  }
+  return name;
+};
+
+/**
+ * Branch to send on import, or undefined so the job uses the default branch
+ * with no extra GitHub check. `chosen` is the picker's value; omit it while
+ * "Default branch" is still selected.
+ */
+export const importBranchToSend = (
+  chosen: string | undefined,
+  defaultBranch: string | undefined,
+): string | undefined => {
+  if (!chosen) return undefined;
+  const parsed = parseGithubBranch(chosen);
+  if (!parsed) return undefined;
+  if (defaultBranch && parsed === defaultBranch) return undefined;
+  return parsed;
+};
+
 /** The GitHub URL of a repo slug from `parseGithubRepo`. */
 export const githubRepoUrl = (slug: string) => `${GITHUB_URL_PREFIX}${slug}`;
 
