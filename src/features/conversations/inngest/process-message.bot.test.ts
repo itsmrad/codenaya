@@ -284,7 +284,7 @@ describe("a bot's run", () => {
     bot = { allowed: false, reason: "This bot is switched off." };
     const outcome = await drive(MODEL, [DONE], "");
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(replies()).toEqual([expect.objectContaining({ content: refusedRunReply("This bot is switched off."), outcome: "error" })]);
+    expect(replies()).toEqual([expect.objectContaining({ content: refusedRunReply("This bot is switched off."), outcome: "error", ending: "error" })]);
   });
 
   it("writes nothing when its message is already over", async () => {

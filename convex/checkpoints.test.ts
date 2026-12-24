@@ -4,7 +4,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT, MAX_DIFF_CHARS, MAX_DIFF_FILES, lineDelta } from "./checkpoints";
 import { withContents } from "./fileContents";
 import { CASCADE_BATCH_SIZE, deleteProjectBatch } from "./projectCascade";
@@ -721,6 +721,74 @@ describe("undo for restore and delete", () => {
 
     await alice.mutation(api.checkpoints.restore, { checkpointId: undoId });
     expect(await tree(t, projectId)).toEqual(edited);
+  });
+
+  describe("the endings of the runs it takes back", () => {
+    const wrote = { id: "w", kind: "tool" as const, tool: "writeFiles", targets: ["a.ts"], status: "done" as const, startedAt: 1, endedAt: 2 };
+    /** Three runs, each with the ending given: the middle one stopped, the last one only answered. */
+    const seedRuns = async () => {
+      const { t, alice, bob } = setup();
+      const { projectId, conversationId } = await seedProject(t);
+      const run = async (fields: Partial<Doc<"messages">>) => {
+        const messageId = await addRun(t, projectId, conversationId);
+        await snapshot(t, projectId, messageId);
+        await t.run((ctx) => ctx.db.patch("messages", messageId, fields));
+        const [{ _id }] = await alice.query(api.checkpoints.list, { projectId });
+        return { messageId, checkpointId: _id };
+      };
+      const limited = await run({ steps: [wrote], ending: "step_limit" });
+      const stopped = await run({ steps: [{ ...wrote, status: "error" }], status: "cancelled" });
+      const answered = await run({ steps: [{ ...wrote, tool: "readFiles" }], ending: "cut_off" });
+      const endings = () => t.run(async (ctx) =>
+        Promise.all([limited, stopped, answered].map(async ({ messageId }) => (await ctx.db.get("messages", messageId))?.ending ?? null)));
+      const restore = (checkpointId: Id<"checkpoints">) => alice.mutation(api.checkpoints.restore, { checkpointId });
+      return { t, bob, limited, stopped, endings, restore };
+    };
+    const BEFORE = ["step_limit", null, "cut_off"];
+    const UNDONE = ["undone", "undone", "cut_off"];
+
+    test("are undone from the restored run on, come back with Undo, and go again with the undo of that", async () => {
+      const { limited, stopped, endings, restore } = await seedRuns();
+      const undo = await restore(stopped.checkpointId);
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+      await restore(undo);
+      expect(await endings()).toEqual(BEFORE);
+
+      const undoAll = await restore(limited.checkpointId);
+      expect(await endings()).toEqual(UNDONE);
+      const redo = await restore(undoAll);
+      expect(await endings()).toEqual(BEFORE);
+      await restore(redo);
+      expect(await endings()).toEqual(UNDONE);
+    });
+
+    test("fit the restored moment, whatever was restored in between", async () => {
+      const { limited, stopped, endings, restore } = await seedRuns();
+      const undoFirst = await restore(stopped.checkpointId);
+      const undoSecond = await restore(limited.checkpointId);
+      expect(await endings()).toEqual(UNDONE);
+      // Just before the second restore only the stopped run was undone.
+      await restore(undoSecond);
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+      await restore(limited.checkpointId);
+      // Before the first one nothing was.
+      await restore(undoFirst);
+      expect(await endings()).toEqual(BEFORE);
+      // And before the stopped run, the first one's work was there.
+      await restore(limited.checkpointId);
+      await restore(stopped.checkpointId);
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+    });
+
+    test("Stop and undo marks its run, and another user's restore marks none", async () => {
+      const { t, bob, limited, stopped, endings, restore } = await seedRuns();
+      await expect(bob.mutation(api.checkpoints.restore, { checkpointId: limited.checkpointId })).rejects.toThrow();
+      expect(await endings()).toEqual(BEFORE);
+      const undo = await t.mutation(api.checkpoints.restoreStoppedRun, { internalKey: INTERNAL_KEY, ownerId: ALICE, messageId: stopped.messageId });
+      expect(await endings()).toEqual(["step_limit", "undone", "cut_off"]);
+      await restore(undo!);
+      expect(await endings()).toEqual(BEFORE);
+    });
   });
 
   test("restoring the oldest checkpoint at the cap keeps it until the restore is done", async () => {

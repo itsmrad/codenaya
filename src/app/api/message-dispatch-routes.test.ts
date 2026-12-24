@@ -294,6 +294,7 @@ describe.each(routes)("POST /api/$name", ({ call, successBody, failureBody, rate
       messageId: "m_assistant",
       content: DISPATCH_FAILED_MESSAGE,
       outcome: "error",
+      ending: "error",
     });
   });
 

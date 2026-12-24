@@ -171,6 +171,9 @@ describe("pausing", () => {
     ["a failed or refused run", (id: Id<"messages">) => end(id, { outcome: "error" }), "problem"],
     ["a stuck run", (id: Id<"messages">) => end(id, { stuck: { reason: "repeated-error" } }), "problem"],
     ["a run out of credits", (id: Id<"messages">) => end(id, { stoppedByLimit: true }), "limit"],
+    ["a run at its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" }), "limit"],
+    ["a run at its step limit whose build nobody could check",
+      (id: Id<"messages">) => end(id, { outcome: "error", buildUnchecked: true, ending: "step_limit" }), "limit"],
   ])("%s keeps everything and starts nothing", async (_name, finish, words) => {
     const running = await startRun();
     await wait("Second");
@@ -186,6 +189,16 @@ describe("pausing", () => {
     const running = await startRun();
     await wait("Second");
     expect(await end(running, { outcome: "error", buildUnchecked: true })).toBe(true);
+    expect(await pauses()).toEqual([undefined]);
+  });
+
+  test.each([
+    ["a cut-off answer", { ending: "cut_off" }],
+    ["a build nobody could check", { outcome: "error", buildUnchecked: true, ending: "build_unverified" }],
+  ] as const)("the ending of %s holds nothing by itself", async (_name, fields) => {
+    const running = await startRun();
+    await wait("Second");
+    expect(await end(running, fields)).toBe(true);
     expect(await pauses()).toEqual([undefined]);
   });
 
@@ -250,7 +263,7 @@ describe("pausing", () => {
       });
       return messageId;
     });
-    expect(await end(botReply, { outcome: "error" })).toBe(false);
+    expect(await end(botReply, { outcome: "error", ending: "step_limit" })).toBe(false);
     expect(await pauses()).toEqual([undefined]);
   });
 
