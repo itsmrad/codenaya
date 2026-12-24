@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { FilePreview } from "./file-preview";
+import { FilePreview, PdfView } from "./file-preview";
 
 const fileId = "file" as Id<"files">;
 const query = vi.hoisted(() => ({ url: "https://files.example/logo.png" as string | null | undefined }));
@@ -21,6 +21,7 @@ test("a stored picture is shown in an img, never as inline SVG or HTML", () => {
   }));
 
   expect(html).toContain("<img");
+  expect(html).toContain('crossorigin="anonymous"');
   expect(html).toContain('src="https://files.example/logo.png"');
   expect(html).toContain('alt="logo.svg"');
   expect(html).not.toContain("<svg");
@@ -46,6 +47,8 @@ test("a text SVG can switch to source", () => {
 
   expect(html).toContain("<img");
   expect(html).toContain("data:image/svg+xml");
+  expect(html).not.toContain("crossorigin");
+  expect(html).toContain("pointer-coarse:h-11");
   expect(html).toContain("Show source");
   expect(html).not.toContain("<svg");
 });
@@ -59,4 +62,17 @@ test("a csv file is shown as a table with a way to open the raw text", () => {
   expect(html).toContain("<table");
   expect(html).toContain("Ada");
   expect(html).toContain("Show raw text");
+});
+
+test("a PDF is framed only where the page is not cross-origin isolated", () => {
+  const render = (isolated: boolean) => renderToStaticMarkup(createElement(PdfView, {
+    url: "https://files.example/a.pdf",
+    name: "a.pdf",
+    isolated,
+  }));
+
+  expect(render(false)).toContain("<iframe");
+  expect(render(true)).not.toContain("<iframe");
+  expect(render(true)).toContain("cannot show PDFs");
+  expect(render(true)).toContain("Download a.pdf");
 });

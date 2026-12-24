@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -17,12 +17,25 @@ const svgDataUrl = (content: string) =>
 
 const ImagePreview = ({ src, name }: { src: string; name: string }) => {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (failedSrc === src) {
+    return (
+      <div className="flex size-full flex-col items-center justify-center gap-2 p-4 text-center">
+        <p className="text-sm">This picture could not be loaded.</p>
+        <DownloadLink url={src} name={name} />
+      </div>
+    );
+  }
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 overflow-auto p-4">
       {/* Project pictures are untrusted, so they stay in an img and never become inline SVG or HTML. */}
       {/* eslint-disable-next-line @next/next/no-img-element -- storage and data URLs, not a Next asset */}
       <img
+        // A CORS request: the WebContainer engine's COEP (require-corp) blocks
+        // plain cross-origin images, and Convex storage sends CORS.
+        crossOrigin={isHttpUrl(src) ? "anonymous" : undefined}
         src={src}
+        onError={() => setFailedSrc(src)}
         alt={name}
         className="max-h-full max-w-full object-contain"
         onLoad={(event) => {
@@ -45,15 +58,25 @@ const DownloadLink = ({ url, name }: { url: string; name: string }) => (
   </a>
 );
 
-const PdfPreview = ({ url, name }: { url: string; name: string }) => (
+// `isolated` is null until the browser has been asked.
+export const PdfView = ({ url, name, isolated }: { url: string; name: string; isolated: boolean | null }) => (
   <div className="flex size-full flex-col">
     <div className="flex justify-end border-b px-3 py-1.5">
       <DownloadLink url={url} name={name} />
     </div>
+    {/* COEP (the WebContainer engine) blocks the framed file, so no frame there. */}
+    {isolated === true && <p className="p-4 text-sm">This page cannot show PDFs. Download the file to open it.</p>}
     {/* CSP is only frame-ancestors 'none', so a blob: or https frame is allowed. The download stays visible if the frame is empty. */}
-    <iframe title={name} src={url} className="min-h-0 w-full flex-1 border-0" />
+    {isolated === false && <iframe title={name} src={url} className="min-h-0 w-full flex-1 border-0" />}
   </div>
 );
+
+const noSubscribe = () => () => {};
+
+const PdfPreview = ({ url, name }: { url: string; name: string }) => {
+  const isolated = useSyncExternalStore(noSubscribe, () => window.crossOriginIsolated, () => null);
+  return <PdfView url={url} name={name} isolated={isolated} />;
+};
 
 const TablePreview = ({
   file,
@@ -74,7 +97,7 @@ const TablePreview = ({
       return (
         <div className="flex h-full min-h-0 flex-col">
           <div className="flex justify-end border-b px-3 py-1.5">
-            <Button size="sm" variant="outline" onClick={() => setRaw(false)}>Show table</Button>
+            <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setRaw(false)}>Show table</Button>
           </div>
           <div className="min-h-0 flex-1">
             <FileEditor file={file} sessions={sessions} />
@@ -85,7 +108,7 @@ const TablePreview = ({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex justify-end border-b px-3 py-1.5">
-          <Button size="sm" variant="outline" onClick={() => setRaw(false)}>Show table</Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setRaw(false)}>Show table</Button>
         </div>
         <pre className="min-h-0 flex-1 overflow-auto p-3 text-sm">{text}</pre>
       </div>
@@ -100,7 +123,7 @@ const TablePreview = ({
             ? `Showing the first ${TABLE_ROW_CAP} rows.`
             : `${parsed.rows.length} ${parsed.rows.length === 1 ? "row" : "rows"}.`}
         </p>
-        <Button size="sm" variant="outline" onClick={() => setRaw(true)}>Show raw text</Button>
+        <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setRaw(true)}>Show raw text</Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-left text-sm">
@@ -140,7 +163,7 @@ const SvgPreview = ({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex justify-end border-b px-3 py-1.5">
-          <Button size="sm" variant="outline" onClick={() => setSource(false)}>Show picture</Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setSource(false)}>Show picture</Button>
         </div>
         <div className="min-h-0 flex-1">
           <FileEditor file={file} sessions={sessions} />
@@ -152,7 +175,7 @@ const SvgPreview = ({
     <div className="flex h-full min-h-0 flex-col">
       {file.content != null && (
         <div className="flex justify-end border-b px-3 py-1.5">
-          <Button size="sm" variant="outline" onClick={() => setSource(true)}>Show source</Button>
+          <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={() => setSource(true)}>Show source</Button>
         </div>
       )}
       <div className="min-h-0 flex-1">
