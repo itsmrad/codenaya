@@ -99,6 +99,9 @@ export function decideGoal(goal: GoalState, { outcome, stuck, stoppedByLimit, ru
   return { status: "active", idleRounds, buildFailed };
 }
 
+/** How each round after the first begins. */
+export const GOAL_ROUND_START = "Keep working on the goal (round ";
+
 /** The message that starts round `round`, as the chat shows it. */
 export const goalRoundMessage = ({ round, maxRounds, remaining, buildFailed }: {
   round: number;
@@ -107,7 +110,7 @@ export const goalRoundMessage = ({ round, maxRounds, remaining, buildFailed }: {
   buildFailed: boolean;
 }) =>
   [
-    `Keep working on the goal (round ${round} of ${maxRounds}).`,
+    `${GOAL_ROUND_START}${round} of ${maxRounds}).`,
     buildFailed ? "The build still has errors. Fix them first." : "",
     remaining ? `Still open after the last round:\n${remaining}` : "",
   ].filter(Boolean).join("\n\n");
