@@ -219,7 +219,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         >
           {/* The one place in the app with the land: a still piece of the landing page's drawing, dot for dot. */}
           {firstRun && (["day", "night"] as const).map((hour) => (
-            <picture key={hour} className={hour === "day" ? "dark:hidden" : "hidden dark:inline"}>
+            <picture key={hour} className={cn("absolute inset-0 -z-10", hour === "day" ? "dark:hidden" : "hidden dark:block")}>
               {/* As in the hero, each width has the drawing whose sun and cypresses stand clear of the box. */}
               <source media="(width < 40rem)" srcSet={`/landing/phone-${hour}.webp`} />
               <source media="(width < 64rem)" srcSet={`/landing/t1024-${hour}.webp`} />
@@ -228,7 +228,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
                 src={`/landing/d1440-${hour}.webp`}
                 alt=""
                 loading="lazy"
-                className="absolute inset-0 -z-10 size-full object-cover object-top min-[480px]:object-[0_14%] sm:object-none sm:object-[100%_24%] sm:[image-rendering:pixelated] lg:object-[100%_12%]"
+                className="size-full object-cover object-top min-[480px]:object-[0_14%] sm:object-none sm:object-[100%_24%] sm:[image-rendering:pixelated] lg:object-[100%_12%]"
               />
             </picture>
           ))}
