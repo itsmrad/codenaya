@@ -236,6 +236,11 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "bots", bots)) return false;
 
+  const { rows: queued } = await readBatch(ctx.db
+    .query("queuedMessages")
+    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "queuedMessages", queued)) return false;
+
   const { rows: messages } = await readBatch(ctx.db
     .query("messages")
     .withIndex("by_project_status", (q) => q.eq("projectId", projectId)));

@@ -681,6 +681,31 @@ export default defineSchema({
     .index("by_status", ["status"]),
 
   /**
+   * Messages waiting for the project's run to end (ADR 0020). `messageQueue.send`
+   * deletes the row in the transaction that creates its messages.
+   */
+  queuedMessages: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    // As it was sent, with the same limits as a message: see the messages route.
+    content: v.string(),
+    images: v.optional(v.array(v.id("_storage"))),
+    elements: v.optional(v.array(selectedElementValidator)),
+    mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
+    // The user's pick, Auto included: checked again and resolved when it starts.
+    model: v.optional(v.object({ keyId: v.optional(v.string()), modelId: v.string() })),
+    source: v.optional(v.literal("fix")),
+    // Lowest first, across the project.
+    position: v.number(),
+    // Why it no longer starts by itself, as shown. Unset: it goes next.
+    paused: v.optional(v.string()),
+    // Goes up with every edit, so a start can't send an older text.
+    version: v.number(),
+  })
+    .index("by_conversationId_and_position", ["conversationId", "position"])
+    .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
+
+  /**
    * A running reply's steps, apart from `messages` so a step write doesn't
    * re-send the whole thread. Written from the first step on; `endRun` copies
    * the steps to the message and deletes the row. Read it with `readRun`.
