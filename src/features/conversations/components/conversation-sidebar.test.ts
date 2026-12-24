@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { contextText, documentContext } from "../attached-documents";
 import {
   EMPTY_DRAFT,
   addChatContext,
@@ -45,6 +46,9 @@ const chat = vi.hoisted(() => {
     latest: new Set<string>(),
     /** What the last reply was given. */
     reply: null as { onRetry: () => Promise<boolean>; onRerun?: () => void; onDiagnose: () => void; onSuggestion: (line: string) => void } | null,
+    /** Opens the note dialog, of the last user message. Set while the project has notes. */
+    remember: undefined as (() => void) | undefined,
+    notes: null as null | [],
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -65,8 +69,9 @@ const toast = vi.hoisted(() =>
 vi.mock("sonner", () => ({ toast }));
 
 vi.mock("./chat-message", () => {
-  const Message = () => {
+  const Message = ({ onRemember }: { onRemember?: () => void }) => {
     chat.renders += 1;
+    chat.remember = onRemember;
     return null;
   };
   const AssistantMessage = ({ added, isLast, message, ...reply }: {
@@ -97,6 +102,10 @@ vi.mock("../hooks/use-conversations", () => ({
 vi.mock("@/features/projects/hooks/use-projects", async (original) => ({
   ...(await original<typeof import("@/features/projects/hooks/use-projects")>()),
   useProject: () => chat.project,
+}));
+vi.mock("@/features/projects/hooks/use-project-notes", async (original) => ({
+  ...(await original<typeof import("@/features/projects/hooks/use-project-notes")>()),
+  useProjectNotes: () => chat.notes,
 }));
 vi.mock("@/features/projects/hooks/use-files", async (original) => ({
   ...(await original<typeof import("@/features/projects/hooks/use-files")>()),
@@ -200,6 +209,7 @@ beforeEach(async () => {
   chat.project = undefined;
   chat.files = undefined;
   chat.swarmEnabled = false;
+  chat.notes = null;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
   toast.error.mockClear();
@@ -1393,6 +1403,15 @@ describe("a reply's own buttons", () => {
     await act(async () => chat.reply!.onSuggestion("Add a footer"));
     expect(textarea().value).toBe("make it blue\nAdd a footer");
   });
+});
+
+it("remembers the user's words, not the file attached to them", async () => {
+  chat.notes = [];
+  const content = `${contextText(documentContext("prices.csv", "bread,3\n".repeat(100)))}\n\nAlways use these prices.`;
+  chat.messages = [{ ...history[0], content }, history[1]];
+  await render();
+  await act(async () => chat.remember!());
+  expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!.value).toBe("Always use these prices.");
 });
 
 it("stays in the chosen chat when the window's width mounts the panel elsewhere", async () => {
