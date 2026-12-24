@@ -130,9 +130,9 @@ export async function endRun(
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
   await answerChatApp(ctx, message, outcome);
-  // Not for a cancelled run, whose owner knows it ended, a bot's run that found nothing, an answer while
-  // the run goes on, or a goal's round that another follows.
-  if (outcome !== "cancelled" && !quiet && !message.aside && !goalGoesOn) {
+  // Not for a cancelled run, whose owner knows it ended, a bot's run that found nothing unless a pipeline waits
+  // for its owner, an answer while the run goes on, or a goal's round that another follows.
+  if (outcome !== "cancelled" && (!quiet || botRun?.pipelineRunId) && !message.aside && !goalGoesOn) {
     await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
   }
 }

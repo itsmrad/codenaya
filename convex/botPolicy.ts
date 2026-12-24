@@ -36,6 +36,8 @@ export const getForRun = query({
         handoffBots: v.optional(v.array(v.object({ botId: v.id("bots"), name }))),
         /** For a bot that keeps notes: those of its earlier runs, and the message its save goes by. */
         memory: v.optional(v.object({ messageId: v.id("messages"), notes: v.string() })),
+        /** In a pipeline: what the owner wants from this stage. */
+        stageTask: schema.tables.botRuns.validator.fields.stageTask,
         /** A trial: it only has the picked tools that read files. */
         trial: v.optional(v.literal(true)),
         /** A look around: it only reads files and suggests. With the message its save goes by, and what was suggested before. */
@@ -82,6 +84,7 @@ export const getForRun = query({
         reservedCredits: run.reservedCredits,
         ...(targets.length ? { handoffBots: targets.map((target) => ({ botId: target._id, name: target.name })) } : {}),
         ...(!readsOnly && bot.toolNames.includes(SAVE_NOTES_TOOL) ? { memory: { messageId, notes: bot.notes ?? "" } } : {}),
+        ...(run.stageTask ? { stageTask: run.stageTask } : {}),
         ...(trial ? { trial } : {}),
         ...(suggests ? { suggest: { messageId, open: suggested(false), closed: suggested(true) } } : {}),
       },

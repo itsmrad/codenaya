@@ -5,7 +5,7 @@ import { internalMutation, mutation, query, type QueryCtx } from "./_generated/s
 import { refuseHandoff, runOfMessage } from "./botRunEnd";
 import { validateInternalKey } from "./internalKey";
 import schema, { botHandoffValidator } from "./schema";
-import { HANDOFF_BRIEF_MAX_LENGTH, handoffsPaused, MAX_BOT_DEPTH } from "../src/features/bots/limits";
+import { HANDOFF_BRIEF_MAX_LENGTH, handoffsPaused, MAX_BOT_DEPTH, RUN_START_TIMEOUT_MS } from "../src/features/bots/limits";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 
 /**
@@ -16,7 +16,8 @@ import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 
 /** The bots `run` may hand work to now: its owner's picks that are still there, on and not paused. None from a run that only reads or the last depth. */
 export async function handoffTargets(ctx: QueryCtx, run: Doc<"botRuns">, bot: Doc<"bots">) {
-  if (run.trial || run.suggests || run.depth >= MAX_BOT_DEPTH) return [];
+  // The stages of a pipeline are fixed.
+  if (run.pipelineRunId || run.trial || run.suggests || run.depth >= MAX_BOT_DEPTH) return [];
   const targets = await Promise.all((bot.handoffBotIds ?? []).map((id) => ctx.db.get("bots", id)));
   return targets.flatMap((target) => (target?.enabled && !handoffsPaused(target) ? [target] : []));
 }
@@ -84,6 +85,8 @@ export const expire = internalMutation({
   returns: v.null(),
   handler: async (ctx, { runId }) => {
     const run = await ctx.db.get("botRuns", runId);
+    // Approved again since: that approval has its own time.
+    if (run?.handoff?.approvedAt !== undefined && Date.now() - run.handoff.approvedAt < RUN_START_TIMEOUT_MS) return null;
     if (run) await refuseHandoff(ctx, run, HANDOFF_ENDS.unstarted);
     return null;
   },

@@ -3,14 +3,12 @@
 import { formatDistanceStrict } from "date-fns";
 import { CalendarClockIcon, ForwardIcon, SquareIcon, WebhookIcon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { useChatStore } from "@/features/conversations/store/use-chat-store";
 
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
@@ -19,6 +17,7 @@ import { HANDOFF_ENDS, HANDOFF_ONLY_REASONS } from "../refusals";
 import { requestError, stopBotChain, stopBotRun } from "../requests";
 import { BotMark, RunStatus } from "./bot-look";
 import { formatRunTime } from "./bot-row";
+import { OpenChat } from "./open-chat";
 
 type Run = FunctionReturnType<typeof api.botViews.runs>["runs"][number];
 
@@ -74,8 +73,6 @@ export const RunRow = ({ run }: { run: Run }) => {
   const row = useRef<HTMLLIElement>(null);
   const [stopping, setStopping] = useState(false);
   const at = run.startedAt ?? run._creationTime;
-  const router = useRouter();
-  const selectConversation = useChatStore((state) => state.selectConversation);
   // A run that never started has no chat, and one of a deleted project none to open.
   const chat = run.projectName === null ? undefined : run.conversationId;
 
@@ -150,20 +147,7 @@ export const RunRow = ({ run }: { run: Run }) => {
       </time>
       <div className="min-w-0 text-xs break-words text-muted-foreground">
         <p>{howItEnded(run)}</p>
-        {chat && (
-          <Button
-            variant="link"
-            size="sm"
-            aria-label={`Open the chat of ${run.botName}`}
-            className="h-auto min-h-7 px-0 text-xs text-brand-text pointer-coarse:min-h-11"
-            onClick={() => {
-              selectConversation(run.projectId, chat);
-              router.push(`/projects/${run.projectId}`);
-            }}
-          >
-            Open chat
-          </Button>
-        )}
+        {chat && <OpenChat botName={run.botName} projectId={run.projectId} conversationId={chat} />}
       </div>
       <div className="justify-self-end">
         {action && (

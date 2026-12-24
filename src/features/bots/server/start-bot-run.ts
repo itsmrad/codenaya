@@ -16,7 +16,7 @@ import { ON_HOLD_REFUSAL } from "../refusals";
 
 /** `auto`: the refused model was Auto's pick of the moment, not the owner's. */
 type Refusal = { started: false; code: string; error: string; status: number; auto?: boolean };
-type BotStart = { started: true; runId: Id<"botRuns">; messageId: Id<"messages"> } | Refusal;
+export type BotStart = { started: true; runId: Id<"botRuns">; messageId: Id<"messages"> } | Refusal;
 
 const refused = (code: string, error: string, status = 409): Refusal => ({ started: false, code, error, status });
 
@@ -100,6 +100,8 @@ export async function startBotRun({ internalKey, message = "", ...args }: {
   message?: string;
   /** By hand only: the bot reads and changes nothing. */
   trial?: true;
+  /** Its first stage only. */
+  pipelineRunId?: Id<"botPipelineRuns">;
 }): Promise<BotStart> {
   const { trigger, botId, ownerId, dedupeKey } = args;
   const checkModel = async (model: BotModel, creditsPerRun: number): Promise<BotModelCheck> => {
