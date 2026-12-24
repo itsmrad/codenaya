@@ -216,6 +216,18 @@ describe("the answer", () => {
     expect(posted()).toHaveLength(1);
   });
 
+  test("is the run's, not that of a question asked beside it", async () => {
+    await connected();
+    const { conversationId } = await claimed("r1");
+    const run = await addReply(conversationId);
+    await end(await addReply(conversationId, { aside: true, mode: "plan" }), "A side answer.");
+    await runDue();
+    expect(posted()).toEqual([]);
+    await end(run, "Made it.");
+    await runDue();
+    expect(posted()).toEqual([[RESPONSE_URL, expect.stringContaining("Made it.")]]);
+  });
+
   test("says that a run was stopped", async () => {
     await connected();
     const messageId = await addReply((await claimed("r1")).conversationId);
