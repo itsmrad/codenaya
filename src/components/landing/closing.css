@@ -86,9 +86,6 @@
   line-height: 1.45;
   text-wrap: pretty;
 }
-.faq details {
-  max-width: 800px;
-}
 .faq summary {
   display: flex;
   align-items: baseline;
