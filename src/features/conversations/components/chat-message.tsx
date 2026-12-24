@@ -56,6 +56,8 @@ const GAP_ACTIONS =
   "gap-0 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:none)]:-mb-4 [@media(hover:hover)]:absolute [@media(hover:hover)]:top-full [@media(hover:hover)]:mt-0 [@media(hover:hover)]:*:h-5.5 [@media(hover:hover)]:group-[:not(:hover)]/msg:not-focus-within:opacity-0";
 
 interface UserMessageProps {
+  /** Unset for one still being sent, or sent into a run: the chat doesn't stop at those. */
+  messageId?: Id<"messages">;
   content: string;
   /** Attached images, shown as thumbnails above the text. */
   imageUrls?: string[];
@@ -72,6 +74,7 @@ interface UserMessageProps {
 }
 
 export const UserMessage = ({
+  messageId,
   content,
   imageUrls = [],
   elements = [],
@@ -104,6 +107,7 @@ export const UserMessage = ({
     // min-w-0 + overflow-wrap:anywhere: a long unbroken token (URL, path) must
     // wrap instead of widening the bubble past the panel.
     <div
+      data-message-id={messageId}
       className={cn(
         "group/msg relative ml-auto flex min-w-0 max-w-[85%] flex-col items-end",
         fadeUp && "animate-fade-up motion-reduce:animate-none",
@@ -130,6 +134,7 @@ export const UserMessage = ({
       {(content.trim() || skills.length > 0) && (
         <div
           ref={textRef}
+          data-message-text
           className={cn(
             "min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl rounded-br-[6px] bg-accent px-3.5 py-2.25 text-sm/[22px] [overflow-wrap:anywhere]",
             // 8 lines and the padding.
@@ -169,6 +174,7 @@ export const UserMessage = ({
       {clamped && (
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
           className="mt-1 mr-1 text-xs text-muted-foreground hover:text-foreground"
         >
@@ -322,7 +328,7 @@ export const AssistantMessage = ({
   );
 
   return (
-    <div className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
+    <div data-message-id={message._id} className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
       {message.mode === "swarm" ? (
         <SwarmBoard message={message} tasks={tasks} onOpenFile={onOpenFile}>
           {run ? <div className={MARGIN}>{run}</div> : undefined}

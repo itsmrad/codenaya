@@ -3,7 +3,6 @@ import { type ReactNode, type RefObject, useState } from "react";
 import {
   Conversation,
   ConversationContent,
-  ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { useCommandPalette } from "@/lib/command-palette";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
@@ -26,6 +25,7 @@ import type { SelectedElement } from "../selected-elements";
 import { appendChatDraftText } from "../store/chat-drafts";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { AssistantMessage, UserMessage } from "./chat-message";
+import { TranscriptTools } from "./transcript-tools";
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -130,6 +130,7 @@ export const ChatTranscript = ({
               message.role === "user" ? (
                 <UserMessage
                   key={message._id}
+                  messageId={message._id}
                   content={message.content}
                   imageUrls={message.imageUrls}
                   elements={message.elements}
@@ -204,10 +205,7 @@ export const ChatTranscript = ({
               />
             )}
           </ConversationContent>
-          <ConversationScrollButton
-            aria-label="Scroll to bottom"
-            className="bottom-3 size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90"
-          />
+          <TranscriptTools key={conversationId} messages={messages} />
         </Conversation>
       )}
       <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />

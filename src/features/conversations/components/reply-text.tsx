@@ -80,7 +80,7 @@ export const ReplyText = ({
   if (!markdown && !retried) return null;
   return (
     // The transcript is a log, which reads out what is added to it: not every write.
-    <div ref={box} aria-live={next?.streamed ? "off" : undefined}>
+    <div ref={box} data-message-text aria-live={next?.streamed ? "off" : undefined}>
       <MessageResponse
         className={cn("chat-prose", !next?.streamed && className)}
         controls={REPLY_CONTROLS}
