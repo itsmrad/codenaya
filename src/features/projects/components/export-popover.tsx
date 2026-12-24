@@ -65,6 +65,18 @@ const formSchema = z.object({
   description: z.string().max(350, "Description is too long"),
 });
 
+type Job = "push" | "pullRequest" | "pull";
+
+/** Why Pull waits, by what was started. */
+const PULL_WAITS: Record<Job, string> = {
+  push: "Pull is paused: a push is in progress.",
+  pullRequest: "Pull is paused: a pull request is in progress.",
+  pull: "Pull is paused: a pull is already in progress.",
+};
+
+// aria-disabled, not disabled: a disabled button drops the keyboard, and its reason is never read.
+const WAITS = "aria-disabled:cursor-default aria-disabled:opacity-50";
+
 interface ExportPopoverProps {
   projectId: Id<"projects">;
   trigger?: React.ReactNode;
@@ -83,6 +95,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const [drafting, setDrafting] = React.useState(false);
   const [draft, setDraft] = React.useState<PullRequestDraft | null>(null);
   const [sendingPullRequest, setSendingPullRequest] = React.useState(false);
+  // What a button started, until it is done: that button says so, and Pull says why it waits.
+  const [job, setJob] = React.useState<Job | null>(null);
   // Shown in the popover (draft, or an update with no dialog) or in the dialog.
   const [popoverError, setPopoverError] = React.useState<{ message: string; retry: boolean } | null>(null);
   const [dialogError, setDialogError] = React.useState<string | null>(null);
@@ -91,6 +105,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const pullRequestButton = React.useRef<HTMLButtonElement>(null);
   // The draft can answer after Escape closed the popover.
   const popoverOpen = React.useRef(false);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const noteId = React.useId();
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -118,6 +134,13 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const githubSync = project?.githubSync;
   const pullRequest = githubSync?.pullRequest;
   const unpushed = useUnpushedRuns(projectId);
+  const working = drafting || sendingPullRequest ? "pullRequest" : job;
+  const blocked = gate.checking || working !== null || !unpushed || unpushed.running;
+
+  // A finished or failed job can swap the view away under the focused button.
+  React.useEffect(() => {
+    if (document.activeElement === document.body) panel.current?.focus();
+  }, [exportStatus]);
   // Also opened from the chat's first-build card (#341), until the first export.
   useProjectCommands({ "export-github": !registerCommands || exportStatus === "completed" ? null : () => handleOpenChange(true) });
 
@@ -201,11 +224,25 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
       { started: "Export started...", failed: "Unable to export repository" }
     );
 
+  const during = async (next: Job, work: () => unknown) => {
+    setJob(next);
+    try {
+      await work();
+    } finally {
+      setJob(null);
+    }
+  };
+  /** A button press: the secret scan first, then `proceed`. */
+  const scanThen = (next: Job, proceed: (acknowledged: boolean) => unknown) =>
+    during(next, () => gate.guard(proceed));
+
   const startPush = () =>
-    startJob(
-      "/api/github/push",
-      { projectId },
-      { started: "Push started...", failed: "Unable to push changes" }
+    during("push", () =>
+      startJob(
+        "/api/github/push",
+        { projectId },
+        { started: "Push started...", failed: "Unable to push changes" }
+      )
     );
 
   const sendPullRequest = async (
@@ -240,30 +277,40 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
 
   // Asks the server first: an open pull request is updated as it is, and a new
   // one gets a title and description to edit.
-  const startPullRequest = async (acknowledged: boolean) => {
-    setDrafting(true);
-    setPopoverError(null);
-    const result = await postGithub<{ open: object } | { title: string; body: string }>(
-      "/api/github/push/draft",
-      { projectId },
-      "Unable to prepare the pull request",
-      ({ message, status, code }) => failInPopover(message, status, code)
-    );
-    setDrafting(false);
-    if (!result) return;
-    if ("open" in result) await sendPullRequest({}, acknowledged, "popover");
-    else {
-      setDialogError(null);
-      setDraft({ ...result, acknowledged });
-    }
-  };
+  const startPullRequest = (acknowledged: boolean) =>
+    during("pullRequest", async () => {
+      setDrafting(true);
+      setPopoverError(null);
+      const result = await postGithub<{ open: object } | { title: string; body: string }>(
+        "/api/github/push/draft",
+        { projectId },
+        "Unable to prepare the pull request",
+        ({ message, status, code }) => failInPopover(message, status, code)
+      );
+      setDrafting(false);
+      if (!result) return;
+      if ("open" in result) await sendPullRequest({}, acknowledged, "popover");
+      else {
+        setDialogError(null);
+        setDraft({ ...result, acknowledged });
+      }
+    });
 
   const startPull = (overwrite?: boolean) =>
-    startJob(
-      "/api/github/pull",
-      { projectId, overwrite },
-      { started: "Pull started...", failed: "Unable to pull changes" }
+    during("pull", () =>
+      startJob(
+        "/api/github/pull",
+        { projectId, overwrite },
+        { started: "Pull started...", failed: "Unable to pull changes" }
+      )
     );
+
+  const pullRequestLabel = () => {
+    if (drafting) return "Preparing pull request...";
+    if (sendingPullRequest) return "Sending to the pull request...";
+    if (gate.checking && working === "pullRequest") return "Checking for secrets...";
+    return pullRequest ? "Update pull request" : "Open pull request";
+  };
 
   const submitLabel = (isSubmitting: boolean) => {
     if (gate.checking) return "Checking for secrets...";
@@ -390,9 +437,9 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
             </p>
           )}
           {unpushed && (
-            <p className="text-xs text-muted-foreground">
+            <p id={`${noteId}runs`} className="text-xs text-muted-foreground">
               {unpushed.running
-                ? "An agent run is in progress. Push once it finishes."
+                ? "An agent run is in progress. Push or pull once it finishes."
                 : unpushed.count === 0
                 ? pullRequest
                   ? "No new agent runs. Manual edits are sent too."
@@ -409,9 +456,14 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
                   <Button
                     size="sm"
                     variant="outline"
-                    className="mt-2"
-                    disabled={gate.checking || drafting || sendingPullRequest}
-                    onClick={() => gate.guard(startPullRequest)}
+                    className={`mt-2 ${WAITS}`}
+                    aria-disabled={blocked}
+                    onClick={() => {
+                      if (blocked) return;
+                      // This button goes with the error: hand the keyboard on first.
+                      pullRequestButton.current?.focus();
+                      void scanThen("pullRequest", startPullRequest);
+                    }}
                   >
                     Try again
                   </Button>
@@ -425,38 +477,49 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
               <Button
                 size="sm"
                 variant={pullRequest ? "outline" : "default"}
-                className="w-full"
-                disabled={gate.checking || drafting || sendingPullRequest || !unpushed || unpushed.running}
-                onClick={() => gate.guard(startPush)}
+                className={`w-full ${WAITS}`}
+                aria-disabled={blocked}
+                onClick={() => {
+                  if (!blocked) void scanThen("push", startPush);
+                }}
               >
-                {gate.checking ? "Checking for secrets..." : "Push changes"}
+                {gate.checking && working === "push" ? "Checking for secrets..." : "Push changes"}
               </Button>
               <Button
                 ref={pullRequestButton}
                 size="sm"
                 variant={pullRequest ? "default" : "outline"}
-                className="w-full"
-                disabled={gate.checking || drafting || sendingPullRequest || !unpushed || unpushed.running}
-                onClick={() => gate.guard(startPullRequest)}
+                className={`w-full ${WAITS}`}
+                aria-disabled={blocked}
+                onClick={() => {
+                  if (!blocked) void scanThen("pullRequest", startPullRequest);
+                }}
               >
-                {drafting
-                  ? "Preparing pull request..."
-                  : pullRequest
-                  ? "Update pull request"
-                  : "Open pull request"}
+                {pullRequestLabel()}
               </Button>
             </div>
             <Button
               size="sm"
               variant="outline"
-              className="w-full"
+              className={`w-full ${WAITS}`}
               // A running agent would write over the pulled files, and the
               // syncing view would hide why a pull request failed.
-              disabled={gate.checking || drafting || sendingPullRequest || !unpushed || unpushed.running}
-              onClick={() => startPull()}
+              aria-disabled={blocked}
+              aria-describedby={
+                [unpushed?.running && `${noteId}runs`, working && `${noteId}wait`].filter(Boolean).join(" ") ||
+                undefined
+              }
+              onClick={() => {
+                if (!blocked) void startPull();
+              }}
             >
               Pull from GitHub
             </Button>
+            {working && (
+              <p id={`${noteId}wait`} className="text-xs text-muted-foreground">
+                {PULL_WAITS[working]}
+              </p>
+            )}
             <Button size="sm" variant="outline" className="w-full" asChild>
               <Link href={repoUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLinkIcon className="size-4 mr-1" />
@@ -617,6 +680,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
         </button>}
       </PopoverTrigger>
       <PopoverContent
+        ref={panel}
         // Scrolls on short screens instead of running off the top.
         className="w-80 max-h-(--radix-popover-content-available-height) overflow-y-auto"
         collisionPadding={8}
@@ -647,7 +711,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           }}
           onKeepLocal={() => {
             handleOpenChange(true);
-            gate.guard(pullRequest ? startPullRequest : startPush);
+            void (pullRequest ? scanThen("pullRequest", startPullRequest) : scanThen("push", startPush));
           }}
         />
       )}
@@ -656,6 +720,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
         error={dialogError}
         sending={sendingPullRequest}
         returnFocusRef={pullRequestButton}
+        fallbackFocusRef={panel}
         // Reopened either way, so the user is back where they were.
         onClose={() => {
           setDraft(null);
