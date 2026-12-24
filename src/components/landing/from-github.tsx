@@ -23,7 +23,7 @@ export const FromGithub = () => (
             <span>From GitHub </span>
             <span>and back</span>
           </h2>
-          <p className="trip-say">Bring a repository you already have. When the work is done, take it home.</p>
+          <p className="trip-say">Bring a repository you already have. The agent works on it, run by run. When you are done, take it home.</p>
         </div>
         <ul aria-label="Example agent runs">
           {RUNS.map((run) => (

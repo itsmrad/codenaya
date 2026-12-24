@@ -22,13 +22,13 @@ export const InControl = () => (
     </h2>
     <p className="control-say">
       Connect Supabase, Stripe, Linear and more. Before the agent changes or deletes data there, it stops and asks.
+      This is an example: try both answers.
     </p>
 
     <form className="control-ask" aria-label="Example approval">
       <div className="control-mark" aria-hidden>
-        <Glyph name="waiting" size={500} />
-        <Glyph name="stopped" size={500} />
-        <Glyph name="running" size={500} />
+        <Glyph name="stopped" size={300} />
+        <Glyph name="running" size={300} />
       </div>
       <div className="control-prompt">
         <TriangleAlert aria-hidden />
@@ -58,7 +58,6 @@ export const InControl = () => (
               </span>
             </label>
             <button type="reset">Ask again</button>
-            <small>An example. Try both.</small>
           </div>
         </div>
       </div>

@@ -20,6 +20,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 .trip {
   --lane: clamp(84px, 9.4vw, 180px);
   --head: calc(var(--lane) * 1.05);
+  --turn: calc(var(--lane) * 2);
   --road: var(--ink);
   overflow-x: clip;
 }
@@ -29,7 +30,8 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 .trip-road {
   position: relative;
   display: grid;
-  grid-template-rows: var(--lane) auto var(--lane);
+  grid-template: var(--lane) auto var(--lane) / minmax(0, 1fr);
+  isolation: isolate;
   color: #ffffff;
 }
 /* The road: a band with a round turn, its tail reaching past the page's edge. */
@@ -40,14 +42,11 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   z-index: -1;
   transition: border-color 0.9s ease-out, background-color 0.9s ease-out;
 }
-.trip-road {
-  isolation: isolate;
-}
 .trip-road::before {
   inset: 0 0 0 var(--head);
   border: var(--lane) solid var(--road);
   border-left: 0;
-  border-radius: 0 calc(var(--lane) * 2) calc(var(--lane) * 2) 0;
+  border-radius: 0 var(--turn) var(--turn) 0;
 }
 .trip-road::after {
   top: 0;
@@ -270,19 +269,32 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   gap: clamp(32px, 5vw, 96px);
   margin-top: clamp(48px, 5.5vw, 96px);
 }
-/* Three cells wide: the pause sign's empty columns hang outside. */
+/* The run's state. Paused is the "waiting" glyph's two bars, always as tall as the question. */
 .control-mark {
   position: relative;
+  width: calc(var(--mark) * 0.6);
   min-height: var(--mark);
   color: var(--sun);
 }
+.control-mark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, currentColor 33.33%, transparent 33.33% 66.66%, currentColor 66.66%);
+}
 .control-mark svg {
   position: absolute;
-  top: 0;
-  left: calc(var(--mark) * -0.2);
-  width: var(--mark);
-  height: var(--mark);
+  inset: 0;
+  width: 100%;
+  height: auto;
+  margin: auto 0;
 }
+/* "Stopped" is three cells wide of its five. */
+.control-mark svg:first-child {
+  left: -33.33%;
+  width: 166.67%;
+}
+
 .control-prompt {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -291,7 +303,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   border-radius: 18px;
   background: var(--warning-surface);
   color: var(--foreground);
-  font-size: clamp(16px, 1.25vw, 22px);
+  font-size: clamp(16px, 1.4vw, 26px);
   line-height: 1.45;
 }
 .control-prompt > svg {
@@ -307,7 +319,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 }
 .control-title {
   margin-bottom: 0.4em;
-  font-size: clamp(22px, 2.3vw, 42px);
+  font-size: clamp(22px, 2.6vw, 48px);
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -323,7 +335,6 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   border-radius: 10px;
   background: var(--background);
   font-family: var(--font-plex-mono);
-  font-size: 0.92em;
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -336,6 +347,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 .control-prompt [data-when] {
   grid-area: 1 / 1;
   visibility: hidden;
+  text-wrap: pretty;
 }
 .control-answer {
   display: flex;
@@ -361,7 +373,10 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   border-radius: 10px;
   background: var(--card);
   font-weight: 600;
-  transition: background-color 0.15s ease-out, opacity 0.15s ease-out;
+  transition: background-color 0.15s ease-out;
+}
+.control-answer input:checked + span {
+  box-shadow: inset 0 0 0 3px var(--foreground);
 }
 .control-answer label:hover span {
   background: var(--accent);
@@ -386,27 +401,20 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.control-answer small {
-  font-size: 0.85em;
-}
 
 /* The answer moves the run: pause, stop, go. */
-.control-mark svg:not(:first-child),
-.control-ask:not(:has(:checked)) button[type="reset"],
-.control-ask:has(:checked) small {
+.control-ask:not(:has([value="denied"]:checked)) .control-mark svg:first-child,
+.control-ask:not(:has([value="approved"]:checked)) .control-mark svg:last-child,
+.control-ask:has(:checked) .control-mark::before {
   display: none;
+}
+.control-ask:not(:has(:checked)) button {
+  visibility: hidden;
 }
 .control-ask:not(:has(:checked)) [data-when="waiting"],
 .control-ask:has([value="denied"]:checked) [data-when="denied"],
 .control-ask:has([value="approved"]:checked) [data-when="approved"] {
   visibility: visible;
-}
-.control-ask:has(:checked) .control-mark svg:first-child {
-  display: none;
-}
-.control-ask:has([value="denied"]:checked) .control-mark svg:nth-child(2),
-.control-ask:has([value="approved"]:checked) .control-mark svg:nth-child(3) {
-  display: block;
 }
 
 /* The real controls stand in the sentences like words. */
@@ -461,20 +469,96 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 
 /* ---- Other screens ---- */
 
-@media (max-width: 1023px) {
-  .trip-in p {
-    display: none;
+/* No room on the road: these words stand beside it. */
+@media (max-width: 1100px) {
+  .trip-in {
+    position: relative;
   }
-}
-@media (max-width: 860px) {
-  .control-ask {
-    --mark: 260px;
-    grid-template-columns: minmax(0, 1fr);
+  .trip-in p {
+    position: absolute;
+    top: calc(100% + 14px);
+    left: 0;
+    max-width: none;
+    margin: 0;
+    color: var(--muted-foreground);
+  }
+  .trip-turn {
+    padding-top: calc(var(--lane) * 0.9);
+  }
+  .trip-note {
+    margin-top: calc(var(--lane) * 1.3);
   }
 }
 @media (max-width: 700px) {
+  .trip {
+    --lane: 66px;
+    --turn: 90px;
+    .section-title {
+      font-size: 12.3vw;
+    }
+  }
+  .trip-in {
+    gap: 8px;
+    padding-right: 52px;
+  }
+  .trip-in > svg {
+    display: none;
+  }
+  .trip-in input {
+    flex: 1;
+    font-family: inherit;
+    text-overflow: ellipsis;
+  }
+  .trip-in button {
+    padding: 0 0.95em;
+  }
+  .trip-in p {
+    right: calc(var(--lane) + 12px);
+  }
   .trip-turn {
     grid-template-columns: minmax(0, 1fr);
-    gap: 36px;
+    gap: 40px;
+    padding-top: 74px;
+  }
+  .trip-turn > div {
+    padding-right: calc(var(--lane) + 14px);
+  }
+  .trip-out span {
+    padding: 0.25em 0.55em;
+  }
+  .trip-out p:last-child {
+    position: absolute;
+    top: calc(100% + 12px);
+    left: calc(var(--head) + 8px);
+    width: 8.6em;
+    color: var(--muted-foreground);
+  }
+  .trip-zip {
+    right: calc(var(--lane) * 1.3);
+    align-items: end;
+    height: calc(var(--lane) * 2.5);
+    padding-bottom: 6px;
+  }
+  .trip-zip::after {
+    clip-path: polygon(20% 0, 80% 0, 80% 76%, 100% 76%, 50% 100%, 0 76%, 20% 76%);
+  }
+  .trip-note {
+    margin-top: calc(var(--lane) * 2.5 + 32px);
+  }
+  .control-ask {
+    --mark: 170px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .control-prompt,
+  .control-prompt > div {
+    display: block;
+  }
+  .control-ask:not(:has(:checked)) button {
+    display: none;
+  }
+  .control-prompt > svg {
+    float: left;
+    margin: 0 10px 0 0;
   }
 }
