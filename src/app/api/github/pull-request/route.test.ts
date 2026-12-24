@@ -216,7 +216,7 @@ describe("POST /api/github/pull-request/action", () => {
     expect((await act({ type: "cancelAutoMerge" })).status).toBe(200);
     const [on, off] = asked(GRAPHQL);
     expect(on.query).toContain("enablePullRequestAutoMerge");
-    expect(on.variables).toEqual({ id: "PR_1", method: "SQUASH", sha: HEAD });
+    expect(on.variables).toEqual({ id: "PR_1", mergeMethod: "SQUASH", sha: HEAD });
     expect(off.query).toContain("disablePullRequestAutoMerge");
   });
 

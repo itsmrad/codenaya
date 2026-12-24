@@ -241,10 +241,10 @@ export async function actOnPullRequest(
       return;
     case "autoMerge":
       await octokit.graphql(
-        `mutation ($id: ID!, $method: PullRequestMergeMethod!, $sha: GitObjectID!) {
-          enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $sha }) { clientMutationId }
+        `mutation ($id: ID!, $mergeMethod: PullRequestMergeMethod!, $sha: GitObjectID!) {
+          enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $mergeMethod, expectedHeadOid: $sha }) { clientMutationId }
         }`,
-        { id: pull.node_id, method: action.method.toUpperCase(), sha: action.headSha }
+        { id: pull.node_id, mergeMethod: action.method.toUpperCase(), sha: action.headSha }
       );
   }
 }
