@@ -43,6 +43,8 @@ export interface Outcome {
   stepState: Record<string, unknown>;
   /** URLs the AI gateway was asked to call. */
   inferenceUrls: string[];
+  /** The headers given with them, without the key's (Inngest adds it). */
+  inferenceHeaders: Array<Record<string, string>>;
   /** The request bodies sent with them. */
   inferenceBodies: unknown[];
   /** Which function invocation found each one: equal means requested together. */
@@ -90,6 +92,7 @@ export async function drive(
   const stepState: Record<string, unknown> = { ...initialStepState };
   const order: string[] = Object.keys(initialStepState);
   const inferenceUrls: string[] = [];
+  const inferenceHeaders: Outcome["inferenceHeaders"] = [];
   const inferenceBodies: unknown[] = [];
   const inferenceRequests: number[] = [];
   const assigned = new Map<string, number>();
@@ -100,6 +103,7 @@ export async function drive(
     finalType,
     stepState,
     inferenceUrls,
+    inferenceHeaders,
     inferenceBodies,
     inferenceRequests,
     inferenceResolvedAt,
@@ -158,7 +162,10 @@ export async function drive(
         if (assigned.has(found.id)) continue;
         assigned.set(found.id, inferenceRequests.length);
         inferenceResolvedAt.push(undefined);
-        inferenceUrls.push(found.opts?.url ?? "");
+        // Serialized, as Inngest gets them.
+        const { url = "", headers = {} } = JSON.parse(JSON.stringify(found.opts ?? {}));
+        inferenceUrls.push(url);
+        inferenceHeaders.push(headers);
         inferenceBodies.push(found.opts?.body);
         inferenceRequests.push(request);
       }

@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PLATFORM_PROVIDER_IDS } from "../src/features/ai-providers/platform";
 import { buildAgentKitModel } from "../src/features/ai-providers/server/agentkit-model";
 import {
+  MAX_REQUEST_BYTES,
   MODEL_RELAY_PATH,
   RELAY_CLAIM_HEADER,
   RELAY_CLAIM_TTL_MS,
   RELAY_FAILED,
   RELAY_REFUSED_STATUS,
   type RelayClaim,
+  relayFormat,
   signRelayClaim,
 } from "../src/features/ai-providers/server/relay-claim";
 import { MAX_HELD_BYTES } from "../src/features/ai-providers/server/stream-assembler";
@@ -23,10 +25,8 @@ import {
   HEADERS_WAIT_MS,
   HEARTBEAT_MS,
   MAX_OPEN_RELAYS,
-  MAX_REQUEST_BYTES,
   RENEW_MS,
   SLOT_TTL_MS,
-  relayFormat,
 } from "./modelRelay";
 import schema from "./schema";
 

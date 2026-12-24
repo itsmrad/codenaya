@@ -185,6 +185,30 @@ describe("reading the live text", () => {
   });
 });
 
+describe("clear", () => {
+  const clear = (s: Awaited<ReturnType<typeof setup>>, turn: number, attempt: number, internalKey = INTERNAL_KEY) =>
+    s.t.mutation(api.liveText.clear, { internalKey, messageId: s.messageId, turn, attempt });
+
+  test("drops the text of the attempt before, whose relay then stops", async () => {
+    const s = await setup();
+    await s.write("I will start", { turn: 0, attempt: 0 });
+    await clear(s, 0, 1);
+    expect(await s.live()).toMatchObject({ turn: 0, attempt: 1, start: 0, text: "" });
+    expect(await s.write("I will start with", { turn: 0, attempt: 0 })).toBe("stop");
+  });
+
+  test("leaves a newer turn and an ended reply alone, and answers only the internal key", async () => {
+    const s = await setup();
+    await s.write("Next, the page.", { turn: 1 });
+    await clear(s, 0, 3);
+    expect(await s.live()).toMatchObject({ turn: 1, text: "Next, the page." });
+    await expect(clear(s, 2, 0, "other")).rejects.toThrow("Invalid internal key");
+    await s.stop();
+    await clear(s, 1, 1);
+    expect(await s.rows()).toEqual([]);
+  });
+});
+
 describe("the ending", () => {
   const read = { id: "read", kind: "tool" as const, tool: "readFiles", status: "done" as const, startedAt: START, endedAt: START };
   const partial = (text: string, turn = 1) => ({ id: `partial-${turn}`, kind: "thinking", text, status: "done" });

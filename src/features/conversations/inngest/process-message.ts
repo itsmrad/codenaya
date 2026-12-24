@@ -59,6 +59,7 @@ import {
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
+import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
 import { forceToolCall, withoutToolCalls, withPromptCache } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
 import { costUsd, creditsForCost, usageOfResponse } from '@/features/billing/credits';
@@ -173,7 +174,7 @@ const modelReasoning = (raw?: string): string => {
 export const processMessage = inngest.createFunction(
   {
     id: "process-message",
-    middleware: [InferenceGateMiddleware],
+    middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a new message cancels the running one.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
@@ -201,7 +202,7 @@ export const processMessage = inngest.createFunction(
       }
     }
   },
-  async ({ event, step, runId, logger }) => {
+  async ({ event, step, runId, logger, attempt, maxAttempts }) => {
     const {
       messageId,
       conversationId,
@@ -875,19 +876,26 @@ export const processMessage = inngest.createFunction(
     // trusts, and anything holding the event key can send one.
     // The base prompt is the same for every run on the same framework, so runs share its cache.
     const codingModel = withPromptCache(runModel.coding(0.3), basePrompt);
+    // The run's own turns may be streamed, never on a user's key. Title, repair and workers use `runModel` directly.
+    const relayUrl = chatRelayUrl();
+    const relay = relayUrl && runModel.platformProvider
+      ? createRelayTurns({ relayUrl, internalKey, messageId, provider: runModel.platformProvider, attempt, maxAttempts })
+      : undefined;
+    const turnModel = relay?.model(codingModel) ?? codingModel;
 
     // Create the coding agent with file tools
     const agentOptions: Parameters<typeof createAgent>[0] = {
       name: "codenaya",
       description: "An expert AI coding assistant",
       system: systemPrompt,
-      model: codingModel,
+      model: turnModel,
       // Plan mode is enforced here, not just asked for in the prompt.
       tools: planMode
         ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name))
         : tools,
       lifecycle: {
-        onStart: async ({ agent, prompt, history }) => {
+        onStart: async ({ agent, prompt, history, network }) => {
+          relay?.startTurn(network?.state.results.length ?? 0);
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
           await recordSteps("record-turn-start", () => [turnHeartbeat(Date.now())], false);
@@ -1033,13 +1041,13 @@ export const processMessage = inngest.createFunction(
     const summaryAgent = createAgent({
       ...agentOptions,
       name: SUMMARY_AGENT_NAME,
-      model: withoutToolCalls(codingModel),
+      model: withoutToolCalls(turnModel),
     });
     // Swarm mode's forced turn: the same agent, made to call delegateTasks.
     const delegateAgent = swarm.catchDelegation(refuseUnknownTools(createAgent({
       ...agentOptions,
       name: SWARM_DELEGATE_AGENT_NAME,
-      model: forceToolCall(codingModel, "delegateTasks"),
+      model: forceToolCall(turnModel, "delegateTasks"),
     }), admittedMcpNames));
 
     const network = createNetwork({
@@ -1124,9 +1132,8 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      result = await gate.run(() => network.run(
-        starterNote ? `${request}\n\n${starterNote}` : request,
-      ));
+      const runNetwork = () => network.run(starterNote ? `${request}\n\n${starterNote}` : request);
+      result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork());
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
       if (error instanceof AccessUnconfirmedError) {
@@ -1142,6 +1149,7 @@ export const processMessage = inngest.createFunction(
         }));
         return { success: false, messageId, conversationId };
       }
+      if (isRelayFailure(error)) throw new NonRetriableError(error.message);
       return await endRunOnKeyRejection(error);
     }
 
