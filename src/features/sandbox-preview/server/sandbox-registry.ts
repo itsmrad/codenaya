@@ -127,7 +127,8 @@ export const getOwnedSandbox = async (
     }
 
     owned = { sandbox, userId: ownerId };
-    remember(key, sandbox, { ...known, userId: ownerId });
+    // Read again: a boot that ended meanwhile took its reinstall with it.
+    remember(key, sandbox, { ...sandboxes.get(key), userId: ownerId });
   }
 
   return owned.userId === userId ? owned.sandbox : null;

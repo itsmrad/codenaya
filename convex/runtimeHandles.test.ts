@@ -209,6 +209,18 @@ describe("runtime admission fence", () => {
     expect(await revoked()).toHaveLength(21);
   });
 
+  test("another connection's failed kills don't use up this one's room, whichever id sorts first", async () => {
+    const { t } = await setup();
+    const record = (sandboxId: string) => t.mutation(api.runtimeHandles.recordUnkilled, { internalKey: INTERNAL_KEY, sandboxId });
+    for (let i = 0; i < 20; i++) {
+      await record(`e2b~conn1:sbx_${i}`);
+      await record(`e2b~conn3:sbx_${i}`);
+    }
+    await record("e2b~conn2:sbx");
+    const all = await t.run((ctx) => ctx.db.query("runtimeHandles").collect());
+    expect(all.map(({ sandboxId }) => sandboxId)).toContain("e2b~conn2:sbx");
+  });
+
   test("live previews don't use up a connection's room for failed kills", async () => {
     const { t, projectId, revoked } = await setup();
     await t.run(async (ctx) => {
