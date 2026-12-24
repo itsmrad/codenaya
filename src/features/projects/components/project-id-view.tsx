@@ -59,7 +59,6 @@ import { ACCOUNT_SETTINGS_URL } from "@/features/settings/nav";
 
 import { FileExplorer } from "./file-explorer";
 import { UploadConflictDialog, UploadProgressPanel } from "./file-explorer/upload-panel";
-import { SourceControlPane } from "./source-control-pane";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, underlineTabClassName } from "@/components/ui/tabs";
@@ -68,7 +67,6 @@ import { ExportPopover } from "./export-popover";
 import { PreviewView } from "./preview-view";
 import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
-import { EnvVarsDialog } from "./env-vars-dialog";
 import { useDownloadZip } from "../hooks/use-download-zip";
 import { useLinkedChat } from "../hooks/use-linked-chat";
 import { usePaneShare } from "../hooks/use-pane-share";
@@ -79,6 +77,7 @@ import { useFiles } from "../hooks/use-files";
 import { useFileUpload } from "../hooks/use-file-upload";
 import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useBuildSignals } from "@/hooks/use-build-signals";
+import { useOpenedOnce } from "@/hooks/use-opened-once";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
 import { DeleteProjectDialog, ProjectActionsMenu } from "./project-actions";
@@ -86,7 +85,6 @@ import { PublishDialog } from "@/features/showcase/components/publish-dialog";
 import { PublishedMenu } from "@/features/showcase/components/published-menu";
 import { useIsProjectPublished } from "@/features/showcase/hooks/use-showcase";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
-import { ProjectSkillsDialog } from "@/features/skills/components/project-skills-panel";
 import { ReportProblemDialog } from "@/features/feedback/components/report-problem-dialog";
 import {
   type IdeView,
@@ -99,6 +97,16 @@ import { useWorkspaceMode } from "@/features/settings/hooks/use-workspace-mode";
 
 const EditorView = dynamic(
   () => import("@/features/editor/components/editor-view").then((mod) => mod.EditorView),
+  { ssr: false },
+);
+// These stay out of the project page until they are opened.
+const SourceControlPane = dynamic(
+  () => import("./source-control-pane").then((mod) => mod.SourceControlPane),
+  { ssr: false },
+);
+const EnvVarsDialog = dynamic(() => import("./env-vars-dialog").then((mod) => mod.EnvVarsDialog), { ssr: false });
+const ProjectSkillsDialog = dynamic(
+  () => import("@/features/skills/components/project-skills-panel").then((mod) => mod.ProjectSkillsDialog),
   { ssr: false },
 );
 
@@ -301,6 +309,7 @@ export const ProjectIdView = ({
   const [explorerView, setExplorerView] = useState("files");
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
+  const skillsDialogOpened = useOpenedOnce(skillsDialogOpen);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
@@ -329,6 +338,7 @@ export const ProjectIdView = ({
   const rename = useProjectRename(project);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [envVarsOpen, setEnvVarsOpen] = useState(false);
+  const envVarsOpened = useOpenedOnce(envVarsOpen);
   const zipExport = useDownloadZip(projectId);
   const { isHidden: isChatHidden, setHidden: setChatHidden } = useChatPanelStore();
   const explorerPane = usePaneShare(projectId, "explorerShare", [DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]);
@@ -385,16 +395,20 @@ export const ProjectIdView = ({
         projectId={projectId}
         projectName={project?.name ?? ""}
       />
-      <ProjectSkillsDialog
-        projectId={projectId}
-        open={skillsDialogOpen}
-        onOpenChange={setSkillsDialogOpen}
-      />
-      <EnvVarsDialog
-        projectId={projectId}
-        open={envVarsOpen}
-        onOpenChange={setEnvVarsOpen}
-      />
+      {skillsDialogOpened && (
+        <ProjectSkillsDialog
+          projectId={projectId}
+          open={skillsDialogOpen}
+          onOpenChange={setSkillsDialogOpen}
+        />
+      )}
+      {envVarsOpened && (
+        <EnvVarsDialog
+          projectId={projectId}
+          open={envVarsOpen}
+          onOpenChange={setEnvVarsOpen}
+        />
+      )}
       {uploads.conflict && (
         <UploadConflictDialog
           name={uploads.conflict.name}
