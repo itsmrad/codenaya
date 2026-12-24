@@ -185,6 +185,7 @@ async function runJob({ data, before, crashAfter }: { data?: TemplateBuildJob; b
       }
     },
     sleep: async (_id, time) => {
+      if (steps.length > 100) throw new Error("the job doesn't end");
       vi.advanceTimersByTime(Number.parseInt(time) * 1000);
       await runDue();
     },
@@ -247,6 +248,7 @@ beforeEach(async () => {
     const { host, pathname } = new URL(request.url);
     const [route, key] = [`${request.method} ${pathname}`, request.headers.get("X-API-KEY")];
     const body = await request.text();
+    if (request.signal.aborted) throw request.signal.reason;
     requests.push({ route, host, key, authorization: request.headers.get("Authorization"), body });
     const response = intercept(route, key ?? "") ?? serve(route, key, body);
     if (lostAnswers.delete(route.replace(/(template|build|sbx)\d+/g, "$1"))) throw new TypeError("fetch failed", { cause: new Error(`${key}`) });
@@ -426,8 +428,13 @@ describe("a crash never starts a second build", () => {
     expect(await shown()).toEqual(failed("provider_unreachable"));
 
     intercept = () => {};
+    // The saved build, also when the user started another one in the template meanwhile.
+    const [, { builds }] = templatesOn("e2b_key_a")[0];
+    builds.push({ id: "theirs", startedAt: 0, result: "ready", createdAt: "9" });
     expect(await press()).toBe("started");
     await runJob();
+    expect((await rowOf(alices))?.template?.buildId).toBe(builds[0].id);
+    builds.pop();
     await isBuiltOnce();
   });
 });
@@ -637,6 +644,14 @@ describe("failures", () => {
     await runJob();
     expect(isFirst).toBe(false);
     expect(await shown()).toEqual(READY);
+  });
+
+  it("gives up on a request that E2B leaves unanswered for 30 s", async () => {
+    await press();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")));
+    await runJob();
+    expect(new Set(timeout.mock.calls.flat())).toEqual(new Set([30_000]));
+    expect(await shown()).toEqual(failed("provider_unreachable"));
   });
 
   it("refuses to send anything while our E2B_ACCESS_TOKEN is set, which the SDK would add", async () => {

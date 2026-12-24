@@ -1,6 +1,7 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
+import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
@@ -391,6 +392,35 @@ describe("removal", () => {
     expect((await row(bobs))?.removingAt).toBeUndefined();
     // A connection test that was still running can't add a row nobody would remove.
     await expect(connect()).rejects.toMatchObject(code("NOT_FOUND"));
+  });
+});
+
+describe("template builds", () => {
+  const begin = { internalKey, userId: ALICE, ...ATTEMPT };
+
+  test("an attempt that ended can't be written to, so a late job makes nothing ready", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    const write = (change: FunctionArgs<typeof api.sandboxConnections.updateTemplateBuild>["change"]) =>
+      t.mutation(api.sandboxConnections.updateTemplateBuild, { internalKey, userId: ALICE, connectionId, ...TESTING, change });
+    await t.mutation(api.sandboxConnections.beginTemplateBuild, { ...begin, connectionId });
+    expect(await write({ to: "created", templateId: "t1", buildId: "b1" })).toBe(true);
+    await t.mutation(internal.sandboxConnections.expireTemplateBuild, { connectionId, attemptId: ATTEMPT.attemptId });
+    expect(await write({ to: "ready" })).toBe(false);
+    expect(await row(connectionId)).toMatchObject({ templateBuild: { state: "failed", errorCode: "timed_out" } });
+    expect((await row(connectionId))?.template).toBeUndefined();
+  });
+
+  test("a new recipe doesn't take over an earlier recipe's build", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", connectionId, {
+      templateBuild: { attemptId: "old", name: "old", recipeVersion: 0, templateId: "t0", buildId: "b0", state: "failed", step: "building", expiresAt: 0 },
+    }));
+    await t.mutation(api.sandboxConnections.beginTemplateBuild, { ...begin, connectionId });
+    const build = (await row(connectionId))?.templateBuild;
+    expect(build).toMatchObject({ name: ATTEMPT.name, recipeVersion: 1 });
+    expect(build?.buildId).toBeUndefined();
   });
 });
 
