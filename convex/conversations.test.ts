@@ -234,6 +234,56 @@ describe("conversations.getByProject", () => {
   });
 });
 
+describe("replaced messages", () => {
+  /** `count` messages, user and assistant in turn, named m0, m1, …; those in `replaced` have been replaced. */
+  const seedThread = async (t: T, count: number, replaced: number[] = []) => {
+    const ids = await seedProject(t);
+    const messageIds = await t.run(async (ctx) => {
+      const inserted: Id<"messages">[] = [];
+      for (let i = 0; i < count; i++) {
+        inserted.push(await ctx.db.insert("messages", {
+          ...ids, role: i % 2 ? "assistant" : "user", content: `m${i}`, ...(replaced.includes(i) ? { replacedAt: 1 } : {}),
+        }));
+      }
+      return inserted;
+    });
+    return { ...ids, messageIds };
+  };
+  const contents = (messages: { content: string }[]) => messages.map(({ content }) => content);
+
+  test("getMessages returns the newest 500 rows that were never replaced, oldest first", async () => {
+    const { t, alice } = setup();
+    const { conversationId } = await seedThread(t, 503);
+    const all = Array.from({ length: 503 }, (_, i) => `m${i}`);
+    expect(contents(await alice.query(api.conversations.getMessages, { conversationId }))).toEqual(all.slice(-500));
+  });
+
+  test("getMessages skips replaced rows and keeps an added message before its reply", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId, messageIds } = await seedThread(t, 6, [2, 3]);
+    await t.run(async (ctx) => {
+      const added = { conversationId, projectId, role: "user" as const };
+      await ctx.db.insert("messages", { ...added, content: "added", steeredInto: messageIds[5] });
+      await ctx.db.insert("messages", { ...added, content: "added, replaced", steeredInto: messageIds[3], replacedAt: 1 });
+    });
+    expect(contents(await alice.query(api.conversations.getMessages, { conversationId })))
+      .toEqual(["m0", "m1", "m4", "added", "m5"]);
+  });
+
+  test("olderRequests returns at most 50 of the user's own requests before a time, oldest first", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "key");
+    const { t } = setup();
+    const { conversationId, messageIds } = await seedThread(t, 110, [106]);
+    const before = (await t.run((ctx) => ctx.db.get("messages", messageIds[108])))!._creationTime;
+    const older = (internalKey: string) => t.query(api.conversations.olderRequests, { internalKey, conversationId, before });
+
+    // m108 is the first one not older, m106 was replaced.
+    const requests = Array.from({ length: 53 }, (_, i) => `m${i * 2}`);
+    expect(contents(await older("key"))).toEqual(requests.slice(-50));
+    await expect(older("wrong")).rejects.toThrow("Invalid internal key");
+  });
+});
+
 describe("ownership (#354)", () => {
   test("every function refuses another user with FORBIDDEN", async () => {
     const { t, bob } = setup();
@@ -367,7 +417,7 @@ describe("conversations.listRecent", () => {
     await expect(t.query(api.conversations.listRecent, {})).rejects.toThrow();
   });
 
-  test("leaves out archived and deleting projects, bots' chats and untouched new ones", async () => {
+  test("leaves out archived and deleting projects, bots', archived and untouched new chats", async () => {
     const { t, alice } = setup();
     for (const fields of [{ archivedAt: 1 }, { deletingAt: 1 }]) {
       const gone = await addProject(t, "Gone", 50, fields);
@@ -381,6 +431,8 @@ describe("conversations.listRecent", () => {
       }),
     );
     await addChat(t, shop, "Bot's chat", 40, botId);
+    const putAway = await addChat(t, shop, "Put away", 35);
+    await t.run((ctx) => ctx.db.patch("conversations", putAway, { archivedAt: 1 }));
     await addChat(t, shop, "New conversation", 30);
     const untitled = await addChat(t, shop, "New conversation", 20);
     await addRun(t, shop, untitled);

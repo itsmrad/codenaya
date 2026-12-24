@@ -201,7 +201,7 @@ const SCENES = {
     const { paint, hour, between } = p;
     sky(p, 130);
     const [middle, base, size] = [between(58, 86), between(62, 68), between(42, 52)];
-    // A heap on a flat foot: high puffs first, so the low ones stand in front, each with its own light.
+    // A heap: high puffs first, so the low ones stand in front and hang round and uneven under it, each with its own light.
     const heap = Array.from({ length: 90 }, (_, i) => {
       const u = between(-1, 1);
       const r = size * between(0.09, 0.2) * (1 - 0.35 * abs(u));
@@ -212,7 +212,7 @@ const SCENES = {
       paint((x, y) => {
         const [dx, dy] = [(x - a) / r, (y - b) / r];
         const q = dx * dx + dy * dy;
-        return y <= base && q < 1 && [hour.cloud, 0.12 + (0.62 * (base - y)) / size - 0.15 * dx - 0.26 * dy + 0.1 * sqrt(1 - q)];
+        return q < 1 && [hour.cloud, 0.12 + (0.62 * (base - y)) / size - 0.15 * dx - 0.26 * dy + 0.1 * sqrt(1 - q)];
       }, a - r, b - r, a + r + 1, b + r + 1);
     }
     hill(p, p.ridge(77, 3, 120), 0.72, 0.3, 16);

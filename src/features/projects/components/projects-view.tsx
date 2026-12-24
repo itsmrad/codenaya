@@ -61,6 +61,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const handoff = useSyncExternalStore(subscribeProjectHandoff, getProjectHandoff, getServerProjectHandoff);
   const generation = useSyncExternalStore(subscribeProjectHandoff, getProjectGeneration, getServerProjectGeneration);
   const didResume = useRef(false);
+  const composerRef = useRef<HTMLDivElement>(null);
   const createProjectRef = useRef(createProject);
   useEffect(() => {
     createProjectRef.current = createProject;
@@ -187,7 +188,13 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       <Kbd className="max-lg:hidden">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
     </button>
   );
-  const checklist = <FirstRunChecklist projects={allProjects} />;
+  // Not when every project is archived: their steps say nothing about a first visit.
+  const checklist = allProjects && (firstRun || allProjects.length > 0) && (
+    <FirstRunChecklist
+      projects={allProjects}
+      onCreate={() => composerRef.current?.querySelector("textarea")?.focus()}
+    />
+  );
   const templates = (
     <StarterTemplates
       title="Start from a template"
@@ -225,11 +232,11 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           {firstRun && (["day", "night"] as const).map((hour) => (
             <picture key={hour} className={cn("absolute inset-0 -z-10", hour === "day" ? "dark:hidden" : "hidden dark:block")}>
               {/* As in the hero, each width has the drawing whose sun and cypresses stand clear of the box. */}
-              <source media="(width < 40rem)" srcSet={`/landing/phone-${hour}.webp`} />
-              <source media="(width < 64rem)" srcSet={`/landing/t1024-${hour}.webp`} />
+              <source media="(width < 40rem)" srcSet={`/landing/v2/phone-${hour}.webp`} />
+              <source media="(width < 64rem)" srcSet={`/landing/v2/t1024-${hour}.webp`} />
               {/* A plain img, lazy, so only the shown theme's drawing is fetched. */}
               <img
-                src={`/landing/d1440-${hour}.webp`}
+                src={`/landing/v2/d1440-${hour}.webp`}
                 alt=""
                 loading="lazy"
                 className="size-full object-cover object-top min-[480px]:object-[0_14%] sm:object-none sm:object-[100%_24%] sm:[image-rendering:pixelated] lg:object-[100%_12%]"
@@ -244,7 +251,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           >
             What will <span className={firstRun ? "block" : "lg:block"}>you build?</span>
           </h2>
-          <div className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
+          <div ref={composerRef} className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
           {!firstRun && (
             <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">
               {importLink}
@@ -258,7 +265,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         </section>
         {firstRun ? (
           <div className="space-y-12">
-            {importLink}
+            <div className="space-y-6">
+              {importLink}
+              {checklist}
+            </div>
             {templates}
             <CommunityRail />
           </div>

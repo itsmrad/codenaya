@@ -25,6 +25,7 @@ const PROJECT_TABLES = [
   "runLive",
   "runText",
   "openModelCalls",
+  "runQuestions",
   "projectEnvVars",
   "skills",
   "projectSkillSettings",
@@ -99,6 +100,10 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
     await ctx.db.insert("openModelCalls", {
       messageId, projectId, source: "platform", inputTokens: 1, cacheReadTokens: 0, inputUsd: 0, outputUsdPerMTok: 1, startedAt: now,
       before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    });
+    await ctx.db.insert("runQuestions", {
+      projectId, conversationId, messageId, ownerId, invocationId: "call_1", question: "Which colour?",
+      options: [{ id: "blue", label: "Blue" }], status: "pending", expiresAt: now,
     });
     await ctx.db.insert("projectEnvVars", {
       projectId,

@@ -6,6 +6,7 @@ import { verifyAuth } from "./auth";
 import { withImageUrls } from "./chatImages";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
+import { validateInternalKey } from "./internalKey";
 import { readRun } from "./messageSteps";
 import { getOwnedProject } from "./projects";
 import { messageStepValidator } from "./schema";
@@ -17,6 +18,9 @@ const MAX_CONVERSATIONS_LISTED = 200;
 
 /** Newest messages shown in one conversation (#53). */
 const MAX_MESSAGES_LISTED = 500;
+
+/** Most requests `olderRequests` returns as agent context. */
+const MAX_OLDER_REQUESTS = 50;
 
 /** Last edited projects `listRecent` reads, and those of them it takes chats from. */
 const MAX_RECENT_PROJECTS_READ = 30;
@@ -93,7 +97,7 @@ export const getByProject = query({
 
 /**
  * The dashboard's recent chats, those that need the owner first (see
- * recent-chats.ts). A bot's chats are left out, and so are untouched new ones.
+ * recent-chats.ts). Left out: a bot's chats, archived ones and untouched new ones.
  * Runs again when one of these chats, or a run, question or paused message in
  * its project, starts or ends: never while a reply is written, whose steps and
  * text have their own tables. A query isn't rerun as time passes, so the page
@@ -142,7 +146,9 @@ export const listRecent = query({
       projects.map(async ({ _id: projectId, name: projectName }) => {
         const conversations = await ctx.db
           .query("conversations")
-          .withIndex("by_projectId_and_botId_and_updatedAt", (q) => q.eq("projectId", projectId).eq("botId", undefined))
+          .withIndex("by_projectId_and_botId_and_archivedAt_and_updatedAt", (q) =>
+            q.eq("projectId", projectId).eq("botId", undefined).eq("archivedAt", undefined),
+          )
           .order("desc")
           .take(MAX_RECENT_CHATS);
         // Still empty: a reply gets its text when it ends.
@@ -200,13 +206,49 @@ export const getMessages = query({
 
     const messages = await ctx.db
       .query("messages")
-      .withIndex("by_conversation", (q) =>
-        q.eq("conversationId", args.conversationId)
+      .withIndex("by_conversationId_and_replacedAt", (q) =>
+        q.eq("conversationId", args.conversationId).eq("replacedAt", undefined)
       )
       .order("desc")
       .take(MAX_MESSAGES_LISTED);
 
     return await withImageUrls(ctx, inReadingOrder(messages.reverse()));
+  },
+});
+
+/**
+ * The user's newest requests created before `before`, oldest first, for the
+ * agent's memory of what its recent messages no longer hold. Replaced ones are left out.
+ */
+export const olderRequests = query({
+  args: {
+    internalKey: v.string(),
+    conversationId: v.id("conversations"),
+    before: v.number(),
+  },
+  returns: v.array(v.object({
+    _id: v.id("messages"),
+    _creationTime: v.number(),
+    content: v.string(),
+    steeredInto: v.optional(v.id("messages")),
+  })),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+
+    const requests = await ctx.db
+      .query("messages")
+      .withIndex("by_conversationId_and_role_and_replacedAt", (q) =>
+        q
+          .eq("conversationId", args.conversationId)
+          .eq("role", "user")
+          .eq("replacedAt", undefined)
+          .lt("_creationTime", args.before)
+      )
+      .order("desc")
+      .take(MAX_OLDER_REQUESTS);
+    return requests
+      .reverse()
+      .map(({ _id, _creationTime, content, steeredInto }) => ({ _id, _creationTime, content, steeredInto }));
   },
 });
 

@@ -38,9 +38,14 @@
  *
  * ## Failure direction
  *
- * Every unexpected outcome denies the call. A gate that fails open would be worse
+ * Every unexpected outcome stops the call. A gate that fails open would be worse
  * than no gate at all: it would create the appearance of review while allowing
  * unreviewed mutations against the user's real infrastructure.
+ *
+ * An answer that cannot be read is not a "no", though. The body also replays long
+ * after the call ran, and a denial there would tell the model that a change it
+ * made never happened. So past the deadline a failed read is retried as a step,
+ * and thrown when that fails too.
  */
 
 import { createHash } from "node:crypto";
@@ -213,8 +218,8 @@ export interface RequestApprovalOptions {
 /**
  * Ask the user to approve one destructive tool call, and wait for the answer.
  *
- * Resolves rather than throws in every case, so a gate failure surfaces to the
- * model as a refusal it can explain rather than as a crashed run.
+ * A gate failure resolves as a refusal the model can explain. Only an answer that
+ * cannot be read after the deadline throws: see "Failure direction" above.
  */
 export async function requestApproval(
   options: RequestApprovalOptions,
@@ -297,7 +302,14 @@ export async function requestApproval(
       // A transient read failure should not deny outright — the user may already
       // have approved. Keep polling until the deadline.
       console.warn("[mcp/approval] approval read failed, retrying", error);
-      row = undefined as unknown as ApprovalRow | null;
+      if (now() < deadline) {
+        row = undefined as unknown as ApprovalRow | null;
+      } else if (runner) {
+        // Durable, because the caller turns a plain throw into a tool result.
+        row = await runner.run("approval:confirm", () => transport.read(approvalId));
+      } else {
+        throw error;
+      }
     }
 
     if (row !== undefined) {
@@ -325,9 +337,9 @@ export async function requestApproval(
           reason: "the approval request expired",
         });
       }
-    }
 
-    if (now() >= deadline) break;
+      if (now() >= deadline) break;
+    }
 
     if (runner) {
       await runner.sleep(`approval:wait:${attempt}`, interval);

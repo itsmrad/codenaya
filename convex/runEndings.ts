@@ -16,6 +16,12 @@ import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 const MAX_CLEANED = 32_000;
 
 /**
+ * Newest approvals `endRun` looks through. A run waits on one at a time, so the
+ * open one is the newest; one missed here still can't be approved or claimed.
+ */
+const MAX_APPROVALS_CLOSED = 20;
+
+/**
  * The step that keeps the text a run left unfinished, or none when the ended
  * reply already shows it. A run that answered can still end as an error
  * (stuck, build not verified): then the text is its content. A turn recorded
@@ -46,6 +52,7 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * unfinished becomes a step, never content, so it stays out of the next prompt.
  * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * After a person's run that did not succeed, the messages waiting for it wait for the person (ADR 0020).
+ * An approval it still waited for expires, so nobody is asked about a run that is over.
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
@@ -79,6 +86,15 @@ export async function endRun(
   });
   if (live) await ctx.db.delete("runLive", live._id);
   if (text) await ctx.db.delete("runText", text._id);
+  const approvals = await ctx.db
+    .query("mcpApprovals")
+    .withIndex("by_message", (q) => q.eq("messageId", message._id))
+    .order("desc")
+    .take(MAX_APPROVALS_CLOSED);
+  for (const approval of approvals) {
+    if (approval.status !== "pending") continue;
+    await ctx.db.patch("mcpApprovals", approval._id, { status: "expired", resolvedAt: Date.now() });
+  }
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
 }
