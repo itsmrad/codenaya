@@ -833,7 +833,7 @@ export const processMessage = inngest.createFunction(
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
-      envVarsPromptSection(envVarNames, !policy && !planMode),
+      envVarsPromptSection(envVarNames, !policy),
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
       planMode ? PLAN_MODE_PROMPT : "",
