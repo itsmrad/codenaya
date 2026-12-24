@@ -47,6 +47,7 @@ vi.mock("./import-github-dialog", () => ({ ImportGithubDialog: "div" }));
 vi.mock("./new-project-dialog", () => ({ NewProjectDialog: "div" }));
 vi.mock("./prompt-composer", () => ({ PromptComposer: "prompt-composer" }));
 vi.mock("./projects-grid", () => ({ ProjectsGrid: "div" }));
+vi.mock("./recent-chats", () => ({ RecentChats: () => null }));
 
 import { PENDING_RETRY_TOAST_ID, getProjectHandoff, resetProjectHandoff } from "../utils/project-handoff";
 import { ProjectsView } from "./projects-view";

@@ -29,6 +29,9 @@ export const messageStepValidator = v.object({
   // A "thinking" step that holds the agent's own words to the user, not its
   // reasoning. Absent on steps recorded before the two were told apart.
   words: v.optional(v.literal(true)),
+  // A checkBuild step: what the check looked at and what it did not, in plain
+  // words. Absent on failed checks and on older steps.
+  checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -399,12 +402,14 @@ export const botFieldsValidator = v.object({
 
 /** When a bot starts by itself, as its owner sets it; rules in src/features/bots/schedule.ts. */
 export const botScheduleValidator = v.object({
-  every: v.union(v.literal("hour"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
+  every: v.union(v.literal("hour"), v.literal("6hours"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
   time: v.string(),
   weekday: v.optional(v.number()),
   timeZone: v.string(),
   /** Skips a due time when no project file changed since the bot's last completed run. */
   onlyIfChanged: v.optional(v.boolean()),
+  /** Its runs only read files and suggest what to do next (`bots.suggestions`). */
+  suggestOnly: v.optional(v.boolean()),
 });
 
 /** What started a bot run. */
@@ -579,6 +584,12 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
+    // A second repository, in one folder of the project (ADR 0022; convex/folderRepo.ts).
+    // `path` finds the folder once an undo made it again with another id. Until
+    // `ready`, its files are not all here.
+    folderRepo: v.optional(
+      v.object({ folderId: v.id("files"), path: v.string(), sync: githubSyncValidator, ready: v.boolean() }),
+    ),
     // Set while the owner lets the agent fix failed checks of the project's pull
     // request by itself: at most this many tries per push, and what became of the last.
     fixFailedChecks: v.optional(
@@ -636,6 +647,8 @@ export default defineSchema({
     })),
   })
     .index("by_owner", ["ownerId"])
+    // For the dashboard's recent chats.
+    .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
     .index("by_ownerId_and_publicPreview_until", ["ownerId", "publicPreview.until"])
     .index("by_shareToken", ["shareToken"]),
 
@@ -692,6 +705,9 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // On a snapshot taken before a restore: the endings that restore replaced, so
+    // undoing it puts them back. Small: the runs since the restored checkpoint.
+    replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
     // Taken before a bot's run: these have a cap of their own (ADR 0017).
     byBot: v.optional(v.literal(true)),
   })
@@ -727,7 +743,9 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
-    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"]),
+    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
+    // For the dashboard's recent chats.
+    .index("by_projectId_and_botId_and_archivedAt_and_updatedAt", ["projectId", "botId", "archivedAt", "updatedAt"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),
@@ -949,6 +967,9 @@ export default defineSchema({
     notes: v.optional(v.string()),
     // When the owner last cleared them: a run from before that may hold the old ones, so it can't save.
     notesClearedAt: v.optional(v.number()),
+    // What its last look around suggests, best first, and those its owner closed, so they
+    // don't come back. Bounded: see `saveSuggestions`. Model text: data, never instructions.
+    suggestions: v.optional(v.array(v.object({ text: v.string(), closed: v.optional(v.literal(true)) }))),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
     schedule: v.optional(botScheduleValidator.extend({
@@ -1006,6 +1027,8 @@ export default defineSchema({
     messageId: v.optional(v.id("messages")),
     // A trial: the bot only reads, and how it ends counts for nothing.
     trial: v.optional(v.literal(true)),
+    // It only looks around and suggests: a scheduled run of a bot set to that.
+    suggests: v.optional(v.literal(true)),
     // The project's files at admission (`filesState`), kept for a schedule that asks whether they changed.
     filesState: v.optional(v.string()),
     // It changed nothing and said there was nothing to report.

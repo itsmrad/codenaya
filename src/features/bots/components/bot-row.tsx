@@ -24,6 +24,7 @@ import { BOTS_OFF_ID, BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf
 import { BotEvents } from "./bot-events";
 import { BotNotes } from "./bot-notes";
 import { ScheduleStatus } from "./bot-schedule";
+import { BotSuggestions } from "./bot-suggestions";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
 
@@ -197,6 +198,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
       </div>
 
       <ScheduleStatus bot={bot} />
+      <BotSuggestions bot={bot} />
 
       {handoffsPaused(bot) && (
         <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warning-surface px-3 py-2">

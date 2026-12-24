@@ -55,7 +55,7 @@ import {
 import { PreviewFrame, PreviewZoomItems } from "@/features/sandbox-preview/components/preview-zoom";
 import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
-import { buildFlatFileList, hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
+import { buildFlatFileList, hasRootPackageJson, hasStarterPage } from "@/features/sandbox-preview/utils/file-tree";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
@@ -604,12 +604,14 @@ export const PreviewView = ({
   }, [needsSandboxReload, requestedEngine, pathname, searchParams]);
 
   const isLoading = status === "booting" || status === "installing";
-  // The build card covers the preview until the pre-warmed sandbox is running;
-  // then the app shows and fills in through HMR under a slim bar (#337). Once
+  // The build card covers the preview until the pre-warmed sandbox is running
+  // and the agent has replaced the starter's empty page; then the app shows and
+  // fills in through HMR under a slim bar (#337). Once
   // the half-written app breaks, the card covers it again until the run ends,
   // so its errors neither show nor flicker as files land (#486). A failed boot
   // shows its error under the bar instead of hiding behind the card.
   const firstBuildRun = firstBuild && activeRun ? activeRun : null;
+  const starterPage = useMemo(() => hasStarterPage(files ?? []), [files]);
   const [brokenDuringBuild, setBrokenDuringBuild] = useState(false);
   if (brokenDuringBuild && !firstBuildRun) setBrokenDuringBuild(false);
   if (!brokenDuringBuild && firstBuildRun && appError) setBrokenDuringBuild(true);
@@ -618,7 +620,7 @@ export const PreviewView = ({
     buildingRun &&
     status !== "error" &&
     !ended &&
-    (coveringTransientError || status !== "running" || !previewUrl || brokenDuringBuild) ? (
+    (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
       <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
   const stillBuilding =

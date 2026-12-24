@@ -180,7 +180,7 @@ test.describe("first build auto-opens the preview", () => {
         await build.run.complete();
         await expect(previewTab).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
         await expect(iframe).toBeVisible();
-        await expect(page.getByRole("status", { name: "Building your app" })).toBeHidden();
+        await expect(page.getByRole("status", { name: "Agents at work" })).toBeHidden();
         await expect(stillBuilding).toBeHidden();
         await page.screenshot({ path: testInfo.outputPath(`auto-opened-${device}.png`) });
 
@@ -223,7 +223,7 @@ test.describe("first build auto-opens the preview", () => {
       try {
         await page.clock.install();
         await page.goto(`/projects/${build.projectId}`);
-        await expect(page.getByRole("status", { name: "Building your app" })).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible({ timeout: 60_000 });
         await page.clock.pauseAt(Date.now() + 1_000);
         expect(await page.evaluate(() => document.visibilityState)).toBe("visible");
         await build.writePackageJson();
@@ -292,7 +292,7 @@ test.describe("first build auto-opens the preview", () => {
       await page.clock.install();
       await page.goto(`/projects/${build.projectId}`);
       // package.json must land after the page sees a first build, or nothing boots the preview.
-      await expect(page.getByRole("status", { name: "Building your app" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible({ timeout: 60_000 });
       await page.clock.pauseAt(Date.now() + 1_000);
       await build.writePackageJson();
       const app = page.frameLocator('iframe[title="Preview"]').getByRole("heading");
@@ -345,7 +345,7 @@ test.describe("first build auto-opens the preview", () => {
 
     try {
       await page.goto(`/projects/${build.projectId}`);
-      await expect(page.getByRole("status", { name: "Building your app" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible({ timeout: 60_000 });
       await build.writePackageJson();
       await expect.poll(() => sandbox.boots, { timeout: 30_000 }).toBe(1);
       // The run ends mid-boot: nothing to reload yet.
@@ -373,7 +373,7 @@ test.describe("first build auto-opens the preview", () => {
       // round trips can't stretch the gap between writes past the window.
       await page.clock.install();
       await page.goto(`/projects/${build.projectId}`);
-      const card = page.getByRole("status", { name: "Building your app" });
+      const card = page.getByRole("status", { name: "Agents at work" });
       await expect(card).toBeVisible({ timeout: 60_000 });
       await page.clock.pauseAt(Date.now() + 1_000);
       await build.writePackageJson();
@@ -429,7 +429,7 @@ test.describe("first build auto-opens the preview", () => {
         await page.goto(`/projects/${build.projectId}?view=preview`);
         await expect.poll(() => loads, { timeout: 60_000 }).toBe(2);
         const iframe = page.locator('iframe[title="Preview"]');
-        const building = page.getByRole("status", { name: "Building your app" });
+        const building = page.getByRole("status", { name: "Agents at work" });
         const fixing = page.getByRole("status", { name: "Fixing an error" });
         const banner = page.getByRole("alert").filter({ hasText: "Transient edit failure" });
         const report = (messageKind: string) =>
@@ -516,7 +516,7 @@ test.describe("first build auto-opens the preview", () => {
     try {
       const completeBuild = await startRun();
       await page.goto(`/projects/${projectId}`);
-      const buildCard = page.getByRole("status", { name: "Building your app" });
+      const buildCard = page.getByRole("status", { name: "Agents at work" });
       const fixing = page.getByRole("status", { name: "Fixing an error" });
       const banner = page.getByRole("alert").filter({ hasText: "Build error" });
       await expect(buildCard).toBeVisible({ timeout: 60_000 });
@@ -592,13 +592,13 @@ test.describe("first build auto-opens the preview", () => {
 
       try {
         await page.goto(`/projects/${build.projectId}`);
-        await expect(page.getByRole("status", { name: "Building your app" })).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible({ timeout: 60_000 });
         await build.writePackageJson();
         // The boot's load and its startup refresh, both broken: the card covers them.
         await expect.poll(() => loads, { timeout: 30_000 }).toBe(2);
         await page.waitForTimeout(1_000);
         expect(loads).toBe(2);
-        await expect(page.getByRole("status", { name: "Building your app" })).toBeVisible();
+        await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible();
 
         broken = !healed;
         await build.run.complete();
@@ -668,10 +668,10 @@ test.describe("first build auto-opens the preview", () => {
 
     try {
       await page.goto(`/projects/${build.projectId}`);
-      await expect(page.getByRole("status", { name: "Building your app" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("status", { name: "Agents at work" })).toBeVisible({ timeout: 60_000 });
       await build.writePackageJson();
       await expect(page.getByRole("alert").filter({ hasText: "e2e boot failure" })).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole("status", { name: "Building your app" })).toBeHidden();
+      await expect(page.getByRole("status", { name: "Agents at work" })).toBeHidden();
       await expect(page.getByRole("status", { name: "Still building" })).toBeVisible();
     } finally {
       await build.cleanup();

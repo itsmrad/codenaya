@@ -19,7 +19,7 @@ import { Daytona, DaytonaNotFoundError } from "@daytona/sdk";
 
 // Computed, like the starter imports in e2b/starters.mts: Node runs the .ts
 // directly, and tsc doesn't reject the extension.
-const { STARTER_WARMUP_COMMANDS }: { STARTER_WARMUP_COMMANDS: string[] } = await import(
+const { BROWSER_INSTALL_COMMAND, STARTER_WARMUP_COMMANDS }: { BROWSER_INSTALL_COMMAND: string; STARTER_WARMUP_COMMANDS: string[] } = await import(
   new URL("../e2b/starters.mts", import.meta.url).href
 );
 const { DEFAULT_SNAPSHOT, snapshotImage }: typeof import("./snapshot-image") = await import(
@@ -62,7 +62,7 @@ const startedAt = Date.now();
 const snapshot = await daytona.snapshot.create(
   {
     name: SNAPSHOT_NAME,
-    image: snapshotImage(STARTER_WARMUP_COMMANDS),
+    image: snapshotImage(STARTER_WARMUP_COMMANDS, BROWSER_INSTALL_COMMAND),
     // Disk in GiB; these are the defaults each sandbox from the snapshot gets.
     resources: { cpu: 2, memory: 2, disk: 5 },
   },

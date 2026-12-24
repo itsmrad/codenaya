@@ -79,6 +79,7 @@ export async function dispatchProcessMessageOrFail(
         messageId: input.messageId,
         content: DISPATCH_FAILED_MESSAGE,
         outcome: "error",
+        ending: "error",
       })
       .catch((updateError) => {
         console.error(

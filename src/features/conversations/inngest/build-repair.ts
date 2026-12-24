@@ -1,5 +1,6 @@
 import {
   type AgentStep,
+  APP_NOT_OPENING,
   BUILD_CHECK_UNFINISHED,
   BUILD_NOT_CHECKED,
   BUILD_VERIFIED,
@@ -121,7 +122,7 @@ const checkError = ({ errors = [], reason }: RepairEvent) =>
   reason
     ? reason.startsWith("Error:") ? reason : `${BUILD_CHECK_UNFINISHED} (${reason})`
     : clampStepText(
-        `${errors[0]?.kind === "static" ? STATIC_CHECKS_FAILED : "Error: Build failed"}: ` +
+        `${errors[0]?.kind === "static" ? STATIC_CHECKS_FAILED : errors[0]?.kind === "open" ? APP_NOT_OPENING : "Error: Build failed"}: ` +
           errors.map(({ file, message }) => (file ? `${file}: ${message}` : message)).join("; "),
       );
 
@@ -131,14 +132,14 @@ const checkError = ({ errors = [], reason }: RepairEvent) =>
  * run's diff and revert include them (#225).
  */
 export const repairSteps = (event: RepairEvent, now = Date.now()): AgentStep[] => {
-  const { id, phase, attempt, status, reason, filesChanged = [] } = event;
+  const { id, phase, attempt, status, reason, filesChanged = [], checks } = event;
   if (phase === "verify") {
     if (status === "running") return [{ id, kind: "tool", tool: "checkBuild", status, startedAt: now }];
     // A project this check cannot build is not an error, as with the checkBuild tool.
     if (status === "done" || reason === BUILD_NOT_CHECKED) {
-      return [{ id, kind: "tool", tool: "checkBuild", status: "done", text: status === "done" ? BUILD_VERIFIED : reason, startedAt: now, endedAt: now }];
+      return [{ id, kind: "tool", tool: "checkBuild", status: "done", text: status === "done" ? BUILD_VERIFIED : reason, ...(checks ? { checks } : {}), startedAt: now, endedAt: now }];
     }
-    return [{ id, kind: "tool", tool: "checkBuild", status: "error", error: checkError(event), startedAt: now, endedAt: now }];
+    return [{ id, kind: "tool", tool: "checkBuild", status: "error", error: checkError(event), ...(checks ? { checks } : {}), startedAt: now, endedAt: now }];
   }
   if (status === "running") {
     return [{

@@ -40,7 +40,12 @@ export const SWARM_SHARED_PATHS = [
   "src/routes/__root.tsx", "src/router.tsx", "src/routeTree.gen.ts", "src/styles/app.css",
 ] as const;
 
+/** The design direction every helper gets, so pages built apart look like one product. */
+export const MAX_DESIGN_CHARS = 4_000;
+
 export const swarmPlanSchema = z.object({
+  // Optional only so that a call recorded before this field existed still replays (`delegatePlanSchema`).
+  design: z.string().trim().min(1).max(MAX_DESIGN_CHARS).optional(),
   tasks: z.array(z.object({
     id: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
     title: z.string().trim().min(1),
@@ -55,6 +60,12 @@ export const swarmPlanSchema = z.object({
   path: ["tasks"],
 });
 export type SwarmPlan = z.infer<typeof swarmPlanSchema>;
+
+/** What the model is shown: the same call with `design` required. */
+export const delegatePlanSchema = swarmPlanSchema.safeExtend({
+  design: z.string().trim().min(1).max(MAX_DESIGN_CHARS)
+    .describe("The design direction, given to every worker: the look and why, colour tokens for light and dark, fonts, shape, icons, motion, the signature element, the user's bans word for word, and the shared classes and components to use. In an existing app: the look it already has."),
+});
 
 /** The file tools' own normalisation, so ownership judges the path a tool acts on; only paths under src/ or public/. */
 const canonical = (raw: string) => {
@@ -158,5 +169,5 @@ export const validatePlan = (
       owned.push({ id: task.id, path });
     }
   }
-  return { tasks: tasks.map((task) => ({ ...task, ownedPaths: task.ownedPaths.map((raw) => canonical(raw)!) })) };
+  return { ...(parsed.data.design ? { design: parsed.data.design } : {}), tasks: tasks.map((task) => ({ ...task, ownedPaths: task.ownedPaths.map((raw) => canonical(raw)!) })) };
 };

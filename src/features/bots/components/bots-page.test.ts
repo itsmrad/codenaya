@@ -26,6 +26,8 @@ const harness = vi.hoisted(() => ({
   update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   clearNotes: vi.fn<(args: unknown) => Promise<null>>(async () => null),
+  closeSuggestion: vi.fn<(args: unknown) => Promise<null>>(async () => null),
+  createConversation: vi.fn<(args: unknown) => Promise<string>>(async () => "c-new"),
   hook: { hook: null, events: [] } as { hook: unknown; events: unknown[] },
   makeSecret: vi.fn<(botId: string, kind: string) => Promise<string>>(async () => "cnb_new"),
   removeHook: vi.fn<(args: unknown) => Promise<null>>(async () => null),
@@ -46,9 +48,11 @@ vi.mock("../hooks/use-bots", () => ({
   useUpdateBot: () => harness.update,
   useSetBotSchedule: () => harness.setSchedule,
   useClearBotNotes: () => harness.clearNotes,
+  useCloseSuggestion: () => harness.closeSuggestion,
   useBotEvents: () => harness.hook,
   useRemoveBotHook: () => harness.removeHook,
 }));
+vi.mock("@/features/conversations/hooks/use-conversations", () => ({ useCreateConversation: () => harness.createConversation }));
 vi.mock("../requests", () => ({
   createRunPress: (_id: string, _newId: unknown, trial?: boolean) => (trial ? harness.pressTry : harness.press),
   stopBotRun: harness.stop,
@@ -745,7 +749,7 @@ test("the run that asked shows why nothing started, and the brief as plain text"
 test("only a reason that also stops a run by hand is said to", async () => {
   // What `admitBotRun` checks without a parent run, and a failed start whose cause isn't known.
   const stopsByHand: string[] = [
-    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.project_archived, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
+    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.project_archived, BOT_REFUSALS.project_importing, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
     BOT_REFUSALS.daily_runs, BOT_REFUSALS.daily_credits, HANDOFF_ENDS.unstarted,
     "The API key this bot runs on was deleted. Pick another model or key for this bot.",
   ];
@@ -959,6 +963,38 @@ test("the owner reads a bot's notes as plain text and clears them", async () => 
   await draw();
   await press("Notes of Tidy");
   expect(text()).toContain("No notes yet.");
+});
+
+test("a suggestion goes to a new chat as a draft, or away; nothing starts", async () => {
+  const { readChatDraft, chatDraftKey } = await import("@/features/conversations/store/chat-drafts");
+  harness.bots = [bot({ suggestions: [{ text: "Add <b>tests</b>" }, { text: "Fix a.ts" }, { text: "Old one", closed: true }] })];
+  await draw();
+  expect(text()).toContain("Add <b>tests</b>");
+  expect(text()).not.toContain("Old one");
+
+  await press("Use in a chat: Add <b>tests</b>");
+  expect(harness.createConversation).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p1" }));
+  expect(readChatDraft(chatDraftKey("p1", "c-new")).text).toBe("Add <b>tests</b>");
+  expect(harness.closeSuggestion).toHaveBeenCalledWith({ botId: "b1", text: "Add <b>tests</b>" });
+  expect(router.push).toHaveBeenCalledWith("/projects/p1");
+
+  await press("Dismiss: Fix a.ts");
+  expect(harness.closeSuggestion).toHaveBeenLastCalledWith({ botId: "b1", text: "Fix a.ts" });
+  expect(harness.createConversation).toHaveBeenCalledTimes(1);
+  expect(harness.press).not.toHaveBeenCalled();
+
+  harness.bots = [bot({ suggestions: [{ text: "Old one", closed: true }] })];
+  await draw();
+  expect(text()).not.toContain("Suggestions");
+});
+
+test("a suggestion stays when no chat could be made", async () => {
+  harness.bots = [bot({ suggestions: [{ text: "Fix a.ts" }] })];
+  harness.createConversation.mockRejectedValueOnce(new Error("offline"));
+  await draw();
+  await press("Use in a chat: Fix a.ts");
+  expect(harness.closeSuggestion).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
 });
 
 test("a bot gets a web address, whose secret is shown until the dialog closes", async () => {
