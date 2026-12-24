@@ -188,6 +188,27 @@ describe("checkpoints", () => {
     expect(await tree(t, projectId)).toEqual(stopped);
   });
 
+  test("stop and undo restores a run that finished just before the Stop", async () => {
+    const { t } = setup();
+    const { projectId, conversationId, index } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    await snapshot(t, projectId, messageId);
+    const before = await tree(t, projectId);
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "processing" }));
+    await t.mutation(api.system.updateFile, {
+      internalKey: INTERNAL_KEY, projectId, messageId, fileId: index, content: "changed",
+    });
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" });
+    expect((await t.run((ctx) => ctx.db.get("messages", messageId)))?.status).toBe("completed");
+
+    const args = { internalKey: INTERNAL_KEY, messageId };
+    await expect(t.mutation(api.checkpoints.restoreStoppedRun, { ...args, ownerId: BOB })).rejects.toThrow();
+    expect(await tree(t, projectId)).not.toEqual(before);
+    expect(await t.mutation(api.checkpoints.restoreStoppedRun, { ...args, ownerId: ALICE })).not.toBeNull();
+    expect(await tree(t, projectId)).toEqual(before);
+  });
+
   test("stop and undo refuses a non-owner and does nothing without a checkpoint", async () => {
     const { t } = setup();
     const { projectId, conversationId } = await seedProject(t);
