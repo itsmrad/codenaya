@@ -237,6 +237,10 @@ describe("system bounded reads and deletes", () => {
     const capped = await recent(1000);
     expect(capped).toHaveLength(50);
     expect(capped.at(-1)!.content).toBe("m59");
+
+    // A replaced message makes room for an older one.
+    await t.run((ctx) => ctx.db.patch("messages", capped.at(-2)!._id, { replacedAt: 1 }));
+    expect((await recent(3)).map((m) => m.content)).toEqual(["m56", "m57", "m59"]);
   });
 
   // One bounded batch per call; the caller repeats until done (#212).

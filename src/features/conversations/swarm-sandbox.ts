@@ -29,6 +29,7 @@ import {
   SandboxRateLimitError,
 } from "@/features/sandbox-preview/server/provider/types";
 import { convex } from "@/lib/convex-client";
+import { getAppError } from "@/lib/convex-error";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -141,6 +142,9 @@ export const seedSwarmSnapshot = async ({
   let sandbox: Sandbox | undefined;
   let snapshotId: string | undefined;
   try {
+    // A retry of a step whose answer was lost: a second snapshot would replace, and so leak, the first.
+    const stored = await convex.query(api.agentTasks.getSeedSnapshot, { internalKey, messageId });
+    if (stored) return stored;
     if (await overBudget(provider)) return null;
     sandbox = await createSwarmSandbox(
       provider, null, { projectId, messageId, purpose: "swarm-foundation" }, FOUNDATION_TIMEOUT_MS,
@@ -160,7 +164,8 @@ export const seedSwarmSnapshot = async ({
     await convex.mutation(api.agentTasks.setSeedSnapshot, { internalKey, messageId, snapshotId: ref });
     return ref;
   } catch (error) {
-    console.error("[swarm-sandbox] foundation failed", projectId, error);
+    // CONFLICT: the run was stopped meanwhile (setSeedSnapshot), so nothing will use the snapshot.
+    if (getAppError(error)?.code !== "CONFLICT") console.error("[swarm-sandbox] foundation failed", projectId, error);
     if (snapshotId) await provider.deleteSnapshot(snapshotId).catch((cleanupError) => {
       console.error("[swarm-sandbox] snapshot cleanup failed", projectId, cleanupError);
     });
@@ -171,11 +176,11 @@ export const seedSwarmSnapshot = async ({
 };
 
 /**
- * After every worker settled: kills the swarm's leftover sandboxes on every
+ * After every worker settled, or once the run failed or was stopped
+ * (`stop-repair-sandboxes.ts`): kills the swarm's leftover sandboxes on every
  * configured provider (the fan-out kill policy), then deletes its snapshot on
  * the provider that made it. Never throws.
  */
-// shortcut: a cancelled run never gets here, so its snapshot stays; sweep old snapshots if that adds up.
 export const cleanupSwarmSandboxes = async ({ messageId, snapshotId }: { messageId: string; snapshotId: string }) => {
   const pool = getSandboxPool();
   if (!pool) return;
@@ -222,9 +227,10 @@ const startWorkerSandbox = async ({
   try {
     const budget = await overBudget(home);
     if (budget) return { skipped: budget };
-    const claim = await convex.mutation(api.agentTasks.claimSelfCheck, {
+    const claimSlot = () => convex.mutation(api.agentTasks.claimSelfCheck, {
       internalKey, agentTaskId, max: maxWorkerSandboxes(),
     });
+    const claim = await claimSlot();
     if (claim.skipped !== undefined) return { skipped: claim.skipped };
     // Only the provider that made the snapshot can start from it.
     const snapshot = parseSnapshotRefOrNull(claim.seedSnapshotId);
@@ -240,6 +246,12 @@ const startWorkerSandbox = async ({
       provider, snapshot.id, { projectId, messageId, purpose: "swarm-worker" },
       (maxAttempts + 1) * CHECK_ROUND_MS + SELF_CHECK_SLACK_MS,
     );
+    // Stopped or timed out while it started: the cleanup may have run before this sandbox existed.
+    const still = await claimSlot();
+    if (still.skipped !== undefined) {
+      await sandbox.kill();
+      return { skipped: still.skipped };
+    }
     // shortcut: files deleted since the snapshot stay in the sandbox; rare within one swarm.
     await sandbox.writeFiles(projectFileEntries(await projectTextFiles(internalKey, projectId)));
     return { sandboxId: toPublicSandboxId(sandbox), maxAttempts };

@@ -20,12 +20,17 @@ import { sharePath } from "../utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-/** What the scan dialog says for a refused save. `savedVersion`: the scan read the snapshot, not the current files. */
-const reviewText = (tooLarge: boolean, savedVersion: boolean) => ({
+/**
+ * What the scan dialog says for a refused save. `savedVersion`: the scan read the snapshot, not the current files.
+ * Remix refuses a snapshot over 4 MiB (`copyCheckpointFiles`); one that is too large by its lines alone still copies.
+ */
+const reviewText = (tooLarge: boolean, snapshot: boolean, savedVersion: boolean) => ({
   ...(tooLarge ? { title: "Project too large to check" } : {}),
   description: [
     tooLarge
-      ? "This project is too large to check for exposed keys, so look for them yourself first. If you continue, visitors can Remix it without a check for as long as it stays this large."
+      ? `This project is too large to check for exposed keys, so look for them yourself first. ${snapshot
+          ? "If you continue, the site is shared without a check. Visitors can’t Remix a saved version over 4 MB, but they can Remix a smaller one."
+          : "If you continue, visitors can Remix it without a check for as long as it stays this large."}`
       : "This code may expose keys or data to anyone who gets a copy. Fix these before sharing it.",
     ...(savedVersion ? ["This link shares a saved version: after fixing the files, update the shared version too."] : []),
   ].join(" "),
@@ -84,7 +89,7 @@ export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<
         const findings: ShareFinding[] = result.findings;
         setReview({
           projectId, findings, failed: tooLarge,
-          ...reviewText(tooLarge, enableOnly && project?.shareMode === "snapshot"),
+          ...reviewText(tooLarge, (enableOnly ? project?.shareMode : selectedMode) === "snapshot", enableOnly && project?.shareMode === "snapshot"),
           // Only what was shown is accepted; anything newer opens the dialog again.
           proceed: () => save(enableOnly, {
             ids: [...new Set([...(accepted?.ids ?? []), ...findings.map(({ id }) => id)])],
