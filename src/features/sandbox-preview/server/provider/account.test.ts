@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** E2B's side: each key opens its own account, and two accounts may use the same sandbox id. */
 const e2b = vi.hoisted(() => {
   type Row = { metadata: Record<string, string>; state: "running" | "paused"; endAt: Date };
-  type Opts = { apiKey: string; metadata?: Record<string, string>; query?: { metadata?: Record<string, string> }; sandboxId?: string; requestTimeoutMs?: number };
+  type Opts = { apiKey: string; metadata?: Record<string, string>; query?: { metadata?: Record<string, string>; state?: string[] }; nextToken?: string; sandboxId?: string; requestTimeoutMs?: number };
   class NotFound extends Error {}
   const accounts = new Map<string, Map<string, Row>>();
   const snapshots = new Map<string, string[]>();
@@ -33,11 +33,21 @@ const e2b = vi.hoisted(() => {
         return { sandboxId: id };
       }),
       getFullInfo: vi.fn(async (id: string, opts: Opts) => found(request("get", opts, id).get(id))),
-      list: vi.fn((opts: Opts) => ({
-        nextItems: async () => [...request("list", opts)]
-          .filter(([, row]) => Object.entries(opts.query?.metadata ?? {}).every(([key, value]) => row.metadata[key] === value))
-          .map(([sandboxId, row]) => ({ sandboxId, ...row })),
-      })),
+      // Pages of two.
+      list: vi.fn((opts: Opts) => {
+        const pages = {
+          nextToken: undefined as string | undefined,
+          nextItems: async () => {
+            const start = Number(opts.nextToken ?? 0);
+            const found = [...request("list", opts)].filter(([, row]) =>
+              opts.query!.state!.includes(row.state) &&
+              Object.entries(opts.query?.metadata ?? {}).every(([key, value]) => row.metadata[key] === value));
+            if (start + 2 < found.length) pages.nextToken = String(start + 2);
+            return found.slice(start, start + 2).map(([sandboxId, row]) => ({ sandboxId, ...row }));
+          },
+        };
+        return pages;
+      }),
       kill: vi.fn(async (id: string, opts: Opts) => request("kill", opts, id).delete(id)),
       createSnapshot: vi.fn(async (id: string, opts: Opts) => {
         request("snapshot", opts, id);
@@ -63,14 +73,14 @@ vi.mock("e2b", () => ({
   TimeoutError: class extends Error {}, CommandExitError: class extends Error {},
 }));
 
-import { CONNECTION_TAG } from "./account";
+import { CONNECTION_TAG, EXPIRY_TAG } from "./account";
 import { createE2bProvider, openUserE2bProvider } from "./e2b";
 import { toPublicSandboxId } from "./ids";
 import { type Sandbox, SandboxConfigError, SandboxNotFoundError, SandboxTimeoutError, SandboxUnreachableError } from "./types";
 
 const TTL = { timeoutMs: 60_000 };
 const row = (metadata: Record<string, string>, state: "running" | "paused" = "running") =>
-  ({ metadata, state, endAt: new Date(Date.now() + 60_000) });
+  ({ metadata: { [EXPIRY_TAG]: String(Date.now() + 3_600_000), ...metadata }, state, endAt: new Date(Date.now() + 60_000) });
 const rowsOf = (key: string) => e2b.accounts.get(key)!;
 
 const conn1 = (template?: string) => openUserE2bProvider("conn1", { apiKey: "key1", template });
@@ -119,9 +129,51 @@ describe("a user's account", () => {
     await conn1().createFromSnapshot!("snap:1", { ...TTL, metadata });
 
     expect(e2b.Sandbox.create.mock.calls.map(([from, opts]) => [from, opts.metadata])).toEqual([
-      ["tpl", { userId: "u1", [CONNECTION_TAG]: "conn1" }],
-      ["snap:1", { userId: "u1", [CONNECTION_TAG]: "conn1" }],
+      ["tpl", { userId: "u1", [CONNECTION_TAG]: "conn1", [EXPIRY_TAG]: expect.any(String) }],
+      ["snap:1", { userId: "u1", [CONNECTION_TAG]: "conn1", [EXPIRY_TAG]: expect.any(String) }],
     ]);
+  });
+
+  it("finds all it started, on every page and paused ones too, but nothing of the user's", async () => {
+    rowsOf("key1").set("a", row({ [CONNECTION_TAG]: "conn1" })).set("b", row({ [CONNECTION_TAG]: "conn1" }, "paused")).set("c", row({ [CONNECTION_TAG]: "conn1" }));
+    expect(await conn1().listStarted()).toEqual(["same", "a", "b", "c"]);
+    expect(e2b.calls).toEqual(["list key1", "list key1"]);
+  });
+
+  it("gives every page of that list one shared budget", async () => {
+    vi.useFakeTimers();
+    for (const id of ["a", "b", "c"]) rowsOf("key1").set(id, row({ [CONNECTION_TAG]: "conn1" }));
+    const list = e2b.Sandbox.list.getMockImplementation()!;
+    e2b.Sandbox.list.mockImplementationOnce((opts) => {
+      const pages = list(opts);
+      const { nextItems } = pages;
+      pages.nextItems = async () => { vi.advanceTimersByTime(1_000); return nextItems(); };
+      return pages;
+    });
+    await expect(conn1().listStarted({ requestTimeoutMs: 1_000 })).rejects.toBeInstanceOf(SandboxTimeoutError);
+    expect(e2b.calls).toEqual(["list key1"]);
+  });
+
+  it("ends a sandbox an hour after its create, however often it is connected to", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const day = 24 * 3_600_000;
+    await conn1("tpl").create({ timeoutMs: day, metadata: { [EXPIRY_TAG]: "9999999999999" } });
+    expect(e2b.Sandbox.create.mock.calls[0][1]).toMatchObject({ timeoutMs: 3_600_000, metadata: { [EXPIRY_TAG]: "4600000" } });
+
+    const lifetimes = () => e2b.Sandbox.connect.mock.calls.map(([, opts]) => (opts as { timeoutMs?: number }).timeoutMs);
+    await conn1().connect("new");
+    await conn1().connect("new", { timeoutMs: day });
+    vi.setSystemTime(4_600_000 - 1_000);
+    await conn1().connect("new");
+    expect(lifetimes()).toEqual([5 * 60_000, 3_600_000, 1_000]);
+
+    vi.setSystemTime(4_600_000);
+    await expect(conn1().connect("new", { timeoutMs: day })).rejects.toBeInstanceOf(SandboxNotFoundError);
+    rowsOf("key1").set("undated", { ...row({}), metadata: { [CONNECTION_TAG]: "conn1" } });
+    await expect(conn1().connect("undated")).rejects.toBeInstanceOf(SandboxNotFoundError);
+    expect(lifetimes()).toHaveLength(3);
+    // It can still be killed.
+    expect(await conn1().kill("new")).toBe(true);
   });
 
   it("lists by the tag, over a caller's own value", async () => {
@@ -133,7 +185,7 @@ describe("a user's account", () => {
   });
 
   it("drops a listed sandbox without the tag, should E2B ignore the query", async () => {
-    e2b.Sandbox.list.mockReturnValueOnce({ nextItems: async () => [...rowsOf("key1")].map(([sandboxId, info]) => ({ sandboxId, ...info })) });
+    e2b.Sandbox.list.mockReturnValueOnce({ nextToken: undefined, nextItems: async () => [...rowsOf("key1")].map(([sandboxId, info]) => ({ sandboxId, ...info })) });
     expect((await conn1().list({})).map(({ id }) => id)).toEqual(["same"]);
   });
 

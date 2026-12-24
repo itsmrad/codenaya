@@ -23,7 +23,7 @@ describe("killRevokedRuntimes", () => {
 
     mocks.kill.mockResolvedValueOnce(true);
     expect(await killRevokedRuntimes("internal")).toEqual({ sandboxIds: ["e2b:sbx_1"], failed: 0 });
-    expect(mocks.kill).toHaveBeenLastCalledWith("sbx_1");
+    expect(mocks.kill).toHaveBeenLastCalledWith("sbx_1", { requestTimeoutMs: 15_000 });
     expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { internalKey: "internal", handleId: "h1", killed: true });
   });
 
@@ -57,10 +57,7 @@ describe("killRevokedRuntimes", () => {
     expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", handleId: "h1", killed: true });
   });
 
-  it.each(["other:sbx_1", "e2b:", "e2b~:sbx_1", "e2b~conn1:sbx_1", "blaxel:", "blaxel~conn1:cn-1"])("records %j, which it can't read or open, as a failed kill, however old and without our keys", async (sandboxId) => {
-    const { getProvider } = await vi.importActual<typeof import("./provider/registry")>("./provider/registry");
-    // Ours is faked; the real one answers for a connected account.
-    mocks.getProvider.mockImplementation((id: "e2b", account?: string) => (account === undefined ? { kill: mocks.kill } : getProvider(id, account)));
+  it.each(["other:sbx_1", "e2b:", "e2b~:sbx_1", "blaxel:"])("records %j, which it can't read, as a failed kill, however old and without our keys", async (sandboxId) => {
     vi.stubEnv("BL_API_KEY", "");
     vi.stubEnv("BL_WORKSPACE", "");
     mocks.query.mockResolvedValue([{ _id: "h1", _creationTime: 0, sandboxId }]);

@@ -1,0 +1,152 @@
+import { openProviderKey, type sealProviderKey } from "@/features/ai-providers/server/sealed-key";
+import { convex } from "@/lib/convex-client";
+import { errorLabel } from "@/lib/convex-error";
+
+import { api } from "../../../../convex/_generated/api";
+import type { Doc } from "../../../../convex/_generated/dataModel";
+import { areUserAccountsEnabled } from "./provider/config";
+import { openUserE2bProvider } from "./provider/e2b";
+import { sharedTimeout } from "./provider/helpers";
+import {
+  type AccountRef, type ConnectedProvider, SandboxAccountBlockedError, SandboxConfigError,
+} from "./provider/types";
+
+/**
+ * Sandboxes on users' own provider accounts (ADR 0015, "Accounts"): the only place that
+ * opens a stored connection. The key stays in this server's memory. An id's connection
+ * is a pointer, so for a user's request it counts only when the connection is theirs.
+ */
+
+type Connection = Doc<"sandboxConnections">;
+type Target = AccountRef & { account: string; nativeId: string };
+
+/** For one kill, which on a user's account is three requests: a tag read, the kill and a read that confirms it. */
+export const KILL_TIMEOUT_MS = 15_000;
+/** For stopping everything on one connection. */
+const STOP_ALL_TIMEOUT_MS = 60_000;
+const STOP_CONCURRENCY = 5;
+
+/** Longer than a sandbox start: it runs within one 300 s function call (`maxDuration`). */
+const START_MS = 10 * 60_000;
+/**
+ * No sandbox of ours outlives this on a user's account: `forAccount` ends each within an hour
+ * of its create, plus a margin for a start still under way. Only the user can keep one longer.
+ */
+const MAX_LIFE_MS = 70 * 60_000;
+
+/** Opens the row's account. Its errors never carry the key. */
+export async function openConnection(row: Connection): Promise<ConnectedProvider> {
+  const apiKey = await openProviderKey(row, "sandboxConnections").catch(() => {
+    throw new SandboxConfigError("The connected account's saved key could not be opened");
+  });
+  return openUserE2bProvider(row._id, { apiKey });
+}
+
+/**
+ * The connection an id names, when it is `userId`'s and usable. Null, for every reason alike,
+ * means the sandbox is unknown: callers must never look on our account instead.
+ */
+export async function getOwnedConnection({ provider, account }: Pick<Target, "provider" | "account">, userId: string) {
+  const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+  if (!internalKey || !areUserAccountsEnabled()) return null;
+  const row = await convex.query(api.sandboxConnections.getSealed, { internalKey, userId, connectionId: account });
+  return row?.provider === provider ? row : null;
+}
+
+/** Every account of the user's that opens, for finding a preview that may be on any of them. */
+export async function openUserConnections(userId: string): Promise<ConnectedProvider[]> {
+  const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+  if (!internalKey || !areUserAccountsEnabled()) return [];
+  const rows = await convex.query(api.sandboxConnections.listSealed, { internalKey, userId });
+  const opened = await Promise.all(rows.map((row) =>
+    openConnection(row).catch((error: unknown) => {
+      console.warn("[connected-accounts] Skipping a connection that can't be opened", row._id, errorLabel(error));
+      return [];
+    })));
+  return opened.flat();
+}
+
+/**
+ * Kills the sandbox of a runtime handle registered at `registeredAt`; throws unless it is gone.
+ * With a key that no longer works it could never be reached, and its handle would block the
+ * project's secret previews for good, so past its maximum life it counts as gone. A provider
+ * that doesn't answer is no reason to give up: the next sweep asks again.
+ */
+export async function killConnected(internalKey: string, { provider, account, nativeId }: Target, registeredAt: number) {
+  try {
+    const row = await convex.query(api.sandboxConnections.getForCleanup, { internalKey, connectionId: account });
+    if (row?.provider !== provider) throw new SandboxConfigError("The connected account was removed");
+    const wasFound = await (await openConnection(row)).kill(nativeId, { requestTimeoutMs: KILL_TIMEOUT_MS });
+    // A start under way during the change may still have used the old key.
+    if (!wasFound && row.keyChangedAt !== undefined && registeredAt < row.keyChangedAt + START_MS) {
+      throw new SandboxConfigError("Not found with the connected account's new key, which may open another account");
+    }
+  } catch (error) {
+    const isUnreachableForGood = error instanceof SandboxConfigError || error instanceof SandboxAccountBlockedError;
+    if (!isUnreachableForGood || Date.now() - registeredAt <= MAX_LIFE_MS) throw error;
+  }
+}
+
+/** Stops all we started on the account, paused sandboxes too. Throws unless every one of them is gone. */
+async function stopEverything(row: Connection) {
+  const provider = await openConnection(row);
+  const timeout = sharedTimeout(STOP_ALL_TIMEOUT_MS);
+  const ids = await provider.listStarted({ requestTimeoutMs: timeout() });
+  const failures: unknown[] = [];
+  for (let i = 0; i < ids.length; i += STOP_CONCURRENCY) {
+    const requestTimeoutMs = Math.min(timeout()!, KILL_TIMEOUT_MS);
+    const kills = await Promise.allSettled(ids.slice(i, i + STOP_CONCURRENCY).map((id) => provider.kill(id, { requestTimeoutMs })));
+    failures.push(...kills.flatMap((kill) => (kill.status === "rejected" ? [kill.reason] : [])));
+  }
+  if (failures.length) throw failures[0];
+}
+
+/**
+ * One pass over the connections being removed, deleted accounts' included: stops their
+ * sandboxes, then deletes the row and its key. Not before a start that began ahead of the
+ * removal must have finished, and after `MAX_LIFE_MS` whether or not the kills worked.
+ */
+export async function sweepRemovedConnections(internalKey: string) {
+  const rows = await convex.mutation(api.sandboxConnections.claimRemovals, { internalKey });
+  const removed = await Promise.all(rows.map(async (row) => {
+    // Before the pass: a start may still land behind its list.
+    const age = Date.now() - row.removingAt!;
+    try {
+      const isStopped = await stopEverything(row).then(() => true, (error: unknown) => {
+        console.warn("[connected-accounts] Could not stop every sandbox of a removed connection", row._id, errorLabel(error));
+        return false;
+      });
+      if (age <= (isStopped ? START_MS : MAX_LIFE_MS)) return false;
+      await convex.mutation(api.sandboxConnections.finishRemoval, { internalKey, userId: row.userId, connectionId: row._id });
+      return true;
+    } catch (error) {
+      console.error("[connected-accounts] Could not delete a removed connection", row._id, errorLabel(error));
+      return false;
+    }
+  }));
+  return { removed: removed.filter(Boolean).length, waiting: removed.filter((isRemoved) => !isRemoved).length };
+}
+
+/**
+ * Gives a connection a new, tested key. It may belong to another account, where nothing the old
+ * key started can be found, so that is stopped first. "not_stopped" keeps the old key: the user
+ * must add the new one as a new connection.
+ */
+export async function replaceConnectionKey(args: {
+  internalKey: string;
+  userId: string;
+  connectionId: string;
+  key: Awaited<ReturnType<typeof sealProviderKey>> & { workspace?: string };
+}): Promise<"replaced" | "not_found" | "not_stopped"> {
+  const { key, ...connection } = args;
+  const row = await convex.query(api.sandboxConnections.getSealed, connection);
+  if (!row) return "not_found";
+  try {
+    await stopEverything(row);
+  } catch (error) {
+    console.warn("[connected-accounts] Kept the old key: its sandboxes could not be stopped", row._id, errorLabel(error));
+    return "not_stopped";
+  }
+  await convex.mutation(api.sandboxConnections.update, { ...connection, key: { ...key, replaces: row.secretRef } });
+  return "replaced";
+}

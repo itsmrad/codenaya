@@ -45,6 +45,9 @@ export function parseProviderConfig(
   };
 }
 
+/** Whether users may connect and use their own sandbox accounts. Cleaning up after one never depends on it. */
+export const areUserAccountsEnabled = () => process.env.SANDBOX_USER_ACCOUNTS === "true";
+
 /** Blaxel has no hard cap of its own; the adapter's `create` and `connect` enforce this one. */
 export const BLAXEL_MAX_SESSION_MS = 60 * 60 * 1000;
 

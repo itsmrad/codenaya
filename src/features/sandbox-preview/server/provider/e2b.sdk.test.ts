@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { openUserE2bProvider } from "./e2b";
 import {
-  type Sandbox, SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxKeyRejectedError,
-  SandboxNotFoundError, type SandboxProvider, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
+  type ConnectedProvider, type Sandbox, SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxKeyRejectedError,
+  SandboxNotFoundError, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
 } from "./types";
 
 // The real SDK over a faked network: what a user's key is sent with, where to, and what
@@ -20,7 +20,7 @@ const requests = () => fetchMock.mock.calls.map(([input, init]) => asRequest(inp
 
 const running = {
   sandboxID: "sbx1", templateID: "t", envdVersion: "0.5.2", envdAccessToken: "envd", state: "running",
-  metadata: { a: "1", codenayaConnection: "conn1" },
+  metadata: { a: "1", codenayaConnection: "conn1", codenayaExpiresAt: String(Date.now() + 3_600_000) },
   startedAt: new Date().toISOString(), endAt: new Date(Date.now() + 60_000).toISOString(),
 };
 const json = (status: number, body: unknown) => () => new Response(JSON.stringify(body), { status });
@@ -67,13 +67,14 @@ const thrown = async (request: () => Promise<unknown>) => {
 };
 
 /** Every call that reaches E2B's API, with the request it fails on. */
-const API_CALLS: [string, string, (provider: SandboxProvider, sandbox: Sandbox) => Promise<unknown>][] = [
+const API_CALLS: [string, string, (provider: ConnectedProvider, sandbox: Sandbox) => Promise<unknown>][] = [
   ["create", "POST /sandboxes", (provider) => provider.create(create)],
   ["createFromSnapshot", "POST /sandboxes", (provider) => provider.createFromSnapshot!("snap:1", create)],
   ["connect's tag read", "GET /sandboxes/sbx1", (provider) => provider.connect("sbx1")],
   ["connect", "POST /sandboxes/sbx1/connect", (provider) => provider.connect("sbx1")],
   ["inspect", "GET /sandboxes/sbx1", (provider) => provider.inspect!("sbx1")],
   ["list", "GET /v2/sandboxes", (provider) => provider.list({})],
+  ["listStarted", "GET /v2/sandboxes", (provider) => provider.listStarted()],
   ["kill's tag read", "GET /sandboxes/sbx1", (provider) => provider.kill("sbx1")],
   ["kill", "DELETE /sandboxes/sbx1", (provider) => provider.kill("sbx1")],
   ["info", "GET /sandboxes/sbx1", (_provider, sandbox) => sandbox.info()],
@@ -96,7 +97,7 @@ const FILES: typeof COMMANDS = [
 ];
 
 /** What `call` throws when E2B answers `route` with `reply`, on a sandbox opened before that. */
-const failureOf = async (route: string, reply: Reply, call: (provider: SandboxProvider, sandbox: Sandbox) => Promise<unknown>) => {
+const failureOf = async (route: string, reply: Reply, call: (provider: ConnectedProvider, sandbox: Sandbox) => Promise<unknown>) => {
   serve();
   const provider = open();
   const sandbox = await provider.connect("sbx1");
@@ -273,6 +274,15 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
       expect((await thrown(() => sandbox.kill())).constructor).toBe(SandboxUnreachableError);
     },
   );
+
+  it("lists every page of what it started, running or paused", async () => {
+    let page = 0;
+    serve({ "GET /v2/sandboxes": () => new Response(JSON.stringify([running]), { headers: page++ ? {} : { "x-next-token": "two" } }) });
+    expect(await open().listStarted()).toEqual(["sbx1", "sbx1"]);
+    const queries = requests().map(({ url }) => decodeURIComponent(new URL(url).search));
+    for (const query of queries) expect(query).toMatch(/state=running,paused/);
+    expect(queries.map((query) => query.includes("nextToken=two"))).toEqual([false, true]);
+  });
 
   it("reports a snapshot that is already gone as not deleted", async () => {
     serve({ "DELETE /templates/snap%3A1": json(404, { code: 404, message: "not found" }) });

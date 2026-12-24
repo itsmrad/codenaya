@@ -47,6 +47,7 @@ import {
   RuntimeAdmissionError,
   admitSecretRuntime,
   killRevokedRuntimes,
+  retryKillLater,
 } from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
@@ -720,6 +721,7 @@ export async function POST(request: Request) {
             await sandbox.kill();
           } catch {
             // Best-effort cleanup
+            await retryKillLater(sandbox);
           }
         }
       } finally {

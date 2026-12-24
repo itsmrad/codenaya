@@ -13,7 +13,9 @@ import { forAccount } from "./account";
 import { sharedTimeout } from "./helpers";
 import { accountKey } from "./ids";
 import {
+  type ConnectedProvider,
   type CreateOptions,
+  type ListedSandbox,
   type RequestOptions,
   type Sandbox,
   SandboxAccountBlockedError,
@@ -198,6 +200,24 @@ const E2B_MAX_SESSION_MS = 60 * 60 * 1000;
  */
 export const DEFAULT_E2B_TEMPLATE = "codenaya-node22";
 
+/** Page after page. `timeout` is read outside `call`, which would retype its error. */
+async function* everyPage<T>(
+  call: Call,
+  timeout: () => number | undefined,
+  open: (opts: { requestTimeoutMs?: number; nextToken?: string }) => { nextItems(): Promise<T[]>; readonly nextToken: string | undefined },
+) {
+  let nextToken: string | undefined;
+  do {
+    const requestTimeoutMs = timeout();
+    const page = await call(async () => {
+      const pages = open({ requestTimeoutMs, nextToken });
+      return { items: await pages.nextItems(), nextToken: pages.nextToken };
+    });
+    yield page.items;
+    nextToken = page.nextToken;
+  } while (nextToken);
+}
+
 /** Which account an E2B provider opens, and what differs between ours and a user's. */
 interface E2bAccount {
   /** Sent with every request, over anything the caller passes. */
@@ -244,6 +264,15 @@ const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): Ta
         E2bSandbox.list({ ...connection, requestTimeoutMs, limit, query: { metadata, state: ["running"] } }).nextItems(),
       );
       return running.map(({ sandboxId, metadata, endAt }) => ({ id: sandboxId, metadata, endAt }));
+    },
+    listEvery: async (metadata, opts) => {
+      const found: ListedSandbox[] = [];
+      const pages = everyPage(call, sharedTimeout(opts?.requestTimeoutMs), (page) =>
+        E2bSandbox.list({ ...connection, ...page, query: { metadata, state: ["running", "paused"] } }));
+      for await (const page of pages) {
+        found.push(...page.map(({ sandboxId, metadata, endAt }) => ({ id: sandboxId, metadata, endAt })));
+      }
+      return found;
     },
     kill: (id, opts) => call(() => E2bSandbox.kill(id, { ...opts, ...connection }), "kill"),
     // By id, not through the handle E2B gave us: `forAccount` returns copies of our handles.
@@ -305,21 +334,14 @@ const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): Ta
     },
     // E2B deletes a snapshot as a template, so an id that is not a snapshot could be a template of the user's.
     isSnapshot: async (id, timeout) => {
-      let nextToken: string | undefined;
-      do {
-        const requestTimeoutMs = timeout();
-        const page = await call(async () => {
-          const pages = E2bSandbox.listSnapshots({ ...connection, requestTimeoutMs, nextToken });
-          return { snapshots: await pages.nextItems(), nextToken: pages.nextToken };
-        });
-        if (page.snapshots.some(({ snapshotId }) => snapshotId === id)) return true;
-        nextToken = page.nextToken;
-      } while (nextToken);
+      for await (const page of everyPage(call, timeout, (opts) => E2bSandbox.listSnapshots({ ...connection, ...opts }))) {
+        if (page.some(({ snapshotId }) => snapshotId === id)) return true;
+      }
       return false;
     },
   });
 };
 
 /** A user's own E2B account, as their saved connection `connectionId`. */
-export const openUserE2bProvider = (connectionId: string, connection: UserE2bConnection): SandboxProvider =>
+export const openUserE2bProvider = (connectionId: string, connection: UserE2bConnection): ConnectedProvider =>
   forAccount(createUserE2bProvider(connection), connectionId);

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), getOwnedSandbox: vi.fn(), recoverEsbuild: vi.fn() }));
-vi.mock("@/features/sandbox-preview/server/runtime-fence", () => ({ isRevokedRuntime: async () => false }));
+vi.mock("@/features/sandbox-preview/server/runtime-fence", () => ({ isRevokedRuntime: async () => false, killOwnConnected: vi.fn() }));
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.auth }));
 vi.mock("@/features/sandbox-preview/server/sandbox-registry", () => ({ getOwnedSandbox: mocks.getOwnedSandbox, forgetSandbox: vi.fn() }));
 vi.mock("@/features/sandbox-preview/server/recover-esbuild", () => ({ recoverEsbuild: mocks.recoverEsbuild }));

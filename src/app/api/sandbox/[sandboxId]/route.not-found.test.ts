@@ -56,16 +56,12 @@ describe("a sandbox E2B no longer has (PR3c)", () => {
   });
 });
 
-describe("a sandbox id that names a connected account", () => {
-  it("is refused on every method without asking E2B for it", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const [deleted, recovered, patched] = await Promise.all(calls({ params: Promise.resolve({ sandboxId: "e2b~conn1:sbx_1" }) }));
-
-    expect(await deleted.json()).toEqual({ success: false, error: expect.stringContaining("connected account") });
-    expect(recovered.status).toBe(502);
-    expect(patched.status).toBe(500);
-    expect(await patched.json()).toEqual({ success: false, error: expect.stringContaining("connected account") });
+describe("a sandbox id that names a connected account, while those are off", () => {
+  it("gets the unknown-id 404 on every method, without asking E2B for it", async () => {
+    for (const response of await Promise.all(calls({ params: Promise.resolve({ sandboxId: "e2b~conn1:sbx_1" }) }))) {
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Sandbox not found" });
+    }
     expect(mocks.connect).not.toHaveBeenCalled();
   });
 });

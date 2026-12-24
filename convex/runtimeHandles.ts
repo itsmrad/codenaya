@@ -33,6 +33,9 @@ const REVOKED_STATES = ["stale", "revoke_failed"] as const;
 /** Revoked handles one sweep reads per state; the cron takes the rest a minute later. */
 const SWEEP_BATCH = 25;
 
+/** Sandboxes of one connection that can wait for a kill, so a user's dead key can't fill the sweep's queue. */
+const MAX_UNKILLED_PER_CONNECTION = 20;
+
 async function liveHandles(ctx: QueryCtx, projectId: Id<"projects">) {
   const pages = await Promise.all(
     LIVE_STATES.map((state) =>
@@ -141,7 +144,7 @@ export const admitRuntime = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const handle = await ctx.db.get("runtimeHandles", args.handleId);
-    if (!handle) return "outdated";
+    if (!handle?.projectId) return "outdated";
 
     const project = await ctx.db.get("projects", handle.projectId);
     const current =
@@ -168,7 +171,8 @@ export const admitRuntime = mutation({
 
 /**
  * Handles whose sandbox must be killed, for one sandbox, one project, or (the
- * cron) any. `internalKey` only; at most SWEEP_BATCH per state.
+ * cron) any. `internalKey` only; at most SWEEP_BATCH per state. Failed ones take
+ * turns, longest untried first, so 25 that can't be killed don't stop the rest.
  */
 export const listRevokedHandles = query({
   args: {
@@ -192,7 +196,7 @@ export const listRevokedHandles = query({
             .withIndex("by_projectId_and_state", (q) => q.eq("projectId", projectId).eq("state", state))
             .take(SWEEP_BATCH);
         }
-        return handles.withIndex("by_state", (q) => q.eq("state", state)).take(SWEEP_BATCH);
+        return handles.withIndex("by_state_and_triedAt", (q) => q.eq("state", state)).take(SWEEP_BATCH);
       }),
     );
     return pages.flat().map(({ _id, _creationTime, sandboxId }) => ({ _id, _creationTime, sandboxId }));
@@ -208,7 +212,38 @@ export const recordKill = mutation({
     const handle = await ctx.db.get("runtimeHandles", args.handleId);
     if (!handle || (handle.state !== "stale" && handle.state !== "revoke_failed")) return null;
     if (args.killed) await ctx.db.delete("runtimeHandles", handle._id);
-    else await ctx.db.patch("runtimeHandles", handle._id, { state: "revoke_failed" });
+    else await ctx.db.patch("runtimeHandles", handle._id, { state: "revoke_failed", triedAt: Date.now() });
+    return null;
+  },
+});
+
+/**
+ * Has the sweep retry a kill that failed on a user's account. `sandboxId` names
+ * the connection (`e2b~<connection>:<id>`), which the caller has checked is the user's.
+ */
+export const recordUnkilled = mutation({
+  args: { internalKey: v.string(), sandboxId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, sandboxId }) => {
+    validateInternalKey(internalKey);
+    const handles = await ctx.db
+      .query("runtimeHandles")
+      .withIndex("by_sandboxId_and_state", (q) => q.eq("sandboxId", sandboxId))
+      .take(MAX_LIVE_HANDLES);
+    for (const { _id, state } of handles) {
+      if (state === "pending" || state === "running") await ctx.db.patch("runtimeHandles", _id, { state: "stale" });
+    }
+    if (handles.length) return null;
+
+    // Every id of the connection: ";" is the character after ":".
+    const connection = sandboxId.slice(0, sandboxId.indexOf(":"));
+    const waiting = await ctx.db
+      .query("runtimeHandles")
+      .withIndex("by_sandboxId_and_state", (q) => q.gte("sandboxId", `${connection}:`).lt("sandboxId", `${connection};`))
+      .take(MAX_UNKILLED_PER_CONNECTION);
+    if (waiting.length < MAX_UNKILLED_PER_CONNECTION) {
+      await ctx.db.insert("runtimeHandles", { sandboxId, generation: 0, state: "stale" });
+    }
     return null;
   },
 });
