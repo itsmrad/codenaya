@@ -715,11 +715,14 @@ export const processMessage = inngest.createFunction(
       return "";
     });
 
+    // Swarm workers get the same text (see swarmRun).
+    const projectGuidance = buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme) + repositoryInstructions;
+
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -756,8 +759,7 @@ export const processMessage = inngest.createFunction(
     const systemPrompt = [
       basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
-      buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme),
-      repositoryInstructions,
+      projectGuidance,
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),

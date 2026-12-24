@@ -37,6 +37,7 @@ import { TURN_HEARTBEAT_ID } from "../agent-steps";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
 import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
+import { buildProjectInstructionsSection, buildRepositoryInstructionsSection } from "@/features/projects/instructions";
 import { swarmWorker } from "./swarm-worker";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 
@@ -376,6 +377,24 @@ describe("swarmWorker", () => {
     expect((bare.messages[0].content as SystemBlock[])[0].text).not.toContain("original request");
   });
 
+  it("puts the project's instructions in the shared cached prompt, below its own rules, and none when absent", async () => {
+    const projectGuidance = buildProjectInstructionsSection("Prices in INR.") + buildRepositoryInstructionsSection("AGENTS.md", "Use tabs.");
+    const outcome = await run([{ data: text("Built it.") }], { projectGuidance });
+    const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+    const [shared, taskLine] = request.messages[0].content as SystemBlock[];
+    expect(shared).toMatchObject({ cache_control: { type: "ephemeral" } });
+    // The sections name <critical_rules>, so the worker's prompt must have it.
+    const order = ["\n</critical_rules>", "[swarm-worker]", "\nPrices in INR.\n", "\n> Use tabs.\n", "## Project files"]
+      .map((marker) => shared.text.indexOf(marker));
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(taskLine.text).toMatch(/^## Your task: /);
+
+    const without = await run([{ data: text("Built it.") }]);
+    const [bare] = without.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+    expect((bare.messages[0].content as SystemBlock[])[0].text).not.toMatch(/<(project|repository)_instructions>/);
+  });
+
   it("stores its report without a suggestions block (#256)", async () => {
     const outcome = await run([
       { data: text("Built the home page.\n\n<suggestions>\nAdd a footer\n</suggestions>") },
@@ -580,7 +599,7 @@ describe("swarmWorker as a sub-orchestrator", () => {
       { data: withUsage(toolCall("delegateTasks", CHILDREN)) }, // 2,000 tokens at Sonnet's $10/MTok
       { data: toolCall("writeFiles", { files: [{ path: "src/shop/index.tsx", content: "export {};\n" }] }) },
       { data: text("Built the shop.") },
-    ], { originalPrompt: LONG_REQUEST }, [CART, LIST]);
+    ], { originalPrompt: LONG_REQUEST, projectGuidance: "GUIDANCE" }, [CART, LIST]);
 
     expect(outcome.finalType).toBe("function-resolved");
     const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }>; tools: Array<{ function: { name: string } }> }>;
@@ -602,7 +621,7 @@ describe("swarmWorker as a sub-orchestrator", () => {
     expect(payload.data.originalPrompt).toHaveLength(MAX_ORIGINAL_PROMPT_CHARS);
     expect(payload.data.originalPrompt).toMatch(/^\[truncated\] .*NEWEST REQUEST$/);
     expect(outcome.invocations).toEqual([
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_0", parentAgentTaskId: "t1", parentMessageId: "m1", ownerId: "user_1", depth: 2, originalPrompt: capOriginalPrompt(LONG_REQUEST) }) }, timeout: "9m" }),
+      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_0", parentAgentTaskId: "t1", parentMessageId: "m1", ownerId: "user_1", depth: 2, originalPrompt: capOriginalPrompt(LONG_REQUEST), projectGuidance: "GUIDANCE" }) }, timeout: "9m" }),
       expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_1", parentAgentTaskId: "t1", depth: 2 }) }, timeout: "9m" }),
     ]);
     expect(outcome.data).toMatchObject({

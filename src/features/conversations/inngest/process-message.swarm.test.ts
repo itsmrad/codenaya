@@ -118,6 +118,29 @@ beforeEach(() => {
 });
 
 describe("processMessage swarm mode", () => {
+  it("hands every worker the project's instruction sections it built, and nothing when there are none", async () => {
+    const turns = () => [
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ];
+    const guidance = (outcome: Awaited<ReturnType<typeof swarm>>) =>
+      (outcome.invocations as Array<{ payload: { data: { projectGuidance?: string } } }>).map(({ payload }) => payload.data.projectGuidance);
+    expect(guidance(await swarm(turns(), [DONE, NAV_DONE]))).toEqual([undefined, undefined]);
+
+    projectFiles = [{ _id: "agents", name: "AGENTS.md", type: "file" }];
+    mocks.query.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      if (name === "system:getProjectById") return { ownerId: "user_1", instructions: "Prices in INR." };
+      if (name === "system:getFileById") return { _id: "agents", type: "file", content: "Use tabs." };
+      return QUERIES[name]?.();
+    });
+    const outcome = await swarm(turns(), [DONE, NAV_DONE]);
+    const [pages, nav] = guidance(outcome);
+    expect(pages).toContain("<project_instructions>\nPrices in INR.\n</project_instructions>");
+    expect(pages).toContain("<repository_instructions>\n> Use tabs.\n</repository_instructions>");
+    expect(nav).toBe(pages);
+    expect(String(codingRequests(outcome.inferenceBodies)[0].messages[0].content)).toContain(pages);
+  });
+
   it("delegates once, checks the build and completes on the workers' writes alone", async () => {
     const outcome = await swarm([
       { data: toolCall("delegateTasks", PLAN) },
