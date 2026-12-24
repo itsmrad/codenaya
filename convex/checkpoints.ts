@@ -1,6 +1,6 @@
 import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, getConvexSize, v } from "convex/values";
 
 import { FILE_WRITE_TOOLS, runWrittenPaths } from "../src/features/conversations/agent-steps";
 import { internal } from "./_generated/api";
@@ -506,6 +506,9 @@ export const MAX_DIFF_CHARS = 200_000;
  */
 export const MAX_DIFF_FILES = 200;
 
+/** Most text one side may hold: both sides, one row over each, stay below Convex's 16 MiB. */
+const MAX_DIFF_BYTES = 6 * 1024 * 1024;
+
 /** What `unifiedMergeView` uses by default, so the counts match the dialog. */
 const DIFF_CONFIG = { scanLimit: 500 };
 
@@ -541,7 +544,7 @@ export function lineDelta(before: string, after: string) {
 const isUnder = (path: string, targets: string[]) =>
   targets.some((target) => path === target || path.startsWith(`${target}/`));
 
-/** The checkpoint's files at or under each target path; null past MAX_DIFF_FILES rows. */
+/** The checkpoint's files at or under each target path; null past MAX_DIFF_FILES rows or MAX_DIFF_BYTES. */
 async function checkpointState(
   ctx: QueryCtx,
   checkpointId: Id<"checkpoints">,
@@ -549,35 +552,35 @@ async function checkpointState(
 ) {
   const state = new Map<string, FileState>();
   let read = 0;
+  let bytes = 0;
   for (const target of targets) {
-    // A file and a folder may share a path, hence 2.
-    const rows = await ctx.db
-      .query("checkpointFiles")
-      .withIndex("by_checkpoint_and_path", (q) =>
-        q.eq("checkpointId", checkpointId).eq("path", target),
-      )
-      .take(2);
-    read += rows.length;
-    if (read > MAX_DIFF_FILES) return null;
-    // "0" sorts right after "/", so this is everything under the folder.
-    const nested = await ctx.db
-      .query("checkpointFiles")
-      .withIndex("by_checkpoint_and_path", (q) =>
-        q.eq("checkpointId", checkpointId).gte("path", `${target}/`).lt("path", `${target}0`),
-      )
-      .take(MAX_DIFF_FILES + 1 - read);
-    read += nested.length;
-    if (read > MAX_DIFF_FILES) return null;
-    for (const row of [...rows, ...nested]) {
-      if (row.type === "file") {
-        state.set(row.path, { content: row.content, storageId: row.storageId });
+    const ranges = [
+      ctx.db
+        .query("checkpointFiles")
+        .withIndex("by_checkpoint_and_path", (q) =>
+          q.eq("checkpointId", checkpointId).eq("path", target),
+        ),
+      // "0" sorts right after "/", so this is everything under the folder.
+      ctx.db
+        .query("checkpointFiles")
+        .withIndex("by_checkpoint_and_path", (q) =>
+          q.eq("checkpointId", checkpointId).gte("path", `${target}/`).lt("path", `${target}0`),
+        ),
+    ];
+    for (const range of ranges) {
+      for await (const row of range) {
+        bytes += getConvexSize(row);
+        if (++read > MAX_DIFF_FILES || bytes > MAX_DIFF_BYTES) return null;
+        if (row.type === "file") {
+          state.set(row.path, { content: row.content, storageId: row.storageId });
+        }
       }
     }
   }
   return state;
 }
 
-/** The project's current files at or under each target path; null past MAX_DIFF_FILES. */
+/** The project's current files at or under each target path; null past MAX_DIFF_FILES or MAX_DIFF_BYTES. */
 async function liveState(ctx: QueryCtx, projectId: Id<"projects">, targets: string[]) {
   const files = await ctx.db
     .query("files")
@@ -588,11 +591,12 @@ async function liveState(ctx: QueryCtx, projectId: Id<"projects">, targets: stri
   );
   if (matches.length > MAX_DIFF_FILES) return null;
   const state = new Map<string, FileState>();
+  let bytes = 0;
   for (const { file, path } of matches) {
-    state.set(path, {
-      content: file.storageId ? undefined : await readFileContent(ctx, file),
-      storageId: file.storageId,
-    });
+    const content = file.storageId ? undefined : await readFileContent(ctx, file);
+    bytes += getConvexSize(content);
+    if (bytes > MAX_DIFF_BYTES) return null;
+    state.set(path, { content, storageId: file.storageId });
   }
   return state;
 }
@@ -608,7 +612,7 @@ const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
  * `only` when given. Only the paths the run wrote count, so manual edits to
  * other files don't show. After is the snapshot taken before the project's
  * next run, or the live files when this is the latest run. Null when there
- * are too many files to diff.
+ * is too much to diff: too many files, or too much text.
  */
 async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
   if (only === undefined) return await changesOfRuns(ctx, [checkpoint]);
@@ -682,7 +686,7 @@ const changeValidator = v.object({
 
 /**
  * The files a run changed, with line counts; no contents (#225). Null when
- * the run touched more than MAX_DIFF_FILES files.
+ * the run touched more than MAX_DIFF_FILES files or MAX_DIFF_BYTES of text.
  */
 export const listChanges = query({
   args: { checkpointId: v.id("checkpoints"), scope: comparisonScope },

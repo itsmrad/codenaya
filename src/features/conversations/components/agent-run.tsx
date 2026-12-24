@@ -775,7 +775,7 @@ export const AgentRun = ({
               : result instanceof Error
                 ? "Diff unavailable"
                 : changes === null
-                  ? "Too many files to diff"
+                  ? "Too much to diff"
                   : undefined
           }
         />

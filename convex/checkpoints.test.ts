@@ -720,6 +720,37 @@ describe("run changes (#225)", () => {
     });
   });
 
+  test.each([
+    ["the snapshot side", true],
+    ["the live side", false],
+  ])("gives no list when the changed files hold too much text: %s", async (_name, deleted) => {
+    vi.useFakeTimers();
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const alice = t.withIdentity({ subject: ALICE });
+    const { projectId, conversationId } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    const checkpointId = await snapshot(t, projectId, messageId);
+    const big = "x".repeat(900 * 1024);
+    const folder = await t.run((ctx) => ctx.db.insert("files", { projectId, name: "big", type: "folder", updatedAt: 0 }));
+    // Moved in or out by the run; one transaction each, as together they are past the limits.
+    for (let i = 0; i < 20; i++) {
+      await t.run(async (ctx) => {
+        if (deleted) {
+          await ctx.db.insert("checkpointFiles", { projectId, checkpointId, path: `big/f${i}.json`, type: "file", content: big });
+        } else {
+          const fileId = await ctx.db.insert("files", { projectId, parentId: folder, name: `f${i}.json`, type: "file", updatedAt: 0 });
+          await ctx.db.insert("fileContents", { fileId, projectId, content: big });
+        }
+      });
+    }
+    await setSteps(t, messageId, [step("deleteFiles", ["big"])]);
+
+    expect(await alice.query(api.checkpoints.listChanges, { checkpointId })).toBeNull();
+    expect(await alice.query(api.checkpoints.fileDiff, { checkpointId, path: "big/f0.json" })).toMatchObject({
+      status: deleted ? "deleted" : "added", tooLarge: true,
+    });
+  });
+
   test("refuses to revert while an agent run is in progress", async () => {
     vi.useFakeTimers();
     const { t, alice, checkpointId, projectId, conversationId } = await seedRun();
