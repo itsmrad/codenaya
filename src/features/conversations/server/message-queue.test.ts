@@ -328,7 +328,7 @@ describe("a question asked beside the run (ADR 0021)", () => {
     expect(told.slice(1).map(({ content }) => content)).toEqual(["Build a shop", RUNNING_REPLY, "Which pages are there?"]);
     // Neither a checkpoint, a title nor the next message comes of it.
     expect(await t.run((ctx) => ctx.db.query("checkpoints").collect())).toEqual([]);
-    expect(events("message/sent")).toHaveLength(2);
+    expect(sent.mock.calls.map(([event]) => (event as { name: string }).name)).toEqual(["message/sent", "message/sent"]);
     expect((await messages()).at(-1)).toMatchObject({ _id: messageId, content: "Two so far.", status: "completed" });
     expect((await running()).map(({ _id }) => _id)).toEqual([first.messageId]);
 

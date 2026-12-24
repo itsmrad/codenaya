@@ -37,6 +37,8 @@ const chat = vi.hoisted(() => {
     renders: 0,
     /** What the last reply was given. */
     reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
+    /** The finished replies that were the latest one at some point. */
+    latest: new Set<string>(),
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -57,9 +59,12 @@ vi.mock("./chat-message", () => {
     chat.renders += 1;
     return null;
   };
-  const AssistantMessage = ({ added, isLast, ...reply }: { added?: { id: string; node: unknown }[]; isLast: boolean } & NonNullable<typeof chat.reply>) => {
+  const AssistantMessage = ({ added, isLast, message, ...reply }: {
+    added?: { id: string; node: unknown }[]; isLast: boolean; message: { _id: string; status: string };
+  } & NonNullable<typeof chat.reply>) => {
     chat.renders += 1;
     if (isLast) chat.reply = reply;
+    if (isLast && message.status === "completed") chat.latest.add(message._id);
     return added ? createElement("div", { "data-added": added.map(({ id }) => id).join() }) : null;
   };
   return { UserMessage: Message, AssistantMessage };
@@ -1026,6 +1031,8 @@ describe("during a run", () => {
       expect(button("When to send during a run")).toBeNull();
       expect(button("Send")).toBeTruthy();
       expect(button("Stop")).toBeTruthy();
+      // Its Retry and next steps stay in reach.
+      expect(chat.latest).toContain("run");
       vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
       await act(async () => button("Stop")!.click());
       await settle();
