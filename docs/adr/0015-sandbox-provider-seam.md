@@ -278,8 +278,8 @@ remove its keys (runbook in docs/DEPLOYMENT.md).
 
 Users will be able to connect their own provider account, so one provider can have several
 accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
-`ListedSandbox` says which; absent means ours. No project runs on one yet: only the test of a
-template build creates a sandbox there. Finding
+`ListedSandbox` says which; absent means ours. The owner's preview runs on one when chosen; the
+agent's sandboxes and public previews still run on ours. Finding
 and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up after one never does.
 - **Ids.** A connected account's sandbox is `e2b~<connectionId>:<nativeId>`, and its snapshot
   ids take the same prefix. Ids on our accounts are unchanged. The connection id is a
@@ -287,7 +287,8 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
 - **Refusal.** `getProvider(id, account)` throws `SandboxConfigError` for any account, so an
   id that names one never reaches ours. Pools match on provider and account (`findProvider`).
 - **Cooldown.** Keyed by `accountKey`. `createWithFailover` refuses a provider with an
-  `account`, and `FanoutHealth.primary` is always our account.
+  `account`. `FanoutHealth.primary` is always our account; for the stop of a project's earlier
+  previews before a boot on a connection it is that connection (`AccountHealth`).
 - **A user's E2B account.** `openUserE2bProvider` is the only way to open one. It pins every option
   the SDK would fill from our environment, and while one that can't be pinned off is set it neither
   opens nor sends a request. It creates only
@@ -326,6 +327,21 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
 - **Ready.** A connection runs projects only through `openReadyConnection`, which refuses one without
   a template. It gets that once one sandbox from the build ran `node --version` and was killed. A new
   recipe leaves the old template in use until the user asks for the new one and that is ready.
+- **Private.** The job also asks E2B whether the template is public, before the test, and refuses one
+  that is. E2B makes templates private, and ours holds no files or secrets of a project, so this costs
+  one request a build rather than one a start. A template that the user publishes later is not noticed.
+- **Preview boot.** `openChosenAccount` asks Convex where a new preview goes: the project's setting,
+  the owner's default, then ours. The request can't say. Every failure is an error with a fixed text and
+  a `reason` (code `account`), and nothing starts on ours. The account is opened before the project's
+  earlier previews are stopped, on ours and on all the owner's connections; only the chosen account
+  must answer. There is one create, without failover or cooldown, and the cap counts that account only.
+  A resumed boot, a sync and a stop follow the sandbox's id, not the setting.
+- **Changes during a start.** After the create, and before a file or a secret goes in, the connection
+  is read again. If it was removed or has another key, the sandbox is stopped through its own handle,
+  and by the sweep if that fails. A create that got no answer may still have made a sandbox: the
+  project's next boot, the connection's removal or the end of its hour stops it.
+- **Lost templates.** A create that E2B answers with a 404 drops the stored template, if it is still
+  the same build, so that the user can ask for a build again; that first looks for the old one.
 - **One build per attempt.** The random name is saved, and checked to be free, before the template is
   created, and the build id before the build starts, so a repeated step finds what an earlier one
   did. That takes the SDK's two requests one by one (`e2b-templates.ts`). We never delete a template,

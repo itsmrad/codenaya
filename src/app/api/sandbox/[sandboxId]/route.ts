@@ -309,7 +309,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     // The cached handle may belong to a sandbox that has since died.
     forgetSandbox(sandboxId);
 
-    const message = error instanceof Error ? error.message : "Unknown error";
+    // On a user's account the text is E2B's own, which could echo their key.
+    const isOnConnection = parsePublicSandboxIdOrNull(sandboxId)?.account !== undefined;
+    const message = isOnConnection ? "The preview could not be updated" : error instanceof Error ? error.message : "Unknown error";
 
     return Response.json({ success: false, error: message }, { status: 500 });
   }

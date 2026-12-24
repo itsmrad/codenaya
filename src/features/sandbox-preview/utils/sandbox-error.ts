@@ -5,11 +5,13 @@
  *   Retrying won't help until someone fixes the deployment.
  * - `rate_limit`: E2B refused because of plan or concurrency limits. Retrying
  *   later, or using the in-browser preview, will work.
+ * - `account`: the user's own sandbox account couldn't run it. The error's
+ *   `reason` says why; Codenaya's account is never used in its place.
  * - `transient`: anything else (network, install or dev-server failures).
  */
-export type SandboxErrorKind = "config" | "rate_limit" | "transient";
+export type SandboxErrorKind = "config" | "rate_limit" | "account" | "transient";
 
-const KINDS: readonly SandboxErrorKind[] = ["config", "rate_limit", "transient"];
+const KINDS: readonly SandboxErrorKind[] = ["config", "rate_limit", "account", "transient"];
 
 /**
  * Classifies a failure from `/api/sandbox`. Prefers the explicit `code` the

@@ -27,9 +27,24 @@ import {
   projectFilesSchema,
   stopSandboxCommands,
 } from "@/features/sandbox-preview/server/project-sandbox";
+import {
+  type ChosenAccount,
+  SandboxAccountError,
+  assertStillConnected,
+  describeAccountFailure,
+  openChosenAccount,
+} from "@/features/sandbox-preview/server/chosen-account";
+import { KILL_TIMEOUT_MS, openUserConnections } from "@/features/sandbox-preview/server/connected-accounts";
+import { createProviderCooldown } from "@/features/sandbox-preview/server/provider/failover";
 import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { parseProviderConfig } from "@/features/sandbox-preview/server/provider/config";
-import { canonicalSandboxIdOrNull, clientSandboxId, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
+import {
+  accountKey,
+  canonicalSandboxIdOrNull,
+  clientSandboxId,
+  parsePublicSandboxIdOrNull,
+  toPublicSandboxId,
+} from "@/features/sandbox-preview/server/provider/ids";
 import {
   createSandbox,
   fanoutHealth,
@@ -37,6 +52,7 @@ import {
   isMultiProvider,
 } from "@/features/sandbox-preview/server/provider/registry";
 import {
+  type ConnectedProvider,
   type Sandbox,
   SandboxConfigError,
   SandboxRateLimitError,
@@ -116,7 +132,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
  *   { "type": "output", "data": "..." }
  *   { "type": "ready",  "sandboxId": "...", "previewUrl": "..." }
  *   { "type": "resume", "sandboxId": "..." }
- *   { "type": "error",  "message": "...", "code": SandboxErrorKind }
+ *   { "type": "error",  "message": "...", "code": SandboxErrorKind, "reason"?: AccountFailureReason }
  *
  * The stream ends itself before Vercel's limit (#492). After `ready` it just
  * closes and the preview keeps running. Before `ready` it sends `resume`, and
@@ -138,6 +154,11 @@ const requestSchema = z.object({
 
 const SANDBOX_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (E2B free plan max)
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
+/** For the one create on a user's account. */
+const CREATE_TIMEOUT_MS = 60_000;
+
+/** A failed boot in our own words, which are shown as they are. */
+class BootError extends Error {}
 
 /**
  * Regex patterns to detect the port from dev server stdout.
@@ -227,14 +248,38 @@ export async function POST(request: Request) {
     }
   }
 
-  // A new boot replaces this project's earlier preview, which may be an orphan.
-  if (projectId && !resumeSandboxId) {
-    const killed = await killProjectPreviews(providers, userId, projectId, health);
-    killed.forEach(forgetSandbox);
+  /** The user's account a new sandbox goes to; null on ours. A resumed one is on the account its id names. */
+  let chosen: ChosenAccount | null = null;
+  let isAtCap = false;
+  // A resumed boot reuses a sandbox the cap already counts.
+  if (!resumeSandboxId) {
+    let connections: ConnectedProvider[] = [];
+    try {
+      // Before any kill: a choice that can't be used leaves the running preview alone.
+      chosen = await openChosenAccount({ userId, projectId });
+      if (projectId) connections = await openUserConnections(userId);
+    } catch (error) {
+      return Response.json(await describeAccountFailure(error, chosen), { status: 503 });
+    }
+
+    try {
+      // A new boot replaces this project's earlier preview, which may be an orphan.
+      if (projectId) {
+        // The chosen account must answer; any other that doesn't is skipped, ours too, and cools down for nobody.
+        const killHealth = chosen
+          ? { primary: accountKey(chosen.provider.id, chosen.provider.account), fallbacks: [], cooldown: createProviderCooldown() }
+          : health;
+        const killed = await killProjectPreviews([...providers, ...connections], userId, projectId, killHealth);
+        killed.forEach(forgetSandbox);
+      }
+      isAtCap = chosen ? await atLiveSandboxCap([chosen.provider], userId) : await atLiveSandboxCap(providers, userId, health);
+    } catch (error) {
+      if (!chosen) throw error;
+      return Response.json(await describeAccountFailure(error, chosen), { status: 503 });
+    }
   }
 
-  // A resumed boot reuses a sandbox the cap already counts.
-  if (!resumeSandboxId && (await atLiveSandboxCap(providers, userId, health))) {
+  if (isAtCap) {
     return Response.json(
       {
         error:
@@ -359,6 +404,25 @@ export async function POST(request: Request) {
         }
       };
 
+      const isOnConnection = chosen !== null || parsePublicSandboxIdOrNull(resumeSandboxId ?? "")?.account !== undefined;
+      /** On a user's account only our own words are shown: E2B's could echo their key. */
+      const describeFailure = async (error: unknown): Promise<{ message: string; code: SandboxErrorKind; reason?: string }> => {
+        const isOurs = [BootError, RuntimeAdmissionError, DevServerStartError].some((type) => error instanceof type);
+        if (isOnConnection && !isOurs) {
+          const { error: message, ...failure } = await describeAccountFailure(error, chosen);
+          return { message, ...failure };
+        }
+        return {
+          message: error instanceof Error ? error.message : "Unknown error",
+          code:
+            error instanceof SandboxConfigError
+              ? "config"
+              : error instanceof SandboxRateLimitError
+                ? "rate_limit"
+                : "transient",
+        };
+      };
+
       let sandbox: Sandbox | null = null;
       /** Started again by a reinstall when no dev server is found running (#486). */
       let devStart: DevStart | undefined;
@@ -397,11 +461,11 @@ export async function POST(request: Request) {
             devStart,
           );
           if (result.exitCode !== 0) {
-            throw new Error(`${installCmd} failed with exit code ${result.exitCode}`);
+            throw new BootError(`${installCmd} failed with exit code ${result.exitCode}`);
           }
           send({ type: "output", data: "\nDependencies installed.\n" });
         } catch (error) {
-          const message = error instanceof Error ? error.message : "Unknown error";
+          const { message } = await describeFailure(error);
           send({ type: "output", data: `\nError: ${message}\n` });
           if (error instanceof DevServerStartError) {
             reinstallStartError = error;
@@ -417,14 +481,14 @@ export async function POST(request: Request) {
         // Name the missing file now rather than leave Vite's overlay to (#190).
         const missing = missingReferencedFiles(files);
         if (missing.length > 0) {
-          throw new Error(
+          throw new BootError(
             `The project's config points at files that don't exist: ${missing.join(", ")}. ` +
               "Ask the agent to create them, or remove the references.",
           );
         }
         const undeclared = undeclaredPackages(files);
         if (undeclared.length > 0) {
-          throw new Error(
+          throw new BootError(
             `The project imports packages missing from package.json: ${undeclared.join(", ")}. ` +
               "Ask the agent to add them to package.json.",
           );
@@ -434,7 +498,7 @@ export async function POST(request: Request) {
           settings?.devCommand,
         );
         if (plan === "none") {
-          throw new Error(NOTHING_TO_PREVIEW);
+          throw new BootError(NOTHING_TO_PREVIEW);
         }
 
         // --- Boot sandbox ---
@@ -444,8 +508,21 @@ export async function POST(request: Request) {
         if (resumeSandboxId) {
           send({ type: "output", data: "\nContinuing on the same sandbox...\n" });
           sandbox = await getOwnedSandbox(resumeSandboxId, userId);
-          if (!sandbox) throw new Error("Sandbox not found");
+          if (!sandbox) throw new BootError("Sandbox not found");
           await stopSandboxCommands(sandbox);
+        } else if (chosen) {
+          send({ type: "output", data: "Creating sandbox on your E2B account...\n" });
+          // The checks before it were slow: a start must be over long before `sweepRemovedConnections` stops waiting for it.
+          if (budget.left() <= 0) throw new SandboxAccountError("provider_unreachable");
+          // One try, there only. The hour is what lets the cleanup count a sandbox as gone after 70 minutes.
+          sandbox = await chosen.provider.create({
+            timeoutMs: SANDBOX_TIMEOUT_MS,
+            requestTimeoutMs: CREATE_TIMEOUT_MS,
+            metadata: projectId ? { userId, projectId } : { userId },
+            localHostHeader: true,
+          });
+          // Before anything of the project's goes in.
+          await assertStillConnected(chosen);
         } else {
           send({ type: "output", data: "Creating sandbox...\n" });
           sandbox = await createSandbox({
@@ -490,7 +567,7 @@ export async function POST(request: Request) {
         });
 
         if (nodeCheck.exitCode !== 0) {
-          throw new Error(
+          throw new BootError(
             "Node.js is not available in this sandbox. " +
               `stderr: ${nodeCheck.stderr}`
           );
@@ -507,7 +584,7 @@ export async function POST(request: Request) {
           files.find((file) => file.path === "package.json")?.content,
         );
         if (incompatibility) {
-          throw new Error(incompatibility);
+          throw new BootError(incompatibility);
         }
 
         // --- Write project files ---
@@ -572,7 +649,7 @@ export async function POST(request: Request) {
           // Not the stderr: it was already streamed through the redactor, and
           // the error event's message is not redacted (#491).
           if (installResult.exitCode !== 0) {
-            throw new Error(`${installCmd} failed with exit code ${installResult.exitCode}`);
+            throw new BootError(`${installCmd} failed with exit code ${installResult.exitCode}`);
           }
 
           send({ type: "output", data: "\nDependencies installed.\n\n" });
@@ -629,7 +706,7 @@ export async function POST(request: Request) {
         );
 
         if (!localPort) {
-          throw new Error(
+          throw new BootError(
             "Could not detect dev server port. " +
               "Check the terminal output above for errors."
           );
@@ -661,7 +738,7 @@ export async function POST(request: Request) {
         // would kill it.
         if (request.signal.aborted) {
           // If already aborted, short-circuit and throw so finally kills the sandbox
-          throw new Error("Client aborted request");
+          throw new BootError("Client aborted request");
         }
 
         // Keep streaming dev server logs until the client disconnects or the
@@ -686,13 +763,13 @@ export async function POST(request: Request) {
         });
       } catch (error) {
         // Out of time, not broken: the client boots again on this sandbox.
-        // Never after a refused admission: that sandbox must be killed.
+        // Never after a refused admission or on a removed account: that sandbox must be killed.
         if (
           sandbox &&
           !handedOff &&
           !request.signal.aborted &&
           budget.left() <= 0 &&
-          !(error instanceof RuntimeAdmissionError)
+          !(error instanceof RuntimeAdmissionError || error instanceof SandboxAccountError)
         ) {
           handedOff = true;
           rememberSandbox(sandbox, userId);
@@ -700,25 +777,16 @@ export async function POST(request: Request) {
           return;
         }
 
-        const message =
-          error instanceof Error ? error.message : "Unknown error";
-
-        const code: SandboxErrorKind =
-          error instanceof SandboxConfigError
-            ? "config"
-            : error instanceof SandboxRateLimitError
-              ? "rate_limit"
-              : "transient";
-
-        send({ type: "output", data: `\nError: ${message}\n` });
+        const failure = await describeFailure(error);
+        send({ type: "output", data: `\nError: ${failure.message}\n` });
         // The client stops reading at the error event, so held-back output goes first.
         flushRedactor();
-        send({ type: "error", message, code });
+        send({ type: "error", ...failure });
 
         // Kill sandbox on error to free up the slot
         if (sandbox) {
           try {
-            await sandbox.kill();
+            await sandbox.kill(sandbox.account === undefined ? undefined : { requestTimeoutMs: KILL_TIMEOUT_MS });
           } catch {
             // Best-effort cleanup
             await retryKillLater(sandbox);
