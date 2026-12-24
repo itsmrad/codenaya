@@ -75,7 +75,7 @@ test.describe("marketing navbar (signed out)", () => {
             if (name === current) await expect(link).toHaveAttribute("aria-current", "page");
             else await expect(link).not.toHaveAttribute("aria-current");
           }
-          await expect(scope.getByRole("link", { name: "Log in" })).toBeVisible();
+          await expect(scope.getByRole("link", { name: "Sign in" })).toBeVisible();
           await expect(scope.getByRole("link", { name: "Sign Up" })).toBeVisible();
 
           if (mobile) await page.keyboard.press("Escape");
@@ -119,7 +119,7 @@ test.describe("marketing navbar (signed in)", () => {
         const scope = mobile ? page.getByRole("dialog") : header;
         await expect(scope.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/");
         await expect(scope.getByRole("link", { name: "Dashboard" })).toBeVisible();
-        await expect(scope.getByRole("link", { name: "Log in" })).toHaveCount(0);
+        await expect(scope.getByRole("link", { name: "Sign in" })).toHaveCount(0);
         await expect(scope.getByRole("link", { name: "Sign Up" })).toHaveCount(0);
         if (mobile) await page.keyboard.press("Escape");
       }

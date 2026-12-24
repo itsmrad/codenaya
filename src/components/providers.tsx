@@ -60,6 +60,9 @@ const clerkLocalization = {
       subtitleCombined: "Start free, or bring your own key",
     },
   },
+  unstable__errors: {
+    form_identifier_not_found: "No account with this email. Check it, or sign up below.",
+  },
 };
 
 const EnsureCurrentUser = () => {

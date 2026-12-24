@@ -68,7 +68,7 @@ export const PendingStartNote = () => {
   const template = useSyncExternalStore(subscribe, peekPendingTemplate, () => null);
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   const signIn = usePathname().startsWith(SIGN_IN_URL);
-  const after = signIn ? "right after you log in" : "right after you sign up";
+  const after = signIn ? "right after you sign in" : "right after you sign up";
 
   const promptLine = `It starts building ${after}.`;
 

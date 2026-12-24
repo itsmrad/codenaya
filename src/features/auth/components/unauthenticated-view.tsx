@@ -26,13 +26,13 @@ export const UnauthenticatedView = () => {
         codenaya
       </Link>
       <AuthScene
-        words={<h1>{isSignedIn ? "We couldn't verify your session" : "Sign in to continue"}</h1>}
+        words={<h1>{isSignedIn ? "We couldn't verify your session" : "Your apps are where you left them"}</h1>}
       >
         <div className="auth-ask">
-          <p className="mb-5 text-lg leading-snug">
+          <p className="mb-5 text-lg leading-snug text-balance">
             {isSignedIn
               ? "Your sign-in didn't reach the server. Try again, or sign out and back in."
-              : "Sign in to open your projects."}
+              : "Sign in to open this page."}
           </p>
           {isSignedIn ? (
             <div className="flex gap-2">

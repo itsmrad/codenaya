@@ -86,7 +86,7 @@ test.describe("landing hero prompt", () => {
 
     // Their own words are the page's headline.
     await expect(page.getByRole("heading", { level: 1, name: prompt })).toBeVisible();
-    await expect(page.getByText("It starts building right after you log in")).toBeVisible();
+    await expect(page.getByText("It starts building right after you sign in")).toBeVisible();
     expect(await pendingPrompt(page)).toBe(prompt);
 
     await page.goto("/sign-up");

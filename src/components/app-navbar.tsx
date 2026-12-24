@@ -69,7 +69,7 @@ export const AppNavbar = ({ framed = false }: { framed?: boolean }) => {
                   href={SIGN_IN_URL}
                   className={`${cell} border-l px-4 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground`}
                 >
-                  Log in
+                  Sign in
                 </Link>
                 <div className={`${cell} border-l px-2`}>
                   <Button asChild size="sm" className="rounded-md">
