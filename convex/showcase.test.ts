@@ -672,6 +672,28 @@ test("a published entry of a user whose deletion started leaves every public rea
   }
 });
 
+test("deleting a published project takes it off the showcase at once, even while its shared site is still up", async () => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const [id] = await seed(t, [{ title: "Todo", publishedAt: 1 }]);
+    const { projectId, ownerId } = (await t.run((ctx) => ctx.db.get(id)))!;
+    // The project's rows stay until this time.
+    await t.run((ctx) => ctx.db.patch(projectId, {
+      publicPreview: { revision: "r", lease: "l", ready: true, until: Date.now() + 60_000 },
+    }));
+
+    await t.withIdentity({ subject: ownerId }).mutation(api.projects.remove, { id: projectId });
+
+    expect(await t.query(api.showcase.getById, { id })).toBeNull();
+    expect(await t.query(api.showcase.getTrending, {})).toEqual([]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe("showcase.importToWorkspace", () => {
   const importAs = (t: T, subject: string, showcaseProjectId: Id<"showcaseProjects">) =>
     t.withIdentity({ subject }).mutation(api.showcase.importToWorkspace, { showcaseProjectId });
