@@ -719,10 +719,6 @@ export const releaseUpload = mutation({
   },
 });
 
-/**
- * Shows a picture the agent took of the app under its running reply. False when
- * the reply can't take one; the caller then releases the upload.
- */
 /** The reply's task checklist (#257). Only while it runs, so a late write can't change a stopped or replaced one. */
 export const setRunTodos = mutation({
   args: { internalKey: v.string(), messageId: v.id("messages"), todos: v.array(todoValidator) },
@@ -736,6 +732,10 @@ export const setRunTodos = mutation({
   },
 });
 
+/**
+ * Shows a picture the agent took of the app under its running reply. False when
+ * the reply can't take one; the caller then releases the upload.
+ */
 export const addRunPicture = mutation({
   args: { internalKey: v.string(), messageId: v.id("messages"), storageId: v.id("_storage") },
   returns: v.boolean(),

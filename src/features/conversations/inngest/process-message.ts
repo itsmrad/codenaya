@@ -843,10 +843,10 @@ export const processMessage = inngest.createFunction(
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
     const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy || isLead ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
-    // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
-    // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     // A task checklist for the user (#257). Not in plan runs, lead chats (they plan), side questions, bots or swarm runs.
     const todosOn = !policy && !planMode && !aside && !leads && swarm.tools.length === 0;
+    // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
+    // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
       "check-first-build",
       () => convex.query(api.projects.conversationNeedsFirstBuildForServer, { internalKey, conversationId }),

@@ -260,6 +260,16 @@ describe("the task checklist (#257)", () => {
     expect(html).toMatch(/To do: <\/span>(<!-- -->)?Check the build/);
   });
 
+  it.each([
+    ["askUser", "Waiting for your answer"],
+    ["requestEnvVar", "Asking for"],
+    ["supabase__execute_sql", "Calling supabase"],
+  ])("keeps the %s step in the live line while it may wait for the user", (tool, words) => {
+    const html = header([...steps, step("b", tool, "running")], { status: "processing", todos });
+    expect(html).not.toContain("Step 2 of 3");
+    expect(html).toContain(words);
+  });
+
   it("does not show an open item of a stopped run as done or still going", () => {
     // An ended run is folded; the list is inside the fold.
     const html = header(steps, { status: "cancelled", todos });

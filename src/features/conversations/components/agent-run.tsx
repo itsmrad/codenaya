@@ -517,6 +517,9 @@ const LiveLabel = ({
   );
 };
 
+/** A question, or a connector call that may wait for an approval: the live line says so, not the checklist's step. */
+const waitsForUser = (tool = "") => tool === "askUser" || tool === "requestEnvVar" || tool.includes("__");
+
 /**
  * One assistant turn's agent activity: a single collapsible block, live while
  * the run is going and collapsed to a one-line summary once it finishes.
@@ -645,7 +648,7 @@ export const AgentRun = ({
                 <span className="min-w-0 truncate">Reconnecting…</span>
               ) : (
                 <LiveLabel
-                  progress={todoProgress(todos)}
+                  progress={waitsForUser(current?.line?.step.tool) ? null : todoProgress(todos)}
                   line={current?.line ?? null}
                   reply={projectId && messageId ? { projectId, messageId } : null}
                 />
