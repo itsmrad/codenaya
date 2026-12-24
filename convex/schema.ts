@@ -777,7 +777,13 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     // The agent reads only messages created from here on. Absent: the whole chat.
     contextStartsAt: v.optional(v.number()),
+    // A lead chat: its owner's limits, and what of them is used. The credits are those of the runs it started (`leadId`).
+    lead: v.optional(v.object({ maxChats: v.number(), started: v.number(), maxCredits: v.number(), creditsUsed: v.number() })),
+    // The lead chat that started this one, and the reply it did so in.
+    startedBy: v.optional(v.id("conversations")),
+    startedByReply: v.optional(v.id("messages")),
   })
+    .index("by_startedBy", ["startedBy"])
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
     .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
@@ -831,6 +837,8 @@ export default defineSchema({
     firstBuild: v.optional(v.boolean()),
     // Assistant messages only: this run is a round of that goal.
     goalId: v.optional(v.id("chatGoals")),
+    // Assistant messages only: a lead chat started this run, which counts toward that chat's credit limit.
+    leadId: v.optional(v.id("conversations")),
     // Assistant messages only: why the run ended early or badly.
     ending: v.optional(messageEndingValidator),
     // Set when a later request took this message's place. Hidden from the chat and the agent.
@@ -869,6 +877,8 @@ export default defineSchema({
     steer: v.optional(v.id("messages")),
     // The next round of that goal. A project has at most one, after everything else.
     goalId: v.optional(v.id("chatGoals")),
+    // The lead chat whose task it is. Its run gets it.
+    leadId: v.optional(v.id("conversations")),
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),

@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 
 import { GOAL_STOPS } from "../src/features/conversations/goal";
+import { MAX_LEAD_CHATS } from "../src/features/conversations/lead-chat";
 import { MAX_REPLACED_BYTES, MAX_REPLACED_MESSAGES } from "../src/features/conversations/rerun";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -12,6 +13,9 @@ import { restoreWithUndo } from "./checkpoints";
  * one. The replaced messages stay stored, hidden from the chat and the agent.
  * `messageQueue.send` calls both functions in the transaction that starts the run.
  */
+
+/** Why a lead's task no longer starts by itself, as shown. */
+const LEAD_REPLACED = "You ran the lead's request again.";
 
 /** Open waits looked through, newest first. The replaced replies are the chat's newest too. */
 const MAX_WAITS_READ = 100;
@@ -90,6 +94,19 @@ export async function replaceMessages(ctx: MutationCtx, conversation: Doc<"conve
   for (const { _id, messageId, status } of waits) {
     if (!replacedIds.has(messageId)) continue;
     await ctx.db.patch("chatWaits", _id, { closed: true, ...(status === "waiting" ? { status: "stopped" as const } : {}) });
+  }
+  // The chats these replies started may be planned again: those that still wait are the user's to send or remove.
+  const started = conversation.lead ? await ctx.db
+    .query("conversations")
+    .withIndex("by_startedBy", (q) => q.eq("startedBy", conversation._id))
+    .take(MAX_LEAD_CHATS) : [];
+  for (const { _id, startedByReply } of started) {
+    if (!startedByReply || !replacedIds.has(startedByReply)) continue;
+    const task = await ctx.db
+      .query("queuedMessages")
+      .withIndex("by_conversationId_and_position", (q) => q.eq("conversationId", _id))
+      .first();
+    if (task?.leadId && task.paused === undefined) await ctx.db.patch("queuedMessages", task._id, { paused: LEAD_REPLACED });
   }
   // The agent's memory was cleared after this request: that is taken back too.
   if (conversation.contextStartsAt !== undefined && conversation.contextStartsAt > rows[0]._creationTime) {

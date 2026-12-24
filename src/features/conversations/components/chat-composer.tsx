@@ -84,7 +84,8 @@ interface ChatComposerProps {
   /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
   waitingForMessages?: boolean;
   mode: ComposerMode;
-  onModeChange: (mode: ComposerMode) => void;
+  /** Unset in a lead chat, whose mode can't be chosen. */
+  onModeChange?: (mode: ComposerMode) => void;
   swarmEnabled: boolean;
   model: AgentModelChoice;
   onModelChange: (model: AgentModelChoice) => void;
@@ -283,7 +284,7 @@ const ComposerBox = ({
                 return;
               }
               if (
-                isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
+                onModeChange && isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
                 !event.defaultPrevented && !enhancer.isEnhancing && mode !== "swarm"
               ) {
                 event.preventDefault();
@@ -299,7 +300,7 @@ const ComposerBox = ({
         </div>
       </PromptInputBody>
       <PromptInputFooter className="flex-col items-stretch gap-1 px-2 pt-0 pb-2">
-        <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />
+        {onModeChange && <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />}
         <div className="flex items-center">
           <AgentModelSelect
             triggerClassName="w-auto min-w-16 shrink gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"

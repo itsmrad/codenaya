@@ -62,6 +62,7 @@ import type * as hosting from "../hosting.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
 import type * as internalKey from "../internalKey.js";
+import type * as leadChats from "../leadChats.js";
 import type * as liveText from "../liveText.js";
 import type * as maintenance from "../maintenance.js";
 import type * as messageQueue from "../messageQueue.js";
@@ -157,6 +158,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   integrations: typeof integrations;
   internalKey: typeof internalKey;
+  leadChats: typeof leadChats;
   liveText: typeof liveText;
   maintenance: typeof maintenance;
   messageQueue: typeof messageQueue;

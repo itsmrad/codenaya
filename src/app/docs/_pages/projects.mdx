@@ -42,7 +42,7 @@ To delete several at once, select them and choose **Delete selected**. A chat wh
 
 ## What the agent remembers
 
-Before each answer the agent reads the last {RECENT_MESSAGES} messages of the conversation. Of your older requests it reads the first {MAX_OLDER_REQUEST_CHARS} characters each, up to about {MAX_OLDER_REQUESTS_CHARS.toLocaleString("en-US")} in total, newest first. So it still knows what you decided earlier, but not its own older answers. Save what must always hold in the [instructions](/docs/instructions).
+Before each answer the agent reads the last {RECENT_MESSAGES} messages of the conversation. Of your older requests it reads the first {MAX_OLDER_REQUEST_CHARS} characters of your own words each, without attached files and quotes, up to about {MAX_OLDER_REQUESTS_CHARS.toLocaleString("en-US")} in total, newest first. So it still knows what you decided earlier, but not its own older answers. Save what must always hold in the [instructions](/docs/instructions).
 
 Start a new conversation when you change the subject. Old messages about something else only distract the agent.
 

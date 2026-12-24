@@ -1,4 +1,4 @@
-import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
+import { PROMO_REFUSAL_MESSAGES } from "../promotions/github-promo";
 
 import { LOST_RUN_MESSAGE } from "./agent-steps";
 

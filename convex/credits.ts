@@ -6,6 +6,7 @@ import {
 } from "../src/features/billing/credits";
 import { currentFreeAllocation, freeRemaining } from "../src/features/billing/free-allocation";
 import { isInPaidPeriod } from "../src/features/billing/grants";
+import { LEAD_CREDITS_REFUSAL } from "../src/features/conversations/lead-chat";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
@@ -75,6 +76,20 @@ export async function creditsOfRun(ctx: QueryCtx, messageId: Id<"messages">, use
   // The row's userId is the project owner, so this is the ownership check.
   const owned = rows.filter((row) => row.userId === userId);
   return owned.length === 0 ? null : owned.reduce((sum, row) => sum + row.credits, 0);
+}
+
+/** What the runs a lead chat starts may still use together. None once it was deleted. */
+export async function leadCreditsLeft(ctx: QueryCtx, leadId: Id<"conversations">) {
+  const lead = (await ctx.db.get("conversations", leadId))?.lead;
+  return lead ? Math.max(0, lead.maxCredits - lead.creditsUsed) : 0;
+}
+
+/** Counts what a run the lead started has used, as it ends and after its charge. */
+export async function countLeadCredits(ctx: MutationCtx, { _id, projectId, leadId }: Doc<"messages">) {
+  const lead = leadId && (await ctx.db.get("conversations", leadId))?.lead;
+  const project = lead && (await ctx.db.get("projects", projectId));
+  const used = project && (await creditsOfRun(ctx, _id, project.ownerId));
+  if (lead && used) await ctx.db.patch("conversations", leadId, { lead: { ...lead, creditsUsed: lead.creditsUsed + used } });
 }
 
 /** `creditsOfRun` for the caller (#526). */
@@ -461,7 +476,10 @@ export const claimExecution = mutation({
     // A goal's round gets at most what is left of the goal's own limit.
     const goal = message.goalId ? await ctx.db.get("chatGoals", message.goalId) : null;
     const goalLeft = goal ? Math.max(0, goal.maxCredits - goal.creditsUsed) : left;
-    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left, goalLeft);
+    // A run a lead chat started gets at most what is left of that chat's limit, and nothing once the chat is gone.
+    const leadLeft = message.leadId ? await leadCreditsLeft(ctx, message.leadId) : left;
+    if (message.leadId && !byok && leadLeft < 1) return refused(LEAD_CREDITS_REFUSAL);
+    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left, goalLeft, leadLeft);
     await ctx.db.patch("messages", message._id, { creditAdmission: { runId: args.runId, limit, swarm } });
     if (swarm && !otherLiveSwarm) {
       if (account) await ctx.db.patch("creditAccounts", account._id, { activeSwarmMessageId: message._id });
