@@ -1,0 +1,79 @@
+import { v, type Infer } from "convex/values";
+
+import { MAX_REPLACED_BYTES, MAX_REPLACED_MESSAGES } from "../src/features/conversations/rerun";
+import type { Doc } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { restoreWithUndo } from "./checkpoints";
+
+/**
+ * Running an earlier request again: the new request takes the place of the old
+ * one. The replaced messages stay stored, hidden from the chat and the agent.
+ * `messageQueue.send` calls both functions in the transaction that starts the run.
+ */
+
+/** What the user saw when they asked for it. Strings, because they come from a request body. */
+export const replaceValidator = v.object({
+  /** The user's request to replace, with everything after it. */
+  messageId: v.string(),
+  /** The checkpoint from before its run. Null: it has none any more, so the files stay. */
+  checkpointId: v.union(v.string(), v.null()),
+  /** The newest message of the chat. */
+  lastSeenId: v.string(),
+});
+
+export interface Replaced {
+  /** The request and everything after it, oldest first. */
+  rows: Doc<"messages">[];
+  checkpoint: Doc<"checkpoints"> | null;
+}
+
+/** What `replace` takes back, or why it can't: the chat is no longer what the user saw, or it is too much. */
+export async function findReplaced(
+  ctx: MutationCtx,
+  conversation: Doc<"conversations">,
+  replace: Infer<typeof replaceValidator>,
+): Promise<Replaced | "changed" | "tooFar"> {
+  const id = ctx.db.normalizeId("messages", replace.messageId);
+  const request = id && (await ctx.db.get("messages", id));
+  if (
+    !request || conversation.botId || request.conversationId !== conversation._id ||
+    request.role !== "user" || request.steeredInto || request.replacedAt !== undefined
+  ) {
+    return "changed";
+  }
+
+  const rows: Doc<"messages">[] = [];
+  let bytes = 0;
+  for await (const row of ctx.db
+    .query("messages")
+    .withIndex("by_conversationId_and_replacedAt", (q) =>
+      q.eq("conversationId", conversation._id).eq("replacedAt", undefined).gte("_creationTime", request._creationTime))) {
+    bytes += new TextEncoder().encode(JSON.stringify(row)).byteLength;
+    if (rows.length === MAX_REPLACED_MESSAGES || bytes > MAX_REPLACED_BYTES) return "tooFar";
+    rows.push(row);
+  }
+  if (rows.at(-1)?._id !== replace.lastSeenId) return "changed";
+
+  const reply = rows.find(({ role }) => role === "assistant");
+  const checkpoint = reply
+    ? await ctx.db.query("checkpoints").withIndex("by_message", (q) => q.eq("messageId", reply._id)).first()
+    : null;
+  return (checkpoint?._id ?? null) === replace.checkpointId ? { rows, checkpoint } : "changed";
+}
+
+/** Puts the files back as they were before the request, with an undo point, and hides the messages. */
+export async function replaceMessages(ctx: MutationCtx, conversation: Doc<"conversations">, { rows, checkpoint }: Replaced) {
+  if (checkpoint) {
+    await restoreWithUndo(ctx, checkpoint, "Before running again");
+    // The project's first build was undone, so the next run is that again.
+    if (rows.some(({ firstBuild }) => firstBuild)) {
+      await ctx.db.patch("projects", conversation.projectId, { firstBuildPending: true });
+    }
+  }
+  const replacedAt = Date.now();
+  for (const { _id } of rows) await ctx.db.patch("messages", _id, { replacedAt });
+  // The agent's memory was cleared after this request: that is taken back too.
+  if (conversation.contextStartsAt !== undefined && conversation.contextStartsAt > rows[0]._creationTime) {
+    await ctx.db.patch("conversations", conversation._id, { contextStartsAt: undefined });
+  }
+}
