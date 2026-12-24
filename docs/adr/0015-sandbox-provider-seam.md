@@ -310,8 +310,8 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
   still runs there, unless the user paused it or extended it with their own key.
 - **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
   It leaves the handle `revoke_failed`, which denies the project's secret previews until a
-  kill succeeds. On a connected account that ends after those 70 minutes, but only when the
-  key is refused, can't be opened or its connection is gone. No answer means retry. Failed
+  kill succeeds. On a connected account that ends after those 70 minutes, unless E2B didn't
+  answer or throttled us, which means retry, as does a failure of our own database. Failed
   kills take turns, so 25 that can't succeed don't stop the rest.
 - **Failed stops.** A connected sandbox that a DELETE could not kill gets a handle of its own,
   without a project, for the sweep to retry.

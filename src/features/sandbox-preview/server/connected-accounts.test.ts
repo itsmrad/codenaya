@@ -315,6 +315,8 @@ describe("revoked runtimes on connected accounts", () => {
   it.each([
     ["a dead key", () => { e2b.failures.set("key-a", DEAD_KEY()); }],
     ["a blocked account", () => { e2b.failures.set("key-a", new Error("403: blocked")); }],
+    ["an id E2B refuses", () => { e2b.failures.set("key-a", new Error("400: invalid sandbox id")); }],
+    ["an account that must pay", () => { e2b.failures.set("key-a", new Error("402: payment required")); }],
     ["a removed connection", async () => { await t.run((ctx) => ctx.db.delete("sandboxConnections", alices)); }],
     ["a key that can't be opened", async () => { await t.run((ctx) => ctx.db.patch("sandboxConnections", alices, { ciphertext: "AAAA" })); }],
   ])("%s blocks the project only for as long as the sandbox can live", async (_what, breakIt) => {
@@ -334,6 +336,28 @@ describe("revoked runtimes on connected accounts", () => {
     vi.advanceTimersByTime(2 * MINUTE);
     await killRevokedRuntimes(internalKey, { projectId });
     expect(await boot()).toBe("admitted");
+  });
+
+  it.each([
+    ["E2B doesn't answer", () => { e2b.failures.set("key-a", new TypeError("fetch failed")); }],
+    ["E2B times out", () => { e2b.failures.set("key-a", new e2b.Timeout("timed out")); }],
+    ["E2B throttles us", () => { e2b.failures.set("key-a", new Error("429: slow down")); }],
+    ["Convex can't give us the connection", () => {
+      mocks.convex = {
+        query: async (ref: never, args: { connectionId?: string }) => {
+          if (args.connectionId) throw new Error("Convex unavailable");
+          return t.query(ref, args as never);
+        },
+        mutation: t.mutation,
+      };
+    }],
+  ])("keeps retrying however old the sandbox is while %s", async (_what, breakIt) => {
+    start("key-a", alices, "same");
+    await revoke(`e2b~${alices}:same`);
+    breakIt();
+    vi.advanceTimersByTime(24 * 60 * MINUTE);
+    expect(await killRevokedRuntimes(internalKey)).toMatchObject({ failed: 1 });
+    expect(await handles()).toEqual([`e2b~${alices}:same revoke_failed`]);
   });
 
   it("gets to another user's sandbox behind 26 that a dead key keeps from being killed", async () => {
