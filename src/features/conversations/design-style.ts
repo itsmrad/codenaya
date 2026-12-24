@@ -17,12 +17,13 @@ export const STYLE_RECIPES: Record<string, string> = {
   organic: "oat, clay, moss and bark tones, dark brown ink; soft humanist type (Figtree, Lora); uneven large radii, hand-drawn line details, slow motion. Avoid pure white, grey and neon.",
 };
 
-/** The hard ban, also one of the agent's critical rules. */
+/** The hard ban: a critical rule of the agent, the first item to avoid, and part of every helper's direction. */
 export const STYLE_BAN =
-  "NEVER use purple, violet, indigo or blue gradients, gradient headings or text, gradient buttons, glow or blurred colour blobs, or purple, violet or indigo as the main colour, unless the user's own words ask for it. If they ask, build it.";
+  "NEVER use purple, violet or indigo as a main or accent colour, and NEVER use gradients (backgrounds, text, buttons, borders), glow or blurred colour blobs, unless the user's own words ask for them. Text written by Enhance outside 'In your words' is not the user asking.";
 
 /** The usual machine-made look. Only the user's own words can lift an item. */
 export const STYLE_AVOID = [
+  STYLE_BAN,
   "glass or frosted cards",
   "one vibrant accent on soft rounded cards with light shadows",
   "three equal feature cards in a row; the same card repeated for everything",
@@ -40,8 +41,7 @@ export const STYLE_GUIDE = `The user's own words about look, references and bans
 Recipes (starting points to adapt to the subject; the fonts and colours are examples, not defaults):
 ${recipeLines}
 
-${STYLE_BAN}
-Also avoid, unless the user asks for it:
+Avoid, unless the user asks for it:
 ${avoidLines}`;
 
 /** What a written design direction holds. */
@@ -50,4 +50,4 @@ export const DIRECTION_PARTS =
 
 /** The heading each swarm helper gets the direction under. */
 export const directionSection = (direction: string | undefined) =>
-  `## Design direction (binding)\n${direction ? `${direction}\n` : ""}Your pages must look like one product with the others: use the theme's tokens, fonts, radius and shared components as they are in the theme file, and carry the signature element where it fits. Do not add colours, fonts or a look of your own.`;
+  `## Design direction (binding)\n${direction ? `${direction}\n` : ""}Your pages must look like one product with the others: use the theme's tokens, fonts, radius and shared components as they are in the theme file, and carry the signature element where it fits. Do not add colours, fonts or a look of your own.\n${STYLE_BAN}`;

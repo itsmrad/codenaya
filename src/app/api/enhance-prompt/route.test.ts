@@ -129,6 +129,7 @@ describe("POST /api/enhance-prompt", () => {
     const { prompt: sent } = mocks.generateObject.mock.calls[0][0];
     expect(sent).toContain("Costs $& less");
     expect(sent).toContain(STYLE_GUIDE);
+    expect(sent).toContain("The colours you write yourself are never purple, violet, indigo or a gradient, unless the idea asks for it.");
     expect(sent).toContain('Keep file mentions such as @src/App.tsx or @"my notes.txt" exactly as written.');
   });
 

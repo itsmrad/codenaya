@@ -19,10 +19,9 @@ describe("one style guide", () => {
 
   it("bans purple and gradients as a critical rule and in the guide, unless the user asks", () => {
     const rules = CODING_AGENT_SYSTEM_PROMPT.slice(0, CODING_AGENT_SYSTEM_PROMPT.indexOf("</critical_rules>"));
-    for (const text of [rules, STYLE_GUIDE]) expect(text).toContain(STYLE_BAN);
-    for (const word of ["purple, violet, indigo or blue gradients", "gradient headings", "gradient buttons", "blobs", "unless the user's own words ask", "If they ask, build it"]) {
-      expect(STYLE_BAN).toContain(word);
-    }
+    for (const text of [rules, STYLE_GUIDE, directionSection("Ledger"), directionSection(undefined)]) expect(text).toContain(STYLE_BAN);
+    expect(STYLE_AVOID[0]).toBe(STYLE_BAN);
+    expect(STYLE_BAN).toMatch(/^NEVER use purple, violet or indigo.*NEVER use gradients.*unless the user's own words ask for them/);
   });
 
   it("is the only thing in the prompt that sets a look", () => {
