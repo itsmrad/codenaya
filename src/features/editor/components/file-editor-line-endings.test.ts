@@ -60,6 +60,42 @@ test("opening a CRLF or mixed file and changing nothing never marks it dirty or 
   expect(updateFile).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["a CRLF file", "one\r\ntwo\r\nthree\r\n"],
+  ["an LF file", "one\ntwo\nthree\n"],
+  ["a mixed file", "one\r\ntwo\nthree\r\n"],
+  ["a CRLF file without a last line break", "one\r\ntwo\r\nthree"],
+  ["an LF file without a last line break", "one\ntwo\nthree"],
+  ["a mixed file without a last line break", "one\r\ntwo\nthree"],
+])("opening and lightly editing %s keeps its line endings, also after an agent change", async (_name, stored) => {
+  const view = show(stored);
+  await autosave();
+  await act(() => sessions.get(id)!.save());
+  expect(state()).toMatchObject({ dirty: false, conflict: false, content: stored });
+  expect(updateFile).not.toHaveBeenCalled();
+
+  const twoAt = view.state.doc.toString().indexOf("two");
+  type(view, twoAt, twoAt + 3, "TWO");
+  await autosave();
+  const edited = stored.replace("two", "TWO");
+  expect(updateFile.mock.calls).toEqual([[{ id, content: edited, expectedContent: stored }]]);
+
+  show(edited);
+  updateFile.mockClear();
+  const agent = edited.replace("three", "THREE");
+  expect(show(agent)).toBe(view);
+  expect(state()).toMatchObject({ dirty: false, conflict: false, content: agent });
+  await autosave();
+  expect(updateFile).not.toHaveBeenCalled();
+
+  const threeAt = view.state.doc.toString().indexOf("THREE");
+  type(view, threeAt, threeAt + 5, "3");
+  await autosave();
+  expect(updateFile.mock.calls).toEqual([[
+    { id, content: agent.replace("THREE", "3"), expectedContent: agent },
+  ]]);
+});
+
 test("one edited line in a CRLF file changes that line only and is checked against the stored text", async () => {
   const stored = "one\r\ntwo\r\nthree\r\n";
   const view = show(stored);
