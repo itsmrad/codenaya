@@ -182,7 +182,7 @@ export const processMessage = inngest.createFunction(
     ],
     triggers: [{ event: "message/sent" }],
     onFailure: async ({ event, step }) => {
-      const { messageId } = event.data.event.data as MessageEvent;
+      const { messageId, projectId } = event.data.event.data as MessageEvent;
       const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
       // Update the message with error content
@@ -196,6 +196,8 @@ export const processMessage = inngest.createFunction(
             ending: "error",
           });
         });
+        // After a bot's run: a person's own failed run has paused what waits.
+        await startNextQueued({ internalKey, projectId, step });
       }
     }
   },
@@ -228,6 +230,12 @@ export const processMessage = inngest.createFunction(
       throw new NonRetriableError("Conversation not found");
     }
 
+    /** Ends a run that did not succeed. A person's pauses what waits, a bot's doesn't (ADR 0020). */
+    const unsuccessful = async () => {
+      if (conversation.botId) await startNextQueued({ internalKey, projectId, step });
+      return { success: false, messageId, conversationId };
+    };
+
     // A bot's run (ADR 0017): what it may do, read once. Undefined for every run a user starts.
     const bot = conversation.botId
       ? await step.run("load-bot-policy", () => convex.query(api.botPolicy.getForRun, {
@@ -238,7 +246,7 @@ export const processMessage = inngest.createFunction(
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
         internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error", ending: refusalEnding(bot.reason!),
       }));
-      return { success: false, messageId, conversationId };
+      return await unsuccessful();
     }
     const policy = bot?.policy;
     const message = policyRequest(policy, sentMessage);
@@ -280,7 +288,7 @@ export const processMessage = inngest.createFunction(
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
           internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error", ending: refusalEnding(admission.reason!),
         }));
-        return { success: false, messageId, conversationId };
+        return await unsuccessful();
       }
       model = admission.runModel;
       mode = policyMode(policy, admission.mode);
@@ -315,7 +323,7 @@ export const processMessage = inngest.createFunction(
           ending: refusalEnding(error.message),
         });
       });
-      return { success: false, messageId, conversationId };
+      return await unsuccessful();
     }
 
     // Every agent of the run makes its inferences inside this gate.
@@ -364,7 +372,7 @@ export const processMessage = inngest.createFunction(
           ending: "key",
         });
       });
-      return { success: false, messageId, conversationId };
+      return await unsuccessful();
     };
 
     const endRunOnKeyRejection = async (error: unknown) => {
@@ -1196,13 +1204,13 @@ export const processMessage = inngest.createFunction(
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
       if (error instanceof AccessUnconfirmedError) throw error;
       await settleRun("record-usage-on-error");
-      if (gate.replyEnded()) return { success: false, messageId, conversationId };
+      if (gate.replyEnded()) return await unsuccessful();
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
           internalKey, messageId, content: refusedRunReply(content), outcome: "error", ending: refusalEnding(content),
         }));
-        return { success: false, messageId, conversationId };
+        return await unsuccessful();
       }
       if (isRelayFailure(error)) throw new NonRetriableError(error.message);
       return await endRunOnKeyRejection(error);
@@ -1263,7 +1271,7 @@ export const processMessage = inngest.createFunction(
       : null;
 
     await settleRun("record-usage-final");
-    if (gate.replyEnded()) return { success: false, messageId, conversationId };
+    if (gate.replyEnded()) return await unsuccessful();
 
     // Changes that did not end on a verified build are not a working build.
     const noteBefore = unverifiedBuildNote(result.state.results);

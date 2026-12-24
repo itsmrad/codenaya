@@ -247,24 +247,59 @@ describe("pausing", () => {
     expect(await pauses()).toEqual([expect.stringContaining("couldn't be started")]);
   });
 
-  test("a bot's run neither starts nor pauses what waits", async () => {
-    const running = await startRun();
-    await wait("Second");
-    await end(running);
-    const botReply = await t.run(async (ctx) => {
-      const messageId = await ctx.db.insert("messages", { conversationId: otherChatId, projectId, role: "assistant", content: "", status: "processing" });
-      const botId = await ctx.db.insert("bots", {
+  describe("a bot's run", () => {
+    const startBot = async () => {
+      vi.stubEnv("BOTS_ENABLED", "true");
+      const botId = await t.run((ctx) => ctx.db.insert("bots", {
         projectId, ownerId: OWNER, name: "Tidy", instructions: "Tidy up", model: { modelId: "m" }, toolNames: [], skillKeys: [],
         connectionIds: [], creditsPerRun: 5, creditsPerDay: 50, enabled: true, consecutiveFailures: 0, updatedAt: 1,
-      });
-      await ctx.db.insert("botRuns", {
-        botId, botName: "Tidy", projectId, ownerId: OWNER, dedupeKey: "k", trigger: "manual", depth: 0, status: "running",
-        reservedCredits: 5, conversationId: otherChatId, messageId,
-      });
-      return messageId;
+      }));
+      const admit = (dedupeKey: string) => t.mutation(api.botRuns.admitBotRun, { internalKey, botId, ownerId: OWNER, dedupeKey });
+      const run = await admit("first");
+      if (!run.admitted) throw new Error(run.reason);
+      return { runId: run.runId, admit };
+    };
+    const open = async (runId: Id<"botRuns">) =>
+      (await t.mutation(api.botRuns.openRun, { internalKey, runId, runModel }))!.messageId;
+
+    test("lets a message wait, from its admission on, and lives on", async () => {
+      const { runId } = await startBot();
+      await wait("Second");
+      const reply = await open(runId);
+      await wait("Third", { steer: true });
+      expect(await list()).toMatchObject([{ content: "Second", steer: false }, { content: "Third", steer: false }]);
+      expect((await processing()).map(({ _id }) => _id)).toEqual([reply]);
+      expect(await t.run((ctx) => ctx.db.get("botRuns", runId))).toMatchObject({ status: "running" });
     });
-    expect(await end(botReply, { outcome: "error", ending: "step_limit" })).toBe(false);
-    expect(await pauses()).toEqual([undefined]);
+
+    test.each<[string, (id: Id<"messages">) => Promise<unknown>]>([
+      ["completed", (id) => end(id)],
+      ["failed", (id) => end(id, { outcome: "error" })],
+      ["reached its limit", (id) => end(id, { stoppedByLimit: true })],
+      ["used up its steps", (id) => end(id, { ending: "step_limit" })],
+    ])("that %s goes on with what waits, before the next bot", async (_name, finish) => {
+      const { runId, admit } = await startBot();
+      const reply = await open(runId);
+      await wait("Second");
+      expect(await finish(reply)).toBe(true);
+      expect(await pauses()).toEqual([undefined]);
+      expect(await admit("second")).toMatchObject({ admitted: false, reason: "project_busy" });
+      expect(await start((await next())!)).toMatchObject({ state: "started" });
+    });
+
+    test.each<[string, (runId: Id<"botRuns">) => Promise<unknown>]>([
+      ["that is stopped", (runId) => t.mutation(api.botRuns.stopRun, { internalKey, ownerId: OWNER, runId })],
+      ["that never got a message", () => t.finishInProgressScheduledFunctions()],
+    ])("%s pauses what waits only when nothing starts it", async (_name, finish) => {
+      const { runId } = await startBot();
+      await wait("Second");
+      vi.advanceTimersByTime(6 * 60_000);
+      await finish(runId);
+      expect(await pauses()).toEqual([undefined]);
+      vi.advanceTimersByTime(2 * 60_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await pauses()).toEqual([expect.stringContaining("couldn't be started")]);
+    });
   });
 
   const pausedAfterStop = async () => {

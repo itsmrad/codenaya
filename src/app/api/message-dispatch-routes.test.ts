@@ -14,11 +14,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  // By name: the tests below queue the other answers in call order.
-  const answer = (ref: Parameters<typeof getFunctionName>[0], args: unknown) =>
-    getFunctionName(ref) === "botPolicy:listRunning" ? [] : mocks.query(ref, args);
   return {
-    convex: { query: withEnvPlatform(answer, mocks.platform), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) },
+    convex: { query: withEnvPlatform(mocks.query, mocks.platform), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) },
   };
 });
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({

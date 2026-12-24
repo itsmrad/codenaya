@@ -42,7 +42,7 @@ const chat = vi.hoisted(() => {
     messagesFailed: false,
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
     queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
-    projectRunning: false,
+    projectRunning: false, byBot: false,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
 });
@@ -74,7 +74,7 @@ vi.mock("../hooks/use-conversations", () => ({
   },
   useActiveRun: chat.activeRun,
   useLiveReply: (message: unknown) => message,
-  useRunState: () => ({ isRunning: chat.projectRunning, firstBuild: false }),
+  useRunState: () => ({ isRunning: chat.projectRunning, byBot: chat.byBot, firstBuild: false }),
 }));
 vi.mock("../hooks/use-message-queue", async (original) => ({
   ...(await original<typeof import("../hooks/use-message-queue")>()),
@@ -157,7 +157,7 @@ beforeEach(async () => {
   chat.messagesReady = true;
   chat.messagesFailed = false;
   chat.queue = [];
-  chat.projectRunning = false;
+  chat.projectRunning = chat.byBot = false;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
   toast.error.mockClear();
@@ -1125,6 +1125,19 @@ describe("the waiting messages", () => {
     chat.projectRunning = true;
     await render();
     expect(statuses()).toContain("1 queued. Waiting for the run in another chat.");
+    expect(byText("Stop bot")).toEqual([]);
+  });
+
+  it("say so when they wait for a bot, and can stop it", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    chat.projectRunning = chat.byBot = true;
+    await render();
+    expect(statuses()).toContain("1 queued. Waiting for a bot to finish.");
+    await act(async () => byText("Stop bot")[0].click());
+    await settle();
+    expect(post.mock.calls[0][0].url).toContain("/api/messages/cancel");
+    expect(await sentBody()).toEqual({ projectId: "p1", source: "button" });
+    expect(document.activeElement).toBe(textarea());
   });
 
   it("are edited in place with Enter, left with Esc, removed and combined", async () => {
