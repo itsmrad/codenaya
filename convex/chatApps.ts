@@ -9,7 +9,7 @@ import {
 import { answerText, isSlackResponseUrl, postToSlack } from "../src/features/chat-apps/slack";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
@@ -49,11 +49,24 @@ const linkOfSlackUser = (ctx: QueryCtx, teamId: string, slackUserId: string) =>
     .withIndex("by_teamId_and_slackUserId", (q) => q.eq("teamId", teamId).eq("slackUserId", slackUserId))
     .unique();
 
-const requestOf = (ctx: QueryCtx, conversationId: Doc<"conversations">["_id"]) =>
+/** The last command that went into the chat: one after a refusal takes the same chat. */
+const requestOf = (ctx: QueryCtx, conversationId: Id<"conversations">) =>
   ctx.db
     .query("chatAppRequests")
     .withIndex("by_conversationId", (q) => q.eq("conversationId", conversationId))
-    .unique();
+    .order("desc")
+    .first();
+
+/** Whether anything was sent in the chat, or waits to be. */
+const hasMessages = async (ctx: QueryCtx, conversationId: Id<"conversations">) =>
+  (await ctx.db
+    .query("messages")
+    .withIndex("by_conversation", (q) => q.eq("conversationId", conversationId))
+    .first()) !== null ||
+  (await ctx.db
+    .query("queuedMessages")
+    .withIndex("by_conversationId_and_position", (q) => q.eq("conversationId", conversationId))
+    .first()) !== null;
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -211,12 +224,15 @@ export const claim = mutation({
     const day = today();
     const used = link.day === day ? (link.used ?? 0) : 0;
     if (used >= dailyLimit) return { state: "limit" as const, dailyLimit };
-    await ctx.db.patch("chatAppLinks", link._id, { day, used: used + 1 });
+    const unused = link.unusedConversationId && (await ctx.db.get("conversations", link.unusedConversationId));
+    const conversationId = unused?.projectId === project._id && !(await hasMessages(ctx, unused._id))
+      ? unused._id
+      : await ctx.db.insert("conversations", {
+          projectId: project._id, title: DEFAULT_CONVERSATION_TITLE, updatedAt: Date.now(),
+        });
+    await ctx.db.patch("chatAppLinks", link._id, { day, used: used + 1, unusedConversationId: undefined });
 
     const projectUrl = `${appUrl}/projects/${project._id}`;
-    const conversationId = await ctx.db.insert("conversations", {
-      projectId: project._id, title: DEFAULT_CONVERSATION_TITLE, updatedAt: Date.now(),
-    });
     const requestId = await ctx.db.insert("chatAppRequests", { userId, requestHash, conversationId, responseUrl, projectUrl });
     await ctx.scheduler.runAfter(REPLY_WINDOW_MS, internal.chatApps.expireRequest, { requestId });
 
@@ -232,8 +248,8 @@ export const claim = mutation({
 });
 
 /**
- * Undoes a claim whose send was refused: the chat goes and the day gets its
- * request back. False when the message was sent after all, because then the
+ * Undoes a claim whose send was refused: the day gets its request back, and the
+ * next request takes the empty chat. False when the message was sent after all, because then the
  * run's end answers in Slack. The row stays, so the same command can't start again.
  */
 export const giveBack = mutation({
@@ -243,19 +259,16 @@ export const giveBack = mutation({
     validateInternalKey(internalKey);
     const request = await requestOf(ctx, conversationId);
     if (!request?.responseUrl) return false;
-    const sent = await ctx.db
-      .query("messages")
-      .withIndex("by_conversation", (q) => q.eq("conversationId", conversationId))
-      .first();
-    const waiting = await ctx.db
-      .query("queuedMessages")
-      .withIndex("by_conversationId_and_position", (q) => q.eq("conversationId", conversationId))
-      .first();
-    if (sent || waiting) return false;
+    if (await hasMessages(ctx, conversationId)) return false;
     await ctx.db.patch("chatAppRequests", request._id, { responseUrl: undefined });
-    if (await ctx.db.get("conversations", conversationId)) await ctx.db.delete("conversations", conversationId);
     const link = await linkOf(ctx, request.userId);
-    if (link?.day === today() && link.used) await ctx.db.patch("chatAppLinks", link._id, { used: link.used - 1 });
+    if (link) {
+      await ctx.db.patch("chatAppLinks", link._id, {
+        // Not deleted: it may be open on the person's screen.
+        unusedConversationId: conversationId,
+        ...(link.day === today() && link.used ? { used: link.used - 1 } : {}),
+      });
+    }
     return true;
   },
 });

@@ -1796,6 +1796,8 @@ export default defineSchema({
     // Requests taken on `day`, a UTC date.
     day: v.optional(v.string()),
     used: v.optional(v.number()),
+    // The empty chat of a refused request, which the next one takes.
+    unusedConversationId: v.optional(v.id("conversations")),
   })
     .index("by_userId", ["userId"])
     .index("by_codeHash", ["codeHash"])
