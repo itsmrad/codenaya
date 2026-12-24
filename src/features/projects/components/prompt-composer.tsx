@@ -21,6 +21,8 @@ import { EnhancePromptButton } from "@/features/conversations/components/enhance
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { LowCreditsNotice } from "@/features/conversations/components/low-credits-notice";
 import { type ComposerMode, PlanModeToggle } from "@/features/conversations/components/plan-mode-toggle";
+import { StyleButton } from "@/features/conversations/components/style-button";
+import type { DesignKitName } from "@/features/conversations/design-kits";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import { useSwarmEnabled } from "@/features/conversations/hooks/use-agent-tasks";
 import { useEnhancePrompt } from "@/features/conversations/hooks/use-enhance-prompt";
@@ -112,8 +114,9 @@ interface PromptComposerProps {
   initialMode?: ComposerMode;
   /** Preserve landing/template choices; otherwise let the prompt decide. */
   initialFramework?: ProjectFramework;
+  initialDesignKit?: DesignKitName;
   /** Resolves to true when the prompt was accepted; the box is then cleared. */
-  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => Promise<boolean>;
+  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => Promise<boolean>;
   isSubmitting?: boolean;
   /** Show the agent model chip (shares the chat's saved choice). */
   showModelSelect?: boolean;
@@ -136,6 +139,7 @@ export const PromptComposer = ({
   initialPrompt = "",
   initialMode = "build",
   initialFramework,
+  initialDesignKit,
   onSubmit,
   isSubmitting = false,
   showModelSelect = true,
@@ -157,9 +161,16 @@ export const PromptComposer = ({
   // Swarm switched off mid-draft falls back to Build, as in the chat.
   const mode = chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
 
+  const [designKit, setDesignKit] = useState(initialDesignKit);
+  // A plan is not built from a kit, so the button is hidden there.
+  const stylable = mode !== "plan";
+
   const handleSubmit = async (message: PromptInputMessage) => {
     if (!message.text.trim() || isBusy) return;
-    if (await onSubmit(message.text, mode, initialFramework)) setInput("");
+    if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined)) {
+      setInput("");
+      setDesignKit(undefined);
+    }
   };
 
   const fill = (prompt: string) => {
@@ -201,7 +212,7 @@ export const PromptComposer = ({
               className={cn("min-w-0 flex-1", signedIn && "@max-[600px]:contents")}
             >
               {/* The chat's mode radios; Swarm only while the kill switch is on. */}
-              <div className={cn("shrink-0", signedIn && "@max-[600px]:w-full")}>
+              <div className={cn("flex min-w-0 shrink-9 items-center gap-1", signedIn && "@max-[600px]:w-full @max-[600px]:*:data-[slot=radio-group]:grow")}>
                 <PlanModeToggle
                   mode={mode}
                   onModeChange={setMode}
@@ -209,6 +220,21 @@ export const PromptComposer = ({
                   disabled={isSubmitting}
                   size="sm"
                 />
+                {stylable && (
+                  <StyleButton
+                    value={designKit}
+                    onValueChange={setDesignKit}
+                    words={input}
+                    disabled={isSubmitting}
+                    className={cn(
+                      TOOL,
+                      // Its name gives way first; a finger gets 44px.
+                      "relative min-w-0 text-sm text-foreground pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
+                      // One row for everything there: the picture alone until there is room.
+                      !signedIn && "@max-[560px]:[&>span]:hidden",
+                    )}
+                  />
+                )}
               </div>
               {tools}
               {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}

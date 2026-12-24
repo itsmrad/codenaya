@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from "rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PromptComposer } from "./prompt-composer";
 import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputTools } from "@/components/ai-elements/prompt-input";
+import { StyleButton } from "@/features/conversations/components/style-button";
 import { Select, SelectTrigger } from "@/components/ui/select";
 
 const harness = vi.hoisted(() => {
@@ -64,7 +65,7 @@ it.each(["A Next.js blog", "Use TanStack Start for a blog"])("lets the prompt de
   expect(find(tree, Select)).toBeUndefined();
   expect(find(tree, SelectTrigger)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: prompt });
-  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined);
+  expect(onSubmit).toHaveBeenCalledWith(prompt, "build", undefined, undefined);
   expect(getItem).not.toHaveBeenCalled();
 });
 
@@ -74,7 +75,30 @@ it.each(["next", "vite", "tanstack-start"] as const)("passes through a landing/t
   const tree = PromptComposer({ onSubmit, initialFramework });
   expect(find(tree, Select)).toBeUndefined();
   await (find(tree, PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A blog" });
-  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework);
+  expect(onSubmit).toHaveBeenCalledWith("A blog", "build", initialFramework, undefined);
+});
+
+it("sends the picked style, and neither shows nor sends one for a plan", async () => {
+  const onSubmit = vi.fn().mockResolvedValue(true);
+  const render = () => {
+    harness.resetCursor();
+    return PromptComposer({ onSubmit, initialPrompt: "A shop", initialDesignKit: "arcade" });
+  };
+  const submit = () => (find(render(), PromptInput).props.onSubmit as (message: { text: string }) => Promise<void>)({ text: "A shop" });
+
+  expect(find(render(), StyleButton).props).toMatchObject({ value: "arcade", words: "A shop" });
+  (find(render(), StyleButton).props.onValueChange as (kit: string) => void)("bright-shop");
+  (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("plan");
+  expect(find(render(), StyleButton)).toBeUndefined();
+  onSubmit.mockResolvedValueOnce(false);
+  await submit();
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "plan", undefined, undefined);
+
+  (find(render(), "mode-toggle").props.onModeChange as (mode: string) => void)("build");
+  await submit();
+  expect(onSubmit).toHaveBeenLastCalledWith("A shop", "build", undefined, "bright-shop");
+  // The next app starts without it.
+  expect(find(render(), StyleButton).props.value).toBeUndefined();
 });
 
 it("puts the modes and the model under the textarea, without a framework row or a counter", () => {

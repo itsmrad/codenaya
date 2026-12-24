@@ -617,6 +617,8 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // The design kit picked for the first build. The run checks the name: kits come and go.
+    designKit: v.optional(v.string()),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
     // Absent means the owner's default connection, then Codenaya's account.
