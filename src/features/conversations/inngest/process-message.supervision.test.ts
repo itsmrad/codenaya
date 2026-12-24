@@ -173,11 +173,25 @@ describe("an unsupervised run", () => {
 
 describe("a supervised run", () => {
   it("does not start when the choice can't be read", async () => {
-    failing.add("system:getProjectById");
+    askBefore = "changes";
+    const answer = mocks.query.getMockImplementation()!;
+    // Only the read of the choice fails: the one after the connections, in the run's first step.
+    let last = "";
+    let failed = false;
+    mocks.query.mockImplementation(async (ref, args) => {
+      const name = getFunctionName(ref);
+      const choice = !failed && last === "system:getProjectMcpConnections" && name === "system:getProjectById";
+      last = name;
+      if (!choice) return answer(ref, args);
+      failed = true;
+      throw new Error("backend is down");
+    });
     const outcome = await run([write(), DONE]);
 
+    expect(failed).toBe(true);
     expect(outcome.finalType).not.toBe("function-resolved");
     expect(outcome.inferenceBodies).toEqual([]);
+    expect(changes()).toEqual([]);
   });
 
   it("knows for every tool whether it changes the project", async () => {
