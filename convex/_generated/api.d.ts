@@ -51,6 +51,7 @@ import type * as feedback from "../feedback.js";
 import type * as fileContents from "../fileContents.js";
 import type * as fileUploads from "../fileUploads.js";
 import type * as files from "../files.js";
+import type * as folderRepo from "../folderRepo.js";
 import type * as githubSync from "../githubSync.js";
 import type * as hosting from "../hosting.js";
 import type * as http from "../http.js";
@@ -134,6 +135,7 @@ declare const fullApi: ApiFromModules<{
   fileContents: typeof fileContents;
   fileUploads: typeof fileUploads;
   files: typeof files;
+  folderRepo: typeof folderRepo;
   githubSync: typeof githubSync;
   hosting: typeof hosting;
   http: typeof http;
