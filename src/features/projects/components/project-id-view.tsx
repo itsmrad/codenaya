@@ -13,6 +13,7 @@ import {
   CloudCheckIcon,
   CodeIcon,
   HistoryIcon,
+  ListXIcon,
   LoaderIcon,
   MessageSquareWarningIcon,
   MoreHorizontalIcon,
@@ -76,6 +77,7 @@ import { useProject } from "../hooks/use-projects";
 import { useFiles } from "../hooks/use-files";
 import { useFileUpload } from "../hooks/use-file-upload";
 import { useRunState } from "@/features/conversations/hooks/use-conversations";
+import { useQuietChat } from "@/features/conversations/hooks/use-quiet-chat";
 import { useBuildSignals } from "@/hooks/use-build-signals";
 import { useOpenedOnce } from "@/hooks/use-opened-once";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
@@ -318,6 +320,7 @@ export const ProjectIdView = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
   const commands = useCommandPalette((state) => state.commands);
+  const { quiet } = useQuietChat();
   const closeForAction = (action: () => void) => {
     pendingAction.current = action;
     setActionsOpen(false);
