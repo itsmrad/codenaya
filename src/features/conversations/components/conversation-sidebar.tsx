@@ -173,8 +173,8 @@ export const ConversationSidebar = ({
     };
   }, []);
   const [openingConversation, setOpeningConversation] = useState(false);
+  const [openingFrom, setOpeningFrom] = useState<Id<"conversations"> | null>(null);
   const creating = useRef<Promise<Id<"conversations"> | null> | null>(null);
-  const openingFrom = useRef<Id<"conversations"> | null>(null);
   const checkpointByMessage = useMemo(
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
@@ -190,9 +190,7 @@ export const ConversationSidebar = ({
   // Each conversation keeps its own follow-up (#257); only the open one's shows.
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   // The pending "new" draft shows only while the chat that was open at the click is still open.
-  const showingPendingNew = openingConversation && activeConversationId === openingFrom.current;
-  const showingPendingNewRef = useRef(showingPendingNew);
-  showingPendingNewRef.current = showingPendingNew;
+  const showingPendingNew = openingConversation && activeConversationId === openingFrom;
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const followUp = useFollowUp(draftKey);
   const unconfirmed = useUnconfirmed(draftKey);
@@ -362,7 +360,7 @@ export const ConversationSidebar = ({
 
   const handleCreateConversation = () => {
     if (creating.current) return creating.current;
-    openingFrom.current = activeConversationId;
+    setOpeningFrom(activeConversationId);
     setOpeningConversation(true);
     creating.current = (async () => {
       try {
@@ -559,7 +557,7 @@ export const ConversationSidebar = ({
   }, [draftKey, followUpNext]);
 
   const handleSubmit = async (message: PromptInputMessage) => {
-    if (creating.current && showingPendingNewRef.current) {
+    if (creating.current && showingPendingNew) {
       toast.info("Wait until the new conversation is ready.");
       throw new Error("New conversation not ready");
     }
