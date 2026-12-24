@@ -735,14 +735,6 @@ export const PreviewView = ({
               <DropdownMenuContent align="start">
                 <DropdownMenuGroup>
                   <DropdownMenuItem
-                    disabled={status !== "running" || !previewUrl}
-                    onSelect={clearDataAndReload}
-                    title="Clears the app's local storage, databases, caches and the cookies this page can read, then reloads. HttpOnly cookies stay."
-                  >
-                    <EraserIcon />
-                    Clear saved data and reload
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
                     disabled={isLoading}
                     onSelect={restart}
                     title={`Restart ${activeEngine}`}
@@ -750,6 +742,14 @@ export const PreviewView = ({
                   >
                     <RefreshCwIcon />
                     Restart {activeEngine}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={status !== "running" || !previewUrl}
+                    onSelect={clearDataAndReload}
+                    title="Clears the app's local storage, databases, caches and the cookies this page can read, then reloads. HttpOnly cookies stay."
+                  >
+                    <EraserIcon />
+                    Clear saved data and reload
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />

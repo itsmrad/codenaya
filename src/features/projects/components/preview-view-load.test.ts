@@ -82,6 +82,8 @@ it("reloads only once the app says it cleared its saved data", async () => {
   await act(async () => {
     document.querySelector('[aria-label="Refresh options"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((one) => one.textContent);
+  expect(items.indexOf("Restart sandbox")).toBeLessThan(items.indexOf("Clear saved data and reload"));
   const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) => one.textContent === "Clear saved data and reload")!;
   await act(async () => item.click());
   expect(app.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:clear" }), "https://app.example");
