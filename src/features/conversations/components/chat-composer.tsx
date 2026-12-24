@@ -44,7 +44,7 @@ import {
   useDraftImageCount,
 } from "./composer-attachments";
 import { ComposerTray } from "./composer-tray";
-import { DeliveryToggle } from "./delivery-toggle";
+import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
 import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
 
@@ -82,7 +82,7 @@ interface ChatComposerProps {
  * and not the messages above it.
  */
 export const ChatComposer = (props: ChatComposerProps) => {
-  const { projectId, conversationId, running, mode, model, notices, children, adoptNewDraft = true } = props;
+  const { projectId, conversationId, mode, model, notices, children, adoptNewDraft = true } = props;
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
   const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
@@ -134,24 +134,15 @@ export const ChatComposer = (props: ChatComposerProps) => {
           <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} slashMenu={slashMenu} />
         </PromptInput>
       </div>
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
+      {/* Lines up with the icons and the send button inside the box. */}
+      <div className="mt-2 flex items-center justify-between gap-2 px-[7px]">
         <AgentModelSelect
-          triggerClassName="w-auto min-w-16 rounded-lg px-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
+          triggerClassName="w-auto min-w-16 shrink rounded-lg px-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
           value={model}
           onValueChange={props.onModelChange}
         />
         <PlanModeToggle mode={mode} onModeChange={props.onModeChange} swarm={props.swarmEnabled} />
       </div>
-      {running && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
-          <DeliveryToggle delivery={props.delivery} onDeliveryChange={props.onDeliveryChange} />
-          <p className="min-w-48 flex-1 px-1 text-xs text-muted-foreground">
-            {props.delivery === "steer"
-              ? "The agent reads your message at its next step. This run keeps its model and mode."
-              : "Your message waits until this run ends, with the model and mode picked here."}
-          </p>
-        </div>
-      )}
     </div>
   );
 };
@@ -162,6 +153,7 @@ const ComposerBox = ({
   sending,
   running,
   delivery,
+  onDeliveryChange,
   waitingForMessages,
   mode,
   onModeChange,
@@ -256,26 +248,35 @@ const ComposerBox = ({
           <span className="hidden text-xs font-normal @[480px]:inline pointer-coarse:hidden">
             {steers ? "Enter to add to this work" : running ? "Enter to queue" : "Enter to send, Shift+Enter for a new line"}
           </span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <PromptInputSubmit
-                size="sm"
-                variant={running ? "outline" : "default"}
-                disabled={
-                  enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
-                }
-                aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
-                className={cn(
-                  "h-9 min-w-20 rounded-lg font-medium max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
-                  running && "border-brand/40 bg-card text-brand-text hover:text-brand-text dark:border-brand/40 dark:bg-card disabled:border-transparent",
-                )}
-              >
-                {steers ? "Add" : running ? "Queue" : "Send"}
-                {steers ? <ListPlusIcon className="size-4" /> : running ? <ListEndIcon className="size-4" /> : <ArrowUpIcon className="size-4" />}
-              </PromptInputSubmit>
-            </TooltipTrigger>
-            <TooltipContent>{steers ? "Add to this work (Enter)" : running ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
-          </Tooltip>
+          <div className="flex">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PromptInputSubmit
+                  size="sm"
+                  variant={running ? "outline" : "default"}
+                  disabled={
+                    enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                  }
+                  aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
+                  className={cn(
+                    "h-9 min-w-20 rounded-lg font-medium max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+                    running && "rounded-r-none border-r-0 border-brand/40 bg-card text-brand-text hover:text-brand-text dark:border-brand/40 dark:bg-card",
+                  )}
+                >
+                  {steers ? "Add" : running ? "Queue" : "Send"}
+                  {steers ? <ListPlusIcon className="size-4" /> : running ? <ListEndIcon className="size-4" /> : <ArrowUpIcon className="size-4" />}
+                </PromptInputSubmit>
+              </TooltipTrigger>
+              <TooltipContent>{steers ? "Add to this work (Enter)" : running ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
+            </Tooltip>
+            {running && (
+              <DeliveryMenu
+                delivery={delivery}
+                onDeliveryChange={onDeliveryChange}
+                className="h-9 rounded-l-none rounded-r-lg border-brand/40 bg-card text-brand-text hover:text-brand-text max-md:h-11 pointer-coarse:h-11 dark:border-brand/40 dark:bg-card"
+              />
+            )}
+          </div>
         </div>
       </PromptInputFooter>
     </>
