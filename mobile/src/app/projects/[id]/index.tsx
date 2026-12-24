@@ -3,7 +3,7 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -18,7 +18,7 @@ import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-re
 
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import { confirm, toast } from "@/components/dialogs";
-import { ChatComposer } from "@/components/chat-composer";
+import { ChatComposer, type ChatComposerHandle } from "@/components/chat-composer";
 import { FilesPane } from "@/components/files-pane";
 import { PreviewPane } from "@/components/preview-pane";
 import { ChatEmptyState } from "@/components/chat-empty-state";
@@ -206,13 +206,14 @@ export default function ProjectChat() {
   const unreachable = () => toast.error("Couldn't reach Codenaya. Is the server running?");
 
   // A dashboard prompt with images: sent here, where images upload to the project.
+  // Through the message box, so it is still there if the send fails.
+  const composer = useRef<ChatComposerHandle>(null);
+  const projectLoaded = project !== undefined;
   useEffect(() => {
-    if (waitingForMessages) return;
+    if (waitingForMessages || !projectLoaded || !composer.current) return;
     const first = takeFirstMessage(projectId);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- dispatch the pending prompt once when navigation opens the project
-    if (first) send(first.text, first.images).then(report, unreachable);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the conversation's messages are in
-  }, [projectId, waitingForMessages]);
+    if (first) void composer.current.send(first.text, first.images);
+  }, [projectId, waitingForMessages, projectLoaded]);
 
   const stop = async () => {
     const failed = () => toast.error("Couldn't stop the run. Try again.");
@@ -362,6 +363,7 @@ export default function ProjectChat() {
         </View>
         <View style={{ backgroundColor: c.background }}>
           <ChatComposer
+            ref={composer}
             draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
             running={running}
             waiting={waitingForMessages}

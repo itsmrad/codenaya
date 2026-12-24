@@ -1,7 +1,7 @@
 import { useAuth } from "@clerk/expo";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -20,7 +20,7 @@ import { Corners, LabelStrip, Orbit, monoLabel } from "@/components/grid";
 import { ArrowUp, Check, ChevronDown, ListChecks, Paperclip, Slash, Sparkle, Square, Undo2, WandSparkles, X } from "@/components/icons";
 import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import type { useAgentModel } from "@/lib/agent-model";
-import { dropChatDraftImage, keepChatDraftImages, onClearChatDrafts } from "@/lib/chat-drafts";
+import { type ChatDraft, dropChatDraftImage, keepChatDraftImages, mergeSavedAndTyped, onClearChatDrafts } from "@/lib/chat-drafts";
 import { createDraftBox } from "@/lib/draft-box";
 import { postApi } from "@/lib/http";
 import { MAX_CHAT_IMAGES } from "@/lib/shared";
@@ -145,12 +145,18 @@ export function ModelSheet({ agent, visible, onClose }: { agent: AgentModel; vis
   );
 }
 
+export type ChatComposerHandle = {
+  /** Puts a message in the box and sends it, as if it was typed there. */
+  send: (text: string, images: ImagePicker.ImagePickerAsset[]) => Promise<void>;
+};
+
 /**
  * The chat's message box, like the web composer: text, up to MAX_CHAT_IMAGES
  * images, model picker, Plan toggle, `/` skills and Enhance prompt. While the
  * agent runs, the button stops the run instead of sending.
  */
 export function ChatComposer({
+  ref,
   draftKey,
   running,
   waiting,
@@ -162,6 +168,7 @@ export function ChatComposer({
   onStop,
   onFocusChange,
 }: {
+  ref?: Ref<ChatComposerHandle>;
   /** One saved draft per chat; a new chat in the project has its own. Unset until the screen knows which chat. */
   draftKey?: string;
   running: boolean;
@@ -225,30 +232,44 @@ export function ChatComposer({
     }
   };
 
-  const press = async () => {
-    if (waiting) return;
-    if (!running && images.length > 0 && !agent.acceptsImages) {
-      setError("This model can't read images. Pick a vision model to send them.");
-      return;
-    }
+  const submit = async (message: ChatDraft) => {
     setBusy(true);
     setError(undefined);
     try {
-      if (running) {
-        await onStop();
+      const failed = await onSend(message.text.trim(), message.images as ImagePicker.ImagePickerAsset[]);
+      if (failed) {
+        setError(failed);
       } else {
-        const failed = await onSend(text.trim(), images);
-        if (failed) {
-          setError(failed);
-        } else {
-          await box.sent(draftKey, draft);
-          reset();
-        }
+        await box.sent(draftKey, message);
+        reset();
       }
     } finally {
       setBusy(false);
     }
   };
+
+  const press = async () => {
+    if (waiting) return;
+    if (running) {
+      setBusy(true);
+      setError(undefined);
+      await onStop().finally(() => setBusy(false));
+      return;
+    }
+    if (images.length > 0 && !agent.acceptsImages) {
+      setError("This model can't read images. Pick a vision model to send them.");
+      return;
+    }
+    await submit(draft);
+  };
+
+  useImperativeHandle(ref, () => ({
+    send: async (first, assets) => {
+      const message = { text: first, images: draftKey ? await keepChatDraftImages(draftKey, assets) : assets };
+      box.change((current) => mergeSavedAndTyped(message, current));
+      await submit(message);
+    },
+  }));
 
   const insertSkill = (name: string) => {
     // Slash skills lead the message: `/name rest of the prompt`.
