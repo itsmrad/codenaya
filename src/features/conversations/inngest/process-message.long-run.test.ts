@@ -137,8 +137,9 @@ describe("a run that always has more to do", () => {
       tools: [createTool({
         name: "supabase__migrate",
         description: "Migrate",
-        handler: async (input: Record<string, unknown>, { step }) => {
-          const id = `${input.turn}-${input.call}`;
+        handler: async (input, { step }) => {
+          const { turn, call } = input as { turn: number; call: number };
+          const id = `${turn}-${call}`;
           const { approved, reason } = await approvalGate({
             server: { displayName: "Supabase" } as never, toolName: "migrate", args: {}, invocation: { invocationId: id } as never,
             runner: {
