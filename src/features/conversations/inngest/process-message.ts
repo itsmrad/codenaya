@@ -21,7 +21,7 @@ import {
   envVarsPromptSection,
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { designKitNote, designKitSection, pickDesignKit } from "../design-kits";
+import { designKitNote, designKitSection, isDesignKit, pickDesignKit } from "../design-kits";
 import { createSearchFilesTool } from './tools/search-files';
 import { createReadFilesTool } from './tools/read-files';
 import { createListFilesTool } from './tools/list-files';
@@ -530,6 +530,7 @@ export const processMessage = inngest.createFunction(
     let projectInstructions: string | undefined;
     let projectNotes: Doc<'projects'>['notes'];
     let projectTheme: ProjectTheme | undefined;
+    let chosenKit: string | undefined;
 
     try {
       // Fetched unconditionally: checkBuild needs the owner whether or not this
@@ -542,6 +543,7 @@ export const processMessage = inngest.createFunction(
       projectInstructions = project?.instructions;
       projectNotes = project?.notes;
       projectTheme = project?.theme;
+      chosenKit = project?.designKit;
 
       let entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
         internalKey,
@@ -769,12 +771,13 @@ export const processMessage = inngest.createFunction(
 
     // Swarm workers get the same text (see swarmRun).
     const projectGuidance = buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme) + repositoryInstructions;
-    // A new app gets one design to build from. A saved theme or a picture already sets the look,
+    // A new app gets one design to build from, the user's pick or ours. A saved theme or a picture already sets the look,
     // and an app with files of its own is never restyled.
     const designKit = policy || planMode || projectTheme || imageUrls.length > 0 ? null : await step.run("pick-design-kit", async () => {
       try {
         const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
         if (files.length > 0 && starterFramework(files) === null) return null;
+        if (isDesignKit(chosenKit)) return chosenKit;
         return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId);
       } catch (error) {
         console.error("[process-message] design kit failed", error);

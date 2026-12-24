@@ -45,6 +45,9 @@ export const DESIGN_KITS = {
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
+/** Names come from a browser and from saved projects, which may outlive a kit. */
+export const isDesignKit = (name: unknown): name is DesignKitName => typeof name === "string" && Object.hasOwn(DESIGN_KITS, name);
+
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 /** Kits that suit nearly any app, for a subject no kit knows. */
 const ANY_APP: DesignKitName[] = ["warm-dashboard", "night-lime", "colour-blocks", "small-drawings"];
@@ -60,14 +63,8 @@ const isSite = (words: string) => asks(words, LANDING) || (asks(words, WEBSITE) 
 const hits = (words: string, pattern: RegExp | undefined) => (pattern ? words.match(pattern)?.length ?? 0 : 0);
 const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
 
-/**
- * The one kit for a new app: the look the user names, else the subject, else any.
- * Null when they name a look no kit has. `seed` is the project's id, so two
- * projects about the same thing usually differ.
- * shortcut: by chance, not by the user's earlier projects; store the kit on the project if repeats bother people.
- */
-export const pickDesignKit = (words: string, seed: string): DesignKitName | null => {
-  if (asks(words, OTHER_LOOK)) return null;
+/** Groups of kits for these words, best first; a group may be empty, the last never is. */
+const fittingKits = (words: string): (readonly DesignKitName[])[] => {
   const site = isSite(words);
   const fitting = site ? KITS.filter(([, { site: fits }]) => fits) : KITS;
   const best = (score: (kit: DesignKit) => number) => {
@@ -79,7 +76,21 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
   const asked = best(({ asked: pattern }) => (pattern && asks(words, new RegExp(pattern.source, "i")) ? 1 : 0));
   const suited = best(({ subject }) => hits(words, subject));
   const both = asked.filter((name) => suited.includes(name));
-  const choice = [both, asked, suited, site ? (["drawn-site"] as const) : ANY_APP].find((names) => names.length > 0)!;
+  return [both, asked, suited, site ? ["drawn-site"] : ANY_APP];
+};
+
+/** Every kit, those that fit the words first. */
+export const kitsByFit = (words: string) => [...new Set([...fittingKits(words).flat(), ...KITS.map(([name]) => name)])];
+
+/**
+ * The one kit for a new app whose user picked none: the look they name, else the subject, else any.
+ * Null when they name a look no kit has. `seed` is the project's id, so two
+ * projects about the same thing usually differ.
+ * shortcut: by chance, not by the user's earlier projects; store the kit on the project if repeats bother people.
+ */
+export const pickDesignKit = (words: string, seed: string): DesignKitName | null => {
+  if (asks(words, OTHER_LOOK)) return null;
+  const choice = fittingKits(words).find((names) => names.length > 0)!;
   return choice[hash(seed) % choice.length];
 };
 

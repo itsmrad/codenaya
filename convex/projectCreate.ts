@@ -23,6 +23,7 @@ export const createSeededProject = mutation({
     ownerId: v.string(),
     source: projectSourceValidator,
     nameSource: v.optional(v.literal("generated")),
+    designKit: v.optional(v.string()),
     files: v.array(v.object({ path: v.string(), content: v.string() })),
     // The first prompt and how to run it; an instant template has neither (#362).
     message: v.optional(
