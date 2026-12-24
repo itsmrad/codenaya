@@ -545,6 +545,11 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
+    // Set while the owner lets the agent fix failed checks of the project's pull
+    // request by itself: at most this many tries per push, and what became of the last.
+    fixFailedChecks: v.optional(
+      v.object({ tries: v.union(v.literal(1), v.literal(2)), note: v.optional(v.string()) }),
+    ),
     // The "Before pull" checkpoint of the pull allowed to write files (#343).
     // Any later sync status (a cancel, a push, another pull) clears it.
     activePullCheckpointId: v.optional(v.id("checkpoints")),

@@ -295,6 +295,13 @@ export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Each reads the failed checks' logs from GitHub, to write the fix request. */
+export const GITHUB_FIX_CHECKS_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-fix-checks",
+  limit: 5,
+  windowMs: 60_000,
+};
+
 /** Reading a pull request in the app, and commenting on, approving or merging it. */
 export const GITHUB_PULL_REQUEST_RATE_LIMIT: RateLimitConfig = {
   scope: "github-pull-request",
