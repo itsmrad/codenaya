@@ -89,6 +89,10 @@ async function isStorageReferenced(
       .query("showcaseProjects")
       .withIndex("by_previewImageId", (q) => q.eq("previewImageId", storageId))
       .first(),
+    ctx.db
+      .query("feedbackReports")
+      .withIndex("by_pictureId", (q) => q.eq("pictureId", storageId))
+      .first(),
   ]);
   return refs.some((ref) => ref !== null);
 }

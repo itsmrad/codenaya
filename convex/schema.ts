@@ -438,6 +438,15 @@ const sandboxTemplateValidator = v.object({
 /** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
 export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
 
+/** The technical details a problem report may carry (features/feedback/report.ts). */
+export const feedbackDetailsValidator = v.object({
+  page: v.optional(v.string()),
+  projectId: v.optional(v.string()),
+  version: v.optional(v.string()),
+  browser: v.optional(v.string()),
+  window: v.optional(v.string()),
+});
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -1740,4 +1749,16 @@ export default defineSchema({
   })
     .index("by_email", ["email"])
     .index("by_userId", ["userId"]),
+
+  /** Problem reports from the user menu. Deleted with the user, pictures too. */
+  feedbackReports: defineTable({
+    userId: v.string(),
+    message: v.string(),
+    details: feedbackDetailsValidator,
+    pictureId: v.optional(v.id("_storage")),
+    requestId: v.optional(v.string()),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_pictureId", ["pictureId"])
+    .index("by_userId_and_requestId", ["userId", "requestId"]),
 });

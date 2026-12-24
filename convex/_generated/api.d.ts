@@ -47,6 +47,7 @@ import type * as envKeyRewrap from "../envKeyRewrap.js";
 import type * as envRefs from "../envRefs.js";
 import type * as envVars from "../envVars.js";
 import type * as errors from "../errors.js";
+import type * as feedback from "../feedback.js";
 import type * as fileContents from "../fileContents.js";
 import type * as fileUploads from "../fileUploads.js";
 import type * as files from "../files.js";
@@ -126,6 +127,7 @@ declare const fullApi: ApiFromModules<{
   envRefs: typeof envRefs;
   envVars: typeof envVars;
   errors: typeof errors;
+  feedback: typeof feedback;
   fileContents: typeof fileContents;
   fileUploads: typeof fileUploads;
   files: typeof files;

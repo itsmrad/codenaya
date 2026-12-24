@@ -15,6 +15,7 @@ import {
   deleteProjectBatch,
   deleteRows,
   deleteShowcaseBatch,
+  releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
@@ -403,6 +404,16 @@ async function purgeUserDataBatch(
     .withIndex("by_userId", (q) => q.eq("userId", userId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "promoClaims", promoClaims)) return false;
+
+  const feedbackReports = await ctx.db
+    .query("feedbackReports")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  for (const report of feedbackReports) {
+    await ctx.db.delete("feedbackReports", report._id);
+    if (report.pictureId) await releaseStorageIfUnreferenced(ctx, report.pictureId);
+  }
+  if (feedbackReports.length > 0) return false;
 
   return true;
 }
