@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-24
-- Related: ADR 0011 (credits), ADR 0017 (bots and their web addresses), ADR 0018 (no GitHub webhooks)
+- Related: ADR 0011 (credits), ADR 0017 (bots and their web addresses), ADR 0018 (no GitHub webhooks), ADR 0021 (alerts)
 
 ## Context
 
@@ -21,7 +21,10 @@ polls would cost a model call for each look and block the project while it waits
   composer until its owner closes it. It holds no check names and no event text, because a later run
   reads it as part of the reply that promised it.
 - One report per wait: `chatWaits.end` changes only a row that still waits. A wait lasts an hour unless
-  the user says otherwise, at most a day, and an owner has at most five going.
+  the user says otherwise, at most a day, and an owner has at most five going. One past its time takes no
+  place, and one whose function fails for good reports that.
+- The same mutation alerts the owner's devices (ADR 0021). A wait the user stopped reports nothing.
+- A deleted chat takes its waits along.
 - "Passed" is reported once it stayed the same for two minutes, because GitHub lists jobs in stages.
 
 ## Alternatives considered

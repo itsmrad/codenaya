@@ -7,6 +7,7 @@ import { botsEnabled } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
+import { scheduleAlert } from "./pushSubscriptions";
 import schema, { chatWaitTargetValidator } from "./schema";
 import { MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
 import { describeWait, MAX_WAIT_MINUTES, MAX_WAITS_PER_OWNER, type WaitTarget } from "../src/features/conversations/chat-waits";
@@ -144,7 +145,7 @@ export const forLook = query({
   },
 });
 
-/** Reports, once: only a wait that is still on can end. */
+/** Reports, once, also to the owner's devices: only a wait that is still on can end. */
 export const end = mutation({
   args: { internalKey: v.string(), waitId: v.id("chatWaits"), report: v.string(), url: v.optional(v.string()) },
   returns: v.null(),
@@ -157,6 +158,7 @@ export const end = mutation({
       // It becomes a link in the chat.
       ...(url?.startsWith("https://") ? { url } : {}),
     });
+    await scheduleAlert(ctx, wait.projectId, "waitOver");
     return null;
   },
 });

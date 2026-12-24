@@ -59,7 +59,10 @@ beforeEach(async () => {
   });
   messageId = await reply();
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 test("a wait is on the project's own commit, starts once per reply and reports once", async () => {
   const [a, b] = await Promise.all([started(), started()]);
@@ -170,6 +173,26 @@ test("what can be waited for follows the project, and a bot's address only while
 
   vi.stubEnv("BOTS_ENABLED", "");
   expect((await kinds()).bots).toEqual([]);
+});
+
+test.each([
+  { name: "one that wants finished", finished: true, kinds: ["waitOver"] },
+  { name: "one that doesn't", finished: false, kinds: [] },
+])("alerts a device once: $name", async ({ finished, kinds }) => {
+  vi.useFakeTimers();
+  vi.stubEnv("WEB_PUSH_PUBLIC_KEY", `BA${"A".repeat(85)}`);
+  vi.stubEnv("WEB_PUSH_PRIVATE_KEY", "A".repeat(43));
+  await t.run((ctx) => ctx.db.insert("pushSubscriptions", {
+    userId: ALICE, endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: "p", auth: "a", updatedAt: 1, needsYou: true, finished, failed: true,
+  }));
+  const stopped = await started();
+  await as(ALICE).mutation(api.chatWaits.close, { waitId: stopped });
+  await end(stopped, "Too late.");
+  const waitId = await started();
+  await end(waitId, "Done.");
+  await end(waitId, "Again.");
+  const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+  expect(jobs.map(({ args }) => args[0].kind)).toEqual(kinds);
 });
 
 test("goes with a deleted project", async () => {
