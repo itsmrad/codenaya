@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ListEndIcon, MoreHorizontalIcon, PencilIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ListEndIcon, ListPlusIcon, MoreHorizontalIcon, PencilIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ const extras = ({ imageCount, elementCount, mode }: QueuedMessage) =>
     .filter(Boolean)
     .join(", ");
 
-/** The messages that wait for the run to end (ADR 0020), above the composer. */
+/** The messages that wait for the run to end, or for its next step (ADR 0020), above the composer. */
 export const MessageQueueList = ({
   conversationId,
   queue,
@@ -54,6 +54,9 @@ export const MessageQueueList = ({
   const actions = useQueueActions();
   const [editing, setEditing] = useState<Id<"queuedMessages"> | null>(null);
   const [starting, setStarting] = useState<Id<"queuedMessages"> | null>(null);
+  // Those come first in the list.
+  const steers = queue.filter(({ steer }) => steer).length;
+  const after = queue.length - steers;
   const paused = queue.find((message) => message.paused)?.paused;
 
   const sendNow = async (id: Id<"queuedMessages">) => {
@@ -68,16 +71,18 @@ export const MessageQueueList = ({
 
   return (
     <section aria-label="Waiting messages">
-      <div className={cn(ROW, queue.length < 2 && !paused && !elsewhere && "sr-only")}>
+      <div className={cn(ROW, after < 2 && !paused && !elsewhere && "sr-only")}>
         <p role="status" className="min-w-0 flex-1 py-1">
           <span className="font-medium">
-            {paused ? "Queue paused." : `${queue.length} queued${elsewhere ? "." : ""}`}
+            {paused
+              ? "Queue paused."
+              : [steers && `${steers} added to this work`, (after || !steers) && `${after} queued`].filter(Boolean).join(", ") + (elsewhere ? "." : "")}
           </span>
           {(paused ?? elsewhere) && (
             <span className="text-muted-foreground"> {paused ?? "Waiting for the run in another chat."}</span>
           )}
         </p>
-        {queue.length > 1 && conversationId && (
+        {after > 1 && conversationId && (
           <Button
             type="button"
             size="sm"
@@ -105,10 +110,15 @@ export const MessageQueueList = ({
             </li>
           ) : (
             <li key={message._id} className={cn(ROW, message.paused && "flex-wrap gap-y-0")}>
-              <ListEndIcon className="size-4 shrink-0 text-brand" aria-hidden />
+              {message.steer ? (
+                <ListPlusIcon className="size-4 shrink-0 text-brand" aria-hidden />
+              ) : (
+                <ListEndIcon className="size-4 shrink-0 text-brand" aria-hidden />
+              )}
               <span className="flex min-w-24 flex-1 items-center gap-2">
                 <span className="truncate" title={message.content}>{message.content}</span>
                 {extras(message) && <span className="shrink-0 text-xs text-muted-foreground">{extras(message)}</span>}
+                {message.steer && <span className="shrink-0 text-xs text-muted-foreground">Read at the next step</span>}
               </span>
               {/* On its own line, or the text shrinks to a letter on a phone. */}
               <span className={cn("flex shrink-0 items-center", message.paused && "w-full justify-end")}>
@@ -124,7 +134,7 @@ export const MessageQueueList = ({
                     {running ? "Keep queued" : starting === message._id ? "Sending…" : "Send now"}
                   </Button>
                 )}
-                {queue.length > 1 && (
+                {after > 1 && !message.steer && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
@@ -140,7 +150,7 @@ export const MessageQueueList = ({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
-                        disabled={index === 0}
+                        disabled={index === steers}
                         onSelect={() => void actions.move({ id: message._id, direction: "up" }).catch(failed)}
                       >
                         <ArrowUpIcon /> Move up

@@ -262,6 +262,100 @@ describe("pausing", () => {
   };
 });
 
+describe("adding to the run that is going", () => {
+  const read = (messageId: Id<"messages">, more: { after?: number; images?: boolean } = {}) =>
+    t.mutation(api.messageQueue.readSteers, { internalKey, messageId, images: true, ...more });
+  const shown = async () =>
+    (await owner().query(api.conversations.getMessages, { conversationId: chatId })).map(({ role, content }) => `${role}: ${content}`);
+
+  test("the run reads each once, and it is in the chat from then on", async () => {
+    const running = await startRun();
+    await wait("After this");
+    await wait("Use blue", { steer: true });
+    expect(await list()).toMatchObject([{ content: "Use blue", steer: true }, { content: "After this", steer: false }]);
+    const [first] = await read(running);
+    expect(first).toMatchObject({ content: "Use blue" });
+    expect(await texts()).toEqual(["After this"]);
+    expect((await messages()).at(-1)).toMatchObject({ role: "user", content: "Use blue", steeredInto: running });
+    // Before its reply, so an app that doesn't know them still has the reply last.
+    expect(await shown()).toEqual(["user: First", "user: Use blue", "assistant: "]);
+
+    await wait("And round corners", { steer: true });
+    expect((await read(running, { after: first.sentAt })).map(({ content }) => content)).toEqual(["And round corners"]);
+    // The answer to that got lost: the run asks again from what it really has.
+    expect((await read(running, { after: first.sentAt })).map(({ content }) => content)).toEqual(["And round corners"]);
+    expect(await messages()).toHaveLength(4);
+  });
+
+  test("a run that ends first leaves them first in line, in their order", async () => {
+    const running = await startRun();
+    await wait("Other chat", { conversationId: otherChatId });
+    await wait("After this");
+    await wait("Use blue", { steer: true });
+    await wait("And round corners", { steer: true });
+    expect(await end(running)).toBe(true);
+    expect(await texts()).toEqual(["Use blue", "And round corners", "After this"]);
+    expect((await list()).map(({ steer }) => steer)).toEqual([false, false, false]);
+    expect(await next()).toMatchObject({ content: "Use blue" });
+    // Too late for the ended run, whoever asks.
+    expect(await read(running)).toEqual([]);
+    expect(await start((await next())!)).toMatchObject({ state: "started" });
+  });
+
+  test("Stop holds them like the rest", async () => {
+    const running = await startRun();
+    await wait("After this");
+    await wait("Use blue", { steer: true });
+    await t.mutation(api.system.updateMessageStatus, { internalKey, messageId: running, status: "cancelled" });
+    expect(await list()).toMatchObject([
+      { content: "Use blue", steer: false, paused: expect.any(String) }, { content: "After this", paused: expect.any(String) },
+    ]);
+  });
+
+  test("with nothing running it is sent, and for a run in another chat it waits", async () => {
+    expect(await send("Hi", { steer: true })).toMatchObject({ state: "started" });
+    await wait("From the other chat", { conversationId: otherChatId, steer: true });
+    expect(await list(otherChatId)).toMatchObject([{ content: "From the other chat", steer: false }]);
+  });
+
+  test("a picture the run's model can't read stays for the next run", async () => {
+    const image = await t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob(["x"]));
+      await ctx.db.insert("chatImages", { storageId, projectId, ownerId: OWNER });
+      return storageId;
+    });
+    const running = await startRun();
+    await wait("Like this", { steer: true, images: [image] });
+    await wait("In blue", { steer: true });
+    expect((await read(running, { images: false })).map(({ content }) => content)).toEqual(["In blue"]);
+    expect(await texts()).toEqual(["Like this"]);
+    expect(await read(running)).toMatchObject([{ content: "In blue" }, { content: "Like this", imageUrls: [expect.any(String)] }]);
+  });
+
+  test("can be edited and removed until it is read, and is left out of moves and combining", async () => {
+    const running = await startRun();
+    const id = await wait("Use blue", { steer: true });
+    const gone = await wait("Never mind", { steer: true });
+    const after = await wait("After this");
+    const last = await wait("Last");
+    await owner().mutation(api.messageQueue.update, { id, content: "Use green" });
+    await owner().mutation(api.messageQueue.remove, { id: gone });
+    await owner().mutation(api.messageQueue.move, { id, direction: "down" });
+    await owner().mutation(api.messageQueue.move, { id: after, direction: "up" });
+    await owner().mutation(api.messageQueue.move, { id: last, direction: "up" });
+    expect(await texts()).toEqual(["Use green", "Last", "After this"]);
+    await owner().mutation(api.messageQueue.combine, { conversationId: chatId });
+    expect(await texts()).toEqual(["Use green", "Last\n\nAfter this"]);
+    expect((await read(running)).map(({ content }) => content)).toEqual(["Use green"]);
+    await expect(owner().mutation(api.messageQueue.update, { id, content: "Too late" })).rejects.toThrow("no longer waiting");
+  });
+
+  test("only the server reads them", async () => {
+    const running = await startRun();
+    await expect(t.mutation(api.messageQueue.readSteers, { internalKey: "wrong", messageId: running, images: true })).rejects.toThrow();
+  });
+});
+
 describe("the list", () => {
   test("moves, edits, removes and combines", async () => {
     await startRun();

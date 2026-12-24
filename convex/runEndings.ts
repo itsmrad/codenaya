@@ -5,7 +5,7 @@ import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
 import { settleOpenCalls } from "./credits";
-import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 
 /**
@@ -60,6 +60,8 @@ export async function endRun(
   const botRun = await runOfMessage(ctx, message._id);
   // Before the patch: it only counts a reply that is still processing.
   await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
+  // Before the pause, so they wait for the person like the rest.
+  await releaseSteers(ctx, message);
   if (botRun) await endBotRun(ctx, botRun, outcome);
   else if (outcome !== "ok" && !buildUnchecked) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES[outcome]);
   // Before the live text goes: it says how much a stopped call had written.

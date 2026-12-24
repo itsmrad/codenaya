@@ -38,7 +38,7 @@ import {
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
-import { useQueuedMessages } from "../hooks/use-message-queue";
+import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -201,7 +201,10 @@ export const ConversationSidebar = ({
   const queue = useQueuedMessages(activeConversationId);
   const projectRunning = useRunState(projectId)?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
-  const conversationMessages = useMessages(activeConversationId);
+  const allMessages = useMessages(activeConversationId);
+  // Those sent into a run show inside its reply, so everything else here sees requests and replies in turn.
+  const conversationMessages = useMemo(() => allMessages?.filter(({ steeredInto }) => !steeredInto), [allMessages]);
+  const [delivery, setDelivery] = useDelivery();
   // List still loading, or an existing conversation's messages not in yet: a send
   // would open a new conversation. An empty loaded list (`[]`)
   // has nothing to wait for. A failed query throws rather than staying undefined.
@@ -209,12 +212,12 @@ export const ConversationSidebar = ({
     conversations === undefined ||
     (Boolean(activeConversationId) && conversationMessages === undefined);
   // For a send in flight, whose closure still holds the messages from when it began.
-  const latestMessages = useRef(conversationMessages);
+  const latestMessages = useRef(allMessages);
   const latestQueue = useRef(queue);
   useEffect(() => {
-    latestMessages.current = conversationMessages;
+    latestMessages.current = allMessages;
     latestQueue.current = queue;
-  }, [conversationMessages, queue]);
+  }, [allMessages, queue]);
 
   // The message being sent shows at once, until its saved copy arrives; the
   // request saves it only after a few server round-trips.
@@ -419,6 +422,7 @@ export const ConversationSidebar = ({
     elements?: SelectedElement[],
     // The composer shows its own failures in place; other sends may have no composer in view.
     inComposer = false,
+    delivery?: Delivery,
   ): Promise<SendResult> => {
     let conversationId = activeConversationId;
     const epoch = chatDraftEpoch();
@@ -456,6 +460,7 @@ export const ConversationSidebar = ({
           images,
           elements: elements?.length ? elements : undefined,
           mode,
+          delivery,
         },
         timeout: SEND_TIMEOUT_MS,
         retry: 0,
@@ -467,13 +472,13 @@ export const ConversationSidebar = ({
       // Only once this conversation's messages had loaded at submit: otherwise an
       // older identical line would look like this send.
       const arrived =
-        conversationMessages !== undefined &&
+        allMessages !== undefined &&
         (latestMessages.current?.some(
           (message) =>
             message.role === "user" &&
             message.conversationId === conversationId &&
             message.content === text &&
-            !conversationMessages.some(({ _id }) => _id === message._id),
+            !allMessages.some(({ _id }) => _id === message._id),
         ) ||
           (conversationId === activeConversationId &&
             latestQueue.current?.some(
@@ -596,6 +601,7 @@ export const ConversationSidebar = ({
         undefined,
         elements,
         true,
+        isProcessing ? delivery : undefined,
       );
       // PromptInput keeps its attachments when submit throws, to send again.
       if (result !== "sent" && images) throw new Error("Message not sent");
@@ -652,6 +658,17 @@ export const ConversationSidebar = ({
       toast.error("Image upload failed");
       throw error;
     }
+  };
+
+  const addedTo = (replyId: Id<"messages">) => {
+    const added = allMessages?.filter(({ steeredInto }) => steeredInto === replyId);
+    return added?.length
+      ? added.map(({ _id, _creationTime, content, imageUrls, elements }) => ({
+          id: _id,
+          at: _creationTime,
+          node: <UserMessage content={content} imageUrls={imageUrls} elements={elements} skillNames={skillNames} />,
+        }))
+      : undefined;
   };
 
   return (
@@ -763,6 +780,7 @@ export const ConversationSidebar = ({
                 <AssistantMessage
                   key={message._id}
                   message={message}
+                  added={addedTo(message._id)}
                   isLast={messageIndex === conversationMessages.length - 1}
                   pathOf={pathOf}
                   onOpenFile={handleOpenFile}
@@ -827,6 +845,8 @@ export const ConversationSidebar = ({
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}
+          delivery={delivery}
+          onDeliveryChange={setDelivery}
           waitingForMessages={waitingForMessages}
           mode={mode}
           onModeChange={setMode}

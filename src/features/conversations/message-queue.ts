@@ -5,6 +5,10 @@ import { splitSlashSkills } from "../skills/parse-slash";
  * Convex and the client, so it stays free of path aliases.
  */
 
+/** What a message sent during a run does: start after it, or go into its work. */
+export const DELIVERIES = ["after", "steer"] as const;
+export type Delivery = (typeof DELIVERIES)[number];
+
 /** Most messages that wait in one conversation. */
 export const MAX_QUEUED_MESSAGES = 10;
 

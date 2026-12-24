@@ -37,6 +37,26 @@ the same project) still cancelled the run.
   while a run is going.
 - If nothing starts the next message within 90 seconds, the queue pauses.
 
+### Adding to the work of the run that is going
+
+- POST /api/messages takes `delivery`: "after" (the default) or "steer". A
+  steered message names the running reply (`queuedMessages.steer`). With no run
+  going in its chat, "steer" changes nothing.
+- The run looks for these messages in the step that already starts each turn, so
+  a replay reads the same ones and no step is added. `messageQueue.readSteers`
+  moves each from the queue into the chat in one transaction. The run says which
+  it got last, so one whose answer was lost is given again next turn.
+- In the chat it is a user message with `steeredInto`, the reply that read it.
+  `getMessages` puts it before that reply, so an app that doesn't know the field
+  still finds the reply last. Later runs read it as part of that request.
+- `endRun` puts what the run did not read first in the queue. It then follows
+  the same rules as the rest: it starts next, or waits for the user.
+- The run keeps its model, mode and tools. A message with pictures its model
+  can't read stays for the next run. The last turn, which has no tools, reads
+  nothing. Swarm workers don't read them, the main agent does.
+- A steered message is text for the model. It answers no approval and opens no
+  file lock.
+
 ## Alternatives considered
 
 - **Keep the queue in the browser and allow more messages.** Needs an open tab,
@@ -48,6 +68,9 @@ the same project) still cancelled the run.
   and their checks would have run too early.
 - **A paused flag on the project.** Every project query re-runs when that row
   changes (ADR 0008), and a message sent after Stop would inherit the pause.
+
+- **A steered message as a step of the run.** Steps are cut in length and
+  dropped from long runs, and later runs don't read them.
 
 ## Consequences
 

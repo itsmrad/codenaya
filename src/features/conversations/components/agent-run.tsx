@@ -3,7 +3,7 @@
 import { formatDuration } from "@/lib/format-duration";
 import { useNow } from "@/hooks/use-now";
 
-import { type CSSProperties, createElement, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, createElement, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import {
   BookOpenIcon,
@@ -330,11 +330,13 @@ const WorkRow = ({
 
 const RunRowView = ({
   row,
+  added,
   live,
   entryIndex,
   onOpenFile,
 }: {
   row: RunRow;
+  added?: AddedMessage[];
   live: boolean;
   /** Position within the batch of rows that just arrived; unset for rows
    *  already there when the run mounted (history never re-animates). */
@@ -351,6 +353,8 @@ const RunRowView = ({
         <div className="py-1.5 pl-7 pr-1.5">
           <MessageResponse className="chat-prose">{row.text}</MessageResponse>
         </div>
+      ) : row.kind === "added" ? (
+        <div className="py-1.5 pl-7 pr-1.5">{added?.find(({ id }) => id === row.key)?.node}</div>
       ) : row.kind === "work" ? (
         <WorkRow lines={row.lines} summary={row.summary} live={live} onOpenFile={onOpenFile} />
       ) : row.line ? (
@@ -460,8 +464,17 @@ const ChangedFiles = ({
   );
 };
 
+/** A message the user added to the run, and when the agent read it. */
+export interface AddedMessage {
+  id: string;
+  at: number;
+  node: ReactNode;
+}
+
 interface AgentRunProps {
   steps: AgentStep[];
+  /** Oldest first. In their places while the run is open, under its summary when it is folded. */
+  added?: AddedMessage[];
   status: "processing" | "completed" | "cancelled";
   startedAt: number;
   completedAt?: number;
@@ -519,6 +532,7 @@ const LiveLabel = ({
  */
 export const AgentRun = ({
   steps: recordedSteps,
+  added = [],
   status,
   startedAt,
   completedAt,
@@ -553,7 +567,7 @@ export const AgentRun = ({
     return () => clearTimeout(timer);
   }, [live]);
 
-  const all = rows({ steps }, live);
+  const all = rows({ steps, added }, live);
   // The header shows the current step.
   const current = all.find((row) => row.kind === "current");
   const list = all.filter((row) => row !== current);
@@ -725,6 +739,7 @@ export const AgentRun = ({
                 <RunRowView
                   key={row.key}
                   row={row}
+                  added={added}
                   live={live}
                   entryIndex={index >= batch.start ? index - batch.start : undefined}
                   onOpenFile={onOpenFile}
@@ -733,6 +748,11 @@ export const AgentRun = ({
             </div>
           </div>
         </CollapsibleContent>
+      )}
+      {!open && added.length > 0 && (
+        <div className="space-y-2 border-t border-border px-3 py-2">
+          {added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
+        </div>
       )}
       {wrote && (
         <ChangedFiles

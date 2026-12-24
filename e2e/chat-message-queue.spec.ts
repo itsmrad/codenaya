@@ -128,6 +128,37 @@ test.describe.serial("message queue", () => {
     expect(errors.filter((error) => !/webcontainer-api\.io/.test(error))).toEqual([]);
   });
 
+  test("adds to the work of the run when that is picked, on a phone too", async () => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open();
+    await expect(running()).toBeVisible({ timeout: 60_000 });
+    const choice = (name: string) => page.getByRole("radio", { name, exact: true });
+    await expect(choice("After this")).toBeChecked();
+    await send("Add a footer");
+    await choice("Add to this work").click();
+    await send("Use blue");
+    await expect(waiting().getByRole("listitem")).toHaveText([/Use blue.*Read at the next step/, /Add a footer/]);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBeLessThanOrEqual(390);
+
+    // The first answer is a tool call, so the run has a next step to read it in.
+    release();
+    await expect(page.getByText("Done with this one.")).toHaveCount(2, { timeout: 120_000 });
+    expect(await asked()).toEqual(["First", "Use blue", "Add a footer"]);
+    await expect(waiting()).toHaveCount(0);
+    // Folded or not, what was added stays in view.
+    await expect(page.locator("[data-run-status]").first().getByText("Use blue")).toBeVisible();
+
+    // The choice is remembered.
+    holdRuns();
+    await send("Second");
+    await expect(running()).toBeVisible({ timeout: 60_000 });
+    await expect(choice("Add to this work")).toBeChecked();
+    await choice("After this").click();
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
   test("Stop holds them until they are sent, on a phone too", async () => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: 390, height: 844 });

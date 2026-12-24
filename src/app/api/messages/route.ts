@@ -10,6 +10,7 @@ import {
 
 import { modelChoiceSchema } from "@/features/ai-providers/server/resolve-run-model";
 import { MAX_CHAT_IMAGES } from "@/features/conversations/chat-images";
+import { DELIVERIES } from "@/features/conversations/message-queue";
 import {
   MAX_SELECTED_ELEMENTS,
   selectedElementSchema,
@@ -32,6 +33,8 @@ const requestSchema = z.object({
   mode: z.enum([PLAN_MODE, SWARM_MODE]).optional(),
   // A fix request ("Fix with AI" #223, loop-breaker retry #306): Auto routes it to the fix model.
   source: z.literal("fix").optional(),
+  // During this chat's run: read by it at its next turn, or sent after it. Without it, after (ADR 0020).
+  delivery: z.enum(DELIVERIES).optional(),
 });
 
 export async function POST(request: Request) {
