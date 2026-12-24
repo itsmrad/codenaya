@@ -46,7 +46,11 @@ export class App {
       this.chatId = await ctx.db.insert("conversations", { projectId: this.projectId, title: "Opening hours", updatedAt: Date.now() });
     });
     page.on("console", (message) => {
-      if (message.type() === "error") this.errors.push(message.text());
+      // The address of a failed request is in the response below.
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) this.errors.push(message.text());
+    });
+    page.on("response", (response) => {
+      if (response.status() >= 400) this.errors.push(`${response.status()} ${response.url()}`);
     });
     page.on("pageerror", (error) => this.errors.push(`uncaught: ${error.message}`));
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
@@ -81,6 +85,10 @@ export class App {
 
   file(name: string, content: string) {
     return this.alice.mutation(makeFunctionReference<"mutation">("files:createFile"), { projectId: this.projectId, name, content });
+  }
+
+  skill(name: string, description: string) {
+    return this.alice.mutation(makeFunctionReference<"mutation">("skills:create"), { projectId: this.projectId, name, description, body: "Do it." });
   }
 
   /** Opens the project and waits for its chat. */

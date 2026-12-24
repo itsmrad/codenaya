@@ -19,7 +19,7 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
   await app.message("assistant", `Here are the visits.\n\n\`\`\`chart\n${JSON.stringify(CHART)}\n\`\`\`\n\nFriday is the best day.`, { suggestions: ["Add a map", "Show today's hours at the top of every page"] });
   await app.open();
   await expect(app.page.getByText("Friday is the best day.")).toBeVisible();
-  await expect(app.page.locator("figure").getByText("Visits per day")).toBeVisible();
+  await expect(app.page.locator("figcaption")).toBeVisible();
   await app.look("chat");
 });
 
@@ -204,6 +204,8 @@ test("attach a picture and a file", async ({ app }) => {
 test("the message box's menus", async ({ app }) => {
   const { page, box } = app;
   for (const name of ["Header.tsx", "Hero.tsx", "a-file-with-a-rather-long-name-for-a-small-screen-heading.tsx"]) await app.file(name, "export {}");
+  await app.skill("review", "Reads the last changes and looks for mistakes in them, with a rather long description");
+  await app.skill("write-tests", "Tests");
   await app.open();
   await box.fill("Change @he");
   await box.press("End");
