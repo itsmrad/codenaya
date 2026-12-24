@@ -23,3 +23,14 @@ export const todoProgress = (todos: Todo[]) => {
   const at = todos.findIndex((todo) => todo.status === "in_progress");
   return at < 0 ? null : `Step ${at + 1} of ${todos.length} · ${todos[at].title}`;
 };
+
+/**
+ * The progress shown in place of the live step, on the web and on the phone. A
+ * question, or a connector call that may wait for an approval, says so itself.
+ */
+export const liveTodoProgress = (todos: Todo[], tool = "") =>
+  tool === "askUser" || tool === "requestEnvVar" || tool.includes("__") ? null : todoProgress(todos);
+
+/** In an ended run an item still being worked on was not finished. */
+export const todoStateLabel = (status: Todo["status"], live: boolean) =>
+  status === "done" ? "Done" : status === "pending" ? "To do" : live ? "In progress" : "Not finished";
