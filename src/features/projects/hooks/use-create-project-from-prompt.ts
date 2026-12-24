@@ -10,6 +10,7 @@ import { detectCredential } from "@/features/integrations/credential-guard";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
+import type { DesignKitName } from "@/features/conversations/design-kits";
 import { askSetupQuestions } from "@/features/conversations/components/setup-questions-dialog";
 import {
   setupQuestionsFor,
@@ -36,6 +37,7 @@ export const createWithPromptBody = (
   fromLanding?: boolean,
   mode?: ComposerMode,
   framework?: ProjectFramework,
+  designKit?: DesignKitName,
 ) => ({
   prompt,
   model,
@@ -43,6 +45,7 @@ export const createWithPromptBody = (
   fromLanding,
   ...(framework ? { framework } : {}),
   ...(mode && mode !== "build" ? { mode } : {}),
+  ...(designKit ? { designKit } : {}),
 });
 
 /**
@@ -51,7 +54,8 @@ export const createWithPromptBody = (
  * A `templateId` seeds the project with that starter template's files first;
  * `fromLanding` marks a prompt typed on the landing page before sign-up;
  * `mode` starts the first run in Ask / Plan or Swarm mode;
- * `framework` overrides prompt detection when picked in the new-project composer.
+ * `framework` overrides prompt detection when picked in the new-project composer;
+ * `designKit` is the look picked in the style gallery.
  * `createProject` resolves to true once it navigates, so callers can clear
  * their input or close a dialog.
  */
@@ -69,6 +73,7 @@ export const useCreateProjectFromPrompt = () => {
       fromLanding?: boolean,
       mode?: ComposerMode,
       framework?: ProjectFramework,
+      designKit?: DesignKitName,
     ): Promise<boolean> => {
       if (submitting.current) return false;
       // After a user change this call belongs to the previous user: it must not navigate, toast or clear drafts.
@@ -99,7 +104,7 @@ export const useCreateProjectFromPrompt = () => {
 
         const { projectId } = await ky
           .post("/api/projects/create-with-prompt", {
-            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework),
+            json: createWithPromptBody(withSetupAnswers(text, answers), agentModel, templateId, fromLanding, mode, framework, designKit),
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ projectId: Id<"projects"> }>();

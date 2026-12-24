@@ -9,6 +9,7 @@ import {
   aiProviderValidator,
   importInfoValidator,
   githubSyncValidator,
+  messageEndingValidator,
   messageStepValidator,
   projectSourceValidator,
   selectedElementValidator,
@@ -20,7 +21,7 @@ import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
 import { stopGoal } from "./chatGoals";
-import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { QUEUE_PAUSES, pauseForFailedImport, pauseQueue } from "./messageQueue";
 import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
@@ -51,7 +52,8 @@ import {
   withoutContent,
   writeFileContent,
 } from "./fileContents";
-import { withoutPrivateFiles } from "./projectTransfer";
+import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
+import { scheduleAlert } from "./pushSubscriptions";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -181,6 +183,8 @@ export const updateMessageContent = mutation({
     buildUnchecked: v.optional(v.literal(true)),
     /** What a goal's round did, when the run got to its end. */
     goalRound: v.optional(v.object({ wroteFiles: v.boolean(), verified: v.boolean(), buildFailed: v.boolean() })),
+    /** Why the run ended early or badly. Only "step_limit" does more than say so: what waits then waits for the person. */
+    ending: v.optional(messageEndingValidator),
   },
   // Whether a message waits for this run's end and may start now (ADR 0020).
   returns: v.boolean(),
@@ -197,6 +201,9 @@ export const updateMessageContent = mutation({
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
       else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    } else if (args.ending === "step_limit" && !botRun && !message.goalId) {
+      // Not `stoppedByLimit`: a bot's run that used up its steps still completed. A goal's next round goes on with the work.
+      await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
     // A run the loop guard stopped (#452) did not succeed either.
@@ -208,6 +215,7 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
+      ...(args.ending ? { ending: args.ending } : {}),
     }, { buildUnchecked: args.buildUnchecked, stoppedByLimit: args.stoppedByLimit, goalRound: args.goalRound });
     return await queueGoesOn(ctx, message.projectId);
   },
@@ -792,6 +800,9 @@ export const updateImportStatus = mutation({
       importError: args.error?.slice(0, MAX_IMPORT_ERROR_LENGTH),
       updatedAt: Date.now(),
     });
+    // What was sent during the import (ADR 0020): the job starts it, or it waits for the user.
+    if (args.status === "completed") await queueGoesOn(ctx, args.projectId);
+    if (args.status === "failed") await pauseForFailedImport(ctx, args.projectId, args.error);
     return null;
   },
 });
@@ -878,6 +889,8 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
+      // Older checkpoints can have its folder under another name (ADR 0022).
+      folderRepo: project.folderRepo !== undefined,
       runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
@@ -929,8 +942,14 @@ export const getCheckpointFilesWithUrls = query({
       .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpoint._id))
       .take(MAX_CHECKPOINT_FILES + 1);
     if (rows.length > MAX_CHECKPOINT_FILES) throw appError("LIMIT_EXCEEDED", "Checkpoint too large to transfer");
+    // A second repository's files never go to the project's own one (ADR 0022).
+    const link = (await ctx.db.get("projects", args.projectId))?.folderRepo;
+    const files = link
+      ? await ctx.db.query("files").withIndex("by_project", (q) => q.eq("projectId", args.projectId)).take(MAX_PROJECT_FILES)
+      : [];
+    const folder = link && folderRepoPath(files, link);
     return await Promise.all(
-      withoutPrivateFiles(rows).map(async ({ path, type, content, storageId }) => ({
+      withoutPrivateFiles(folder ? rows.filter(({ path }) => !isInside(path, folder)) : rows).map(async ({ path, type, content, storageId }) => ({
         path,
         type,
         content,
@@ -1035,6 +1054,7 @@ export const createProjectWithConversation = mutation({
     source: projectSourceValidator,
     firstBuildPending: v.optional(v.boolean()),
     nameSource: v.optional(v.literal("generated")),
+    designKit: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
@@ -1047,6 +1067,7 @@ export const createProjectWithConversation = mutation({
       updatedAt: now,
       ...(args.firstBuildPending ? { firstBuildPending: true } : {}),
       ...(args.nameSource ? { nameSource: args.nameSource } : {}),
+      ...(args.designKit ? { designKit: args.designKit } : {}),
     });
     await countProjectBuilt(ctx);
     await recordProjectEvent(ctx, projectId, {
@@ -1766,6 +1787,7 @@ export const createMcpApproval = mutation({
       await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
     }
 
+    await scheduleAlert(ctx, args.projectId, "needsYou", args.expiresAt);
     return await ctx.db.insert("mcpApprovals", {
       projectId: args.projectId,
       ownerId: project.ownerId,

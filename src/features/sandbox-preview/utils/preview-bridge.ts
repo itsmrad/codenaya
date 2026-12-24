@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { MAX_ERROR_TEXT, overlayError, type AppError } from "./app-error";
+import { activityBatch, installPreviewInspector, type ActivityBatch } from "./preview-inspector";
 
 export const PREVIEW_MESSAGE_SOURCE = "codenaya-preview";
 /** Bump when the message shape changes; select-to-edit (#227) extends this protocol. */
@@ -22,6 +23,7 @@ export function installPreviewBridge(
   source: string,
   version: number,
   maxText: number,
+  installInspector?: typeof installPreviewInspector,
 ): void {
   if (win.parent === win) return;
   // A new document: errors the last one reported are gone. Vite reloads the
@@ -38,6 +40,7 @@ export function installPreviewBridge(
   } catch {
     // Without a known embedding origin, Select mode stays unavailable.
   }
+  let inspect: ((on: boolean) => void) | null = null;
   let selecting = false;
   let outline: HTMLDivElement | null = null;
   const stopSelecting = () => {
@@ -93,12 +96,56 @@ export function installPreviewBridge(
       ),
     ]).then(() => failed);
   };
+  const describe = (target: Element) => {
+    const rect = target.getBoundingClientRect();
+    const path: string[] = [];
+    let node: Element | null = target;
+    while (node && path.join(" > ").length < 512) {
+      const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
+      path.unshift(node.tagName.toLowerCase() + ":nth-child(" + index + ")");
+      node = node.parentElement;
+    }
+    return {
+      tag: target.tagName.toLowerCase().slice(0, 64),
+      id: target.id.slice(0, 128),
+      classes: Array.from(target.classList).slice(0, 20).map((name) => name.slice(0, 64)),
+      text: (target.textContent || "").trim().slice(0, 200),
+      outerHTML: target.outerHTML.slice(0, 2048),
+      domPath: path.join(" > ").slice(0, 512),
+      siblingText: (target.parentElement?.textContent || "").trim().slice(0, 300),
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    };
+  };
+  // The element a circled area is about: what lies inside it, or what holds all of that;
+  // with nothing whole inside, what is at its middle. Looked up at 8 by 8 points, so only what shows counts.
+  const elementIn = (area: { x: number; y: number; width: number; height: number }) => {
+    const at = (x: number, y: number) => win.document.elementFromPoint(area.x + area.width * x, area.y + area.height * y);
+    const isInside = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= area.x && rect.top >= area.y && rect.right <= area.x + area.width && rect.bottom <= area.y + area.height;
+    };
+    let found: Element | null = null;
+    for (let i = 0; i < 64; i++) {
+      let element = at(((i % 8) + 0.5) / 8, (Math.floor(i / 8) + 0.5) / 8);
+      if (!element || !isInside(element)) continue;
+      while (element.parentElement && isInside(element.parentElement)) element = element.parentElement;
+      if (!found) found = element;
+      while (found && !found.contains(element)) found = found.parentElement;
+    }
+    return found || at(0.5, 0.5);
+  };
   win.addEventListener("message", (event) => {
     try {
       if (!parentOrigin || event.origin !== parentOrigin || event.source !== win.parent ||
         event.data?.source !== source || event.data?.version !== version) return;
       if (event.data.kind === "select:on") selecting = true;
       if (event.data.kind === "select:off") stopSelecting();
+      if (event.data.kind === "area:pick") {
+        const element = elementIn(event.data.area);
+        event.ports[0].postMessage(element && describe(element));
+      }
+      if (event.data.kind === "inspect:on") inspect?.(true);
+      if (event.data.kind === "inspect:off") inspect?.(false);
       if (event.data.kind === "data:clear") {
         void clearData().then((failed) =>
           win.parent.postMessage({ source, version, kind: "data:cleared", failed }, parentOrigin),
@@ -129,24 +176,7 @@ export function installPreviewBridge(
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      const rect = target.getBoundingClientRect();
-      const path: string[] = [];
-      let node: Element | null = target;
-      while (node && path.join(" > ").length < 512) {
-        const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
-        path.unshift(node.tagName.toLowerCase() + ":nth-child(" + index + ")");
-        node = node.parentElement;
-      }
-      const element = {
-        tag: target.tagName.toLowerCase().slice(0, 64),
-        id: target.id.slice(0, 128),
-        classes: Array.from(target.classList).slice(0, 20).map((name) => name.slice(0, 64)),
-        text: (target.textContent || "").trim().slice(0, 200),
-        outerHTML: target.outerHTML.slice(0, 2048),
-        domPath: path.join(" > ").slice(0, 512),
-        siblingText: (target.parentElement?.textContent || "").trim().slice(0, 300),
-        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      };
+      const element = describe(target);
       stopSelecting();
       win.parent.postMessage({ source, version, kind: "select:picked", element }, parentOrigin);
     } catch {
@@ -301,13 +331,24 @@ export function installPreviewBridge(
     }
     return consoleError.apply(this, args);
   };
+
+  try {
+    // What the app logs and requests can be private: without a verified parent nothing is noted.
+    if (parentOrigin && installInspector) {
+      inspect = installInspector(win, ({ messages, requests }) =>
+        win.parent.postMessage({ source, version, kind: "inspect", messages, requests }, parentOrigin),
+      );
+    }
+  } catch {
+    // The app runs on without it.
+  }
 }
 
 /**
  * The bridge as a script tag. It is injected when served (E2B proxy) or
  * mounted (WebContainer), never written to the user's files, so exports stay clean.
  */
-export const PREVIEW_BRIDGE_SCRIPT = `<script data-codenaya-preview>(${String(installPreviewBridge)})(window, ${JSON.stringify(PREVIEW_MESSAGE_SOURCE)}, ${PREVIEW_PROTOCOL_VERSION}, ${MAX_ERROR_TEXT});</script>`;
+export const PREVIEW_BRIDGE_SCRIPT = `<script data-codenaya-preview>(${String(installPreviewBridge)})(window, ${JSON.stringify(PREVIEW_MESSAGE_SOURCE)}, ${PREVIEW_PROTOCOL_VERSION}, ${MAX_ERROR_TEXT}, ${String(installPreviewInspector)});</script>`;
 
 /**
  * Puts `bridge` first in <head>, so it is listening before the app's scripts
@@ -323,7 +364,7 @@ export function insertBridge(html: string, bridge: string): string {
 
 export const injectPreviewBridge = (html: string) => insertBridge(html, PREVIEW_BRIDGE_SCRIPT);
 
-const pickedElement = z.object({
+export const pickedElement = z.object({
   tag: z.string().max(64),
   id: z.string().max(128).optional(),
   classes: z.array(z.string().max(64)).max(20).optional(),
@@ -348,6 +389,7 @@ const previewMessage = z.discriminatedUnion("kind", [
   z.object({ ...envelope, kind: z.literal("select:picked"), element: pickedElement }),
   z.object({ ...envelope, kind: z.literal("select:off") }),
   z.object({ ...envelope, kind: z.literal("data:cleared"), failed: z.boolean() }),
+  z.object({ ...envelope, kind: z.literal("inspect"), ...activityBatch }),
 ]);
 
 /**
@@ -379,6 +421,7 @@ export const readPreviewMessage = (
   | { kind: "select:off" }
   | { kind: "select:picked"; element: PickedElement }
   | { kind: "data:cleared"; failed: boolean }
+  | ({ kind: "inspect" } & ActivityBatch)
   | null => {
   const origin = previewTargetOrigin(previewUrl);
   if (!frame || !origin || event.source !== frame || event.origin !== origin) return null;
@@ -388,6 +431,9 @@ export const readPreviewMessage = (
   if (parsed.data.kind === "select:off") return { kind: "select:off" };
   if (parsed.data.kind === "page") return { kind: "page" };
   if (parsed.data.kind === "data:cleared") return { kind: "data:cleared", failed: parsed.data.failed };
+  if (parsed.data.kind === "inspect") {
+    return { kind: "inspect", messages: parsed.data.messages, requests: parsed.data.requests };
+  }
   if (parsed.data.kind === "build") return overlayError(parsed.data.message, parsed.data.file);
   return {
     kind: "runtime",
@@ -396,7 +442,10 @@ export const readPreviewMessage = (
   };
 };
 
-/** Select messages never enter the error setter, including when a banner is already shown. */
+/**
+ * Select messages never enter the error setter, including when a banner is already shown.
+ * What the app logs and requests goes to `useAppActivity` instead.
+ */
 export const routePreviewMessage = (
   reported: ReturnType<typeof readPreviewMessage>,
   onError: (error: AppError | null) => void,
@@ -404,7 +453,7 @@ export const routePreviewMessage = (
   onSelectOff: () => void,
   onDataCleared: (failed: boolean) => void,
 ) => {
-  if (!reported) return;
+  if (!reported || reported.kind === "inspect") return;
   if (reported.kind === "select:picked") onPick(reported.element);
   else if (reported.kind === "select:off") onSelectOff();
   else if (reported.kind === "data:cleared") onDataCleared(reported.failed);

@@ -35,6 +35,11 @@ describe("createWithPromptBody", () => {
     expect(createWithPromptBody("A blog", model, undefined, true, "plan")).toMatchObject({ mode: "plan", fromLanding: true });
   });
 
+  it("sends the picked style, and no field without one", () => {
+    expect(createWithPromptBody("A blog", model, undefined, false, "build", undefined, "arcade")).toMatchObject({ designKit: "arcade" });
+    expect(createWithPromptBody("A blog", model)).not.toHaveProperty("designKit");
+  });
+
   it("omits the mode for build, as the chat composer does", () => {
     expect(createWithPromptBody("A blog", model, undefined, false, "build")).not.toHaveProperty("mode");
     expect(createWithPromptBody("A blog", model)).not.toHaveProperty("mode");

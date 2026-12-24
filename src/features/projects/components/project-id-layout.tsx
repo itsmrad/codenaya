@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { Allotment } from "allotment";
 
 import { useIsCompact } from "@/hooks/use-mobile";
@@ -9,7 +9,9 @@ import { ConversationSidebar } from "@/features/conversations/components/convers
 import { ProjectIntegrationsProvider } from "@/features/integrations/components/project-integrations-context";
 
 import { useMarkProjectSeen } from "../hooks/use-project-marks";
+import { usePaneShare } from "../hooks/use-pane-share";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
+import { loadIdeLayout, saveIdeLayout } from "../utils/ide-session";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 
@@ -35,21 +37,23 @@ export const ProjectIdLayout = ({
   useProjectCommands({
     "toggle-chat": isCompact ? null : () => setChatHidden(!useChatPanelStore.getState().isHidden),
   });
-  // Every project opens with the chat showing.
-  useEffect(() => () => setChatHidden(false), [setChatHidden]);
+  // A project opens with the chat showing, unless the user closed it in this one.
+  // Before the first paint, so a closed panel doesn't flash.
+  useLayoutEffect(() => {
+    setChatHidden(loadIdeLayout(projectId).chatHidden ?? false);
+    return useChatPanelStore.subscribe(({ isHidden }) => saveIdeLayout(projectId, { chatHidden: isHidden }));
+  }, [projectId, setChatHidden]);
+  const chatPane = usePaneShare(projectId, "chatShare", [DEFAULT_CONVERSATION_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]);
 
   return (
     <ProjectIntegrationsProvider projectId={projectId}>
       <div className="w-full h-dvh flex flex-col bg-background">
-        <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-h-0 flex overflow-hidden" onDoubleClick={chatPane.onDoubleClick}>
         {/* One tree at every width: swapping it for a plain div below the compact
             breakpoint remounted the project view, and its preview booted a new sandbox (#777). */}
         <Allotment
           className="flex-1"
-          defaultSizes={[
-            DEFAULT_CONVERSATION_SIDEBAR_WIDTH,
-            DEFAULT_MAIN_SIZE,
-          ]}
+          {...chatPane.panes}
           // Dragging the chat shut hides it like "Toggle chat panel" does.
           onVisibleChange={(index, visible) => {
             if (index === 0) setChatHidden(!visible);

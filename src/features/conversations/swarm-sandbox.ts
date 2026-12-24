@@ -294,7 +294,7 @@ type Step = { run: (id: string, fn: () => unknown) => Promise<unknown> };
  */
 export const selfCheckWorker = async ({
   step, internalKey, projectId, messageId, agentTaskId, ownedPaths, invokedAt, timeoutMs = WORKER_TIMEOUT_MS,
-  model, onEvent, onResponse, signal,
+  model, supervised, onEvent, onResponse, signal,
 }: {
   step: Step;
   internalKey: string;
@@ -306,6 +306,7 @@ export const selfCheckWorker = async ({
   invokedAt: number;
   timeoutMs?: number;
   model: VerifyAndFixOptions["model"];
+  supervised?: boolean;
   onEvent: (event: RepairEvent) => Promise<void>;
   onResponse: NonNullable<VerifyAndFixOptions["onResponse"]>;
   signal?: AbortSignal;
@@ -339,6 +340,7 @@ export const selfCheckWorker = async ({
     deadline: invokedAt + timeoutMs - SELF_CHECK_SLACK_MS,
     filterErrors: ownedErrors(ownedPaths),
     allowedPaths: owns,
+    supervised,
     onEvent,
     onResponse,
     signal: repairSignal,

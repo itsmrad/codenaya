@@ -149,6 +149,7 @@ describe("processMessage on the user's key", () => {
           "system:updateMessageContent",
           expect.objectContaining({
             content: expect.stringContaining("(/settings/ai-providers)"),
+            ending: "key",
           }),
         ],
       ]),
@@ -176,7 +177,7 @@ describe("processMessage on the user's key", () => {
         ["system:updateAiProviderKeyStatus", expect.objectContaining({ status: "invalid" })],
         [
           "system:updateMessageContent",
-          expect.objectContaining({ content: expect.stringContaining("/settings/ai-providers") }),
+          expect.objectContaining({ content: expect.stringContaining("/settings/ai-providers"), ending: "key" }),
         ],
       ]),
     );
@@ -214,7 +215,7 @@ describe("processMessage on the user's key", () => {
         ["system:updateAiProviderKeyStatus", expect.objectContaining({ status: "invalid" })],
         [
           "system:updateMessageContent",
-          expect.objectContaining({ content: expect.stringContaining("(/settings/ai-providers)") }),
+          expect.objectContaining({ content: expect.stringContaining("(/settings/ai-providers)"), ending: "key" }),
         ],
       ]),
     );
@@ -252,7 +253,7 @@ describe("processMessage on the user's key", () => {
     expect(mutations()).toEqual([
       [
         "system:updateMessageContent",
-        expect.objectContaining({ content: expect.stringContaining("/settings/ai-providers") }),
+        expect.objectContaining({ content: expect.stringContaining("/settings/ai-providers"), ending: "key" }),
       ],
     ]);
   });

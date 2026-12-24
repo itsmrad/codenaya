@@ -17,6 +17,7 @@ import { createScaffoldViteAppTool } from "./scaffold-vite-app";
 import { createScrapeUrlsTool } from "./scrape-urls";
 import { createSearchFilesTool } from "./search-files";
 import { createSetEnvVarFromRefTool } from "./set-env-var-from-ref";
+import { createTrySetupTool } from "./try-setup";
 import { createUpdateFileTool } from "./update-file";
 import { createWriteFilesTool } from "./write-files";
 
@@ -36,6 +37,7 @@ const agentTools: Tool.Any[] = [
   createRenameFileTool(opts),
   createDeleteFilesTool(opts),
   createCheckBuildTool(opts),
+  createTrySetupTool(opts),
   createScrapeUrlsTool(),
   createSetEnvVarFromRefTool({ ...opts, messageId: "m1" as Id<"messages"> }),
   createReportGoalTool({ internalKey: "k", messageId: "m1" as Id<"messages"> }),

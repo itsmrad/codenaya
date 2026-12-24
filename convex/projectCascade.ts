@@ -21,7 +21,7 @@ import { appError } from "./errors";
 export const CASCADE_BATCH_SIZE = 100;
 
 /** A row can be 1 MiB and a transaction reads 16 MiB, so a batch also stops here. */
-const CASCADE_BATCH_BYTES = 4 * 1024 * 1024;
+export const CASCADE_BATCH_BYTES = 4 * 1024 * 1024;
 
 /**
  * The next rows to delete from a range whose rows can carry large text. A fixed
@@ -244,6 +244,17 @@ export async function deleteProjectBatch(
     .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "botRuns", botRuns)) return false;
+
+  const { rows: botEvents } = await readBatch(ctx.db
+    .query("botEvents")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "botEvents", botEvents)) return false;
+
+  const botHooks = await ctx.db
+    .query("botHooks")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botHooks", botHooks)) return false;
 
   const bots = await ctx.db
     .query("bots")

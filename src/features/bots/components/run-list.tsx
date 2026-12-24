@@ -1,7 +1,7 @@
 "use client";
 
 import { formatDistanceStrict } from "date-fns";
-import { CalendarClockIcon, ForwardIcon, SquareIcon } from "lucide-react";
+import { CalendarClockIcon, ForwardIcon, SquareIcon, WebhookIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -124,7 +124,13 @@ export const RunRow = ({ run }: { run: Run }) => {
             {run.trigger === "schedule" && (
               <span className="inline-flex shrink-0 items-center gap-1">
                 <CalendarClockIcon aria-hidden="true" className="size-3" />
-                Scheduled
+                {run.suggests ? "Looked around" : "Scheduled"}
+              </span>
+            )}
+            {run.trigger === "event" && (
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <WebhookIcon aria-hidden="true" className="size-3" />
+                Started by an event
               </span>
             )}
             {run.trigger === "handoff" && (

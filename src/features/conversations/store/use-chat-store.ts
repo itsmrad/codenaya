@@ -1,6 +1,9 @@
 import { create } from "zustand";
 
+import { saveIdeLayout } from "@/features/projects/utils/ide-session";
+
 import type { Id } from "../../../../convex/_generated/dataModel";
+import type { ComposerMode } from "../components/plan-mode-toggle";
 
 /** How a send ended; see `sendMessage` in conversation-sidebar.tsx. */
 export type SendResult = "sent" | "failed" | "blocked" | "unknown";
@@ -33,9 +36,12 @@ interface ChatStore {
   unqueueMessage: (message: QueuedMessage) => void;
   /** The chat is sending a message (typed or queued); mirrored from its pending state. */
   sendPending: boolean;
-  /** The chat picked in each project. Here, not in the panel, which remounts when the window crosses the compact width. */
+  /** The chat picked in each project, also saved in this browser for the next visit. Here, not in the panel, which remounts when the window crosses the compact width. */
   selectedConversations: Partial<Record<string, Id<"conversations">>>;
   selectConversation: (projectId: string, conversationId: Id<"conversations">) => void;
+  /** Build, Ask / Plan or Swarm, as picked in each project. Here for the same reason. */
+  chosenModes: Partial<Record<string, ComposerMode>>;
+  chooseMode: (projectId: string, mode: ComposerMode) => void;
 }
 
 export const useChatStore = create<ChatStore>()((set, get) => ({
@@ -61,10 +67,15 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
   },
   sendPending: false,
   selectedConversations: {},
-  selectConversation: (projectId, conversationId) =>
+  selectConversation: (projectId, conversationId) => {
     set(({ selectedConversations }) => ({
       selectedConversations: { ...selectedConversations, [projectId]: conversationId },
-    })),
+    }));
+    saveIdeLayout(projectId, { chatId: conversationId });
+  },
+  chosenModes: {},
+  chooseMode: (projectId, mode) =>
+    set(({ chosenModes }) => ({ chosenModes: { ...chosenModes, [projectId]: mode } })),
 }));
 
 /**

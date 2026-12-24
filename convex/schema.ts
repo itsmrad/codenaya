@@ -29,6 +29,9 @@ export const messageStepValidator = v.object({
   // A "thinking" step that holds the agent's own words to the user, not its
   // reasoning. Absent on steps recorded before the two were told apart.
   words: v.optional(v.literal(true)),
+  // A checkBuild step: what the check looked at and what it did not, in plain
+  // words. Absent on failed checks and on older steps.
+  checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -327,6 +330,14 @@ export const shareOptionsValidator = v.object({
 /** The findings shown in a share review, plus explicit consent for a too-large project. */
 export const acceptedFindingsValidator = v.object({ ids: v.array(v.string()), tooLarge: v.boolean() });
 
+/** How a project is installed, started and built; absent fields are automatic. Checked by `validSetup`. */
+export const setupCommandsValidator = v.object({
+  installCommand: v.optional(v.string()),
+  devCommand: v.optional(v.string()),
+  buildCommand: v.optional(v.string()),
+  port: v.optional(v.number()),
+});
+
 /** A project's brand theme (#302). `font` is a `THEME_FONTS` id; colours are `#rrggbb`. */
 export const projectThemeValidator = v.object({
   primary: v.string(),
@@ -399,16 +410,20 @@ export const botFieldsValidator = v.object({
 
 /** When a bot starts by itself, as its owner sets it; rules in src/features/bots/schedule.ts. */
 export const botScheduleValidator = v.object({
-  every: v.union(v.literal("hour"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
+  every: v.union(v.literal("hour"), v.literal("6hours"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
   time: v.string(),
   weekday: v.optional(v.number()),
   timeZone: v.string(),
   /** Skips a due time when no project file changed since the bot's last completed run. */
   onlyIfChanged: v.optional(v.boolean()),
+  /** Its runs only read files and suggest what to do next (`bots.suggestions`). */
+  suggestOnly: v.optional(v.boolean()),
 });
 
 /** What started a bot run. */
-export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"), v.literal("handoff"));
+export const botRunTriggerValidator = v.union(
+  v.literal("manual"), v.literal("schedule"), v.literal("handoff"), v.literal("event"),
+);
 
 /** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
 export const botRunStoppedByValidator = v.union(
@@ -454,6 +469,15 @@ export const sealedKeyFields = {
   // Keys saved before it have none; pickers then fall back to maskedPreview.
   fingerprint: v.optional(v.string()),
 };
+
+/**
+ * How a sender proves itself at a bot's web address (ADR 0017). Of a bearer
+ * secret only the hash is kept; checking a signature takes the secret itself, so it is sealed.
+ */
+export const botHookCheckValidator = v.union(
+  v.object({ kind: v.literal("bearer"), secretHash: v.string() }),
+  v.object({ kind: v.literal("signature"), ...sealedKeyFields }),
+);
 
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
 
@@ -561,6 +585,12 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
+    // A second repository, in one folder of the project (ADR 0022; convex/folderRepo.ts).
+    // `path` finds the folder once an undo made it again with another id. Until
+    // `ready`, its files are not all here.
+    folderRepo: v.optional(
+      v.object({ folderId: v.id("files"), path: v.string(), sync: githubSyncValidator, ready: v.boolean() }),
+    ),
     // Set while the owner lets the agent fix failed checks of the project's pull
     // request by itself: at most this many tries per push, and what became of the last.
     fixFailedChecks: v.optional(
@@ -570,9 +600,11 @@ export default defineSchema({
     // Any later sync status (a cancel, a push, another pull) clears it.
     activePullCheckpointId: v.optional(v.id("checkpoints")),
     settings: v.optional(
-      v.object({
-        installCommand: v.optional(v.string()),
-        devCommand: v.optional(v.string()),
+      setupCommandsValidator.extend({
+        // Absent on overrides from before automatic commands (#872): those are ignored.
+        setBy: v.optional(v.union(v.literal("user"), v.literal("agent"))),
+        // When the project last started with exactly these commands.
+        workedAt: v.optional(v.number()),
       })
     ),
     // Always-on agent instructions from the owner (#299), at most
@@ -585,6 +617,8 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // The design kit picked for the first build. The run checks the name: kits come and go.
+    designKit: v.optional(v.string()),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
     // Absent means the owner's default connection, then Codenaya's account.
@@ -618,6 +652,8 @@ export default defineSchema({
     })),
   })
     .index("by_owner", ["ownerId"])
+    // For the dashboard's recent chats.
+    .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
     .index("by_ownerId_and_publicPreview_until", ["ownerId", "publicPreview.until"])
     .index("by_shareToken", ["shareToken"]),
 
@@ -674,6 +710,9 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // On a snapshot taken before a restore: the endings that restore replaced, so
+    // undoing it puts them back. Small: the runs since the restored checkpoint.
+    replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
     // Taken before a bot's run: these have a cap of their own (ADR 0017).
     byBot: v.optional(v.literal(true)),
   })
@@ -709,7 +748,9 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
-    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"]),
+    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
+    // For the dashboard's recent chats.
+    .index("by_projectId_and_botId_and_archivedAt_and_updatedAt", ["projectId", "botId", "archivedAt", "updatedAt"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),
@@ -966,6 +1007,9 @@ export default defineSchema({
     notes: v.optional(v.string()),
     // When the owner last cleared them: a run from before that may hold the old ones, so it can't save.
     notesClearedAt: v.optional(v.number()),
+    // What its last look around suggests, best first, and those its owner closed, so they
+    // don't come back. Bounded: see `saveSuggestions`. Model text: data, never instructions.
+    suggestions: v.optional(v.array(v.object({ text: v.string(), closed: v.optional(v.literal(true)) }))),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
     schedule: v.optional(botScheduleValidator.extend({
@@ -1023,6 +1067,8 @@ export default defineSchema({
     messageId: v.optional(v.id("messages")),
     // A trial: the bot only reads, and how it ends counts for nothing.
     trial: v.optional(v.literal(true)),
+    // It only looks around and suggests: a scheduled run of a bot set to that.
+    suggests: v.optional(v.literal(true)),
     // The project's files at admission (`filesState`), kept for a schedule that asks whether they changed.
     filesState: v.optional(v.string()),
     // It changed nothing and said there was nothing to report.
@@ -1036,6 +1082,38 @@ export default defineSchema({
     .index("by_rootRunId", ["rootRunId"])
     .index("by_conversationId", ["conversationId"])
     .index("by_messageId", ["messageId"]),
+
+  // The web address other services call to start a bot (convex/botEvents.ts); its id is in the address.
+  // At most one per bot. Without a row nothing outside can start it.
+  botHooks: defineTable({
+    botId: v.id("bots"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    check: botHookCheckValidator,
+    // When the secret was made.
+    secretAt: v.number(),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_projectId", ["projectId"]),
+
+  // What came in there: the newest EVENTS_KEPT_PER_BOT of each bot, for its owner to read.
+  botEvents: defineTable({
+    botId: v.id("bots"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // A hash of the sender's id for the event (`hasId`) or of its content, to know one that comes twice.
+    key: v.string(),
+    hasId: v.boolean(),
+    // Somebody else's text: data, never instructions. `cut`: only its beginning.
+    body: v.string(),
+    cut: v.optional(v.literal(true)),
+    status: v.union(v.literal("waiting"), v.literal("started"), v.literal("refused")),
+    // Why it started nothing.
+    reason: v.optional(v.string()),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_botId_and_key", ["botId", "key"])
+    .index("by_projectId", ["projectId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a
   // message can only attach its sender's own images. Deleted with the project.
@@ -2020,4 +2098,18 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_pictureId", ["pictureId"])
     .index("by_userId_and_requestId", ["userId", "requestId"]),
+
+  /** A browser that shows alerts while Codenaya is closed (ADR 0021). Never logged: address and keys together let anyone alert it. */
+  pushSubscriptions: defineTable({
+    userId: v.string(),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    needsYou: v.boolean(),
+    finished: v.boolean(),
+    failed: v.boolean(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_endpoint", ["endpoint"]),
 });

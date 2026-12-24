@@ -113,7 +113,7 @@ export interface DevStart {
 
 /**
  * The start for a sync that finds no marked dev server, framework-aware like
- * the boot's. Project env is not known here, only the bind variables.
+ * the boot's; a saved start command (`devCommand`) runs as it is. Project env is not known here, only the bind variables.
  */
 export const fallbackDevStart = (
   files: { path: string; content: string }[],
@@ -122,7 +122,7 @@ export const fallbackDevStart = (
   proxyPort?: number,
 ): DevStart => {
   const framework = detectFrameworkFromFiles(files, devCommand);
-  const command = appendHostFlag(devCommand || "npm run dev", framework);
+  const command = devCommand || appendHostFlag("npm run dev", framework);
   // A sync carries only changed files, so non-Next means Vite even without vite.config.
   const readyPort = proxyPort ?? (framework === "next" ? 3000 : 5173);
   return { command, cwd, envs: { ...DEV_SERVER_ENVS, [DEV_COMMAND_ENV]: command }, readyPort };
@@ -187,7 +187,7 @@ export const installWithDevServerStopped = async <T>(
 
 /** Set on the preview proxy's process to the dev server port it forwards to. */
 export const PROXY_TARGET_ENV = "TARGET_PORT";
-export const PREVIEW_PROXY_PORT = 4000;
+export { PREVIEW_PROXY_PORT } from "../utils/project-setup";
 
 /** The preview's dev server: the port its proxy forwards to, and how to start it again. */
 export type PreviewDevServer = { port: number; start: DevStart };

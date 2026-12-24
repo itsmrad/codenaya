@@ -6,6 +6,7 @@ import { detectCredential } from "@/features/integrations/credential-guard";
 import {
   MAX_SELECTED_ELEMENTS,
   type SelectedElement,
+  elementLabel,
   selectedElementSchema,
 } from "../selected-elements";
 import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts } from "./clear-chat-drafts";
@@ -185,6 +186,13 @@ export const addChatElement = (element: SelectedElement) => {
   const { elements } = readChatDraft(activeKey);
   if (elements.length >= MAX_SELECTED_ELEMENTS) return false;
   updateChatDraft(activeKey, { elements: [...elements, { ...element, key: crypto.randomUUID() }] });
+  return true;
+};
+
+/** Attaches the element, and writes the user's note on it below what is typed, where it can still be changed. False like `addChatElement`. */
+export const addChatNote = (element: SelectedElement, note: string) => {
+  if (!activeKey || !addChatElement(element)) return false;
+  appendChatDraftText(activeKey, `Note on ${elementLabel(element)}: ${note}`);
   return true;
 };
 
