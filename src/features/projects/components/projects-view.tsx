@@ -150,6 +150,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     );
   }
 
+  const firstRun = allProjects?.length === 0;
   const composer = (
     <PromptComposer
       key={generation}
@@ -214,27 +215,36 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       />
 
       <main className={cn(DASHBOARD_COLUMN, "flex-1 pb-20")}>
-        {allProjects?.length === 0 ? (
-          <div className="space-y-12 pt-2 sm:pt-4">
-            {/* The one place in the app with the land: a still piece of the landing page's drawing, dot for dot. */}
-            <section className="relative isolate flex min-h-[480px] flex-col justify-between gap-10 overflow-hidden rounded-2xl p-2 sm:p-6 lg:min-h-[520px]">
-              {(["day", "night"] as const).map((hour) => (
-                // A plain img, lazy, so only the shown theme's drawing is fetched.
-                <img
-                  key={hour}
-                  src={`/landing/d1440-${hour}.webp`}
-                  alt=""
-                  loading="lazy"
-                  className={cn("absolute inset-0 -z-10 size-full object-none object-[100%_12%] [image-rendering:pixelated]", hour === "day" ? "dark:hidden" : "hidden dark:block")}
-                />
-              ))}
-              <h2 className="px-3 pt-4 text-5xl leading-none font-semibold tracking-[-0.045em] sm:px-2 sm:pt-2 sm:text-6xl lg:text-7xl">
-                What will <span className="block">you build?</span>
-              </h2>
-              <div className="max-w-3xl">
-                {composer}
-              </div>
-            </section>
+        {/* One section for both layouts, so the composer keeps its text when the projects arrive. */}
+        <section
+          className={firstRun
+            ? "relative isolate mt-2 mb-12 flex min-h-[480px] flex-col justify-between gap-10 overflow-hidden rounded-2xl p-2 sm:mt-4 sm:p-6 lg:min-h-[520px]"
+            // On the columns of the pictures below: the question over the first, the box over the rest.
+            : "grid gap-x-6 pt-5 pb-7 sm:pt-8 lg:grid-cols-3 lg:pt-10 lg:pb-12 xl:grid-cols-4"}
+        >
+          {/* The one place in the app with the land: a still piece of the landing page's drawing, dot for dot. */}
+          {firstRun && (["day", "night"] as const).map((hour) => (
+            // A plain img, lazy, so only the shown theme's drawing is fetched.
+            <img
+              key={hour}
+              src={`/landing/d1440-${hour}.webp`}
+              alt=""
+              loading="lazy"
+              className={cn("absolute inset-0 -z-10 size-full object-none object-[100%_12%] [image-rendering:pixelated]", hour === "day" ? "dark:hidden" : "hidden dark:block")}
+            />
+          ))}
+          <h2
+            className={cn("leading-none font-semibold tracking-[-0.045em]", firstRun
+              ? "px-3 pt-4 text-5xl sm:px-2 sm:pt-2 sm:text-6xl lg:text-7xl"
+              : "mb-4 text-[1.75rem] sm:text-4xl lg:text-[3.25rem]")}
+          >
+            What will <span className={firstRun ? "block" : "lg:block"}>you build?</span>
+          </h2>
+          <div className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
+          {!firstRun && <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">{links}</div>}
+        </section>
+        {firstRun ? (
+          <div className="space-y-12">
             <div className="flex flex-wrap gap-x-6">{links}</div>
             {checklist}
             {templates}
@@ -242,15 +252,6 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           </div>
         ) : (
           <>
-            {/* On the columns of the pictures below: the question over the first, the box over the rest. */}
-            <div className="grid gap-x-6 pt-5 pb-7 sm:pt-8 lg:grid-cols-3 lg:pt-10 lg:pb-12 xl:grid-cols-4">
-              <h2 className="mb-4 text-[1.75rem] leading-none font-semibold tracking-[-0.045em] sm:text-4xl lg:text-[3.25rem]">
-                What will <span className="lg:block">you build?</span>
-              </h2>
-              <div className="lg:col-span-2 lg:row-span-2 xl:col-span-3">{composer}</div>
-              <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">{links}</div>
-            </div>
-
             <Tabs value={tab} onValueChange={setTab} className="relative gap-5">
               <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-4">
                 <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
