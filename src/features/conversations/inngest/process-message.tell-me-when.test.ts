@@ -65,7 +65,7 @@ it.each<[string, () => unknown, object?]>([
 });
 
 /** Where the agent's call ended up, and what the model read back. */
-const call = async (args: object) => {
+const call = async (args: Record<string, unknown>) => {
   const { inferenceBodies } = await drive(
     { modelId: "x-ai/grok-4.7" }, [{ data: toolCall("tellMeWhen", args) }, { data: text("I'll tell you.") }], "Tell me when the checks are done",
   );

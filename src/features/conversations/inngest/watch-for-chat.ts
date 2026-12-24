@@ -15,6 +15,8 @@ import { CHECKS_APPEAR_MS, CHECKS_SETTLE_MS, nextLookIn, type WaitTarget } from 
 
 /** `mayChange`: only final once it stayed the same for `CHECKS_SETTLE_MS`. */
 interface Report { report: string; url?: string; mayChange?: true }
+/** What a look found that may still change, and since when. */
+interface Found { report: string; since: number }
 interface Wait { projectId: Id<"projects">; ownerId: string; startedAt: number; eventCame: boolean }
 
 async function lookAtSite(internalKey: string, { projectId, ownerId: userId }: Wait): Promise<Report | null> {
@@ -78,10 +80,9 @@ export const watchForChat = inngest.createFunction(
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not set");
     const args = { internalKey, waitId };
 
-    // What the look before found and since when, while that may still change.
-    let before: { report: string; since: number } | undefined;
+    let before: Found | undefined;
     for (let looks = 0; ; looks += 1) {
-      const next = await step.run(`look-${looks}`, async () => {
+      const next = await step.run(`look-${looks}`, async (): Promise<{ pause: number; before?: Found } | null> => {
         const wait = await convex.query(api.chatWaits.forLook, args);
         // Stopped, or deleted with its project.
         if (!wait) return null;
