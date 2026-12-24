@@ -1,12 +1,12 @@
 import type { Infer } from "convex/values";
-import { STALLED_RUN_MS, lastRunActivity, turnHeartbeat } from "../src/features/conversations/agent-steps";
+import { FILE_WRITE_TOOLS, STALLED_RUN_MS, lastRunActivity, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { messageStepValidator } from "./schema";
 
-// Keeps each agent's step trail and document bounded on long runs. A run's diff
-// reads the files it wrote from here, so a turn's own words, a step of their
-// own, must not push older tool steps out: 100, and one for each of 40 turns.
+// Keeps each agent's step trail and document bounded on long runs: with the
+// longest texts, 140 steps are close to Convex's 1 MiB per document. A run's
+// diff reads the files it wrote from here, so those steps are dropped last.
 export const MAX_MESSAGE_STEPS = 140;
 type MessageStep = Infer<typeof messageStepValidator>;
 
@@ -76,7 +76,7 @@ export async function recordProgress(ctx: MutationCtx, message: Doc<"messages">,
   }
 }
 
-/** Merge by tool call id, preserving omitted fields and the original start. */
+/** Merge by tool call id, preserving omitted fields and the original start. Over the limit, the oldest steps that wrote no file go first. */
 export function mergeMessageSteps(existing: MessageStep[], incoming: MessageStep[]): MessageStep[] {
   const steps = [...existing];
   for (const step of incoming) {
@@ -87,5 +87,11 @@ export function mergeMessageSteps(existing: MessageStep[], incoming: MessageStep
       steps[index] = { ...steps[index], ...step, startedAt: steps[index].startedAt };
     }
   }
-  return steps.slice(-MAX_MESSAGE_STEPS);
+  let over = steps.length - MAX_MESSAGE_STEPS;
+  const kept = steps.filter((step) => {
+    if (over <= 0 || FILE_WRITE_TOOLS.has(step.tool ?? "")) return true;
+    over -= 1;
+    return false;
+  });
+  return kept.slice(-MAX_MESSAGE_STEPS);
 }

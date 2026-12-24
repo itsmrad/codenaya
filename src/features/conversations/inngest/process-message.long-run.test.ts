@@ -1,8 +1,4 @@
-/**
- * What ends a healthy long run today, reproduced with a fake model.
- * These describe current behaviour, not the goal: the fix for each limit
- * changes its test.
- */
+/** What ends a healthy long run today, with a fake model. This is current behaviour, not the goal. */
 
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,8 +10,14 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
-import { STEP_BUDGET_NOTE } from "./constants";
-import { drive, type Outcome, toolCall } from "./process-message.driver";
+// Every request replays the whole run, so the real 750 steps take a minute.
+vi.mock("./constants", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./constants")>()),
+  MAX_RUN_INNGEST_STEPS: 200,
+}));
+
+import { MAX_AGENT_STEPS, MAX_RUN_INNGEST_STEPS, STEP_BUDGET_NOTE } from "./constants";
+import { drive, type Inference, type Outcome, toolCall } from "./process-message.driver";
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => ({ title: "Existing chat" }),
@@ -45,13 +47,24 @@ beforeEach(() => {
   mocks.mutation.mockResolvedValue(null);
 });
 
+/** A turn with `calls` tool calls, unlike any other turn's: the same ones again would read as a loop. */
+const busyTurn = (turn: number, calls: number): Inference => {
+  const data = toolCall("listFiles");
+  const [choice] = data.choices;
+  const [call] = choice.message.tool_calls;
+  choice.message.tool_calls = Array.from({ length: calls }, (_, i) => ({
+    ...call, id: `call_${turn}_${i}`, function: { ...call.function, arguments: JSON.stringify({ turn }) },
+  }));
+  return { data };
+};
+
 /** Drives a model that always has more to do, in slices, since one `drive` stops after 300 requests. */
-const driveBusyModel = async (): Promise<Outcome & { bodies: ChatBody[] }> => {
+const driveBusyModel = async (callsPerTurn: number): Promise<Outcome & { bodies: ChatBody[] }> => {
   const bodies: ChatBody[] = [];
   let stepState: Record<string, unknown> = {};
   for (;;) {
     let requests = 0;
-    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }], "Build it all", {}, {
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, Array.from({ length: 200 }, (_, turn) => busyTurn(turn, callsPerTurn)), "Build it all", {}, {
       initialStepState: stepState,
       cancelWhen: () => ++requests > 200,
     });
@@ -61,12 +74,15 @@ const driveBusyModel = async (): Promise<Outcome & { bodies: ChatBody[] }> => {
   }
 };
 
-describe("a run that needs more than 40 turns", () => {
-  it("is told to stop at turn 40 and ends as if it had finished", async () => {
-    const outcome = await driveBusyModel();
+describe("a run that always has more to do", () => {
+  it("ends with a summary near the limit on Inngest's steps, before its turns run out", async () => {
+    const outcome = await driveBusyModel(4);
 
     expect(outcome.finalType).toBe("function-resolved");
-    expect(outcome.bodies).toHaveLength(40);
+    expect(outcome.bodies.length).toBeLessThan(MAX_AGENT_STEPS);
+    const steps = Object.keys(outcome.stepState).length;
+    expect(steps).toBeGreaterThan(MAX_RUN_INNGEST_STEPS);
+    expect(steps).toBeLessThan(MAX_RUN_INNGEST_STEPS + 50);
     expect(outcome.bodies.at(-1)).toMatchObject({ tool_choice: "none" });
     expect(outcome.bodies.at(-1)?.messages.at(-1)).toEqual({ role: "user", content: STEP_BUDGET_NOTE });
 
