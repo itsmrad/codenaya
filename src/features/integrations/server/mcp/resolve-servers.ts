@@ -26,7 +26,7 @@
  * Nothing here may be logged or returned to a client.
  */
 
-import { getProvider, resolveProviderMcpUrl } from "../../catalog";
+import { connectionName, getProvider, resolveProviderMcpUrl } from "../../catalog";
 import type { ProjectScopeSelection } from "../../types";
 import { getSecretSealer, secretContext } from "../crypto";
 import { buildScopedMcpUrl } from "../scope-url";
@@ -225,10 +225,7 @@ export async function resolveMcpServers(
     // only; OAuth access tokens are always bearer tokens.
     const placement =
       (connection.authMode === "api_key" ? provider?.apiKey : undefined) ?? DEFAULT_PLACEMENT;
-    // With the user's own label, which tells two accounts on one service apart.
-    const displayName = !provider || connection.label === provider.displayName
-      ? connection.label
-      : `${provider.displayName} (${connection.label})`;
+    const displayName = connectionName(provider, connection.label);
 
     // ── Apply per-project scope ──
     let url: string;

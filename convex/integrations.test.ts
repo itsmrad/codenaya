@@ -200,10 +200,31 @@ describe("integrations.listPendingApprovals", () => {
       projectId: approval.projectId,
     });
     expect(listed.map((row) => row._id)).toEqual([lapsedId, id]);
+    expect(listed.map((row) => row.providerName)).toEqual(["GitHub", "GitHub"]);
     await expect(
       bob.query(api.integrations.listPendingApprovals, { projectId: approval.projectId }),
     ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
   });
+});
+
+test("both lists of approvals name the account by the connection's label, and outlive the connection", async () => {
+  const { alice, id } = await setup();
+  const { projectId, projectConnectionId } = (await alice.run((ctx) => ctx.db.get("mcpApprovals", id)))!;
+  const { userConnectionId } = (await alice.run((ctx) => ctx.db.get("projectConnections", projectConnectionId)))!;
+  const names = async () => [
+    ...(await alice.query(api.integrations.listPendingApprovals, { projectId })),
+    ...(await alice.query(api.integrations.listOwnPendingApprovals, {})),
+  ].map((row) => row.providerName);
+
+  await alice.run((ctx) => ctx.db.patch("userConnections", userConnectionId, { label: "Work" }));
+  expect(await names()).toEqual(["GitHub (Work)", "GitHub (Work)"]);
+  // Another user's label is never shown.
+  await alice.run((ctx) => ctx.db.patch("userConnections", userConnectionId, { userId: "user_bob" }));
+  expect(await names()).toEqual(["GitHub", "GitHub"]);
+  await alice.run((ctx) => ctx.db.delete("userConnections", userConnectionId));
+  expect(await names()).toEqual(["GitHub", "GitHub"]);
+  await alice.run((ctx) => ctx.db.delete("projectConnections", projectConnectionId));
+  expect(await names()).toEqual(["GitHub", "GitHub"]);
 });
 
 describe("integrations.listOwnPendingApprovals", () => {

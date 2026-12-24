@@ -86,7 +86,9 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
   >(null);
   const [expiredError, setExpiredError] = React.useState(false);
 
-  const providerName = nameOf(approval.providerId) ?? approval.providerId;
+  // The query's name is missing while the web app is deployed ahead of Convex.
+  const providerName: string =
+    (approval as Partial<PendingApproval>).providerName ?? nameOf(approval.providerId) ?? approval.providerId;
 
   const isExpired = approval.expiresAt <= now || expiredError;
   const isBusy = decisionInFlight !== null;

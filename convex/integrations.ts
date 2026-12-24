@@ -5,7 +5,7 @@ import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
-import { getProvider } from "../src/features/integrations/catalog";
+import { connectionName, getProvider } from "../src/features/integrations/catalog";
 
 /**
  * User-facing integration functions, called from React through the
@@ -391,6 +391,14 @@ export const deleteUserConnection = mutation({
 // Approvals (human-in-the-loop gate for destructive tools)
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** The account an approval's call goes to, or just the service once the connection is gone. */
+async function approvalProviderName(ctx: QueryCtx, { projectConnectionId, ownerId, providerId }: Doc<"mcpApprovals">) {
+  const link = await ctx.db.get("projectConnections", projectConnectionId);
+  const connection = link && (await ctx.db.get("userConnections", link.userConnectionId));
+  const provider = getProvider(providerId);
+  return connection?.userId === ownerId ? connectionName(provider, connection.label) : (provider?.displayName ?? providerId);
+}
+
 /** Pending approval requests for a project, oldest first. */
 export const listPendingApprovals = query({
   args: { projectId: v.id("projects") },
@@ -408,7 +416,12 @@ export const listPendingApprovals = query({
       )
       .take(MAX_PENDING_APPROVALS);
 
-    return pending.sort((a, b) => a.createdAt - b.createdAt);
+    // Named here, so that no page loads the whole catalog to show a name.
+    return await Promise.all(
+      pending
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map(async (row) => ({ ...row, providerName: await approvalProviderName(ctx, row) })),
+    );
   },
 });
 
@@ -438,8 +451,7 @@ export const listOwnPendingApprovals = query({
           projectId: row.projectId,
           projectName: project.name,
           providerId: row.providerId,
-          // Sent, so that no page loads the whole catalog to show a name.
-          providerName: getProvider(row.providerId)?.displayName ?? row.providerId,
+          providerName: await approvalProviderName(ctx, row),
           toolName: row.toolName,
           argsPreview: row.argsPreview,
           expiresAt: row.expiresAt,

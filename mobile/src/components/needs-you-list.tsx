@@ -257,7 +257,7 @@ function Approval({ row, lapsed, inChat }: { row: WaitingApproval; lapsed: boole
   return (
     <Item row={row} inChat={inChat}>
       <Text style={[styles.detail, { color: c.mutedForeground }]}>
-        This runs against your real {providerName(row.providerId)} data, outside this project. It cannot be undone by
+        This runs against your real {providerName(row)} data, outside this project. It cannot be undone by
         editing a file or reverting a commit.
       </Text>
       <Detail text={row.argsPreview} />

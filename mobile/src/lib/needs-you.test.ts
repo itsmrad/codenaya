@@ -38,6 +38,10 @@ describe("waitingNeedsYou", () => {
     ]);
   });
 
+  it("names the account the call goes to", () => {
+    expect(needsYouQuestion(row("a", { providerName: "GitHub (Work)" }))).toBe("GitHub (Work) wants to run create_issue");
+  });
+
   it("keeps questions that have not lapsed, soonest first", () => {
     const items = waitingNeedsYou(
       [row("late", { expiresAt: NOW + 90_000 }), row("soon", { expiresAt: NOW + 10_000 }), row("gone", { expiresAt: NOW })],
