@@ -14,25 +14,41 @@
   --k: calc(100cqw / var(--dw));
   /* The ink the land ends in: the next section's, at the same hours (sections.css). */
   --ink: #0e2350;
-  /* The chosen mode and its edge; the box. Everything else is a token. */
-  --chip: #cbe0fb;
-  --edge: #1c5cc8;
-  --card: #fbfdff;
-  --ring: #1c5cc8;
+  /* The box, and the box while someone writes in it; the chosen mode; the cursor; the grass at its foot, dark,
+     plain and lit. All in the light of the hour. Everything else is a token. */
+  --card: #fbfdf6;
+  --card-on: #ffffff;
+  --chip: #dcebc9;
+  --caret: #1c6b3a;
+  --blade-dark: #1f7a4a;
+  --blade: #3f9742;
+  --blade-lit: #97cf3d;
   height: calc((var(--ph) + var(--down)) * var(--k));
 }
 .land-scene[data-hour="dawn"] {
   --ink: #132248;
+  --blade-dark: #377c59;
+  --blade: #5b9b48;
+  --blade-lit: #a9d04c;
 }
 .land-scene[data-hour="dusk"] {
   --ink: #1d1a42;
+  --card: #fffaf1;
+  --chip: #f4e3b8;
+  --caret: #b4531c;
+  --blade-dark: #2a5c48;
+  --blade: #5b7c33;
+  --blade-lit: #c2a42c;
 }
 .dark .land-scene:not(:where(.dark .light *)) {
   --ink: var(--background);
-  --chip: #1f4a73;
-  --edge: #8fc1ee;
-  --card: #0a0a0a;
-  --ring: #ffd83d;
+  --card: #113039;
+  --card-on: #153b45;
+  --chip: #25565a;
+  --caret: #ffd83d;
+  --blade-dark: #1b4444;
+  --blade: #2b554a;
+  --blade-lit: #46694c;
   --primary: #ffd83d;
   --primary-foreground: #0b1220;
 }
@@ -81,6 +97,18 @@
   bottom: calc((var(--ph) - var(--cy)) * var(--k));
   left: calc((var(--cx) - var(--ox)) * var(--k));
   width: calc(var(--cw) * var(--k));
+  /* Soft and wide, in the hill's own dark green: grass grows in it. */
+  --shade: 3 58 40;
+  --lift: 0 4px 12px rgb(var(--shade) / 0.28), 0 18px 48px -6px rgb(var(--shade) / 0.5);
+}
+.land-scene[data-hour="dawn"] .land-composer {
+  --shade: 10 66 52;
+}
+.land-scene[data-hour="dusk"] .land-composer {
+  --shade: 6 38 36;
+}
+.dark .land-composer:not(:where(.dark .light *)) {
+  --shade: 3 24 29;
 }
 /* On the plain hill at the end of the sentence's line. */
 .land-composer .scene-pause {
@@ -102,24 +130,47 @@
 
 /* The app's prompt box, in the hero's clothes. Its markup and behaviour stay PromptComposer's. */
 .land-composer .composer-window {
-  padding: 6px 16px 34px;
+  padding: 6px 16px 16px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 16px;
+  background: var(--card);
   box-shadow: var(--lift);
+  transition: background-color 0.25s;
 }
-/* At night the box is nearly as dark as the hill behind it. */
+/* The moon on its upper edge. */
 .dark .land-composer .composer-window:not(:where(.dark .light *)) {
-  box-shadow: 0 0 0 1px var(--edge), var(--lift);
+  box-shadow: inset 0 1px 0 rgb(190 225 255 / 0.16), var(--lift);
 }
+/* No frame: the box lights up a little, the cursor blinks. High contrast mode draws the outline. */
 .land-composer .composer-window:has(textarea:focus) {
-  outline: 3px solid var(--ring);
+  outline: 3px solid transparent;
+  background: var(--card-on);
+}
+
+/* One dot of the grass is one of the drawing's; it shrinks with a narrow box, and phones show its left part. */
+.box-grass {
+  --g: calc(var(--cw) * var(--k) / 1148);
+  position: absolute;
+  z-index: 1;
+  bottom: calc(-110 * var(--g));
+  left: calc(-76 * var(--g));
+  width: calc(1300 * var(--g));
+  max-width: none;
+  fill: var(--blade-dark);
+  pointer-events: none;
+}
+.box-grass path:nth-child(2) {
+  fill: var(--blade);
+}
+.box-grass path:nth-child(3) {
+  fill: var(--blade-lit);
 }
 .land-composer .composer-window [type="submit"] svg,
 .land-composer [aria-label^="Model:"] > span:first-child {
   display: none;
 }
 .land-composer textarea {
-  min-height: calc(var(--ch) * var(--k) - 83px);
+  min-height: calc(var(--ch) * var(--k) - 65px);
   max-height: 168px;
   padding: 14px 4px 16px;
   font-size: 21px;
@@ -127,7 +178,7 @@
   font-weight: 500;
   letter-spacing: -0.01em;
   word-spacing: normal;
-  caret-color: var(--ring);
+  caret-color: var(--caret);
 }
 .land-composer textarea:not(:placeholder-shown) {
   padding-right: 32px; /* room for Clear */
@@ -166,7 +217,7 @@
   height: 38px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 10px;
   background: transparent;
   color: var(--foreground);
   font-family: inherit;
@@ -186,7 +237,6 @@
   background: color-mix(in srgb, var(--chip) 50%, transparent);
 }
 .land-composer [role="radio"][aria-checked="true"] {
-  border-color: var(--edge);
   background: var(--chip);
 }
 /* The model's name keeps to the right and gives way first; its list opens over the box, not the button. */
@@ -217,7 +267,7 @@
   height: 43px;
   padding: 0 17px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 16px;
@@ -260,7 +310,7 @@
     zoom: 1.3;
   }
   .land-composer textarea {
-    min-height: calc(var(--ch) * var(--k) / 1.3 - 83px);
+    min-height: calc(var(--ch) * var(--k) / 1.3 - 65px);
   }
 }
 @media (min-width: 2400px) {
@@ -268,15 +318,15 @@
     zoom: 1.75;
   }
   .land-composer textarea {
-    min-height: calc(var(--ch) * var(--k) / 1.75 - 83px);
+    min-height: calc(var(--ch) * var(--k) / 1.75 - 65px);
   }
 }
 @media (max-width: 900px) {
   .land-composer .composer-window {
-    padding: 2px 10px 24px;
+    padding: 2px 10px 10px;
   }
   .land-composer textarea {
-    min-height: 50px; /* keeps the sentence above the box off the hill's bright edge */
+    min-height: 64px; /* keeps the sentence above the box off the hill's bright edge */
     padding-bottom: 8px;
     font-size: 19px;
   }
@@ -357,16 +407,16 @@
     margin: 0 44px 8px 14px;
     text-align: left;
   }
-  .land-composer .composer-window {
-    padding-bottom: 14px;
-  }
   .land-composer textarea {
-    min-height: 36px;
+    min-height: 40px;
     padding-block: 8px 4px;
   }
 }
 /* Phones: the modes and the style share one row; the model, readable in full, and Start the next. */
 @media (max-width: 480px) {
+  .box-grass {
+    --g: calc(0.9 * var(--k));
+  }
   .land-composer [data-slot="input-group-addon"] {
     display: grid;
     grid-template-columns: 1fr auto;

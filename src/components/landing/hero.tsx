@@ -5,6 +5,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { PROMPT_EXAMPLES } from "@/features/projects/utils/prompt-examples";
 import { useHydratedReducedMotion } from "@/hooks/use-hydrated-reduced-motion";
 
+import { BoxGrass } from "./box-grass";
 import { LandScene } from "./land-scene";
 import { LandingPromptComposer } from "./landing-prompt-composer";
 
@@ -59,6 +60,7 @@ export const LandingHero = ({ restrictFree }: { restrictFree?: boolean }) => {
                 Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.
               </p>
               <LandingPromptComposer placeholder={example} restrictFree={restrictFree} />
+              <BoxGrass />
             </div>
           </>
         )}
