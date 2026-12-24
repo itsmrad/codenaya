@@ -156,7 +156,7 @@ export const swarmWorker = inngest.createFunction(
     }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
     // The task's own model, picked when it was created: a later plan or default change can't swap it.
-    const runModel = await resolveRunModel({ internalKey, projectId, choice: admission?.runModel ?? model }, [task.modelId])
+    const runModel = await resolveRunModel({ internalKey, projectId, choice: { ...(admission?.runModel ?? model), effort: model.effort } }, [task.modelId])
       .catch((error: unknown) => {
         // A refused model or key is final: a retry would get the same answer.
         if (error instanceof ModelChoiceError || error instanceof ProviderKeyError) {

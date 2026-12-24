@@ -833,6 +833,25 @@ describe("credit limit for one run", () => {
   });
 });
 
+describe("thinking effort", () => {
+  test("only the owner sets it; leaving it out clears it, and a copy keeps it", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).thinkingEffort;
+
+    await alice.mutation(api.projects.setThinkingEffort, { id, effort: "deep" });
+    await expect(bob.mutation(api.projects.setThinkingEffort, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setThinkingEffort, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe("deep");
+
+    const copy = await alice.mutation(api.projects.duplicate, { id });
+    expect((await alice.query(api.projects.getById, { id: copy })).thinkingEffort).toBe("deep");
+
+    await alice.mutation(api.projects.setThinkingEffort, { id });
+    expect(await saved()).toBeUndefined();
+  });
+});
+
 describe("fork from checkpoint (#229)", () => {
   afterEach(() => vi.useRealTimers());
 

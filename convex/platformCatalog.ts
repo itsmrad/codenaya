@@ -9,6 +9,7 @@ import {
 } from "../src/features/admin/platform-models";
 import type { CatalogModel, ModelPricing } from "../src/features/ai-providers/catalog";
 import { AI_PROVIDERS, MAX_MODEL_ID_LENGTH } from "../src/features/ai-providers/registry";
+import { takesEffort } from "../src/features/ai-providers/thinking-effort";
 import { MAX_SPEND_LIMIT_USD, type SpendLimit } from "../src/features/billing/model-spend";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
@@ -33,7 +34,7 @@ const publicCatalogModelValidator = catalogModelValidator.pick(
   "contextLength",
   "access",
   "pricing",
-);
+).extend({ effort: v.optional(v.boolean()) });
 
 const catalogFields = {
   models: v.array(catalogModelValidator),
@@ -58,7 +59,7 @@ const publicCatalogValidator = v.union(
 
 /** The kept models for pickers, without provider routes or spend caps. */
 const toPublic = (catalog: Catalog, keep: (model: Catalog["models"][number]) => boolean) => ({
-  models: catalog.models.filter(keep).map(({ id, name, vendor, vision, contextLength, access, pricing }) => ({
+  models: catalog.models.filter(keep).map(({ id, name, vendor, vision, contextLength, access, pricing, provider, providerModelId }) => ({
     id,
     name,
     vendor,
@@ -66,6 +67,7 @@ const toPublic = (catalog: Catalog, keep: (model: Catalog["models"][number]) => 
     contextLength,
     access,
     pricing,
+    ...(takesEffort(provider, providerModelId) ? { effort: true } : {}),
   })),
   defaultModelId: catalog.defaultModelId,
 });

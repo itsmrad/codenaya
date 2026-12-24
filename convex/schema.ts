@@ -529,6 +529,9 @@ export const messageEndingValidator = v.union(
 /** What the agent asks about first: only deletions, or every change. */
 export const askBeforeValidator = v.union(v.literal("deletes"), v.literal("changes"));
 
+/** How hard the agent thinks. Absent: the model's own default. */
+export const thinkingEffortValidator = v.union(v.literal("quick"), v.literal("deep"));
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -632,6 +635,7 @@ export default defineSchema({
     askBefore: v.optional(askBeforeValidator),
     // The most credits one run may use, set by the owner. Absent: all they have left.
     runCreditLimit: v.optional(v.number()),
+    thinkingEffort: v.optional(thinkingEffortValidator),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),

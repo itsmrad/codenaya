@@ -299,7 +299,8 @@ export const processMessage = inngest.createFunction(
       // A failed read throws: a supervised run must never start unsupervised.
       const project = policy ? null : await convex.query(api.system.getProjectById, { internalKey, projectId });
       return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}),
-        ...(project?.runCreditLimit ? { runCreditLimit: project.runCreditLimit } : {}) };
+        ...(project?.runCreditLimit ? { runCreditLimit: project.runCreditLimit } : {}),
+        ...(project?.thinkingEffort ? { effort: project.thinkingEffort } : {}) };
     });
     let admittedLimit: number | null = null;
     if (limited) {
@@ -317,6 +318,10 @@ export const processMessage = inngest.createFunction(
       mode = policyMode(policy, admission.mode);
       admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
+
+    // On the choice, so a swarm's helpers get it with the model.
+    const effort = (budget as { effort?: AgentModelChoice['effort'] } | null)?.effort;
+    if (effort) model = { ...choiceOf(model), effort };
 
     const planMode = mode === PLAN_MODE;
 

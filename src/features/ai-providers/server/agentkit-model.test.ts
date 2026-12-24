@@ -5,7 +5,7 @@ import { AI_PROVIDERS } from "../registry";
 import { SWARM_DELEGATE_NUDGE } from "@/features/conversations/inngest/constants";
 import { createDelegateTasksTool } from "@/features/conversations/inngest/tools/delegate-tasks";
 
-import { buildAgentKitModel, forceToolCall, toolForcing, withoutToolCalls, withPromptCache } from "./agentkit-model";
+import { buildAgentKitModel, forceToolCall, toolForcing, withEffort, withoutToolCalls, withPromptCache } from "./agentkit-model";
 
 const tool = createTool({ name: "listFiles", description: "List files", handler: () => [] });
 
@@ -23,6 +23,29 @@ const requestBody = (model: ReturnType<typeof buildAgentKitModel>, tools = [tool
 
 const openrouter = () =>
   buildAgentKitModel({ provider: "openrouter", apiKey: "sk-or", model: "x-ai/grok-4.7" });
+
+describe("withEffort", () => {
+  const sent = (provider: "openrouter" | "anthropic", model: string, effort?: "quick" | "deep") =>
+    requestBody(withEffort(buildAgentKitModel({ provider, apiKey: "k", model }), { provider, model, effort }));
+
+  it("asks each provider in its own words", () => {
+    expect(sent("openrouter", "x-ai/grok-4.7", "deep")).toMatchObject({ reasoning: { effort: "xhigh" }, parallel_tool_calls: true });
+    expect(sent("anthropic", "claude-opus-5-6", "quick")).toMatchObject({ output_config: { effort: "low" } });
+  });
+
+  it("sends nothing for Normal, or to a model that doesn't take it", () => {
+    for (const body of [sent("openrouter", "x-ai/grok-4.7"), sent("openrouter", "meta-llama/llama-4-maverick", "deep"), sent("anthropic", "claude-haiku-4-5", "deep")]) {
+      expect(body).not.toHaveProperty("reasoning");
+      expect(body).not.toHaveProperty("output_config");
+    }
+  });
+
+  it("gives way to a forced tool call, which turns thinking off", () => {
+    const model = "anthropic/claude-haiku-5.5";
+    const haiku = withEffort(buildAgentKitModel({ provider: "openrouter", apiKey: "k", model }), { provider: "openrouter", model, effort: "deep" });
+    expect(requestBody(forceToolCall(haiku, "listFiles")).reasoning).toEqual({ enabled: false });
+  });
+});
 
 afterEach(() => {
   delete AI_PROVIDERS.custom.parallelToolCalls;

@@ -14,6 +14,7 @@ vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => [] }));
 vi.mock("@/features/skills/hooks/use-skills", () => ({ useProjectSkills: () => [] }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
 vi.mock("./supervision-picker", () => ({ SupervisionPicker: () => null }));
+vi.mock("./effort-picker", () => ({ EffortPicker: () => null }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 /** Each photo's pending conversion, by file name, in the order they started. */

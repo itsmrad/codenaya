@@ -21,6 +21,8 @@ export const AUTO_MODEL: PublicCatalogModel = {
   // Image sends route to a vision model.
   vision: true,
   access: "everyone",
+  // It counts whenever the model picked for the message takes it.
+  effort: true,
 };
 
 export type RunTask = "plan" | "build" | "edit" | "fix" | "vision";
