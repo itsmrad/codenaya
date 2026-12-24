@@ -3,21 +3,20 @@ import { Octokit } from "octokit";
 import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
-import { getAppError } from "@/lib/convex-error";
 import { uploadBlob } from "@/lib/upload-blob";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { userError, userMessage } from "@/features/projects/server/user-error";
-import { readRepoArchive } from "@/features/projects/server/github-archive";
+import { type RepoArchive, readRepoArchive } from "@/features/projects/server/github-archive";
 import { buildFilePaths, planFolderCreation } from "@/features/projects/utils/github-tree";
-import { isPrivatePath } from "../../../../convex/projectTransfer";
+import { folderRepoPath, isInside, isPrivatePath } from "../../../../convex/projectTransfer";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { TreeEntry } from "../../../../convex/checkpoints";
 import { textFromUtf8Bytes } from "../utf8-text";
 import { MAX_TEXT_FILE_BYTES, chunkFiles } from "./import-github-repo";
-import { checkpointFiles, currentFiles, gitBlobSha, unsentChanges } from "./push-to-github";
+import { checkpointFiles, currentFiles, gitBlobSha, refusalForUser, unsentChanges } from "./push-to-github";
 import { switchBlock, unsentWork } from "../server/git-tools";
 
 // Matches MAX_CHECKPOINT_FILES (convex/checkpoints.ts): a bigger project gets
@@ -119,16 +118,17 @@ export const pullFromGithub = inngest.createFunction(
     // same tree again; unchanged files are left alone.
     await step.run("apply-files", async () => {
       const archive = await readRepoArchive(owner, repo, githubToken, sha, isPrivatePath);
-      const { files, skipped } = archive;
+      const { files } = archive;
       const folders = archive.folders.filter(path => !isPrivatePath(path, "folder"));
-      const unsupported = skipped.filter((path) => !isPrivatePath(path));
       const tree = new Map<string, TreeEntry["type"]>([
         ...folders.map((path) => [path, "folder"] as const),
         ...files.map(({ path }) => [path, "file"] as const),
       ]);
       const localFiles = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
+      // Convex keeps the second repository's folder whole (ADR 0022).
+      const folder = project.folderRepo && folderRepoPath(localFiles, project.folderRepo);
       const localPrivate = Object.entries(buildFilePaths(localFiles))
-        .filter(([path, file]) => isPrivatePath(path, file.type))
+        .filter(([path, file]) => isPrivatePath(path, file.type) && !(folder && isInside(path, folder)))
         .map(([path, file]) => ({ path, type: file.type }));
       // Keep every excluded local path and its parents; a push never transfers them.
       const preserved: { path: string; type: TreeEntry["type"] }[] = [
@@ -147,23 +147,7 @@ export const pullFromGithub = inngest.createFunction(
         );
       }
 
-      // Text is decoded up front: a file left out would still be in the
-      // pulled commit, and the next push would delete it on GitHub.
-      const texts = new Map<string, string>();
-      for (const file of files) {
-        if (await isBinaryFile(file.content)) continue;
-        const content = textFromUtf8Bytes(file.content);
-        if (content === null) continue;
-        if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) unsupported.push(file.path);
-        else texts.set(file.path, content);
-      }
-      if (unsupported.length > 0) {
-        const named = unsupported.slice(0, 5).join(", ");
-        const more = unsupported.length > 5 ? ` and ${unsupported.length - 5} more` : "";
-        throw userError(
-          `These files can't be pulled (symlinks, or text over ${MAX_TEXT_FILE_BYTES / 1024} KB): ${named}${more}`
-        );
-      }
+      const texts = await readTexts(archive);
 
       if (branch) {
         // Edits made since the checkpoint are in no commit and no checkpoint. A
@@ -195,25 +179,7 @@ export const pullFromGithub = inngest.createFunction(
         })
         .catch(refusalIsFinal);
 
-      const entries: TreeEntry[] = folders
-        .sort((a, b) => a.split("/").length - b.split("/").length)
-        .map((path) => ({ path, type: "folder" }));
-      for (const file of files) {
-        const content = texts.get(file.path);
-        if (content !== undefined) {
-          entries.push({ path: file.path, type: "file", content });
-        } else {
-          // shortcut: re-uploads unchanged binaries and applyTree drops the
-          // copy, and blobs uploaded before a failed or refused batch are
-          // never referenced or freed; compare hashes first (and upload only
-          // changed files) if asset-heavy repos make either matter.
-          const storageId = await uploadBlob(internalKey, file.content);
-          entries.push({ path: file.path, type: "file", storageId });
-        }
-      }
-
-      // Folders sort first, so each batch's parents already exist.
-      for (const batch of chunkFiles(entries)) {
+      for (const batch of chunkFiles(await treeEntries(internalKey, folders, files, texts))) {
         await convex
           .mutation(api.githubSync.applyPulledFiles, { internalKey, projectId, checkpointId, entries: batch })
           .catch(refusalIsFinal);
@@ -237,14 +203,62 @@ export const pullFromGithub = inngest.createFunction(
 );
 
 /**
+ * The archive's text files by path; the others are binary. Refuses an archive
+ * with a file a project can't hold: left out, it would still be in the pulled
+ * commit, and the next push would delete it on GitHub.
+ */
+export async function readTexts({ files, skipped }: RepoArchive) {
+  const unsupported = skipped.filter((path) => !isPrivatePath(path));
+  const texts = new Map<string, string>();
+  for (const file of files) {
+    if (await isBinaryFile(file.content)) continue;
+    const content = textFromUtf8Bytes(file.content);
+    if (content === null) continue;
+    if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) unsupported.push(file.path);
+    else texts.set(file.path, content);
+  }
+  if (unsupported.length > 0) {
+    const named = unsupported.slice(0, 5).join(", ");
+    const more = unsupported.length > 5 ? ` and ${unsupported.length - 5} more` : "";
+    throw userError(
+      `These files can't be pulled (symlinks, or text over ${MAX_TEXT_FILE_BYTES / 1024} KB): ${named}${more}`
+    );
+  }
+  return texts;
+}
+
+/** What to write, folders first, so each batch's parents already exist. Uploads the binary files. */
+export async function treeEntries(
+  internalKey: string,
+  folders: string[],
+  files: RepoArchive["files"],
+  texts: Map<string, string>
+) {
+  const entries: TreeEntry[] = folders
+    .sort((a, b) => a.split("/").length - b.split("/").length)
+    .map((path) => ({ path, type: "folder" }));
+  for (const file of files) {
+    const content = texts.get(file.path);
+    if (content !== undefined) {
+      entries.push({ path: file.path, type: "file", content });
+    } else {
+      // shortcut: re-uploads unchanged binaries and applyTree drops the
+      // copy, and blobs uploaded before a failed or refused batch are
+      // never referenced or freed; compare hashes first (and upload only
+      // changed files) if asset-heavy repos make either matter.
+      const storageId = await uploadBlob(internalKey, file.content);
+      entries.push({ path: file.path, type: "file", storageId });
+    }
+  }
+  return entries;
+}
+
+/**
  * Our Convex refusals (a run since the checkpoint, a cancel, the file cap)
  * are final: a retry would only write over the run. Their message, which says
  * how to undo a half-applied pull, is shown to the user.
  */
-function refusalIsFinal(error: unknown): never {
-  const refusal = getAppError(error);
-  throw refusal ? userError(refusal.message) : error;
-}
+const refusalIsFinal = refusalForUser;
 
 /**
  * Whether the project's files differ from the tree of commit `sha`, the last
