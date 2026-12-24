@@ -23,8 +23,11 @@ export const STYLE_RECIPES: Record<string, string> = {
 /** Ground, surface, text, quiet text, accent, text on accent. */
 type Palette = readonly [string, string, string, string, string, string];
 
-/** Ready colours. `fields` are helper colours for flat areas and charts, always under near-black text. */
-export const STYLE_THEMES: Record<string, { fits: string; light: Palette; dark: Palette; fields: readonly string[] }> = {
+/** `fields` are helper colours for flat areas and charts, always under near-black text. */
+export type StyleTheme = { fits: string; light: Palette; dark: Palette; fields: readonly string[] };
+
+/** Ready colours. */
+export const STYLE_THEMES = {
   daybreak: {
     fits: "mornings, care, home, craft",
     light: ["#FBF6EC", "#FFFFFF", "#1D1A16", "#655D52", "#CF3A08", "#FFFFFF"],
@@ -61,7 +64,7 @@ export const STYLE_THEMES: Record<string, { fits: string; light: Palette; dark: 
     dark: ["#10160F", "#1B231A", "#F1F4E6", "#A9B29F", "#8FD66B", "#0E1A0A"],
     fields: ["#F4B63F", "#F28C6A", "#CFE3A8"],
   },
-};
+} satisfies Record<string, StyleTheme>;
 
 /** The hard ban: a critical rule of the agent, the first item to avoid, and part of every helper's direction. */
 export const STYLE_BAN =
@@ -101,6 +104,7 @@ In every look:
 - Draw the subject's own things (a teapot, a bus, a running shoe) as simple flat SVG shapes; stock icons only for plain controls.
 - Unasked extras: a light/dark toggle; the add control in place, where the new item will appear; every sidebar collapses and remembers it.
 - "Like <brand>" means its structure and feel, with own colours, own name and one idea of its own.
+- On a 390px phone nothing scrolls sideways, the brand is never clipped and button labels never wrap. Headlines use text-wrap: balance. Disabled controls stay readable; selects and time fields leave room for their arrow.
 
 Avoid, unless the user asks for it:
 ${avoidLines}`;
