@@ -56,6 +56,7 @@ const QuestionCard = ({ question, now }: { question: WaitingQuestion; now: numbe
   return (
     <PromptCard
       id={question._id}
+      kind="question"
       label={`The agent asks: ${question.question}`}
       title={question.question}
       detail={question.detail ? { label: "Details", text: question.detail } : undefined}

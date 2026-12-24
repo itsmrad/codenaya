@@ -128,6 +128,7 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
   return (
     <PromptCard
       id={approval._id}
+      kind="approval"
       label={`Approval required for ${providerName} tool ${approval.toolName}`}
       title={
         <>
