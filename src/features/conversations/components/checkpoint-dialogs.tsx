@@ -1,12 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
-import { GitForkIcon, Undo2Icon } from "lucide-react";
+import { Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 
-import { MessageAction } from "@/components/ai-elements/message";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,13 +22,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { confirmLeaveEditor } from "@/features/editor/hooks/use-editor-leave-guard";
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-import { type Checkpoint, undoAction, useForkFromCheckpoint, useRestoreCheckpoint, useRunChanges } from "../hooks/use-checkpoints";
+import { type Checkpoint, undoAction, useRestoreCheckpoint, useRunChanges } from "../hooks/use-checkpoints";
 import { restorePlan } from "../restore-plan";
+import { ForkCheckpointButton } from "./fork-checkpoint-button";
 
 /** What a restore will do to the files, from the live-vs-checkpoint comparison (#363). */
 export const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
@@ -63,51 +60,6 @@ export const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> 
         ),
       )}
     </div>
-  );
-};
-
-/** Shared by history and the run action row; a fork is safe during an active run. */
-export const ForkCheckpointButton = ({
-  checkpointId,
-  iconClassName,
-}: {
-  checkpointId: Id<"checkpoints">;
-  /** Shows the icon alone, styled with this, among a reply's actions. */
-  iconClassName?: string;
-}) => {
-  const fork = useForkFromCheckpoint();
-  const router = useRouter();
-  const pending = useRef(false);
-  const [isPending, setIsPending] = useState(false);
-  const handleFork = async () => {
-    if (pending.current) return;
-    pending.current = true;
-    setIsPending(true);
-    try {
-      const projectId = await fork({ checkpointId });
-      const open = () => {
-        const href = `/projects/${projectId}`;
-        if (confirmLeaveEditor(href)) router.push(href);
-      };
-      toast.success("Project forked", { action: { label: "Open fork", onClick: open } });
-      open();
-    } catch (error) {
-      toast.error(convexErrorMessage(error, "Couldn't fork this checkpoint"));
-    } finally {
-      pending.current = false;
-      setIsPending(false);
-    }
-  };
-  const label = isPending ? "Forking…" : "Fork from here";
-  return iconClassName ? (
-    <MessageAction label={label} tooltip={label} disabled={isPending} onClick={handleFork} className={iconClassName}>
-      <GitForkIcon className="size-4" />
-    </MessageAction>
-  ) : (
-    <Button size="sm" variant="outline" disabled={isPending} onClick={handleFork}>
-      <GitForkIcon className="size-3.5" />
-      {label}
-    </Button>
   );
 };
 

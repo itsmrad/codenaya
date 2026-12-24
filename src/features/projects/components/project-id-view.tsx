@@ -83,7 +83,6 @@ import { useOpenedOnce } from "@/hooks/use-opened-once";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
 import { DeleteProjectDialog, ProjectActionsMenu } from "./project-actions";
-import { PublishDialog } from "@/features/showcase/components/publish-dialog";
 import { PublishedMenu } from "@/features/showcase/components/published-menu";
 import { useIsProjectPublished } from "@/features/showcase/hooks/use-showcase";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
@@ -104,6 +103,10 @@ const EditorView = dynamic(
 // These stay out of the project page until they are opened.
 const SourceControlPane = dynamic(
   () => import("./source-control-pane").then((mod) => mod.SourceControlPane),
+  { ssr: false },
+);
+const PublishDialog = dynamic(
+  () => import("@/features/showcase/components/publish-dialog").then((mod) => mod.PublishDialog),
   { ssr: false },
 );
 const EnvVarsDialog = dynamic(() => import("./env-vars-dialog").then((mod) => mod.EnvVarsDialog), { ssr: false });
