@@ -58,3 +58,11 @@ export const stopBotChain = (runId: string) =>
 export const stopAllBotRuns = () => ky.post("/api/bots/stop", { json: { scope: "all" }, timeout: TIMEOUT });
 
 export const deleteBot = (botId: string) => ky.delete(`/api/bots/${botId}`, { timeout: TIMEOUT });
+
+/** The same `requestId` starts it once. */
+export const startPipeline = (pipelineId: string, requestId: string) =>
+  ky.post(`/api/bots/pipelines/${pipelineId}/run`, { json: { requestId }, timeout: TIMEOUT });
+
+/** Starts the next bot. `runId` is the stage the owner looked at. */
+export const approvePipelineStage = (pipelineRunId: string, runId: string, note: string) =>
+  ky.post(`/api/bots/pipelines/runs/${pipelineRunId}/approve`, { json: { runId, note }, timeout: TIMEOUT });

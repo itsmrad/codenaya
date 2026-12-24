@@ -95,15 +95,15 @@ describe("setting up a pipeline", () => {
     const { pipelineRunId, runId, messageId } = await start();
     await finish(messageId);
     const refused = [
-      bob.query(api.botPipelines.list, { projectId }),
-      bob.mutation(api.botPipelines.create, { projectId, name: "P", botIds: bots }),
-      bob.mutation(api.botPipelines.update, { pipelineId, enabled: false }),
-      bob.mutation(api.botPipelines.remove, { pipelineId }),
-      bob.mutation(api.botPipelines.end, { pipelineRunId }),
-      begin("bob", BOB),
-      approve(pipelineRunId, runId, { ownerId: BOB }),
+      () => bob.mutation(api.botPipelines.update, { pipelineId, enabled: false }),
+      () => bob.mutation(api.botPipelines.remove, { pipelineId }),
+      () => bob.mutation(api.botPipelines.end, { pipelineRunId }),
+      () => begin("bob", BOB),
+      () => approve(pipelineRunId, runId, { ownerId: BOB }),
     ];
-    for (const call of refused) await expect(call).rejects.toMatchObject(code("NOT_FOUND"));
+    await expect(bob.query(api.botPipelines.list, { projectId })).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(bob.mutation(api.botPipelines.create, { projectId, name: "P", botIds: bots })).rejects.toMatchObject(code("FORBIDDEN"));
+    for (const call of refused) await expect(call()).rejects.toMatchObject(code("NOT_FOUND"));
     await expect(t.query(api.botPipelines.list, { projectId })).rejects.toThrow();
     await expect(t.mutation(api.botPipelines.begin, { internalKey: "wrong", ownerId: ALICE, pipelineId, requestId: "x" })).rejects.toThrow();
   });
