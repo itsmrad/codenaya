@@ -94,11 +94,14 @@ const PrivacyPage = () => {
         <h2>Other service providers</h2>
         <ul>
           <li>Sentry, to record errors so we can fix them.</li>
+          <li>Convex, for the database and, when streamed replies are on, those model calls.</li>
           <li>
-            Inngest, to run the agent&apos;s jobs and make its model calls. It receives your prompts, chat
-            history, the project files the agent needs, the results of the tools it runs (including data from
-            services you connected) and the replies, with your account ID and the API key for the AI provider
-            being called, including your own key if you added one.
+            Inngest, to run the agent&apos;s jobs. Unless streamed replies are on, it also makes the model
+            calls. It receives your prompts, chat history, the project files the agent needs, the results of
+            the tools it runs (including data from services you connected) and the replies, with your account
+            ID and the API key for the AI provider being called, including your own key if you added one.
+            When streamed replies are on, Convex makes those model calls, and Inngest still receives the
+            request and the reply.
           </li>
           <li>
             Vercel, to host the web app and measure its traffic. Requests to the web app, including your
