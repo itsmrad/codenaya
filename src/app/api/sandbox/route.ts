@@ -130,7 +130,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
  *   { "type": "status", "status": "installing" | "running" }
  *   { "type": "phase",  "phase": BootPhase, "at": <epoch ms> }
  *   { "type": "output", "data": "..." }
- *   { "type": "ready",  "sandboxId": "...", "previewUrl": "..." }
+ *   { "type": "ready",  "sandboxId": "...", "previewUrl": "...", "endsInMs"?: <ms until the sandbox ends> }
  *   { "type": "resume", "sandboxId": "..." }
  *   { "type": "error",  "message": "...", "code": SandboxErrorKind, "reason"?: AccountFailureReason }
  *
@@ -154,6 +154,8 @@ const requestSchema = z.object({
 
 const SANDBOX_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour (E2B free plan max)
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
+/** For reading when the sandbox ends; without it the client only learns later that it did. */
+const END_READ_TIMEOUT_MS = 5_000;
 /** For the one create on a user's account. */
 const CREATE_TIMEOUT_MS = 60_000;
 
@@ -722,7 +724,11 @@ export async function POST(request: Request) {
         // E2B's edge needs a moment to route the newly opened port 4000 to the
         // public domain before the iframe can load it.
         send({ type: "output", data: "\nConfiguring external network routing...\n" });
-        await waitForPublicUrl(previewUrl);
+        // Read, not counted from the create: a resumed boot's sandbox is older than this request.
+        const [endAt] = await Promise.all([
+          sandbox.info({ requestTimeoutMs: END_READ_TIMEOUT_MS }).then((info) => info.endAt.getTime()).catch(() => undefined),
+          waitForPublicUrl(previewUrl),
+        ]);
 
         send({ type: "output", data: "\nPreview server ready\n" });
         send({ type: "status", status: "running" });
@@ -732,6 +738,7 @@ export async function POST(request: Request) {
           type: "ready",
           sandboxId: clientSandboxId(sandbox, isMultiProvider(providerConfig)),
           previewUrl,
+          endsInMs: endAt && endAt - Date.now(),
         });
 
         // The client gave up before it could know the sandbox, so nothing else

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), getOwnedSandbox: vi.fn(), recoverEsbuild: vi.fn() }));
 vi.mock("@/features/sandbox-preview/server/runtime-fence", () => ({ isRevokedRuntime: async () => false, killOwnConnected: vi.fn() }));
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.auth }));
-vi.mock("@/features/sandbox-preview/server/sandbox-registry", () => ({ getOwnedSandbox: mocks.getOwnedSandbox, forgetSandbox: vi.fn() }));
+vi.mock("@/features/sandbox-preview/server/sandbox-registry", () => ({ getOwnedSandbox: mocks.getOwnedSandbox, readOwnedSandbox: async () => ({}), forgetSandbox: vi.fn() }));
 vi.mock("@/features/sandbox-preview/server/recover-esbuild", () => ({ recoverEsbuild: mocks.recoverEsbuild }));
 import { DELETE, PATCH, POST } from "./route";
 import { resetRateLimits } from "@/lib/rate-limit";
@@ -68,7 +68,7 @@ describe("malformed sandbox ids (PR3c)", () => {
 
     for (const response of responses) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "Sandbox not found" });
+      expect(await response.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
     }
     expect(mocks.getOwnedSandbox).not.toHaveBeenCalled();
     expect(mocks.recoverEsbuild).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ describe("malformed sandbox ids (PR3c)", () => {
     mocks.getOwnedSandbox.mockResolvedValue(null);
     const response = await DELETE(new Request(url, { method: "DELETE" }), at("sbx_9"));
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "Sandbox not found" });
+    expect(await response.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
   });
 });
 
