@@ -116,7 +116,7 @@ test.describe("dashboard prompt composer", () => {
     await expect(page.getByRole("button", { name: "Import from GitHub" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Start from a template" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Find a project" })).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Get started" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Get started" })).toBeVisible();
     await expect(page.getByText("No projects yet")).toHaveCount(0);
   });
 });

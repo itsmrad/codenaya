@@ -66,13 +66,13 @@ it.each([
   expect(host.querySelector('[role="radio"][aria-label="Ask / Plan"]')!.getAttribute("aria-checked")).toBe("true");
 });
 
-it("opens on import, templates and community, and brings the setup steps and the search with the first project", async () => {
+it("opens on import, the setup steps, templates and community, and brings the search with the first project", async () => {
   data.projects = [];
   await render();
-  const order = ["Import from GitHub", "[templates]", "[community]"].map((part) => host.textContent!.indexOf(part));
+  const order = ["Import from GitHub", "[checklist]", "[templates]", "[community]"].map((part) => host.textContent!.indexOf(part));
   expect(order[0]).toBeGreaterThan(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
-  expect(host.textContent).not.toMatch(/\[checklist\]|Find a project/);
+  expect(host.textContent).not.toMatch(/Find a project/);
 
   data.projects = [{ _id: "p1" }];
   await render();

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { MAX_CHECKPOINTS_PER_PROJECT } from "./checkpoints";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -132,6 +133,54 @@ describe("deletes of rows that carry large text", () => {
     expect(done).toBe(true);
     expect(await t.run((ctx) => ctx.db.query("files").first())).toBeNull();
     expect(await t.run((ctx) => ctx.db.query("fileContents").first())).toBeNull();
+  });
+
+  // The save reads the project (7 MiB) and the secret scan (4 MiB), so a replaced
+  // or pruned snapshot (7 MiB more) must not be read in the same transaction.
+  test.each([
+    ["only the shared snapshot", 0],
+    ["every checkpoint slot taken", MAX_CHECKPOINTS_PER_PROJECT],
+  ])("updates the shared snapshot of a 7 MiB project: %s", async (_name, checkpoints) => {
+    const { t, alice } = setup();
+    const projectId = await t.run((ctx) => ctx.db.insert("projects", { name: "App", ownerId: ALICE, updatedAt: 0 }));
+    const FILES = 8;
+    for (let i = 0; i < FILES; i++) {
+      await t.run(async (ctx) => {
+        const fileId = await ctx.db.insert("files", { projectId, name: `big${i}.json`, type: "file", updatedAt: 0 });
+        await ctx.db.insert("fileContents", { fileId, projectId, content: BIG });
+      });
+    }
+    const share = { projectId, mode: "snapshot" as const, minutes: 0 as const, acceptedFindings: { ids: [], tooLarge: true } };
+    const shared = () => t.run(async (ctx) => (await ctx.db.get("projects", projectId))!.shareCheckpointId!);
+    const filesOf = (checkpointId: Id<"checkpoints">) =>
+      t.run(async (ctx) => {
+        let count = 0;
+        for await (const _row of ctx.db.query("checkpointFiles")
+          .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpointId))) count++;
+        return count;
+      });
+    await alice.mutation(api.projects.configureShare, share);
+    const old = await shared();
+    const stale: Id<"checkpoints">[] = [];
+    for (let i = 0; i < checkpoints; i++) {
+      stale.push(await t.run((ctx) => ctx.db.insert("checkpoints", { projectId, label: `run ${i}`, fileCount: 0 })));
+    }
+    for (let i = 0; stale[0] && i < FILES; i++) {
+      await t.run((ctx) => ctx.db.insert("checkpointFiles", {
+        projectId, checkpointId: stale[0], path: `big${i}.json`, type: "file", content: BIG,
+      }));
+    }
+
+    await alice.mutation(api.projects.configureShare, { ...share, updateSnapshot: true });
+
+    // Unreachable at once, before its files are gone.
+    const next = await shared();
+    expect(next).not.toBe(old);
+    expect(await t.run((ctx) => ctx.db.get("checkpoints", old))).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await filesOf(old)).toBe(0);
+    if (stale[0]) expect(await filesOf(stale[0])).toBe(0);
+    expect(await filesOf(next)).toBe(FILES);
   });
 
   test("the daily audit prune clears more than one batch", async () => {

@@ -246,6 +246,13 @@ export const runModelValidator = v.object({
   provider: v.optional(platformProviderValidator),
 });
 
+/** A short tour of a run's changes (`runReports`). Bounded by `cleanTour` before it is saved. */
+export const runTourValidator = v.object({
+  summary: v.string(),
+  groups: v.array(v.object({ title: v.string(), what: v.string(), why: v.string(), files: v.array(v.string()) })),
+  tryOut: v.array(v.string()),
+});
+
 /** Where a new project came from (`project_created`). */
 export const projectSourceValidator = v.union(
   v.literal("landing"),
@@ -410,6 +417,14 @@ export const botHandoffValidator = v.object({
   reason: v.optional(v.string()),
 });
 
+/** How the last publish of a project to its owner's host went. */
+export const hostedSiteStateValidator = v.union(
+  v.literal("sending"),
+  v.literal("building"),
+  v.literal("ready"),
+  v.literal("failed"),
+);
+
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
 export const sealedKeyFields = {
   secretRef: v.string(),
@@ -449,6 +464,24 @@ export const feedbackDetailsValidator = v.object({
   browser: v.optional(v.string()),
   window: v.optional(v.string()),
 });
+
+/** Why a run ended the way it did, when it did not simply finish. */
+export const messageEndingValidator = v.union(
+  v.literal("step_limit"),
+  v.literal("cut_off"),
+  v.literal("credits"),
+  v.literal("key"),
+  v.literal("account"),
+  v.literal("refused"),
+  v.literal("error"),
+  v.literal("build_failed"),
+  v.literal("build_unverified"),
+  // Its files were put back to how they were before it.
+  v.literal("undone"),
+);
+
+/** What the agent asks about first: only deletions, or every change. */
+export const askBeforeValidator = v.union(v.literal("deletes"), v.literal("changes"));
 
 export default defineSchema({
   /**
@@ -534,6 +567,8 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // What the agent asks the owner about before doing it. Absent: nothing.
+    askBefore: v.optional(askBeforeValidator),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),
@@ -646,9 +681,15 @@ export default defineSchema({
     updatedAt: v.number(),
     // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
     botId: v.optional(v.id("bots")),
+    // Set while the owner keeps the chat at the top, or has put it away.
+    pinnedAt: v.optional(v.number()),
+    archivedAt: v.optional(v.number()),
+    // The agent reads only messages created from here on. Absent: the whole chat.
+    contextStartsAt: v.optional(v.number()),
   })
     .index("by_project", ["projectId"])
-    .index("by_projectId_and_botId", ["projectId", "botId"]),
+    .index("by_projectId_and_botId", ["projectId", "botId"])
+    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),
@@ -690,8 +731,16 @@ export default defineSchema({
     // Assistant messages only: the run that completed the project's first
     // build (#341), under which the chat offers publish and export once.
     firstBuild: v.optional(v.boolean()),
+    // Assistant messages only: why the run ended early or badly.
+    ending: v.optional(messageEndingValidator),
+    // Set when a later request took this message's place. Hidden from the chat and the agent.
+    replacedAt: v.optional(v.number()),
   })
     .index("by_conversation", ["conversationId"])
+    .index("by_conversationId_and_replacedAt", ["conversationId", "replacedAt"])
+    .index("by_conversationId_and_role_and_replacedAt", ["conversationId", "role", "replacedAt"])
+    // Staged, so a deploy doesn't wait while it fills. Not usable in queries until `staged` is removed.
+    .searchIndex("search_content", { searchField: "content", filterFields: ["projectId", "replacedAt"], staged: true })
     .index("by_project_status", ["projectId", "status"])
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),
@@ -722,6 +771,27 @@ export default defineSchema({
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
+
+  /** A question the agent asks in the middle of a run, which waits for the answer. */
+  runQuestions: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    messageId: v.id("messages"),
+    ownerId: v.string(),
+    // The tool call that asked, so a replayed turn finds its own question.
+    invocationId: v.string(),
+    question: v.string(),
+    detail: v.optional(v.string()),
+    options: v.array(v.object({ id: v.string(), label: v.string() })),
+    // The owner may also answer in their own words.
+    allowText: v.optional(v.boolean()),
+    status: v.union(v.literal("pending"), v.literal("answered"), v.literal("expired")),
+    answer: v.optional(v.object({ optionId: v.optional(v.string()), text: v.optional(v.string()) })),
+    expiresAt: v.number(),
+  })
+    .index("by_messageId_and_invocationId", ["messageId", "invocationId"])
+    .index("by_projectId", ["projectId"])
+    .index("by_ownerId_and_status", ["ownerId", "status"]),
 
   /**
    * A running reply's steps, apart from `messages` so a step write doesn't
@@ -778,6 +848,18 @@ export default defineSchema({
     messageId: v.id("messages"),
     expiresAt: v.number(),
   }).index("by_expiresAt", ["expiresAt"]),
+
+  /** What a model wrote about a finished run on the owner's click; no `tour` yet while it is written. */
+  runReports: defineTable({
+    projectId: v.id("projects"),
+    messageId: v.id("messages"),
+    startedAt: v.number(),
+    tour: v.optional(runTourValidator),
+    modelLabel: v.optional(v.string()),
+    credits: v.optional(v.number()),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
@@ -1202,6 +1284,40 @@ export default defineSchema({
     .index("by_userId_and_removingAt", ["userId", "removingAt"])
     .index("by_removingAt", ["removingAt"])
     .index("by_sweptAt", ["sweptAt"]),
+
+  /** A user's own Vercel account, sealed like `aiProviderKeys`; one per user. Sites are published to it. */
+  hostingConnections: defineTable({
+    userId: v.string(),
+    // The team that owns the sites, or the user for an account without one.
+    accountId: v.string(),
+    accountName: v.string(),
+    // Sent with each request; absent when the account has no team.
+    teamId: v.optional(v.string()),
+    ...sealedKeyFields,
+    createdAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
+  /** Where a project is published, one row per project. The site itself lives in its owner's Vercel account. */
+  hostedSites: defineTable({
+    projectId: v.id("projects"),
+    accountId: v.string(),
+    // The Vercel project, once made. Without it nothing was ever published.
+    hostProjectId: v.optional(v.string()),
+    hostProjectName: v.optional(v.string()),
+    // The last try: "sending" until Vercel has the files, then it builds.
+    attemptId: v.string(),
+    state: hostedSiteStateValidator,
+    startedAt: v.number(),
+    errorCode: v.optional(v.string()),
+    deploymentId: v.optional(v.string()),
+    // Vercel's page about that build.
+    logUrl: v.optional(v.string()),
+    // What visitors see: the address and when this version went live.
+    live: v.optional(v.object({ address: v.string(), at: v.number() })),
+    sendsSecrets: v.boolean(),
+    // Digests of the security findings the owner accepted, as for share links.
+    acceptedFindings: v.optional(v.array(v.string())),
+  }).index("by_projectId", ["projectId"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one

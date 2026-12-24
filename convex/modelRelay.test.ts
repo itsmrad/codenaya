@@ -25,6 +25,8 @@ import {
   HEADERS_WAIT_MS,
   HEARTBEAT_MS,
   MAX_OPEN_RELAYS,
+  OPEN_TRIES,
+  OPEN_WAIT_MS,
   RENEW_MS,
   SLOT_TTL_MS,
 } from "./modelRelay";
@@ -156,6 +158,44 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+});
+
+describe("a slot that could not be taken because other replies start at the same moment", () => {
+  /** Two rows for one reply make `open` throw, as a write conflict does once Convex stops retrying it. */
+  const block = (s: Awaited<ReturnType<typeof setup>>) => s.t.run(async (ctx) => {
+    const { projectId } = (await ctx.db.get("messages", s.messageId))!;
+    const row = { messageId: s.messageId, projectId, turn: 0, attempt: 0, start: 0, text: "", updatedAt: 0 };
+    await ctx.db.insert("runText", row);
+    return await ctx.db.insert("runText", row);
+  });
+
+  test("is asked for again, and the call is made once", async () => {
+    const s = await setup();
+    const extra = await block(s);
+    // Each wait asks for one random number.
+    const waited = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const response = s.post();
+    await vi.waitFor(() => expect(waited).toHaveBeenCalledTimes(2));
+    expect(calls).toEqual([]);
+    await s.t.run((ctx) => ctx.db.delete("runText", extra));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    expect(await s.slots()).toHaveLength(1);
+    calls[0].answer(new Response("busy", { status: 503 }));
+    expect((await response).status).toBe(503);
+    expect(await s.slots()).toEqual([]);
+  });
+
+  test("fails after a few tries, without a provider call", async () => {
+    const s = await setup();
+    await block(s);
+    const waited = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const failed = expect(s.post()).rejects.toThrow();
+    await vi.waitFor(() => expect(waited).toHaveBeenCalledTimes(OPEN_TRIES - 1), { timeout: 20_000 });
+    await vi.advanceTimersByTimeAsync(OPEN_WAIT_MS * 2 ** OPEN_TRIES);
+    await failed;
+    expect(calls).toEqual([]);
+    expect(await s.slots()).toEqual([]);
+  });
 });
 
 describe("what the relay refuses, before any provider call or slot", () => {
