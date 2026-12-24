@@ -228,6 +228,23 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
     ),
   },
   {
+    id: "instruction-files",
+    title: "Project instruction files",
+    content: (
+      <>
+        <p>
+          On every run, the agent reads the project&rsquo;s root <code>AGENTS.md</code>. If that
+          file is missing or has no text, it reads the root <code>CLAUDE.md</code> instead. Files
+          in folders are ignored. Only the first 12,000 characters are used.
+        </p>
+        <p>
+          The file ranks below the instructions you save on the project and below your current
+          request. It cannot change approvals, plan mode, limits or secret handling.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "accounts-and-data",
     title: "Login and saved data",
     content: (
