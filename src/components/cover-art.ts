@@ -28,6 +28,7 @@ type Line = (x: number) => number;
 export const WIDTH = 144;
 export const HEIGHT = 90;
 
+type Hour = Record<"sky" | "land" | "far" | "cloud" | "crop" | "disc", Ramp>;
 /** The hour sets the light. Skies run from the top to the horizon, the other ramps from shadow to light. */
 const HOURS = {
   dawn: { sky: ["rose", "rose", "haze", "star"], land: ["grass", "meadow", "sun", "haze"], far: ["mauve", "rose", "haze"], cloud: ["mauve", "rose", "star", "star"], crop: ["mauve", "mauve", "star"], disc: ["sun"] },
@@ -35,7 +36,7 @@ const HOURS = {
   gold: { sky: ["sun", "sun", "star"], land: ["night", "grass", "meadow", "sun"], far: ["high", "sky", "haze"], cloud: ["poppy", "rose", "star", "star"], crop: ["poppy", "poppy", "rose"], disc: ["poppy"] },
   dusk: { sky: ["high", "mauve", "rose", "sun"], land: ["deep", "night", "mauve", "rose"], far: ["night", "mauve", "rose"], cloud: ["mauve", "rose", "sun", "sun"], crop: ["high", "mauve", "rose"], disc: ["poppy"] },
   night: { sky: ["deep", "night", "high"], land: ["deep", "grass", "sky", "sky"], far: ["night", "high", "sky"], cloud: ["high", "sky", "haze"], crop: ["night", "high", "sky"], disc: ["star"] },
-} as const satisfies Record<string, Record<"sky" | "land" | "far" | "cloud" | "crop" | "disc", Ramp>>;
+} as const satisfies Record<string, Hour>;
 
 const INK_NAMES = Object.keys(INKS) as Ink[];
 const { abs, floor, hypot, max, min, sin, sqrt, PI } = Math;
@@ -85,7 +86,7 @@ const press = (seed: string) => {
   };
   return { dots, paint, dice, between, pick, ridge };
 };
-type Press = ReturnType<typeof press> & { hour: (typeof HOURS)[keyof typeof HOURS] };
+type Press = ReturnType<typeof press> & { hour: Hour };
 type Disc = readonly [x: number, y: number, radius: number];
 
 const sky = ({ paint, hour, between, dice }: Press, horizon: number, sun?: Disc) => {
@@ -225,9 +226,14 @@ const SCENES = {
     hill(p, p.ridge(81, 3, 60), 0.6, 0.3, 14);
   },
   peaks: (p: Press) => {
-    const { between } = p;
-    sky(p, 62, [between(34, 110), between(20, 27), between(10, 14)]);
-    [0.5, 0.34, 0.12, 0].forEach((tone, i) => range(p, p.ridge(36 + i * 14, 8 - i, 50 + i * 16), tone, 0.5));
+    const { hour, between } = p;
+    const dusk = hour === HOURS.dusk;
+    const sun = () => [between(34, 110), between(20, 27), between(10, 14)] as const;
+    // At dusk the peaks stand against rose: the yellow at the end of that sky looks like a second sun behind them.
+    if (dusk) sky({ ...p, hour: { ...hour, sky: hour.sky.slice(0, 3) } }, 32, sun());
+    else sky(p, 62, sun());
+    (dusk ? [0.42, 0.1, 0] : [0.5, 0.34, 0.12, 0]).forEach((tone, i, all) =>
+      range(p, p.ridge(36 + (i * 42) / (all.length - 1), 8 - i, 50 + i * 16), tone, dusk ? 0.14 : 0.5));
     hill(p, p.ridge(83, 2), 0.6, 0.2, 12);
   },
   sea: (p: Press) => {
