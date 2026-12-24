@@ -145,7 +145,8 @@ export const listOwnPending = query({
         if (!project || project.deletingAt !== undefined || project.ownerId !== subject) return null;
         return {
           _id, projectId, projectName: project.name, conversationId, messageId,
-          question, detail, options, allowText, envVarName, expiresAt,
+          question, detail, options, allowText, expiresAt,
+          ...(envVarName === undefined ? {} : { envVarName }),
         };
       }),
     );
