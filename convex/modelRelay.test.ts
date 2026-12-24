@@ -485,6 +485,63 @@ describe("while the reply is written", () => {
     expect((await s.message())?.steps).toMatchObject([{ id: "partial-0", text: "One." }]);
   });
 
+  describe("a Stop charges", () => {
+    const CALL = {
+      source: "platform" as const, inputTokens: 1_000, cacheReadTokens: 0, inputUsd: 0.01, outputUsdPerMTok: 50,
+      before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    };
+    const LINE = `${"x".repeat(399)}\n`;
+    const secondTry = async () => {
+      const s = await setup();
+      const begin = () => s.t.mutation(api.credits.startModelCall, { internalKey: INTERNAL_KEY, messageId: s.messageId, call: CALL });
+      const say = async (call: ProviderCall, lines: number) => {
+        await vi.advanceTimersByTimeAsync(500);
+        await call.send(chunk({ content: LINE.repeat(lines) }));
+      };
+      await begin();
+      const first = await s.start();
+      first.call.stream();
+      // Its caller is gone, and nobody told the relay: it goes on.
+      void (await first.response).text();
+      await say(first.call, 20);
+      expect((await s.live())?.text.length).toBeGreaterThan(7_000);
+      calls = [];
+      await begin();
+      return { ...s, say, first: first.call, charged: () => s.t.run((ctx) => ctx.db.query("creditLedger").collect()) };
+    };
+
+    test("the text of the attempt that runs, once", async () => {
+      const { start, say, first, stop, charged } = await secondTry();
+      const { call, response } = await start({ claim: { attempt: 1 } });
+      call.stream();
+      void (await response).text();
+      await say(first, 5);
+      await say(call, 4);
+      await say(call, 4);
+      await stop();
+      await stop();
+      // 8 lines of 400 characters, without the last line's end: 799 tokens.
+      expect(await charged()).toMatchObject([{ inputTokens: 1_000, outputTokens: 799 }]);
+    });
+
+    test.each(["relayed", "direct"])("no text of an abandoned attempt while a %s one has none yet", async (next) => {
+      const { t, messageId, start, say, first, live, stop, charged } = await secondTry();
+      if (next === "relayed") {
+        const { call, response } = await start({ claim: { attempt: 1 } });
+        call.stream();
+        void (await response).text();
+        await flush();
+      } else {
+        await t.mutation(api.liveText.clear, { internalKey: INTERNAL_KEY, messageId, turn: 0, attempt: 1 });
+      }
+      await say(first, 5);
+      expect(first.init.signal!.aborted).toBe(true);
+      expect(await live()).toMatchObject({ attempt: 1, text: "" });
+      await stop();
+      expect(await charged()).toMatchObject([{ inputTokens: 1_000, outputTokens: 0 }]);
+    });
+  });
+
   test.each(["reasoning", "nothing"])("a Stop is noticed too while the model sends %s", async (kind) => {
     const s = await setup();
     const { call, response } = await s.start();

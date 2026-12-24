@@ -36,14 +36,15 @@ export function chatRelayUrl(): string | null {
   if (process.env.CHAT_STREAMING?.trim() !== "true") return null;
   try {
     const url = new URL(MODEL_RELAY_PATH, process.env.NEXT_PUBLIC_CONVEX_SITE_URL?.trim());
-    // The platform key goes there.
-    if (url.protocol === "https:" || ["localhost", "127.0.0.1"].includes(url.hostname)) return url.href;
+    // The platform key goes there. `.convex.cloud` is the same deployment's API, which has no HTTP routes.
+    const usable = url.protocol === "https:" && !url.hostname.endsWith(".convex.cloud");
+    if (usable || ["localhost", "127.0.0.1"].includes(url.hostname)) return url.href;
   } catch {
     // Missing or no URL: reported below.
   }
   if (!warnedUrl) {
     warnedUrl = true;
-    console.warn("[model-relay] CHAT_STREAMING is on, but NEXT_PUBLIC_CONVEX_SITE_URL is not an https URL. Replies are not streamed.");
+    console.warn("[model-relay] CHAT_STREAMING is on, but NEXT_PUBLIC_CONVEX_SITE_URL is not the https URL of a .convex.site host. Replies are not streamed.");
   }
   return null;
 }
@@ -111,6 +112,7 @@ export function createRelayTurns({ relayUrl, internalKey, messageId, provider, a
 
   const route = async () => {
     const call = pending;
+    pending = undefined;
     if (!call) return;
     if (await relayTakes(call)) {
       call.headers[RELAY_CLAIM_HEADER] = await signRelayClaim(
