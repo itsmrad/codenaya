@@ -69,7 +69,12 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
       await updateBot({ botId: bot._id });
       // The button goes with the pause.
       if (document.activeElement === pressed || document.activeElement === document.body) runButton.current?.focus();
-      toast.success(`Other bots can hand work to ${bot.name} again`);
+      // The failures that pause hand-offs also switch a bot off, and it takes none while off.
+      toast.success(
+        bot.enabled
+          ? `Other bots can hand work to ${bot.name} again`
+          : `Hand-offs to ${bot.name} are allowed again. Switch it on before other bots can hand work to it.`,
+      );
     } catch (error) {
       toast.error(convexErrorMessage(error, "Unable to allow hand-offs"));
     }

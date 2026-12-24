@@ -79,7 +79,9 @@ export const HandoffPicks = ({
           value: bot._id,
           label: bot.name,
           note: handoffsPaused(bot)
-            ? "Paused: it gets no work until you allow hand-offs again"
+            ? bot.enabled
+              ? "Paused: it gets no work until you allow hand-offs again"
+              : "Paused and off: it gets no work until you allow hand-offs again and switch it on"
             : bot.enabled ? undefined : "Off: it gets no work until you switch it on",
         }))}
         picked={picked}

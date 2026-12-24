@@ -49,7 +49,7 @@ const HandoffNote = ({ status, handoff }: { status: Run["status"]; handoff: NonN
               ? `Will hand work to ${botName} when this run finishes.`
               : `About to start ${botName}.`}
         {refused && reason !== HANDOFF_ENDS.deleted &&
-          " To run it anyway, press Run on it. A run by hand doesn't get the brief below."}
+          " You can try Run on that bot, but the same reason may stop it. A run by hand doesn't get the brief below."}
       </p>
       <details>
         <summary className="w-fit cursor-pointer rounded-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden">

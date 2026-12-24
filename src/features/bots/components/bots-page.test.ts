@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -609,7 +610,9 @@ test("the run that asked shows why nothing started, and the brief as plain text"
   });
   const row = runRow("First");
   expect(row?.textContent).toContain(`Review didn't start. ${BOT_REFUSALS.daily_runs}`);
-  expect(row?.textContent).toContain("press Run on it");
+  // Run is refused too for some reasons, such as this one, so it isn't promised.
+  expect(row?.textContent).toContain("You can try Run on that bot, but the same reason may stop it.");
+  expect(row?.textContent).not.toContain("To run it anyway");
   expect(row?.querySelector("details")?.textContent).toContain(handoff.brief);
   expect(row?.querySelector("b")).toBeNull();
   expect(row?.textContent).not.toContain("Stop chain");
@@ -622,7 +625,7 @@ test("no run by hand is offered for a bot that was deleted", async () => {
     handoff: { ...handoff, status: "refused", reason: HANDOFF_ENDS.deleted },
   });
   expect(runRow("First")?.textContent).toContain(HANDOFF_ENDS.deleted);
-  expect(runRow("First")?.textContent).not.toContain("press Run on it");
+  expect(runRow("First")?.textContent).not.toContain("try Run");
 });
 
 test("a completed run whose hand-off waits offers Stop chain", async () => {
@@ -653,4 +656,47 @@ test("a schedule switched on elsewhere doesn't bring back a change the owner had
   harness.bots = [scheduled({ time: "09:00" })];
   await draw();
   expect((document.getElementById("schedule-time") as HTMLInputElement).value).toBe("09:00");
+});
+
+// The failures that pause a bot also switch it off, and allowing hand-offs doesn't switch it on.
+const pausedAndOff = { handoffMisses: MISSES_TO_STOP_SCHEDULE, enabled: false };
+
+test("allowing hand-offs to a bot that is off says it still has to be switched on", async () => {
+  harness.bots = [bot(pausedAndOff)];
+  await draw();
+  await press("Allow hand-offs again: Tidy");
+  expect(toast.success).toHaveBeenCalledWith(
+    "Hand-offs to Tidy are allowed again. Switch it on before other bots can hand work to it.",
+  );
+});
+
+test("the editor's note on a paused bot that is off names both", async () => {
+  harness.bots = [bot(), other("b2", "Stuck", pausedAndOff)];
+  await draw();
+  await press("Edit Tidy");
+  expect(pick("Stuck")?.parentElement?.textContent).toContain(
+    "Paused and off: it gets no work until you allow hand-offs again and switch it on",
+  );
+});
+
+const never = () => new Promise<never>(() => {});
+
+test.each([
+  ["Stop", "Stop First", { status: "running" }, harness.stop],
+  ["Stop chain", "Stop chain: First", { status: "completed", handoff }, harness.stopChain],
+])("a second press on %s while the first is open sends nothing", async (_name, label, fields, send) => {
+  send.mockImplementationOnce(never);
+  await showRuns({ ...run("r1", "First"), ...fields });
+  await press(label);
+  await press(label);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test("a second press on Allow hand-offs again while the first is open sends nothing", async () => {
+  harness.update.mockImplementationOnce(never);
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE })];
+  await draw();
+  await press("Allow hand-offs again: Tidy");
+  await press("Allow hand-offs again: Tidy");
+  expect(harness.update).toHaveBeenCalledOnce();
 });
