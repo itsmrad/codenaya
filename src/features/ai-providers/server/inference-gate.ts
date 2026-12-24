@@ -6,6 +6,7 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { AI_NOT_CONFIGURED_MESSAGE } from "./platform-model";
 import { ModelChoiceError, ProviderKeyError, requireRunAllowed } from "./resolve-run-model";
 
 /**
@@ -71,7 +72,7 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
 }
 
 /** One gate for all of a run's agents: a refusal also stops its summary and repairs. The title has its own. */
-export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, keyRefused, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
   /** The swarm worker's own task. */
@@ -80,10 +81,13 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, .
   part?: "title";
   /** One more reason the run may have to end, asked right before every inference (a bot's run). */
   refusalOf?: () => Promise<string | null>;
+  /** Given on a retry: whether the provider refuses the platform's key, asked once. Inngest would go on trying for minutes. */
+  keyRefused?: () => Promise<boolean>;
 }) {
   const stop = new AbortController();
   let ended = false;
   let steps = 0;
+  let refused: Promise<boolean> | undefined;
   let approval: { at: number; check: Promise<unknown> } | undefined;
   const check = async (call?: OpenModelCall) => {
     if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
@@ -105,6 +109,7 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, .
       const reason = await confirmed(refusalOf);
       if (reason) stop.abort(reason);
     }
+    if (keyRefused && !stop.signal.aborted && (await (refused ??= keyRefused()))) stop.abort(AI_NOT_CONFIGURED_MESSAGE);
     // Last, so a stored call is one that is made. A refused one still asks whether the reply runs.
     const { running } = await confirmed(() => convex.mutation(api.credits.startModelCall, {
       internalKey: args.internalKey, messageId, agentTaskId, part, call: stop.signal.aborted ? undefined : call,
