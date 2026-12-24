@@ -198,9 +198,9 @@ export const getPartial = query({
 });
 
 /**
- * The user's projects, each with optional `published` and `lastRun` for its
- * dashboard card (#318). Both come from a fixed number of reads per user, not
- * per project.
+ * The user's projects, each with optional `published`, `lastRun` and
+ * `runFinishedAt` for its dashboard card (#318). All come from a fixed number
+ * of reads per user, not per project.
  */
 export const get = query({
   args: {},
@@ -239,12 +239,15 @@ export const get = query({
         : [],
     );
     const lastRun = lastRunStatuses(started, finished);
+    // Read newest first and a Map keeps the last entry per key, so fill it oldest first.
+    const finishedAt = new Map([...finished].reverse().map((run) => [run.projectId, run.at]));
 
     // Unset rather than false/absent values, so older clients see the same docs.
     return projects.map((project) => ({
       ...project,
       published: published.has(project._id) || undefined,
       lastRun: lastRun.get(project._id),
+      runFinishedAt: finishedAt.get(project._id),
     }));
   },
 });

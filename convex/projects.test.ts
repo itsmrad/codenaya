@@ -692,15 +692,23 @@ describe("projects.get card status (#318)", () => {
         props: { outcome: "error", firstBuild: false },
       });
       await started(bobs, BOB, 10);
+      // An older finish of the same project: the newest one is its finish time.
+      await ctx.db.insert("activationEvents", {
+        name: "run_finished",
+        userId: ALICE,
+        projectId: broken,
+        at: 15,
+        props: { outcome: "ok", firstBuild: false },
+      });
     });
 
     const cards = Object.fromEntries(
-      (await alice.query(api.projects.get, {})).map((p) => [p.name, [p.published, p.lastRun]]),
+      (await alice.query(api.projects.get, {})).map((p) => [p.name, [p.published, p.lastRun, p.runFinishedAt]]),
     );
     expect(cards).toEqual({
-      live: [true, "running"],
-      broken: [undefined, "failed"],
-      quiet: [undefined, undefined],
+      live: [true, "running", undefined],
+      broken: [undefined, "failed", 20],
+      quiet: [undefined, undefined, undefined],
     });
   });
 });
