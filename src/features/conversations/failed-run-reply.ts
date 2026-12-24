@@ -15,9 +15,17 @@ export const AGENT_FAILURE_MESSAGE =
 export const NO_ANSWER_MESSAGE =
   "The model gave no answer twice in a row, so I stopped. Files changed before that are kept. Try again, or pick another model.";
 
-/** Sent to the user when the platform has no key. The env var name is logged, not sent. */
-export const AI_NOT_CONFIGURED_MESSAGE =
-  "Codenaya AI isn't available right now. Try again later, or add your own key in Settings → AI providers.";
+/** Starts every reply about the platform's own key, the ones stored before this text changed too. */
+export const AI_UNAVAILABLE = "Codenaya AI isn't available right now.";
+
+const USE_OWN_KEY = "Try again later, or add your own key in Settings → AI providers.";
+
+/** Sent to the user when the platform has no key, or its provider refuses it. The reason is logged, not sent. */
+export const AI_NOT_CONFIGURED_MESSAGE = `${AI_UNAVAILABLE} It's not because of your prompt. ${USE_OWN_KEY}`;
+
+/** The same for a run that ended before its model answered once. */
+export const AI_UNAVAILABLE_UNCHANGED_MESSAGE =
+  `${AI_UNAVAILABLE} It's not because of your prompt, and nothing was changed. ${USE_OWN_KEY}`;
 
 /** Written in place of the reply when the agent could not be started. */
 export const DISPATCH_FAILED_MESSAGE =
@@ -58,7 +66,7 @@ export const isFailedRunReply = (content: string) =>
   content === AGENT_FAILURE_MESSAGE ||
   content === NO_ANSWER_MESSAGE ||
   content === LOST_RUN_MESSAGE ||
-  content === AI_NOT_CONFIGURED_MESSAGE ||
+  content.startsWith(AI_UNAVAILABLE) ||
   Object.values(PROMO_REFUSAL_MESSAGES).includes(content) ||
   content === DISPATCH_FAILED_MESSAGE ||
   content.endsWith(KEY_FAILURE_SUFFIX) ||
