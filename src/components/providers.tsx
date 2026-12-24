@@ -49,8 +49,12 @@ const clerkAppearance = {
 // Clerk's own subtitles ("Welcome back! Please sign in to continue") replaced
 // with plain, specific lines.
 const clerkLocalization = {
-  signIn: { start: { subtitle: "Use GitHub, Google or your email" } },
+  signIn: {
+    start: { subtitle: "Use GitHub, Google or your email" },
+    emailCode: { subtitle: "We sent you a code" },
+  },
   signUp: {
+    emailCode: { subtitle: "We sent you a code" },
     start: {
       subtitle: "Start free, or bring your own key",
       subtitleCombined: "Start free, or bring your own key",

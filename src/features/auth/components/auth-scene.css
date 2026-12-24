@@ -143,6 +143,7 @@
   max-width: none;
 }
 .auth-card .cl-cardBox {
+  overflow: clip; /* not hidden: Clerk's code input is wider than the card, and a click would scroll it sideways */
   border: 0;
   border-radius: 16px;
   box-shadow: none;
@@ -192,15 +193,16 @@
 .auth-card .cl-formFieldInput {
   max-height: none;
 }
-.auth-card :is(.cl-formFieldInput, .cl-otpCodeFieldInput):not(:focus, [data-focus-within], [aria-invalid="true"]) {
+.auth-card :is(.cl-formFieldInput, .cl-otpCodeFieldInput):not(:focus, [aria-invalid="true"]) {
   border-color: transparent;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 48%, transparent);
 }
-.auth-card .cl-formFieldInput[aria-invalid="true"] {
+.auth-card :is(.cl-formFieldInput, .cl-otpCodeFieldInput)[aria-invalid="true"] {
   border-color: transparent;
   box-shadow: 0 0 0 1.5px var(--destructive);
 }
-.auth-card :is(a, button, input):focus-visible {
+.auth-card :is(a, button, input):focus-visible,
+.auth-card .cl-otpCodeFieldInput[data-focus-within="true"] {
   outline: 3px solid var(--ring);
   outline-offset: 2px;
 }
@@ -227,6 +229,28 @@
 }
 .auth-card .cl-buttonArrowIcon {
   display: none;
+}
+/* The emailed code: six boxes as wide as the card's other lines, and what stands under them at the left edge. */
+.auth-card :is(.cl-otpCodeField, .cl-otpCodeField > *, .cl-otpCodeFieldInputs) {
+  align-items: flex-start;
+  justify-content: flex-start;
+  width: 100%;
+}
+.auth-card .cl-otpCodeFieldInput {
+  flex: 1;
+  width: auto;
+  height: 48px;
+  max-height: none;
+  border-radius: 9px;
+}
+.auth-card .cl-formResendCodeLink {
+  align-self: flex-start;
+  margin-top: 6px;
+  font-size: 15px;
+}
+.auth-card .cl-formResendCodeLink:disabled {
+  color: var(--muted-foreground);
+  opacity: 1;
 }
 /* Room under Clerk's name for the grass. */
 .auth-card .cl-footer {
