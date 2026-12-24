@@ -397,7 +397,7 @@ describe("createLoopGuard", () => {
     const guard = createLoopGuard();
     const hints: Array<string | undefined> = [];
     const results: ReturnType<typeof call>[] = [];
-    while (!guard.stuck) {
+    while (!guard.stuck && results.length < 2 * MAX_SAME_CALLS) {
       results.push(call("listFiles", "a.ts"));
       guard.check(results);
       hints.push(guard.takeHint());

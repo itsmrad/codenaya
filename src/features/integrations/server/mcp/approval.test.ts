@@ -234,6 +234,39 @@ describe("requestApproval", () => {
     expect(created).toHaveLength(1);
     expect(expired).toEqual(["approval_1"]);
   });
+
+  it.each([
+    ["answered after 12 polls", 12],
+    ["never answered", Infinity],
+  ])("reports the same number of sleeps on every replay when %s", async (_name, pendingReads) => {
+    const { transport } = makeTransport({ statuses: (read) => (read <= pendingReads ? "pending" : "approved") });
+    const memo = new Map<string, unknown>();
+    let slept = 0;
+    let made = 0;
+    const runner = {
+      run: async <T>(id: string, fn: () => Promise<T>) => {
+        if (!memo.has(id)) memo.set(id, await fn());
+        return memo.get(id) as T;
+      },
+      sleep: async (id: string, ms: number) => {
+        made += 1;
+        if (memo.has(id)) return;
+        memo.set(id, null);
+        slept += 1;
+        await transport.sleep(ms);
+      },
+    };
+    const counts: number[] = [];
+    for (let replay = 0; replay < 3; replay += 1) {
+      made = 0;
+      const { skippedSleeps } = await requestApproval({ transport, ...baseRequest, runner });
+      counts.push(made + (skippedSleeps ?? NaN));
+      // From here on the answer is there before the first sleep.
+      pendingReads = 0;
+    }
+    expect(slept).toBeGreaterThan(10);
+    expect(counts).toEqual([slept, slept, slept]);
+  });
 });
 
 describe("buildArgsPreview", () => {

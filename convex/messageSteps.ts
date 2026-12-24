@@ -8,6 +8,8 @@ import type { messageStepValidator } from "./schema";
 // longest texts, 140 steps are close to Convex's 1 MiB per document. A run's
 // diff reads the files it wrote from here, so those steps are dropped last.
 export const MAX_MESSAGE_STEPS = 140;
+/** The latest steps stay even when all older ones wrote files: they show what the run does now, and that it is alive. */
+const RECENT_STEPS = 40;
 type MessageStep = Infer<typeof messageStepValidator>;
 
 /**
@@ -76,7 +78,7 @@ export async function recordProgress(ctx: MutationCtx, message: Doc<"messages">,
   }
 }
 
-/** Merge by tool call id, preserving omitted fields and the original start. Over the limit, the oldest steps that wrote no file go first. */
+/** Merge by tool call id, preserving omitted fields and the original start. Over the limit, the oldest steps that wrote no file go first, then the oldest that did. */
 export function mergeMessageSteps(existing: MessageStep[], incoming: MessageStep[]): MessageStep[] {
   const steps = [...existing];
   for (const step of incoming) {
@@ -88,8 +90,9 @@ export function mergeMessageSteps(existing: MessageStep[], incoming: MessageStep
     }
   }
   let over = steps.length - MAX_MESSAGE_STEPS;
-  const kept = steps.filter((step) => {
-    if (over <= 0 || FILE_WRITE_TOOLS.has(step.tool ?? "")) return true;
+  const recent = steps.length - RECENT_STEPS;
+  const kept = steps.filter((step, index) => {
+    if (over <= 0 || index >= recent || FILE_WRITE_TOOLS.has(step.tool ?? "")) return true;
     over -= 1;
     return false;
   });

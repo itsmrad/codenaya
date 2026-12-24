@@ -119,8 +119,12 @@ export function createInferenceGate({ messageId, agentTaskId, refusalOf, ...args
     refusal: () => (stop.signal.aborted ? String(stop.signal.reason) : undefined),
     /** The reply ended without this run: nothing more may be written to it. */
     replyEnded: () => ended,
-    /** Inngest steps made inside `run`, replayed ones included: the same count at the same place on every replay. */
+    /**
+     * Inngest steps made inside `run`, replayed ones included: the same count at the same place on
+     * every replay. A step that a replay doesn't make again must be added with `addSteps`.
+     */
     steps: () => steps,
+    addSteps: (count: number) => { steps += count; },
     /** `callOf` prices the inference about to be made, so a Stop during it can be charged. */
     run: <T>(fn: () => Promise<T>, callOf?: () => OpenModelCall | undefined) =>
       activeGate.run({ check: () => check(callOf?.()), onStep: () => { steps += 1; } }, fn),

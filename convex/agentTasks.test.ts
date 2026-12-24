@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { LOST_RUN_MS } from "../src/features/conversations/agent-steps";
+import { LOST_RUN_MS, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { RUN_ENDED_TASK_ERROR } from "./agentTasks";
@@ -217,6 +217,17 @@ describe("agentTasks", () => {
     );
     expect(steps).toHaveLength(MAX_MESSAGE_STEPS);
     expect(steps.slice(0, 2).map(({ id }) => id)).toEqual(["write", "read-6"]);
+  });
+
+  test("keeps showing the latest steps once every older one wrote a file", () => {
+    const step = (id: string, tool: string) => ({ id, kind: "tool" as const, tool, startedAt: 1, status: "done" as const });
+    const steps = mergeMessageSteps(
+      Array.from({ length: MAX_MESSAGE_STEPS }, (_, i) => step(`write-${i}`, "editFile")),
+      [turnHeartbeat(2), { ...step("check", "checkBuild"), status: "running" as const }],
+    );
+    expect(steps).toHaveLength(MAX_MESSAGE_STEPS);
+    expect(steps[0].id).toBe("write-2");
+    expect(steps.slice(-2).map(({ id }) => id)).toEqual([turnHeartbeat(2).id, "check"]);
   });
 
   test.each(["done", "error"] as const)("records %s lifecycle once; replays cannot reopen a finished task", async (status) => {

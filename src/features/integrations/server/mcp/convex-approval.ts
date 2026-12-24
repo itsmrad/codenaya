@@ -98,6 +98,7 @@ export function createConvexApprovalGate(
       return {
         approved: false,
         approvalId: decision.approvalId,
+        skippedSleeps: decision.skippedSleeps,
         reason: refusalMessage(
           server.displayName,
           toolName,
@@ -111,6 +112,7 @@ export function createConvexApprovalGate(
     return {
       approved: true,
       approvalId,
+      skippedSleeps: decision.skippedSleeps,
       /**
        * Single-use claim on this approval.
        *

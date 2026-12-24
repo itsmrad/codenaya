@@ -551,7 +551,7 @@ export const MAX_AGENT_STEPS = 100;
 /**
  * Inngest steps after which a run writes its summary. Inngest fails a run at its 1,000th step, with no
  * retry and no reply. A turn takes about 7, and more for each further tool call. The rest is room for
- * the turn in progress (one MCP approval can take 36), the summary and the build repair.
+ * the turn in progress (one MCP approval can take 37), the summary and the build repair.
  */
 export const MAX_RUN_INNGEST_STEPS = 750;
 
