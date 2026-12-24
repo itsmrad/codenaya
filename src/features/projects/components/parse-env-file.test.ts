@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { isMultiKeyEnvPaste, parseEnvFile, planEnvPasteRows } from "./parse-env-file";
+import { serialiseDotenv } from "@/features/integrations/dotenv";
+
+import {
+  emptySkipMessage,
+  isMultiKeyEnvPaste,
+  isMultilineEnvValue,
+  parseEnvFile,
+  planEnvPasteRows,
+} from "./parse-env-file";
 
 describe("parseEnvFile", () => {
   it("reads assignments and skips comments and blank lines", () => {
@@ -66,6 +74,48 @@ SINGLE='c=d'
       { key: "NOTE", value: "line\nnext" },
     ]);
   });
+
+  it("treats an unclosed quote as one unquoted line and keeps later keys", () => {
+    expect(parseEnvFile('A="abc\nB=2\nC=3\n')).toEqual([
+      { key: "A", value: '"abc' },
+      { key: "B", value: "2" },
+      { key: "C", value: "3" },
+    ]);
+  });
+
+  it("keeps unknown double-quote backslashes and only unescapes dotenv escapes", () => {
+    expect(parseEnvFile('A="\\d+\\.x"\nB="line\\nnext"\nC="say \\"hi\\""\nD="a\\\\b"\n')).toEqual([
+      { key: "A", value: "\\d+\\.x" },
+      { key: "B", value: "line\nnext" },
+      { key: "C", value: 'say "hi"' },
+      { key: "D", value: "a\\b" },
+    ]);
+  });
+
+  it("round-trips values written by serialiseDotenv", () => {
+    const entries = [
+      { key: "QUOTES", value: 'say "hi"' },
+      { key: "SLASH", value: "a\\b\\d" },
+      { key: "NL", value: "a\nb" },
+      { key: "TAB", value: "a\tb" },
+      { key: "PEM", value: "-----BEGIN KEY-----\nabc\ndef\n-----END KEY-----" },
+    ];
+    expect(parseEnvFile(serialiseDotenv(entries))).toEqual(
+      [...entries].sort((a, b) => (a.key < b.key ? -1 : 1)),
+    );
+  });
+
+  it("treats a spaced hash as an empty value and keeps hashes inside a value", () => {
+    expect(parseEnvFile("B= # note\nA=abc#def\nC=#fff\n")).toEqual([
+      { key: "B", value: "" },
+      { key: "A", value: "abc#def" },
+      { key: "C", value: "#fff" },
+    ]);
+  });
+
+  it("strips backquoted values", () => {
+    expect(parseEnvFile("A=`x y`\n")).toEqual([{ key: "A", value: "x y" }]);
+  });
 });
 
 describe("isMultiKeyEnvPaste", () => {
@@ -90,7 +140,7 @@ describe("planEnvPasteRows", () => {
     ]);
   });
 
-  it("shows an invalid name and an empty value next to the row", () => {
+  it("shows an invalid name next to the row and marks an empty value to skip", () => {
     expect(planEnvPasteRows(
       [{ key: "BAD-KEY", value: "fake" }, { key: "EMPTY", value: "" }],
       new Set(),
@@ -105,8 +155,23 @@ describe("planEnvPasteRows", () => {
         key: "EMPTY",
         value: "",
         replaces: false,
-        valueError: "Value is required",
+        skipEmpty: true,
       },
     ]);
+  });
+});
+
+describe("emptySkipMessage", () => {
+  it("says how many keys have no value", () => {
+    expect(emptySkipMessage(0)).toBeNull();
+    expect(emptySkipMessage(1)).toBe("1 key has no value and will be skipped");
+    expect(emptySkipMessage(3)).toBe("3 keys have no value and will be skipped");
+  });
+});
+
+describe("isMultilineEnvValue", () => {
+  it("detects line breaks that a one-line input would drop", () => {
+    expect(isMultilineEnvValue("one\ntwo")).toBe(true);
+    expect(isMultilineEnvValue("plain")).toBe(false);
   });
 });

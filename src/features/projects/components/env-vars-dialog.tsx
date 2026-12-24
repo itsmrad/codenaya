@@ -2,7 +2,7 @@
 
 import ky, { HTTPError } from "ky";
 import { z } from "zod";
-import { Fragment, useId, useState, type ClipboardEvent } from "react";
+import { Fragment, useId, useRef, useState, type ClipboardEvent } from "react";
 import { toast } from "sonner";
 import { useForm } from "@tanstack/react-form";
 import {
@@ -47,7 +47,18 @@ import { Id } from "../../../../convex/_generated/dataModel";
 
 import { useProject } from "../hooks/use-projects";
 import { missingEnvVarsMessage } from "../utils/import-notice";
-import { isMultiKeyEnvPaste, parseEnvFile, planEnvPasteRows } from "./parse-env-file";
+import {
+  emptySkipMessage,
+  isMultiKeyEnvPaste,
+  isMultilineEnvValue,
+  parseEnvFile,
+  planEnvPasteRows,
+} from "./parse-env-file";
+import {
+  pasteSaveProgressMessage,
+  retryAfterSeconds,
+  waitForRetry,
+} from "./env-paste-save";
 
 const MASK = "••••••••";
 const PUBLIC_NAME_WARNING = "This name looks like a secret, but its public prefix means it will be visible in the browser. Use a name without the prefix and store it as a secret.";
@@ -87,6 +98,9 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [draftRows, setDraftRows] = useState<DraftRow[] | null>(null);
   const [savingPaste, setSavingPaste] = useState(false);
+  const [saveProgress, setSaveProgress] = useState<string | null>(null);
+  const [replacingIndex, setReplacingIndex] = useState<number | null>(null);
+  const saveAbort = useRef(false);
 
   const project = useProject(projectId);
   const envVars = useEnvVars(open ? projectId : undefined);
@@ -96,12 +110,14 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
   const setPublicEnvVar = useSetPublicEnvVar();
   const existingKeys = new Set(envVars?.map((envVar) => envVar.key) ?? []);
   const plannedRows = draftRows ? planEnvPasteRows(draftRows, existingKeys) : [];
-  const addedCount = plannedRows.filter((row) => !row.replaces).length;
-  const replacedCount = plannedRows.filter((row) => row.replaces).length;
+  const savableRows = plannedRows.filter((row) => !row.skipEmpty);
+  const emptyCount = plannedRows.length - savableRows.length;
+  const addedCount = savableRows.filter((row) => !row.replaces).length;
+  const replacedCount = savableRows.filter((row) => row.replaces).length;
   const pasteBlocked =
     envVars === undefined ||
-    plannedRows.length === 0 ||
-    plannedRows.some((row) => row.nameError || row.valueError || publicSecretError(row.key, row.value)) ||
+    savableRows.length === 0 ||
+    savableRows.some((row) => row.nameError || publicSecretError(row.key, row.value)) ||
     (envVars.length + addedCount > MAX_ENV_VARS);
 
   const form = useForm({
@@ -147,6 +163,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
     setDraftRows(entries);
     setPasteField("");
     setPasteNotice(null);
+    setReplacingIndex(null);
     form.reset();
     return true;
   };
@@ -176,22 +193,42 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
 
   const saveDraftRows = async () => {
     if (!draftRows || pasteBlocked) return;
+    saveAbort.current = false;
     setSavingPaste(true);
+    setSaveProgress(null);
+    const queue = savableRows.map(({ key, value }) => ({ key, value }));
+    const skipped = plannedRows.filter((row) => row.skipEmpty).map(({ key, value }) => ({ key, value }));
+    const total = queue.length;
+    let saved = 0;
     try {
-      for (let i = 0; i < plannedRows.length; i++) {
-        const row = plannedRows[i];
+      while (queue.length > 0) {
+        if (saveAbort.current) return;
+        const row = queue[0];
         try {
           await saveOne(row.key, row.value);
         } catch (error) {
-          setDraftRows(plannedRows.slice(i).map(({ key, value }) => ({ key, value })));
+          if (saveAbort.current) return;
+          if (error instanceof HTTPError && error.response.status === 429) {
+            const waitSeconds = retryAfterSeconds(error.response.headers.get("Retry-After"));
+            setSaveProgress(pasteSaveProgressMessage(saved, total, waitSeconds));
+            const finished = await waitForRetry(waitSeconds * 1000, () => saveAbort.current);
+            if (!finished) return;
+            setSaveProgress(null);
+            continue;
+          }
+          setDraftRows([...queue, ...skipped]);
           toast.error(await saveErrorMessage(error, row.key));
           return;
         }
+        if (saveAbort.current) return;
+        queue.shift();
+        saved += 1;
+        setDraftRows(queue.length + skipped.length > 0 ? [...queue, ...skipped] : null);
       }
-      toast.success(plannedRows.length === 1 ? `Saved ${plannedRows[0].key}` : `Saved ${plannedRows.length} variables`);
-      setDraftRows(null);
+      toast.success(total === 1 ? `Saved ${savableRows[0].key}` : `Saved ${total} variables`);
     } finally {
       setSavingPaste(false);
+      setSaveProgress(null);
     }
   };
 
@@ -217,11 +254,15 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
   // Opened from the preview toolbar or the command palette, so reset on close.
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen) {
+      saveAbort.current = true;
       form.reset();
       setRevealed(new Set());
       setPasteField("");
       setPasteNotice(null);
       setDraftRows(null);
+      setSaveProgress(null);
+      setReplacingIndex(null);
+      setSavingPaste(false);
     }
     onOpenChange(isOpen);
   };
@@ -407,6 +448,12 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
               {addedCount > 0 && ` ${addedCount} will be added.`}
               {replacedCount > 0 && ` ${replacedCount} will replace an existing key.`}
             </p>
+            {emptySkipMessage(emptyCount) && (
+              <p className="text-sm text-muted-foreground">{emptySkipMessage(emptyCount)}</p>
+            )}
+            {saveProgress && (
+              <p role="status" className="text-sm">{saveProgress}</p>
+            )}
             {envVars !== undefined && envVars.length + addedCount > MAX_ENV_VARS && (
               <p role="alert" className="text-sm text-destructive">
                 A project can have at most {MAX_ENV_VARS} variables.
@@ -442,20 +489,37 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                         Remove
                       </Button>
                     </div>
-                    <Input
-                      type="password"
-                      value={draftRows[index]?.value ?? row.value}
-                      onChange={(e) => updateDraft(index, { value: e.target.value })}
-                      aria-label={`Value for ${row.key || `row ${index + 1}`}`}
-                      aria-invalid={Boolean(row.valueError || secretError)}
-                      className="font-mono"
-                      autoComplete="off"
-                    />
+                    {isMultilineEnvValue(row.value) && replacingIndex !== index ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs text-muted-foreground">several lines</p>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Replace value for ${row.key || `row ${index + 1}`}`}
+                          onClick={() => {
+                            setReplacingIndex(index);
+                            updateDraft(index, { value: "" });
+                          }}
+                        >
+                          Replace
+                        </Button>
+                      </div>
+                    ) : (
+                      <Input
+                        type="password"
+                        value={draftRows[index]?.value ?? row.value}
+                        onChange={(e) => updateDraft(index, { value: e.target.value })}
+                        aria-label={`Value for ${row.key || `row ${index + 1}`}`}
+                        aria-invalid={Boolean(secretError)}
+                        className="font-mono"
+                        autoComplete="off"
+                      />
+                    )}
+                    {row.skipEmpty && (
+                      <p className="text-xs text-muted-foreground">No value; this key will be skipped unless you fill it in.</p>
+                    )}
                     {row.nameError && (
                       <p role="alert" className="text-xs text-destructive">{row.nameError}</p>
-                    )}
-                    {row.valueError && (
-                      <p role="alert" className="text-xs text-destructive">{row.valueError}</p>
                     )}
                     {secretError && (
                       <p role="alert" className="text-xs text-destructive">{secretError}</p>

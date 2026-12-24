@@ -16,15 +16,25 @@ export interface EnvFileEntry {
 export interface EnvPasteRow extends EnvFileEntry {
   replaces: boolean;
   nameError?: string;
-  valueError?: string;
+  skipEmpty?: boolean;
 }
 
 const NAME_ERROR = "Use letters, digits and underscores only";
-const VALUE_ERROR = "Value is required";
 
 /** True when a paste into the name or value field is several assignments, not one value. */
 export function isMultiKeyEnvPaste(text: string): boolean {
   return parseEnvFile(text).length >= 2;
+}
+
+export function isMultilineEnvValue(value: string): boolean {
+  return value.includes("\n") || value.includes("\r");
+}
+
+export function emptySkipMessage(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1
+    ? "1 key has no value and will be skipped"
+    : `${count} keys have no value and will be skipped`;
 }
 
 export function parseEnvFile(source: string): EnvFileEntry[] {
@@ -79,9 +89,13 @@ export function parseEnvFile(source: string): EnvFileEntry[] {
       continue;
     }
     i++;
-    while (peek() === " " || peek() === "\t") i++;
+    let sawSpace = false;
+    while (peek() === " " || peek() === "\t") {
+      sawSpace = true;
+      i++;
+    }
 
-    const value = readValue();
+    const value = sawSpace && peek() === "#" ? (skipRestOfLine(), "") : readValue();
     if (!byKey.has(key)) order.push(key);
     byKey.set(key, value);
   }
@@ -90,40 +104,60 @@ export function parseEnvFile(source: string): EnvFileEntry[] {
 
   function readValue(): string {
     const quote = peek();
-    if (quote === '"' || quote === "'") {
-      i++;
-      let value = "";
-      if (quote === '"') {
-        while (!eof()) {
-          const c = peek();
-          if (c === "\\") {
-            i++;
-            const next = peek();
-            if (next === "n") value += "\n";
-            else if (next === "r") value += "\r";
-            else if (next === "t") value += "\t";
-            else value += next;
-            if (!eof()) i++;
-            continue;
-          }
-          if (c === '"') {
-            i++;
-            break;
-          }
-          value += c;
-          i++;
-        }
-      } else {
-        while (!eof() && peek() !== "'") {
-          value += peek();
-          i++;
-        }
-        if (peek() === "'") i++;
-      }
-      skipRestOfLine();
-      return value;
+    if (quote === '"' || quote === "'" || quote === "`") {
+      const quoted = readQuoted(quote);
+      if (quoted !== null) return quoted;
     }
+    return readUnquotedLine();
+  }
 
+  function readQuoted(quote: string): string | null {
+    const openedAt = i;
+    i++;
+    let value = "";
+    let closed = false;
+    if (quote === '"') {
+      while (!eof()) {
+        const c = peek();
+        if (c === "\\") {
+          i++;
+          const next = peek();
+          if (next === "n") value += "\n";
+          else if (next === "r") value += "\r";
+          else if (next === "t") value += "\t";
+          else if (next === '"' || next === "\\") value += next;
+          else value += `\\${next}`;
+          if (!eof()) i++;
+          continue;
+        }
+        if (c === '"') {
+          i++;
+          closed = true;
+          break;
+        }
+        value += c;
+        i++;
+      }
+    } else {
+      while (!eof() && peek() !== quote) {
+        value += peek();
+        i++;
+      }
+      if (peek() === quote) {
+        i++;
+        closed = true;
+      }
+    }
+    if (!closed) {
+      // Missing closer: keep this line only, so later KEY=value lines still parse.
+      i = openedAt;
+      return null;
+    }
+    skipRestOfLine();
+    return value;
+  }
+
+  function readUnquotedLine(): string {
     const start = i;
     skipRestOfLine();
     let raw = text.slice(start, i);
@@ -144,7 +178,7 @@ export function planEnvPasteRows(
       value: entry.value,
       replaces: existingKeys.has(key),
       nameError: isValidEnvKey(key) ? undefined : NAME_ERROR,
-      valueError: entry.value.length === 0 ? VALUE_ERROR : undefined,
+      skipEmpty: entry.value.length === 0 ? true : undefined,
     };
   });
 }
