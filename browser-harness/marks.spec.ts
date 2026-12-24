@@ -116,16 +116,19 @@ const onlyMarks = async (app: App, name: string) => {
   const plain = await shoot();
   // WebKit's pictures have two pixels for each one of the page.
   const scale = shown.info.width / clip.width;
+  // WebKit shades the whole height of a line, not only the text's own: up to the next line's letters, never on them.
+  const line = await box.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
+  const lineText = Math.max(0, ...[...marked.code, ...marked.bold].map(({ top, bottom }) => bottom - top));
   let outside = 0;
   let code = 0;
   let codeArea = 0;
   shown.data.forEach((value, i) => {
     const x = clip.x + (i % shown.info.width) / scale;
     const y = clip.y + Math.floor(i / shown.info.width) / scale;
-    const within = (rects: typeof marked.code, room: number) =>
-      rects.some((r) => x >= r.left - room && x <= r.right + room && y >= r.top - room && y <= r.bottom + room);
+    const within = (rects: typeof marked.code, side: number, above = side) =>
+      rects.some((r) => x >= r.left - side && x <= r.right + side && y >= r.top - above && y <= r.bottom + above);
     const differs = Math.abs(value - plain.data[i]) > 1;
-    if (differs && !within([...marked.code, ...marked.bold], 4)) outside++;
+    if (differs && !within([...marked.code, ...marked.bold], 4, Math.max(4, line - lineText))) outside++;
     if (within(marked.code, -1)) {
       codeArea++;
       if (differs) code++;
