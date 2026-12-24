@@ -96,6 +96,7 @@ import {
   forgetSandbox,
   requestReinstall,
 } from "@/features/sandbox-preview/server/sandbox-registry";
+import { STARTER_PACKAGES, starterPackagesCommand } from "@/features/sandbox-preview/server/starter-packages";
 import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 import { PATCH } from "./[sandboxId]/route";
 
@@ -558,7 +559,7 @@ describe("POST /api/sandbox after ready (#492)", () => {
 
   describe("with a saved setup", () => {
     /** `openPort` is the only port that answers; undefined answers on all. */
-    const bootWith = async (settings: object, files: { path: string; content: string }[], openPort?: number) => {
+    const bootWith = async (settings: object, files: { path: string; content: string }[], openPort?: number, failing?: string) => {
       vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
       mocks.resolveProjectEnv.mockResolvedValue({ publicEntries: [], secretEntries: [], failedKeys: [] });
       mocks.query.mockImplementation(async (_ref, args: Record<string, unknown>) =>
@@ -566,6 +567,8 @@ describe("POST /api/sandbox after ready (#492)", () => {
       );
       const boot = bootableSandbox("sbx_setup");
       const run = vi.fn(async (command: string, options?: { envs?: Record<string, string> }) => {
+        if (command === failing) throw new Error("no such directory");
+        if (command === DEFAULT_INSTALL_COMMAND) return { exitCode: 0, stdout: "", stderr: "" };
         const probed = /port:(\d+)/.exec(command)?.[1];
         if (probed && openPort && Number(probed) !== openPort) return { exitCode: 0, stdout: "", stderr: "" };
         return boot.run(command, options);
@@ -603,6 +606,34 @@ describe("POST /api/sandbox after ready (#492)", () => {
         expect(boot.started()).toEqual(["pnpm run dev"]);
         expect(boot.probedPorts()).toEqual(new Set(["5000"]));
         expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "internal", projectId: "proj_1", setup });
+      } finally {
+        await boot.end();
+      }
+    });
+
+    it("takes over a starter's installed packages before npm installs the rest, not before another install command", async () => {
+      const [{ packageJson }] = STARTER_PACKAGES;
+      const move = starterPackagesCommand(packageJson)!;
+      const files = [{ path: "package.json", content: packageJson }];
+      for (const [settings, install] of [[{}, DEFAULT_INSTALL_COMMAND], [{ installCommand: "pnpm install", setBy: "user" }, "pnpm install"]] as const) {
+        const boot = await bootWith(settings, files);
+        try {
+          await readUntil(boot.reader, "ready");
+          const commands = boot.commands();
+          expect(commands).toContain(install);
+          expect(commands.indexOf(move)).toBe(install === DEFAULT_INSTALL_COMMAND ? commands.indexOf(install) - 1 : -1);
+        } finally {
+          await boot.end();
+        }
+      }
+    });
+
+    it("installs as before when the packages can't be taken over", async () => {
+      const [{ packageJson }] = STARTER_PACKAGES;
+      const boot = await bootWith({}, [{ path: "package.json", content: packageJson }], undefined, starterPackagesCommand(packageJson)!);
+      try {
+        await readUntil(boot.reader, "ready");
+        expect(boot.commands()).toContain(DEFAULT_INSTALL_COMMAND);
       } finally {
         await boot.end();
       }
