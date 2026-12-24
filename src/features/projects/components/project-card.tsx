@@ -15,7 +15,7 @@ import {
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { MENU_ITEM } from "@/components/menu-chrome";
-import { ProjectCover, getCoverHue, getInitials } from "@/components/project-cover";
+import { ProjectCover } from "@/components/project-cover";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
 import type { LastRunStatus, ProjectCardStatus } from "../utils/project-status";
@@ -110,19 +110,11 @@ export const ProjectCard = ({ project }: { project: CardProject }) => {
           {project.lastRun && <RunBadge status={project.lastRun} />}
         </div>
       </div>
-      <div className="flex items-center gap-2.5 pt-3">
-        <span
-          className="grid size-7 shrink-0 place-items-center rounded-md text-[10px] font-semibold text-white"
-          style={{ background: `oklch(0.6 0.15 ${getCoverHue(project._id)})` }}
-        >
-          {getInitials(project.name)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-foreground" title={project.name}>{project.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            Edited {formatDistanceToNow(project.updatedAt, { addSuffix: true })}
-          </p>
-        </div>
+      <div className="pt-3">
+        <p className="truncate text-sm font-medium text-foreground" title={project.name}>{project.name}</p>
+        <p className="truncate text-xs text-muted-foreground">
+          Edited {formatDistanceToNow(project.updatedAt, { addSuffix: true })}
+        </p>
       </div>
     </>
   );
