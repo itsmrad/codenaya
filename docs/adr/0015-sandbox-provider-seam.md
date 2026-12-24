@@ -334,6 +334,11 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
 - **Late builds.** Every write is refused in Convex unless the attempt is still under way, the key is
   the one the job used and the connection isn't being removed. An attempt ends after 20 minutes. Only
   ids and codes reach Inngest, the logs and the row, never E2B's text.
+- **Routes.** `/api/sandbox-connections/**` connects, tests, builds, replaces the key and removes, each
+  through `connectionRoute`. A key is saved only after E2B took it in one free read. An answer is one of
+  our own texts with a code, and a log has an error's name and code only. A key that E2B rejects, in a
+  test or in a build, marks the connection invalid; a blocked account, a limit or no answer doesn't.
+  All but removal need `SANDBOX_USER_ACCOUNTS`: turning that off must not leave a user's key with us.
 - **Removal.** The 5-minute sweep also stops everything tagged on connections being removed,
   paused sandboxes included, then deletes the row and its key. It waits at least 10 minutes, for
   a start that was under way, and at most 70, whether or not the kills worked. A template build
