@@ -122,8 +122,6 @@ export const ConversationSidebar = ({
   const chooseMode = useChatStore((state) => state.chooseMode);
   const setMode = (mode: ComposerMode) => chooseMode(projectId, mode);
   const swarmEnabled = useSwarmEnabled();
-  // Swarm switched off mid-draft falls back to Build.
-  const mode = chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
   // A key still loading (or gone) is left to the server to check.
   const modelKeys = useAiProviderKeys();
   const platform = usePlatformModelsOrCatalog();
@@ -145,6 +143,9 @@ export const ConversationSidebar = ({
     showingPendingNew,
     handleCreateConversation,
   } = useOpenChat(projectId);
+  const isLead = Boolean(activeConversation?.lead);
+  // Swarm switched off mid-draft falls back to Build. A lead chat only plans.
+  const mode = isLead ? "plan" : chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
   const [
     pastConversationsOpen,
     setPastConversationsOpen
@@ -789,7 +790,7 @@ export const ConversationSidebar = ({
             </Button>
           </div>
         </div>
-        {activeConversationId && activeConversation?.lead && (
+        {activeConversationId && isLead && (
           <LeadChatList conversationId={activeConversationId} onSelect={(id) => selectConversation(projectId, id)} />
         )}
         <ChatTranscript
@@ -834,7 +835,7 @@ export const ConversationSidebar = ({
                 }
           }
           // A lead chat builds nothing: it starts chats that do.
-          onBuildPlan={activeConversation?.lead ? undefined : async (build) => {
+          onBuildPlan={isLead ? undefined : async (build) => {
             setMode("build");
             return (await sendMessage(build)) === "sent";
           }}
@@ -855,13 +856,13 @@ export const ConversationSidebar = ({
           onDeliveryChange={setDelivery}
           waitingForMessages={waitingForMessages}
           mode={mode}
-          onModeChange={setMode}
+          onModeChange={isLead ? undefined : setMode}
           swarmEnabled={swarmEnabled}
           model={agentModel}
           onModelChange={setAgentModel}
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
-          onSetGoal={isProcessing || waitingForMessages || goal?.status === "active" ? undefined : () => setGoalOpen(true)}
+          onSetGoal={isLead || isProcessing || waitingForMessages || goal?.status === "active" ? undefined : () => setGoalOpen(true)}
           notices={
             <ChatNotices
               projectId={projectId}
