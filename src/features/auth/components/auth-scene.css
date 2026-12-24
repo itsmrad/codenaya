@@ -311,12 +311,16 @@
     column-gap: 190px;
   }
 }
-/* Short screens: this drawing's cloud stays below the navbar, whose words it would swallow at night.
+/* Short screens have a drawing of their own: its cloud stands whole between the words and the card, and no
+   star lies behind the words.
    The drawing ends at the screen's right edge, which puts half the sun behind the card. */
 @media (min-width: 901px) and (max-width: 2000px) and (max-height: 839px) {
   .auth {
     --pw: 1024; --ph: 768; --sun: 808; --ridge: 310;
     --peek: calc(var(--pad) - 30px);
+  }
+  .dark .auth-words::before {
+    display: none;
   }
 }
 @media (max-width: 900px) {

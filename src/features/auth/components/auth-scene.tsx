@@ -6,10 +6,8 @@ import "./auth-scene.css";
 const Land = ({ hour }: { hour: "day" | "night" }) => (
   <picture data-hour={hour}>
     <source media="(max-width: 555px)" srcSet={`/landing/phone-${hour}.webp`} />
-    <source
-      media="(max-width: 900px), (max-width: 2000px) and (max-height: 839px)"
-      srcSet={`/landing/t1024-${hour}.webp`}
-    />
+    <source media="(max-width: 900px)" srcSet={`/landing/t1024-${hour}.webp`} />
+    <source media="(max-width: 2000px) and (max-height: 839px)" srcSet={`/landing/auth-t1024-${hour}.webp`} />
     {/* A plain img: re-encoding would blur the drawing's dots. */}
     <img src={`/landing/d1440-${hour}.webp`} alt="" aria-hidden loading="lazy" fetchPriority="high" />
   </picture>
