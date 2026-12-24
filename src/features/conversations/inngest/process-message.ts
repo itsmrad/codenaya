@@ -918,7 +918,15 @@ export const processMessage = inngest.createFunction(
       ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey, messageId })] : []),
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
-      createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
+      createCheckBuildTool({
+        projectId, internalKey, ownerId: mcpOwnerId,
+        // Only an app this run starts: an older one may hold a look asked for long ago. A picture or a
+        // saved theme can ask for a colour without a word, so those runs are left alone.
+        userWords: () => (starter === null && framework !== null) || imageUrls.length > 0 || projectTheme ? null : [
+          projectGuidance, message, ...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content),
+          ...steers.map(({ message: { content } }) => typeof content === "string" ? content : content.map((part) => part.text).join("\n")),
+        ].join("\n"),
+      }),
       createScrapeUrlsTool(),
       ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.
