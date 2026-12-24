@@ -4,36 +4,21 @@ import { expect, test } from "./harness";
 
 const TRIES = 1;
 
-for (const pace of ["fast", "person", "wheel"] as const) {
+for (const pace of ["fast", "person", "wheel", "logged"] as const) {
   test(`category ${pace}`, async ({ app }) => {
     test.setTimeout(150_000);
     const { page, t } = app;
-    await page.addInitScript(() => {
+    // Only one pace has a log, and a small one: a log slows the page.
+    if (pace === "logged") await page.addInitScript(() => {
       const log: string[] = [];
       (window as unknown as { __log: string[] }).__log = log;
-      const where = () => {
-        const top = (query: string, has = "") => {
-          const node = [...document.querySelectorAll(query)].find((one) => one.textContent!.includes(has));
-          return node ? node.getBoundingClientRect().top.toFixed(0) : "-";
-        };
-        return `[box ${top("#publish-category")} list ${top("[role=listbox]")} Blog ${top("[role=option]", "Blog")}]`;
-      };
-      const say = (text: string) => log.push(`${performance.now().toFixed(1)} ${text} ${where()}`);
-      addEventListener("scroll", (event) => say(`scroll ${(event.target as Element).nodeName}`), true);
-      addEventListener("resize", () => say("resize"));
-      const add = document.addEventListener.bind(document);
-      const name = (event: Event) => {
-        const node = event.target as Element;
-        return `${node.closest?.("[role=option],[role=combobox]")?.textContent ?? node.nodeName} ${Math.round((event as PointerEvent).pageX)},${Math.round((event as PointerEvent).pageY)}`;
-      };
-      for (const type of ["pointerdown", "pointerup", "pointermove"]) {
-        addEventListener(type, (event) => say(`${type} ${name(event)}`), true);
-        addEventListener(type, (event) => { if (type === "pointerup") say(`  after pointerup: ignored ${event.defaultPrevented}`); });
+      for (const type of ["pointerdown", "pointerup"]) {
+        addEventListener(type, (event) => {
+          const node = (event.target as Element).closest?.("[role=option],[role=combobox]");
+          log.push(`${performance.now().toFixed(0)} ${type} on ${node?.textContent ?? (event.target as Element).nodeName}, top ${node?.getBoundingClientRect().top.toFixed(0)}, pointer ${Math.round((event as PointerEvent).pageY)}`);
+        }, true);
+        addEventListener(type, (event) => { if (type === "pointerup") log.push(`  ignored ${event.defaultPrevented}`); });
       }
-      document.addEventListener = ((type: string, listener: EventListener, options?: AddEventListenerOptions) => {
-        if (type === "pointerup" && typeof options === "object" && options.once) say("  list listens for its first pointerup");
-        add(type, listener, options);
-      }) as typeof document.addEventListener;
     });
     await app.file("page.tsx", "export default function Page() { return null }");
     await page.route("**/api/storage/upload**", async (route) => {
@@ -70,10 +55,9 @@ for (const pace of ["fast", "person", "wheel"] as const) {
     for (let i = 0; i < TRIES; i++) {
       const wanted = i % 2 ? "Game" : "Blog";
       const before = await box.textContent();
-      await page.evaluate(() => { (window as unknown as { __log: string[] }).__log.length = 0; });
       const item = page.getByRole("option", { name: wanted });
       let expected: string | null = wanted;
-      if (pace === "fast") {
+      if (pace === "fast" || pace === "logged") {
         await box.click();
         await item.click();
       } else {
@@ -111,8 +95,8 @@ for (const pace of ["fast", "person", "wheel"] as const) {
       }
       console.log(`TRY ${test.info().project.name} ${pace} ${i ? "later" : "first"} ${ok ? "ok" : `FAIL closed=${closed} value ${before} > ${value}, wanted ${expected}; second click: ${second}`}`);
       if (!ok) {
-        const log = await page.evaluate(() => (window as unknown as { __log: string[] }).__log);
-        console.log(log.filter((line, at) => !line.includes("pointermove") || !log[at + 1]?.includes("pointermove")).slice(0, 24).map((line) => `EV ${line}`).join("\n"));
+        const log = await page.evaluate(() => (window as unknown as { __log?: string[] }).__log ?? []);
+        console.log(log.filter((line, at) => !line.includes("pointermove") || !log[at + 1]?.includes("pointermove")).slice(-16).map((line) => `EV ${line}`).join("\n"));
         if (await list.count()) await page.keyboard.press("Escape");
       }
     }
