@@ -1,6 +1,7 @@
 import { UserProfile } from "@clerk/nextjs";
 import { notFound } from "next/navigation";
 
+import { GithubLinkNotice } from "@/features/projects/components/github-link-notice";
 import { AccountTabs } from "@/features/settings/components/account-tabs";
 import { SettingsHeader } from "@/features/settings/components/settings-header";
 import { ACCOUNT_SETTINGS_URL } from "@/features/settings/nav";
@@ -48,6 +49,7 @@ const AccountSettingsPage = async ({ params }: AccountSettingsPageProps) => {
         description="Your profile, sign-in methods and active devices."
       />
       <AccountTabs />
+      <GithubLinkNotice />
       <UserProfile
         routing="path"
         path={ACCOUNT_SETTINGS_URL}

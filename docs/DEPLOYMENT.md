@@ -70,8 +70,8 @@ boot), and the failed one cools down for 10 minutes. A timeout does that only on
 its second boot in a row. The per-user cap, project kills and sandbox lookups span
 every configured provider. The agent paths (check-build, build repair, swarm
 worker sandboxes) follow the same selection. Do not turn on
-`SWARM_WORKER_SANDBOXES` with Blaxel as primary yet: a cancelled swarm run leaves
-its snapshot on the workspace.
+`SWARM_WORKER_SANDBOXES` yet: the cleanup of a cancelled swarm run's snapshot has
+not been tried on a real provider.
 
 **Blaxel keys (runbook).** Set `BL_*` on a host only where Blaxel is meant to be
 live: with its keys set, Blaxel is in the cap, kill and lookup fan-out even when it

@@ -71,6 +71,15 @@ describe("POST /api/github/checks", () => {
     });
   });
 
+  it("answers for the commit it is asked about, and takes nothing else for one", async () => {
+    const sha = "a".repeat(40);
+    const asked = vi.fn(() => { throw new Error("stop"); });
+    vi.stubGlobal("fetch", asked);
+    await ask({ projectId: "p1", sha }).catch(() => {});
+    expect(JSON.stringify(asked.mock.calls)).toContain(`/commits/${sha}/`);
+    expect((await ask({ projectId: "p1", sha: "main/../../x" })).status).toBe(400);
+  });
+
   it("reads every page of commit statuses, so a late failure counts", async () => {
     mocks.statuses.mockImplementation((url) => url.searchParams.get("page") === "2"
       ? statusesPage([{ context: "last", state: "failure", target_url: null }])
