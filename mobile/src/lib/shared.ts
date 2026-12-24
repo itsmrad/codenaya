@@ -49,8 +49,9 @@ export {
 } from "../../../src/features/sandbox-preview/utils/file-tree";
 export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-preview/utils/boot-phase";
 export { BOOT_OUT_OF_TIME, afterBootStream } from "../../../src/features/sandbox-preview/utils/boot-stream-end";
-export { creditStanding } from "../../../src/features/billing/credits";
-export { formatCredits, PLANS } from "../../../src/features/billing/plans";
+export { PLATFORM_UNAVAILABLE_MESSAGE } from "../../../src/features/billing/credits";
+export { formatCredits } from "../../../src/features/billing/plans";
+export { formatResetTime, usageView } from "../../../src/features/billing/usage";
 
 /** "12s", "1m 5s": same as the web's src/lib/format-duration.ts. */
 export const formatDuration = (ms: number) => {

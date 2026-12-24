@@ -9,7 +9,7 @@ import { LabelStrip, monoLabel } from "@/components/grid";
 import { ChevronRight } from "@/components/icons";
 import { api } from "@/lib/api";
 import { PULSE } from "@/lib/motion";
-import { needsYouQuestion, waitingNeedsYou, type WaitingApproval } from "@/lib/needs-you";
+import { needsYouQuestion, nextNeedsYouLookAt, waitingNeedsYou, type WaitingApproval } from "@/lib/needs-you";
 import { font, useColors } from "@/lib/theme";
 
 const QUERIES = { waiting: { query: api.integrations.listOwnPendingApprovals, args: {} } };
@@ -27,7 +27,8 @@ export function NeedsYouList({ bleed = true }: { bleed?: boolean }) {
 
   useEffect(() => {
     if (!rows?.length) return;
-    const next = Math.min(...rows.map((row) => row.expiresAt));
+    const next = nextNeedsYouLookAt(rows, Date.now());
+    if (next === null) return;
     const wait = Math.min(15_000, Math.max(250, next - Date.now()));
     const timer = setTimeout(() => setNow(Date.now()), wait);
     return () => clearTimeout(timer);
