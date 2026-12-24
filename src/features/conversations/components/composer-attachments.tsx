@@ -1,6 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { ImageOffIcon, ImagePlusIcon, Loader2Icon, PencilIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
-import { toast } from "sonner";
+import { type ReactNode, useId } from "react";
+import { ImageOffIcon, ImagePlusIcon, Loader2Icon, SquareMousePointerIcon, XIcon } from "lucide-react";
 
 import {
   PromptInputButton,
@@ -16,11 +15,11 @@ import {
 } from "@/components/ui/tooltip";
 
 import type { AgentModelChoice } from "../agent-models";
-import { nextNoteNumber } from "../picture-notes";
+import { MAX_CHAT_IMAGES } from "../chat-images";
 import { elementLabel } from "../selected-elements";
-import { type ChatDraft, appendChatDraftText, updateChatDraft } from "../store/chat-drafts";
+import { type ChatDraft, updateChatDraft } from "../store/chat-drafts";
 import type { VisionSwitch } from "../vision-switch";
-import { PictureMarkup } from "./picture-markup";
+import { MarkUpButton } from "./picture-markup";
 
 /**
  * What goes with the message, shown above its text: images, code selections and
@@ -92,14 +91,11 @@ const Chip = ({
 
 /** The code selections and preview elements of a draft, and its images. */
 export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: ChatDraft }) => {
-  const { files, add, remove } = usePromptInputAttachments();
+  const { files, remove } = usePromptInputAttachments();
   const { contexts, elements } = draft;
-  const [markingId, setMarkingId] = useState<string | null>(null);
-  const marking = files.find((file) => file.id === markingId);
   if (!files.length && !contexts.length && !elements.length) return null;
 
   return (
-    <>
     <ul
       aria-label="Attached to this message"
       data-testid="composer-attachments"
@@ -118,19 +114,7 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
           }
           name={file.filename || "Image"}
           detail={file.prepare && "Preparing…"}
-          action={
-            !file.prepare && (
-              <button
-                type="button"
-                aria-label={`Mark up ${file.filename || "Image"}`}
-                title="Draw on this picture"
-                onClick={() => setMarkingId(file.id)}
-                className="grid h-full w-8 shrink-0 place-items-center text-muted-foreground outline-hidden transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:w-11 pointer-coarse:w-11"
-              >
-                <PencilIcon className="size-4" aria-hidden />
-              </button>
-            )
-          }
+          action={!file.prepare && <MarkUpButton file={file} draftKey={draftKey} />}
           onRemove={() => remove(file.id)}
         />
       ))}
@@ -158,50 +142,10 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
         />
       ))}
     </ul>
-    {marking && (
-      <PictureMarkup
-        url={marking.url}
-        name={marking.filename || "Image"}
-        type={marking.mediaType}
-        firstNumber={nextNoteNumber(draft.text)}
-        onClose={() => setMarkingId(null)}
-        onDone={(picture, notes) => {
-          setMarkingId(null);
-          remove(marking.id);
-          add([picture]);
-          appendChatDraftText(draftKey, notes);
-        }}
-      />
-    )}
-    </>
   );
 };
 
-/**
- * Images live only in this page, so the draft saves their number: after a reload
- * or on the way back from another conversation, the composer says they are gone.
- * `isSameDraft` is false when the user moved to another conversation, whose
- * message must not get these images.
- */
-export const useDraftImageCount = (draftKey: string, isSameDraft: (previous: string) => boolean) => {
-  const { files, clear } = usePromptInputAttachments();
-  const count = files.length;
-  const seen = useRef({ draftKey, count: 0 });
-  useEffect(() => {
-    const last = seen.current;
-    const left = last.draftKey !== draftKey && !isSameDraft(last.draftKey);
-    seen.current = { draftKey, count: left ? 0 : count };
-    if (left) {
-      if (last.count > 0) toast.info("Attached images stay with the conversation you left.");
-      clear();
-    } else if (count !== last.count) updateChatDraft(draftKey, { imageCount: count });
-    // Only a new image or another draft matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey, count]);
-  return count;
-};
-
-/** A line above the text about the images: gone after a reload, or unreadable by the model. */
+/** A line above the text about the images: not kept, too many, or unreadable by the model. */
 export const ComposerImageNotes = ({
   draftKey,
   lostImages,
@@ -210,7 +154,7 @@ export const ComposerImageNotes = ({
   onSwitchModel,
 }: {
   draftKey: string;
-  /** Images the saved draft had, when none are attached now. */
+  /** Images the saved draft had that this browser didn't keep. */
   lostImages: number;
   acceptsImages: boolean;
   /**
@@ -223,32 +167,34 @@ export const ComposerImageNotes = ({
   const { files } = usePromptInputAttachments();
   const billingId = useId();
 
-  if (files.length === 0) {
-    if (lostImages === 0) return null;
-    return (
-      <div role="status" className="flex w-full items-center gap-2 pt-2 pl-3.5 pr-1.5 text-[13px] text-muted-foreground">
-        <ImageOffIcon className="size-4 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1">
-          {lostImages === 1
-            ? "The image wasn't kept with this draft. Attach it again to send it."
-            : `The ${lostImages} images weren't kept with this draft. Attach them again to send them.`}
-        </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="max-md:h-11 pointer-coarse:h-11"
-          onClick={() => updateChatDraft(draftKey, { imageCount: 0 })}
-        >
-          OK
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <>
-      {!acceptsImages && (
+      {lostImages > 0 && (
+        <div role="status" className="flex w-full items-center gap-2 pt-2 pl-3.5 pr-1.5 text-[13px] text-muted-foreground">
+          <ImageOffIcon className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            {lostImages === 1
+              ? "1 image wasn't kept with this draft. Attach it again to send it."
+              : `${lostImages} images weren't kept with this draft. Attach them again to send them.`}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="max-md:h-11 pointer-coarse:h-11"
+            onClick={() => updateChatDraft(draftKey, { imageIds: files.map(({ id }) => id) })}
+          >
+            OK
+          </Button>
+        </div>
+      )}
+      {/* A message that was not sent came back to a box that had new ones by then. */}
+      {files.length > MAX_CHAT_IMAGES && (
+        <div role="alert" className="w-full px-3.5 pt-2.5 text-[13px] text-destructive">
+          A message can have {MAX_CHAT_IMAGES} images. Remove {files.length - MAX_CHAT_IMAGES} to send.
+        </div>
+      )}
+      {files.length > 0 && !acceptsImages && (
         <div
           role="alert"
           className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 px-3.5 pt-2.5 text-[13px] text-destructive"

@@ -1,17 +1,20 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { PencilIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { type PromptInputFile, usePromptInputAttachments } from "@/components/ai-elements/prompt-input";
 import { DrawnMark, type Point } from "@/components/drawn-mark";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-import { type PictureMark, type PictureNote, drawMarks, markBetween, markLine, noteLines } from "../picture-notes";
+import { type PictureMark, type PictureNote, drawMarks, markBetween, markLine, nextNoteNumber, noteLines } from "../picture-notes";
+import { appendChatDraftText, readChatDraft } from "../store/chat-drafts";
 
 const MAX_NOTE_LENGTH = 500;
 
 /** An attached picture to put pins and boxes on, each with a short note. */
-export const PictureMarkup = ({
+const PictureMarkup = ({
   url,
   name,
   type,
@@ -160,5 +163,41 @@ export const PictureMarkup = ({
         )}
       </DialogContent>
     </Dialog>
+  );
+};
+
+/** On a picture's chip: opens it to be marked. The marked picture takes its place, and the notes go below the text. */
+export const MarkUpButton = ({ file, draftKey }: { file: PromptInputFile; draftKey: string }) => {
+  const { add, remove } = usePromptInputAttachments();
+  const [open, setOpen] = useState(false);
+  const name = file.filename || "Image";
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={`Mark up ${name}`}
+        title="Draw on this picture"
+        onClick={() => setOpen(true)}
+        className="grid h-full w-8 shrink-0 place-items-center text-muted-foreground outline-hidden transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:w-11 pointer-coarse:w-11"
+      >
+        <PencilIcon className="size-4" aria-hidden />
+      </button>
+      {open && (
+        <PictureMarkup
+          url={file.url}
+          name={name}
+          type={file.mediaType}
+          firstNumber={nextNoteNumber(readChatDraft(draftKey).text)}
+          onClose={() => setOpen(false)}
+          onDone={(picture, notes) => {
+            // Removed first, so it also fits when the message has the most pictures.
+            remove(file.id);
+            add([picture]);
+            appendChatDraftText(draftKey, notes);
+          }}
+        />
+      )}
+    </>
   );
 };
