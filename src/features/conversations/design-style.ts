@@ -6,10 +6,10 @@
 
 /** Looks with one concrete line each: colour; type; shape; what to avoid. */
 export const STYLE_RECIPES: Record<string, string> = {
-  professional: "warm paper or near-black ground, borderless surfaces with 16-22px corners, 20px gaps and 26px padding; a modern grotesk (Onest, Bricolage Grotesque, Schibsted Grotesk) with tabular numbers. The headline and one flat colour field say what needs doing today; under it people or tasks as roomy rows, each with a plain reason and one action, only the most urgent filled with the accent; one progress ring and one simple bar chart with today marked; status in words. Avoid cool grey, mono labels and dense small tables.",
-  "colour block": "white or near-black ground, one screen-wide picture of the data made of flat blocks (coral, yellow, lime, pink) sized by amount, near-black text on them; one grotesk or rounded heavy face, headline 56-76px; 20-34px corners on blocks, pill or 15px buttons, no borders or shadows; the rest is plain rows with hairlines. Avoid boxing the rows too.",
-  illustrated: "for sites: one big scene from the subject, drawn as flat SVG shapes in 4-5 colours, fills the first screen edge to edge and the main action (book, order, find) sits on it; a characterful serif or display face at 72-104px (Young Serif, Gabarito); below it wide ruled rows, not cards. Avoid small spot drawings beside the text.",
-  marketplace: "white or warm ground, photos carry the colour and one accent the actions; round friendly sans (Figtree, Gabarito) at 15-17px; one large pill search bar, a scrolling category row with own small drawings, big photos with 16-20px corners and plain text under them (place, one fact, price), a map beside the list with prices as pins. Avoid boxes around listings, badges on every photo and fake ratings.",
+  professional: "warm paper or near-black ground, borderless surfaces with 16-22px corners, a modern grotesk (Onest, Bricolage Grotesque, Schibsted Grotesk) with tabular numbers. Headline and one flat colour field say what needs doing today; under them people or tasks as rows, each with a plain reason and one action, only the most urgent filled with the accent; one progress ring, one simple bar chart; status in words. Roomy for care and office work, compact for developers and operators. Avoid cool grey and mono labels.",
+  "colour block": "white or near-black ground, the data as one wide wall of flat blocks (coral, yellow, lime, pink) sized by amount; one grotesk or rounded heavy face, headline 56-76px; 20-34px corners on blocks, pill or 15px buttons, no borders or shadows; the rest is plain rows with hairlines. Avoid boxing the rows too.",
+  illustrated: "for sites: one big scene from the subject, drawn as flat SVG shapes in 4-5 colours, fills the first screen, the main action (book, order) sits on it; a characterful serif or display face at 72-104px (Young Serif, Gabarito); below it wide ruled rows, not cards. Avoid small spot drawings beside the text.",
+  marketplace: "white or warm ground, photos carry the colour; round friendly sans (Figtree, Gabarito) at 15-17px; one large pill search bar, a category row with own small drawings, big photos with 16-20px corners and plain text under them (place, one fact, price), a map beside the list with prices as pins. Avoid boxed listings, badges on photos and fake ratings.",
   minimalist: "one off-white or near-black surface, ink text, black or white primary, colour only for state; one typeface in two weights (Instrument Sans, Manrope), size does the hierarchy; hairlines and space instead of boxes. Avoid shadows, cards inside cards and filler.",
   "neo-brutalist": "flat loud fields (yellow, red, lime, raw paper) with black ink; Archivo Black or Space Grotesk 700 set big, with Space Mono; 0 radius, 2-4px black borders, hard offset shadows without blur, pressed states that move. Avoid soft shadows, greys and thin type.",
   editorial: "warm paper, near-black ink, one print colour (brick, bottle green); a real serif for headings (Newsreader, Fraunces, Playfair Display) with a quiet sans; asymmetric columns, rules, big numerals, captions; 0-2px radius. Avoid card grids and icon rows.",
@@ -23,10 +23,13 @@ export const STYLE_RECIPES: Record<string, string> = {
 /** Ground, surface, text, quiet text, accent, text on accent. */
 type Palette = readonly [string, string, string, string, string, string];
 
-/** Ready colours. `fields` are helper colours for flat areas and charts, always under near-black text. */
-export const STYLE_THEMES: Record<string, { fits: string; light: Palette; dark: Palette; fields: readonly string[] }> = {
+/** `fields` are helper colours for flat areas and charts, always under near-black text. */
+export type StyleTheme = { fits: string; light: Palette; dark: Palette; fields: readonly string[] };
+
+/** Ready colours. */
+export const STYLE_THEMES = {
   daybreak: {
-    fits: "mornings, care, home, craft",
+    fits: "mornings, health, home, craft",
     light: ["#FBF6EC", "#FFFFFF", "#1D1A16", "#655D52", "#CF3A08", "#FFFFFF"],
     dark: ["#17130F", "#251F19", "#FBF6EC", "#B5AA9B", "#FF7A4D", "#1D0A02"],
     fields: ["#FFCB3D", "#2F8F5B", "#F1DFCB"],
@@ -50,18 +53,12 @@ export const STYLE_THEMES: Record<string, { fits: string; light: Palette; dark: 
     fields: ["#FF6A45", "#FFD21A", "#C7EE4B", "#FFB3C6", "#9ADCF2"],
   },
   "night pine": {
-    fits: "travel, outdoors, evenings, places to stay",
+    fits: "travel, nature, evenings, places to stay",
     light: ["#FBF1D9", "#FFFAEC", "#12261E", "#4C5B50", "#12332A", "#F7CF5E"],
     dark: ["#12332A", "#1D4A3C", "#FBF1D9", "#DDE3CE", "#FF7F5C", "#2A0D05"],
     fields: ["#F7CF5E", "#FF7F5C", "#A9CDA0"],
   },
-  garden: {
-    fits: "health, growth, nature, community",
-    light: ["#F8F5E8", "#FFFFFF", "#18201A", "#58614F", "#1F6B3A", "#FFFFFF"],
-    dark: ["#10160F", "#1B231A", "#F1F4E6", "#A9B29F", "#8FD66B", "#0E1A0A"],
-    fields: ["#F4B63F", "#F28C6A", "#CFE3A8"],
-  },
-};
+} satisfies Record<string, StyleTheme>;
 
 /** The hard ban: a critical rule of the agent, the first item to avoid, and part of every helper's direction. */
 export const STYLE_BAN =
@@ -73,7 +70,7 @@ export const STYLE_AVOID = [
   "glass or frosted cards",
   "every block the same white rounded card with a pale shadow and stock icons",
   "equal feature or number cards in a row; the same card repeated for everything",
-  "blue as the main colour; one hue tinting ground, text and accent alike (teal on mint)",
+  "blue as the main colour; a green accent on cream; one hue tinting ground, text and accent alike",
   "sparkle and magic wand icons",
   "an icon in a tinted circle or tinted rounded square",
   "a small pill or badge above the main heading",
@@ -92,15 +89,18 @@ export const STYLE_GUIDE = `The user's own words about look, references and bans
 Recipes (starting points to adapt to the subject; the fonts and colours are examples, not defaults):
 ${recipeLines}
 
-Colour themes, for when the user names no colour. Choose by subject, never by habit or list order; when two fit, take the less expected one, or make your own as strong. Order: ground, surface, text, quiet text, accent, text on accent; fields are flat areas and chart colours with near-black text.
+Colour themes, for when the user names no colour. Choose by subject, never by list order; when two fit, take the less expected one, or make your own as strong. Order: ground, surface, text, quiet text, accent, text on accent; fields are for flat areas and charts, with near-black text.
 ${themeLines}
 
 In every look:
-- One signature idea per app, large on the first screen. Few boxes: content sits on the ground, a flat colour field marks what matters most.
-- The headline is large and tight and says how things stand ("You kept $430 this month"), not the page's name. No text under 14px.
-- Draw the subject's own things (a teapot, a bus, a running shoe) as simple flat SVG shapes; stock icons only for plain controls.
-- Unasked extras: a light/dark toggle; the add control in place, where the new item will appear; every sidebar collapses and remembers it.
-- "Like <brand>" means its structure and feel, with own colours, own name and one idea of its own.
+- Clear before clever: a newcomer sees at once what this is, how things stand and what to do next. The one signature idea makes the data easier to read; drop it if it needs explaining. No decoration without a meaning.
+- A large, tight headline that says how things stand ("You kept $430 this month"). Few boxes: a flat colour field only for what matters most. No text under 14px.
+- Space fits the use: rows of 36-44px in tools for experts, wide space in shops and sites.
+- Steps and jobs show their state as a marker (tick, spinner, empty ring, cross), a word and a time; long output is split into sections that open and close.
+- Draw the subject's own things as flat SVG shapes; stock icons only for controls.
+- The add control stands where the new item will appear. A sidebar collapses, by a full row at its very bottom, and remembers it. Theme switch: one sun or moon icon button in apps people work in, none on news, hotel, shop or event sites.
+- "Like <brand>" means its structure and feel, with own colours, name and one own idea.
+- On a 390px phone nothing scrolls sideways, the brand is never clipped and button labels never wrap. Balance headline lines (text-wrap). Disabled controls stay readable; selects and time fields leave room for their arrow.
 
 Avoid, unless the user asks for it:
 ${avoidLines}`;

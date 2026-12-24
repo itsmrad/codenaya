@@ -21,6 +21,7 @@ import {
   envVarsPromptSection,
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
+import { designKitNote, designKitSection, pickDesignKit } from "../design-kits";
 import { createSearchFilesTool } from './tools/search-files';
 import { createReadFilesTool } from './tools/read-files';
 import { createListFilesTool } from './tools/list-files';
@@ -768,12 +769,25 @@ export const processMessage = inngest.createFunction(
 
     // Swarm workers get the same text (see swarmRun).
     const projectGuidance = buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme) + repositoryInstructions;
+    // A new app gets one design to build from. A saved theme or a picture already sets the look,
+    // and an app with files of its own is never restyled.
+    const designKit = policy || planMode || projectTheme || imageUrls.length > 0 ? null : await step.run("pick-design-kit", async () => {
+      try {
+        const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
+        if (files.length > 0 && starterFramework(files) === null) return null;
+        return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId);
+      } catch (error) {
+        console.error("[process-message] design kit failed", error);
+        return null;
+      }
+    });
+    const guidance = projectGuidance + designKitSection(designKit, projectId);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance, supervised: supervision.active, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -810,7 +824,7 @@ export const processMessage = inngest.createFunction(
     const systemPrompt = [
       basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
-      projectGuidance,
+      guidance,
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
@@ -826,7 +840,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message

@@ -41,7 +41,7 @@ const QUERIES: Record<string, () => unknown> = {
   "system:getRecentMessages": () => [],
   "system:getProjectById": () => ({ ownerId: "user_1" }),
   "system:getProjectMcpConnections": () => [],
-  "system:getProjectFiles": () => [],
+  "system:getProjectFiles": () => [{ _id: "readme", name: "README.md", type: "file" }],
   "system:getProjectSkills": () => projectSkills(),
 };
 
