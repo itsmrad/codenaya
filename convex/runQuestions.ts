@@ -24,7 +24,7 @@ import schema from "./schema";
  * answer: `endRun` deletes these rows.
  */
 
-/** Most waiting questions listed. A run waits for one at a time. */
+/** Most waiting questions listed. A run waits for one at a time, and each of its helpers for one. */
 const MAX_LISTED = 50;
 
 const rowValidator = schema.tables.runQuestions.validator;
@@ -37,6 +37,13 @@ const findQuestion = (ctx: QueryCtx, { messageId, invocationId }: Ref) =>
     .withIndex("by_messageId_and_invocationId", (q) => q.eq("messageId", messageId).eq("invocationId", invocationId))
     .unique();
 
+/** Whether the helper that asked is done, failed or was stopped, so nobody waits for the answer. */
+const askerEnded = async (ctx: QueryCtx, { agentTaskId }: Doc<"runQuestions">) => {
+  if (!agentTaskId) return false;
+  const task = await ctx.db.get("agentTasks", agentTaskId);
+  return !task || task.status === "done" || task.status === "error";
+};
+
 /** Asking and answering show that the run is alive: it writes nothing while it waits, and two waits outlast the lost-run limit. */
 const recordAlive = (ctx: MutationCtx, message: Doc<"messages">) =>
   recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
@@ -46,7 +53,7 @@ export const create = mutation({
   args: {
     internalKey: v.string(),
     ...ref,
-    ...rowValidator.pick("question", "detail", "options", "allowText", "expiresAt").fields,
+    ...rowValidator.pick("agentTaskId", "question", "detail", "options", "allowText", "expiresAt").fields,
   },
   returns: v.null(),
   handler: async (ctx, { internalKey, ...asked }) => {
@@ -95,7 +102,9 @@ export const get = query({
   handler: async (ctx, { internalKey, ...asked }) => {
     validateInternalKey(internalKey);
     const row = await findQuestion(ctx, asked);
-    return row && { status: row.status, expiresAt: row.expiresAt };
+    if (!row) return null;
+    const ended = row.status === "pending" && (await askerEnded(ctx, row));
+    return { status: ended ? "expired" as const : row.status, expiresAt: row.expiresAt };
   },
 });
 
@@ -134,9 +143,11 @@ export const listOwnPending = query({
       .take(MAX_LISTED);
 
     const listed = await Promise.all(
-      pending.map(async ({ _id, projectId, conversationId, messageId, question, detail, options, allowText, expiresAt }) => {
+      pending.map(async (row) => {
+        const { _id, projectId, conversationId, messageId, question, detail, options, allowText, expiresAt } = row;
         const project = await ctx.db.get("projects", projectId);
         if (!project || project.deletingAt !== undefined || project.ownerId !== subject) return null;
+        if (await askerEnded(ctx, row)) return null;
         return {
           _id, projectId, projectName: project.name, conversationId, messageId,
           question, detail, options, allowText, expiresAt,
@@ -151,7 +162,7 @@ export const listOwnPending = query({
  * The owner's answer: one of the options, or their own words where the question
  * allows them. One that comes too late returns why instead of throwing, because
  * a throw would roll back the expiry: "expired" when the agent stopped waiting
- * or its run ended, "answered" when an earlier answer stands.
+ * or its run or task ended, "answered" when an earlier answer stands.
  */
 export const answer = mutation({
   args: { id: v.id("runQuestions"), optionId: v.optional(v.string()), text: v.optional(v.string()) },
@@ -165,7 +176,7 @@ export const answer = mutation({
     if (row.status !== "pending") return row.status;
 
     const message = await ctx.db.get("messages", row.messageId);
-    if (message?.status !== "processing" || row.expiresAt <= Date.now()) {
+    if (message?.status !== "processing" || row.expiresAt <= Date.now() || (await askerEnded(ctx, row))) {
       await ctx.db.patch("runQuestions", id, { status: "expired" });
       return "expired";
     }

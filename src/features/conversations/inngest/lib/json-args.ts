@@ -2,13 +2,14 @@ import type { Message, Tool } from "@inngest/agent-kit";
 
 import { OUTPUT_LIMIT_ERROR } from "./output-limit";
 
-/** The array params of the file tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
+/** The array params of these tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
 const JSON_ARGS: Record<string, readonly string[]> = {
   writeFiles: ["files"],
   createFiles: ["files"],
   editFile: ["edits"],
   readFiles: ["paths", "ranges"],
   deleteFiles: ["paths"],
+  askUser: ["options"],
 };
 
 // A bigger string is left as it is and fails the tool's validation as usual.

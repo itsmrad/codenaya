@@ -205,6 +205,28 @@ describe("the end of the run", () => {
     expect(await s.rows()).toEqual([]);
   });
 
+  test.each(["done", "error"] as const)("a helper's question goes when its task is %s; another helper's stays", async (status) => {
+    const s = await setup();
+    const task = (taskId: string) => s.t.run((ctx) => ctx.db.insert("agentTasks", {
+      taskId, role: "worker", title: "Pages", brief: "Build", ownedPaths: ["src/pages"], modelId: "m", model: "M",
+      messageId: s.messageId, projectId: s.projectId, status: "running", steps: [], updatedAt: START,
+    }));
+    const [one, two] = [await task("one"), await task("two")];
+    const askFor = (agentTaskId: Id<"agentTasks">) => s.t.mutation(api.runQuestions.create, {
+      ...s.ref(agentTaskId), agentTaskId, ...QUESTION, expiresAt: START + WAIT,
+    });
+    await askFor(one);
+    const id = (await s.pending())[0]._id;
+    await askFor(two);
+    expect(await s.pending()).toHaveLength(2);
+
+    await s.t.run((ctx) => ctx.db.patch("agentTasks", one, { status }));
+    expect(await s.pending()).toHaveLength(1);
+    expect(await s.get(one)).toMatchObject({ status: "expired" });
+    expect(await s.get(two)).toMatchObject({ status: "pending" });
+    await expect(s.answer(id)).resolves.toBe("expired");
+  });
+
   test("another run's question stays", async () => {
     const s = await setup();
     await s.ask();

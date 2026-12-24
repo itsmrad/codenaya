@@ -603,6 +603,11 @@ shared edits, or integration requirements in a NEEDS: section for the orchestrat
 Your reply goes to the orchestrator, not the user: no next steps, suggestions or action chips.
 `;
 
+/** For workers and sub-orchestrators, after their own note. */
+export const SWARM_ASK_NOTE = `
+Decide open points yourself. Only when two readings of your task lead to clearly different results and nothing in the brief, the request or the files decides it, call askUser once, before you write.
+`;
+
 /** Swarm-mode orchestrator note; the e2e model stub keys on the delegateTasks tool. */
 export const SWARM_ORCHESTRATOR_NOTE = `
 

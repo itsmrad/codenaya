@@ -20,7 +20,7 @@ import {
   SUBORCH_MAX_STEPS, SUBORCH_TIMEOUT_MS, WORKER_MAX_STEPS, WORKER_TIMEOUT_MS,
 } from "../swarm";
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
-import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
+import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_ASK_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
 import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { splitSuggestions } from "../suggestions";
 import { runCreditLimit } from "./lib/run-credit-limit";
@@ -30,6 +30,7 @@ import { guardOwnedPaths } from "./lib/ownership-guard";
 import { hitOutputLimit, markCutOffCalls, refuseCutOffCalls } from "./lib/output-limit";
 import { trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
+import { createAskUserTool, WORK_AFTER_ANSWER_MS } from "./tools/ask-user-helper";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 import { createDeleteFilesTool } from "./tools/delete-files";
 import { createEditFileTool } from "./tools/edit-file";
@@ -194,7 +195,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + projectGuidance, tree, planOverview,
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + SWARM_ASK_NOTE + projectGuidance, tree, planOverview,
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);
@@ -233,6 +234,14 @@ export const swarmWorker = inngest.createFunction(
     };
     // Rebuilt on replay with the memoized invoke results, like `recorded`.
     const childWrites: string[] = [];
+    // step.invoke's timeout runs from this event; read only inside a memoized step.
+    const invokedAt = event.ts ?? Date.now();
+    const timeoutMs = depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS;
+    const askUser = createAskUserTool({
+      internalKey, messageId: parentMessageId, agentTaskId, title: task.title, invokedAt, timeoutMs, addSteps: gate.addSteps,
+      // A lead still has its own workers to run.
+      ...(subOrchestrator ? { keepMs: CHILD_WORKER_TIMEOUT_MS + WORK_AFTER_ANSWER_MS } : {}),
+    });
     const agentOptions: Parameters<typeof createAgent>[0] = {
       name: "swarm-worker",
       system: `${sharedSystem}## Your task: ${task.title}\nOwned paths: ${task.ownedPaths.join(", ")}`,
@@ -245,6 +254,7 @@ export const swarmWorker = inngest.createFunction(
           internalKey, projectId, messageId: parentMessageId, ownerId, model, originalPrompt, projectGuidance,
           parent: { taskId: task.taskId, agentTaskId, ownedPaths: task.ownedPaths, depth }, writtenPaths: childWrites,
         })] : []),
+        askUser.tool,
       ].map(refuseCutOffCalls).map(decodeJsonArgs),
       lifecycle: {
         onStart: async ({ agent, prompt, history }) => {
@@ -374,14 +384,13 @@ export const swarmWorker = inngest.createFunction(
     const noAnswer = emptyReplies.gaveUp && !creditStopped;
     let reply = splitSuggestions(raw).content || (noAnswer ? NO_ANSWER_MESSAGE : "The worker finished without a summary.");
     if (repairNeeds && !/^NEEDS:/m.test(reply)) reply += `\n${repairNeeds}`;
+    if (askUser.report()) reply += `\n\n${askUser.report()}`;
     const repairBudget = new AbortController();
     if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
     let repairTurn = 0;
     const check = refused ? null : await gate.run(() => selfCheckWorker({
       step, internalKey, projectId, messageId: parentMessageId, agentTaskId, ownedPaths: task.ownedPaths,
-      // step.invoke's timeout runs from this event; read only inside a memoized step.
-      invokedAt: event.ts ?? Date.now(),
-      timeoutMs: depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
+      invokedAt, timeoutMs,
       model: codingModel, onEvent: (event) => recordSteps("worker-self-check", [selfCheckStep(event, Date.now())]),
       signal: AbortSignal.any([repairBudget.signal, gate.signal]),
       onResponse: async (raw) => {

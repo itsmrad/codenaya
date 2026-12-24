@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildAgentKitModel } from "@/features/ai-providers/server/agentkit-model";
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import { createAskUserTool } from "./ask-user-helper";
 import { createCheckBuildTool } from "./check-build";
 import { createCreateFilesTool } from "./create-files";
 import { createCreateFolderTool } from "./create-folder";
@@ -38,6 +39,11 @@ const agentTools: Tool.Any[] = [
   createScrapeUrlsTool(),
   createSetEnvVarFromRefTool({ ...opts, messageId: "m1" as Id<"messages"> }),
   createLoadSkillTool({ skills: [{ name: "s", description: "d", body: "b", source: "builtin" }] }),
+  // A swarm helper's own (swarm-worker.ts).
+  createAskUserTool({
+    internalKey: "k", messageId: "m1" as Id<"messages">, agentTaskId: "t1" as Id<"agentTasks">,
+    title: "t", invokedAt: 0, timeoutMs: 0, addSteps: () => {},
+  }).tool,
 ];
 
 /** Where a JSON schema breaks OpenAI strict function calling: every object closed, every property required. */
