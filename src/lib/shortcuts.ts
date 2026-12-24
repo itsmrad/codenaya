@@ -35,6 +35,7 @@ export const SHORTCUTS: Shortcut[] = [
   { label: "Start or stop dictation", keys: [["alt", "v"]], scope: "Chat" },
 
   { label: "Quick edit the selection", keys: [["mod", "k"]], scope: "Editor" },
+  { label: "Comment on the selected lines", keys: [["mod", "j"]], scope: "Editor" },
   { label: "Accept AI suggestion", keys: [["tab"]], scope: "Editor" },
   { label: "Close quick edit", keys: [["esc"]], scope: "Editor" },
   { label: "Toggle comment", keys: [["mod", "/"]], scope: "Editor" },
