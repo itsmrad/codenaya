@@ -45,7 +45,7 @@ export const TreeItemWrapper = ({
   item: Doc<"files">;
   /** Locked through a folder above it, so it can't be unlocked on its own. */
   lockedAbove?: boolean;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   level: number;
   isActive?: boolean;
   onClick?: () => void;
