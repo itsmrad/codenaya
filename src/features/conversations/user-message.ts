@@ -1,10 +1,8 @@
+import { announcedFile } from "./attached-documents";
 import { splitQuotes } from "./quote";
 
-/** A run of a user message: prose, a quoted part of an answer, or a pasted log / code to show verbatim. */
-export interface UserMessageBlock {
-  kind: "text" | "code" | "quote";
-  text: string;
-}
+/** A run of a user message: prose, a quoted part of an answer, a pasted log / code to show verbatim, or an attached file. */
+export type UserMessageBlock = { kind: "text" | "code" | "quote"; text: string } | { kind: "file"; name: string; text: string };
 
 // Lines that read as code or tool output rather than prose: indented lines,
 // code frames (`3 | import …`, `  | ^`), stack frames, `path:line` locations,
@@ -26,7 +24,7 @@ const isCodeParagraph = (lines: string[]) =>
  */
 export const userMessageBlocks = (content: string): UserMessageBlock[] => {
   const blocks: UserMessageBlock[] = [];
-  const push = (kind: UserMessageBlock["kind"], text: string) => {
+  const push = (kind: "text" | "code" | "quote", text: string) => {
     const previous = blocks.at(-1);
     if (kind === "text" && previous?.kind === "text") {
       previous.text = `${previous.text}\n\n${text}`;
@@ -35,15 +33,21 @@ export const userMessageBlocks = (content: string): UserMessageBlock[] => {
     }
   };
 
-  content.split(FENCED).forEach((part, index) => {
+  let file: ReturnType<typeof announcedFile>;
+  content.split(FENCED).forEach((part, index, parts) => {
     // Text, fence, code, and so on.
     if (index % 3 === 1) return;
     if (index % 3 === 2) {
       const code = part.replace(/^\n|\n$/g, "");
-      if (code) push("code", code);
+      if (file) blocks.push({ kind: "file", name: file.name, text: code });
+      else if (code) push("code", code);
       return;
     }
-    for (const run of splitQuotes(part)) {
+    // The line right before a fence.
+    const line = part.slice(part.lastIndexOf("\n", part.length - 2) + 1, -1);
+    file = index + 1 < parts.length ? announcedFile(line) : undefined;
+    const words = file ? part.slice(0, -line.length - 1) + file.before : part;
+    for (const run of splitQuotes(words)) {
       if (run.quoted) {
         if (run.text.trim()) push("quote", run.text);
         continue;

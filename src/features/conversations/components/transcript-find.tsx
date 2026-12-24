@@ -21,8 +21,10 @@ export const paint = (name: string, ranges: Range[]) => {
   else CSS.highlights.delete(name);
 };
 
-/** Opens a long request cut short, and scrolls wide code or a wide table sideways, until the match shows. */
+/** Opens an attached file or a long request cut short, and scrolls a long file, wide code or a wide table, until the match shows. */
 const uncover = (match: Range) => {
+  const fold = match.startContainer.parentElement?.closest<HTMLDetailsElement>("details:not([open])");
+  if (fold) fold.open = true;
   const text = match.startContainer.parentElement?.closest<HTMLElement>("[data-message-text]");
   if (!text) return;
   if (match.getBoundingClientRect().bottom > text.getBoundingClientRect().bottom) {
@@ -30,9 +32,10 @@ const uncover = (match: Range) => {
     if (more) flushSync(() => more.click());
   }
   for (let box = match.startContainer.parentElement; box && box !== text; box = box.parentElement) {
-    if (box.scrollWidth <= box.clientWidth) continue;
-    const { left, right } = box.getBoundingClientRect();
+    if (box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight) continue;
+    const { left, right, top, bottom } = box.getBoundingClientRect();
     const at = match.getBoundingClientRect();
+    if (at.top < top || at.bottom > bottom) box.scrollTop += at.top - top - box.clientHeight / 4;
     if (at.left < left || at.right > right) box.scrollLeft += at.left - left - box.clientWidth / 4;
   }
 };

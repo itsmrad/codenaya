@@ -38,6 +38,7 @@ export {
   runModelLabel,
 } from "../../../src/features/ai-providers/registry";
 export { splitSlashSkills } from "../../../src/features/skills/parse-slash";
+export { type Todo, liveTodoProgress, todoStateLabel } from "../../../src/features/conversations/run-todos";
 export { getProvider, listVisibleProviders } from "../../../src/features/integrations/catalog";
 export { classifyEnvKey, isValidEnvKey } from "../../../src/features/integrations/env-keys";
 export { BUILTIN_SKILL_ATTRIBUTIONS, BUILTIN_SKILLS } from "../../../src/features/skills/builtin";
@@ -55,6 +56,7 @@ export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-previ
 export { SANDBOX_GONE } from "../../../src/features/sandbox-preview/utils/sandbox-error";
 export { BOOT_OUT_OF_TIME, afterBootStream } from "../../../src/features/sandbox-preview/utils/boot-stream-end";
 export { PLATFORM_UNAVAILABLE_MESSAGE } from "../../../src/features/billing/credits";
+export { goalCreditsLine, goalShown, goalStatusLine } from "../../../src/features/conversations/goal";
 export { formatCredits } from "../../../src/features/billing/plans";
 export { formatResetTime, usageView } from "../../../src/features/billing/usage";
 

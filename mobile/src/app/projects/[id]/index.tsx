@@ -25,6 +25,7 @@ import { ChatEmptyState } from "@/components/chat-empty-state";
 import { AssistantMessage, UserMessage } from "@/components/chat-message";
 import { GithubExportSheet } from "@/components/github-export-sheet";
 import { GitHubIcon } from "@/components/github-icon";
+import { GoalRow } from "@/components/goal-row";
 import { DotGrid, HeaderFrame, monoLabel } from "@/components/grid";
 import {
   ChevronDown,
@@ -386,7 +387,17 @@ export default function ProjectChat() {
         <View style={{ backgroundColor: c.background }}>
           <NeedsYouList projectId={projectId} bleed={false} />
           {/* shortcut: shown, not changed here; add edit, remove and send with the phone's own queue job. */}
-          {queued?.map((message) => (
+          {conversationId && (
+            <GoalRow
+              key={conversationId}
+              conversationId={conversationId}
+              messages={messages?.filter((message) => !message.steeredInto)}
+              waiting={queued?.some((message) => message.goal) ?? false}
+              runningGoalId={messages?.find((message) => message.status === "processing" && !message.aside)?.goalId}
+            />
+          )}
+          {/* The goal's own row shows its next round. */}
+          {queued?.filter((message) => !message.goal).map((message) => (
             <View key={message._id} style={[styles.queued, { borderColor: c.border }]}>
               <Text style={[styles.queuedText, { color: c.foreground }]} numberOfLines={1}>
                 {message.content || "Images"}

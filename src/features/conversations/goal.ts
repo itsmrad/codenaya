@@ -4,6 +4,8 @@
  * client, so it stays free of path aliases.
  */
 
+import { formatCredits } from "../billing/plans";
+
 export const MAX_GOAL_LENGTH = 2_000;
 /** What a round may say is left; it goes into the next round's message. */
 export const MAX_REMAINING_LENGTH = 2_000;
@@ -131,3 +133,41 @@ export const goalNote = ({ text, round, maxRounds }: { text: string; round: numb
 /** A round that ends at the goal's own credit limit, not the account's. */
 export const GOAL_LIMIT_REPLY = "This round stopped because the goal reached its credit limit.";
 export const GOAL_LIMIT_NOTE = `${GOAL_LIMIT_REPLY} Summarize the work completed and anything left unfinished. Do not call tools.`;
+
+// The goal's row above the message box, on the web and on the phone.
+
+interface ShownGoal {
+  status: "active" | "reached" | "stopped";
+  endReason?: string;
+  round: number;
+  maxRounds: number;
+  creditsUsed: number;
+  maxCredits: number;
+  /** On the user's own key, where credits aren't counted. */
+  ownKey: boolean;
+  updatedAt: number;
+}
+
+/** `waiting`: its next round waits for its turn. `running`: one of its rounds is going. */
+export const goalStatusLine = (
+  { status, endReason, round, maxRounds }: Pick<ShownGoal, "status" | "endReason" | "round" | "maxRounds">,
+  { waiting, running }: { waiting?: boolean; running?: boolean },
+) =>
+  status === "active"
+    ? `Round ${round} of ${maxRounds}${waiting ? ", waiting" : ""}`
+    : status === "reached"
+      ? "Goal reached."
+      : `Goal stopped. ${endReason ?? ""}${running ? " The round that is going finishes." : ""}`;
+
+export const goalCreditsLine = ({ status, creditsUsed, maxCredits, ownKey }: Pick<ShownGoal, "status" | "creditsUsed" | "maxCredits" | "ownKey">) =>
+  ownKey
+    ? null
+    : status === "active"
+      ? `${formatCredits(creditsUsed)} of ${formatCredits(maxCredits)} credits`
+      : `${formatCredits(creditsUsed)} ${creditsUsed === 1 ? "credit" : "credits"} used`;
+
+/** While it runs, and once it ended until the user writes something new. */
+export const goalShown = (
+  { status, updatedAt }: Pick<ShownGoal, "status" | "updatedAt">,
+  messages: readonly { role: string; _creationTime: number }[] | undefined,
+) => status === "active" || !messages?.some(({ role, _creationTime }) => role === "user" && _creationTime > updatedAt);
