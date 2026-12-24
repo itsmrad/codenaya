@@ -13,6 +13,7 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: vi.fn() } };
 });
 
+import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/conversations/failed-run-reply";
 import {
   ENHANCE_PROMPT_RATE_LIMIT,
   resetRateLimits,
@@ -80,6 +81,29 @@ describe("POST /api/enhance-prompt", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).code).toBe("ai_not_configured");
     expect(mocks.generateObject).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 402, 403])("says that Codenaya's AI is unavailable when the provider refuses its key (%i)", async (statusCode) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.generateObject.mockRejectedValue(Object.assign(new Error("Key limit of $5 exceeded for sk-or-test"), { statusCode }));
+
+    const res = await post({ prompt: "todo app" });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: AI_NOT_CONFIGURED_MESSAGE, code: "ai_not_configured" });
+    expect(log.mock.calls).toEqual([[expect.stringContaining(`the platform's own key with HTTP ${statusCode}`)]]);
+    log.mockRestore();
+  });
+
+  it("keeps the general error when the provider is down", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.generateObject.mockRejectedValue(Object.assign(new Error("Unavailable"), { statusCode: 503 }));
+
+    const res = await post({ prompt: "todo app" });
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Failed to enhance prompt" });
+    log.mockRestore();
   });
 
   it("rejects an empty prompt", async () => {
