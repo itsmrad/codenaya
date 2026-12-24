@@ -219,7 +219,7 @@ describe("internal-key writes verify ownership from the database (#239)", () => 
     const { t, projectId, conversationId, bob: other } = await setupTwoTenants();
     const { linkId, run, nextRun, otherRun } = await t.run(async (ctx) => {
       const addRun = (ids: { projectId: Id<"projects">; conversationId: Id<"conversations"> }) =>
-        ctx.db.insert("messages", { ...ids, role: "assistant", content: "" });
+        ctx.db.insert("messages", { ...ids, role: "assistant", content: "", status: "processing" });
       return {
         linkId: await ctx.db.insert("projectConnections", {
           projectId,
