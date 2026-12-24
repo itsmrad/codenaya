@@ -7,7 +7,7 @@
 /** Looks with one concrete line each: colour; type; shape; what to avoid. */
 export const STYLE_RECIPES: Record<string, string> = {
   professional: "warm paper or near-black ground, borderless surfaces with 16-22px corners, 20px gaps and 26px padding; a modern grotesk (Onest, Bricolage Grotesque, Schibsted Grotesk) with tabular numbers. The headline and one flat colour field say what needs doing today; under it people or tasks as roomy rows, each with a plain reason and one action, only the most urgent filled with the accent; one progress ring and one simple bar chart with today marked; status in words. Avoid cool grey, mono labels and dense small tables.",
-  "colour block": "white or near-black ground, one screen-wide picture of the data made of flat blocks (coral, yellow, lime, pink) sized by amount, near-black text on them; one grotesk or rounded heavy face, headline 56-76px; 20-34px corners on blocks, pill or 15px buttons, no borders or shadows; everything else plain rows with hairlines. Avoid boxing the rows too.",
+  "colour block": "white or near-black ground, one screen-wide picture of the data made of flat blocks (coral, yellow, lime, pink) sized by amount, near-black text on them; one grotesk or rounded heavy face, headline 56-76px; 20-34px corners on blocks, pill or 15px buttons, no borders or shadows; the rest is plain rows with hairlines. Avoid boxing the rows too.",
   illustrated: "for sites: one big scene from the subject, drawn as flat SVG shapes in 4-5 colours, fills the first screen edge to edge and the main action (book, order, find) sits on it; a characterful serif or display face at 72-104px (Young Serif, Gabarito); below it wide ruled rows, not cards. Avoid small spot drawings beside the text.",
   marketplace: "white or warm ground, photos carry the colour and one accent the actions; round friendly sans (Figtree, Gabarito) at 15-17px; one large pill search bar, a scrolling category row with own small drawings, big photos with 16-20px corners and plain text under them (place, one fact, price), a map beside the list with prices as pins. Avoid boxes around listings, badges on every photo and fake ratings.",
   minimalist: "one off-white or near-black surface, ink text, black or white primary, colour only for state; one typeface in two weights (Instrument Sans, Manrope), size does the hierarchy; hairlines and space instead of boxes. Avoid shadows, cards inside cards and filler.",
@@ -71,8 +71,8 @@ export const STYLE_BAN =
 export const STYLE_AVOID = [
   STYLE_BAN,
   "glass or frosted cards",
-  "every block the same white rounded card with a pale shadow and stock icons, with nothing only this product would have",
-  "three equal feature cards or four equal number cards in a row; the same card repeated for everything",
+  "every block the same white rounded card with a pale shadow and stock icons",
+  "equal feature or number cards in a row; the same card repeated for everything",
   "blue as the main colour; one hue tinting ground, text and accent alike (teal on mint)",
   "sparkle and magic wand icons",
   "an icon in a tinted circle or tinted rounded square",
@@ -92,13 +92,13 @@ export const STYLE_GUIDE = `The user's own words about look, references and bans
 Recipes (starting points to adapt to the subject; the fonts and colours are examples, not defaults):
 ${recipeLines}
 
-Colour themes, for when the user names no colour. Choose by subject, not by order in the list; when two fit, take the less expected one, or make your own of the same strength. Order: ground, surface, text, quiet text, accent, text on accent; fields are flat areas and chart colours with near-black text.
+Colour themes, for when the user names no colour. Choose by subject, never by habit or list order; when two fit, take the less expected one, or make your own as strong. Order: ground, surface, text, quiet text, accent, text on accent; fields are flat areas and chart colours with near-black text.
 ${themeLines}
 
 In every look:
-- One signature idea per app, large on the first screen. Few boxes: let the ground carry content, and give a flat colour field only to what matters most.
+- One signature idea per app, large on the first screen. Few boxes: content sits on the ground, a flat colour field marks what matters most.
 - The headline is large and tight and says how things stand ("You kept $430 this month"), not the page's name. No text under 14px.
-- Draw the subject's own things (a loaf, a plate, a kettlebell) as simple flat SVG shapes; stock icons only for plain controls.
+- Draw the subject's own things (a teapot, a bus, a running shoe) as simple flat SVG shapes; stock icons only for plain controls.
 - Unasked extras: a light/dark toggle; the add control in place, where the new item will appear; every sidebar collapses and remembers it.
 - "Like <brand>" means its structure and feel, with own colours, own name and one idea of its own.
 
