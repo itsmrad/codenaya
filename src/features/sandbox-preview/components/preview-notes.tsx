@@ -3,45 +3,19 @@
 import { type PointerEvent, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { DrawnMark, type Point } from "@/components/drawn-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAX_SELECTED_ELEMENTS, type SelectedElement, selectedElementSchema } from "@/features/conversations/selected-elements";
 import { addChatNote } from "@/features/conversations/store/chat-drafts";
+import { areaOf } from "@/lib/drawn-area";
 import { cn } from "@/lib/utils";
 
-import { areaInFrame, areaOf, pickArea } from "../utils/preview-area";
-
-type Point = { x: number; y: number };
+import { areaInFrame, pickArea } from "../utils/preview-area";
 
 const MAX_NOTE_LENGTH = 500;
 /** The note's card and the space around it, to keep it on the preview. */
 const CARD = { width: 304, height: 136, gap: 12 };
-
-/** A drawn line, light under dark so it shows on any app, or a pin, with the note's number. */
-const Mark = ({ points, number }: { points: Point[]; number?: number }) => {
-  const { x, y, width, height } = areaOf(points);
-  const isPin = width + height === 0;
-  const line = points.map((point) => `${point.x},${point.y}`).join(" ");
-  return (
-    <>
-      {!isPin && (
-        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full fill-none" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points={line} className="stroke-white" strokeWidth={6} />
-          <polyline points={line} className="stroke-brand" strokeWidth={3} />
-        </svg>
-      )}
-      {(number || isPin) && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute flex size-6 -translate-1/2 items-center justify-center rounded-full border-2 border-white bg-brand text-xs font-medium text-brand-foreground"
-          style={{ left: Math.max(x, CARD.gap), top: Math.max(y, CARD.gap) }}
-        >
-          {number}
-        </span>
-      )}
-    </>
-  );
-};
 
 /**
  * Laid over the running app: circle an area or click a spot, then write a note on it. Each note
@@ -159,8 +133,8 @@ export const PreviewNotes = ({
         onPointerUp={endLine}
         onPointerCancel={discard}
       >
-        {notes.map((points, index) => <Mark key={index} points={points} number={index + 1} />)}
-        {line && <Mark points={line} />}
+        {notes.map((points, index) => <DrawnMark key={index} points={points} number={index + 1} />)}
+        {line && <DrawnMark points={line} />}
       </div>
 
       {cardAt && (
