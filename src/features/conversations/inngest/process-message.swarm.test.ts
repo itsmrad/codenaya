@@ -21,6 +21,12 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
+// A small orchestrator budget keeps the capped run fast; no other test here gets near it.
+vi.mock("./constants", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  MAX_SWARM_ORCHESTRATOR_STEPS: 12,
+}));
+
 vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/integrations/server/mcp/build-agent-tools")>()),
   buildMcpAgentTools: mocks.mcp,
@@ -39,7 +45,7 @@ import { mergeMessageSteps } from "../../../../convex/messageSteps";
 import type { AgentStep } from "../agent-steps";
 import { swarmHeader, swarmSoloReason } from "../swarm-status";
 import { BUILD_NOT_BUILT_NOTE } from "./build-check-gate";
-import { SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
+import { MAX_SWARM_ORCHESTRATOR_STEPS, STEP_BUDGET_NOTE, SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
 import { FOUNDATION_MAX_STEPS } from "../constants";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -119,6 +125,17 @@ beforeEach(() => {
 });
 
 describe("processMessage swarm mode", () => {
+  it("ends an orchestrator that never stops with a summary at its own, lower step limit", async () => {
+    const outcome = await swarm([
+      ...Array.from({ length: MAX_SWARM_ORCHESTRATOR_STEPS - 1 }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
+      { data: text("**What was built:** part of it.") },
+    ], [], undefined, "Fix the typo in the title");
+
+    const requests = codingRequests(outcome.inferenceBodies);
+    expect(requests).toHaveLength(MAX_SWARM_ORCHESTRATOR_STEPS);
+    expect(requests.at(-1)?.messages.at(-1)).toEqual({ role: "user", content: STEP_BUDGET_NOTE });
+  });
+
   it("hands every worker the project's instruction sections it built, and nothing when there are none", async () => {
     const turns = () => [
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },

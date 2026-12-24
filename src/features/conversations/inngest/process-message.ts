@@ -11,6 +11,7 @@ import {
   TANSTACK_START_NOTE,
   BUILD_CHECK_RESERVE_INNGEST_STEPS,
   MAX_AGENT_STEPS,
+  MAX_SWARM_ORCHESTRATOR_STEPS,
   MAX_RUN_INNGEST_STEPS,
   STARTER_NOTES,
   STEP_BUDGET_NOTE,
@@ -1042,10 +1043,11 @@ export const processMessage = inngest.createFunction(
       model: forceToolCall(turnModel, "delegateTasks"),
     }), admittedMcpNames));
 
+    const maxSteps = mode === SWARM_MODE ? MAX_SWARM_ORCHESTRATOR_STEPS : MAX_AGENT_STEPS;
     const network = createNetwork({
       name: "codenaya-network",
       agents: [codingAgent, summaryAgent, delegateAgent],
-      maxIter: MAX_AGENT_STEPS,
+      maxIter: maxSteps,
       router: ({ network, callCount }) => {
         const { results } = network.state;
         const lastResult = results.at(-1);
@@ -1063,7 +1065,7 @@ export const processMessage = inngest.createFunction(
         }
 
         // callCount, not results: seeded history would count as steps.
-        const lastStep = callCount >= MAX_AGENT_STEPS - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
+        const lastStep = callCount >= maxSteps - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
 
         // A stuck run has had its summary turn.
         if (loopGuard.stuck) return undefined;
@@ -1089,7 +1091,7 @@ export const processMessage = inngest.createFunction(
         if (lastStep || loopGuard.check(results)) return summaryAgent;
         // Keep the last turns for checking and fixing the build, not more writes.
         if (
-          callCount >= MAX_AGENT_STEPS - 1 - BUILD_CHECK_RESERVE_STEPS ||
+          callCount >= maxSteps - 1 - BUILD_CHECK_RESERVE_STEPS ||
           gate.steps() >= MAX_RUN_INNGEST_STEPS - BUILD_CHECK_RESERVE_INNGEST_STEPS
         ) buildCheckGate.reserve(results);
         return codingAgent;
