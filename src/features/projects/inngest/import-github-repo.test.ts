@@ -150,6 +150,15 @@ describe("importGithubRepo", () => {
     expect(created("README.md")).toEqual([]);
   });
 
+  it("says to reconnect when GitHub refuses the saved sign-in", async () => {
+    fetchMock.mockResolvedValue(new Response("Bad credentials", { status: 401 }));
+
+    await expect(runJob()).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("Reconnect GitHub in your account settings"),
+    });
+  });
+
   it("imports a public repo from one unauthenticated archive request (#364)", async () => {
     await expect(runJob()).resolves.toMatchObject({ success: true });
 
