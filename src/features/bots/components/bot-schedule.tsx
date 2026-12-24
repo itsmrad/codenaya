@@ -68,7 +68,7 @@ export const ScheduleFields = ({
 
   return (
     <FieldSet className="gap-3">
-      <FieldLegend variant="label" className="mb-0">Schedule</FieldLegend>
+      <FieldLegend variant="label" className="mb-2">Schedule</FieldLegend>
       {offReason && !value.on && (
         <p className="rounded-md bg-warning-surface px-3 py-2 text-sm text-warning">
           The schedule switched itself off: {offReason} Switch it on to start it again.
@@ -201,7 +201,9 @@ export const ScheduleStatus = ({ bot }: { bot: BotView }) => {
       {offReason ? (
         <p className="text-warning">
           Schedule switched itself off{skippedOff && <> on <Time at={lastSkip.at} timeZone={timeZone} /></>}: {offReason}{" "}
-          {enabled ? "Edit the bot to switch it on again." : "Switching the bot on doesn't switch it on: edit the bot."}
+          {enabled
+            ? "Edit the bot to switch the schedule back on."
+            : "Switching the bot on doesn't switch the schedule on: edit the bot."}
         </p>
       ) : (
         next !== undefined && (

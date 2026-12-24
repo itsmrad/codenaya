@@ -385,7 +385,7 @@ test("a row says why the schedule switched itself off, once, with when", async (
   harness.bots = [scheduled({ nextRunAt: undefined, offReason: reason, lastSkip: { at, reason } }, { enabled: false })];
   await draw();
   expect(text()).toMatch(/Schedule switched itself off on Fri,? 25 Dec,? 09:00: That key no longer works\./);
-  expect(text()).toContain("Switching the bot on doesn't switch it on");
+  expect(text()).toContain("Switching the bot on doesn't switch the schedule on");
   expect(text().split(reason)).toHaveLength(2);
 });
 
