@@ -209,7 +209,12 @@ export const remove = mutation({
     const rows = await projectFiles(ctx, projectId, MAX_CHECKPOINT_FILES);
     const found = findFolderRepo(rows, linked);
     if (found) await deleteFileTree(ctx, found.file);
-    await ctx.db.patch("projects", projectId, { folderRepo: undefined, updatedAt: Date.now() });
+    await ctx.db.patch("projects", projectId, {
+      folderRepo: undefined,
+      // Checkpoints of runs not pushed yet still hold the folder, so the next push takes no older version.
+      ...(project.githubSync ? { githubSync: { ...project.githubSync, picked: true } } : {}),
+      updatedAt: Date.now(),
+    });
     return null;
   },
 });
