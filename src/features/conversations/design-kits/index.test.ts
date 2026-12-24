@@ -95,6 +95,11 @@ describe("the kit a new app gets", () => {
     expect(picks("revenue and churn dashboard")).not.toContain("drawn-site");
   });
 
+  it("knows the third set by its subjects, and not by their other meanings", () => {
+    for (const [words, right] of [["track applicants for our open roles", "side-panel"], ["a crm for my small firm", "side-panel"]] as const) expect(picks(words), words).toContain(right);
+    for (const [words, wrong] of [["website with a contact page", "side-panel"], ["concert tickets", "side-panel"]] as const) expect(picks(words), words).not.toContain(wrong);
+  });
+
   it("suits the subject and varies between projects", () => {
     expect(picks("website for a bakery")).toEqual(new Set(["drawn-site", "bright-shop"]));
     expect(picks("dashboard for a small gym")).toEqual(new Set(["warm-dashboard", "night-lime"]));

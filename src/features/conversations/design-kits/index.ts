@@ -18,6 +18,7 @@ import { photoNames } from "./photo-names";
 import { plainNumbers } from "./plain-numbers";
 import { quietLuxury } from "./quiet-luxury";
 import { ribbonRows } from "./ribbon-rows";
+import { sidePanel } from "./side-panel";
 import { smallDrawings } from "./small-drawings";
 import { softwareSite } from "./software-site";
 import { stepList } from "./step-list";
@@ -44,6 +45,7 @@ export const DESIGN_KITS = {
   "photo-names": photoNames,
   "plain-numbers": plainNumbers,
   "software-site": softwareSite,
+  "side-panel": sidePanel,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
