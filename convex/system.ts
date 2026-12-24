@@ -1687,13 +1687,19 @@ export const createMcpApproval = mutation({
     // cannot: a request killed after the insert but before the step result was
     // checkpointed, which on retry would otherwise leave the user with a second
     // approval prompt for one action.
-    if (args.mcpInvocationId) {
-      const existing = await ctx.db
+    //
+    // Scoped to one project and run.
+    if (args.mcpInvocationId && args.messageId) {
+      const rows = await ctx.db
         .query("mcpApprovals")
         .withIndex("by_invocation", (q) =>
           q.eq("mcpInvocationId", args.mcpInvocationId),
         )
-        .first();
+        // The caller puts the run in the id, so one row.
+        .collect();
+      const existing = rows.find(
+        (row) => row.projectId === args.projectId && row.messageId === args.messageId,
+      );
 
       if (existing) return existing._id;
     }
@@ -1815,7 +1821,13 @@ export const recordMcpToolCall = mutation({
         // One row per status this invocation recorded, so a handful at most.
         .collect();
 
-      if (existing.some((row) => row.status === args.status)) return;
+      if (
+        existing.some(
+          (row) => row.projectId === args.projectId && row.status === args.status,
+        )
+      ) {
+        return;
+      }
     }
 
     const project = await ctx.db.get("projects", args.projectId);

@@ -129,7 +129,7 @@ describe("a run that always has more to do", () => {
       if (name === "system:getProjectMcpConnections") return [{ link: { _id: "pc1" }, connection: { _id: "uc1", authMode: "api_key" } }];
       // Each takes the user 14 minutes.
       if (name === "system:getMcpApproval") {
-        return { status: Date.now() - rows.get(args.approvalId)! < 14 * 60_000 ? "pending" : "approved", expiresAt: Infinity };
+        return { status: Date.now() - rows.get(args.approvalId)! < 14 * 60_000 ? "pending" : "approved", expiresAt: Infinity, messageId: "m1" };
       }
       return QUERIES[name]?.();
     });
