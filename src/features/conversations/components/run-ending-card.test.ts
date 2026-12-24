@@ -39,6 +39,7 @@ import {
   BUILD_UNVERIFIED_NOTE,
   DISPATCH_FAILED_MESSAGE,
   NO_ANSWER_MESSAGE,
+  OLD_BUILD_FAILED_NOTE,
   OUT_OF_CREDITS_REPLY,
   RUN_IMAGES_REFUSED_MESSAGE,
   refusedRunReply,
@@ -122,7 +123,8 @@ const rows: Row[] = [
   { name: "the platform's key", ending: "key", content: AI_NOT_CONFIGURED_MESSAGE, says: AI_NOT_CONFIGURED_MESSAGE, button: "Open AI providers", href: "/settings/ai-providers" },
   { name: "model not allowed", ending: "refused", content: refusedRunReply("This model isn't available on your plan. Pick another model or use your own key."), says: "isn't available on your plan", button: "Pick another model" },
   { name: "pictures", ending: "refused", content: RUN_IMAGES_REFUSED_MESSAGE, says: "can't take images anymore", button: "Pick another model" },
-  { name: "build failed", ending: "build_failed", content: `I built it.\n\n${BUILD_FAILED_NOTE}`, says: "The build still has errors", button: "Fix the build", keeps: "I built it." },
+  { name: "build failed", ending: "build_failed", content: `I built it.\n\n${BUILD_FAILED_NOTE}`, says: "The build check still finds errors", button: "Fix the build", keeps: "I built it." },
+  { name: "build failed, in the words stored before", ending: "build_failed", content: `I built it.\n\n${OLD_BUILD_FAILED_NOTE}`, says: "The build check still finds errors", button: "Fix the build", keeps: "I built it." },
   { name: "build not checked", ending: "build_unverified", content: `I built it.\n\n${BUILD_UNVERIFIED_NOTE}`, says: "The build was not checked", button: "Check the build", keeps: "I built it." },
 ];
 
@@ -178,7 +180,7 @@ describe("the card under the last reply", () => {
   it("keeps the build's note in the text when the card is about credits", async () => {
     await show({ ending: "credits", content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}\n\n${BUILD_FAILED_NOTE}` });
     expect(card()!.textContent).toBe(`${OUT_OF_CREDITS_REPLY}Get credits`);
-    expect(times("The build still has errors")).toBe(1);
+    expect(times("The check still finds errors")).toBe(1);
     expect(times(OUT_OF_CREDITS_REPLY)).toBe(1);
   });
 
@@ -221,7 +223,7 @@ describe("its button", () => {
   });
 
   it.each([
-    { ending: "build_failed", note: BUILD_FAILED_NOTE, message: "Fix the build errors." },
+    { ending: "build_failed", note: BUILD_FAILED_NOTE, message: "Fix the errors the build check found." },
     { ending: "build_unverified", note: BUILD_UNVERIFIED_NOTE, message: "Check the build." },
   ] as const)("asks the agent once: $message", async ({ ending, note, message }) => {
     const queued = vi.spyOn(useChatStore.getState(), "queueMessage").mockClear();
@@ -244,7 +246,7 @@ describe("its button", () => {
     useChatStore.getState().takeQueuedMessage(projectId);
     await act(async () => useChatStore.getState().finishQueuedMessage("blocked"));
     await click(action());
-    expect(useChatStore.getState().queuedMessage?.text).toBe("Fix the build errors.");
+    expect(useChatStore.getState().queuedMessage?.text).toBe("Fix the errors the build check found.");
   });
 
   it("opens the model picker", async () => {

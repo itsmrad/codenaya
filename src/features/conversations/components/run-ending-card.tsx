@@ -8,12 +8,7 @@ import { useBillingOn } from "@/features/billing/components/plan-limits";
 import { AI_PROVIDERS_SETTINGS_URL, BILLING_SETTINGS_URL } from "@/features/settings/nav";
 
 import type { Doc } from "../../../../convex/_generated/dataModel";
-import {
-  AGENT_FAILURE_MESSAGE,
-  BUILD_FAILED_NOTE,
-  BUILD_NOT_BUILT_NOTE,
-  BUILD_UNVERIFIED_NOTE,
-} from "../failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, BUILD_NOT_BUILT_NOTE } from "../failed-run-reply";
 import { useChatSendBlock, useQueueChatMessage } from "../hooks/use-queue-chat-message";
 import { type RunEnding, endingOf } from "../run-ending";
 
@@ -37,8 +32,8 @@ const CRASHED = "Something went wrong, so this run ended early. Files it already
 interface EndingRow {
   /** Unset: the reply gives the reason itself, and the card takes it over. */
   text?: string;
-  /** What the reply's text says of the same thing, left out of it while the card is there. */
-  note?: string;
+  /** The reply's note about the build says the same, so it is left out while the card is there. */
+  replacesBuildNote?: true;
   action: EndingAction;
 }
 
@@ -56,23 +51,26 @@ const ROWS: Record<RunEnding | "stopped", EndingRow> = {
   key: { action: { kind: "link", label: "Open AI providers", href: AI_PROVIDERS_SETTINGS_URL } },
   refused: { action: { kind: "model", label: "Pick another model" } },
   build_failed: {
-    text: "The build still has errors, so the preview may not work yet.",
-    note: BUILD_FAILED_NOTE,
-    action: { kind: "send", label: "Fix the build", message: "Fix the build errors." },
+    text: "The build check still finds errors, so the preview may not work yet.",
+    replacesBuildNote: true,
+    action: { kind: "send", label: "Fix the build", message: "Fix the errors the build check found." },
   },
   build_unverified: {
     text: "The build was not checked after the last changes, so the preview may not work yet.",
-    note: BUILD_UNVERIFIED_NOTE,
+    replacesBuildNote: true,
     action: { kind: "send", label: "Check the build", message: "Check the build." },
   },
 };
 
+/** The last paragraph of a reply, about the build. */
+const BUILD_NOTE = /(?:^|\n\n)\*\*Build check:\*\*[^\n]*$/;
+
 /** The reason a run was refused or stopped is its reply's last paragraph, before a note about the build. */
 const splitReason = (content: string) => {
-  const paragraphs = content.split("\n\n");
-  const buildNote = paragraphs.length > 1 && paragraphs.at(-1)!.startsWith("**Build check:**") ? paragraphs.splice(-1) : [];
+  const [buildNote = ""] = BUILD_NOTE.exec(content) ?? [];
+  const paragraphs = content.replace(BUILD_NOTE, "").split("\n\n");
   const reason = paragraphs.pop() ?? "";
-  return { reason, rest: [...paragraphs, ...buildNote].join("\n\n") };
+  return { reason, rest: (paragraphs.join("\n\n") + buildNote).trim() };
 };
 
 /** A key's failure names the page to fix it on as a Markdown link, which is the card's button. */
@@ -90,8 +88,8 @@ export const endingCard = (
   if (message.status === "processing" || message.stuck) return null;
   const ending = endingOf(message) ?? (message.status === "cancelled" ? "stopped" : undefined);
   if (!ending || (ending === "build_unverified" && message.content.endsWith(BUILD_NOT_BUILT_NOTE))) return null;
-  const { text, note, action } = ROWS[ending];
-  if (text) return { text, rest: note ? content.replace(note, "").trim() : content, action };
+  const { text, replacesBuildNote, action } = ROWS[ending];
+  if (text) return { text, rest: replacesBuildNote ? content.replace(BUILD_NOTE, "") : content, action };
   const { reason, rest } = splitReason(content);
   return {
     text: !reason || reason === AGENT_FAILURE_MESSAGE ? CRASHED : reason.replace(KEY_LINK, ""),
