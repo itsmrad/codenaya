@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -23,7 +23,11 @@ const Body = ({ requestedId }: { requestedId?: string | null }) => createElement
 
 let root: Root;
 const render = () => act(async () => root.render(
-  createElement(ProjectIntegrationsProvider, { projectId: "p1" as Id<"projects">, children: createElement(OpenButton) }),
+  createElement(
+    ProjectIntegrationsProvider,
+    { projectId: "p1" as Id<"projects"> } as ComponentProps<typeof ProjectIntegrationsProvider>,
+    createElement(OpenButton),
+  ),
 ));
 const press = (button: Element | null | undefined) => act(async () => (button as HTMLElement).click());
 const dialog = () => document.querySelector('[role="dialog"]');
