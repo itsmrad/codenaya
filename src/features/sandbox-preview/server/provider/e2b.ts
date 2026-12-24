@@ -353,5 +353,6 @@ export const openUserE2bProvider = (connectionId: string, connection: UserE2bCon
 
 /** Throws unless E2B takes the key: one free, read-only request, before there is a connection to open. */
 export const testE2bKey = async (apiKey: string, opts: RequestOptions) => {
-  await createUserE2bProvider({ apiKey }).provider.list({ metadata: {}, limit: 1, ...opts });
+  // No `metadata`, not even an empty one: E2B refuses an empty filter with a 400.
+  await createUserE2bProvider({ apiKey }).provider.list({ limit: 1, ...opts });
 };

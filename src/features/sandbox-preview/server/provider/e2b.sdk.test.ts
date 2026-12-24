@@ -2,7 +2,7 @@ import { inspect } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { openUserE2bProvider } from "./e2b";
+import { openUserE2bProvider, testE2bKey } from "./e2b";
 import {
   type ConnectedProvider, type Sandbox, SandboxAccountBlockedError, SandboxConfigError, SandboxImageNotFoundError, SandboxKeyRejectedError,
   SandboxNotFoundError, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
@@ -282,6 +282,21 @@ describe("a user's account's failures, as the real E2B SDK reports them", () => 
     const queries = requests().map(({ url }) => decodeURIComponent(new URL(url).search));
     for (const query of queries) expect(query).toMatch(/state=running,paused/);
     expect(queries.map((query) => query.includes("nextToken=two"))).toEqual([false, true]);
+  });
+
+  it("never lists with an empty filter, which E2B refuses", async () => {
+    serve();
+    await testE2bKey(KEY, { requestTimeoutMs: 1_000 });
+    await open().list({ limit: 1 });
+    await open().listStarted();
+    await open().deleteSnapshot!("snap:1");
+    const lists = requests().filter(({ method }) => method === "GET").map(({ url }) => url.replace("https://api.e2b.app", ""));
+    expect(lists).toEqual([
+      "/v2/sandboxes?state=running&limit=1",
+      "/v2/sandboxes?metadata=codenayaConnection%3Dconn1&state=running&limit=1",
+      "/v2/sandboxes?metadata=codenayaConnection%3Dconn1&state=running,paused",
+      "/snapshots",
+    ]);
   });
 
   it("reports a snapshot that is already gone as not deleted", async () => {

@@ -132,10 +132,12 @@ beforeEach(async () => {
   intercept = () => {};
   vi.stubGlobal("fetch", async (input: Request | URL | string, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(input, init);
-    const { host, pathname } = new URL(request.url);
+    const { host, pathname, searchParams } = new URL(request.url);
     expect(host).toBe("api.e2b.app");
     const [route, key] = [`${request.method} ${pathname}`, request.headers.get("X-API-KEY")];
     requests.push({ route, key });
+    // As E2B does with a filter that has no pair in it.
+    if (searchParams.get("metadata") === "") return refusal(400, key);
     return intercept(route, key) ?? serve(route, key);
   });
   t = convexTest(schema, modules);
