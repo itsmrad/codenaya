@@ -1,5 +1,6 @@
 import type { TextMessage } from "@inngest/agent-kit";
 
+import type { OlderRequest } from "../../agent-memory";
 import { AGENT_FAILURE_MESSAGE, isFailedRunReply } from "../../failed-run-reply";
 
 export { AGENT_FAILURE_MESSAGE };
@@ -13,6 +14,12 @@ export const UNFINISHED_REPLY = "(This request was stopped or failed before it f
 
 /** Stands in for the reply that is being written, for the question asked beside its run (ADR 0021). */
 export const RUNNING_REPLY = "(Work on this request is going on right now, in another run. It has no reply yet.)";
+
+/** Opens the list of requests from before the turns a run reads whole. */
+export const OLDER_REQUESTS_NOTE =
+  "My older requests in this chat, oldest first, long ones cut short. Each is done, stopped or replaced by a later one: don't do them again. " +
+  "They are here only so you remember what I decided. Where two disagree, the later one counts.";
+export const OLDER_REQUESTS_REPLY = "Understood. I'll keep to those decisions and work only on what you ask next.";
 
 /** A message as `system.getRecentMessages` returns it. */
 interface StoredMessage {
@@ -40,17 +47,27 @@ const usableReply = ({ role, status, content }: StoredMessage) =>
  * is kept (a "continue" after a stopped first build needs it), but the model
  * never reads failure text as its own answer. A question asked beside a run is
  * left out without its answer: it is no work to go on with. Attached images are not resent.
+ * `older` requests come first, as one turn that says they are over.
  */
 export function priorTurns(
   messages: readonly StoredMessage[],
   currentMessageId: string,
+  older: readonly OlderRequest[] = [],
 ): TextMessage[] {
   const end = messages.findIndex((msg) => msg._id === currentMessageId);
   const earlier = end === -1 ? messages : messages.slice(0, end);
   // The last user message is the request itself, which the run sends separately.
   const before = earlier.slice(0, earlier.findLastIndex((msg) => msg.role === "user"));
 
-  return before.flatMap((asked, i): TextMessage[] => {
+  const memory: TextMessage[] = older.length === 0 ? [] : [
+    {
+      type: "text",
+      role: "user",
+      content: `${OLDER_REQUESTS_NOTE}\n\n${older.map(({ content, added }) => `- ${added ? "(added while you worked) " : ""}${content}`).join("\n")}`,
+    },
+    { type: "text", role: "assistant", content: OLDER_REQUESTS_REPLY },
+  ];
+  return [...memory, ...before.flatMap((asked, i): TextMessage[] => {
     if (asked.role !== "user" || asked.steeredInto) return [];
     const reply = before[i + 1];
     const usable = reply !== undefined && usableReply(reply);
@@ -62,5 +79,5 @@ export function priorTurns(
       { type: "text", role: "user", content: [asked, ...steers].map(({ content }) => content.trim() || "(images only)").join("\n\n") },
       { type: "text", role: "assistant", content: usable ? reply.content : unfinished },
     ];
-  });
+  })];
 }

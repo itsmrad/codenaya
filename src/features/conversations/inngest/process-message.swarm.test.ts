@@ -61,6 +61,7 @@ import { drive, text, toolCall } from "./process-message.driver";
 let swarmEnabled: boolean;
 let projectFiles: Array<Record<string, unknown>>;
 let recentMessages: Array<Record<string, unknown>>;
+let stoppedTasks: Array<Record<string, unknown>>;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => ({ title: "Existing chat" }),
@@ -71,6 +72,7 @@ const QUERIES: Record<string, () => unknown> = {
   "files:getBuildFiles": () => [],
   "system:getEnvVarsForSandbox": () => [],
   "system:getProjectSkills": () => [],
+  "agentTasks:listStopped": () => stoppedTasks,
   "swarm:getSwarmSettings": () => ({ enabled: swarmEnabled, platformMaxDepth: 2 }),
 };
 
@@ -124,6 +126,7 @@ beforeEach(() => {
   swarmEnabled = true;
   projectFiles = [];
   recentMessages = [];
+  stoppedTasks = [];
   vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
   mocks.mutation.mockImplementation(async (ref, args) => MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
@@ -376,6 +379,45 @@ describe("processMessage swarm mode", () => {
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
   });
 
+  const STOPPED_NAV = {
+    taskId: "nav", title: "Navigation",
+    steps: [{ id: "w", kind: "tool", tool: "writeFiles", targets: ["src/components/nav.tsx"], status: "done", startedAt: 1 }],
+  };
+
+  it.each([
+    ["returned", { status: "unfinished", summary: "Unfinished: The reply has already ended.", writtenPaths: ["src/components/nav.css"] }, "src/components/nav.css, src/components/nav.tsx"],
+    ["timed out", TIMED_OUT, "src/components/nav.tsx"],
+  ])("tells the agent to leave out a part the user stopped, whose worker %s", async (_, result, files) => {
+    stoppedTasks = [STOPPED_NAV];
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built the pages.") },
+    ], [DONE, result]);
+
+    const [report] = toolResults(outcome.inferenceBodies);
+    const nav = report.slice(report.indexOf("## nav"), report.indexOf("Integrate now"));
+    expect(nav).toContain(`## nav: Navigation (stopped by the user)\nFiles written: ${files}\n`);
+    expect(nav).toContain("Do NOT build or finish that part yourself.");
+    expect(nav).not.toMatch(/Finish (it|the rest) yourself/);
+    expect(report).toContain("## pages: Pages (done)");
+  });
+
+  it("names the helpers the user stopped under a lead that finished", async () => {
+    stoppedTasks = [{ taskId: "pages/menu", title: "Menu page", steps: [] }];
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ], [DONE, NAV_DONE]);
+    const [report] = toolResults(outcome.inferenceBodies);
+    expect(report).toContain("## pages: Pages (done)");
+    expect(report).toContain("The user stopped its helpers for: Menu page. Do NOT build");
+  });
+
+  it("doesn't ask for the stopped parts when no worker wrote anything", async () => {
+    stoppedTasks = [{ ...STOPPED_NAV, steps: [] }];
+    const outcome = await swarm([{ data: toolCall("delegateTasks", PLAN) }, { data: text("Nothing was built.") }],
+      [{ status: "error", summary: "Failed.", writtenPaths: [] }, { status: "error", summary: "The swarm or task has ended.", writtenPaths: [] }]);
+    expect(toolResults(outcome.inferenceBodies)[0]).toMatch(/^Error: No worker wrote any files; build these tasks yourself, except what the user stopped\./);
+  });
+
   it("refuses a plan under a user-locked folder before creating tasks, so the model can re-plan", async () => {
     projectFiles = [{ _id: "d1", name: "src", type: "folder", locked: true }];
     const outcome = await swarm([
@@ -472,6 +514,14 @@ describe("processMessage swarm mode", () => {
     expect(swarmSoloReason(steps)).toBe("a small edit");
     expect(swarmHeader([], 0, 5000, swarmSoloReason(steps))).toBe("Swarm · Built solo: a small edit · 0:05");
     expect(forcedRequests(outcome.inferenceBodies)).toEqual([]);
+  });
+
+  it("keeps an edit that points at a file with @ solo: the note about it is not judged", async () => {
+    const outcome = await swarm([{ data: text("Done.") }], [], undefined, "Change the title in @src/App.tsx to Hello");
+
+    expect(JSON.stringify(outcome.inferenceBodies[0])).toContain("The user pointed at these project files");
+    const steps = mutationArgs("system:upsertMessageSteps").flatMap(({ steps }) => steps as AgentStep[]);
+    expect(swarmSoloReason(steps)).toBe("a small edit");
   });
 
   it("keeps a tiny follow-up to a completed reply solo", async () => {

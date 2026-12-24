@@ -20,6 +20,7 @@ import { AGENT_MESSAGE_RATE_LIMIT, checkRateLimit, resetRateLimits } from "@/lib
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
+import { withMentionNote } from "../file-mentions";
 import { STEER_NOTE } from "../inngest/constants";
 import { RUNNING_REPLY } from "../inngest/lib/conversation-history";
 import { drive, text, toolCall } from "../inngest/process-message.driver";
@@ -215,6 +216,17 @@ describe("a message added to the run", () => {
     const response = await sendMessage(post({ conversationId: chatId, message: `ghp_${"a1B2".repeat(9)}`, model: MODEL, delivery: "steer" }));
     expect(response.status).toBe(422);
     expect(await waiting()).toEqual([]);
+  });
+
+  it("tells the agent which files were pointed at, in the request and in what was added", async () => {
+    await send("Fix @src/App.tsx");
+    await add("And @src/main.tsx");
+    const [[asked, added]] = told(await run(answer)) as string[][];
+    expect(asked).toBe(withMentionNote("Fix @src/App.tsx"));
+    expect(added).toBe(withMentionNote(`${STEER_NOTE}\n\nAnd @src/main.tsx`));
+    expect(added).toContain('"src/main.tsx"');
+    // The chat keeps what the user wrote.
+    expect((await messages())[0].content).toBe("Fix @src/App.tsx");
   });
 
   it("goes on without it when the read fails, and reads it next turn", async () => {

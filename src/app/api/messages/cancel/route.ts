@@ -5,6 +5,7 @@ import { parseJsonBody } from "@/lib/parse-json-body";
 
 import { convex } from "@/lib/convex-client";
 import { dispatchCancelMessage, markMessageCancelled } from "@/lib/message-processor";
+import { startAfterStop } from "@/features/bots/server/stop-bot-runs";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -106,6 +107,8 @@ export async function POST(request: Request) {
   } finally {
     await Promise.all(cancelledIds.map((messageId) => dispatchCancelMessage({ messageId })));
   }
+  // After a bot's run: what waited for it. After a person's own the queue is paused.
+  await startAfterStop({ internalKey, projectId: project._id });
 
   return NextResponse.json({
     undoCheckpointId,

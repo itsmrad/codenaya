@@ -42,6 +42,7 @@ import {
   BOT_TOOLS,
   MAX_OWN_KEY_TOKENS_PER_RUN,
   MAX_RUNS_PER_BOT_PER_DAY,
+  READ_TOOLS,
   SAVE_NOTES_TOOL,
   validateBot,
 } from "../limits";
@@ -143,7 +144,7 @@ function useGoneModel({ keyId, modelId }: BotForm["model"]) {
   return listed ? null : `Unavailable model: ${modelId}`;
 }
 
-const READ_TOOLS = ["listFiles", "readFiles", "searchFiles"];
+
 const TOOL_LABELS: Record<string, string> = {
   listFiles: "List files",
   readFiles: "Read files",
@@ -156,7 +157,7 @@ const TOOL_LABELS: Record<string, string> = {
   renameFile: "Rename files and folders",
   deleteFiles: "Delete files and folders",
 };
-const toolOptions = (names: string[]) => names.map((value) => ({ value, label: TOOL_LABELS[value] ?? value }));
+const toolOptions = (names: readonly string[]) => names.map((value) => ({ value, label: TOOL_LABELS[value] ?? value }));
 
 export const BotEditorForm = ({
   target,

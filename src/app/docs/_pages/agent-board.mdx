@@ -14,15 +14,24 @@ During a Swarm run the board appears in the chat. For a larger view, choose **Ag
 | **Running** | A worker is on it. The clock shows for how long. |
 | **Done** | The worker finished and checked its part. |
 | **Error** | The worker could not finish. The first agent decides what to do about it. |
+| **Stopped** | You stopped this worker. |
 | **Cancelled** | The run was stopped. |
 
-Open a row to see the files that the worker touched and the result of its own check. Click a file to open it.
+Open a row to see the task the worker was given, the files that are its own, what it did and the result of its own check. In the chat, click a file to open it.
 
 If the board says that the work was **Built solo**, the job was too small to split, and one agent did it.
 
+## Stop one worker
+
+While the run goes on, open the row of a queued or running worker and choose **Stop this helper**. The step it is on still finishes, then the worker ends. If it leads other workers, they stop too. Files it already wrote stay. The first agent is told to leave that part out and only to keep the app working.
+
+## Repeat or correct one part
+
+When the run is over, open a worker's row and choose **Repeat or correct**. Say what should change, or leave the field empty to repeat the part as it was. This sends a **Build** message in the same chat and uses credits like any other message. The agent is asked to change only that part's files, but it can change others if the app needs it.
+
 ## What you can't do here
 
-You can't choose the workers, change their tasks or stop only one of them. Stop the whole run, or send a message with **Add to this work**.
+You can't choose the workers or change a task while its worker is on it. Stop that worker, or send a message with **Add to this work**.
 
 There are at most {MAX_SWARM_TASKS} tasks. For a longer list, send several messages.
 

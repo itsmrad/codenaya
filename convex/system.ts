@@ -19,7 +19,8 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
-import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
+import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -49,7 +50,7 @@ import {
   withoutContent,
   writeFileContent,
 } from "./fileContents";
-import { withoutPrivateFiles } from "./projectTransfer";
+import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -185,8 +186,8 @@ export const updateMessageContent = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     const botRun = await runOfMessage(ctx, message._id);
-    // Nor does anything wait for an answer beside the run (ADR 0021).
-    const queueWaits = !botRun && !message.aside;
+    // Nothing waits for an answer beside a run (ADR 0021).
+    const queueWaits = !message.aside;
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
     if (message.status !== "processing") return queueWaits && (await queueGoesOn(ctx, message.projectId));
@@ -872,6 +873,8 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
+      // Older checkpoints can have its folder under another name (ADR 0022).
+      folderRepo: project.folderRepo !== undefined,
       runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
@@ -923,8 +926,14 @@ export const getCheckpointFilesWithUrls = query({
       .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpoint._id))
       .take(MAX_CHECKPOINT_FILES + 1);
     if (rows.length > MAX_CHECKPOINT_FILES) throw appError("LIMIT_EXCEEDED", "Checkpoint too large to transfer");
+    // A second repository's files never go to the project's own one (ADR 0022).
+    const link = (await ctx.db.get("projects", args.projectId))?.folderRepo;
+    const files = link
+      ? await ctx.db.query("files").withIndex("by_project", (q) => q.eq("projectId", args.projectId)).take(MAX_PROJECT_FILES)
+      : [];
+    const folder = link && folderRepoPath(files, link);
     return await Promise.all(
-      withoutPrivateFiles(rows).map(async ({ path, type, content, storageId }) => ({
+      withoutPrivateFiles(folder ? rows.filter(({ path }) => !isInside(path, folder)) : rows).map(async ({ path, type, content, storageId }) => ({
         path,
         type,
         content,
