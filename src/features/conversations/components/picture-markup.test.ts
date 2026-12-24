@@ -65,6 +65,8 @@ beforeEach(async () => {
   await act(async () => root.render(createElement(Box)));
   await attach("shot.png");
   await click("Mark up shot.png");
+  // It loads on demand.
+  await act(() => vi.waitFor(() => expect(query("[role=dialog] img")).not.toBeNull()));
   await act(async () => void query("[role=dialog] img")!.dispatchEvent(new Event("load")));
 });
 afterEach(async () => {
