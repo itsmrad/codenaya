@@ -6,6 +6,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { recordRunStarted } from "./activationEvents";
 import { closeRun, finishRun, refuseHandoff, runOfMessage, stoppedRunValidator, stoppedRunsValidator } from "./botRunEnd";
 import { getOwnedBot } from "./bots";
+import { MAX_CHECKPOINT_FILES } from "./checkpoints";
 import { creditsOfRun } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -94,6 +95,8 @@ export const admitBotRun = mutation({
     trigger: v.optional(botRunTriggerValidator),
     /** The run handing work to this one; it must have asked for this bot. */
     parentRunId: v.optional(v.id("botRuns")),
+    /** Only by hand: the bot reads and changes nothing. */
+    trial: v.optional(v.literal(true)),
   },
   returns: v.union(
     schema.tables.botRuns.validator.pick("status", "stoppedBy", "error", "reservedCredits").extend({
@@ -111,6 +114,7 @@ export const admitBotRun = mutation({
         v.literal("bot_disabled"),
         v.literal("project_archived"),
         v.literal("schedule_off"),
+        v.literal("nothing_changed"),
         v.literal("handoff_not_allowed"),
         v.literal("handoff_paused"),
         v.literal("newer_message"),
@@ -126,7 +130,7 @@ export const admitBotRun = mutation({
       message: v.string(),
     }),
   ),
-  handler: async (ctx, { internalKey, ownerId, dedupeKey, trigger, parentRunId, ...args }) => {
+  handler: async (ctx, { internalKey, ownerId, dedupeKey, trigger, parentRunId, trial, ...args }) => {
     validateInternalKey(internalKey);
     const { bot, project } = await getOwnedBot(ctx, args.botId, ownerId);
     const botId = bot._id;
@@ -180,6 +184,10 @@ export const admitBotRun = mutation({
     if (await goingOn(ctx, bot.projectId).first()) return refuse(parent ? "newer_message" : "project_busy");
     if (parent && (await userWroteSince(ctx, parent))) return refuse("newer_message");
 
+    // The check before a scheduled run: no model, so a skip costs nothing.
+    const files = bot.schedule?.onlyIfChanged ? await filesState(ctx, bot.projectId) : undefined;
+    if (trigger === "schedule" && files !== undefined && (await sawFiles(ctx, bot, files))) return refuse("nothing_changed");
+
     // Only runs that started count. Nothing is missed: this bot has no run in
     // progress (checked above), and one that ended can't start any more.
     const now = Date.now();
@@ -207,6 +215,8 @@ export const admitBotRun = mutation({
       depth,
       status: "running",
       reservedCredits: bot.creditsPerRun,
+      ...(trial ? { trial } : {}),
+      ...(files !== undefined ? { filesState: files } : {}),
     });
     if (parent?.handoff) await ctx.db.patch("botRuns", parent._id, { handoff: { ...parent.handoff, status: "started", runId } });
     // A starter that dies before the run has a message would block the project for good.
@@ -217,6 +227,35 @@ export const admitBotRun = mutation({
     };
   },
 });
+
+/**
+ * Tells two states of a project's files apart: every change writes `updatedAt`,
+ * except a deletion, which changes the count. Undefined for a project too big to look through.
+ */
+async function filesState(ctx: MutationCtx, projectId: Id<"projects">) {
+  const files = await ctx.db
+    .query("files")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .take(MAX_CHECKPOINT_FILES + 1);
+  if (files.length > MAX_CHECKPOINT_FILES) return undefined;
+  return `${files.length}:${files.reduce((latest, { updatedAt }) => Math.max(latest, updatedAt), 0)}`;
+}
+
+/**
+ * Whether the bot's last run completed on these files, with the bot as it is now.
+ * Files are compared with how that run found them, so nothing changed meanwhile
+ * is missed; a run that changed some itself is followed by one more.
+ */
+async function sawFiles(ctx: MutationCtx, bot: Doc<"bots">, files: string) {
+  const runs = await ctx.db
+    .query("botRuns")
+    .withIndex("by_botId_and_startedAt", (q) => q.eq("botId", bot._id).gt("startedAt", 0))
+    .order("desc")
+    // Past a few trials.
+    .take(5);
+  const last = runs.find(({ trial }) => !trial);
+  return last?.status === "completed" && last.filesState === files && last._creationTime >= bot.updatedAt;
+}
 
 /** Fails a run that still has no message `RUN_START_TIMEOUT_MS` after its admission. */
 export const closeUnstarted = internalMutation({
@@ -247,7 +286,7 @@ export const openRun = mutation({
     const conversationId = await ctx.db.insert("conversations", {
       projectId, botId, title: botName, updatedAt: Date.now(),
     });
-    await ctx.db.insert("messages", { conversationId, projectId, role: "user", content: `Run "${botName}"` });
+    await ctx.db.insert("messages", { conversationId, projectId, role: "user", content: `${run.trial ? "Try" : "Run"} "${botName}"` });
     const messageId = await ctx.db.insert("messages", {
       conversationId, projectId, role: "assistant", content: "", status: "processing", runModel,
     });

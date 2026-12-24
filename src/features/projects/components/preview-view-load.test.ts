@@ -21,6 +21,7 @@ vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({
 }));
 vi.mock("../hooks/use-files", () => ({ useFilesWithContent: () => mocks.files }));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
+vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => true }));
 // Lays out by measuring, which this DOM can't.
 vi.mock("allotment", () => {
   const Box = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
@@ -139,6 +140,55 @@ it("drops a clear wait when the frame reloads", async () => {
   await act(async () => document.querySelector('[aria-label="Refresh page"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   await act(async () => vi.advanceTimersByTime(5000));
   expect(mocks.toast.error).not.toHaveBeenCalled();
+});
+
+it("listens to the app's console only while its tab is open, and starts over on a new page", async () => {
+  await render("https://app.example");
+  // Past the reload that follows a start.
+  await act(async () => vi.advanceTimersByTime(2500));
+  const app = { postMessage: vi.fn() };
+  Object.defineProperty(document.querySelector("iframe")!, "contentWindow", { value: app });
+  const says = (fields: object, origin = "https://app.example") => act(async () => {
+    const event = new MessageEvent("message", { data: { source: "codenaya-preview", version: 1, ...fields }, origin });
+    Object.defineProperty(event, "source", { value: app });
+    window.dispatchEvent(event);
+  });
+  const logs = (text: string) => ({
+    kind: "inspect", messages: { entries: [{ level: "log", text }], skipped: 0 }, requests: { entries: [], skipped: 0 },
+  });
+  const sent = () => app.postMessage.mock.calls.map(([message, target]) => [message.kind, target]);
+  const press = (name: string) => act(async () => {
+    const found = [...document.querySelectorAll("button")].find((one) => one.textContent === name || one.getAttribute("aria-label") === name)!;
+    found.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    found.click();
+  });
+
+  await press("Toggle terminal");
+  await loadFrame();
+  expect(sent().some(([kind]) => kind.startsWith("inspect"))).toBe(false);
+  await press("Console");
+  expect(sent().at(-1)).toEqual(["inspect:on", "https://app.example"]);
+
+  // A sandbox started before the app could report never answers.
+  await act(async () => vi.advanceTimersByTime(3000));
+  expect(document.body.textContent).toContain("This preview can't report its messages. Restart the preview.");
+
+  await says(logs("from elsewhere"), "https://evil.example");
+  expect(document.body.textContent).not.toContain("from elsewhere");
+  await says(logs("hello from the app"));
+  expect(document.body.textContent).toContain("hello from the app");
+
+  app.postMessage.mockClear();
+  await says({ kind: "page", message: "" });
+  expect(document.body.textContent).not.toContain("hello from the app");
+  expect(sent()).toEqual([["inspect:on", "https://app.example"]]);
+
+  await says(logs("kept while hidden"));
+  await press("Hide logs");
+  expect(sent().at(-1)).toEqual(["inspect:off", "https://app.example"]);
+  await press("Toggle terminal");
+  await press("Console");
+  expect(document.body.textContent).toContain("kept while hidden");
 });
 
 describe("holding the preview during a first build", () => {

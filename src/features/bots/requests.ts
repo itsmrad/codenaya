@@ -20,19 +20,19 @@ export const requestError = async (error: unknown) => (await failure(error)).err
 const ALREADY_RAN = "Your earlier press had already started a run, and it has ended. Try again to start a new one.";
 
 /**
- * The Run button of one bot. A press has one request id, and it is sent again
+ * The Run button of one bot, or with `trial` its Try button. A press has one request id, and it is sent again
  * only while the run may exist unseen: after no answer, or one without a code.
  * Every code means the run is over or none was written. Resolves with what to
  * tell the owner, or null when a run started. `endedRunId` is the bot's last run
  * if it was over at the press, so the route answering with it started nothing.
  */
-export function createRunPress(botId: string, newId: () => string = () => crypto.randomUUID()) {
+export function createRunPress(botId: string, newId: () => string = () => crypto.randomUUID(), trial = false) {
   let requestId: string | undefined;
   return async (endedRunId?: string): Promise<string | null> => {
     requestId ??= newId();
     try {
       const { runId } = await ky
-        .post(`/api/bots/${botId}/run`, { json: { requestId }, timeout: TIMEOUT })
+        .post(`/api/bots/${botId}/run`, { json: { requestId, ...(trial ? { trial } : {}) }, timeout: TIMEOUT })
         .json<{ runId: string }>();
       requestId = undefined;
       return runId === endedRunId ? ALREADY_RAN : null;
@@ -43,6 +43,10 @@ export function createRunPress(botId: string, newId: () => string = () => crypto
     }
   };
 }
+
+/** Gives the bot a web address, or the one it has a new secret. Resolves with the secret, which no later call returns. */
+export const makeHookSecret = async (botId: string, kind: "bearer" | "signature") =>
+  (await ky.put(`/api/bots/${botId}/hook`, { json: { kind }, timeout: TIMEOUT }).json<{ secret: string }>()).secret;
 
 export const stopBotRun = (runId: string) =>
   ky.post("/api/bots/stop", { json: { scope: "run", runId }, timeout: TIMEOUT });
