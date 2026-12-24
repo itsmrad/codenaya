@@ -309,6 +309,20 @@ export const GITHUB_PULL_REQUEST_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Comparing with GitHub reads the whole tree and downloads each image to hash it. */
+export const GITHUB_CHANGES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-changes",
+  limit: 15,
+  windowMs: 60_000,
+};
+
+/** One request to GitHub per page of commits, or per commit opened. */
+export const GITHUB_COMMITS_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-commits",
+  limit: 30,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",

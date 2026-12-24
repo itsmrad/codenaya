@@ -5,6 +5,9 @@ export const GITHUB_NOT_LINKED = "GITHUB_NOT_LINKED";
 /** Where a GitHub push goes when the linked branch moved outside Codenaya (#343). */
 export const GITHUB_SYNC_BRANCH = "codenaya-sync";
 
+/** How many changed files are listed to pick from, and how many one push can name. */
+export const MAX_PICKED_FILES = 200;
+
 /** Error code of a pull when both GitHub and the project changed since the last sync (#343). */
 export const GITHUB_SYNC_CONFLICT = "GITHUB_SYNC_CONFLICT";
 
