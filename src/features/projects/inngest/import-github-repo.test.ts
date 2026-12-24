@@ -35,7 +35,7 @@ import { asOnFailureReceives } from "./sdk-error.test-utils";
 import { MAX_IMPORT_BYTES } from "../server/github-archive";
 import { userError } from "../server/user-error";
 
-type Entry = { path: string; body?: string; type?: "File" | "Directory"; size?: number };
+type Entry = { path: string; body?: string | Buffer; type?: "File" | "Directory"; size?: number };
 
 // A gzipped tarball shaped like GitHub's: everything under "<owner>-<repo>-<sha>/".
 // `size` overrides the header size, to claim a big file without writing one.
@@ -384,6 +384,22 @@ describe("importGithubRepo", () => {
     });
 
     await expect(runJob()).rejects.toThrow("transient");
+  });
+
+  it("stores a non-UTF-8 file as binary instead of replacing invalid bytes", async () => {
+    fetchMock.mockImplementation(async (input: string | Request) =>
+      input instanceof Request
+        ? Response.json({ storageId: "storage_1" })
+        : new Response(tarball([{ path: "notes.txt", body: Buffer.from([0x63, 0x61, 0x66, 0xe9]) }]))
+    );
+    mocks.mutation.mockImplementation(async (_fn, args) =>
+      args.name ? `id:${args.name}` : args.projectId ? { deleted: 0, done: true } : "https://upload.example/"
+    );
+
+    await runJob();
+
+    expect(created("notes.txt")[0][1]).toMatchObject({ storageId: "storage_1" });
+    expect(created("notes.txt")[0][1]).not.toHaveProperty("content");
   });
 
   it("uploads a binary file to storage instead of writing it as text", async () => {

@@ -17,6 +17,7 @@ import {
   MAX_SKIPPED_FILES_LISTED,
 } from "@/features/projects/constants";
 import { planSeedTree, type SeedFile } from "@/features/templates/seed-files";
+import { textFromUtf8Bytes } from "@/features/projects/utf8-text";
 
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -168,7 +169,8 @@ export const importGithubRepo = inngest.createFunction(
         const { name, parentPath } = splitPath(file.path);
         const parentId = parentPath ? folderIdMap[parentPath] : undefined;
 
-        if (await isBinaryFile(buffer)) {
+        const text = (await isBinaryFile(buffer)) ? null : textFromUtf8Bytes(buffer);
+        if (text === null) {
           let storageId: Id<"_storage">;
           try {
             storageId = await uploadBlobWithRetry(internalKey, buffer, uploadBudget);
@@ -185,13 +187,10 @@ export const importGithubRepo = inngest.createFunction(
             storageId,
             parentId,
           });
+        } else if (Buffer.byteLength(text) > MAX_TEXT_FILE_BYTES) {
+          skipped.push(file.path);
         } else {
-          const content = buffer.toString("utf-8");
-          if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) {
-            skipped.push(file.path);
-          } else {
-            textFiles.push({ path: file.path, content });
-          }
+          textFiles.push({ path: file.path, content: text });
         }
       }
 
