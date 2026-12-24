@@ -1,33 +1,26 @@
 "use client";
 
+import { useQuery } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { useFilesWithContent } from "@/features/projects/hooks/use-files";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { api } from "../../../../convex/_generated/api";
 
 import { FileEditor } from "./file-editor";
 import { parseTable, TABLE_ROW_CAP } from "./parse-table";
-import { isHttpUrl, previewKind, tableDelimiter } from "./preview-kind";
+import { isHttpUrl, previewKind, tableDelimiter, UNDISPLAYABLE } from "./preview-kind";
 import type { EditorSession } from "../editor-session";
 
-const UNDISPLAYABLE =
-  "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.";
-
-const storageUrlFor = (
-  files: { _id: string; storageUrl: string | null }[] | undefined,
-  fileId: string,
-) => {
-  const url = files?.find((file) => file._id === fileId)?.storageUrl ?? null;
-  return url && isHttpUrl(url) ? url : null;
-};
+const svgDataUrl = (content: string) =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`;
 
 const ImagePreview = ({ src, name }: { src: string; name: string }) => {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 overflow-auto p-4">
       {/* Project pictures are untrusted, so they stay in an img and never become inline SVG or HTML. */}
-      {/* eslint-disable-next-line @next/next/no-img-element -- storage and blob URLs, not a Next asset */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- storage and data URLs, not a Next asset */}
       <img
         src={src}
         alt={name}
@@ -46,58 +39,21 @@ const ImagePreview = ({ src, name }: { src: string; name: string }) => {
   );
 };
 
-const PdfPreview = ({ url, name }: { url: string; name: string }) => {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+const DownloadLink = ({ url, name }: { url: string; name: string }) => (
+  <a className="text-sm underline" href={url} download={name} rel="noreferrer">
+    Download {name}
+  </a>
+);
 
-  useEffect(() => {
-    let objectUrl: string | undefined;
-    let cancelled = false;
-    setSrc(null);
-    setFailed(false);
-    fetch(url)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("fetch");
-        const blob = await response.blob();
-        const pdf = blob.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" });
-        objectUrl = URL.createObjectURL(pdf);
-        if (!cancelled) setSrc(objectUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [url]);
-
-  if (failed) {
-    return (
-      <div className="flex size-full flex-col items-center justify-center gap-2.5 p-4 text-center">
-        <p className="text-sm">This PDF could not be shown.</p>
-        <a className="text-sm underline" href={url} download={name} rel="noreferrer">
-          Download {name}
-        </a>
-      </div>
-    );
-  }
-
-  if (!src) {
-    return <p className="p-4 text-sm text-muted-foreground">Loading PDF…</p>;
-  }
-
-  return (
-    <div className="flex size-full flex-col">
-      <div className="flex justify-end border-b px-3 py-1.5">
-        <a className="text-sm underline" href={url} download={name} rel="noreferrer">
-          Download
-        </a>
-      </div>
-      <iframe title={name} src={src} className="min-h-0 w-full flex-1 border-0" />
+const PdfPreview = ({ url, name }: { url: string; name: string }) => (
+  <div className="flex size-full flex-col">
+    <div className="flex justify-end border-b px-3 py-1.5">
+      <DownloadLink url={url} name={name} />
     </div>
-  );
-};
+    {/* CSP is only frame-ancestors 'none', so a blob: or https frame is allowed. The download stays visible if the frame is empty. */}
+    <iframe title={name} src={url} className="min-h-0 w-full flex-1 border-0" />
+  </div>
+);
 
 const TablePreview = ({
   file,
@@ -170,9 +126,44 @@ const TablePreview = ({
   );
 };
 
+const SvgPreview = ({
+  file,
+  src,
+  sessions,
+}: {
+  file: { _id: Id<"files">; name: string; content?: string };
+  src: string;
+  sessions: Map<Id<"files">, EditorSession>;
+}) => {
+  const [source, setSource] = useState(false);
+  if (source && file.content != null) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex justify-end border-b px-3 py-1.5">
+          <Button size="sm" variant="outline" onClick={() => setSource(false)}>Show picture</Button>
+        </div>
+        <div className="min-h-0 flex-1">
+          <FileEditor file={file} sessions={sessions} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {file.content != null && (
+        <div className="flex justify-end border-b px-3 py-1.5">
+          <Button size="sm" variant="outline" onClick={() => setSource(true)}>Show source</Button>
+        </div>
+      )}
+      <div className="min-h-0 flex-1">
+        <ImagePreview src={src} name={file.name} />
+      </div>
+    </div>
+  );
+};
+
 export const FilePreview = ({
   file,
-  projectId,
   sessions,
 }: {
   file: {
@@ -181,29 +172,20 @@ export const FilePreview = ({
     content?: string;
     storageId?: string;
   };
-  projectId: Id<"projects">;
   sessions: Map<Id<"files">, EditorSession>;
 }) => {
   const kind = previewKind(file.name);
-  const files = useFilesWithContent(file.storageId ? projectId : null);
-  const storedUrl = storageUrlFor(files, file._id);
-  const [binaryText, setBinaryText] = useState<string | null>(null);
-  const svgSrc = useMemo(() => {
-    if (file.storageId || !file.name.toLowerCase().endsWith(".svg") || file.content == null) return null;
-    return URL.createObjectURL(new Blob([file.content], { type: "image/svg+xml" }));
-  }, [file.content, file.name, file.storageId]);
-
-  useEffect(() => () => {
-    if (svgSrc) URL.revokeObjectURL(svgSrc);
-  }, [svgSrc]);
+  const storedUrl = useQuery(
+    api.files.getFileStorageUrl,
+    file.storageId ? { id: file._id } : "skip",
+  );
+  const url = storedUrl && isHttpUrl(storedUrl) ? storedUrl : null;
+  const [binaryText, setBinaryText] = useState<string | "error" | null>(null);
 
   useEffect(() => {
-    if (kind !== "table" || !file.storageId || !storedUrl) {
-      setBinaryText(null);
-      return;
-    }
+    if (kind !== "table" || !file.storageId || !url) return;
     let cancelled = false;
-    fetch(storedUrl)
+    fetch(url)
       .then((response) => {
         if (!response.ok) throw new Error("fetch");
         return response.text();
@@ -212,41 +194,54 @@ export const FilePreview = ({
         if (!cancelled) setBinaryText(text);
       })
       .catch(() => {
-        if (!cancelled) setBinaryText(null);
+        if (!cancelled) setBinaryText("error");
       });
     return () => {
       cancelled = true;
     };
-  }, [kind, file.storageId, storedUrl]);
+  }, [kind, file.storageId, url]);
+
+  if (file.storageId && storedUrl === undefined) {
+    return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
+  }
 
   if (kind === "image") {
-    const src = storedUrl ?? svgSrc;
+    const src = url ?? (file.content != null && file.name.toLowerCase().endsWith(".svg")
+      ? svgDataUrl(file.content)
+      : null);
     if (!src) return <Undisplayable />;
+    if (file.name.toLowerCase().endsWith(".svg")) {
+      return <SvgPreview file={file} src={src} sessions={sessions} />;
+    }
     return <ImagePreview src={src} name={file.name} />;
   }
 
   if (kind === "pdf") {
-    if (!storedUrl) return <Undisplayable />;
-    return <PdfPreview url={storedUrl} name={file.name} />;
+    if (!url) return <Undisplayable />;
+    return <PdfPreview url={url} name={file.name} />;
   }
 
   if (kind === "table") {
-    const text = file.storageId ? binaryText : (file.content ?? "");
-    if (file.storageId && text == null) {
-      return storedUrl
-        ? <p className="p-4 text-sm text-muted-foreground">Loading table…</p>
-        : <Undisplayable />;
+    if (file.storageId) {
+      if (!url || binaryText === "error") {
+        return <Undisplayable url={url} name={file.name} />;
+      }
+      if (binaryText == null) {
+        return <p className="p-4 text-sm text-muted-foreground">Loading table…</p>;
+      }
+      return <TablePreview file={file} text={binaryText} sessions={sessions} />;
     }
-    return <TablePreview file={file} text={text ?? ""} sessions={sessions} />;
+    return <TablePreview file={file} text={file.content ?? ""} sessions={sessions} />;
   }
 
   return <Undisplayable />;
 };
 
-const Undisplayable = () => (
+const Undisplayable = ({ url, name }: { url?: string | null; name?: string }) => (
   <div className="size-full flex items-center justify-center">
     <div className="flex flex-col items-center gap-2.5 max-w-md text-center">
       <p className="text-sm">{UNDISPLAYABLE}</p>
+      {url && name && <DownloadLink url={url} name={name} />}
     </div>
   </div>
 );

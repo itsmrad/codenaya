@@ -1,8 +1,10 @@
+"use client";
+
 import { useFile } from "@/features/projects/hooks/use-files";
 
 import { FileEditor } from "./file-editor";
 import { FilePreview } from "./file-preview";
-import { previewKind } from "./preview-kind";
+import { previewKind, UNDISPLAYABLE } from "./preview-kind";
 import { getProjectSessions } from "../editor-session";
 import { EditorEmptyState } from "./editor-empty-state";
 import { useEditor } from "../hooks/use-editor";
@@ -10,9 +12,6 @@ import { TopNavigation } from "./top-navigation";
 import { FileBreadcrumbs } from "./file-breadcrumbs";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { AlertTriangleIcon } from "lucide-react";
-
-const UNDISPLAYABLE =
-  "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.";
 
 export const EditorView = ({ projectId }: { projectId: Id<"projects"> }) => {
   const { activeTabId } = useEditor(projectId);
@@ -39,7 +38,7 @@ export const EditorView = ({ projectId }: { projectId: Id<"projects"> }) => {
           <FileEditor key={activeFile._id} file={activeFile} sessions={sessions} />
         )}
         {showPreview && activeFile && (
-          <FilePreview key={activeFile._id} file={activeFile} projectId={projectId} sessions={sessions} />
+          <FilePreview key={activeFile._id} file={activeFile} sessions={sessions} />
         )}
         {isActiveFileBinary && (
           <div className="size-full flex items-center justify-center">

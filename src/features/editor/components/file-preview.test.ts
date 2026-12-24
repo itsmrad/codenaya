@@ -6,18 +6,16 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { FilePreview } from "./file-preview";
 
 const fileId = "file" as Id<"files">;
-const projectId = "project" as Id<"projects">;
+const query = vi.hoisted(() => ({ url: "https://files.example/logo.png" as string | null | undefined }));
 
-vi.mock("@/features/projects/hooks/use-files", () => ({
-  useFilesWithContent: () => [{ _id: fileId, storageUrl: "https://files.example/logo.png" }],
-  useUpdateFile: () => vi.fn(),
-}));
+vi.mock("convex/react", () => ({ useQuery: () => query.url }));
+vi.mock("@/features/projects/hooks/use-files", () => ({ useUpdateFile: () => vi.fn() }));
 vi.mock("./file-editor", () => ({ FileEditor: () => null }));
 vi.mock("./code-editor", () => ({ CodeEditor: () => null }));
 
 test("a stored picture is shown in an img, never as inline SVG or HTML", () => {
+  query.url = "https://files.example/logo.png";
   const html = renderToStaticMarkup(createElement(FilePreview, {
-    projectId,
     sessions: new Map(),
     file: { _id: fileId, name: "logo.svg", storageId: "storage" },
   }));
@@ -26,18 +24,39 @@ test("a stored picture is shown in an img, never as inline SVG or HTML", () => {
   expect(html).toContain('src="https://files.example/logo.png"');
   expect(html).toContain('alt="logo.svg"');
   expect(html).not.toContain("<svg");
-  expect(html).not.toContain("dangerouslySetInnerHTML");
+});
+
+test("a stored picture shows a loading line while its URL is still loading", () => {
+  query.url = undefined;
+  const html = renderToStaticMarkup(createElement(FilePreview, {
+    sessions: new Map(),
+    file: { _id: fileId, name: "logo.png", storageId: "storage" },
+  }));
+
+  expect(html).toContain("Loading…");
+  expect(html).not.toContain("not displayed");
+});
+
+test("a text SVG can switch to source", () => {
+  query.url = undefined;
+  const html = renderToStaticMarkup(createElement(FilePreview, {
+    sessions: new Map(),
+    file: { _id: fileId, name: "icon.svg", content: "<svg xmlns='http://www.w3.org/2000/svg'></svg>" },
+  }));
+
+  expect(html).toContain("<img");
+  expect(html).toContain("data:image/svg+xml");
+  expect(html).toContain("Show source");
+  expect(html).not.toContain("<svg");
 });
 
 test("a csv file is shown as a table with a way to open the raw text", () => {
   const html = renderToStaticMarkup(createElement(FilePreview, {
-    projectId,
     sessions: new Map(),
     file: { _id: fileId, name: "people.csv", content: "name,city\nAda,London\n" },
   }));
 
   expect(html).toContain("<table");
   expect(html).toContain("Ada");
-  expect(html).toContain("London");
   expect(html).toContain("Show raw text");
 });

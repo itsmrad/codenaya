@@ -16,6 +16,9 @@ export const previewKind = (name: string): "image" | "pdf" | "table" | null => {
 export const tableDelimiter = (name: string): "," | "\t" =>
   extension(name) === "tsv" ? "\t" : ",";
 
+export const UNDISPLAYABLE =
+  "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.";
+
 export const isHttpUrl = (url: string) => {
   try {
     const parsed = new URL(url);
