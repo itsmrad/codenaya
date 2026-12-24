@@ -21,7 +21,7 @@ import { endRun } from "./runEndings";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps } from "./messageSteps";
+import { mergeMessageSteps, readRun } from "./messageSteps";
 import {
   deleteRows,
   getUnclaimedStorage,
@@ -64,7 +64,12 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
-import { lockedPathMessage } from "../src/features/conversations/agent-steps";
+import {
+  STALLED_RUN_MS,
+  lastRunActivity,
+  lockedPathMessage,
+  turnHeartbeat,
+} from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -198,9 +203,26 @@ export const upsertMessageSteps = mutation({
       return null;
     }
 
-    await ctx.db.patch("messages", args.messageId, {
-      steps: mergeMessageSteps(message.steps ?? [], args.steps),
-    });
+    const { live, steps } = await readRun(ctx, message);
+    const now = Date.now();
+    const progress = {
+      steps: mergeMessageSteps(steps ?? [], args.steps),
+      heartbeatAt: now,
+    };
+    if (live) {
+      await ctx.db.patch("runLive", live._id, progress);
+    } else {
+      await ctx.db.insert("runLive", { messageId: message._id, projectId: message.projectId, ...progress });
+    }
+    // For clients from before `runLive` (open tabs, installed phone apps): they
+    // read only the message, and would call a long run stalled and let a send
+    // cancel it. Remove once they are gone.
+    const saved = message.steps ?? [];
+    if (now - lastRunActivity(message._creationTime, saved) > STALLED_RUN_MS / 3) {
+      await ctx.db.patch("messages", message._id, {
+        steps: mergeMessageSteps(saved, [turnHeartbeat(now)]),
+      });
+    }
     return null;
   },
 });

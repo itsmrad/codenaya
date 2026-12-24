@@ -78,7 +78,7 @@ import { buildPathIndex, stuckFilePath } from "../agent-steps";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { composerSubmitAction, followUpAction } from "../follow-up";
-import { useRunStalled } from "./agent-run";
+import { RunStallWatch } from "./agent-run";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
@@ -257,7 +257,8 @@ export const ConversationSidebar = ({
   const processingMessage = conversationMessages?.findLast(
     (msg) => msg.status === "processing"
   );
-  const stalled = useRunStalled(processingMessage);
+  const [stalledId, setStalledId] = useState<Id<"messages">>();
+  const stalled = processingMessage !== undefined && processingMessage._id === stalledId;
   const isProcessing = Boolean(processingMessage) && !stalled;
 
   // Reset when Send turns into Stop, for the Stop grace period.
@@ -682,6 +683,7 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
+      <RunStallWatch projectId={projectId} run={processingMessage} onChange={setStalledId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
         <div className="h-8.75 flex items-center justify-between border-b">
           <div className="text-sm font-medium truncate pl-3">

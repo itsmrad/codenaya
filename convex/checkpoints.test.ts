@@ -491,6 +491,25 @@ describe("run changes (#225)", () => {
     expect(await alice.query(api.checkpoints.fileDiff, { checkpointId, path: "notes.md" })).toBeNull();
   });
 
+  test("a running reply's diff reads its live steps, and the ended run diffs and reverts the same", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId, index } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    const checkpointId = await snapshot(t, projectId, messageId);
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "processing" }));
+    await t.mutation(api.system.updateFile, { internalKey: INTERNAL_KEY, projectId, fileId: index, content: "<h1>v2</h1>" });
+    await t.mutation(api.system.upsertMessageSteps, {
+      internalKey: INTERNAL_KEY, messageId, steps: [step("updateFile", ["index.html"])],
+    });
+
+    const changes = [{ path: "index.html", status: "modified" }];
+    expect(await alice.query(api.checkpoints.listChanges, { checkpointId })).toMatchObject(changes);
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    expect(await alice.query(api.checkpoints.listChanges, { checkpointId })).toMatchObject(changes);
+    await alice.mutation(api.checkpoints.revertFile, { checkpointId, path: "index.html" });
+    expect(await tree(t, projectId)).toMatchObject({ "index.html": "<h1>v1</h1>" });
+  });
+
   test("an earlier run diffs against the next run's snapshot, not the live files", async () => {
     const { t, alice } = setup();
     const { projectId, conversationId, index } = await seedProject(t);

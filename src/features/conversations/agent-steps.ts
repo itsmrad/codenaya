@@ -479,6 +479,15 @@ export const writtenFilePaths = (steps: AgentStep[]) => [
   ),
 ];
 
+/**
+ * A saved message with its live steps, when `run` is the reply being written:
+ * they join the message only once the run ends. Others come back as they are.
+ */
+export const withLiveSteps = <M extends { _id: string; steps?: AgentStep[] }>(
+  message: M,
+  run: { messageId: string; steps: AgentStep[] } | null | undefined,
+): M => (run?.messageId === message._id ? { ...message, steps: run.steps } : message);
+
 /** Pure response-to-display rows, shared by independently replayed agent functions. */
 export const stepsFromResponse = (
   result: Pick<AgentResult, "output" | "raw">,
