@@ -50,3 +50,14 @@ it("renders resolved conversations and keeps the search empty state available", 
   expect(html).toContain("No conversations found.");
   expect(html).not.toContain("Loading conversations…");
 });
+
+
+it("lists pinned conversations first, and leads to the manage screen", () => {
+  const html = render([
+    { _id: "new", _creationTime: 0, title: "Newest" },
+    { _id: "pinned", _creationTime: 0, title: "Kept", pinnedAt: 1 },
+  ] as NonNullable<ReturnType<typeof useConversations>>);
+  expect(html.indexOf("Kept")).toBeLessThan(html.indexOf("Newest"));
+  expect(html).toContain("Pinned");
+  expect(html).toContain("Manage chats");
+});
