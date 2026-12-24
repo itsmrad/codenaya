@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT, MAX_DIFF_CHARS, MAX_DIFF_FILES, lineDelta } from "./checkpoints";
+import { MAX_BOT_CHECKPOINTS_PER_PROJECT, MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT, MAX_DIFF_CHARS, MAX_DIFF_FILES, lineDelta } from "./checkpoints";
 import { withContents } from "./fileContents";
 import { CASCADE_BATCH_SIZE, deleteProjectBatch } from "./projectCascade";
 import schema from "./schema";
@@ -188,6 +188,27 @@ describe("checkpoints", () => {
     expect(await tree(t, projectId)).toEqual(stopped);
   });
 
+  test("stop and undo restores a run that finished just before the Stop", async () => {
+    const { t } = setup();
+    const { projectId, conversationId, index } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    await snapshot(t, projectId, messageId);
+    const before = await tree(t, projectId);
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "processing" }));
+    await t.mutation(api.system.updateFile, {
+      internalKey: INTERNAL_KEY, projectId, messageId, fileId: index, content: "changed",
+    });
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Done" });
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" });
+    expect((await t.run((ctx) => ctx.db.get("messages", messageId)))?.status).toBe("completed");
+
+    const args = { internalKey: INTERNAL_KEY, messageId };
+    await expect(t.mutation(api.checkpoints.restoreStoppedRun, { ...args, ownerId: BOB })).rejects.toThrow();
+    expect(await tree(t, projectId)).not.toEqual(before);
+    expect(await t.mutation(api.checkpoints.restoreStoppedRun, { ...args, ownerId: ALICE })).not.toBeNull();
+    expect(await tree(t, projectId)).toEqual(before);
+  });
+
   test("stop and undo refuses a non-owner and does nothing without a checkpoint", async () => {
     const { t } = setup();
     const { projectId, conversationId } = await seedProject(t);
@@ -298,7 +319,37 @@ describe("checkpoints", () => {
     expect(rowFileIds.size).toBe(0);
   });
 
+  test("bots' runs fill their own places, never the owner's", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const botChat = await t.run(async (ctx) => {
+      const botId = await ctx.db.insert("bots", {
+        projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" },
+        toolNames: ["editFile"], skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 100,
+        enabled: true, consecutiveFailures: 0, updatedAt: 1,
+      });
+      return ctx.db.insert("conversations", { projectId, title: "Tidy", updatedAt: 1, botId });
+    });
+    for (let run = 0; run < MAX_CHECKPOINTS_PER_PROJECT; run++) {
+      await snapshot(t, projectId, await addRun(t, projectId, conversationId), `mine ${run}`);
+    }
+    for (let run = 0; run <= MAX_BOT_CHECKPOINTS_PER_PROJECT; run++) {
+      await snapshot(t, projectId, await addRun(t, projectId, botChat), `bot ${run}`);
+    }
+    const labels = async () => (await alice.query(api.checkpoints.list, { projectId })).map(({ label }) => label);
+    const full = await labels();
+    expect(full.filter((label) => label.startsWith("mine"))).toHaveLength(MAX_CHECKPOINTS_PER_PROJECT);
+    expect(full.filter((label) => label.startsWith("bot"))).toHaveLength(MAX_BOT_CHECKPOINTS_PER_PROJECT);
+    expect(full).not.toContain("bot 0");
+
+    await snapshot(t, projectId, await addRun(t, projectId, conversationId), "mine again");
+    const after = await labels();
+    expect(after).not.toContain("mine 0");
+    expect(after.filter((label) => label.startsWith("bot"))).toHaveLength(MAX_BOT_CHECKPOINTS_PER_PROJECT);
+  });
+
   test(`keeps the newest ${MAX_CHECKPOINTS_PER_PROJECT} per project`, async () => {
+    vi.useFakeTimers();
     const { t, alice } = setup();
     const { projectId, conversationId } = await seedProject(t);
     const ids: Id<"checkpoints">[] = [];
@@ -310,6 +361,7 @@ describe("checkpoints", () => {
     expect(list).toHaveLength(MAX_CHECKPOINTS_PER_PROJECT);
     expect(list[0].label).toBe(`run ${MAX_CHECKPOINTS_PER_PROJECT}`);
     expect(await t.run((ctx) => ctx.db.get("checkpoints", ids[0]))).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     const orphans = await t.run((ctx) =>
       ctx.db
         .query("checkpointFiles")

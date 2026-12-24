@@ -9,6 +9,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_NOT_LINKED } from "../constants";
 import { commitChecksUrl, type GithubChecks } from "../utils/github-checks";
 import { githubReplyMessage } from "../utils/github-reply";
+import { FixFailedChecksButton } from "./fix-failed-checks";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 
 const POLL_MS = 30_000;
@@ -23,9 +24,9 @@ type Answer = { at: number } & (
   | { checks?: undefined; error: string; notLinked?: boolean; temporary?: boolean }
 );
 
-const askGithub = async (projectId: Id<"projects">, signal: AbortSignal): Promise<Answer> => {
+const askGithub = async (projectId: Id<"projects">, sha: string, signal: AbortSignal): Promise<Answer> => {
   try {
-    const checks = await ky.post("/api/github/checks", { json: { projectId }, signal }).json<GithubChecks>();
+    const checks = await ky.post("/api/github/checks", { json: { projectId, sha }, signal }).json<GithubChecks>();
     return { at: Date.now(), checks };
   } catch (error) {
     if (!(error instanceof HTTPError)) {
@@ -82,10 +83,12 @@ const plural = (count: number) => `${count} check${count === 1 ? "" : "s"}`;
  * How GitHub's automatic checks went for one pushed commit. Give it the commit
  * as `key`. Asks GitHub only while it can be seen and the result may still change.
  */
-export const GithubChecksStatus = ({ projectId, repo, sha }: {
+export const GithubChecksStatus = ({ projectId, repo, sha, fixable }: {
   projectId: Id<"projects">;
   repo: string;
   sha: string;
+  /** The commit is the last one the project sent, so the agent can fix what failed. */
+  fixable?: boolean;
 }) => {
   const box = useRef<HTMLDivElement>(null);
   const visible = useIsVisible(box);
@@ -100,7 +103,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha }: {
     if (!visible || !unfinished) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const next = await askGithub(projectId, controller.signal);
+      const next = await askGithub(projectId, sha, controller.signal);
       if (controller.signal.aborted) return;
       const same = answer?.checks && next.checks
         && answer.checks.state === next.checks.state && answer.checks.total === next.checks.total;
@@ -110,7 +113,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha }: {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [visible, unfinished, answer, projectId]);
+  }, [visible, unfinished, answer, projectId, sha]);
 
   const row = () => {
     if (!answer) return { icon: <LoaderIcon className="animate-spin text-muted-foreground motion-reduce:animate-none" />, text: "Loading checks…" };
@@ -164,6 +167,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha }: {
           {checks.failedCount > checks.failed.length && <li className="text-muted-foreground">and {checks.failedCount - checks.failed.length} more on GitHub</li>}
         </ul>
       )}
+      {fixable && checks?.state === "failed" && <FixFailedChecksButton projectId={projectId} />}
     </div>
   );
 };

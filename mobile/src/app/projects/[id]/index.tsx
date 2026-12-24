@@ -39,7 +39,7 @@ import {
   MoreHorizontal,
   Plug,
   Plus,
-  Sparkles,
+  ScrollText,
 } from "@/components/icons";
 import { Logo } from "@/components/logo";
 import { Sheet, SheetRow } from "@/components/sheet";
@@ -430,7 +430,7 @@ export default function ProjectChat() {
         <SheetRow
           label="Skills"
           detail={`${enabledSkills.length} enabled`}
-          icon={<Sparkles size={16} color={c.foreground} />}
+          icon={<ScrollText size={16} color={c.foreground} />}
           onPress={() => setSheet("skills")}
         />
         <SheetRow label="What changed" detail="Files from a run" icon={<History size={16} color={c.foreground} />} onPress={() => { setSheet(undefined); router.push({ pathname: "/projects/[id]/changes", params: { id } }); }} />

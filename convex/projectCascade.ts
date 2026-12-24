@@ -67,7 +67,12 @@ export async function deleteStorageIfPresent(
   }
 }
 
-/** Whether any row still points at the blob. */
+/**
+ * Whether any row still points at the blob. A field that holds a storage id must
+ * be looked up here, or `maintenance.pruneUnusedUploads` deletes its blobs
+ * (`schema.test.ts` lists them). `images` on messages and queued messages needs
+ * no lookup: each id also has a `chatImages` row, which goes after them.
+ */
 async function isStorageReferenced(
   ctx: MutationCtx,
   storageId: Id<"_storage">,
@@ -228,6 +233,12 @@ export async function deleteProjectBatch(
     .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "agentTasks", agentTasks)) return false;
 
+  const runReports = await ctx.db
+    .query("runReports")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "runReports", runReports)) return false;
+
   const botRuns = await ctx.db
     .query("botRuns")
     .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
@@ -299,6 +310,13 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "projectConnections", links)) return false;
 
+  // The published site itself stays in the owner's own hosting account.
+  const hostedSites = await ctx.db
+    .query("hostedSites")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "hostedSites", hostedSites)) return false;
+
   const approvals = await ctx.db
     .query("mcpApprovals")
     .withIndex("by_project_and_status", (q) => q.eq("projectId", projectId))
@@ -322,6 +340,14 @@ export async function deleteProjectBatch(
     .withIndex("by_project", (q) => q.eq("projectId", projectId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "skills", projectSkills)) return false;
+
+  // The owner's Slack account stays connected; its requests are refused until they pick another project.
+  const chatAppLinks = await ctx.db
+    .query("chatAppLinks")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  for (const { _id } of chatAppLinks) await ctx.db.patch("chatAppLinks", _id, { projectId: undefined });
+  if (chatAppLinks.length > 0) return false;
 
   const showcase = await ctx.db
     .query("showcaseProjects")

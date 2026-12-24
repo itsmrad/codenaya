@@ -69,7 +69,7 @@ import {
 } from "../src/features/projects/constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
-import { lockedPathMessage } from "../src/features/conversations/agent-steps";
+import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -393,6 +393,7 @@ export const createProjectCheckpoint = mutation({
       projectId: args.projectId,
       messageId: args.messageId,
       label: args.label,
+      byBot: (await ctx.db.get("conversations", message.conversationId))?.botId !== undefined,
     });
   },
 });
@@ -697,6 +698,7 @@ export const releaseUpload = mutation({
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     name: v.string(),
     storageId: v.id("_storage"),
@@ -705,6 +707,7 @@ export const createBinaryFile = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     await assertProjectOpen(ctx, args.projectId);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 
@@ -867,12 +870,15 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
-      runs: await Promise.all(
+      runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
             .query("checkpoints")
             .withIndex("by_message", (q) => q.eq("messageId", run._id))
             .first();
+          // A bot that can only read has no checkpoint and changed nothing: there is nothing to commit.
+          if (!checkpoint && runWrittenPaths(run.steps ?? []).length === 0
+            && (await ctx.db.get("conversations", run.conversationId))?.botId) return [];
           return {
             messageId: run._id,
             createdAt: run._creationTime,
@@ -886,7 +892,7 @@ export const getGithubPushPlan = query({
             checkpointId: checkpoint?._id ?? null,
           };
         }),
-      ),
+      )).flat(),
     };
   },
 });
@@ -1742,6 +1748,16 @@ export const createMcpApproval = mutation({
       if (existing) return existing._id;
     }
 
+    // Only a run that is still going can ask. Asking shows it is alive: it writes
+    // nothing while it waits, and two waits outlast the lost-run limit.
+    if (args.messageId) {
+      const message = await ctx.db.get("messages", args.messageId);
+      if (!message || message.projectId !== args.projectId || message.status !== "processing") {
+        throw appError("CONFLICT", "This run has ended");
+      }
+      await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
+    }
+
     return await ctx.db.insert("mcpApprovals", {
       projectId: args.projectId,
       ownerId: project.ownerId,
@@ -1768,7 +1784,8 @@ export const createMcpApproval = mutation({
  *
  * Failing closed is deliberate: a row that is missing, unapproved or already
  * consumed all return false, because none of those states establish that it is
- * safe to send a migration again.
+ * safe to send a migration again. So does a run that has ended: its reply is
+ * read in this transaction, so a Stop lands either before the claim or after it.
  */
 export const claimMcpApproval = mutation({
   args: {
@@ -1782,6 +1799,8 @@ export const claimMcpApproval = mutation({
     if (!approval) return false;
     if (approval.status !== "approved") return false;
     if (approval.consumedAt !== undefined) return false;
+    const message = approval.messageId ? await ctx.db.get("messages", approval.messageId) : null;
+    if (message?.status !== "processing") return false;
 
     await ctx.db.patch("mcpApprovals", args.approvalId, {
       consumedAt: Date.now(),

@@ -70,6 +70,20 @@ describe("ownership", () => {
     expect(await bob.query(api.botViews.runningCount)).toBe(1);
   });
 
+  test("a run names its conversation, which only its owner can read", async () => {
+    const { t, alice, bob } = setup();
+    const bot = await addBot(t);
+    const conversationId = await t.run((ctx) =>
+      ctx.db.insert("conversations", { projectId: bot.projectId, title: "Tidy", updatedAt: 1, botId: bot.botId }));
+    await addRun(t, bot, { conversationId });
+
+    const [run] = (await alice.query(api.botViews.runs, {})).runs;
+    expect(run.conversationId).toBe(conversationId);
+    expect(await alice.query(api.conversations.getMessages, { conversationId })).toEqual([]);
+    expect((await bob.query(api.botViews.runs, {})).runs).toEqual([]);
+    await expect(bob.query(api.conversations.getMessages, { conversationId })).rejects.toThrow();
+  });
+
   test("signed out reads nothing", async () => {
     const { t } = setup();
     await expect(t.query(api.botViews.list)).rejects.toThrow();
