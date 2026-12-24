@@ -45,6 +45,7 @@ const chat = vi.hoisted(() => {
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
     queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
     projectRunning: false, byBot: false,
+    swarmEnabled: false,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
 });
@@ -67,7 +68,10 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: (id: string | null) => (chat.botChat && id === chat.botChat._id ? chat.botChat : chat.conversations?.[0]),
+  // As the query answers: undefined while it loads, null for a chat that is gone.
+  useConversation: (id: string | null) =>
+    chat.botChat && id === chat.botChat._id ? chat.botChat
+      : id && chat.conversations ? (chat.conversations.find(({ _id }) => _id === id) ?? null) : undefined,
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => {
@@ -88,6 +92,10 @@ vi.mock("convex/react", async (original) => ({
   useQuery: () => undefined,
   useQueries: () => ({}),
   useMutation: () => vi.fn(),
+}));
+vi.mock("../hooks/use-agent-tasks", async (original) => ({
+  ...(await original<typeof import("../hooks/use-agent-tasks")>()),
+  useSwarmEnabled: () => chat.swarmEnabled,
 }));
 vi.mock("@/features/integrations/components/project-integrations-context", () => ({
   useProjectIntegrations: () => ({ openIntegrations: vi.fn() }),
@@ -164,12 +172,13 @@ beforeEach(async () => {
   chat.messagesFailed = false;
   chat.queue = [];
   chat.projectRunning = chat.byBot = false;
+  chat.swarmEnabled = false;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
   toast.error.mockClear();
   toast.warning.mockClear();
   toast.info.mockClear();
-  useChatStore.setState({ queuedMessage: null, sendPending: false, selectedConversations: {} });
+  useChatStore.setState({ queuedMessage: null, sendPending: false, selectedConversations: {}, chosenModes: {} });
   for (const key of [DRAFT, NEW_DRAFT, chatDraftKey("p1", "c2")]) updateChatDraft(key, { ...EMPTY_DRAFT, unconfirmed: undefined });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -233,6 +242,51 @@ describe("a bot's chat", () => {
     await settle();
     expect(await sentBody()).toMatchObject({ conversationId: "c1", message: "fix it" });
     expect(useChatStore.getState().selectedConversations.p1).toBe("c1");
+  });
+});
+
+describe("the chosen mode", () => {
+  const radio = (name: string) => host.querySelector<HTMLButtonElement>(`[role=radio][aria-label="${name}"]`);
+  const picked = () => host.querySelector('[role=radio][aria-checked="true"]')?.getAttribute("aria-label");
+  /** Crossing the compact width closes this panel and opens the other layout's. */
+  const reopen = async (projectId = "p1") => {
+    await act(async () => root.render(null));
+    await act(async () =>
+      root.render(
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(ConversationSidebar, { projectId: projectId as Id<"projects">, actionsInSheet: true }),
+        ),
+      ),
+    );
+  };
+
+  it("stays when the window crosses the compact width, and is what gets sent", async () => {
+    expect(picked()).toBe("Build");
+    await act(async () => radio("Ask / Plan")!.click());
+    await reopen();
+    expect(picked()).toBe("Ask / Plan");
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    expect(await sentBody()).toMatchObject({ message: "why is it slow?", mode: "plan" });
+  });
+
+  it("belongs to one project", async () => {
+    await act(async () => radio("Ask / Plan")!.click());
+    await reopen("p2");
+    expect(picked()).toBe("Build");
+  });
+
+  it("falls back to Build when Swarm is switched off", async () => {
+    chat.swarmEnabled = true;
+    await render();
+    await act(async () => radio("Swarm")!.click());
+    expect(picked()).toBe("Swarm");
+    chat.swarmEnabled = false;
+    await reopen();
+    expect(picked()).toBe("Build");
   });
 });
 

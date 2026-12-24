@@ -10,6 +10,7 @@ import {
   BUILD_VERIFIED,
   STATIC_CHECKS_FAILED,
   STATIC_CHECKS_PASSED,
+  toolResultError,
   buildPathIndex,
 } from "@/features/conversations/agent-steps";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
@@ -50,6 +51,7 @@ import {
 import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
 import { convex } from "@/lib/convex-client";
 
+import { bannedStyles, bannedStylesWarning } from "./banned-styles";
 import { brokenImagesWarning, brokenRemoteImages, remoteImageUrls } from "./remote-images";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -61,6 +63,8 @@ interface CheckBuildToolOptions {
   internalKey: string;
   /** Project owner; finds their running preview sandbox to build in (#465). */
   ownerId?: string;
+  /** All the user wrote for a new app, to warn about a banned look; null for an app that was there before. */
+  userWords?: () => string | null;
 }
 
 /** Install, type check and build together must finish within this; swarm projects build in 115-130 s. */
@@ -613,6 +617,7 @@ export const createCheckBuildTool = ({
   projectId,
   internalKey,
   ownerId,
+  userWords,
 }: CheckBuildToolOptions) => {
   return createTool({
     name: "checkBuild",
@@ -654,7 +659,7 @@ export const createCheckBuildTool = ({
             if (typeof row.content === "string") files.push({ path, content: row.content });
           }
 
-          return await checkProjectBuild({
+          const result = await checkProjectBuild({
             // Names stay in `paths` for the static checks; no sandbox gets a secret file's content.
             files: withoutSecretFiles(files),
             paths,
@@ -665,6 +670,12 @@ export const createCheckBuildTool = ({
             // scripts and vite.config could read them into the output.
             preview: ownerId && envVars?.length === 0 ? { projectId, ownerId } : undefined,
           });
+          // A failed check has errors to fix first; its next passing one brings the warning.
+          const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
+          const banned = words === null ? [] : bannedStyles(withoutSecretFiles(files), words);
+          if (!banned.length) return result;
+          // With secrets that could not be read, no line of the project's files is shown.
+          return result + (secrets ? redact(bannedStylesWarning(banned), secrets) : "");
         });
       } catch (error) {
         return unfinished(error, secrets);

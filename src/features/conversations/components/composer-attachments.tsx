@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import { ImageOffIcon, ImagePlusIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
+import { ImageOffIcon, ImagePlusIcon, Loader2Icon, SquareMousePointerIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -99,9 +99,16 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
       {files.map((file) => (
         <Chip
           key={file.id}
-          // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL
-          icon={<img src={file.url} alt={file.filename || "Attached image"} className="-ml-1 size-7 shrink-0 rounded-md object-cover max-md:size-9 pointer-coarse:size-9" />}
+          icon={
+            file.prepare ? (
+              <Loader2Icon className="size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- a local blob: URL
+              <img src={file.url} alt={file.filename || "Attached image"} className="-ml-1 size-7 shrink-0 rounded-md object-cover max-md:size-9 pointer-coarse:size-9" />
+            )
+          }
           name={file.filename || "Image"}
+          detail={file.prepare && "Preparing…"}
           onRemove={() => remove(file.id)}
         />
       ))}

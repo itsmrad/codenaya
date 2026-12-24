@@ -9,6 +9,7 @@ import {
   aiProviderValidator,
   importInfoValidator,
   githubSyncValidator,
+  messageEndingValidator,
   messageStepValidator,
   projectSourceValidator,
   selectedElementValidator,
@@ -178,6 +179,8 @@ export const updateMessageContent = mutation({
     stoppedByLimit: v.optional(v.literal(true)),
     /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
     buildUnchecked: v.optional(v.literal(true)),
+    /** Why the run ended early or badly. Only "step_limit" does more than say so: what waits then waits for the person. */
+    ending: v.optional(messageEndingValidator),
   },
   // Whether a message waits for this run's end and may start now (ADR 0020).
   returns: v.boolean(),
@@ -194,6 +197,9 @@ export const updateMessageContent = mutation({
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
       else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    } else if (args.ending === "step_limit" && !botRun) {
+      // Not `stoppedByLimit`: a bot's run that used up its steps still completed.
+      await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
     // A run the loop guard stopped (#452) did not succeed either.
@@ -205,6 +211,7 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
+      ...(args.ending ? { ending: args.ending } : {}),
     }, args.buildUnchecked);
     return await queueGoesOn(ctx, message.projectId);
   },

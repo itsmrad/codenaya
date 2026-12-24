@@ -11,8 +11,8 @@ import { useConversation, useConversations, useCreateConversation } from "./use-
 /** Which of the project's chats is open, and opening another or a new one. */
 export const useOpenChat = (projectId: Id<"projects">) => {
   const selectedConversationId = useChatStore((state) => state.selectedConversations[projectId]) ?? null;
-  // The one picked in the visit before this one.
-  const [savedConversationId] = useState(() => loadIdeLayout(projectId).chatId);
+  /** The chat picked in the visit before this one; null when it is gone, put away or a bot's, undefined until the list loads. */
+  const [reopenedId, setReopenedId] = useState<Id<"conversations"> | null>();
   const selectConversation = useChatStore((state) => state.selectConversation);
   const [openingConversation, setOpeningConversation] = useState(false);
   const [openingFrom, setOpeningFrom] = useState<Id<"conversations"> | null>(null);
@@ -22,9 +22,15 @@ export const useOpenChat = (projectId: Id<"projects">) => {
   const conversations = useConversations(projectId);
 
   const ownConversationId = conversations?.[0]?._id ?? null;
-  // A saved one that is gone, or was a bot's, falls back to the newest.
-  const reopened = conversations?.find(({ _id }) => _id === savedConversationId)?._id;
-  const activeConversationId = selectedConversationId ?? reopened ?? ownConversationId;
+  // Decided once: a saved chat that is listed again later must not replace the open one.
+  if (conversations && reopenedId === undefined) {
+    const { chatId } = loadIdeLayout(projectId);
+    setReopenedId(conversations.find(({ _id }) => _id === chatId)?._id ?? null);
+  }
+  const pickedId = selectedConversationId ?? reopenedId ?? null;
+  // Null once it is deleted, here or in another tab. One put away stays open.
+  const picked = useConversation(pickedId);
+  const activeConversationId = (picked === null ? null : pickedId) ?? ownConversationId;
 
   const activeConversation = useConversation(activeConversationId);
   // Opened from the bots page, to read what the bot answered (ADR 0017).
