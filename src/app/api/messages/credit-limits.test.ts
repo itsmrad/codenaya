@@ -77,7 +77,7 @@ it("a rerun that can't replace answers 409 and starts nothing", async () => {
   const replace = { messageId: "u1", checkpointId: null, lastSeenId: "m1" };
   mocks.mutation.mockResolvedValue({ state: "changed" });
   const response = await send(new Request("http://localhost/api/messages", {
-    method: "POST", body: JSON.stringify({ conversationId: "c1", message: "Build pages", model: "model", replace }),
+    method: "POST", body: JSON.stringify({ conversationId: "c1", message: "Build pages", model: "model", mode: "swarm", replace }),
   }));
   expect([response.status, (await response.json()).code]).toEqual([409, "rerun_changed"]);
   expect(mocks.mutation).toHaveBeenCalledTimes(1);
