@@ -9,7 +9,7 @@
     },
     {
       "role": "user",
-      "content": "Swarm mode: the foundation is done. Call delegateTasks now with 2-4 tasks that own the remaining pages and features; writes to worker paths are refused."
+      "content": "Swarm mode: the foundation is done. Call delegateTasks now with design and 2-4 tasks that own the remaining pages and features; writes to worker paths are refused."
     }
   ],
   "tools": [
@@ -20,6 +20,12 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "design": {
+            "description": "The design direction, given to every worker: the look and why, colour tokens for light and dark, fonts, shape, icons, motion, the signature element, the user's bans word for word, and the shared classes and components to use. In an existing app: the look it already has.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
           "tasks": {
             "maxItems": 4,
             "type": "array",
@@ -71,6 +77,7 @@
           }
         },
         "required": [
+          "design",
           "tasks"
         ],
         "additionalProperties": false

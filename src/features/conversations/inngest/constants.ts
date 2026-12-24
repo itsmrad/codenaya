@@ -550,7 +550,7 @@ Only a genuinely tiny request (one small component, a copy or style tweak, a one
 
 /** The swarm orchestrator's delegation turn, sent whether or not the model can be forced to call the tool. */
 export const SWARM_DELEGATE_NUDGE =
-  "Swarm mode: the foundation is done. Call delegateTasks now with 2-4 tasks that own the remaining pages and features; writes to worker paths are refused.";
+  "Swarm mode: the foundation is done. Call delegateTasks now with design and 2-4 tasks that own the remaining pages and features; writes to worker paths are refused.";
 
 /** Appended to the orchestrator note only when this run may use sub-orchestrators (ADR 0013). */
 export const SWARM_SUBORCH_OPTION_NOTE = `
