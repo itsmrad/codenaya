@@ -192,7 +192,9 @@ export const exportToGithub = inngest.createFunction(
     // One step: a step's output is persisted and capped at 4 MiB, so file text
     // never leaves it. A retry makes new objects; the old ones are unreferenced.
     const commit = await step.run("commit-files", async () => {
-      const { files, filePaths, fileEntries } = await readExportFiles(internalKey, projectId);
+      // Read the clock before the files: an edit-only run does not bump files.updatedAt.
+      const lastSyncedAt = await convex.query(api.system.convexNow, { internalKey });
+      const { filePaths, fileEntries } = await readExportFiles(internalKey, projectId);
 
       // The project instructions ship as AGENTS.md when set (#299)
       const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
@@ -247,9 +249,7 @@ export const exportToGithub = inngest.createFunction(
       return {
         sha: created.sha,
         filesExported: entries.length,
-        // On Convex's clock, like the runs it is compared with. Runs after
-        // the newest file write are left for the next push.
-        lastSyncedAt: Math.max(0, ...files.map((file) => file.updatedAt)),
+        lastSyncedAt,
       };
     });
 

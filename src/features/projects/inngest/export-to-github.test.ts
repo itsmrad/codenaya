@@ -116,11 +116,12 @@ const resetGithub = () => {
 };
 
 const projectFiles = (files: ProjectFile[], instructions?: string) =>
-  mocks.query.mockImplementation(async (ref) =>
-    getFunctionName(ref) === "system:getProjectById"
-      ? { instructions }
-      : files.map((file) => ({ updatedAt: 100, ...file })),
-  );
+  mocks.query.mockImplementation(async (ref) => {
+    const name = getFunctionName(ref);
+    if (name === "system:getProjectById") return { instructions };
+    if (name === "system:convexNow") return 9000;
+    return files.map((file) => ({ updatedAt: 100, ...file }));
+  });
 
 describe("exportToGithub", () => {
   beforeEach(() => {
@@ -193,8 +194,7 @@ describe("exportToGithub", () => {
       repo: "octocat/demo",
       branch: "main",
       lastSyncedSha: "commit",
-      // The newest file write, on Convex's clock like the runs it is compared with.
-      lastSyncedAt: 700,
+      lastSyncedAt: 9000,
     });
 
     const statuses = mocks.mutation.mock.calls

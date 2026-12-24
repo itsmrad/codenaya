@@ -1914,6 +1914,16 @@ export const getProjectById = query({
   },
 });
 
+/** Convex's clock, for a sync point compared with run `_creationTime`. */
+export const convexNow = query({
+  args: { internalKey: v.string() },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    return Date.now();
+  },
+});
+
 /** The project when `userId` owns it and it is not being deleted, else `null`. */
 const ownedProjectOrNull = async (
   ctx: QueryCtx,
