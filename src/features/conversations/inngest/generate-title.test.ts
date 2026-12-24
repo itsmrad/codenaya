@@ -159,6 +159,12 @@ describe("the title's function", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
+  it("logs that the platform's key was refused", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await titleRun(undefined, [{ error: { name: "AIGatewayError", message: "Error making AI request: unsuccessful status code: 403" } }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("the platform's own key with HTTP 403"));
+  });
+
   it("is still made when the reply is already done", async () => {
     mocks.reply.mockReturnValue({ status: "completed" });
     expect((await titleRun()).inferenceBodies).toHaveLength(1);

@@ -29,6 +29,9 @@ export const messageStepValidator = v.object({
   // A "thinking" step that holds the agent's own words to the user, not its
   // reasoning. Absent on steps recorded before the two were told apart.
   words: v.optional(v.literal(true)),
+  // A checkBuild step: what the check looked at and what it did not, in plain
+  // words. Absent on failed checks and on older steps.
+  checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -635,6 +638,8 @@ export default defineSchema({
     })),
   })
     .index("by_owner", ["ownerId"])
+    // For the dashboard's recent chats.
+    .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
     .index("by_ownerId_and_publicPreview_until", ["ownerId", "publicPreview.until"])
     .index("by_shareToken", ["shareToken"]),
 
@@ -729,7 +734,9 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
-    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"]),
+    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
+    // For the dashboard's recent chats.
+    .index("by_projectId_and_botId_and_archivedAt_and_updatedAt", ["projectId", "botId", "archivedAt", "updatedAt"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),

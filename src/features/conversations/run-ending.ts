@@ -4,10 +4,12 @@ import type { Doc } from "../../../convex/_generated/dataModel";
 import type { messageEndingValidator } from "../../../convex/schema";
 import { ACCOUNT_DELETED_MESSAGE, PLATFORM_UNAVAILABLE_MESSAGE, isCreditRefusal } from "../billing/credits";
 import {
+  AI_UNAVAILABLE,
   BUILD_FAILED_NOTE,
   BUILD_NOT_BUILT_NOTE,
   BUILD_UNVERIFIED_NOTE,
   KEY_FAILURE_SUFFIX,
+  OLD_BUILD_FAILED_NOTE,
   OUT_OF_CREDITS_REPLY,
   RUN_IMAGES_REFUSED_MESSAGE,
   isFailedRunReply,
@@ -24,7 +26,8 @@ export type RunEnding = Infer<typeof messageEndingValidator>;
 export const refusalEnding = (reason: string): RunEnding => {
   // Before the key: both end with the same sentence.
   if (reason === RUN_IMAGES_REFUSED_MESSAGE) return "refused";
-  if (reason.endsWith(KEY_FAILURE_SUFFIX)) return "key";
+  // The platform's key: the user's own is the way on.
+  if (reason.endsWith(KEY_FAILURE_SUFFIX) || reason.startsWith(AI_UNAVAILABLE)) return "key";
   if (reason.startsWith(PLATFORM_UNAVAILABLE_MESSAGE) || reason.startsWith(ACCOUNT_DELETED_MESSAGE)) return "account";
   if (isCreditRefusal(reason)) return "credits";
   // Every refusal of a model says this, but the one of a bot's model that is gone.
@@ -40,7 +43,7 @@ export const endingOfReply = (content: string): RunEnding | undefined => {
   if (isFailedRunReply(content)) return refusalEnding(content);
   // A note about the build may follow it.
   if (content.includes(OUT_OF_CREDITS_REPLY)) return "credits";
-  if (content.endsWith(BUILD_FAILED_NOTE)) return "build_failed";
+  if (content.endsWith(BUILD_FAILED_NOTE) || content.endsWith(OLD_BUILD_FAILED_NOTE)) return "build_failed";
   if (content.endsWith(BUILD_UNVERIFIED_NOTE) || content.endsWith(BUILD_NOT_BUILT_NOTE)) return "build_unverified";
   return undefined;
 };

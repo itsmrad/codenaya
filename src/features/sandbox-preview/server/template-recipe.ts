@@ -16,7 +16,7 @@ import { VITE_REACT_STARTER } from "../../conversations/inngest/vite-starter";
  * Raise this with every change to the template below, a starter's package.json included: a
  * user's template built from an older version is then offered a new build. A test pins the two together.
  */
-export const TEMPLATE_RECIPE_VERSION = 1;
+export const TEMPLATE_RECIPE_VERSION = 2;
 
 /** The sandbox's size, which E2B fixes at build time. */
 export const TEMPLATE_RESOURCES = { cpuCount: 2, memoryMB: 2048 };
@@ -42,5 +42,10 @@ export const STARTER_WARMUP_COMMANDS: string[] = [
   ...warmup(TANSTACK_START_STARTER),
 ];
 
-/** The E2B template: the official Node 22 image with the starters' npm cache (#178). */
-export const e2bTemplate = () => Template().fromNodeImage("22").runCmd(STARTER_WARMUP_COMMANDS, { user: "user" });
+/** The browser the build check opens the app in (open-app.ts), from Debian's own packages. Run as root. */
+export const BROWSER_INSTALL_COMMAND =
+  "apt-get update && apt-get install -y --no-install-recommends chromium fonts-liberation && rm -rf /var/lib/apt/lists/*";
+
+/** The E2B template: the official Node 22 image with a browser and the starters' npm cache (#178). */
+export const e2bTemplate = () =>
+  Template().fromNodeImage("22").runCmd(BROWSER_INSTALL_COMMAND, { user: "root" }).runCmd(STARTER_WARMUP_COMMANDS, { user: "user" });

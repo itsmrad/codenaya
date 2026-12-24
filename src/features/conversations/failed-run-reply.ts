@@ -15,9 +15,17 @@ export const AGENT_FAILURE_MESSAGE =
 export const NO_ANSWER_MESSAGE =
   "The model gave no answer twice in a row, so I stopped. Files changed before that are kept. Try again, or pick another model.";
 
-/** Sent to the user when the platform has no key. The env var name is logged, not sent. */
-export const AI_NOT_CONFIGURED_MESSAGE =
-  "Codenaya AI isn't available right now. Try again later, or add your own key in Settings → AI providers.";
+/** Starts every reply about the platform's own key, the ones stored before this text changed too. */
+export const AI_UNAVAILABLE = "Codenaya AI isn't available right now.";
+
+const USE_OWN_KEY = "Try again later, or add your own key in Settings → AI providers.";
+
+/** Sent to the user when the platform has no key, or its provider refuses it. The reason is logged, not sent. */
+export const AI_NOT_CONFIGURED_MESSAGE = `${AI_UNAVAILABLE} It's not because of your prompt. ${USE_OWN_KEY}`;
+
+/** The same for a run that ended before its model answered once. */
+export const AI_UNAVAILABLE_UNCHANGED_MESSAGE =
+  `${AI_UNAVAILABLE} It's not because of your prompt, and nothing was changed. ${USE_OWN_KEY}`;
 
 /** Written in place of the reply when the agent could not be started. */
 export const DISPATCH_FAILED_MESSAGE =
@@ -40,6 +48,9 @@ export const OUT_OF_CREDITS_REPLY = "This run stopped because you ran out of cre
 
 // Added to the reply of a run whose changes did not end on a verified build.
 export const BUILD_FAILED_NOTE =
+  "**Build check:** The check still finds errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix them to try again.";
+/** The same note as stored before the check also opened the app. */
+export const OLD_BUILD_FAILED_NOTE =
   "**Build check:** The build still has errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix the build errors to try again.";
 export const BUILD_UNVERIFIED_NOTE =
   "**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.";
@@ -55,7 +66,7 @@ export const isFailedRunReply = (content: string) =>
   content === AGENT_FAILURE_MESSAGE ||
   content === NO_ANSWER_MESSAGE ||
   content === LOST_RUN_MESSAGE ||
-  content === AI_NOT_CONFIGURED_MESSAGE ||
+  content.startsWith(AI_UNAVAILABLE) ||
   Object.values(PROMO_REFUSAL_MESSAGES).includes(content) ||
   content === DISPATCH_FAILED_MESSAGE ||
   content.endsWith(KEY_FAILURE_SUFFIX) ||
