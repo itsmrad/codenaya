@@ -199,7 +199,7 @@ describe("installPreviewBridge", () => {
     const win = {
       parent: { postMessage },
       location: { ancestorOrigins },
-      document: { referrer, activeElement: new ElementStub() },
+      document: { referrer, activeElement: new ElementStub(), cookie: "" },
       Element: ElementStub,
       addEventListener: (type: string, listener: (event: unknown) => void) => (listeners[type] = listener),
       console: { error: original },
