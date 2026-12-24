@@ -47,6 +47,8 @@ const ROWS: Record<RunEnding | "stopped", EndingRow> = {
   },
   cut_off: { text: "The answer got too long for the model and was cut off.", action: CONTINUE },
   credits: { action: { kind: "link", label: "Get credits", href: BILLING_SETTINGS_URL, billing: true } },
+  // The reply says which limit, and where to change it.
+  run_limit: { action: { kind: "send", label: "Continue", message: "Continue where you stopped." } },
   account: { action: { kind: "link", label: "Open billing", href: BILLING_SETTINGS_URL, billing: true } },
   key: { action: { kind: "link", label: "Open AI providers", href: AI_PROVIDERS_SETTINGS_URL } },
   refused: { action: { kind: "model", label: "Pick another model" } },

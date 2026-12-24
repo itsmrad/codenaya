@@ -507,6 +507,8 @@ export const messageEndingValidator = v.union(
   v.literal("step_limit"),
   v.literal("cut_off"),
   v.literal("credits"),
+  // The project's own limit in credits for one run.
+  v.literal("run_limit"),
   v.literal("key"),
   v.literal("account"),
   v.literal("refused"),
@@ -621,6 +623,8 @@ export default defineSchema({
     designKit: v.optional(v.string()),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
+    // The most credits one run may use, set by the owner. Absent: all they have left.
+    runCreditLimit: v.optional(v.number()),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),

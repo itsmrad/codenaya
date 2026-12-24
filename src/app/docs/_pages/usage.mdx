@@ -34,6 +34,12 @@ If you are too fast, the message says how long to wait. Your own key does not ch
 
 A run ends by itself when it has done very many steps or used a lot of a model. That protects your credits from an agent that goes in circles. The reply says so, and what was written stays in your files. Write "continue", or split the task into smaller messages.
 
+## Set your own limit for a run
+
+In a project, press **Skills** and fill in **Credit limit for one run**. A run that reaches it stops, sums up what it did and offers **Continue**, which starts a new run with the same limit. All helpers of a swarm share one limit.
+
+The agent checks after each step, so a run can go a little over. Leave the field empty for no limit. Runs on your own key don't count, and bots have their own limit.
+
 ## See what a run cost
 
 A finished run shows its cost under the reply. If nothing is shown, it ran on your own key or used no credits.
