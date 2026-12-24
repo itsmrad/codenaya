@@ -189,7 +189,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
           </label>
           <p className="text-xs text-muted-foreground">Links stay available until turned off. On-demand sites take ~30-60 s to start and stop after 10 min without visitors. Secret env vars aren’t included.</p>
         </div>
-        {(!token || dirty) && <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : token ? "Update link" : "Generate link"}</Button>}
+        {(!token || dirty) && <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : token ? (enabled ? "Update link" : "Update and turn on link") : "Generate link"}</Button>}
         {url && (
           <div className="flex items-center gap-1.5">
             <input
