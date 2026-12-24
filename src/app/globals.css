@@ -399,75 +399,6 @@ html.lenis, html.lenis body {
   @apply resize-none bg-transparent outline-none dark:bg-transparent;
 }
 
-/* While the prompt box has focus, a light orbits its border and an ambient
-   glow turns behind it. */
-@property --composer-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-@keyframes composer-orbit {
-  to {
-    --composer-angle: 360deg;
-  }
-}
-.composer-orbit {
-  position: relative;
-}
-.composer-orbit::before,
-.composer-orbit::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 400ms ease;
-  background: conic-gradient(
-    from var(--composer-angle),
-    transparent 0%,
-    var(--brand) 10%,
-    color-mix(in oklab, var(--brand) 45%, white) 16%,
-    transparent 30%,
-    transparent 50%,
-    color-mix(in oklab, var(--brand) 70%, transparent) 62%,
-    transparent 78%
-  );
-  animation: composer-orbit 4s linear infinite paused;
-}
-/* The orbiting light: a 1.5px ring over the border. */
-.composer-orbit::before {
-  inset: -1px;
-  z-index: 2;
-  padding: 1.5px;
-  border-radius: inherit;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-}
-/* The ambient light: the same gradient, blurred out behind the box. */
-.composer-orbit::after {
-  inset: -10px;
-  z-index: -1;
-  border-radius: 1rem;
-  filter: blur(22px);
-}
-/* An invisible light would still restyle the page on every frame. */
-.composer-orbit:focus-within::before,
-.composer-orbit:focus-within::after {
-  animation-play-state: running;
-}
-.composer-orbit:focus-within::before {
-  opacity: 1;
-}
-.composer-orbit:focus-within::after {
-  opacity: 0.55;
-}
-@media (prefers-reduced-motion: reduce) {
-  .composer-orbit::before,
-  .composer-orbit::after {
-    animation: none;
-  }
-}
-
 /* The prompt box's model menu (Radix Select): a plain scrollbar instead of
    the scroll arrows, and an edge-to-edge list so the header and footer
    strips can stick to its top and bottom. */
@@ -486,8 +417,8 @@ html.lenis, html.lenis body {
   padding: 0.25rem;
 }
 
-/* The prompt box window (PromptComposer): the shared InputGroup flattened
-   into it, so the window draws the border and focus ring. */
+/* The prompt box (PromptComposer): the shared InputGroup flattened into it,
+   so the box draws the border and focus ring. */
 .composer-window [data-slot="input-group"] {
   /* Visible overflow, so a toolbar menu can open up over the prompt. */
   @apply overflow-visible! rounded-none! border-0! bg-transparent! shadow-none! ring-0!;
@@ -541,23 +472,6 @@ html.lenis, html.lenis body {
   [class*="animate-[landing-"] {
     animation: none !important;
   }
-}
-
-/* Generated project covers (ProjectCover): a two-hue gradient picked from the
-   project id, light or deep to match the theme. */
-.project-cover {
-  --cover-accent: oklch(0.62 0.17 var(--cover-h));
-  background:
-    radial-gradient(at 15% 10%, oklch(0.92 0.025 var(--cover-h)) 0, transparent 60%),
-    radial-gradient(at 90% 95%, oklch(0.91 0.025 var(--cover-h2)) 0, transparent 55%),
-    oklch(0.96 0.008 var(--cover-h));
-}
-.dark .project-cover {
-  --cover-accent: oklch(0.7 0.15 var(--cover-h));
-  background:
-    radial-gradient(at 15% 10%, oklch(0.3 0.03 var(--cover-h)) 0, transparent 60%),
-    radial-gradient(at 90% 95%, oklch(0.28 0.03 var(--cover-h2)) 0, transparent 55%),
-    oklch(0.2 0.008 var(--cover-h));
 }
 
 /* ─── Finishing touches ─── */

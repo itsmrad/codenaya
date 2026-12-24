@@ -35,7 +35,7 @@ export const LandingPromptComposer = ({
     <PromptComposer
       onSubmit={handleSubmit}
       showModelSelect={false}
-      showEnhance={false}
+      signedIn={false}
       tools={
         <HideOnError>
           <LandingModelPicker />

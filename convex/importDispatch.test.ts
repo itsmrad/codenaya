@@ -283,6 +283,52 @@ it("never fails an accepted import, however long it stays empty", async () => {
     const project = await t.run((ctx) => ctx.db.get("projects", projectId));
     expect(project?.importStatus).toBe("importing");
     expect(project?.importError).toBeUndefined();
+
+    // A repository with no files still ends as completed.
+    await expect(
+      t.mutation(api.system.updateImportStatus, {
+        internalKey: INTERNAL_KEY,
+        projectId,
+        status: "completed",
+      }),
+    ).resolves.toBeNull();
+    expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.importStatus).toBe(
+      "completed",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["already ran", "no longer exists"])("does nothing when the check to cancel %s", async (check) => {
+  vi.useFakeTimers();
+  try {
+    const t = convexTest(schema, modules);
+    const { projectId, dispatchCheckId } = await t.mutation(api.system.createImportProject, {
+      internalKey: INTERNAL_KEY,
+      name: "repo",
+      ownerId: "alice",
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    if (check === "no longer exists") {
+      await t.run((ctx) => ctx.db.delete(dispatchCheckId as never));
+    }
+
+    await expect(
+      t.mutation(api.projects.confirmImportDispatch, {
+        internalKey: INTERNAL_KEY,
+        dispatchCheckId,
+      }),
+    ).resolves.toBeNull();
+
+    const [scheduled, project] = await t.run((ctx) =>
+      Promise.all([
+        ctx.db.system.get("_scheduled_functions", dispatchCheckId),
+        ctx.db.get("projects", projectId),
+      ]),
+    );
+    expect(scheduled?.state.kind).toBe(check === "already ran" ? "success" : undefined);
+    expect(project?.importStatus).toBe("failed");
   } finally {
     vi.useRealTimers();
   }
