@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, FIRST_STEP_HINT_MS, SLOW_RUN_MS, turnHeartbeat } from "../agent-steps";
 import { AgentRun, AgentRunLog } from "./agent-run";
+import { RunTodoList } from "./run-todo-list";
 
 // The run diff loads from Convex; the header under test doesn't need it.
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
@@ -232,5 +233,37 @@ describe("an unfinished step in an ended run", () => {
     ]);
     expect(rows.match(/>Edited</g)).toHaveLength(2);
     expect(rows).toContain("Error: Patch failed");
+  });
+});
+
+describe("the task checklist (#257)", () => {
+  const steps = [step("a", "updateFile", "done", { targets: ["src/App.tsx"] })];
+  const todos = [
+    { title: "Lay out the page", status: "done" as const },
+    { title: "Add the form", status: "in_progress" as const },
+    { title: "Check the build", status: "pending" as const },
+  ];
+
+  it("leaves a run without a list exactly as before", () => {
+    for (const status of ["processing", "completed", "cancelled"] as const) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      expect(header(steps, { status, todos: [] })).toBe(header(steps, { status }));
+      vi.useRealTimers();
+    }
+  });
+
+  it("says in the header which item is being worked on, and each item's state in words", () => {
+    const html = header(steps, { status: "processing", todos });
+    expect(html).toContain("Step 2 of 3 · Add the form");
+    expect(html).toContain('aria-label="Tasks"');
+    expect(html).toMatch(/In progress: <\/span>(<!-- -->)?Add the form/);
+    expect(html).toMatch(/To do: <\/span>(<!-- -->)?Check the build/);
+  });
+
+  it("does not show an open item of a stopped run as done or still going", () => {
+    // An ended run is folded; the list is inside the fold.
+    const html = header(steps, { status: "cancelled", todos });
+    expect(html).not.toContain("Step 2 of 3");
+    expect(renderToStaticMarkup(createElement(RunTodoList, { todos, live: false }))).toMatch(/Not finished: <\/span>(<!-- -->)?Add the form/);
   });
 });

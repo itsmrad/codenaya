@@ -15,6 +15,7 @@ import {
   selectedElementValidator,
   stuckRunValidator,
   runModelValidator,
+  todoValidator,
 } from "./schema";
 import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
@@ -75,6 +76,7 @@ import {
 import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/features/conversations/chat-images";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
+import { clampTodos } from "../src/features/conversations/run-todos";
 import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
@@ -721,6 +723,19 @@ export const releaseUpload = mutation({
  * Shows a picture the agent took of the app under its running reply. False when
  * the reply can't take one; the caller then releases the upload.
  */
+/** The reply's task checklist (#257). Only while it runs, so a late write can't change a stopped or replaced one. */
+export const setRunTodos = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages"), todos: v.array(todoValidator) },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, messageId, todos }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    if (message?.role !== "assistant" || message.status !== "processing" || message.replacedAt !== undefined) return false;
+    await ctx.db.patch("messages", messageId, { todos: clampTodos(todos) });
+    return true;
+  },
+});
+
 export const addRunPicture = mutation({
   args: { internalKey: v.string(), messageId: v.id("messages"), storageId: v.id("_storage") },
   returns: v.boolean(),

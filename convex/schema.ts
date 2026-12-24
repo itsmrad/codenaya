@@ -8,6 +8,11 @@ export const billingOperatorAuditValidator = v.object({
   evidence: v.optional(v.string()),
 });
 
+export const todoValidator = v.object({
+  title: v.string(),
+  status: v.union(v.literal("pending"), v.literal("in_progress"), v.literal("done")),
+});
+
 /**
  * One row of an agent run, recorded for display only (the chat panel's
  * "Worked for Xs" block). `targets` are human-readable paths, URLs or env keys,
@@ -807,6 +812,8 @@ export default defineSchema({
     workflowRunId: v.optional(v.string()),
     // Agent activity for the chat panel. Bounded: see MAX_MESSAGE_STEPS.
     steps: v.optional(v.array(messageStepValidator)),
+    // Assistant messages only: the run's task checklist. Bounded: see run-todos.ts.
+    todos: v.optional(v.array(todoValidator)),
     // When the run stopped (completed or cancelled), for "Worked for Xs".
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.

@@ -17,6 +17,7 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
 });
 
+import { TODO_PROMPT } from "./tools/update-todos";
 import { PLAN_MODE_PROMPT } from "../plan-mode";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text } from "./process-message.driver";
@@ -100,7 +101,8 @@ describe("processMessage with skills", () => {
     const plain = await drive(PLATFORM_MODEL, [{ data: text("Done.") }]);
     const forced = await drive(PLATFORM_MODEL, [{ data: text("Done.") }],
       "/seo-metadata /nope add a sitemap", { mode: "plan" });
-    const prefix = systemPrompt(codingRequests(plain.inferenceBodies)[0]);
+    // The checklist note ends a normal run's prompt; a plan run has none.
+    const prefix = systemPrompt(codingRequests(plain.inferenceBodies)[0]).replace(TODO_PROMPT, "");
     const prompt = systemPrompt(codingRequests(forced.inferenceBodies)[0]);
     expect(prefix).toContain("## Available skills");
     expect(prefix).toContain("Integrations could not be loaded");

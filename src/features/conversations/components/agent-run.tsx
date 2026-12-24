@@ -37,6 +37,8 @@ import { useReconnecting } from "../hooks/use-reconnecting";
 import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, quietRows, rows } from "../run-rows";
 import { RunCost } from "./run-cost";
 import { totalDelta } from "./run-delta";
+import { RunTodoList } from "./run-todo-list";
+import { type Todo, todoProgress } from "../run-todos";
 
 export { liveStepLabel } from "../run-rows";
 
@@ -460,6 +462,8 @@ export interface AddedMessage {
 
 interface AgentRunProps {
   steps: AgentStep[];
+  /** The run's task checklist, when it made one (#257). */
+  todos?: Todo[];
   /** Oldest first. In their places while the run is open, under its summary when it is folded. */
   added?: AddedMessage[];
   status: "processing" | "completed" | "cancelled";
@@ -497,15 +501,18 @@ interface AgentRunProps {
 const LiveLabel = ({
   line,
   reply,
+  progress,
 }: {
+  /** "Step 3 of 6 · …" from the run's checklist, shown in place of the step. */
+  progress: string | null;
   line: StepLine | null;
   reply: { projectId: Id<"projects">; messageId: Id<"messages"> } | null;
 }) => {
-  const writing = Boolean(useLiveText(line ? null : reply)?.text);
+  const writing = Boolean(useLiveText(line || progress ? null : reply)?.text);
   return (
     <span className="min-w-0 truncate">
       {/* The glyph beside it moves; the dots would say the same again. */}
-      {line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : currentLabel(line)}
+      {progress ?? (line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : currentLabel(line))}
     </span>
   );
 };
@@ -516,6 +523,7 @@ const LiveLabel = ({
  */
 export const AgentRun = ({
   steps: recordedSteps,
+  todos = [],
   added = [],
   status,
   startedAt,
@@ -556,6 +564,7 @@ export const AgentRun = ({
   // The header shows the current step.
   const current = all.find((row) => row.kind === "current");
   const list = all.filter((row) => row !== current);
+  const expandable = list.length > 0 || todos.length > 0;
   // Rows that arrived since the last update form a batch that fades up with a
   // stagger. Rows already there on mount (history) are never animated.
   const [batch, setBatch] = useState({ count: list.length, start: list.length });
@@ -611,7 +620,7 @@ export const AgentRun = ({
       className="@container flex w-full flex-col"
     >
       {/* A live run reads downwards, so what it does now stands under its steps. */}
-      {!hidden && <div className={cn("relative flex items-center gap-2", live && "order-1", live && open && list.length > 0 && "mt-5.5")}>
+      {!hidden && <div className={cn("relative flex items-center gap-2", live && "order-1", live && open && expandable && "mt-5.5")}>
         {live ? (
           <MarkGlyph name={reconnecting ? "waiting" : liveGlyph(current?.line?.step.tool)} animate className="text-brand-text" />
         ) : (
@@ -622,7 +631,7 @@ export const AgentRun = ({
           />
         )}
         <CollapsibleTrigger
-          disabled={list.length === 0}
+          disabled={!expandable}
           className={cn(
             "group/run relative flex min-h-6.25 min-w-0 items-baseline gap-1.75 rounded-sm text-left text-sm/[25px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
             // A finger needs more than the line is high.
@@ -636,6 +645,7 @@ export const AgentRun = ({
                 <span className="min-w-0 truncate">Reconnecting…</span>
               ) : (
                 <LiveLabel
+                  progress={todoProgress(todos)}
                   line={current?.line ?? null}
                   reply={projectId && messageId ? { projectId, messageId } : null}
                 />
@@ -672,7 +682,7 @@ export const AgentRun = ({
               {previewNote && (
                 <span className={cn("shrink-0 text-[13px] font-normal text-destructive", settle)}>· {previewNote}</span>
               )}
-              {list.length > 0 && (
+              {expandable && (
                 <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform duration-200 group-hover/run:text-foreground group-data-[state=open]/run:rotate-90 motion-reduce:transition-none" />
               )}
             </>
@@ -709,7 +719,7 @@ export const AgentRun = ({
           {reconnecting ? "Reconnecting…" : hint}
         </p>
       )}
-      {!hidden && list.length > 0 && (
+      {!hidden && expandable && (
         // As wide as the margin, so the fold's clipping keeps the glyphs in it.
         <CollapsibleContent
           className={cn(
@@ -723,6 +733,7 @@ export const AgentRun = ({
               {messageId && <> <RunCost messageId={messageId} /></>}
             </p>
           )}
+          {todos.length > 0 && <RunTodoList todos={todos} live={live} />}
           <div>
             {list.map((row, index) => (
               <RunRowView
