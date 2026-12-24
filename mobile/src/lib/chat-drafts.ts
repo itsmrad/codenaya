@@ -20,10 +20,15 @@ export type ChatDraftIo = {
   clear: () => Promise<void>;
   exists: (uri: string) => Promise<boolean>;
   keep: (uri: string, key: string) => Promise<string>;
+  uriFor: (file: string) => Promise<string>;
+  drop: (uri: string) => Promise<void>;
+  readOwner: () => Promise<string | null>;
+  writeOwner: (userId: string | null) => Promise<void>;
 };
 
-/** Writes at most a few times a second while typing. */
+/** Trailing wait after a change; continuous typing still saves by CHAT_DRAFT_SAVE_MAX_MS. */
 export const CHAT_DRAFT_SAVE_MS = 300;
+export const CHAT_DRAFT_SAVE_MAX_MS = 2000;
 
 export const EMPTY_CHAT_DRAFT: ChatDraft = { text: "", images: [] };
 
@@ -31,32 +36,61 @@ export const EMPTY_CHAT_DRAFT: ChatDraft = { text: "", images: [] };
 export const chatDraftKey = (projectId: string, conversationId: string | undefined) =>
   `${projectId}:${conversationId ?? "new"}`;
 
+export const isNewChatDraftKey = (key: string) => key.endsWith(":new");
+
+/** Saved draft first, then anything typed before the read ended. */
+export const mergeSavedAndTyped = (saved: ChatDraft, typed: ChatDraft): ChatDraft => ({
+  text: !saved.text ? typed.text : !typed.text || saved.text === typed.text ? saved.text : `${saved.text}\n${typed.text}`,
+  images: [...saved.images, ...typed.images.filter((image) => !saved.images.some((kept) => kept.uri === image.uri))],
+});
+
+export const draftImageFile = (uriOrFile: string) => uriOrFile.split(/[/\\]/).pop() || uriOrFile;
+
 const isEmpty = (draft: ChatDraft) => !draft.text && draft.images.length === 0;
 
-const parseDraft = (raw: string | null): ChatDraft => {
-  if (!raw) return EMPTY_CHAT_DRAFT;
+type StoredImage = {
+  file?: unknown;
+  uri?: unknown;
+  mimeType?: unknown;
+  fileName?: unknown;
+  fileSize?: unknown;
+  width?: unknown;
+  height?: unknown;
+};
+
+const parseDraft = (raw: string | null): { text: string; files: { file: string; image: Omit<ChatDraftImage, "uri"> }[] } => {
+  if (!raw) return { text: "", files: [] };
   try {
     const value = JSON.parse(raw) as { text?: unknown; images?: unknown };
     const text = typeof value.text === "string" ? value.text : "";
-    const images = Array.isArray(value.images)
+    const files = Array.isArray(value.images)
       ? value.images.flatMap((item) => {
-          if (!item || typeof item !== "object" || typeof (item as ChatDraftImage).uri !== "string") return [];
-          const image = item as ChatDraftImage;
+          if (!item || typeof item !== "object") return [];
+          const image = item as StoredImage;
+          const file =
+            typeof image.file === "string"
+              ? draftImageFile(image.file)
+              : typeof image.uri === "string"
+                ? draftImageFile(image.uri)
+                : "";
+          if (!file) return [];
           return [
             {
-              uri: image.uri,
-              mimeType: typeof image.mimeType === "string" ? image.mimeType : undefined,
-              fileName: typeof image.fileName === "string" ? image.fileName : image.fileName === null ? null : undefined,
-              fileSize: typeof image.fileSize === "number" ? image.fileSize : undefined,
-              width: typeof image.width === "number" ? image.width : 0,
-              height: typeof image.height === "number" ? image.height : 0,
+              file,
+              image: {
+                mimeType: typeof image.mimeType === "string" ? image.mimeType : undefined,
+                fileName: typeof image.fileName === "string" ? image.fileName : image.fileName === null ? null : undefined,
+                fileSize: typeof image.fileSize === "number" ? image.fileSize : undefined,
+                width: typeof image.width === "number" ? image.width : 0,
+                height: typeof image.height === "number" ? image.height : 0,
+              },
             },
           ];
         })
       : [];
-    return { text, images };
+    return { text, files };
   } catch {
-    return EMPTY_CHAT_DRAFT;
+    return { text: "", files: [] };
   }
 };
 
@@ -104,9 +138,8 @@ const deviceIo = (): ChatDraftIo => {
         const folder = await dir();
         const file = new File(folder, `${safeName(key)}.json`);
         if (file.exists) {
-          for (const image of parseDraft(await file.text()).images) {
-            if (!image.uri.startsWith(folder.uri)) continue;
-            const picture = new File(image.uri);
+          for (const stored of parseDraft(await file.text()).files) {
+            const picture = new File(folder, stored.file);
             if (picture.exists) picture.delete();
           }
           file.delete();
@@ -146,10 +179,51 @@ const deviceIo = (): ChatDraftIo => {
         return uri;
       }
     },
+    async uriFor(file) {
+      const { File } = await import("expo-file-system");
+      return new File(await dir(), draftImageFile(file)).uri;
+    },
+    async drop(uri) {
+      try {
+        const { File } = await import("expo-file-system");
+        const folder = await dir();
+        if (!uri.startsWith(folder.uri)) return;
+        const picture = new File(uri);
+        if (picture.exists) picture.delete();
+      } catch {
+        // Already gone.
+      }
+    },
+    async readOwner() {
+      try {
+        const { File } = await import("expo-file-system");
+        const file = new File(await dir(), "owner");
+        return file.exists ? await file.text() : null;
+      } catch {
+        return ownerMemory;
+      }
+    },
+    async writeOwner(userId) {
+      ownerMemory = userId;
+      try {
+        const { File } = await import("expo-file-system");
+        const folder = await dir();
+        const file = new File(folder, "owner");
+        if (!userId) {
+          if (file.exists) file.delete();
+          return;
+        }
+        if (!file.exists) file.create();
+        await file.write(userId);
+      } catch {
+        // Kept in memory for this session.
+      }
+    },
   };
 };
 
 const memory = new Map<string, string>();
+let ownerMemory: string | null = null;
 let io: ChatDraftIo | undefined;
 const getIo = () => (io ??= deviceIo());
 
@@ -157,7 +231,10 @@ const getIo = () => (io ??= deviceIo());
 export const setChatDraftIo = (next?: ChatDraftIo) => {
   io = next;
   memory.clear();
+  ownerMemory = null;
   pending.clear();
+  pendingSince = 0;
+  lastWrite = 0;
   if (timer) {
     clearTimeout(timer);
     timer = undefined;
@@ -166,6 +243,8 @@ export const setChatDraftIo = (next?: ChatDraftIo) => {
 
 const pending = new Map<string, ChatDraft>();
 let timer: ReturnType<typeof setTimeout> | undefined;
+let pendingSince = 0;
+let lastWrite = 0;
 const listeners = new Set<() => void>();
 
 export const onClearChatDrafts = (listener: () => void) => {
@@ -175,7 +254,16 @@ export const onClearChatDrafts = (listener: () => void) => {
   };
 };
 
-// shortcut: leftover copies after a picture is removed stay until send or sign-out; delete them on rewrite if drafts pile up.
+const storedImages = (images: ChatDraftImage[]) =>
+  images.map((image) => ({
+    file: draftImageFile(image.uri),
+    mimeType: image.mimeType,
+    fileName: image.fileName,
+    fileSize: image.fileSize,
+    width: image.width,
+    height: image.height,
+  }));
+
 const writeDraft = async (key: string, draft: ChatDraft) => {
   const disk = getIo();
   if (isEmpty(draft)) {
@@ -192,7 +280,7 @@ const writeDraft = async (key: string, draft: ChatDraft) => {
     await disk.remove(key);
     return;
   }
-  await disk.write(key, JSON.stringify(stored));
+  await disk.write(key, JSON.stringify({ text: stored.text, images: storedImages(stored.images) }));
 };
 
 export const flushChatDrafts = async () => {
@@ -202,19 +290,28 @@ export const flushChatDrafts = async () => {
   }
   const batch = [...pending.entries()];
   pending.clear();
+  pendingSince = 0;
+  lastWrite = Date.now();
   for (const [key, draft] of batch) await writeDraft(key, draft);
 };
 
 const arm = () => {
-  if (timer) clearTimeout(timer);
+  if (timer) return;
+  const waited = pendingSince ? Date.now() - pendingSince : 0;
+  const wait = Math.min(CHAT_DRAFT_SAVE_MS, Math.max(0, CHAT_DRAFT_SAVE_MAX_MS - waited));
   timer = setTimeout(() => {
     timer = undefined;
     void flushChatDrafts();
-  }, CHAT_DRAFT_SAVE_MS);
+  }, wait);
 };
 
 export const scheduleChatDraft = (key: string, draft: ChatDraft) => {
   pending.set(key, draft);
+  if (!pendingSince) pendingSince = Date.now();
+  if (Date.now() - pendingSince >= CHAT_DRAFT_SAVE_MAX_MS) {
+    void flushChatDrafts();
+    return;
+  }
   arm();
 };
 
@@ -230,26 +327,29 @@ export const clearChatDraft = async (key: string) => {
 
 export const clearAllChatDrafts = async () => {
   pending.clear();
+  pendingSince = 0;
   if (timer) {
     clearTimeout(timer);
     timer = undefined;
   }
   await getIo().clear();
+  await getIo().writeOwner(null);
   listeners.forEach((listener) => listener());
 };
 
 export const loadChatDraft = async (key: string): Promise<LoadedChatDraft> => {
   await flushChatDrafts();
   const disk = getIo();
-  const draft = parseDraft((await disk.read(key)) ?? memory.get(key) ?? null);
+  const parsed = parseDraft((await disk.read(key)) ?? memory.get(key) ?? null);
   const images: ChatDraftImage[] = [];
   let missingImages = false;
-  for (const image of draft.images) {
-    if (await disk.exists(image.uri)) images.push(image);
+  for (const stored of parsed.files) {
+    const uri = await disk.uriFor(stored.file);
+    if (await disk.exists(uri)) images.push({ ...stored.image, uri });
     else missingImages = true;
   }
-  if (missingImages) await writeDraft(key, { text: draft.text, images });
-  return { text: draft.text, images, missingImages };
+  if (missingImages) await writeDraft(key, { text: parsed.text, images });
+  return { text: parsed.text, images, missingImages };
 };
 
 export const keepChatDraftImages = async (key: string, images: ChatDraftImage[]) => {
@@ -260,4 +360,42 @@ export const keepChatDraftImages = async (key: string, images: ChatDraftImage[])
     kept.push({ ...image, uri });
   }
   return kept;
+};
+
+export const dropChatDraftImage = async (uri: string) => {
+  await getIo().drop(uri);
+};
+
+/** Move a new-chat draft onto the conversation created by the first send. */
+export const adoptNewChatDraft = async (projectId: string, conversationId: string) => {
+  const from = chatDraftKey(projectId, undefined);
+  const to = chatDraftKey(projectId, conversationId);
+  await flushChatDrafts();
+  const disk = getIo();
+  const raw = (await disk.read(from)) ?? memory.get(from) ?? null;
+  if (!raw) return;
+  const existing = (await disk.read(to)) ?? memory.get(to) ?? null;
+  if (!existing) await disk.write(to, raw);
+  await disk.remove(from);
+};
+
+/**
+ * Clear drafts only on a real sign-out or a different account.
+ * Convex `isAuthenticated` can flicker on a bad connection or token refresh.
+ */
+export const syncChatDraftsAuth = async (auth: {
+  isLoaded: boolean;
+  isSignedIn: boolean | undefined;
+  userId: string | null;
+}) => {
+  if (!auth.isLoaded) return;
+  const disk = getIo();
+  if (auth.isSignedIn === false) {
+    await clearAllChatDrafts();
+    return;
+  }
+  if (auth.isSignedIn !== true || !auth.userId) return;
+  const owner = (await disk.readOwner()) ?? ownerMemory;
+  if (owner && owner !== auth.userId) await clearAllChatDrafts();
+  await disk.writeOwner(auth.userId);
 };

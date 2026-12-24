@@ -21,11 +21,16 @@ import { ArrowUp, Check, ChevronDown, ListChecks, Paperclip, Slash, Sparkle, Squ
 import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import type { useAgentModel } from "@/lib/agent-model";
 import {
+  adoptNewChatDraft,
   clearChatDraft,
+  dropChatDraftImage,
   flushChatDrafts,
+  isNewChatDraftKey,
   keepChatDraftImages,
   loadChatDraft,
+  mergeSavedAndTyped,
   onClearChatDrafts,
+  saveChatDraftNow,
   scheduleChatDraft,
 } from "@/lib/chat-drafts";
 import { postApi } from "@/lib/http";
@@ -168,8 +173,8 @@ export function ChatComposer({
   onStop,
   onFocusChange,
 }: {
-  /** One saved draft per chat; a new chat in the project has its own. */
-  draftKey: string;
+  /** One saved draft per chat; a new chat in the project has its own. Unset until the screen knows which chat. */
+  draftKey?: string;
   running: boolean;
   /** Messages of this conversation are not in yet: Send stays off, Stop stays hidden. */
   waiting?: boolean;
@@ -195,6 +200,11 @@ export function ChatComposer({
   const input = useRef<TextInputInstance>(null);
   const draftKeyRef = useRef(draftKey);
   draftKeyRef.current = draftKey;
+  const textRef = useRef(text);
+  const imagesRef = useRef(images);
+  textRef.current = text;
+  imagesRef.current = images;
+  const loadedKey = useRef<string | undefined>(undefined);
 
   // Android's back gesture closes the keyboard but keeps the box focused: blur
   // it, so the glow and the screen's typing state end with the keyboard.
@@ -205,21 +215,55 @@ export function ChatComposer({
 
   useEffect(() => {
     let cancelled = false;
-    setReady(false);
-    setText("");
-    setImages([]);
-    loadChatDraft(draftKey).then(
-      (draft) => {
-        if (cancelled) return;
-        setText(draft.text);
-        setImages(draft.images as ImagePicker.ImagePickerAsset[]);
-        if (draft.missingImages) setError("Add the picture again.");
+    const previous = loadedKey.current;
+    const typed = { text: textRef.current, images: imagesRef.current };
+    const adopt =
+      Boolean(previous && draftKey && isNewChatDraftKey(previous) && !isNewChatDraftKey(draftKey) && draftKey.startsWith(`${previous.slice(0, -4)}:`));
+    const switching = Boolean(previous && draftKey && previous !== draftKey && !adopt);
+
+    const apply = (draft: { text: string; images: typeof images; missingImages: boolean }, merge: boolean) => {
+      if (cancelled) return;
+      const next = merge ? mergeSavedAndTyped(draft, { text: textRef.current, images: imagesRef.current }) : draft;
+      setText(next.text);
+      setImages(next.images as ImagePicker.ImagePickerAsset[]);
+      if (draft.missingImages) setError("Add the picture again.");
+      loadedKey.current = draftKey;
+      setReady(true);
+    };
+
+    const run = async () => {
+      if (switching && previous) await saveChatDraftNow(previous, typed);
+      if (!draftKey) {
+        loadedKey.current = undefined;
         setReady(true);
-      },
-      () => {
-        if (!cancelled) setReady(true);
-      },
-    );
+        return;
+      }
+      if (adopt && previous) {
+        const projectId = previous.slice(0, -4);
+        await adoptNewChatDraft(projectId, draftKey.slice(projectId.length + 1));
+        if (cancelled) return;
+        loadedKey.current = draftKey;
+        setReady(true);
+        return;
+      }
+      if (switching) {
+        textRef.current = "";
+        imagesRef.current = [];
+        setText("");
+        setImages([]);
+        setError(undefined);
+      }
+      setReady(false);
+      try {
+        apply(await loadChatDraft(draftKey), true);
+      } catch {
+        if (!cancelled) {
+          loadedKey.current = draftKey;
+          setReady(true);
+        }
+      }
+    };
+    void run();
     return () => {
       cancelled = true;
       void flushChatDrafts();
@@ -227,7 +271,7 @@ export function ChatComposer({
   }, [draftKey]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !draftKey) return;
     scheduleChatDraft(draftKey, { text, images });
   }, [draftKey, text, images, ready]);
 
@@ -256,7 +300,8 @@ export function ChatComposer({
       quality: 0.8,
     });
     if (!result.canceled) {
-      const kept = await keepChatDraftImages(draftKeyRef.current, result.assets);
+      const key = draftKeyRef.current;
+      const kept = key ? await keepChatDraftImages(key, result.assets) : result.assets;
       setImages((current) => [...current, ...(kept as ImagePicker.ImagePickerAsset[])].slice(0, MAX_CHAT_IMAGES));
     }
   };
@@ -277,7 +322,7 @@ export function ChatComposer({
         if (failed) {
           setError(failed);
         } else {
-          await clearChatDraft(draftKey);
+          if (draftKey) await clearChatDraft(draftKey);
           setText("");
           setImages([]);
           reset();
@@ -330,7 +375,10 @@ export function ChatComposer({
                   <View key={image.uri}>
                     <Image source={image.uri} style={[styles.thumb, { borderColor: c.border }]} contentFit="cover" />
                     <Pressable
-                      onPress={() => setImages((current) => current.filter((item) => item.uri !== image.uri))}
+                      onPress={() => {
+                        void dropChatDraftImage(image.uri);
+                        setImages((current) => current.filter((item) => item.uri !== image.uri));
+                      }}
                       hitSlop={13}
                       accessibilityLabel="Remove image"
                       style={[styles.remove, { backgroundColor: c.primary }]}

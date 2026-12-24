@@ -355,8 +355,7 @@ export default function ProjectChat() {
           </View>
           <View style={{ backgroundColor: c.background }}>
             <ChatComposer
-              key={chatDraftKey(projectId, conversationId)}
-              draftKey={chatDraftKey(projectId, conversationId)}
+              draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
               running={running}
               waiting={waitingForMessages}
               agent={agent}
