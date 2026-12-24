@@ -122,7 +122,11 @@ describe("processMessage step budget", () => {
     expect(requests.slice(0, -1).every((request) => request.tool_choice === "auto")).toBe(true);
     expect(JSON.stringify(requests.slice(0, -1))).not.toContain(STEP_BUDGET_NOTE);
 
-    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: summary });
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: summary, ending: "step_limit" });
+    // No failure, and not a limit that would mark a bot's run as stopped.
+    expect(update).not.toHaveProperty("outcome");
+    expect(update).not.toHaveProperty("stoppedByLimit");
   });
 
   it("makes no summary call for a bot whose run was stopped", async () => {
@@ -157,6 +161,7 @@ describe("processMessage step budget", () => {
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
       content: `${summary}\n\n${BUILD_UNVERIFIED_NOTE}`,
       outcome: "error",
+      ending: "build_unverified",
     });
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
   });
@@ -232,6 +237,7 @@ describe("processMessage step budget", () => {
     // No sandbox here, so the check could not verify the build.
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
       content: `${summary}\n\n${BUILD_NOT_BUILT_NOTE}`,
+      ending: "step_limit",
     });
   });
 });

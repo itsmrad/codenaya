@@ -85,7 +85,7 @@ describe("processMessage with images after a catalog change", () => {
     expect(outcome.inferenceUrls).toEqual([]);
     expect(replies()).toEqual([RUN_IMAGES_REFUSED_MESSAGE]);
     // An error, so what waits in the queue is held (ADR 0020).
-    expect(mocks.mutation.mock.calls.find(([, args]) => args.content)?.[1]).toMatchObject({ outcome: "error" });
+    expect(mocks.mutation.mock.calls.find(([, args]) => args.content)?.[1]).toMatchObject({ outcome: "error", ending: "refused" });
   });
 
   // A vision-capable default outside Auto's pool ["seer", "remaining-text"] must not get them either.

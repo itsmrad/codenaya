@@ -328,7 +328,7 @@ export const failUnsentRun = mutation({
     // The run first, so it records this reason and not its message's general one.
     await finishRun(ctx, run, { status: "failed", error });
     const message = run.messageId && (await ctx.db.get("messages", run.messageId));
-    if (message?.status === "processing") await endMessage(ctx, message, "error", { content: reply });
+    if (message?.status === "processing") await endMessage(ctx, message, "error", { content: reply, ending: "error" });
     return true;
   },
 });

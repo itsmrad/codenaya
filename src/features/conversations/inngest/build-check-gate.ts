@@ -1,4 +1,5 @@
 import { BUILD_CHECK_UNFINISHED, BUILD_VERIFIED, buildCheckLabel, toolResultError } from "../agent-steps";
+import { BUILD_FAILED_NOTE, BUILD_NOT_BUILT_NOTE, BUILD_UNVERIFIED_NOTE } from "../failed-run-reply";
 import { isRefusedCall } from "./lib/json-args";
 import { isUnknownToolResult } from "./lib/unknown-tools";
 
@@ -43,14 +44,7 @@ export const BUILD_RETRY_NUDGE =
 export const BUILD_RESERVE_NUDGE =
   "Only a few steps are left. Stop adding features: run checkBuild now, fix what it reports, then give the final summary.";
 
-// Added to the reply of a run whose changes did not end on a verified build.
-export const BUILD_FAILED_NOTE =
-  "**Build check:** The check still finds errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix them to try again.";
-export const BUILD_UNVERIFIED_NOTE =
-  "**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.";
-// Another check would not build it either (no build sandbox, or a framework checkBuild does not build).
-export const BUILD_NOT_BUILT_NOTE =
-  "**Build check:** Static checks passed, but the app could not be built here, so it has not been verified. Check the preview before relying on it.";
+export { BUILD_FAILED_NOTE, BUILD_NOT_BUILT_NOTE, BUILD_UNVERIFIED_NOTE };
 // The run ended on a failed or missing check, and the repair after it passed.
 export const BUILD_REPAIRED_NOTE =
   "**Build check:** The check found errors after these changes, so they were fixed automatically; the type check and production build now pass.";

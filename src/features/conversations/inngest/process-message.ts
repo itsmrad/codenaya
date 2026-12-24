@@ -137,6 +137,7 @@ import { createEmptyReplies } from './lib/empty-reply';
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import { NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
+import { type RunEnding, refusalEnding } from '../run-ending';
 import { startNextQueued } from '../server/start-queued';
 import {
   type MessageMode,
@@ -193,6 +194,7 @@ export const processMessage = inngest.createFunction(
             messageId,
             content: AGENT_FAILURE_MESSAGE,
             outcome: "error",
+            ending: "error",
           });
         });
         // After a bot's run: a person's own failed run has paused what waits.
@@ -243,7 +245,7 @@ export const processMessage = inngest.createFunction(
       : undefined;
     if (bot && !bot.allowed) {
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
-        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
+        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error", ending: refusalEnding(bot.reason!),
       }));
       return await unsuccessful();
     }
@@ -285,7 +287,7 @@ export const processMessage = inngest.createFunction(
       if (!admission.allowed) {
         // A duplicate execution must never close or overwrite the admitted one.
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
+          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error", ending: refusalEnding(admission.reason!),
         }));
         return await unsuccessful();
       }
@@ -319,6 +321,7 @@ export const processMessage = inngest.createFunction(
           messageId,
           content: refusedRunReply(error.message),
           outcome: "error",
+          ending: refusalEnding(error.message),
         });
       });
       return await unsuccessful();
@@ -367,6 +370,7 @@ export const processMessage = inngest.createFunction(
             `Your ${key.label} key was rejected by the provider.`,
           ),
           outcome: "error",
+          ending: "key",
         });
       });
       return await unsuccessful();
@@ -467,6 +471,7 @@ export const processMessage = inngest.createFunction(
           messageId,
           content: RUN_IMAGES_REFUSED_MESSAGE,
           outcome: "error",
+          ending: "refused",
         });
       });
       return { success: false, messageId, conversationId };
@@ -919,7 +924,15 @@ export const processMessage = inngest.createFunction(
       ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey, messageId })] : []),
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
-      createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
+      createCheckBuildTool({
+        projectId, internalKey, ownerId: mcpOwnerId,
+        // Only an app this run starts: an older one may hold a look asked for long ago. A picture or a
+        // saved theme can ask for a colour without a word, so those runs are left alone.
+        userWords: () => (starter === null && framework !== null) || imageUrls.length > 0 || projectTheme ? null : [
+          projectGuidance, message, ...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content),
+          ...steers.map(({ message: { content } }) => typeof content === "string" ? content : content.map((part) => part.text).join("\n")),
+        ].join("\n"),
+      }),
       createScrapeUrlsTool(),
       ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.
@@ -1206,7 +1219,7 @@ export const processMessage = inngest.createFunction(
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: refusedRunReply(content), outcome: "error",
+          internalKey, messageId, content: refusedRunReply(content), outcome: "error", ending: refusalEnding(content),
         }));
         return await unsuccessful();
       }
@@ -1295,9 +1308,19 @@ export const processMessage = inngest.createFunction(
     const { content: modelReply, suggestions } = splitSuggestions(assistantResponse);
     // A refused repair leaves the build unverified; the reply says why.
     const limitReached = creditStopped || outOfCredits();
-    const stopNote = limitReached ? limitTexts.reply : verified ? undefined : gate.refusal();
+    const refusal = limitReached || verified ? undefined : gate.refusal();
+    const stopNote = limitReached ? limitTexts.reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
+    // Only says why, what most needs doing first. A stuck run has its own card.
+    const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
+    const ending: RunEnding | undefined = stuck ? undefined
+      : noAnswer ? "error"
+      : limitReached ? "credits"
+      : refusal ? refusalEnding(refusal)
+      : lastResult?.agentName === SUMMARY_AGENT_NAME ? "step_limit"
+      : hitOutputLimit(lastResult?.raw) ? "cut_off"
+      : buildEnding;
 
     // Update the assistant message with the response (this also sets status to completed)
     const messagesWait = await step.run("update-assistant-message", async () => {
@@ -1313,6 +1336,7 @@ export const processMessage = inngest.createFunction(
         ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
         // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
         ...(!verified && !stuck && !noAnswer && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
+        ...(ending ? { ending } : {}),
       })
     });
     if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
