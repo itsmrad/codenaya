@@ -607,8 +607,8 @@ export const processMessage = inngest.createFunction(
       );
 
       if (hasExpiringOAuthConnection) {
-        const refreshReport = await step.run(
-          "refresh-expired-oauth-connections",
+        const refreshTokens = (stepId: string) => step.run(
+          stepId,
           async () => {
             // Re-read inside the durable step. Another run may have refreshed the
             // connection after the outer query, and the Convex lease below makes
@@ -660,14 +660,25 @@ export const processMessage = inngest.createFunction(
           },
         );
 
-        mcpWarnings.push(...refreshReport.warnings);
-
-        // Never hand the stale access token from the first query to discovery.
-        // A failed terminal refresh is now needs_reauth and is excluded here.
-        entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
+        const readEntries = async () => policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
           internalKey,
           projectId,
         }));
+        let refreshReport = await refreshTokens("refresh-expired-oauth-connections");
+        // Never hand the stale access token from the first query to discovery.
+        // A failed terminal refresh is now needs_reauth and is excluded here.
+        entries = await readEntries();
+
+        // A run can outlast several tokens, and that step keeps its first
+        // result, so each later expiry gets a step of its own.
+        const expiries = entries
+          .filter(({ connection }) => oauthConnectionNeedsRefresh(connection))
+          .map(({ connection }) => `${connection._id}:${connection.tokenExpiresAt}`);
+        if (expiries.length > 0) {
+          refreshReport = await refreshTokens(`refresh-expired-oauth-connections-${expiries.join(",")}`);
+          entries = await readEntries();
+        }
+        mcpWarnings.push(...refreshReport.warnings);
 
         // A transient refresh failure deliberately keeps the connection active
         // so a later run can retry. It must still be excluded from this run:
