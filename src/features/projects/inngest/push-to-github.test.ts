@@ -448,6 +448,17 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).resolves.toMatchObject({ commits: 0 });
     expect(gh.refs.get("main")).toBe(head);
     expect(mocks.github.updateRef).not.toHaveBeenCalled();
+    expect(savedSync()).toBeUndefined();
+  });
+
+  it("does not record a sync branch when the remote moved and nothing was committed", async () => {
+    const gh = fakeGithub({ "index.html": "v1" });
+    gh.pushElsewhere("main");
+    project({ runs: [], files: { "index.html": "v1" } });
+
+    await expect(runJob()).resolves.toMatchObject({ branch: "main", commits: 0 });
+    expect(gh.refs.has("codenaya-sync")).toBe(false);
+    expect(savedSync()).toBeUndefined();
   });
 
   it("keeps the generated AGENTS.md that export added", async () => {

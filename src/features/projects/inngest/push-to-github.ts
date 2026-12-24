@@ -368,21 +368,21 @@ async function pushCommits(
 
     if (committed > 0) {
       await moveBranch(octokit, owner, repo, target, head);
+
+      // shortcut: a crash between moving the branch and saving it here makes the
+      // retry see a moved branch and repeat the commits on the sync branch; move
+      // both into one idempotent step if that ever shows up.
+      await convex.mutation(api.system.setGithubSync, {
+        internalKey,
+        projectId,
+        githubSync:
+          target.branch === sync.branch
+            ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
+            : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
+      });
     }
 
-    // shortcut: a crash between moving the branch and saving it here makes the
-    // retry see a moved branch and repeat the commits on the sync branch; move
-    // both into one idempotent step if that ever shows up.
-    await convex.mutation(api.system.setGithubSync, {
-      internalKey,
-      projectId,
-      githubSync:
-        target.branch === sync.branch
-          ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
-          : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
-    });
-
-    return { repo: sync.repo, branch: target.branch, commits: committed };
+    return { repo: sync.repo, branch: committed > 0 ? target.branch : sync.branch, commits: committed };
   } catch (error) {
     // The branch moved meanwhile: a retry sends the push to the sync branch.
     if (error instanceof RequestError && error.status === 422) throw error;
