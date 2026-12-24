@@ -58,6 +58,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   delegateTasks: { running: "Delegating", done: "Delegated" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
   saveNotes: { running: "Saving notes", done: "Saved notes" },
+  suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
   checkBuild: { running: "Checking build", done: "Checked build" },
 };
 
