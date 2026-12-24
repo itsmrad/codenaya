@@ -687,6 +687,9 @@ export default defineSchema({
     // Assistant messages only: the run that completed the project's first
     // build (#341), under which the chat offers publish and export once.
     firstBuild: v.optional(v.boolean()),
+    // Assistant messages only: the createImage calls that may have cost the user
+    // money, by claim id. Bounded: at most the key's `imagesPerRun`.
+    imageClaims: v.optional(v.array(v.string())),
   })
     .index("by_conversation", ["conversationId"])
     .index("by_project_status", ["projectId", "status"])
@@ -1142,6 +1145,8 @@ export default defineSchema({
     baseUrl: v.optional(v.string()),
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
+    // Pictures the agent may make on this key in one run. Unset is off.
+    imagesPerRun: v.optional(v.number()),
 
     ...sealedKeyFields,
     status: keyStatusValidator,

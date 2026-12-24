@@ -16,6 +16,7 @@ const WRITE_TOOLS = new Set([
   "editFile",
   "renameFile",
   "deleteFiles",
+  "createImage",
   "scaffoldViteApp",
   "delegateTasks",
 ]);
@@ -24,7 +25,7 @@ const WRITE_TOOLS = new Set([
  * Write tools whose error result means nothing changed: one (transactional) mutation, or a
  * delegateTasks call that was refused or whose workers wrote nothing.
  */
-const ATOMIC_WRITE_TOOLS = new Set(["updateFile", "editFile", "renameFile", "delegateTasks"]);
+const ATOMIC_WRITE_TOOLS = new Set(["updateFile", "editFile", "renameFile", "createImage", "delegateTasks"]);
 
 /** One check plus the two fix attempts the prompt allows; also caps the turns the gate forces. */
 export const MAX_BUILD_CHECKS = 3;
