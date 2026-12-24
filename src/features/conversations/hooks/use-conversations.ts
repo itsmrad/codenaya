@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 
 import { api } from "../../../../convex/_generated/api";
@@ -20,6 +21,26 @@ export type ChatMessage = NonNullable<ReturnType<typeof useMessages>>[number];
 
 export const useConversations = (projectId: Id<"projects">) => {
   return useQuery(api.conversations.getByProject, { projectId });
+};
+
+/** A search starts this long after the last key, and from this many characters. */
+const SEARCH_DELAY_MS = 250;
+const MIN_SEARCH_LENGTH = 2;
+
+/** Messages of the project's chats that hold the text: null while it is too short, undefined while they load. */
+export const useMessageSearch = (projectId: Id<"projects">, text: string) => {
+  const wanted = text.trim();
+  const [search, setSearch] = useState(wanted);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(wanted), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [wanted]);
+  const active = wanted.length >= MIN_SEARCH_LENGTH;
+  const hits = useQuery(
+    api.conversations.searchMessages,
+    active && search === wanted ? { projectId, text: search } : "skip",
+  );
+  return active ? hits : null;
 };
 
 export const useCreateConversation = () => {

@@ -27,6 +27,7 @@ import { appendChatDraftText } from "../store/chat-drafts";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { openModelPicker } from "./agent-model-select";
 import { AssistantMessage, UserMessage } from "./chat-message";
+import { JumpToMessage } from "./jump-to-message";
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -126,11 +127,13 @@ export const ChatTranscript = ({
     <>
       {emptyState || (
         <Conversation className="flex-1">
+          <JumpToMessage conversationId={conversationId} loaded={messages !== undefined} />
           <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
             {messages?.map((message, messageIndex) =>
               message.role === "user" ? (
                 <UserMessage
                   key={message._id}
+                  id={message._id}
                   content={message.content}
                   imageUrls={message.imageUrls}
                   elements={message.elements}

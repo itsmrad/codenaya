@@ -2,10 +2,10 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
-import { useConversations } from "../hooks/use-conversations";
+import { useConversations, useMessageSearch } from "../hooks/use-conversations";
 import { PastConversationsDialog } from "./past-conversations-dialog";
 
-vi.mock("../hooks/use-conversations", () => ({ useConversations: vi.fn() }));
+vi.mock("../hooks/use-conversations", () => ({ useConversations: vi.fn(), useMessageSearch: vi.fn() }));
 
 // Render the body in Node without the browser portal or command filtering.
 vi.mock("@/components/ui/command", () => {
@@ -20,7 +20,11 @@ vi.mock("@/components/ui/command", () => {
   };
 });
 
-const render = (conversations: ReturnType<typeof useConversations>) => {
+const render = (
+  conversations: ReturnType<typeof useConversations>,
+  hits: ReturnType<typeof useMessageSearch> = null,
+) => {
+  vi.mocked(useMessageSearch).mockReturnValue(hits);
   vi.mocked(useConversations).mockReturnValue(conversations);
   return renderToStaticMarkup(createElement(PastConversationsDialog, {
     projectId: "project" as Parameters<typeof useConversations>[0],
@@ -49,4 +53,21 @@ it("renders resolved conversations and keeps the search empty state available", 
   expect(html).toContain("Earlier conversation");
   expect(html).toContain("No conversations found.");
   expect(html).not.toContain("Loading conversations…");
+});
+
+it("lists the messages found, with their chat, instead of the empty state", () => {
+  const html = render([], [{
+    messageId: "m1", shownIn: "m1", conversationId: "c1", title: "Old try", archived: true,
+    role: "user", createdAt: 0, snippet: "Make the header blue",
+  }] as unknown as ReturnType<typeof useMessageSearch>);
+  expect(html).toContain("Make the header blue");
+  expect(html).toContain("You in Old try");
+  expect(html).toContain("Archived");
+  expect(html).not.toContain("No conversations found.");
+});
+
+it("says it is searching before it says nothing was found", () => {
+  const html = render([], undefined);
+  expect(html).toMatch(/role="status"[^>]*>Searching messages…</);
+  expect(html).not.toContain("No conversations found.");
 });

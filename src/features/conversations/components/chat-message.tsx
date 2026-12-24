@@ -57,6 +57,8 @@ const GAP_ACTIONS =
   "gap-0 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:none)]:-mb-4 [@media(hover:hover)]:absolute [@media(hover:hover)]:top-full [@media(hover:hover)]:mt-0 [@media(hover:hover)]:*:h-5.5 [@media(hover:hover)]:group-[:not(:hover)]/msg:not-focus-within:opacity-0";
 
 interface UserMessageProps {
+  /** The element's id, for a jump to it. */
+  id?: string;
   content: string;
   /** Attached images, shown as thumbnails above the text. */
   imageUrls?: string[];
@@ -73,6 +75,7 @@ interface UserMessageProps {
 }
 
 export const UserMessage = ({
+  id,
   content,
   imageUrls = [],
   elements = [],
@@ -105,8 +108,9 @@ export const UserMessage = ({
     // min-w-0 + overflow-wrap:anywhere: a long unbroken token (URL, path) must
     // wrap instead of widening the bubble past the panel.
     <div
+      id={id}
       className={cn(
-        "group/msg relative ml-auto flex min-w-0 max-w-[85%] flex-col items-end",
+        "group/msg relative ml-auto flex scroll-mt-4 min-w-0 max-w-[85%] flex-col items-end",
         fadeUp && "animate-fade-up motion-reduce:animate-none",
       )}
     >
@@ -340,7 +344,7 @@ export const AssistantMessage = ({
   );
 
   return (
-    <div className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
+    <div id={message._id} className={cn("group/msg relative flex w-full scroll-mt-4 flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
       {message.mode === "swarm" ? (
         <SwarmBoard message={message} tasks={tasks} onOpenFile={onOpenFile}>
           {run ? <div className={MARGIN}>{run}</div> : undefined}
