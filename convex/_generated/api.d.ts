@@ -32,6 +32,7 @@ import type * as billingSummary from "../billingSummary.js";
 import type * as billingWebhook from "../billingWebhook.js";
 import type * as botEvents from "../botEvents.js";
 import type * as botHandoffs from "../botHandoffs.js";
+import type * as botPipelines from "../botPipelines.js";
 import type * as botPolicy from "../botPolicy.js";
 import type * as botRunEnd from "../botRunEnd.js";
 import type * as botRuns from "../botRuns.js";
@@ -127,6 +128,7 @@ declare const fullApi: ApiFromModules<{
   billingWebhook: typeof billingWebhook;
   botEvents: typeof botEvents;
   botHandoffs: typeof botHandoffs;
+  botPipelines: typeof botPipelines;
   botPolicy: typeof botPolicy;
   botRunEnd: typeof botRunEnd;
   botRuns: typeof botRuns;

@@ -52,6 +52,7 @@ vi.mock("../hooks/use-bots", () => ({
   useBotEvents: () => harness.hook,
   useRemoveBotHook: () => harness.removeHook,
 }));
+vi.mock("./bot-pipelines", () => ({ Pipelines: () => null }));
 vi.mock("@/features/conversations/hooks/use-conversations", () => ({ useCreateConversation: () => harness.createConversation }));
 vi.mock("../requests", () => ({
   createRunPress: (_id: string, _newId: unknown, trial?: boolean) => (trial ? harness.pressTry : harness.press),

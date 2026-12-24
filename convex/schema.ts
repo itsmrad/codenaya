@@ -443,6 +443,23 @@ export const botHandoffValidator = v.object({
   runId: v.optional(v.id("botRuns")),
   // Why it started nothing, for the owner to read.
   reason: v.optional(v.string()),
+  // Set when the owner decided it in a pipeline, not the bot.
+  approvedAt: v.optional(v.number()),
+  // Then also: the same stage again, not the next one, and what the owner wrote.
+  sentBack: v.optional(v.literal(true)),
+  note: v.optional(v.string()),
+});
+
+/** One stage of a pipeline: a bot of the project and what it should do there. */
+export const pipelineStageValidator = v.object({ botId: v.id("bots"), instruction: v.string() });
+
+/** What a pipeline's owner wants from one run of a stage. All of it is their own words. */
+export const stageTaskValidator = v.object({
+  instruction: v.string(),
+  // Written when they approved the stage before it, or sent this one back.
+  note: v.optional(v.string()),
+  // This stage ran already, and they want it done again.
+  sentBack: v.optional(v.literal(true)),
 });
 
 /** How the last publish of a project to its owner's host went. */
@@ -1059,6 +1076,34 @@ export default defineSchema({
     .index("by_ownerId", ["ownerId"])
     .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
+  /** Bots of a project that work one after the other, with the owner's approval between them (ADR 0017). */
+  botPipelines: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    name: v.string(),
+    // In order; `MIN_PIPELINE_STAGES` to `MAX_PIPELINE_STAGES`.
+    stages: v.array(pipelineStageValidator),
+    enabled: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_projectId", ["projectId"]),
+
+  /** One start of a pipeline. Where it stands follows from its last run (`botPipelines.stateOf`). */
+  botPipelineRuns: defineTable({
+    pipelineId: v.id("botPipelines"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // As they were at the start.
+    stages: v.array(pipelineStageValidator.extend({ name: v.string() })),
+    // In order, at most `MAX_RUNS_PER_PIPELINE`: a stage that was sent back has more than one.
+    runs: v.array(v.object({ stage: v.number(), runId: v.id("botRuns") })),
+    // One per click on Start.
+    requestId: v.string(),
+    // When the owner ended it instead of approving the next stage.
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_pipelineId", ["pipelineId"])
+    .index("by_projectId", ["projectId"]),
+
   /**
    * One row per admitted bot run: the limits are counted here and a run is
    * stopped here. The run itself is an ordinary assistant message. Rows outlive
@@ -1105,6 +1150,9 @@ export default defineSchema({
     filesState: v.optional(v.string()),
     // It changed nothing and said there was nothing to report.
     nothingToReport: v.optional(v.literal(true)),
+    // A stage of that pipeline run, and what its owner wants from it.
+    pipelineRunId: v.optional(v.id("botPipelineRuns")),
+    stageTask: v.optional(stageTaskValidator),
   })
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
