@@ -22,6 +22,7 @@ const STATUSES: Record<string, { label: string; dot: string }> = {
   booting: { label: "Starting", dot: "bg-warning animate-pulse" },
   installing: { label: "Installing", dot: "bg-warning animate-pulse" },
   running: { label: "Running", dot: "bg-success" },
+  ended: { label: "Ended", dot: "bg-muted-foreground/50" },
   error: { label: "Error", dot: "bg-destructive" },
 };
 

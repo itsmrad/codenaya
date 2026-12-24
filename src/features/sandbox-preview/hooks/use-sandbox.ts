@@ -20,6 +20,7 @@ import {
   type AppError,
 } from "@/features/sandbox-preview/utils/app-error";
 import {
+  SANDBOX_GONE,
   classifySandboxError,
   type SandboxErrorKind,
 } from "@/features/sandbox-preview/utils/sandbox-error";
@@ -34,6 +35,9 @@ import { Id, Doc } from "../../../../convex/_generated/dataModel";
 
 const NETWORK_ERROR_MESSAGE =
   "Couldn't reach the preview sandbox. Check your connection and retry.";
+
+/** Longer than the server gives a check; without it a request that hangs would block every later one. */
+const CHECK_TIMEOUT_MS = 20_000;
 
 class SandboxStartError extends Error {
   constructor(
@@ -60,7 +64,7 @@ export const useSandbox = ({
   projectId,
 }: UseSandboxProps) => {
   const [status, setStatus] = useState<
-    "idle" | "booting" | "installing" | "running" | "error"
+    "idle" | "booting" | "installing" | "running" | "ended" | "error"
   >("idle");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [sandboxId, setSandboxId] = useState<string | null>(null);
@@ -75,6 +79,9 @@ export const useSandbox = ({
   const [buildErrors] = useState(createBuildErrorDetector);
   const [bootHistory, setBootHistory] = useState<BootHistory>({});
   const [phase, setPhase] = useState<BootPhase | null>(null);
+  /** When the sandbox reaches its time limit, by this browser's clock; null when the server didn't say. */
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  const [endedAt, setEndedAt] = useState<number | null>(null);
   const [prevEnabled, setPrevEnabled] = useState(enabled);
 
   // Reset preview state as soon as the preview is disabled
@@ -95,6 +102,8 @@ export const useSandbox = ({
   const sandboxIdRef = useRef<string | null>(null);
   const hasStartedRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  /** The boot whose check is in flight: at most one at a time. */
+  const checkingRef = useRef<AbortSignal | null>(null);
   const syncPromiseRef = useRef<Promise<void>>(Promise.resolve());
   // Runs a debounced or retrying file sync now, so recovery can queue behind it (#776).
   const flushSyncRef = useRef<(() => void) | null>(null);
@@ -224,6 +233,7 @@ export const useSandbox = ({
                     sandboxIdRef.current = event.sandboxId;
                     setSandboxId(event.sandboxId);
                     setPreviewUrl(event.previewUrl);
+                    setEndsAt(typeof event.endsInMs === "number" ? Date.now() + event.endsInMs : null);
                     setStatus("running");
                     break;
                   case "resume":
@@ -317,6 +327,59 @@ export const useSandbox = ({
     setRestartKey((k) => k + 1);
   }, [killSandbox, buildErrors]);
 
+  /** The provider no longer has the sandbox. Only the user starts another: two open tabs would stop each other's in a loop. */
+  const markEnded = useCallback(() => {
+    // Also drops the answers still under way: this preview's syncs, checks and log stream.
+    abortControllerRef.current?.abort();
+    setStatus("ended");
+    setEndedAt(Date.now());
+    setPreviewUrl(null);
+    setSandboxId(null);
+    setError(null);
+    setErrorKind(null);
+    setAppError(null);
+    buildErrors.reset();
+  }, [buildErrors]);
+
+  /** Asks whether the running preview is still there. Any answer but a clear one changes nothing. */
+  const checkRunning = useCallback(async () => {
+    const sandboxId = sandboxIdRef.current;
+    const signal = abortControllerRef.current?.signal;
+    if (status !== "running" || !sandboxId || !signal || signal.aborted || checkingRef.current === signal) return;
+    checkingRef.current = signal;
+    try {
+      const response = await fetch(`/api/sandbox/${sandboxId}`, {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
+      });
+      const body = await response.json();
+      // A restart or unmount since then: the answer is about the old sandbox.
+      if (signal.aborted) return;
+      if (response.status === 404 && body?.code === SANDBOX_GONE) markEnded();
+      // Connecting to a sandbox can extend it, so its end may have moved.
+      else if (response.ok && typeof body?.endsInMs === "number") setEndsAt(Date.now() + body.endsInMs);
+    } catch {
+      // Unknown: offline, a timeout or no JSON.
+    } finally {
+      if (checkingRef.current === signal) checkingRef.current = null;
+    }
+  }, [status, markEnded]);
+
+  // No polling: at its known end, and when the tab is shown again. The view asks when the frame loads again.
+  useEffect(() => {
+    if (status !== "running" || endsAt === null) return;
+    const timer = setTimeout(checkRunning, Math.max(0, endsAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [status, endsAt, checkRunning]);
+  useEffect(() => {
+    if (status !== "running") return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkRunning();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [status, checkRunning]);
+
   // Sync file changes to the running sandbox (hot-reload)
   useEffect(() => {
     const sandboxId = sandboxIdRef.current;
@@ -374,6 +437,7 @@ export const useSandbox = ({
             setStatus("error");
             return;
           }
+          if (response.status === 404 && body?.code === SANDBOX_GONE && isCurrent()) return markEnded();
           if (!response.ok) throw new Error("File sync failed");
           if (!isCurrent()) return;
           // Acknowledge exactly the sent snapshot, never files edited in flight.
@@ -422,7 +486,7 @@ export const useSandbox = ({
       clearTimeout(timeoutId);
       flushSyncRef.current = null;
     };
-  }, [enabled, files, status, buildErrors, restart]);
+  }, [enabled, files, status, buildErrors, restart, markEnded]);
 
   // Cleanup sandbox on unmount or when disabled
   useEffect(() => {
@@ -502,7 +566,10 @@ export const useSandbox = ({
   return {
     sandboxId,
     recoverDevServer,
+    checkRunning,
     status,
+    /** With status "ended": it ran until its time limit, rather than being stopped early. */
+    endedByTime: endsAt !== null && endedAt !== null && endedAt >= endsAt,
     previewUrl,
     error,
     errorKind,
