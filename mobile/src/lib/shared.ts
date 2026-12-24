@@ -18,7 +18,7 @@ export {
   MAX_CHAT_IMAGES,
   isChatImageType,
 } from "../../../src/features/conversations/chat-images";
-export { MAX_ANSWER_LENGTH } from "../../../src/features/conversations/run-questions";
+export { ENV_VAR_SAVED, ENV_VAR_SKIPPED, MAX_ANSWER_LENGTH } from "../../../src/features/conversations/run-questions";
 export { PLAN_MODE, buildPlanMessage, isPlanReply } from "../../../src/features/conversations/plan-mode";
 export type { AgentModelChoice } from "../../../src/features/conversations/agent-models";
 export { envCatalog, platformProviderId, resolveCatalogModel } from "../../../src/features/ai-providers/platform";
