@@ -75,14 +75,16 @@ export const scheduleFormOf = (schedule: BotView["schedule"]): ScheduleForm => (
   time: schedule?.time ?? "09:00",
   weekday: schedule?.weekday ?? 1,
   timeZone: schedule?.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone,
+  onlyIfChanged: schedule?.onlyIfChanged ?? false,
 });
 
 /** The server takes a weekday for "week" only. */
-export const toSchedule = ({ every, time, weekday, timeZone }: ScheduleForm): BotSchedule => ({
+export const toSchedule = ({ every, time, weekday, timeZone, onlyIfChanged }: ScheduleForm): BotSchedule => ({
   every,
   time,
   timeZone,
   ...(every === "week" ? { weekday } : {}),
+  ...(onlyIfChanged ? { onlyIfChanged } : {}),
 });
 
 const scheduleArgs = (form: ScheduleForm) => ({ on: form.on, schedule: toSchedule(form) });

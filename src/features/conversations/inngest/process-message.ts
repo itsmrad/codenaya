@@ -51,6 +51,7 @@ import {
 } from './build-check-gate';
 import { repairBuild, repairOutcome } from './build-repair';
 import { STUCK_FALLBACK_REPLY, createLoopGuard, stuckNote } from './loop-detector';
+import { RECENT_MESSAGES, chatMemory, firstRecentRequest } from '../agent-memory';
 import type { AgentModelChoice } from '../agent-models';
 import {
   type RunModel,
@@ -120,6 +121,7 @@ import { detectFramework } from '@/features/sandbox-preview/utils/framework';
 import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
+import { withMentionNote } from '../file-mentions';
 import { withSelectedElements } from '../selected-elements';
 import { type HistoryMessage, trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
@@ -179,7 +181,7 @@ export const processMessage = inngest.createFunction(
     ],
     triggers: [{ event: "message/sent" }],
     onFailure: async ({ event, step }) => {
-      const { messageId } = event.data.event.data as MessageEvent;
+      const { messageId, projectId } = event.data.event.data as MessageEvent;
       const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
       // Update the message with error content
@@ -192,6 +194,8 @@ export const processMessage = inngest.createFunction(
             outcome: "error",
           });
         });
+        // After a bot's run: a person's own failed run has paused what waits.
+        await startNextQueued({ internalKey, projectId, step });
       }
     }
   },
@@ -224,6 +228,12 @@ export const processMessage = inngest.createFunction(
       throw new NonRetriableError("Conversation not found");
     }
 
+    /** Ends a run that did not succeed. A person's pauses what waits, a bot's doesn't (ADR 0020). */
+    const unsuccessful = async () => {
+      if (conversation.botId) await startNextQueued({ internalKey, projectId, step });
+      return { success: false, messageId, conversationId };
+    };
+
     // A bot's run (ADR 0017): what it may do, read once. Undefined for every run a user starts.
     const bot = conversation.botId
       ? await step.run("load-bot-policy", () => convex.query(api.botPolicy.getForRun, {
@@ -234,7 +244,7 @@ export const processMessage = inngest.createFunction(
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
         internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
       }));
-      return { success: false, messageId, conversationId };
+      return await unsuccessful();
     }
     const policy = bot?.policy;
     const message = policyRequest(policy, sentMessage);
@@ -276,7 +286,7 @@ export const processMessage = inngest.createFunction(
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
           internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
         }));
-        return { success: false, messageId, conversationId };
+        return await unsuccessful();
       }
       model = admission.runModel;
       mode = policyMode(policy, admission.mode);
@@ -310,7 +320,7 @@ export const processMessage = inngest.createFunction(
           outcome: "error",
         });
       });
-      return { success: false, messageId, conversationId };
+      return await unsuccessful();
     }
 
     // Every agent of the run makes its inferences inside this gate.
@@ -358,7 +368,7 @@ export const processMessage = inngest.createFunction(
           outcome: "error",
         });
       });
-      return { success: false, messageId, conversationId };
+      return await unsuccessful();
     };
 
     const endRunOnKeyRejection = async (error: unknown) => {
@@ -422,13 +432,25 @@ export const processMessage = inngest.createFunction(
     };
 
     // Fetch recent messages for conversation context
-    const recentMessages = await step.run("get-recent-messages", async () => {
-      return await convex.query(api.system.getRecentMessages, {
+    const memory = await step.run("get-recent-messages", async () => {
+      const recent = await convex.query(api.system.getRecentMessages, {
         internalKey,
         conversationId,
-        limit: 10,
+        limit: RECENT_MESSAGES,
       });
+      // A shorter chat is all there.
+      const first = recent.length < RECENT_MESSAGES ? undefined : firstRecentRequest(recent);
+      const requests = first ? await convex
+        .query(api.conversations.olderRequests, { internalKey, conversationId, before: first._creationTime })
+        .catch((error) => {
+          // The run can do without them.
+          console.error("[process-message] older requests failed", error);
+          return [];
+        }) : [];
+      return chatMemory(recent, requests, conversation.contextStartsAt);
     });
+    // A run that started before there were older requests saved only the recent messages.
+    const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
 
     // Images and picked elements on the user message this run answers: the last one before it.
     const asked = recentMessages
@@ -455,7 +477,7 @@ export const processMessage = inngest.createFunction(
     );
 
     // Earlier turns go to the model as chat messages, never in the system prompt.
-    const earlierTurns = priorTurns(recentMessages, messageId);
+    const earlierTurns = priorTurns(recentMessages, messageId, Array.isArray(memory) ? [] : memory.older);
 
     // ─── MCP integrations ───
     //
@@ -983,7 +1005,7 @@ export const processMessage = inngest.createFunction(
           const turns = history ?? [];
           // Null in a run whose turn started before there were any.
           for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
-            const text = withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements);
+            const text = withMentionNote(withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements), content);
             const [message] = withImageParts([{ type: "text", role: "user", content: `${STEER_NOTE}\n\n${text}` }], imageUrls);
             steers.push({ before: turns.length, sentAt, message: message as TextMessage });
           }
@@ -1169,19 +1191,21 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      const runNetwork = () => network.run(starterNote ? `${request}\n\n${starterNote}` : request);
+      // Only here: in `request` the note would count toward splitting a swarm request.
+      const asking = withMentionNote(request, message);
+      const runNetwork = () => network.run(starterNote ? `${asking}\n\n${starterNote}` : asking);
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
       if (error instanceof AccessUnconfirmedError) throw error;
       await settleRun("record-usage-on-error");
-      if (gate.replyEnded()) return { success: false, messageId, conversationId };
+      if (gate.replyEnded()) return await unsuccessful();
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
           internalKey, messageId, content: refusedRunReply(content), outcome: "error",
         }));
-        return { success: false, messageId, conversationId };
+        return await unsuccessful();
       }
       if (isRelayFailure(error)) throw new NonRetriableError(error.message);
       return await endRunOnKeyRejection(error);
@@ -1242,7 +1266,7 @@ export const processMessage = inngest.createFunction(
       : null;
 
     await settleRun("record-usage-final");
-    if (gate.replyEnded()) return { success: false, messageId, conversationId };
+    if (gate.replyEnded()) return await unsuccessful();
 
     // Changes that did not end on a verified build are not a working build.
     const noteBefore = unverifiedBuildNote(result.state.results);

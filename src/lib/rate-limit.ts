@@ -295,6 +295,13 @@ export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** The task picker asks once when it opens, then once per pause while the user types a search. */
+export const GITHUB_ISSUES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-issues",
+  limit: 30,
+  windowMs: 60_000,
+};
+
 /** Each reads the failed checks' logs from GitHub, to write the fix request. */
 export const GITHUB_FIX_CHECKS_RATE_LIMIT: RateLimitConfig = {
   scope: "github-fix-checks",
@@ -305,6 +312,20 @@ export const GITHUB_FIX_CHECKS_RATE_LIMIT: RateLimitConfig = {
 /** Reading a pull request in the app, and commenting on, approving or merging it. */
 export const GITHUB_PULL_REQUEST_RATE_LIMIT: RateLimitConfig = {
   scope: "github-pull-request",
+  limit: 30,
+  windowMs: 60_000,
+};
+
+/** Comparing with GitHub reads the whole tree and downloads each image to hash it. */
+export const GITHUB_CHANGES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-changes",
+  limit: 15,
+  windowMs: 60_000,
+};
+
+/** One request to GitHub per page of commits, or per commit opened. */
+export const GITHUB_COMMITS_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-commits",
   limit: 30,
   windowMs: 60_000,
 };
