@@ -11,7 +11,7 @@ import type { Sandbox } from "./provider/types";
  * Opens the app an agent just built, as a visitor would: serves the production
  * build in the sandbox, asks for the first page and, when the sandbox's image
  * has a browser, loads it there and collects what goes wrong. The agent can also
- * name a few steps to try there: a click, some typing, a text to look for.
+ * name a few steps to try there: a click, some typing, Enter, a choice, a text to look for.
  *
  * A failure costs the user a repair, so only what the code is clearly at fault
  * for is one. Everything the page or the server printed is untrusted.
@@ -40,11 +40,11 @@ const SERVE_COMMANDS: Record<Framework, string> = {
 export const MAX_TRY_STEPS = 8;
 
 export const tryStepSchema = z.object({
-  action: z.enum(["click", "type", "look"]),
+  action: z.enum(["click", "type", "enter", "choose", "look"]),
   target: z.string().min(1).max(200).describe(
-    "click: the words on the button, link or checkbox. type: the field's label or placeholder. look: a text the page must show now",
+    "click: the words on the button, link or checkbox. type: the field's label or placeholder. enter: the same, to press Enter in that field. choose: the label of a select element; open any other dropdown with a click and click the option. look: a text the page must show now",
   ),
-  text: z.string().max(500).optional().describe("type only: what to type. It replaces what is in the field"),
+  text: z.string().max(500).optional().describe("type: what to type, it replaces what is in the field. choose: the words of the option. Leave out for the others"),
 });
 export type TryStep = z.infer<typeof tryStepSchema>;
 
@@ -55,6 +55,7 @@ const STEP_PROBLEMS = {
   disabled: "it is disabled",
   covered: "something else lies on top of it",
   refused: "the field stayed empty",
+  option: "it has no such option",
   left: "the app had gone to another site, where nothing is tried",
   unanswered: "the page did not answer",
 };
@@ -73,7 +74,7 @@ const probeSchema = z.object({
   }).optional(),
   /** The steps that were tried, in order. Absent when none was. */
   tried: z.array(z.object({
-    problem: z.enum(["missing", "disabled", "covered", "refused", "left", "unanswered"]).optional(),
+    problem: z.enum(["missing", "disabled", "covered", "refused", "option", "left", "unanswered"]).optional(),
     /** The page's text, or the names of its controls. */
     saw: z.string().optional(),
   })).optional(),
