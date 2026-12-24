@@ -7,17 +7,23 @@ import { endBotRun, runOfMessage } from "./botRunEnd";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 
 /**
+ * Longest reply `partialTextStep` cleans. Unclosed markup repeated by a looping
+ * model takes the cleaner quadratic time: 0.1 s at this length, 0.4 s at twice
+ * it, and a mutation may use 1 s.
+ */
+const MAX_CLEANED = 32_000;
+
+/**
  * The step that keeps the text a run left unfinished, or none when the ended
  * reply already shows it. A run that answered can still end as an error
- * (stuck, build not verified): then the text is its content.
+ * (stuck, build not verified): then the text is its content. A turn recorded
+ * with its tool calls left no text here (`endLiveTurn`).
  */
-function partialTextStep(text: Doc<"runText">, steps: AgentStep[], content: string): AgentStep[] {
-  // A turn with tool calls is recorded once it is over, its text under the first
-  // call's id. A call from before this text began belongs to an earlier turn.
-  const recorded = steps.some(
-    (step) => step.startedAt >= text._creationTime && steps.some(({ id }) => id === `thinking-${step.id}`),
-  );
-  if (recorded || sanitizeAgentText(content).includes(text.text.trim())) return [];
+function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
+  const shown = text.text.trim();
+  if (content.includes(shown)) return [];
+  // shortcut: a longer reply that holds markup shows this text twice, clean only the part around it if that is ever seen.
+  if (content.length <= MAX_CLEANED && sanitizeAgentText(content).includes(shown)) return [];
   return [{
     id: `partial-${text.turn}`,
     kind: "thinking",
@@ -49,7 +55,7 @@ export async function endRun(
   if (botRun) await endBotRun(ctx, botRun, outcome);
   const { live, steps } = await readRun(ctx, message);
   const text = await readLiveText(ctx, message._id);
-  const partial = text && outcome !== "ok" ? partialTextStep(text, steps ?? [], fields.content ?? "") : [];
+  const partial = text && outcome !== "ok" ? partialTextStep(text, fields.content ?? "") : [];
   await ctx.db.patch("messages", message._id, {
     ...fields,
     status: outcome === "cancelled" ? "cancelled" : "completed",

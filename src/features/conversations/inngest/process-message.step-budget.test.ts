@@ -108,6 +108,10 @@ describe("processMessage step budget", () => {
       { data: text(summary) },
     ]);
 
+    // Each turn's record names its turn, so the live text of that turn goes with it.
+    expect(mutationArgs("system:upsertMessageSteps").flatMap(({ endedTurn }) => endedTurn ?? []))
+      .toEqual(Array.from({ length: MAX_AGENT_STEPS - 1 }, (_, turn) => turn));
+
     expect(outcome.finalType).toBe("function-resolved");
     const requests = codingRequests(outcome.inferenceBodies);
     expect(requests).toHaveLength(MAX_AGENT_STEPS);

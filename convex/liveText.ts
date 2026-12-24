@@ -1,12 +1,20 @@
 import { v } from "convex/values";
 
+import { turnHeartbeat } from "../src/features/conversations/agent-steps";
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
-import { readLiveText } from "./messageSteps";
+import { readLiveText, recordProgress, replaceLiveText } from "./messageSteps";
 import { getOwnedProject } from "./projects";
 
 /** Most characters a live row holds. The writer sends less: only the end of a long text. */
 export const MAX_LIVE_TEXT = 32_000;
+
+const nextStep = v.union(v.literal("continue"), v.literal("stop"));
+
+type Attempt = Pick<Doc<"runText">, "turn" | "attempt">;
+/** Above 0 when `a` is a later turn or attempt than `b`. */
+const compareAttempts = (a: Attempt, b: Attempt) => a.turn - b.turn || a.attempt - b.attempt;
 
 /**
  * Stores the text of a running reply's current turn, already cleaned for the
@@ -23,37 +31,51 @@ export const write = internalMutation({
     start: v.number(),
     text: v.string(),
   },
-  returns: v.union(v.literal("continue"), v.literal("stop")),
+  returns: nextStep,
   handler: async (ctx, { messageId, turn, attempt, start, text }) => {
     if (text.length > MAX_LIVE_TEXT) throw new Error("Live text is too long");
     const message = await ctx.db.get("messages", messageId);
     if (message?.status !== "processing") return "stop";
 
     const row = await readLiveText(ctx, messageId);
-    const newer = row ? turn - row.turn || attempt - row.attempt : 1;
+    const newer = row ? compareAttempts({ turn, attempt }, row) : 1;
     if (newer < 0) return "stop";
-    const updatedAt = Date.now();
     if (row && newer === 0) {
       // A call after an idle flush can carry less text.
       if (start + text.length > row.start + row.text.length) {
-        await ctx.db.patch("runText", row._id, { start, text, updatedAt });
+        await ctx.db.patch("runText", row._id, { start, text, updatedAt: Date.now() });
       }
       return "continue";
     }
-    // A new row, so its creation time is when this attempt began (see `endRun`).
-    if (row) await ctx.db.delete("runText", row._id);
-    await ctx.db.insert("runText", { messageId, projectId: message.projectId, turn, attempt, start, text, updatedAt });
+    await replaceLiveText(ctx, message, row, { turn, attempt, start, text });
     return "continue";
   },
 });
 
 /**
- * The running reply's live text, or null when there is none. It reads only its
+ * Shows that a reply is alive while its model turn runs, as the run itself does
+ * when a turn starts. "stop" as in `write`, for a turn that sends no text.
+ */
+export const heartbeat = internalMutation({
+  args: { messageId: v.id("messages"), turn: v.number(), attempt: v.number() },
+  returns: nextStep,
+  handler: async (ctx, { messageId, ...attempt }) => {
+    const message = await ctx.db.get("messages", messageId);
+    if (message?.status !== "processing") return "stop";
+    const row = await readLiveText(ctx, messageId);
+    if (row && compareAttempts(attempt, row) < 0) return "stop";
+    await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
+    return "continue";
+  },
+});
+
+/**
+ * A running reply's live text, or null when there is none. It reads only its
  * own table, so a step doesn't re-send the text, and text doesn't re-send the
  * steps (`conversations.getActiveRun`).
  */
 export const get = query({
-  args: { projectId: v.id("projects") },
+  args: { projectId: v.id("projects"), messageId: v.id("messages") },
   returns: v.union(
     v.object({
       messageId: v.id("messages"),
@@ -68,11 +90,9 @@ export const get = query({
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, args.projectId, identity.subject);
 
-    const row = await ctx.db
-      .query("runText")
-      .withIndex("by_projectId", (q) => q.eq("projectId", args.projectId))
-      .order("desc")
-      .first();
-    return row && { messageId: row.messageId, turn: row.turn, attempt: row.attempt, start: row.start, text: row.text };
+    const row = await readLiveText(ctx, args.messageId);
+    // The caller owns this project, not every reply it can name.
+    if (row?.projectId !== args.projectId) return null;
+    return { messageId: row.messageId, turn: row.turn, attempt: row.attempt, start: row.start, text: row.text };
   },
 });
