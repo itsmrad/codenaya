@@ -661,9 +661,11 @@ describe("starting a bot on its schedule", () => {
   it("one bot that can't be started doesn't keep the others from it", async () => {
     await due();
     await t.run(async (ctx) => {
-      const { _id, _creationTime, ...copy } = (await ctx.db.get("bots", botId))!;
+      const copy: Partial<Doc<"bots">> = { ...(await ctx.db.get("bots", botId))! };
+      delete copy._id;
+      delete copy._creationTime;
       const other = await ctx.db.insert("projects", { name: "Other", ownerId: ALICE, updatedAt: 1 });
-      await ctx.db.insert("bots", { ...copy, projectId: other, schedule: { ...copy.schedule!, nextRunAt: Date.now() - 500 } });
+      await ctx.db.insert("bots", { ...(copy as Doc<"bots">), projectId: other });
     });
     failNext("botRuns:admitBotRun");
     expect((await tick()).finalType).toBe("function-resolved");
