@@ -26,8 +26,8 @@ import { useProject } from "@/features/projects/hooks/use-projects";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
+  type ChatMessage,
   useActiveRun,
-  useConversation,
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
@@ -36,7 +36,7 @@ import { useResend } from "../hooks/use-resend";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import type { Delivery } from "../message-queue";
 
-import { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { PastConversationsDialog } from "./past-conversations-dialog";
 import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
@@ -55,7 +55,7 @@ import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
 import { ChatNotices } from "./chat-notices";
 import { ChatTranscript, type PendingMessage } from "./chat-transcript";
-import { RunRow, SendFailureRow } from "./composer-tray";
+import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
 import { MessageQueueList } from "./message-queue-list";
 import type { ComposerMode } from "./plan-mode-toggle";
 import type { MessageMode } from "../plan-mode";
@@ -120,7 +120,11 @@ export const ConversationSidebar = ({
   const visionSwitch = acceptsImages ? undefined : visionSwitchTarget(agentModel, platform, modelKey);
   const {
     conversations,
+    ownConversationId,
     activeConversationId,
+    activeConversation,
+    botChat,
+    leaveBotChat,
     selectConversation,
     creating,
     openingConversation,
@@ -151,7 +155,6 @@ export const ConversationSidebar = ({
     [checkpoints],
   );
 
-  const activeConversation = useConversation(activeConversationId);
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
@@ -351,7 +354,9 @@ export const ConversationSidebar = ({
     inComposer = false,
     delivery?: Delivery,
   ): Promise<SendResult> => {
-    let conversationId = activeConversationId;
+    // Nobody can write in a bot's chat, so what comes from outside this panel goes to the user's own.
+    let conversationId = botChat ? ownConversationId : activeConversationId;
+    if (botChat && conversationId) selectConversation(projectId, conversationId);
     const epoch = chatDraftEpoch();
     const fail = (failure: SendFailure) => {
       // The row is enough only while this instance still shows that conversation.
@@ -542,7 +547,7 @@ export const ConversationSidebar = ({
     }
   }
 
-  const resendPrompt = async (prompt: Doc<"messages">, mode?: MessageMode, model?: AgentModelChoice) => {
+  const resendPrompt = async (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => {
     // One send at a time, as in handleSubmit: a double click would start a second paid run.
     if (pending || sending.current) return;
     sending.current = true;
@@ -576,6 +581,20 @@ export const ConversationSidebar = ({
       throw error;
     }
   };
+
+  /** Its own button, not the form's submit, so Enter never stops a run (#257). */
+  const runRow = isProcessing && (
+    <RunRow
+      onStop={() => void handleCancel("button")}
+      onStopAndUndo={
+        processingMessage && checkpointByMessage.has(processingMessage._id)
+          ? () => void handleStopAndUndo()
+          : undefined
+      }
+      stopping={stopping}
+      stoppingAndUndoing={stoppingAndUndoing}
+    />
+  );
 
   return (
     <>
@@ -671,6 +690,7 @@ export const ConversationSidebar = ({
             )
           }
           running={isProcessing}
+          botChat={botChat}
           checkpoints={checkpoints && checkpointByMessage}
           onRestore={setRestoreTarget}
           pathOf={pathOf}
@@ -682,6 +702,9 @@ export const ConversationSidebar = ({
           }}
           onPlanMode={() => setMode("plan")}
         />
+        {botChat ? (
+          <BotChatNote onLeave={leaveBotChat}>{runRow}</BotChatNote>
+        ) : (
         <ChatComposer
           projectId={projectId}
           conversationId={showingPendingNew ? null : activeConversationId}
@@ -719,19 +742,7 @@ export const ConversationSidebar = ({
               }}
             />
           )}
-          {/* Its own button, not the form's submit, so Enter never stops a run (#257). */}
-          {isProcessing && (
-            <RunRow
-              onStop={() => void handleCancel("button")}
-              onStopAndUndo={
-                processingMessage && checkpointByMessage.has(processingMessage._id)
-                  ? () => void handleStopAndUndo()
-                  : undefined
-              }
-              stopping={stopping}
-              stoppingAndUndoing={stoppingAndUndoing}
-            />
-          )}
+          {runRow}
           <MessageQueueList
             key={activeConversationId}
             conversationId={activeConversationId}
@@ -751,6 +762,7 @@ export const ConversationSidebar = ({
             onDone={() => panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus()}
           />
         </ChatComposer>
+        )}
       </div>
     </>
   );

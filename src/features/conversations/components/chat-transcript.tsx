@@ -16,10 +16,10 @@ import {
 } from "@/features/projects/utils/note-proposals";
 import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-menu";
 
-import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { stuckFilePath } from "../agent-steps";
 import type { Checkpoint } from "../hooks/use-checkpoints";
-import { useMessages } from "../hooks/use-conversations";
+import { type ChatMessage, useMessages } from "../hooks/use-conversations";
 import type { useResend } from "../hooks/use-resend";
 import { diagnoseStuckMessage } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
@@ -43,7 +43,7 @@ interface ChatTranscriptProps {
   panelRef: RefObject<HTMLDivElement | null>;
   draftKey: string;
   /** Requests and replies in turn, without those sent into a run. */
-  messages: Doc<"messages">[] | undefined;
+  messages: ChatMessage[] | undefined;
   /** The messages already there when the chat opened, which don't animate in. */
   history: ReadonlySet<string> | undefined;
   pending: PendingMessage | null;
@@ -51,8 +51,10 @@ interface ChatTranscriptProps {
   /** Shown instead of the messages while the chat has none. */
   emptyState: ReactNode;
   running: boolean;
+  /** A bot's chat: read-only, so nothing here may send, fill the composer or save a note. */
+  botChat: boolean;
   /** By message; undefined while they load. */
-  checkpoints: ReadonlyMap<string, Checkpoint> | undefined;
+  checkpoints: ReadonlyMap<Checkpoint["messageId"], Checkpoint> | undefined;
   onRestore: (checkpoint: Checkpoint) => void;
   pathOf: (fileId: string) => string | undefined;
   onOpenFile: (path: string) => void;
@@ -73,6 +75,7 @@ export const ChatTranscript = ({
   userCount,
   emptyState,
   running,
+  botChat,
   checkpoints,
   onRestore,
   pathOf,
@@ -134,7 +137,7 @@ export const ChatTranscript = ({
                   // The saved copy of the pending message replaces it in place.
                   animate={Boolean(history && !history.has(message._id)) && !pending}
                   onRemember={
-                    notes
+                    notes && !botChat
                       ? () => {
                           setNoteDraft({ text: message.content.trim() });
                           dismissProposal(message._id);
@@ -161,22 +164,24 @@ export const ChatTranscript = ({
                   isLast={messageIndex === messages.length - 1}
                   pathOf={pathOf}
                   onOpenFile={onOpenFile}
-                  onRetry={() => resend.onRetry(message)}
-                  onBuildPlan={onBuildPlan}
-                  stuckRetry={message.stuck && resend.stuckRetry(message)}
-                  onSuggestion={(line) => {
-                    const { label, action } = parseSuggestion(line);
-                    if (action && runSuggestionAction(action)) return;
-                    appendChatDraftText(draftKey, label);
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
-                  onDiagnose={() => {
-                    if (!message.stuck) return;
-                    onPlanMode();
-                    // Added after any draft, not over it, then focused to review and send.
-                    appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
+                  {...(botChat ? {} : {
+                    onRetry: () => resend.onRetry(message),
+                    onBuildPlan,
+                    stuckRetry: message.stuck && resend.stuckRetry(message),
+                    onSuggestion: (line: string) => {
+                      const { label, action } = parseSuggestion(line);
+                      if (action && runSuggestionAction(action)) return;
+                      appendChatDraftText(draftKey, label);
+                      requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
+                    },
+                    onDiagnose: () => {
+                      if (!message.stuck) return;
+                      onPlanMode();
+                      // Added after any draft, not over it, then focused to review and send.
+                      appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
+                      requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
+                    },
+                  })}
                   checkpointId={
                     checkpoints && (checkpoints.get(message._id)?._id ?? null)
                   }

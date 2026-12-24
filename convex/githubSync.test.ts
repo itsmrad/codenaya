@@ -100,6 +100,28 @@ describe("GitHub sync state (#343)", () => {
     ]);
   });
 
+  test("leaves out a bot's run that could change nothing, so the others still get a commit each", async () => {
+    const { t } = setup();
+    const ids = await seedProject(t);
+    await link(t, ids.projectId, Date.now());
+    const first = await addRun(t, ids, { prompt: "make it blue" });
+    await t.run(async (ctx) => {
+      const botId = await ctx.db.insert("bots", {
+        projectId: ids.projectId, ownerId: ALICE, name: "Reader", instructions: "Read", model: { modelId: "auto" },
+        toolNames: ["readFiles"], skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 100,
+        enabled: true, consecutiveFailures: 0, updatedAt: 1,
+      });
+      const conversationId = await ctx.db.insert("conversations", { projectId: ids.projectId, title: "Reader", updatedAt: 1, botId });
+      await ctx.db.insert("messages", {
+        projectId: ids.projectId, conversationId, role: "assistant", content: "All fine", status: "completed",
+      });
+    });
+    const second = await addRun(t, ids, { prompt: "make it red" });
+
+    const plan = await t.query(api.system.getGithubPushPlan, { internalKey: INTERNAL_KEY, projectId: ids.projectId });
+    expect(plan?.runs.map(({ messageId }) => messageId)).toEqual([first, second]);
+  });
+
   test("says when there are more runs than one push commits one by one", async () => {
     const { t, alice } = setup();
     const ids = await seedProject(t);

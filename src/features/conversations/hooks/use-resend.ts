@@ -4,14 +4,14 @@ import {
 } from "@/features/ai-providers/hooks/use-ai-providers";
 import { modelIdsFor } from "@/features/ai-providers/registry";
 
-import type { Doc } from "../../../../convex/_generated/dataModel";
 import { type AgentModelChoice, nextTier } from "../agent-models";
 import type { MessageMode } from "../plan-mode";
+import type { ChatMessage } from "./use-conversations";
 
 interface ResendOptions {
-  messages: Doc<"messages">[] | undefined;
+  messages: ChatMessage[] | undefined;
   /** Sends the prompt again, unless another send is going: the panel holds that lock for every send. */
-  resendPrompt: (prompt: Doc<"messages">, mode?: MessageMode, model?: AgentModelChoice) => Promise<void>;
+  resendPrompt: (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => Promise<void>;
   onModelChange: (model: AgentModelChoice) => void;
 }
 
@@ -21,7 +21,7 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
   const platform = usePlatformModelsOrCatalog();
 
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = async (reply: Doc<"messages">, model?: AgentModelChoice) => {
+  const resend = async (reply: ChatMessage, model?: AgentModelChoice) => {
     const prompt = messages
       ?.slice(0, messages.indexOf(reply))
       .findLast((m) => m.role === "user");
@@ -32,7 +32,7 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
    * A stuck run's retry (#306): one tier up, on the run's key or the platform,
    * whichever served it, and only when that one offers the model.
    */
-  const stuckRetry = (message: Doc<"messages">) => {
+  const stuckRetry = (message: ChatMessage) => {
     const runModel = message.runModel;
     const next = runModel && nextTier(runModel.modelId);
     if (!next) return undefined;
@@ -51,5 +51,5 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
     };
   };
 
-  return { onRetry: (reply: Doc<"messages">) => void resend(reply), stuckRetry };
+  return { onRetry: (reply: ChatMessage) => void resend(reply), stuckRetry };
 };
