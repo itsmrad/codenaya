@@ -23,9 +23,9 @@ type Answer = { at: number } & (
   | { checks?: undefined; error: string; notLinked?: boolean; temporary?: boolean }
 );
 
-const askGithub = async (projectId: Id<"projects">, signal: AbortSignal): Promise<Answer> => {
+const askGithub = async (projectId: Id<"projects">, sha: string, signal: AbortSignal): Promise<Answer> => {
   try {
-    const checks = await ky.post("/api/github/checks", { json: { projectId }, signal }).json<GithubChecks>();
+    const checks = await ky.post("/api/github/checks", { json: { projectId, sha }, signal }).json<GithubChecks>();
     return { at: Date.now(), checks };
   } catch (error) {
     if (!(error instanceof HTTPError)) {
@@ -100,7 +100,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha }: {
     if (!visible || !unfinished) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const next = await askGithub(projectId, controller.signal);
+      const next = await askGithub(projectId, sha, controller.signal);
       if (controller.signal.aborted) return;
       const same = answer?.checks && next.checks
         && answer.checks.state === next.checks.state && answer.checks.total === next.checks.total;
@@ -110,7 +110,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha }: {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [visible, unfinished, answer, projectId]);
+  }, [visible, unfinished, answer, projectId, sha]);
 
   const row = () => {
     if (!answer) return { icon: <LoaderIcon className="animate-spin text-muted-foreground motion-reduce:animate-none" />, text: "Loading checks…" };

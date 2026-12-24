@@ -28,12 +28,14 @@ export const syncedAt = (sync: NonNullable<Doc<"projects">["githubSync"]>) =>
 /**
  * Finished agent runs that may have written files since `since`, oldest
  * first, at most MAX_PUSH_RUNS. Plan-mode replies wrote nothing. `more` is set
- * when there are runs past those.
+ * when there are runs past those. Replaced runs count only `withReplaced`: they
+ * are gone from the chat, but they did write files.
  */
 export async function runsSince(
   ctx: QueryCtx,
   projectId: Id<"projects">,
   since: number,
+  { withReplaced = false } = {},
 ) {
   const finished = (status: "completed" | "cancelled") =>
     ctx.db
@@ -46,6 +48,7 @@ export async function runsSince(
   const runs = batches
     .flat()
     .filter((message) => message.role === "assistant" && message.mode !== "plan")
+    .filter((message) => withReplaced || message.replacedAt === undefined)
     .sort((a, b) => a._creationTime - b._creationTime);
   return {
     runs: runs.slice(0, MAX_PUSH_RUNS),
@@ -124,7 +127,7 @@ async function assertPullCanWrite(
     throw appError("CONFLICT", `The pull was cancelled or replaced by another sync. ${RESTORE_HINT}`);
   }
   const checkpoint = await ctx.db.get("checkpoints", checkpointId);
-  const since = checkpoint && (await runsSince(ctx, projectId, checkpoint._creationTime));
+  const since = checkpoint && (await runsSince(ctx, projectId, checkpoint._creationTime, { withReplaced: true }));
   if (
     !since ||
     since.runs.length > 0 ||
