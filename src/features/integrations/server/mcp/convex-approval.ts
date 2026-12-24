@@ -24,11 +24,15 @@ import {
 export interface ConvexMcpContext {
   internalKey: string;
   projectId: Id<"projects">;
-  /** Links the approval prompt to the chat message that triggered it. */
-  messageId?: Id<"messages">;
+  /** The run's message: links the approval prompt to it, and scopes invocation ids. */
+  messageId: Id<"messages">;
   /** Secrets to strip from the argument preview shown to the user. */
   knownSecrets?: readonly string[];
 }
+
+/** An invocation id is unique only within one run, so stored rows carry the run too. */
+const storedInvocationId = (ctx: ConvexMcpContext, invocationId: string) =>
+  `${ctx.messageId}#${invocationId}`;
 
 function createTransport(ctx: ConvexMcpContext): ApprovalTransport {
   return {
@@ -43,7 +47,7 @@ function createTransport(ctx: ConvexMcpContext): ApprovalTransport {
         toolName: request.toolName,
         argsPreview: request.argsPreview,
         expiresAt: request.expiresAt,
-        mcpInvocationId: request.invocationId,
+        mcpInvocationId: storedInvocationId(ctx, request.invocationId),
       });
       return id;
     },
@@ -53,7 +57,10 @@ function createTransport(ctx: ConvexMcpContext): ApprovalTransport {
         internalKey: ctx.internalKey,
         approvalId: approvalId as Id<"mcpApprovals">,
       });
-      return row ? { status: row.status, expiresAt: row.expiresAt } : null;
+      // A run only reads its own row.
+      return row?.messageId === ctx.messageId
+        ? { status: row.status, expiresAt: row.expiresAt }
+        : null;
     },
 
     async expire(approvalId) {
@@ -164,7 +171,7 @@ export function createConvexAuditSink(ctx: ConvexMcpContext): McpAuditSink {
       durationMs: entry.durationMs,
       errorMessage: entry.errorMessage,
       // The join key back to the approval row, the step ids and the log lines.
-      mcpInvocationId: entry.invocationId,
+      mcpInvocationId: storedInvocationId(ctx, entry.invocationId),
       projectConnectionId: entry.projectConnectionId as Id<"projectConnections">,
     });
   };
@@ -175,7 +182,7 @@ export function createConvexAuditSink(ctx: ConvexMcpContext): McpAuditSink {
  * bound to this project, owner and run.
  */
 export function createConvexEnvRefStore(
-  ctx: ConvexMcpContext & { ownerId: string; messageId: Id<"messages"> },
+  ctx: ConvexMcpContext & { ownerId: string },
 ): EnvRefStore {
   return async (refs, source) => {
     const sealer = getSecretSealer();
