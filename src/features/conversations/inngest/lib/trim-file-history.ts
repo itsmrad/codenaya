@@ -92,7 +92,7 @@ function trimRead(content: unknown, tool: ToolMessage): unknown {
 /** Errors, and refusals of the MCP approval gate and claim, stay whole: they say what did not happen. */
 const NOT_RUN = /^(?:error(?::| from )|not permitted:|not performed:)/i;
 /** An env ref the agent may still store (`setEnvVarFromRef`), with the text around it: its name can stand before or after it, on another line. */
-const ENV_REF = /[\s\S]{0,120}\[env-ref:[^\]\n]+\][^[]{0,60}/g;
+const ENV_REF = /[\s\S]{0,120}\[env-ref:[^\]\[\n]+\][^[]{0,60}/g;
 
 /** The start of a long result, and that the call already ran. */
 function shorten(text: string, advice: string): string {
@@ -103,7 +103,8 @@ function shorten(text: string, advice: string): string {
     head,
     `[This call already ran. It returned ${text.length} characters; those after the first ${head.length} are omitted from history. ${advice}]`,
     ...refs.map(([ref]) => ref),
-  ].join("\n");
+    // A cut can split an emoji, and a provider can refuse half of one.
+  ].join("\n").toWellFormed();
 }
 
 const REPEATABLE = "Run it again only if you need the rest.";

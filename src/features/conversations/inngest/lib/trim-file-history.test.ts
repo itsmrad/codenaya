@@ -131,6 +131,18 @@ describe("trimFileHistory", () => {
     expect(text).toContain(`"api_key": "${key(2)}",\n  "name": "service_role"`);
   });
 
+  it("stays fast on a result full of unclosed env refs", () => {
+    const start = performance.now();
+    trimmedResult("db__get_keys", "[env-ref:".repeat(2_600));
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("never leaves half an emoji, which a provider can refuse as invalid JSON", () => {
+    const text = trimmedResult("db__get_keys", `${"x".repeat(RESULT_HEAD_CHARS - 1)}${"😀".repeat(2_000)}`);
+    expect(text).toContain("This call already ran");
+    expect(text).not.toMatch(/\p{Surrogate}/u);
+  });
+
   it.each(["openai", "anthropic"] as const)("preserves call/result pairing through the %s adapter", (provider) => {
     const adapter = buildAgentKitModel({ provider, apiKey: "test", model: "test" });
     const model = createAgenticModelFromAiAdapter(adapter);
