@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useLiveText } from "../hooks/use-conversations";
 import { TICK_MS, finishReply, followLive, revealMore, revealedMarkdown, showAll } from "../live-reply";
+import { watchWideBlocks } from "../wide-blocks";
 
 /**
  * Plan replies are checklists (#263). Their checkboxes are display-only, so
@@ -90,7 +91,9 @@ export const ReplyText = ({
   }, [reveal, retried]);
 
   const markdown = next ? revealedMarkdown(next) : "";
-  if (!markdown && !retried) return null;
+  const shown = Boolean(markdown) || retried;
+  useEffect(() => watchWideBlocks(box.current), [shown]);
+  if (!shown) return null;
   return (
     // The transcript is a log, which reads out what is added to it: not every write.
     <div ref={box} data-message-text aria-live={next?.streamed ? "off" : undefined}>

@@ -39,6 +39,7 @@ import { RunCost } from "./run-cost";
 import { totalDelta } from "./run-delta";
 import { RunTodoList } from "./run-todo-list";
 import { type Todo, liveTodoProgress } from "../run-todos";
+import { watchWideBlocks } from "../wide-blocks";
 
 export { liveStepLabel } from "../run-rows";
 
@@ -304,6 +305,7 @@ const RunRowView = ({
   );
   return (
     <div
+      ref={row.kind === "words" ? watchWideBlocks : undefined}
       className={cn(
         // Words start a new thought; the work they announce follows close.
         (row.kind === "words" || row.kind === "added") && "mt-5.5 mb-1.5 first:mt-0 last:mb-0",
