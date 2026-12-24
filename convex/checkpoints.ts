@@ -17,6 +17,7 @@ import {
   withContents,
   writeFileContent,
 } from "./fileContents";
+import { readRun } from "./messageSteps";
 import { deleteFileTree, findSibling, getOwnedFile, MAX_PROJECT_FILES } from "./files";
 import { releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject } from "./projects";
@@ -531,8 +532,10 @@ async function liveState(ctx: QueryCtx, projectId: Id<"projects">, targets: stri
 }
 
 /** The paths the checkpoint's run wrote (a folder stands for its contents). */
-const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) =>
-  runWrittenPaths((messageId && (await ctx.db.get("messages", messageId)))?.steps ?? []);
+const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
+  const message = messageId && (await ctx.db.get("messages", messageId));
+  return runWrittenPaths((message && (await readRun(ctx, message)).steps) ?? []);
+};
 
 /**
  * The files the checkpoint's run changed, before and after it (#225), or just

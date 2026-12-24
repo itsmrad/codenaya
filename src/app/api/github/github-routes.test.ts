@@ -191,6 +191,18 @@ describe("POST /api/github/import without a linked GitHub account (#364)", () =>
     });
   });
 
+  it.each(["github.com/octocat/Hello-World", "octocat/Hello-World"])("imports %j", async (url) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ private: false })));
+
+    const res = await importPOST(post({ url }));
+
+    expect(res.status).toBe(200);
+    expect(mocks.inngestSend.mock.calls[0][0].data).toMatchObject({
+      owner: "octocat",
+      repo: "Hello-World",
+    });
+  });
+
   it.each([
     ["private", () => Response.json({ private: true })],
     ["missing", () => new Response("", { status: 404 })],
@@ -231,6 +243,23 @@ describe("POST /api/github/import with a non-GitHub URL (#235)", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Invalid GitHub URL" });
     expect(mocks.createProject).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { url: "github.com.evil.com/a/b" },
+    { url: "github.com/acme" },
+    { url: "" },
+    { url: 1 },
+    {},
+  ])("answers 400 for %j", async (body) => {
+    vi.clearAllMocks();
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+
+    const res = await importPOST(post(body));
+
+    expect(res.status).toBe(400);
+    expect(mocks.createProject).not.toHaveBeenCalled();
+    expect(mocks.inngestSend).not.toHaveBeenCalled();
   });
 
   it("rejects a github.com path smuggled into another URL (#231)", async () => {

@@ -748,6 +748,7 @@ export const PromptInput = ({
     }
 
     // Convert blob URLs to data URLs asynchronously
+    const submittedIds = files.map((file) => file.id);
     Promise.all(
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- id is UI-only, not part of FileUIPart
       files.map(async ({ id, ...item }) => {
@@ -764,8 +765,14 @@ export const PromptInput = ({
     )
       .then(async (convertedFiles: FileUIPart[]) => {
         try {
-          await onSubmit({ text, files: convertedFiles }, event);
-          clear();
+          // Release once this submit has started: a later Enter may queue, and
+          // the caller still blocks sending the same message twice.
+          const pending = onSubmit({ text, files: convertedFiles }, event);
+          submitting.current = false;
+          await pending;
+          // Only the files that went with this send: another conversation may
+          // have attached new ones while it was in flight.
+          for (const id of submittedIds) remove(id);
           if (usingProvider) {
             controller.textInput.clear();
           }

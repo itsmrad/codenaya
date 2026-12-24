@@ -5,7 +5,7 @@ import { useId } from "react";
 
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
-import { useConversations, useMessages } from "@/features/conversations/hooks/use-conversations";
+import { useActiveRun, useConversations, useMessages } from "@/features/conversations/hooks/use-conversations";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { useCommandPalette } from "@/lib/command-palette";
 
@@ -22,12 +22,15 @@ export const EditorEmptyState = ({ projectId }: { projectId: Id<"projects"> }) =
   const files = useFiles(projectId);
   const { openFile } = useEditor(projectId);
   const showPreview = useCommandPalette((state) => state.commands["show-preview"]);
-  // The newest conversation's last run: its recorded steps are what the chat card shows.
+  // The run in progress, else the newest conversation's last one: the steps the chat card shows.
+  const activeRun = useActiveRun(projectId);
   const conversations = useConversations(projectId);
   const messages = useMessages(conversations?.[0]?._id ?? null);
   // Render the section only once messages have loaded, so it doesn't push the buttons down.
-  const lastRun = messages?.findLast((message) => message.role === "assistant" && message.steps?.length);
-  const recent = recentlyChangedFiles(lastRun?.steps ?? [], files ?? []);
+  const lastSteps = activeRun?.steps.length
+    ? activeRun.steps
+    : messages?.findLast((message) => message.role === "assistant" && message.steps?.length)?.steps;
+  const recent = recentlyChangedFiles((messages && lastSteps) ?? [], files ?? []);
   const recentLabelId = useId();
   const readme = files?.find(
     (file) => file.type === "file" && !file.parentId && file.name.toLowerCase() === "readme.md",

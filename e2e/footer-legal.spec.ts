@@ -20,6 +20,7 @@ test.describe("footer and legal pages (signed out)", () => {
 
   test("no internal footer link returns 404", async ({ page, request }) => {
     await page.goto("/");
+    await expect(page.locator("footer")).toBeVisible();
 
     const hrefs = await page
       .locator('footer a[href^="/"]')

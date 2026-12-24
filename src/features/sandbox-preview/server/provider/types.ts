@@ -118,9 +118,43 @@ export interface SandboxProvider {
   deleteSnapshot?(snapshotId: string, opts?: RequestOptions): Promise<boolean>;
 }
 
+/**
+ * What `forAccount` needs to put a user's account behind the seam: the tags of a sandbox
+ * it knows only by id. Both reads leave the sandbox, and its expiration, as they are.
+ */
+export interface TaggedProvider extends SandboxProvider {
+  /** Running or paused; SandboxNotFoundError when there is none. */
+  readMetadata(id: string, opts?: RequestOptions): Promise<SandboxMeta>;
+  /** With the metadata the same request read. */
+  inspect(id: string, opts?: RequestOptions): Promise<Sandbox & { metadata: SandboxMeta }>;
+}
+
 /** Missing or rejected credentials; routes report it as the `config` failure. */
 export class SandboxConfigError extends Error {
   name = "SandboxConfigError";
+}
+
+// The next four are thrown only for a user's account. Our own accounts' errors, and what
+// routes and failover make of them, are unchanged.
+
+/** The provider refused the key itself (401), unlike a configuration mistake of ours. */
+export class SandboxKeyRejectedError extends SandboxConfigError {
+  name = "SandboxKeyRejectedError";
+}
+
+/** The key works but the account may not do this (403): blocked, or out of credit. */
+export class SandboxAccountBlockedError extends Error {
+  name = "SandboxAccountBlockedError";
+}
+
+/** The account has no such image or snapshot to create from. */
+export class SandboxImageNotFoundError extends Error {
+  name = "SandboxImageNotFoundError";
+}
+
+/** No answer from the provider, or none that says the request worked: the network, its gateway or its API failed. */
+export class SandboxUnreachableError extends Error {
+  name = "SandboxUnreachableError";
 }
 
 /** The provider has no such sandbox: it expired, was killed or never existed. */

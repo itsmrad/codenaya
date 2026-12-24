@@ -14,7 +14,7 @@ import { LandingThemeScript, LandingThemeToggle, useLandingTheme } from "./landi
  * docs): smooth scrolling, the announcement bar, the navbar with the landing
  * theme switch, one framed 1200px column for the content, and the footer.
  * A `hero` runs edge to edge above that column, under the navbar, and takes the
- * announcement bar's place.
+ * announcement bar's place; that page ends in a night picture, and its footer too.
  */
 export const PublicShell = ({ hero, children }: { hero?: ReactNode; children: ReactNode }) => {
   const { theme, toggle } = useLandingTheme();
@@ -52,7 +52,7 @@ export const PublicShell = ({ hero, children }: { hero?: ReactNode; children: Re
           {hero}
           <div className="mx-auto w-full max-w-[1200px] flex-1 border-x border-border">{children}</div>
         </main>
-        <LandingFooter />
+        <LandingFooter night={!!hero} />
       </div>
     </SmoothScrollProvider>
   );

@@ -7,7 +7,7 @@ import {
   LOST_RUN_MESSAGE,
   LOST_RUN_MS,
 } from "../src/features/conversations/agent-steps";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
 
@@ -113,6 +113,23 @@ describe("failLostMessageRuns", () => {
     expect(result).toEqual({ scanned: 1, failed: 0 });
     const message = await t.run((ctx) => ctx.db.get("messages", messageId));
     expect(message!.status).toBe("processing");
+  });
+
+  test("leaves a run whose live row was just written", async () => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "key");
+    const t = setup();
+    const messageId = await seedMessage(t, { status: "processing" });
+    const upsert = () => t.mutation(api.system.upsertMessageSteps, {
+      internalKey: "key", messageId, steps: [{ id: "a", kind: "tool", tool: "readFiles", status: "running", startedAt: START }],
+    });
+    await upsert();
+    vi.setSystemTime(START + LOST_RUN_MS);
+    await upsert();
+
+    // The step keeps its first start, so only the row's heartbeat is recent.
+    vi.setSystemTime(START + LOST_RUN_MS + MINUTE);
+    expect(await t.mutation(internal.maintenance.failLostMessageRuns, {})).toEqual({ scanned: 1, failed: 0 });
+    vi.unstubAllEnvs();
   });
 
   test("ignores finished and cancelled messages", async () => {
