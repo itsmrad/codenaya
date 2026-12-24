@@ -23,7 +23,7 @@ export const RUN_STEPS = [
 ] as const;
 
 /** streak.ts as the window shows it: the file the preview runs. */
-export const STREAK_SOURCE = `/** One missed day rests a streak, two end it. */
+export const STREAK_SOURCE = `/** One missed day pauses a streak, two end it. */
 export const streak = (days: boolean[]) => {
   let kept = 0;
   let missed = 0;

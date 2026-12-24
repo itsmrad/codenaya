@@ -84,9 +84,13 @@ export const WatchItWork = () => (
                       <p key={label} className="run-step at" style={at(seconds)}>
                         <Icon aria-hidden />
                         <span>{label}</span>
-                        {files.map((file) => (
-                          <code key={file}>{file.replace("src/", "")}</code>
-                        ))}
+                        {files.length > 0 && (
+                          <span className="run-files">
+                            {files.map((file) => (
+                              <code key={file}>{file.replace("src/", "")}</code>
+                            ))}
+                          </span>
+                        )}
                         {tool === "checkBuild" && <CheckCircle2 aria-hidden />}
                       </p>
                     );
@@ -99,7 +103,7 @@ export const WatchItWork = () => (
                 <Glyph name="done" size={40} animate />
               </span>
               <p className="run-reply" style={at(6.8)}>
-                Your habit tracker is running. One missed day rests a streak, and two in a row end it.
+                Your habit tracker is running. One missed day pauses a streak, and two in a row end it.
               </p>
             </li>
           </ol>

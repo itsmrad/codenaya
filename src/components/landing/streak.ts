@@ -1,4 +1,4 @@
-/** One missed day rests a streak, two end it. */
+/** One missed day pauses a streak, two end it. */
 export const streak = (days: boolean[]) => {
   let kept = 0;
   let missed = 0;

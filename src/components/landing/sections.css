@@ -12,11 +12,12 @@ main > div:has(> .watch) {
   --violet: #6379e4;
   --poppy: #f2553d;
   --leaf: #3f9a52;
+  --title: clamp(48px, 8.4vw, 160px);
   /* The hero's own left edge. */
   padding: clamp(64px, 7.6vw, 128px) clamp(18px, 3.6vw, 62px);
 }
 .section-title {
-  font-size: clamp(48px, 8.4vw, 160px);
+  font-size: var(--title);
   line-height: 0.95;
   font-weight: 600;
   letter-spacing: -0.045em;
@@ -173,17 +174,23 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 }
 .run-step {
   display: flex;
+  gap: 8px;
+  padding-block: 3px;
+  line-height: 22px;
+}
+.run-files {
+  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 8px;
-  min-height: 28px;
+  gap: 7px 8px;
 }
 .run-step svg {
+  flex: none;
   width: 14px;
+  height: 22px;
   color: var(--muted-foreground);
 }
 .run-step code {
-  padding: 2px 6px;
+  padding: 0 6px;
   border-radius: 6px;
   background: var(--muted);
   font-family: var(--font-plex-mono);
@@ -441,8 +448,8 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 }
 .yours-models legend {
   margin-bottom: 22px;
-  color: var(--muted-foreground);
-  font-size: clamp(16px, 1.25vw, 20px);
+  font-size: clamp(18px, 1.6vw, 26px);
+  line-height: 1.35;
   text-wrap: balance;
 }
 .yours-models label {
@@ -466,8 +473,11 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   border-radius: 0.2em;
   transition: background-color 0.16s ease-out;
 }
-.yours-models label:hover span {
+.yours-models label:hover span,
+.yours-models input:focus-visible + span {
   background: var(--accent);
+  text-decoration: underline 0.06em;
+  text-underline-offset: 0.14em;
 }
 .yours-models input:checked + span {
   background: var(--sun);
@@ -482,12 +492,21 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   margin-left: 40px;
   color: var(--violet);
 }
-.yours-keys ul {
-  display: grid;
-  gap: 2px;
+.yours-keys > div {
   padding: 6px;
   border-radius: 14px;
   background: var(--secondary);
+}
+.yours-example {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.yours-keys .yours-example {
+  padding: 8px 14px;
+}
+.yours-keys ul {
+  display: grid;
+  gap: 2px;
 }
 .yours-keys li {
   display: grid;
@@ -499,6 +518,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   transition: background-color 0.16s ease-out;
 }
 .yours-name {
+  color: var(--muted-foreground);
   font-weight: 600;
 }
 .yours-masked {
@@ -528,10 +548,15 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
 .yours:has(input[data-keys~="openrouter"]:checked) [data-key="openrouter"],
 .yours:has(input[data-keys~="openai"]:checked) [data-key="openai"],
 .yours:has(input[data-keys~="anthropic"]:checked) [data-key="anthropic"] {
+  order: var(--lit-order, 0);
   background: var(--card);
   box-shadow: var(--elevation-card);
   .dark & {
     background: var(--accent);
+  }
+  .yours-name,
+  .yours-masked {
+    color: var(--foreground);
   }
   .yours-other {
     display: none;
@@ -565,12 +590,13 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   border-radius: 14px;
   background: var(--destructive-surface);
 }
-.yours-invalid p:first-child {
+.yours-state {
   display: flex;
   justify-content: space-between;
+  margin-top: 8px;
   font-weight: 600;
 }
-.yours-invalid p:first-child span {
+.yours-state span {
   color: var(--destructive);
 }
 .yours-invalid p:last-child {
@@ -629,13 +655,36 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   .yours-fail {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* Two lines wide: the bubble hugs them. */
+  .run-prompt {
+    max-width: 12em;
+  }
+  .yours-pick {
+    --lit-order: -1;
+    position: relative;
+    gap: 28px;
+  }
   .yours-models label {
     font-size: clamp(25px, 5vw, 40px);
   }
+  /* The key stands on the headline's last line, so the list is close under the names. */
+  .yours-keys > svg {
+    --size: 120px;
+    position: absolute;
+    top: calc(1.79 * var(--title) - var(--size));
+    left: calc(5.2 * var(--title));
+    width: var(--size);
+    height: var(--size);
+    margin: 0;
+  }
+  .yours-keys li {
+    padding-block: 8px;
+  }
 }
 @media (max-width: 700px) {
-  .section-title {
-    font-size: clamp(44px, 14.2vw, 92px);
+  .watch,
+  .yours {
+    --title: clamp(44px, 14.2vw, 92px);
   }
   .watch-say {
     max-width: none;
@@ -650,8 +699,9 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
     height: 90px;
   }
   .yours-keys > svg {
-    width: 90px;
-    height: 90px;
+    --size: 75px;
+    right: 0;
+    left: auto;
   }
   .run-window {
     grid-template: "bar" 44px "chat" auto "preview" auto "code" auto / minmax(0, 1fr);
@@ -675,5 +725,10 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   }
   .habit {
     padding: 24px 18px 28px;
+  }
+}
+@media (max-width: 379px) {
+  .run-code pre {
+    font-size: 10.5px;
   }
 }

@@ -17,8 +17,8 @@ const KEYS: Record<AiProviderId, { preview: string; runs: string }> = {
   openrouter: { preview: "••••3f9a", runs: "Every model here" },
   openai: { preview: "••••c81e", runs: "OpenAI models" },
   anthropic: { preview: "••••7d02", runs: "Claude models" },
-  groq: { preview: "••••b45a", runs: "Groq's own models" },
-  custom: { preview: "••••e6f7", runs: "Models you list" },
+  groq: { preview: "••••b45a", runs: "Groq-hosted models" },
+  custom: { preview: "••••e6f7", runs: "Models you add" },
 };
 
 /**
@@ -52,27 +52,33 @@ export const YourModel = () => (
 
       <div className="yours-keys">
         <Glyph name="keys" size={250} />
-        <ul aria-label="Kinds of key">
-          {AI_PROVIDER_IDS.map((id) => (
-            <li key={id} data-key={id}>
-              <span className="yours-name">{AI_PROVIDERS[id].label}</span>
-              <span className="yours-masked">{KEYS[id].preview}</span>
-              <span className="yours-other">{KEYS[id].runs}</span>
-              <span className="yours-runs">
-                <Check aria-hidden /> Runs it
-              </span>
-            </li>
-          ))}
-        </ul>
+        <div>
+          <p id="yours-example" className="yours-example">
+            Example keys
+          </p>
+          <ul aria-labelledby="yours-example">
+            {AI_PROVIDER_IDS.map((id) => (
+              <li key={id} data-key={id}>
+                <span className="yours-name">{AI_PROVIDERS[id].label}</span>
+                <span className="yours-masked">{KEYS[id].preview}</span>
+                <span className="yours-other">{KEYS[id].runs}</span>
+                <span className="yours-runs">
+                  <Check aria-hidden /> Runs it
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
 
     <div className="yours-fail">
       <p>If your key fails, the run stops. It never switches to our key or to your credits.</p>
       <div className="yours-invalid">
-        <Glyph name="failed" size={60} />
+        <Glyph name="failed" size={120} />
         <div>
-          <p>
+          <p className="yours-example">Example: a rejected key</p>
+          <p className="yours-state">
             OpenRouter <span>Invalid</span>
           </p>
           <p>OpenRouter rejected this key. Runs that use it fail until you replace it.</p>
