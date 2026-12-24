@@ -153,7 +153,7 @@
 .dark .auth-card .cl-cardBox:not(:where(.dark .light *)),
 .dark .auth-wait:not(:where(.dark .light *)),
 .dark .auth-ask:not(:where(.dark .light *)) {
-  box-shadow: 0 0 0 1px #4a68a8;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.18);
 }
 .auth-card .cl-card {
   gap: 22px;

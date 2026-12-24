@@ -43,8 +43,8 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   --ink: #1d1a42;
 }
 .dark .watch:not(:where(.dark .light *)) {
-  --ink: #050a18;
-  color: #dce8ff;
+  --ink: #0a0a0a;
+  color: #ededed;
 }
 .watch-say {
   max-width: 27em;
@@ -94,7 +94,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   word-spacing: 0.8px;
 }
 .dark .run-window:not(:where(.dark .light *)) {
-  background: #14203f;
+  background: var(--card);
 }
 .run-bar {
   grid-area: bar;
@@ -275,8 +275,8 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   color: #1a1c4b;
 }
 .dark .habit:not(:where(.dark .light *)) {
-  background: #1c2150;
-  color: #e9edff;
+  background: #1f1f1f;
+  color: #ededed;
 }
 .habit-title {
   font-size: 40px;

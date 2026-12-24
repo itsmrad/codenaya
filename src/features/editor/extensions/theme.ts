@@ -52,8 +52,8 @@ export const EDITOR_PALETTES = {
     highlight: "#edf2f8",
   },
   night: {
-    ink: "#dce8ff",
-    stone: "#93a4c7",
+    ink: "#ededed",
+    stone: "#a1a1a1",
     coral: "#e9a7a0",
     malibu: "#7db8f4",
     whiskey: "#ffb27a",
@@ -62,9 +62,9 @@ export const EDITOR_PALETTES = {
     sage: "#a8cf6a",
     violet: "#cfa8d2",
     invalid: "#ff8a75",
-    cursor: "#6fb1f2",
-    selection: "#213a61",
-    highlight: "#172445",
+    cursor: "#52a8ff",
+    selection: "#1a3350",
+    highlight: "#1f1f1f",
   },
 };
 
