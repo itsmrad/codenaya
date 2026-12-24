@@ -420,6 +420,14 @@ export const botHandoffValidator = v.object({
   reason: v.optional(v.string()),
 });
 
+/** How the last publish of a project to its owner's host went. */
+export const hostedSiteStateValidator = v.union(
+  v.literal("sending"),
+  v.literal("building"),
+  v.literal("ready"),
+  v.literal("failed"),
+);
+
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
 export const sealedKeyFields = {
   secretRef: v.string(),
@@ -1328,6 +1336,40 @@ export default defineSchema({
     .index("by_userId_and_removingAt", ["userId", "removingAt"])
     .index("by_removingAt", ["removingAt"])
     .index("by_sweptAt", ["sweptAt"]),
+
+  /** A user's own Vercel account, sealed like `aiProviderKeys`; one per user. Sites are published to it. */
+  hostingConnections: defineTable({
+    userId: v.string(),
+    // The team that owns the sites, or the user for an account without one.
+    accountId: v.string(),
+    accountName: v.string(),
+    // Sent with each request; absent when the account has no team.
+    teamId: v.optional(v.string()),
+    ...sealedKeyFields,
+    createdAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
+  /** Where a project is published, one row per project. The site itself lives in its owner's Vercel account. */
+  hostedSites: defineTable({
+    projectId: v.id("projects"),
+    accountId: v.string(),
+    // The Vercel project, once made. Without it nothing was ever published.
+    hostProjectId: v.optional(v.string()),
+    hostProjectName: v.optional(v.string()),
+    // The last try: "sending" until Vercel has the files, then it builds.
+    attemptId: v.string(),
+    state: hostedSiteStateValidator,
+    startedAt: v.number(),
+    errorCode: v.optional(v.string()),
+    deploymentId: v.optional(v.string()),
+    // Vercel's page about that build.
+    logUrl: v.optional(v.string()),
+    // What visitors see: the address and when this version went live.
+    live: v.optional(v.object({ address: v.string(), at: v.number() })),
+    sendsSecrets: v.boolean(),
+    // Digests of the security findings the owner accepted, as for share links.
+    acceptedFindings: v.optional(v.array(v.string())),
+  }).index("by_projectId", ["projectId"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one
