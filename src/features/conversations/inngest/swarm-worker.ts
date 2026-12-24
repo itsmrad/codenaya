@@ -21,8 +21,10 @@ import {
 } from "../swarm";
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
 import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
+import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { splitSuggestions } from "../suggestions";
 import { runCreditLimit } from "./lib/run-credit-limit";
+import { createEmptyReplies } from "./lib/empty-reply";
 import { decodeJsonArgs, decodeToolCalls } from "./lib/json-args";
 import { guardOwnedPaths } from "./lib/ownership-guard";
 import { hitOutputLimit, markCutOffCalls, refuseCutOffCalls } from "./lib/output-limit";
@@ -185,6 +187,7 @@ export const swarmWorker = inngest.createFunction(
     let turn = 0;
     let cutOff = false;
     let unfinished = false;
+    const emptyReplies = createEmptyReplies();
     let staticChecked = false;
     let staticFixNote = "";
     let repairNeeds = "";
@@ -257,6 +260,7 @@ export const swarmWorker = inngest.createFunction(
           turn += 1;
           await recordUsage(result.raw, `worker-usage-${turn}`);
           if (agent.name === SUMMARY_AGENT_NAME) result.output = result.output.filter((m) => m.type !== "tool_call");
+          emptyReplies.count(result);
           await recordSteps("worker-response", stepsFromResponse(result, turn, Date.now()));
           cutOff = hitOutputLimit(result.raw);
           if (cutOff) markCutOffCalls(result.output);
@@ -342,6 +346,10 @@ export const swarmWorker = inngest.createFunction(
           return summaryAgent;
         }
         if (last && hasText && !hasCalls && !cutOff && !staticFixNote) return undefined;
+        if (emptyReplies.gaveUp) {
+          unfinished = true;
+          return undefined;
+        }
         // BYOK is unpriced, so only the step cap bounds it.
         if (callCount >= maxSteps - 1 || usage.costUsd >= maxUsd) {
           unfinished = true;
@@ -363,7 +371,8 @@ export const swarmWorker = inngest.createFunction(
     const raw = result?.state.results.at(-1)?.output.flatMap((m) => m.type === "text" && m.role === "assistant"
       ? [typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("")] : []).join("\n").trim() ?? "";
     // The shared prompt asks for follow-up chips (#256); a worker's are never shown.
-    let reply = splitSuggestions(raw).content || "The worker finished without a summary.";
+    const noAnswer = emptyReplies.gaveUp && !creditStopped;
+    let reply = splitSuggestions(raw).content || (noAnswer ? NO_ANSWER_MESSAGE : "The worker finished without a summary.");
     if (repairNeeds && !/^NEEDS:/m.test(reply)) reply += `\n${repairNeeds}`;
     const repairBudget = new AbortController();
     if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
@@ -387,7 +396,7 @@ export const swarmWorker = inngest.createFunction(
     refused = gate.refusal();
     if (refused) unfinished = true;
     // Stored as done: what it wrote is real; the orchestrator reads the prefix.
-    const summary = refused ? `Unfinished: ${refused}` : creditStopped ? `${OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
+    const summary = refused ? `Unfinished: ${refused}` : noAnswer ? `Unfinished: ${reply}` : creditStopped ? `${OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
     lastHeartbeat.delete(agentTaskId);
     await step.run("finish-worker", () => convex.mutation(api.agentTasks.finishTask, {
       internalKey, agentTaskId, status: "done", summary, selfCheck: check?.selfCheck,

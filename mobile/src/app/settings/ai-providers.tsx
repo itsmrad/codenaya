@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { confirm, toast } from "@/components/dialogs";
 import { AddProviderKeySheet } from "@/components/add-provider-key-sheet";
 import { LabelStrip, monoLabel } from "@/components/grid";
-import { BadgeCheck, Check, ChevronsUpDown, FlaskConical, Plus, Sparkles, Trash2 } from "@/components/icons";
+import { BadgeCheck, Check, ChevronsUpDown, FlaskConical, Plus, Trash2 } from "@/components/icons";
 import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import { useAgentModel } from "@/lib/agent-model";
 import { api } from "@/lib/api";
@@ -123,7 +123,6 @@ export default function AiProvidersSettings() {
               pressed && { backgroundColor: c.muted },
             ]}
           >
-            <Sparkles size={17} color={c.mutedForeground} />
             <View style={styles.flex}>
               <Text style={[styles.selectText, { color: c.foreground }]} numberOfLines={1}>
                 {current ? current.model.label : (preferences?.defaultModelId ?? "Loading...")}

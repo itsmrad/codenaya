@@ -60,7 +60,7 @@ import { buildFlatFileList, hasRootPackageJson } from "@/features/sandbox-previe
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
-import { NOTHING_TO_PREVIEW } from "@/features/sandbox-preview/utils/boot-plan";
+import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   appErrorKey,
@@ -206,30 +206,38 @@ export const PreviewView = ({
   );
   const sandboxOnly = needsSandbox(framework);
   const activeEngine = sandboxOnly ? "sandbox" : requestedEngine;
-  const needsSandboxReload = sandboxOnly && requestedEngine === "webcontainer";
+  // Opened from a project that used the in-browser engine, without a page load in
+  // between: that page's COEP header would block the sandbox's frame.
+  const isolated = useSyncExternalStore(subscribeOrigin, () => window.crossOriginIsolated, () => false);
+  const needsSandboxReload = activeEngine === "sandbox" && (isolated || requestedEngine === "webcontainer");
 
   // During the first build the E2B sandbox boots once package.json exists and
   // the files have gone quiet (#486), so it is warm when the run ends: later
   // files reach it through the file sync, and a changed package.json re-runs
-  // the install (#254). WebContainer doesn't re-install, so it still waits for
-  // the run to end.
+  // the install (#254). WebContainer starts over for that, so it still waits
+  // for the run to end.
   // Loading until the shell's own run state is in too: `firstBuild` is set from it.
   const liveRun = useActiveRun(projectId);
   const activeRun = useRunState(projectId) && liveRun;
   const hasPackageJson = files ? hasRootPackageJson(files) : false;
-  // Latched: holding a booted sandbox again would kill it, e.g. when a later
-  // run reads as a first build too.
+  // Both latched, and only once there is something to boot: a project without a
+  // package.json reads as a first build on every run, and holding a booted
+  // engine again would kill it.
+  const canBoot = useMemo(
+    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : []) !== "none",
+    [files],
+  );
   const [bootReleased, setBootReleased] = useState(false);
-  if (!bootReleased && activeRun !== undefined && !firstBuild) setBootReleased(true);
+  if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
+  const [sandboxWarmed, setSandboxWarmed] = useState(false);
   useEffect(() => {
-    if (bootReleased || !firstBuild || !hasPackageJson) return;
+    if (sandboxWarmed || !firstBuild || !hasPackageJson) return;
     // Restarted by every files update.
-    const timer = setTimeout(() => setBootReleased(true), FIRST_BOOT_QUIET_MS);
+    const timer = setTimeout(() => setSandboxWarmed(true), FIRST_BOOT_QUIET_MS);
     return () => clearTimeout(timer);
-  }, [files, bootReleased, firstBuild, hasPackageJson]);
-  const holdSandbox =
-    activeRun === undefined || (firstBuild && (!hasPackageJson || !bootReleased));
-  const holdWebContainer = activeRun === undefined || firstBuild;
+  }, [files, sandboxWarmed, firstBuild, hasPackageJson]);
+  const holdWebContainer = activeRun === undefined || (firstBuild && !bootReleased);
+  const holdSandbox = holdWebContainer && !sandboxWarmed;
 
   const sandbox = useSandbox({
     files,
@@ -579,8 +587,10 @@ export const PreviewView = ({
   // A Next or Start project opened with the browser-engine URL must drop its COEP
   // headers before the E2B iframe can load; a client-side replace keeps them.
   useEffect(() => {
-    if (needsSandboxReload) window.location.replace(previewEngineUrl(pathname, searchParams.toString(), "sandbox"));
-  }, [needsSandboxReload, pathname, searchParams]);
+    if (!needsSandboxReload) return;
+    if (requestedEngine === "sandbox") window.location.reload();
+    else window.location.replace(previewEngineUrl(pathname, searchParams.toString(), "sandbox"));
+  }, [needsSandboxReload, requestedEngine, pathname, searchParams]);
 
   const isLoading = status === "booting" || status === "installing";
   // The build card covers the preview until the pre-warmed sandbox is running;

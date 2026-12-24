@@ -82,6 +82,13 @@ crons.interval(
   internal.maintenance.pruneMcpAuditLog,
 );
 
+crons.interval(
+  "prune unused uploads",
+  { hours: 24 },
+  internal.maintenance.pruneUnusedUploads,
+  {},
+);
+
 crons.interval("recover deleted billing customers", { minutes: 15 }, internal.billingCancellation.selectCancellationTargets, {});
 
 crons.cron("purge expired billing records", "0 3 * * *", internal.billingRetention.purgeExpiredBillingCustomers, { cursor: null });
