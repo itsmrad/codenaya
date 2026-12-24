@@ -1,20 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { LogInIcon, ShieldAlertIcon } from "lucide-react";
 import { usePathname } from "next/navigation";
 
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { SignInButton, SignOutButton, useAuth } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
 import { CodenayaLogo } from "@/components/codenaya-logo";
+
+import { AuthScene } from "./auth-scene";
 
 export const UnauthenticatedView = () => {
   // Return the user to the page they tried to open once they sign in.
@@ -24,47 +17,41 @@ export const UnauthenticatedView = () => {
   const { isSignedIn } = useAuth();
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-8 bg-background px-4 py-16">
-      <Link href="/" className="flex items-center gap-2.5">
-        <CodenayaLogo size={24} />
-        <span className="text-base font-semibold tracking-tight text-foreground">
-          codenaya
-        </span>
+    <div className="relative text-foreground">
+      <Link
+        href="/"
+        className="absolute top-[26px] left-[18px] z-10 flex items-center gap-2.5 rounded-md text-[21px] font-semibold tracking-[-0.02em] outline-none focus-visible:ring-2 focus-visible:ring-foreground min-[701px]:left-[3.6vw]"
+      >
+        <CodenayaLogo size={26} decorative />
+        codenaya
       </Link>
-
-      <Empty className="w-full max-w-md flex-none rounded-xl border border-solid border-border bg-card p-8 md:p-10">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            {isSignedIn ? <ShieldAlertIcon /> : <LogInIcon />}
-          </EmptyMedia>
-          <EmptyTitle>
-            {isSignedIn ? "We couldn't verify your session" : "Sign in to continue"}
-          </EmptyTitle>
-          <EmptyDescription>
+      <AuthScene
+        words={<h1>{isSignedIn ? "We couldn't verify your session" : "Sign in to continue"}</h1>}
+      >
+        <div className="auth-ask">
+          <p className="mb-5 text-lg leading-snug">
             {isSignedIn
               ? "Your sign-in didn't reach the server. Try again, or sign out and back in."
               : "Sign in to open your projects."}
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent className="flex-row justify-center gap-2">
+          </p>
           {isSignedIn ? (
-            <>
-              <Button onClick={() => window.location.reload()}>Try again</Button>
+            <div className="flex gap-2">
+              <Button size="lg" onClick={() => window.location.reload()}>Try again</Button>
               <SignOutButton redirectUrl={pathname}>
-                <Button variant="outline">Sign out</Button>
+                <Button size="lg" variant="outline">Sign out</Button>
               </SignOutButton>
-            </>
+            </div>
           ) : (
             <SignInButton
               mode="modal"
               forceRedirectUrl={pathname}
               signUpForceRedirectUrl={pathname}
             >
-              <Button>Sign in</Button>
+              <Button size="lg" className="w-full">Sign in</Button>
             </SignInButton>
           )}
-        </EmptyContent>
-      </Empty>
+        </div>
+      </AuthScene>
     </div>
   );
 };

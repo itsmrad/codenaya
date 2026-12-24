@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Sign up — Codenaya" };
 export const generateStaticParams = () => [{ "sign-up": [] }];
 
 const SignUpPage = () => {
-  return <SignUp fallback={<AuthCardLoading />} />;
+  return <SignUp fallback={<AuthCardLoading signUp />} />;
 };
 
 export default SignUpPage;

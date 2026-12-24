@@ -84,20 +84,22 @@ test.describe("landing hero prompt", () => {
     await submitHeroPrompt(page, prompt);
     await expect(page).toHaveURL(/\/sign-in/);
 
-    const note = page.getByRole("status").filter({ hasText: "Your prompt will start building right after you log in" });
-    await expect(note).toBeVisible();
-    await expect(note).toContainText(prompt);
+    // Their own words are the page's headline.
+    await expect(page.getByRole("heading", { level: 1, name: prompt })).toBeVisible();
+    await expect(page.getByText("It starts building right after you log in")).toBeVisible();
     expect(await pendingPrompt(page)).toBe(prompt);
 
     await page.goto("/sign-up");
-    await expect(page.getByRole("status").filter({ hasText: "right after sign-up" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: prompt })).toBeVisible();
+    await expect(page.getByText("It starts building right after you sign up")).toBeVisible();
   });
 
-  test("the auth pages show no prompt block without a pending prompt", async ({ page }) => {
+  test("the auth pages show our own line without a pending prompt", async ({ page }) => {
     await page.goto("/sign-in");
     await page.evaluate((key) => localStorage.removeItem(key), PENDING_PROMPT_KEY);
     await page.reload();
-    await expect(page.getByText("Your prompt will start building")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Your apps are where you left them" })).toBeVisible();
+    await expect(page.getByText("It starts building")).toHaveCount(0);
   });
 
   test("a model picked signed out is kept with the prompt", async ({ page }) => {

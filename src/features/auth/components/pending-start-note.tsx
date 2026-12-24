@@ -60,7 +60,11 @@ export const PendingStartNote = () => {
         dangerouslySetInnerHTML={{ __html: MARK_PENDING }}
       />
       <h1>{signIn ? "Your apps are where you left them" : "One sentence is enough to start"}</h1>
-      {!signIn && <p>Describe an app and watch an agent write it. The code is yours to export or download.</p>}
+      {!signIn && (
+        <p>
+          Describe an app and watch an agent write it. <span>The code is yours to export or download.</span>
+        </p>
+      )}
     </div>
   );
 };

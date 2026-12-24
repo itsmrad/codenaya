@@ -27,13 +27,14 @@ export const AuthScene = ({ words, children }: { words?: ReactNode; children: Re
   </section>
 );
 
-/** The card before Clerk's form arrives: the same place, width and height. */
-export const AuthCardLoading = () => (
-  <div role="status" className="auth-wait">
-    <span className="sr-only">Loading</span>
-    <i />
-    <i />
-    <i />
-    <i />
+/** The card before Clerk's form arrives: the same place, width and height. Sign-up asks for a second field. */
+export const AuthCardLoading = ({ signUp = false }: { signUp?: boolean }) => (
+  <div role="status" aria-label="Loading" className="auth-wait">
+    <i className="title" />
+    <i className="half" />
+    <i className="half" />
+    <i className="field" />
+    {signUp && <i className="field" />}
+    <i className="go" />
   </div>
 );

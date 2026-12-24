@@ -144,7 +144,8 @@
 }
 /* At night the card is nearly as dark as the hill behind it. */
 .dark .auth-card .cl-cardBox,
-.dark .auth-wait {
+.dark .auth-wait,
+.dark .auth-ask {
   box-shadow: 0 0 0 1px #4a68a8;
 }
 .auth-card .cl-card {
@@ -186,9 +187,17 @@
 .auth-card .cl-formFieldInput {
   max-height: none;
 }
-.auth-card .cl-formFieldInput:not(:focus, [aria-invalid="true"]) {
+.auth-card :is(.cl-formFieldInput, .cl-otpCodeFieldInput):not(:focus, [data-focus-within], [aria-invalid="true"]) {
   border-color: transparent;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 48%, transparent);
+}
+.auth-card .cl-formFieldInput[aria-invalid="true"] {
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px var(--destructive);
+}
+.auth-card :is(a, button, input):focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
 }
 .auth-card .cl-socialButtonsBlockButton:not(:focus-visible) {
   border-color: transparent;
@@ -219,20 +228,53 @@
   padding-bottom: 14px;
 }
 
-/* Clerk's form in blocks: a title, the two buttons, a field or two, the ink button. */
-.auth-wait {
-  padding: 30px 32px 152px;
+/* Our own card, on pages that ask a visitor to sign in (unauthenticated-view.tsx). */
+.auth-ask {
+  width: 100%;
+  padding: 28px 32px 44px;
   border-radius: 16px;
-  background: linear-gradient(var(--secondary), var(--secondary)) bottom / 100% 116px no-repeat, var(--card);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+/* Clerk's form in blocks, line for line: title, buttons, "or", a field or two, the ink button, two footer rows. */
+.auth-wait {
+  --foot: 104px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+  padding: 40px 32px calc(var(--foot) + 28px);
+  border-radius: 16px;
+  background: linear-gradient(var(--secondary), var(--secondary)) bottom / 100% var(--foot) no-repeat, var(--card);
 }
 .auth-wait i {
-  display: block;
   height: 44px;
-  margin-top: 26px;
   border-radius: 9px;
   background: var(--secondary);
 }
+.auth-wait i:not(.half) {
+  grid-column: 1 / -1;
+}
+.auth-wait .title {
+  width: 62%;
+  height: 40px;
+  margin-bottom: 40px;
+}
+.auth-wait .field {
+  margin-top: 84px;
+}
+.auth-wait .field + .field {
+  margin-top: 52px;
+}
+.auth-wait .go {
+  margin-top: 36px;
+}
 
+@media (min-width: 1181px) and (min-aspect-ratio: 5/3) {
+  .auth {
+    --pad: 3.25vw;
+  }
+}
 @media (max-width: 1180px) {
   .auth {
     --pad: 3.5vw;
@@ -254,7 +296,8 @@
     --card-w: 100%;
     --dot: 1px;
     --pw: 780; --ph: 1688;
-    grid-template-rows: minmax(clamp(120px, 23svh, 230px), auto) auto;
+    grid-template-rows: minmax(clamp(120px, 19svh, 230px), auto) auto;
+    align-content: start; /* or spare height would move the card when its own height changes */
     row-gap: 0;
     padding-top: 74px;
     padding-bottom: 60px;
@@ -271,12 +314,11 @@
     position: absolute;
     z-index: -1;
     inset: 0 0 auto;
-    height: 190px;
+    height: 140px; /* not over the sun */
     background: linear-gradient(#3f9aee, transparent);
-    mix-blend-mode: multiply;
   }
   .dark .auth-words::before {
-    display: none;
+    inset: -10px 30px 40px -24px; /* off the moon and the ridge */
   }
   .auth-card .cl-socialButtons {
     grid-template-columns: 1fr 1fr;
@@ -300,11 +342,14 @@
     display: none;
   }
   .auth-card .cl-card {
-    gap: 18px;
-    padding: 24px 22px 22px;
+    gap: 16px;
+    padding: 22px 22px 20px;
+  }
+  .auth-wait {
+    padding: 26px 22px calc(var(--foot) + 22px);
   }
   .auth-words {
-    padding: 0 34px 0 6px; /* clear of the moon */
+    padding: 0 34px 46px 6px; /* clear of the moon and the ridge */
   }
   .auth-words h1 {
     --size: min(9.4vw, 38px);
@@ -314,11 +359,15 @@
     --size: 31px;
   }
   .auth-words h1[data-long="2"] {
-    --size: 23px;
+    --size: 21.5px;
+    text-wrap: wrap;
   }
   .auth-words p {
     margin-top: 8px;
     font-size: 16px;
+  }
+  .auth-words p span {
+    display: none;
   }
 }
 @media (min-width: 2400px) {
