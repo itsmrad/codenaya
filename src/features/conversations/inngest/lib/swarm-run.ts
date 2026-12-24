@@ -71,10 +71,12 @@ const NO_SWARM: SwarmRun = {
  * a write is refused, a turn writes nothing after earlier writes, it would end, or
  * FOUNDATION_MAX_STEPS ran. A solo run records the classifier's reason for the board.
  */
-export const swarmRun = async ({ mode, request, internalKey, messageId, projectId, ownerId, model, step }: {
+export const swarmRun = async ({ mode, request, projectGuidance, internalKey, messageId, projectId, ownerId, model, step }: {
   mode?: MessageMode;
   /** `swarmRequest`'s text. */
   request: string;
+  /** The prompt sections with the project's instructions, for the workers' prompt too. */
+  projectGuidance: string;
   internalKey: string;
   messageId: Id<"messages">;
   projectId: Id<"projects">;
@@ -119,6 +121,7 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
       ownerId: ownerId ?? "",
       model: choice,
       originalPrompt: request,
+      projectGuidance,
       maxDepth,
       state,
       ...(split.delegate ? { soloRefusal: split.reason } : {}),

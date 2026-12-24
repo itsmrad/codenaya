@@ -51,6 +51,8 @@ export interface SwarmWorkerEvent {
   siblingOwnedPaths?: string[];
   /** The user's request (already capped), context only: the worker builds just its task. */
   originalPrompt?: string;
+  /** The project's instruction sections, already capped and marked; absent when there are none. */
+  projectGuidance?: string;
   /** 1 for the orchestrator's tasks (the default), 2 for a sub-orchestrator's. */
   depth?: number;
 }
@@ -106,7 +108,7 @@ export const swarmWorker = inngest.createFunction(
     },
   },
   async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
-    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, depth = 1 } = event.data as SwarmWorkerEvent;
+    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, projectGuidance = "", depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
@@ -189,7 +191,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE, tree, planOverview,
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + projectGuidance, tree, planOverview,
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);
@@ -237,7 +239,7 @@ export const swarmWorker = inngest.createFunction(
         ...[createWriteFilesTool(options), createEditFileTool(options), createDeleteFilesTool(options)]
           .map(guardOwnedPaths(task.ownedPaths)),
         ...(subOrchestrator ? [createDelegateTasksTool({
-          internalKey, projectId, messageId: parentMessageId, ownerId, model, originalPrompt,
+          internalKey, projectId, messageId: parentMessageId, ownerId, model, originalPrompt, projectGuidance,
           parent: { taskId: task.taskId, agentTaskId, ownedPaths: task.ownedPaths, depth }, writtenPaths: childWrites,
         })] : []),
       ].map(refuseCutOffCalls).map(decodeJsonArgs),
