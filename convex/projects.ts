@@ -16,7 +16,7 @@ import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { pauseForFailedImport } from "./messageQueue";
-import { deleteProjectBatch } from "./projectCascade";
+import { deleteProjectBatch, hideShowcaseEntries } from "./projectCascade";
 import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { goingOn } from "./waitingMessages";
@@ -658,6 +658,7 @@ export const remove = mutation({
     await getOwnedProject(ctx, args.id, identity.subject);
 
     await ctx.db.patch("projects", args.id, { deletingAt: Date.now() });
+    await hideShowcaseEntries(ctx, args.id);
     await stopProjectBotRuns(ctx, args.id);
     await stopProjectReplies(ctx, args.id);
     await bumpEnvGeneration(ctx, args.id);
