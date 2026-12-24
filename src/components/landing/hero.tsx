@@ -2,28 +2,23 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
+import { PROMPT_EXAMPLES } from "@/features/projects/components/prompt-composer";
+
 import { LandingPromptComposer } from "./landing-prompt-composer";
 import { useLandingTheme } from "./landing-theme";
 import { useHydratedReducedMotion } from "./reveal";
 
 import "./hero.css";
 
-const EXAMPLES = [
-  "A habit tracker that forgives a missed day",
-  "A booking page for my pottery class",
-  "A reading log for nine-year-olds",
-  "Split a dinner bill from a photo",
-];
-
 /** The next example every few seconds, while someone can see it change. */
 const useExample = (running: boolean) => {
   const [index, setIndex] = useState(0);
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => document.hidden || setIndex((i) => (i + 1) % EXAMPLES.length), 4200);
+    const id = setInterval(() => document.hidden || setIndex((i) => (i + 1) % PROMPT_EXAMPLES.length), 4200);
     return () => clearInterval(id);
   }, [running]);
-  return EXAMPLES[index];
+  return PROMPT_EXAMPLES[index];
 };
 
 /** Each screen shape has its own drawing; the media queries match hero.css. */

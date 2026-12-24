@@ -27,44 +27,43 @@ import { MENU_CONTENT, MenuHeader } from "@/components/menu-chrome";
 import { cn } from "@/lib/utils";
 import { isComposerPlanKey } from "@/lib/shortcuts";
 
-const PLACEHOLDER_PREFIX = "Ask Codenaya to build ";
-const PLACEHOLDER_IDEAS = [
-  "a SaaS landing page…",
-  "a habit tracker with streaks…",
-  "a recipe finder…",
-  "a portfolio for a photographer…",
-  "an invoice generator…",
+/** Hints for the empty box, here and in the landing hero. */
+export const PROMPT_EXAMPLES = [
+  "A habit tracker that forgives a missed day",
+  "A booking page for my pottery class",
+  "A reading log for nine-year-olds",
+  "Split a dinner bill from a photo",
 ];
 
 /**
- * Types the placeholder ideas out one after another. Callers pause it while
+ * Types the examples out one after another, the first one already written. Callers pause it while
  * the box is focused or has text, and when the user prefers reduced motion.
  * It also rests while the box is off screen: every letter renders the composer.
  */
 const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElement | null>) => {
-  const [text, setText] = useState(PLACEHOLDER_PREFIX + PLACEHOLDER_IDEAS[0]);
+  const [text, setText] = useState(PROMPT_EXAMPLES[0]);
 
   useEffect(() => {
     if (!enabled) return;
     let idea = 0;
-    let length = 0;
+    let length = PROMPT_EXAMPLES[0].length;
     let pause = 0;
     let onScreen = true;
     const watch = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
     if (box.current) watch.observe(box.current);
     const id = window.setInterval(() => {
       if (!onScreen) return;
-      const target = PLACEHOLDER_IDEAS[idea];
+      const target = PROMPT_EXAMPLES[idea];
       if (length < target.length) {
         length += 1;
       } else if (pause < 25) {
         pause += 1;
       } else {
-        idea = (idea + 1) % PLACEHOLDER_IDEAS.length;
+        idea = (idea + 1) % PROMPT_EXAMPLES.length;
         length = 0;
         pause = 0;
       }
-      setText(PLACEHOLDER_PREFIX + PLACEHOLDER_IDEAS[idea].slice(0, length));
+      setText(PROMPT_EXAMPLES[idea].slice(0, length));
     }, 60);
     return () => {
       window.clearInterval(id);
