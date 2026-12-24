@@ -212,6 +212,7 @@ describe("its button", () => {
     { name: "stopped", status: "cancelled" as const, content: "" },
     { name: "crashed", ending: "error" as const, content: AGENT_FAILURE_MESSAGE },
     { name: "lost", ending: "error" as const, content: LOST_RUN_MESSAGE },
+    { name: "its own limit reached", ending: "run_limit" as const, content: LIMIT_REPLY },
   ])("continues a run that got something done, once: $name", async ({ name: _, ...message }) => {
     await show({ ...message, steps: [wrote] });
     expect(card()!.textContent).toContain("Done so far: changed src/App.tsx.");

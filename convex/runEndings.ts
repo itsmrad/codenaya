@@ -93,7 +93,9 @@ export async function endRun(
   // Before the live text goes: it says how much a stopped call had written.
   await settleOpenCalls(ctx, message._id, outcome === "cancelled");
   // After the charge, which counts toward the goal's limit. A goal that goes on fixes its own build, so nothing waits for the person.
-  const goalGoesOn = await endGoalRound(ctx, message, { outcome, stuck: Boolean(fields.stuck), stoppedByLimit, round: goalRound });
+  const goalGoesOn = await endGoalRound(ctx, message, {
+    outcome, stuck: Boolean(fields.stuck), stoppedByLimit, runLimit: fields.ending === "run_limit", round: goalRound,
+  });
   if (!botRun && outcome !== "ok" && !buildUnchecked && !goalGoesOn) {
     await pauseQueue(ctx, message.projectId, QUEUE_PAUSES[outcome]);
   }

@@ -78,6 +78,7 @@ describe("priorTurns", () => {
     const limit = replyTo({ status: "completed", content: "Half of it.", ending: "step_limit" });
     expect(limit).toMatch(/^Half of it\.\n\n/);
     expect(limit).toContain("src/App.tsx");
+    expect(replyTo({ status: "completed", content: "Half of it.", ending: "run_limit" })).toBe(limit);
     expect(replyTo({ status: "completed", content: "All done." })).toBe("All done.");
   });
 
