@@ -65,6 +65,7 @@ export const PullRequestDialog = ({
   error,
   sending,
   returnFocusRef,
+  fallbackFocusRef,
   onClose,
   onSubmit,
 }: {
@@ -72,6 +73,8 @@ export const PullRequestDialog = ({
   error: string | null;
   sending: boolean;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
+  /** For when that button's view is gone by the time the dialog closes. */
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onSubmit: (value: PullRequestDraft) => void;
 }) => (
@@ -87,7 +90,7 @@ export const PullRequestDialog = ({
       showCloseButton={!sending}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
-        returnFocusRef.current?.focus();
+        (returnFocusRef.current ?? fallbackFocusRef?.current)?.focus();
       }}
       onEscapeKeyDown={(event) => {
         if (sending) event.preventDefault();

@@ -42,11 +42,14 @@ vi.mock("react", async (original) => {
     if (!(index in mocks.refs)) mocks.refs[index] = { current: initial };
     return mocks.refs[index];
   };
+  // Called as a plain function: nothing is mounted for an id or an effect to belong to.
+  const useId = () => "note";
+  const useEffect = () => {};
   return {
     ...actual,
     useState,
     useRef,
-    default: { ...actual, useState, useRef },
+    default: { ...actual, useState, useRef, useId, useEffect },
   };
 });
 vi.mock("ky", async (original) => ({
@@ -210,12 +213,12 @@ test("a pull can't start while a pull request is being prepared, which would hid
   const draft = pending();
   mocks.post.mockReturnValueOnce(draft.reply);
   openPopover();
-  expect(pull().props.disabled).toBe(false);
+  expect(pull().props["aria-disabled"]).toBe(false);
   await click("Open pull request");
-  expect(pull().props.disabled).toBe(true);
+  expect(pull().props["aria-disabled"]).toBe(true);
 
   draft.reject(refused(409, "Nothing to send: main already has these files."));
-  await vi.waitFor(() => expect(pull().props.disabled).toBe(false));
+  await vi.waitFor(() => expect(pull().props["aria-disabled"]).toBe(false));
 });
 
 test("starting a push clears the last pull request error", async () => {
@@ -279,8 +282,8 @@ test("the popover buttons stay disabled while an update is sending", async () =>
   await click("Open pull request");
   await vi.waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
   const disabled = () =>
-    ["Push changes", "Open pull request", "Pull from GitHub"].map(
-      (label) => render().find((element) => element.props.children === label)!.props.disabled
+    ["Push changes", "Sending to the pull request...", "Open pull request", "Pull from GitHub"].flatMap(
+      (label) => render().find((element) => element.props.children === label)?.props["aria-disabled"] ?? []
     );
   await vi.waitFor(() => expect(disabled()).toEqual([true, true, true]));
   finish({});
