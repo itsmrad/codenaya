@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
@@ -15,12 +15,22 @@ import { LandingThemeScript, LandingThemeToggle, useLandingTheme } from "./landi
  * theme switch, one framed 1200px column for the content, and the footer.
  * A `hero` runs edge to edge above that column, under the navbar, and takes the
  * announcement bar's place; that page ends in a night picture, and its footer too.
+ * `reading` is for the docs: the full width, the browser's own scrolling and no announcement bar.
  */
-export const PublicShell = ({ hero, children }: { hero?: ReactNode; children: ReactNode }) => {
+export const PublicShell = ({
+  hero,
+  reading = false,
+  children,
+}: {
+  hero?: ReactNode;
+  reading?: boolean;
+  children: ReactNode;
+}) => {
   const { theme, toggle } = useLandingTheme();
+  const Scroll = reading ? Fragment : SmoothScrollProvider;
 
   return (
-    <SmoothScrollProvider>
+    <Scroll>
       {/* The landing theme, not the app's: the `light`/`dark` class resets the tokens.
         `overflow-x-clip`, not hidden, so the sticky navbar still sticks. */}
       <div
@@ -28,9 +38,9 @@ export const PublicShell = ({ hero, children }: { hero?: ReactNode; children: Re
         className={`${theme} relative flex min-h-screen flex-col overflow-x-clip bg-background text-foreground`}
       >
         <LandingThemeScript />
-        {!hero && (
+        {!hero && !reading && (
           <Link
-            href="/docs"
+            href="/docs/own-key"
             className="group flex h-9 items-center justify-center gap-2 border-b border-border px-4 text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <span className="rounded bg-brand/15 px-1.5 py-0.5 text-xs text-brand-text">
@@ -50,10 +60,12 @@ export const PublicShell = ({ hero, children }: { hero?: ReactNode; children: Re
         {/* The grid: one framed column, sections stacked on shared borders. */}
         <main className="flex w-full flex-1 flex-col">
           {hero}
-          <div className="mx-auto w-full max-w-[1200px] flex-1 border-x border-border">{children}</div>
+          {reading ? children : (
+            <div className="mx-auto w-full max-w-[1200px] flex-1 border-x border-border">{children}</div>
+          )}
         </main>
         <LandingFooter night={!!hero} />
       </div>
-    </SmoothScrollProvider>
+    </Scroll>
   );
 };

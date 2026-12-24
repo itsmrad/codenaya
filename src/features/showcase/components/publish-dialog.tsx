@@ -87,6 +87,8 @@ export const PublishDialog = ({
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Cleared so that picking the same file again, after a failure, fires a change.
+    e.target.value = "";
     if (!file) return;
 
     setUploading(true);
@@ -97,6 +99,7 @@ export const PublishDialog = ({
         headers: { "Content-Type": file.type },
         body: file,
       });
+      if (!result.ok) throw new Error("Upload failed");
       const { storageId } = await result.json();
       setPreviewImageId(storageId);
     } catch {
@@ -133,6 +136,8 @@ export const PublishDialog = ({
         acknowledgeSecretFindings,
       });
       toast.success("Published to showcase!");
+      // The entry owns the upload now; sending its id again is refused.
+      setPreviewImageId(null);
       onOpenChange(false);
     } catch (err: unknown) {
       // Too large for the server-side secret scan: the owner can still publish after confirming.
@@ -203,7 +208,7 @@ export const PublishDialog = ({
                   accept="image/*"
                   className="hidden"
                   onChange={handleImageUpload}
-                  disabled={uploading}
+                  disabled={uploading || submitting || gate.checking}
                 />
               </label>
               {previewImageId && (
@@ -237,12 +242,14 @@ export const PublishDialog = ({
               {TECH_STACK_OPTIONS.map((tag) => (
                 <Badge
                   key={tag}
+                  asChild
                   variant={techStack.includes(tag) ? "default" : "outline"}
                   className="cursor-pointer text-[11px] px-2 py-0.5"
-                  onClick={() => toggleTag(techStack, setTechStack, tag)}
                 >
-                  {tag}
-                  {techStack.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  <button type="button" aria-pressed={techStack.includes(tag)} onClick={() => toggleTag(techStack, setTechStack, tag)}>
+                    {tag}
+                    {techStack.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  </button>
                 </Badge>
               ))}
             </div>
@@ -254,12 +261,14 @@ export const PublishDialog = ({
               {DESIGN_STYLE_OPTIONS.map((tag) => (
                 <Badge
                   key={tag}
+                  asChild
                   variant={designStyle.includes(tag) ? "default" : "outline"}
                   className="cursor-pointer text-[11px] px-2 py-0.5"
-                  onClick={() => toggleTag(designStyle, setDesignStyle, tag)}
                 >
-                  {tag}
-                  {designStyle.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  <button type="button" aria-pressed={designStyle.includes(tag)} onClick={() => toggleTag(designStyle, setDesignStyle, tag)}>
+                    {tag}
+                    {designStyle.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  </button>
                 </Badge>
               ))}
             </div>
@@ -279,7 +288,7 @@ export const PublishDialog = ({
           <Button
             onClick={handleSubmit}
             disabled={
-              submitting || gate.checking || hasNoFiles || !title.trim() || !category
+              submitting || uploading || gate.checking || hasNoFiles || !title.trim() || !category
             }
           >
             {submitLabel}

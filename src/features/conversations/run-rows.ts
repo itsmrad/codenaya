@@ -2,6 +2,7 @@ import { formatDuration } from "@/lib/format-duration";
 
 import {
   type AgentStep,
+  BUILD_CHECK_UNFINISHED,
   FILE_WRITE_TOOLS,
   MAX_STEP_TEXT,
   PARTIAL_STEP,
@@ -22,7 +23,9 @@ export type RunRow =
   /** What the agent told the user between its tool calls. Never folded. */
   | { kind: "words"; key: string; text: string }
   /** Tool calls and reasoning with no words between them. Folds, but for its failed lines. */
-  | { kind: "work"; key: string; lines: StepLine[]; summary: string }
+  | { kind: "work"; key: string; lines: StepLine[]; summary: string; duration: string }
+  /** A message the user added to the run, where the agent read it. Never folded. */
+  | { kind: "added"; key: string }
   /** What a live run does now, null between steps. One key, so the next step updates it in place. */
   | { kind: "current"; key: "current"; line: StepLine | null };
 
@@ -71,6 +74,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const lineLabel = ({ step, targets }: StepLine, live: boolean) => {
   const labels = toolLabels(step.tool);
   const unfinished = unfinishedStep(step);
+  if (step.tool === "checkBuild" && !live && !unfinished && failedStep(step) && !step.error?.startsWith(BUILD_CHECK_UNFINISHED)) return "The build failed";
   // A passing check records what it verified ("Static checks passed").
   const verb = live
     ? labels.running
@@ -82,6 +86,9 @@ export const lineLabel = ({ step, targets }: StepLine, live: boolean) => {
   if (step.tool === "readFiles" && targets.length > 1) return `${verb} ${targets.length} files`;
   return verb;
 };
+
+/** Checks run a command each; nothing else the agent does is one. */
+export const commandCount = (steps: AgentStep[]) => steps.filter((step) => step.tool === "checkBuild" && !unfinishedStep(step)).length;
 
 /** A current row in one line, e.g. "Creating page.tsx…" or "Creating page.tsx and 2 more…". */
 export const currentLabel = (line: StepLine | null) => {
@@ -132,29 +139,41 @@ export const changedCount = (steps: AgentStep[]) =>
       .flatMap((step) => (step.tool === "renameFile" ? (step.targets ?? []).slice(0, 1) : step.targets ?? [])),
   ).size;
 
-/** What a stretch of work came to, e.g. "Changed 2 files, read 5 files, 1 other step · 12s". */
+/** What a stretch of work came to, e.g. "Wrote 2 files, read 5 files, ran 1 command". */
 const workSummary = (steps: AgentStep[]) => {
   const tools = steps.filter((step) => step.kind === "tool");
   const done = tools.filter((step) => step.status === "done");
   const changed = changedCount(tools);
   const read = new Set(done.filter((step) => step.tool === "readFiles").flatMap((step) => step.targets ?? [])).size;
-  const other = done.filter((step) => step.tool !== "readFiles" && !FILE_WRITE_TOOLS.has(step.tool ?? "")).length;
-  const failed = tools.filter(failedStep).length;
+  const commands = commandCount(tools);
+  const moved = done.some((step) => step.tool === "renameFile" || step.tool === "deleteFiles");
+  const other = done.filter((step) => step.tool !== "readFiles" && step.tool !== "checkBuild" && !FILE_WRITE_TOOLS.has(step.tool ?? "")).length;
+  // Failed steps are not counted: they stay in view under the line.
   const parts = [
-    changed > 0 && `changed ${count(changed, "file")}`,
+    changed > 0 && `${moved ? "changed" : "wrote"} ${count(changed, "file")}`,
     read > 0 && `read ${count(read, "file")}`,
-    other > 0 && count(other, changed + read > 0 ? "other step" : "step"),
-    failed > 0 && `${failed} failed`,
+    commands > 0 && `ran ${count(commands, "command")}`,
+    other > 0 && count(other, changed + read + commands > 0 ? "other step" : "step"),
   ].filter(Boolean).join(", ") || (tools.length ? count(tools.length, "step") : "Thought");
-  const ms = Math.max(...steps.map((step) => step.endedAt ?? step.startedAt)) - Math.min(...steps.map((step) => step.startedAt));
-  return `${parts[0].toUpperCase()}${parts.slice(1)} · ${formatDuration(ms)}`;
+  return `${parts[0].toUpperCase()}${parts.slice(1)}`;
 };
+
+const workDuration = (steps: AgentStep[]) =>
+  formatDuration(Math.max(...steps.map((step) => step.endedAt ?? step.startedAt)) - Math.min(...steps.map((step) => step.startedAt)));
 
 /**
  * A run's steps as the chat shows them, oldest first. A step its ended run left
  * open reads as stopped, or as failed when the run did.
  */
-export const rows = ({ steps: recorded, failed = false }: { steps: AgentStep[]; failed?: boolean }, live: boolean): RunRow[] => {
+export const rows = (
+  { steps: recorded, failed = false, added = [] }: {
+    steps: AgentStep[];
+    failed?: boolean;
+    /** Oldest first; `at` is when the agent read it. */
+    added?: { id: string; at: number }[];
+  },
+  live: boolean,
+): RunRow[] => {
   // The heartbeat is bookkeeping for the stall clock, not something the agent did.
   const steps = (live ? recorded : closeOpenSteps(recorded, failed)).filter(
     (step) => step.id !== TURN_HEARTBEAT_ID && (step.kind === "tool" || step.text),
@@ -164,16 +183,25 @@ export const rows = ({ steps: recorded, failed = false }: { steps: AgentStep[]; 
   const endWork = () => {
     // Past `MAX_MESSAGE_STEPS` each new step drops the first one, so the first row isn't keyed by it: its fold stays open.
     // shortcut: a later row's fold closes once, when it becomes the first; keep the folds in the card if that is ever seen.
-    if (work.length) result.push({ kind: "work", key: `work-${result.length ? work[0].id : "first"}`, lines: toLines(work), summary: workSummary(work) });
+    if (work.length) result.push({ kind: "work", key: `work-${result.length ? work[0].id : "first"}`, lines: toLines(work), summary: workSummary(work), duration: workDuration(work) });
     work = [];
   };
+  const waiting = [...added];
+  const placeAdded = (until = Infinity) => {
+    while (waiting.length && waiting[0].at <= until) {
+      endWork();
+      result.push({ kind: "added", key: waiting.shift()!.id });
+    }
+  };
   for (const step of steps) {
+    placeAdded(step.startedAt);
     if (step.words) {
       endWork();
       result.push({ kind: "words", key: step.id, text: wholeOrCut(step.text ?? "") });
     } else if (step.status !== "running") work.push(step);
   }
   endWork();
+  placeAdded();
   if (live) {
     const running = steps.filter((step) => step.status === "running");
     const last = running.at(-1);

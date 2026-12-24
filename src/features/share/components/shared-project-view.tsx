@@ -24,22 +24,31 @@ export const SharedProjectView = ({ token, initial }: { token: string; initial: 
     if (live === null) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let showing = false;
+    let failures = 0;
     const poll = async (start: boolean) => {
       try {
         const response = await fetch(`/api/public-preview/${token}`, { method: start ? "POST" : "GET", signal: controller.signal, cache: "no-store",
           ...(start && attempt > 0 ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ retry: true }) } : {}),
         });
+        // A 5xx says nothing about the site itself, unlike "missing".
+        if (response.status >= 500) throw new Error("Preview check failed");
         const retryAfter = Number(response.headers.get("Retry-After"));
         const result: Status = response.status === 429
           ? { status: "rate_limited", retryAfter: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.ceil(retryAfter) : undefined }
           : await response.json();
         if (controller.signal.aborted) return;
         setSite(result);
+        showing = result.status === "ready";
+        failures = 0;
         if (["ready", "wait", "boot"].includes(result.status)) {
           timer = setTimeout(() => void poll(result.status === "boot"), result.status === "ready" ? 30_000 : 2500);
         }
       } catch {
-        if (!controller.signal.aborted) setSite({ status: "error" });
+        if (controller.signal.aborted) return;
+        // Keep a working site through a blip: what a visitor typed in it is lost if it unmounts.
+        if (showing && ++failures < 3) timer = setTimeout(() => void poll(false), 30_000);
+        else setSite({ status: "error" });
       }
     };
     void poll(true);

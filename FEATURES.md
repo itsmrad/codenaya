@@ -190,8 +190,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - Env: `CODENAYA_LOCAL_KEK` (or `CODENAYA_KEK_PROVIDER=gcp-kms` + `CODENAYA_GCP_KMS_KEY`),
   `INTEGRATIONS_REDIRECT_URI`. Unit-tested (crypto, OAuth, URL guards, approval); live
   providers not verified.
-- Gap: custom MCP servers have no destructive-tool list, so none of their tools ask for
-  approval (`server/mcp/resolve-servers.ts`).
+- Custom MCP servers are untrusted, so every one of their tools asks for approval
+  (`requiresApproval` in `server/mcp/discover-tools.ts`).
 - E2E: none for connect or approval (#236).
 
 **F13. Project environment variables**: Works
@@ -310,9 +310,10 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 
 **F25. Marketing, docs, pricing and legal pages**: Works
 - Steps: shared marketing navbar (Showcase, Pricing, Docs) on public pages → `/docs`
-  (getting started through BYOK, Skills and shortcuts), `/pricing`, `/privacy`, `/terms`,
+  (a docs site with a page per topic, a sidebar and search; `/docs#old-section` links still work), `/pricing`, `/privacy`, `/terms`,
   `/refunds`, and a themed 404.
-- Code: `src/components/marketing-navbar.tsx`, `src/app/{docs,pricing,privacy,refunds,terms}/page.tsx`,
+- Code: `src/components/marketing-navbar.tsx`, `src/app/{pricing,privacy,refunds,terms}/page.tsx`,
+  `src/app/docs/_pages/<slug>.mdx` (page list: `src/app/docs/_shell/pages.ts`), `src/mdx-components.tsx`,
   `src/app/not-found.tsx`, `features/billing/plans.ts` (display only).
 - E2E: `docs-help.spec.ts`, `pricing.spec.ts`, `footer-legal.spec.ts`,
   `marketing-navbar.spec.ts`, `not-found.spec.ts`, `branding.spec.ts`.

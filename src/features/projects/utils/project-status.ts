@@ -5,10 +5,12 @@
  */
 export type LastRunStatus = "running" | "failed" | "done";
 
-/** What a dashboard card shows; both fields are absent on older backends. */
+/** What a dashboard card shows; every field is absent on older backends. */
 export interface ProjectCardStatus {
   published?: boolean;
   lastRun?: LastRunStatus;
+  /** When the newest finished run ended. */
+  runFinishedAt?: number;
 }
 
 interface RunEvent {

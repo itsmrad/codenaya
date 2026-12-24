@@ -5,6 +5,7 @@ import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
 import { settleOpenCalls } from "./credits";
+import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 
 /**
@@ -44,6 +45,7 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * whatever `fields` the ending writes. Text a stopped or failed run left
  * unfinished becomes a step, never content, so it stays out of the next prompt.
  * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
+ * After a person's run that did not succeed, the messages waiting for it wait for the person (ADR 0020).
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
@@ -51,12 +53,17 @@ export async function endRun(
   message: Doc<"messages">,
   outcome: "ok" | "error" | "cancelled",
   fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt">> = {},
+  /** This "error" is only a build nobody could check, so what waits still starts. */
+  buildUnchecked = false,
 ) {
   const completedAt = fields.completedAt ?? Date.now();
   const botRun = await runOfMessage(ctx, message._id);
   // Before the patch: it only counts a reply that is still processing.
   await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
+  // Before the pause, so they wait for the person like the rest.
+  await releaseSteers(ctx, message);
   if (botRun) await endBotRun(ctx, botRun, outcome);
+  else if (outcome !== "ok" && !buildUnchecked) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES[outcome]);
   // Before the live text goes: it says how much a stopped call had written.
   await settleOpenCalls(ctx, message._id, outcome === "cancelled");
   const { live, steps } = await readRun(ctx, message);

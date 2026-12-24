@@ -44,6 +44,18 @@ describe("priorTurns", () => {
     ]);
   });
 
+  it("counts what was added during a run as part of its request, wherever it is stored", () => {
+    const first = reply("Built it in blue.");
+    const steer = { ...user("Use blue"), steeredInto: first._id };
+    const expected = [
+      { type: "text", role: "user", content: "Build a todo app\n\nUse blue" },
+      { type: "text", role: "assistant", content: "Built it in blue." },
+    ];
+    expect(priorTurns([user("Build a todo app"), first, steer, user("Next")], "current")).toEqual(expected);
+    // Its own request was too long ago to be read: nothing is left to answer.
+    expect(priorTurns([first, steer, user("Next")], "current")).toEqual([]);
+  });
+
   it("returns earlier turns in order, without the request this run answers", () => {
     const current = reply("", "processing");
     const messages = [

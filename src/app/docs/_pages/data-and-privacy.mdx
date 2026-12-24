@@ -1,0 +1,46 @@
+import { BILLING_RECORD_RETENTION_MONTHS } from "@/features/billing/retention";
+
+This page says in short what happens to your data. The [Privacy Policy](/privacy) is the full text and the one that counts.
+
+## Who can see a project
+
+Only you, until you share it.
+
+| You do this | Others can |
+| --- | --- |
+| Nothing | See nothing |
+| Create a [share link](/docs/share-links) | Use the running app and copy its code with **Remix** |
+| Publish to the [Showcase](/docs/showcase) | Find the project and copy its code |
+| Export to a public repository | Read the code on GitHub |
+
+Secret environment variables and chats are never part of any of these.
+
+## What is stored
+
+- Your account details
+- Your projects: files, checkpoints, conversations and settings
+- Keys, secret variables and the credentials of connected services, all encrypted
+- Records of purchases, if you made any
+
+## What leaves Codenaya
+
+- **To the model:** your messages, the chat so far and the files that the agent needs. They reach the provider of the model you chose through services that the [Privacy Policy](/privacy) names. With [your own key](/docs/own-key), it is your own account at the provider.
+- **To the sandbox:** your files and environment variables, to run the app. The machine is thrown away when the preview ends.
+- **To connected services:** what the agent sends when it uses them.
+
+The agent sees the names of your environment variables, not their values.
+
+## Delete a project
+
+Open its menu on the dashboard and choose **Delete**. Files, chats, variables and project skills are removed for good. A repository on GitHub and copies that others made with **Remix** stay.
+
+## Delete a key or a connection
+
+- Model keys: **Settings**, **AI providers**
+- Connected services: **Settings**, **Integrations**
+
+Deleting it here does not block the key at the provider. If you think someone else has it, make it invalid there.
+
+## Delete your account
+
+Write to us at the address in the [Privacy Policy](/privacy), from the email address of your account. You can ask for a copy of your data in the same way. Records of purchases are kept for {BILLING_RECORD_RETENTION_MONTHS} months after that.

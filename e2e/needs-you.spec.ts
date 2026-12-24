@@ -344,7 +344,7 @@ test.describe("needs you", () => {
     const sash = page.locator(".sash").first();
     const sashBox = await sash.boundingBox();
     const chat = await page.evaluate(
-      () => document.querySelector(".h-full.pr-1")?.parentElement?.getBoundingClientRect().width ?? 0,
+      () => document.querySelector("[data-chat-pane]")?.parentElement?.getBoundingClientRect().width ?? 0,
     );
     await page.mouse.move(sashBox!.x + sashBox!.width / 2, sashBox!.y + sashBox!.height / 2);
     await page.mouse.down();
@@ -354,7 +354,7 @@ test.describe("needs you", () => {
     await page.mouse.up();
     await expect
       .poll(() =>
-        page.evaluate(() => document.querySelector(".h-full.pr-1")?.parentElement?.getBoundingClientRect().width ?? 0),
+        page.evaluate(() => document.querySelector("[data-chat-pane]")?.parentElement?.getBoundingClientRect().width ?? 0),
       )
       .toBeGreaterThan(560);
     await headerFits();

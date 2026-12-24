@@ -1,7 +1,6 @@
 import { useEffect, useContext, useRef, useState } from "react";
 
 import { ChevronRightIcon } from "lucide-react";
-import { FileTypeIcon, FolderTypeIcon } from "@/components/file-type-icon";
 
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -30,7 +29,7 @@ import {
 
 import { entryFocusKey, createEntryFocusRequest, focusEntryWhenMounted, ExplorerFocusContext, useExplorerFocusTarget } from "./focus";
 import { nextFocusAfterDelete } from "./next-focus";
-import { getItemPadding } from "./constants";
+import { getItemPadding, ROW } from "./constants";
 import { LoadingRow } from "./loading-row";
 import { CreateInput } from "./create-input";
 import { RenameInput } from "./rename-input";
@@ -235,8 +234,7 @@ export const Tree = ({
         onRename={() => setIsRenaming(true)}
         onDelete={() => { deleteFocus.current = undefined; setConfirmingDelete(true); }}
       >
-        <FileTypeIcon fileName={fileName} autoAssign className="size-4" />
-        <span className="truncate text-sm" title={fileName}>{fileName}</span>
+        <span className="truncate" title={fileName}>{fileName}</span>
       </TreeItemWrapper>
       {deleteDialog}
       </>
@@ -247,16 +245,8 @@ export const Tree = ({
 
   const folderRender = (
     <>
-      <div className="flex items-center gap-0.5">
-        <ChevronRightIcon
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground",
-            isOpen && "rotate-90"
-          )}
-        />
-        <FolderTypeIcon folderName={folderName} className="size-4" />
-      </div>
-      <span className="truncate text-sm" title={folderName}>{folderName}</span>
+      <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground", isOpen && "rotate-90")} />
+      <span className="truncate" title={folderName}>{folderName}</span>
     </>
   )
 
@@ -266,7 +256,7 @@ export const Tree = ({
         <button
           ref={rowRef}
           onClick={() => setIsOpen((value) => !value)}
-          className="group flex items-center gap-1 h-5.5 hover:bg-accent/30 w-full"
+          className={cn(ROW, "group hover:bg-muted")}
           style={{ paddingLeft: getItemPadding(level, false) }}
         >
           {folderRender}

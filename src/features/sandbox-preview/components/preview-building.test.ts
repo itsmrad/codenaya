@@ -15,15 +15,15 @@ const write = (id: string, tool: string, targets: string[], status: AgentStep["s
 });
 
 const render = (steps: AgentStep[], fixing?: boolean) =>
-  renderToStaticMarkup(createElement(PreviewBuilding, { steps, fixing }));
+  renderToStaticMarkup(createElement(PreviewBuilding, { projectId: "p1", steps, fixing }));
 
 // #478: the building screen shows real progress, with a calm animation.
 describe("PreviewBuilding", () => {
-  it("shows placeholders, not the seeded starter, before the agent writes anything", () => {
+  it("lists nothing, not even the seeded starter, before the agent writes anything", () => {
     const html = render([write("r", "readFiles", ["package.json"])]);
     expect(html).toContain('aria-label="Files written so far"');
     expect(html).not.toContain("package.json");
-    expect(html).toContain('data-slot="skeleton"');
+    expect(html).not.toContain("<li");
   });
 
   it("lists the files the run wrote, newest first", () => {
@@ -41,12 +41,16 @@ describe("PreviewBuilding", () => {
     expect(render([write("a", "writeFiles", paths)])).toContain("+3 more");
   });
 
-  it("breathes and orbits instead of pinging, and stops for reduced motion", () => {
+  it("moves one pen instead of pinging, and stops for reduced motion", () => {
     const html = render([]);
     expect(html).not.toContain("animate-ping");
-    expect(html).toContain("animate-build-glow");
-    expect(html).toContain("animate-[spin_2.8s_linear_infinite]");
-    expect(html.match(/motion-reduce:hidden/g)).toHaveLength(2);
+    expect(html).toContain("prefers-reduced-motion:no-preference");
+    expect(html.match(/class="glyph-strip"/g)).toHaveLength(1);
+  });
+
+  it("ends the live step like a sentence", () => {
+    const html = render([write("a", "createFiles", ["src/App.tsx"], "running")]);
+    expect(html).toContain("Creating App.tsx. The preview appears");
   });
 
   it("says it is fixing, not building, while an automatic fix runs (#305)", () => {

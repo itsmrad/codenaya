@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CopyIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, CopyIcon, PencilIcon, Trash2Icon, XIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -37,9 +37,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { cn } from "@/lib/utils";
+import { convexErrorMessage } from "@/lib/convex-error";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
-import { useDuplicateProject, useRemoveProject, useRenameProject } from "../hooks/use-projects";
+import {
+  useArchiveProject,
+  useDuplicateProject,
+  useRemoveProject,
+  useRenameProject,
+  useUnarchiveProject,
+} from "../hooks/use-projects";
 import { PROJECT_NAME_MAX_LENGTH, validateProjectName } from "../utils/project-name";
 
 /**
@@ -64,9 +71,39 @@ export const ProjectActionsMenu = ({
 }) => {
   const router = useRouter();
   const duplicateProject = useDuplicateProject();
+  const archiveProject = useArchiveProject();
+  const unarchiveProject = useUnarchiveProject();
+  const archived = project.archivedAt !== undefined;
   // The menu returns focus to its trigger on close, which would blur (and so
   // submit) the rename input it just opened.
   const renaming = useRef(false);
+
+  const handleArchive = async () => {
+    try {
+      await archiveProject({ id: project._id });
+      toast.success(`Archived “${project.name}”`, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            unarchiveProject({ id: project._id }).catch(() =>
+              toast.error(`Couldn't restore “${project.name}”`),
+            );
+          },
+        },
+      });
+    } catch (error) {
+      toast.error(convexErrorMessage(error, `Couldn't archive “${project.name}”`));
+    }
+  };
+
+  const handleUnarchive = async () => {
+    try {
+      await unarchiveProject({ id: project._id });
+      toast.success(`Restored “${project.name}”`);
+    } catch (error) {
+      toast.error(convexErrorMessage(error, `Couldn't restore “${project.name}”`));
+    }
+  };
 
   const handleDuplicate = async () => {
     const toastId = toast.loading("Duplicating…");
@@ -122,6 +159,17 @@ export const ProjectActionsMenu = ({
             <CopyIcon />
             Duplicate
           </DropdownMenuItem>
+          {archived ? (
+            <DropdownMenuItem onSelect={handleUnarchive} className={MENU_ITEM}>
+              <ArchiveRestoreIcon />
+              Restore
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={handleArchive} className={MENU_ITEM}>
+              <ArchiveIcon />
+              Archive
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onSelect={onDelete} className={cn(MENU_ITEM, "focus:bg-destructive/10")}>
             <Trash2Icon />

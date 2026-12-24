@@ -107,6 +107,7 @@ export const admitBotRun = mutation({
       reason: v.union(
         v.literal("bots_off"),
         v.literal("bot_disabled"),
+        v.literal("project_archived"),
         v.literal("schedule_off"),
         v.literal("handoff_not_allowed"),
         v.literal("handoff_paused"),
@@ -125,7 +126,7 @@ export const admitBotRun = mutation({
   ),
   handler: async (ctx, { internalKey, ownerId, dedupeKey, trigger, parentRunId, ...args }) => {
     validateInternalKey(internalKey);
-    const { bot } = await getOwnedBot(ctx, args.botId, ownerId);
+    const { bot, project } = await getOwnedBot(ctx, args.botId, ownerId);
     const botId = bot._id;
     if (dedupeKey.length < 1 || dedupeKey.length > DEDUPE_KEY_MAX_LENGTH) {
       throw appError("INVALID_ARGUMENT", `The dedupe key must be 1-${DEDUPE_KEY_MAX_LENGTH} characters`);
@@ -141,6 +142,7 @@ export const admitBotRun = mutation({
 
     if (!botsEnabled()) return refuse("bots_off");
     if (!bot.enabled) return refuse("bot_disabled");
+    if (project.archivedAt !== undefined) return refuse("project_archived");
     // It may have been switched off since the tick claimed this due time.
     if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 

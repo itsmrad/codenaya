@@ -201,6 +201,20 @@ test("owner transfer reads retain the previous 5000-row cap without rejecting an
   });
 });
 
+test("drops a file whose parent folder is already gone instead of placing it at the root", async () => {
+  const t = convexTest(schema, modules);
+  const projectId = await t.run(async ctx => {
+    const id = await ctx.db.insert("projects", { name: "Cleanup", ownerId: "owner", updatedAt: 0 });
+    const folderId = await ctx.db.insert("files", { projectId: id, name: "src", type: "folder", updatedAt: 0 });
+    await ctx.db.insert("files", { projectId: id, name: "app.ts", content: "export {}", type: "file", parentId: folderId, updatedAt: 0 });
+    await ctx.db.insert("files", { projectId: id, name: "README.md", content: "ok", type: "file", updatedAt: 0 });
+    await ctx.db.delete("files", folderId);
+    return id;
+  });
+  const files = await t.query(api.files.getTransferFiles, { internalKey, projectId });
+  expect(files.filter(file => file.type === "file").map(file => file.name).sort()).toEqual(["README.md"]);
+});
+
 test("runtime rules distinguish top-level output directories from source folders and file basenames", () => {
   expect(withoutPrivateFiles([
     { path: "dist", type: "folder" as const },

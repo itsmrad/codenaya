@@ -76,6 +76,16 @@ test("applies the edit to the selection it was asked for", async () => {
   expect(toast.info).not.toHaveBeenCalled();
 });
 
+test("a reply with CRLF line ends puts the cursor right after the edit", async () => {
+  const view = openEditor("const a = 1;");
+  const reply = submit(view, 0, 12);
+
+  await reply("const a = 1;\r\nconst b = 2;");
+
+  expect(view.state.doc.toString()).toBe("const a = 1;\nconst b = 2;");
+  expect(view.state.selection.main.head).toBe(25);
+});
+
 test("drops the edit when another file was opened before the reply", async () => {
   const first = openEditor("const a = 1;");
   const reply = submit(first, 6, 7);

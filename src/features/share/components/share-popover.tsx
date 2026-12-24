@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
-import { CopyIcon, Share2Icon } from "lucide-react";
+import { CopyIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -32,7 +32,7 @@ const reviewText = (tooLarge: boolean, savedVersion: boolean) => ({
 });
 
 /** Share only the running website, with owner-selected version and lifetime. */
-export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">; trigger?: React.ReactNode }) => {
+export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<"projects">; trigger?: React.ReactNode; className?: string }) => {
   const project = useProject(projectId);
   const revokeShareLink = useMutation(api.projects.revokeShareLink);
   const [mode, setMode] = useState<"snapshot" | "latest" | null>(null);
@@ -118,10 +118,9 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
           type="button"
           aria-label="Share"
           title="Share"
-          className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+          className={className}
         >
-          <Share2Icon aria-hidden="true" className="size-3.5" />
-          <span className="hidden @3xl:inline">Share</span>
+          Share
         </button>}
       </PopoverTrigger>
       <PopoverContent className="w-80 max-w-[calc(100vw-1.5rem)] flex flex-col gap-4" align="end">
@@ -189,7 +188,7 @@ export const SharePopover = ({ projectId, trigger }: { projectId: Id<"projects">
           </label>
           <p className="text-xs text-muted-foreground">Links stay available until turned off. On-demand sites take ~30-60 s to start and stop after 10 min without visitors. Secret env vars aren’t included.</p>
         </div>
-        {(!token || dirty) && <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : token ? "Update link" : "Generate link"}</Button>}
+        {(!token || dirty) && <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : token ? (enabled ? "Update link" : "Update and turn on link") : "Generate link"}</Button>}
         {url && (
           <div className="flex items-center gap-1.5">
             <input

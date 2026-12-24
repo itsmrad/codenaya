@@ -2,12 +2,13 @@ import type { FunctionReturnType } from "convex/server";
 
 import { getAppError } from "@/lib/convex-error";
 
-import { getProvider } from "./catalog";
 import type { api } from "../../../convex/_generated/api";
 
 /** The rules behind the "Needs you" list. */
 
-export type WaitingApproval = FunctionReturnType<typeof api.integrations.listOwnPendingApprovals>[number];
+type ListedApproval = FunctionReturnType<typeof api.integrations.listOwnPendingApprovals>[number];
+/** The name is missing while the web app is deployed ahead of Convex. */
+export type WaitingApproval = Omit<ListedApproval, "providerName"> & Partial<Pick<ListedApproval, "providerName">>;
 export type ApprovalDecision = "approved" | "denied";
 export type Outcome = ApprovalDecision | "expired" | "elsewhere";
 export type NeedsYouItem = { row: WaitingApproval; closed?: "Answered" | "Expired"; note?: string };
@@ -22,7 +23,7 @@ const NOTES: Record<Outcome, string> = {
   elsewhere: "No longer waiting.",
 };
 
-export const providerName = (providerId: string) => getProvider(providerId)?.displayName ?? providerId;
+export const providerName = (row: WaitingApproval) => row.providerName ?? row.providerId;
 
 /** Which of these questions the chat on this page is showing right now. */
 export const shownInChat = (rows: WaitingApproval[]) =>
@@ -132,7 +133,7 @@ export function notifyNewApprovals(
         {
           // Shared by every tab, so the browser keeps one.
           tag: `codenaya-approval-${row._id}`,
-          body: `${row.projectName}: ${providerName(row.providerId)} is waiting for your approval.`,
+          body: `${row.projectName}: ${providerName(row)} is waiting for your approval.`,
         },
         row.projectId,
       );

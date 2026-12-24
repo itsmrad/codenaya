@@ -51,7 +51,7 @@ test.describe("IDE polish", () => {
     await openProject(page, projectId, 1440);
 
     const styles = await Promise.all(
-      ["Publish", "Integrations", "Skills", "Export"].map((name) =>
+      ["Integrations", "Skills", "Export", "Share"].map((name) =>
         page.getByRole("button", { name, exact: true }).evaluate((el) => {
           const { fontSize, fontWeight, paddingLeft, height } = getComputedStyle(el);
           return { fontSize, fontWeight, paddingLeft, height };
@@ -130,9 +130,11 @@ test.describe("IDE polish", () => {
     await expect(sheet.getByRole("link", { name: "Account", exact: true })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Integrations", exact: true })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
+    await expect(sheet.getByRole("link", { name: "All projects", exact: true })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
     await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(sheet.getByRole("button", { name: "Integrations", exact: true })).toBeFocused();
+    await expect(sheet.getByRole("link", { name: "All projects", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(more).toBeFocused();
@@ -176,9 +178,9 @@ test.describe("IDE polish", () => {
       // Not the header's centre: in the 200px explorer (768/1024) the shown actions
       // cover it, so Playwright's hover never lands on the header (#606).
       await chevron.hover();
-      // The actions' wrapper carries the hover opacity, not the buttons.
-      const actions = page.getByRole("button", { name: "Create file", exact: true }).locator("..");
-      await expect(actions).toHaveCSS("opacity", "1");
+      for (const action of ["Upload files", "Create file", "Create folder", "Collapse all"]) {
+        await expect(page.getByRole("button", { name: action, exact: true })).toBeInViewport({ ratio: 1 });
+      }
       expect((await chevron.boundingBox())!.x).toBe(before.x);
     }
 
@@ -212,7 +214,7 @@ test.describe("IDE polish", () => {
       await expect(page.getByRole("menuitem", { name: "Restart webcontainer", exact: true })).toHaveAttribute("title", "Restart webcontainer");
       await expect(page.getByRole("menuitem", { name: "Restart webcontainer", exact: true })).toHaveText("Restart webcontainer");
       await cloud.click();
-      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?engine=sandbox&view=preview&menuTest=keep$`));
+      await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?view=preview&menuTest=keep$`));
     }
 
     expect(errors).toEqual([]);

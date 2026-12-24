@@ -14,6 +14,7 @@ import { isPrivatePath } from "../../../../convex/projectTransfer";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { TreeEntry } from "../../../../convex/checkpoints";
+import { textFromUtf8Bytes } from "../utf8-text";
 import { MAX_TEXT_FILE_BYTES, chunkFiles, uploadBlob } from "./import-github-repo";
 import { gitBlobSha } from "./push-to-github";
 
@@ -133,7 +134,8 @@ export const pullFromGithub = inngest.createFunction(
       const texts = new Map<string, string>();
       for (const file of files) {
         if (await isBinaryFile(file.content)) continue;
-        const content = file.content.toString("utf-8");
+        const content = textFromUtf8Bytes(file.content);
+        if (content === null) continue;
         if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) unsupported.push(file.path);
         else texts.set(file.path, content);
       }

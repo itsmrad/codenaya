@@ -3,9 +3,14 @@
 import React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+
+import { useUserConnections } from "../hooks/use-integrations";
+import { PROJECT_INTEGRATIONS_PARAM } from "../project-integrations-param";
+import { IntegrationsDialogFrame } from "./integrations-dialog-frame";
+import type { ProjectIntegrationsBody } from "./project-integrations-body";
 import { Id } from "../../../../convex/_generated/dataModel";
-import { linkedProviderId, PROJECT_INTEGRATIONS_PARAM } from "../links";
-import { IntegrationsDialog } from "./integrations-dialog";
 
 interface ProjectIntegrationsContextValue {
   /** Opens the dialog, on that provider when one is given. */
@@ -33,9 +38,24 @@ export const ProjectIntegrationsProvider = ({
     [],
   );
 
-  const onOpenChange = (open: boolean) => {
-    if (open) return;
+  const open = requested !== null || linked !== null;
+
+  // The contents bring the whole catalog, so they are fetched the first time the dialog opens.
+  const [contents, setContents] = React.useState<{ Body: typeof ProjectIntegrationsBody } | "failed" | null>(null);
+  React.useEffect(() => {
+    if (!open || contents) return;
+    import("./project-integrations-body").then(
+      ({ ProjectIntegrationsBody: Body }) => setContents({ Body }),
+      () => setContents("failed"),
+    );
+  }, [open, contents]);
+  // Kept at hand, so that the list does not push the catalog down after the dialog has opened.
+  useUserConnections();
+
+  const onOpenChange = (next: boolean) => {
+    if (next) return;
     setRequested(null);
+    if (contents === "failed") setContents(null);
     if (linked === null) return;
     // Drop the param so closing sticks and a reload doesn't reopen it.
     const params = new URLSearchParams(searchParams);
@@ -46,12 +66,21 @@ export const ProjectIntegrationsProvider = ({
 
   return (
     <ProjectIntegrationsContext.Provider value={value}>
-      <IntegrationsDialog
-        projectId={projectId}
-        open={requested !== null || linked !== null}
-        onOpenChange={onOpenChange}
-        initialProviderId={requested ? linkedProviderId(requested.providerId) : linkedProviderId(linked)}
-      />
+      <IntegrationsDialogFrame open={open} onOpenChange={onOpenChange} inProject>
+        {contents === null ? (
+          // As tall as the catalog, so the dialog keeps its size when that arrives.
+          <p role="status" className="flex h-[85dvh] min-h-0 items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Spinner className="size-4" /> Loading integrations...
+          </p>
+        ) : contents === "failed" ? (
+          <div role="alert" className="flex h-[85dvh] min-h-0 flex-col items-center justify-center gap-4 text-center text-sm text-muted-foreground">
+            <p>Couldn&apos;t load the integrations. Check your connection, or reload the page if this keeps happening.</p>
+            <Button type="button" size="sm" onClick={() => setContents(null)}>Try again</Button>
+          </div>
+        ) : (
+          <contents.Body open={open} projectId={projectId} requestedId={requested ? requested.providerId : linked} />
+        )}
+      </IntegrationsDialogFrame>
       {children}
     </ProjectIntegrationsContext.Provider>
   );

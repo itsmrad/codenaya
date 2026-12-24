@@ -23,7 +23,7 @@ test.describe("chat reply spacing", () => {
     "Needs CLERK_SECRET_KEY, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, CODENAYA_CONVEX_INTERNAL_KEY and NEXT_PUBLIC_CONVEX_URL",
   );
 
-  test("a reply box ends at its text and sits 8px above its actions", async ({ page }) => {
+  test("a reply box ends at its text, right above its actions", async ({ page }) => {
     test.setTimeout(180_000);
     await signIn(page);
     const projectId = (await seedPreviewProject(page, "e2e chat reply spacing")) as Id<"projects">;
@@ -54,10 +54,14 @@ test.describe("chat reply spacing", () => {
         const box = el.getBoundingClientRect();
         const first = el.firstElementChild!.getBoundingClientRect();
         const last = el.lastElementChild!.getBoundingClientRect();
-        const actions = el.nextElementSibling!.getBoundingClientRect();
+        // The text sits in a wrapper of its own; the row after it holds the actions.
+        const row = el.parentElement!.nextElementSibling!;
+        if (!row.querySelector("button")?.textContent?.includes("Copy")) throw new Error("No actions row after the reply");
+        const actions = row.getBoundingClientRect();
         return { top: first.top - box.top, bottom: box.bottom - last.bottom, actions: actions.top - box.bottom };
       }),
     );
-    expect(gaps).toEqual(REPLIES.map(() => ({ top: 0, bottom: 0, actions: 8 })));
+    // The latest reply's actions stand 6px under it; an earlier one's wait in the gap to the next message.
+    expect(gaps).toEqual(REPLIES.map((_, index) => ({ top: 0, bottom: 0, actions: index === REPLIES.length - 1 ? 6 : 0 })));
   });
 });

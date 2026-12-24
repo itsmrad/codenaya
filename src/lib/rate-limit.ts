@@ -288,10 +288,24 @@ export const GITHUB_PR_DRAFT_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** The source control pane asks about once every 30 seconds until the result is final. */
+export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-checks",
+  limit: 20,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",
   limit: 5,
+  windowMs: 60_000,
+};
+
+/** Listing branches for the import picker is a GitHub read, not an import. */
+export const GITHUB_BRANCHES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-branches",
+  limit: 20,
   windowMs: 60_000,
 };
 
@@ -349,6 +363,13 @@ export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
   scope: "sandbox-connections-remove",
   limit: 10,
   windowMs: 60_000,
+};
+
+/** A problem report writes a row and may keep a picture; five covers someone reporting in a row. */
+export const FEEDBACK_RATE_LIMIT: RateLimitConfig = {
+  scope: "feedback",
+  limit: 5,
+  windowMs: 10 * 60_000,
 };
 
 /** Standard 429 response with a `Retry-After` header. */

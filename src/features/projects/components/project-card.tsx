@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 import { toast } from "sonner";
@@ -33,20 +33,46 @@ const Mark = ({ glyph, color, children }: { glyph: GlyphName; color?: string; ch
   </span>
 );
 
-/** Only what the project's data says: an import under way or failed comes before its last run. */
-const Status = ({ project }: { project: CardProject }) => {
+/** What waits for the user or happened while away; the grid works both out for all its cards. */
+interface CardMarks {
+  needsYou?: boolean;
+  finishedUnseen?: boolean;
+}
+
+/**
+ * An import under way comes first, then a waiting question, then the last run. A failed
+ * import never clears, so it gives way to a run that is going or newly finished.
+ */
+const Status = ({ project, needsYou, finishedUnseen }: { project: CardProject } & CardMarks) => {
   if (project.importStatus === "importing") return <Mark glyph="running" color="text-brand-text">Importing</Mark>;
-  if (project.importStatus === "failed") return <Mark glyph="failed" color="text-destructive">Import failed</Mark>;
+  if (needsYou) return <Mark glyph="needsYou" color="font-medium text-foreground">Needs you</Mark>;
+  if (project.importStatus === "failed" && !finishedUnseen && project.lastRun !== "running") {
+    return <Mark glyph="failed" color="text-destructive">Import failed</Mark>;
+  }
   if (!project.lastRun) return null;
   const { label, glyph, color } = RUN_MARKS[project.lastRun];
-  return <Mark glyph={glyph} color={color}>{label}</Mark>;
+  return (
+    <>
+      <Mark glyph={glyph} color={color}>{label}</Mark>
+      {finishedUnseen && (
+        <span className="shrink-0 rounded-md bg-brand px-1.5 text-[11px] font-medium text-brand-foreground">
+          New<span className="sr-only"> since you last opened it</span>
+        </span>
+      )}
+    </>
+  );
 };
 
 /**
  * A project in the dashboard grid: its cover, and under it (beside it on phones) the name,
  * status and last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
  */
-export const ProjectCard = ({ project, className }: { project: CardProject; className?: string }) => {
+export const ProjectCard = memo(function ProjectCard({
+  project,
+  className,
+  needsYou,
+  finishedUnseen,
+}: { project: CardProject; className?: string } & CardMarks) {
   const href = `/projects/${project._id}`;
   const [renameOpen, setRenameOpen] = useState(false);
   // Remounts the rename dialog per opening, so it starts from the current name.
@@ -73,7 +99,7 @@ export const ProjectCard = ({ project, className }: { project: CardProject; clas
         <div className="min-w-0 sm:mt-3">
           <p className="line-clamp-2 break-words font-medium text-foreground" title={project.name}>{project.name}</p>
           <div className="mt-0.5 flex items-center gap-x-3 text-[13px] text-muted-foreground max-sm:flex-wrap">
-            <Status project={project} />
+            <Status project={project} needsYou={needsYou} finishedUnseen={finishedUnseen} />
             {project.published && <Mark glyph="publish">Published</Mark>}
             {(project.importStatus === "completed" || project.exportStatus === "completed") && (
               <FaGithub role="img" aria-label="On GitHub" className="size-3.5 shrink-0" />
@@ -112,4 +138,4 @@ export const ProjectCard = ({ project, className }: { project: CardProject; clas
       <DeleteProjectDialog project={project} open={deleteOpen} onOpenChange={setDeleteOpen} />
     </div>
   );
-};
+});

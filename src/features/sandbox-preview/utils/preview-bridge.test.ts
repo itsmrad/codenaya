@@ -158,11 +158,16 @@ describe("readPreviewMessage", () => {
     const setRuntimeError = vi.fn();
     const onPick = vi.fn();
     const onOff = vi.fn();
-    routePreviewMessage(readPreviewMessage({ ...event, data: picked }, frame, previewUrl), setRuntimeError, onPick, onOff);
+    const onCleared = vi.fn();
+    routePreviewMessage(readPreviewMessage({ ...event, data: picked }, frame, previewUrl), setRuntimeError, onPick, onOff, onCleared);
     expect(onPick).toHaveBeenCalledWith(element);
     expect(setRuntimeError).not.toHaveBeenCalled();
-    routePreviewMessage({ kind: "page" }, setRuntimeError, onPick, onOff);
+    routePreviewMessage({ kind: "page" }, setRuntimeError, onPick, onOff, onCleared);
     expect(setRuntimeError).toHaveBeenCalledExactlyOnceWith(null);
+    const cleared = { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false };
+    routePreviewMessage(readPreviewMessage({ ...event, data: cleared }, frame, previewUrl), setRuntimeError, onPick, onOff, onCleared);
+    expect(onCleared).toHaveBeenCalledExactlyOnceWith(false);
+    expect(setRuntimeError).toHaveBeenCalledOnce();
   });
 
   it("truncates long text", () => {
@@ -193,8 +198,8 @@ describe("installPreviewBridge", () => {
     const postMessage = vi.fn((message: { message: string; stack?: string }) => posted.push(message));
     const win = {
       parent: { postMessage },
-      location: { ancestorOrigins },
-      document: { referrer, activeElement: new ElementStub() },
+      location: { ancestorOrigins, hostname: "preview.example" },
+      document: { referrer, activeElement: new ElementStub(), cookie: "" },
       Element: ElementStub,
       addEventListener: (type: string, listener: (event: unknown) => void) => (listeners[type] = listener),
       console: { error: original },
@@ -301,6 +306,80 @@ describe("installPreviewBridge", () => {
     listeners.message({ source: win.parent, origin: "https://ide.example", data: { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "select:on" } });
     listeners.keydown({ key: "Escape", preventDefault: vi.fn(), stopPropagation: vi.fn() });
     expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "select:off" }), "https://ide.example");
+  });
+
+  it("clears the app's saved data only when the parent asks, then answers", async () => {
+    const { win, listeners, postMessage } = setup();
+    // A cross-site frame: a write without SameSite=None is refused without a
+    // word, and Partitioned writes reach their own jar.
+    const jar = { plain: new Set(["theme"]), partitioned: new Set(["sid"]) };
+    Object.defineProperty(win.document, "cookie", {
+      configurable: true,
+      get: () => [...jar.plain, ...jar.partitioned].map((name) => name + "=1").join("; "),
+      set: (value: string) => {
+        if (!value.includes("Max-Age=0") || !value.includes("SameSite=None")) return;
+        jar[value.includes("Partitioned") ? "partitioned" : "plain"].delete(value.split("=")[0]);
+      },
+    });
+    const remove = vi.fn(() => Promise.resolve(true));
+    const unregister = vi.fn(() => Promise.resolve(true));
+    const deleteDatabase = vi.fn(() => {
+      const request = {} as { onblocked?: () => void };
+      // The app still holds it open.
+      setTimeout(() => request.onblocked?.(), 0);
+      return request;
+    });
+    const localStorage = { clear: vi.fn() };
+    Object.assign(win, {
+      localStorage,
+      sessionStorage: { clear: vi.fn() },
+      caches: { keys: () => Promise.resolve(["v1"]), delete: remove },
+      navigator: { serviceWorker: { getRegistrations: () => Promise.resolve([{ unregister }]) } },
+      indexedDB: { databases: () => Promise.resolve([{ name: "todos" }]), deleteDatabase },
+    });
+    const command = { source: win.parent, origin: "https://ide.example", data: { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:clear" } };
+
+    listeners.message({ ...command, origin: "https://foreign.example" });
+    expect(localStorage.clear).not.toHaveBeenCalled();
+
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith({ source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false }, "https://ide.example"),
+    );
+    expect(localStorage.clear).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith("v1");
+    expect(unregister).toHaveBeenCalledOnce();
+    expect(deleteDatabase).toHaveBeenCalledWith("todos");
+    expect(win.document.cookie).toBe("");
+
+    // The in-browser preview's host owns the worker and caches on this origin.
+    win.location.hostname = "abc.webcontainer-api.io";
+    localStorage.clear.mockClear();
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith({ source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false }, "https://ide.example"),
+    );
+    expect(localStorage.clear).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(unregister).toHaveBeenCalledOnce();
+    win.location.hostname = "preview.example";
+
+    // A store the page may not touch is reported, and the rest still clears.
+    localStorage.clear.mockImplementation(() => { throw new Error("SecurityError"); });
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:cleared", failed: true }), "https://ide.example"),
+    );
+    expect(remove).toHaveBeenCalledTimes(2);
+
+    // A cookie the writes don't reach (a deeper path, say) is reported too.
+    localStorage.clear.mockImplementation(() => {});
+    Object.defineProperty(win.document, "cookie", { get: () => "admin=1", set: () => {} });
+    postMessage.mockClear();
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:cleared", failed: true }), "https://ide.example"),
+    );
   });
 
   // React 19's dev log for an error an error boundary caught (#335).

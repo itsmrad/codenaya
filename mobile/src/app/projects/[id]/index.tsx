@@ -105,6 +105,8 @@ export default function ProjectChat() {
   const conversationId = selectedId ?? conversations?.[0]?._id;
   const conversation = conversations?.find((item) => item._id === conversationId);
   const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  // Sent while a run was going, here or on the web: the server starts them one after another.
+  const queued = useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");
   // Loading until the running reply's steps are in too, so it never shows without them.
   const activeRun = useQuery(api.conversations.getActiveRun, { projectId });
   const messages = useMemo(
@@ -163,7 +165,7 @@ export default function ProjectChat() {
     [checkpoints],
   );
 
-  // However quiet it is, until the server says it ended: a send would cancel it.
+  // However quiet it is, until the server says it ended.
   const running = Boolean(messages?.some((message) => message.status === "processing"));
   // List still loading, or this conversation's messages not in yet: do not send, and do not show Stop.
   // An empty loaded list (`[]`) has nothing to wait for; sending there still works.
@@ -347,7 +349,7 @@ export default function ProjectChat() {
                     onOpenFile={openFile}
                     onRetry={() => {
                       // The prompt before this reply, resent as-is in the reply's mode.
-                      const prompt = ordered.slice(index + 1).find((message) => message.role === "user");
+                      const prompt = ordered.slice(index + 1).find((message) => message.role === "user" && !message.steeredInto);
                       if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
                     }}
                     onBuildPlan={() => {
@@ -362,6 +364,19 @@ export default function ProjectChat() {
           )}
         </View>
         <View style={{ backgroundColor: c.background }}>
+          {/* shortcut: shown, not changed here; add edit, remove and send with the phone's own queue job. */}
+          {queued?.map((message) => (
+            <View key={message._id} style={[styles.queued, { borderColor: c.border }]}>
+              <Text style={[styles.queuedText, { color: c.foreground }]} numberOfLines={1}>
+                {message.content || "Images"}
+              </Text>
+              <Text style={[styles.queuedState, { color: c.mutedForeground }]}>
+                {message.paused ? `Paused. ${message.paused} Send or remove it on the web.` : message.steer
+                    ? "Added to this work. The agent reads it at its next step."
+                    : "Queued. Starts when the run ends."}
+              </Text>
+            </View>
+          ))}
           <ChatComposer
             ref={composer}
             draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
@@ -655,6 +670,9 @@ const styles = StyleSheet.create({
   tabMark: { position: "absolute", top: -1, left: 0, right: 0, height: 2 },
   list: { padding: 16, gap: 24 },
   pending: { opacity: 0.6, marginTop: 18 },
+  queued: { borderTopWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
+  queuedText: { fontSize: 14, fontFamily: font.medium },
+  queuedState: { marginTop: 2, fontSize: 12, fontFamily: font.regular },
   sheetEmpty: { textAlign: "center", paddingVertical: 24, fontSize: 14, fontFamily: font.regular },
   restore: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
   dim: { opacity: 0.5 },

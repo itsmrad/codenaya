@@ -2,7 +2,7 @@
 import { normalizePath } from "../../conversations/agent-steps";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 
-type FileDoc = Doc<"files">;
+type FileDoc = Doc<"files"> & { storageUrl?: string | null };
 
 /**
  * Get full path for a file by traversing parent chain
@@ -50,6 +50,22 @@ export const buildFlatFileList = (
     result.push({ path, content: file.content });
   }
 
+  return result;
+};
+
+/** Binary project files with a download URL, for the preview. */
+export const buildBinaryFileList = (
+  files: FileDoc[],
+): { path: string; url: string }[] => {
+  const filesMap = new Map(files.map((f) => [f._id, f]));
+  const result: { path: string; url: string }[] = [];
+  for (const file of files) {
+    if (file.type !== "file" || !file.storageId || !file.storageUrl) continue;
+    const path = getFilePath(file, filesMap);
+    // The server never writes such a path (`isSafeProjectPath`), so asking on every sync is no use.
+    if (!isRemovablePath(path) || path.includes("\\")) continue;
+    result.push({ path, url: file.storageUrl });
+  }
   return result;
 };
 

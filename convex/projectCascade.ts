@@ -89,6 +89,10 @@ async function isStorageReferenced(
       .query("showcaseProjects")
       .withIndex("by_previewImageId", (q) => q.eq("previewImageId", storageId))
       .first(),
+    ctx.db
+      .query("feedbackReports")
+      .withIndex("by_pictureId", (q) => q.eq("pictureId", storageId))
+      .first(),
   ]);
   return refs.some((ref) => ref !== null);
 }
@@ -235,6 +239,11 @@ export async function deleteProjectBatch(
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "bots", bots)) return false;
+
+  const { rows: queued } = await readBatch(ctx.db
+    .query("queuedMessages")
+    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "queuedMessages", queued)) return false;
 
   const { rows: messages } = await readBatch(ctx.db
     .query("messages")

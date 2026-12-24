@@ -438,6 +438,15 @@ const sandboxTemplateValidator = v.object({
 /** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
 export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
 
+/** The technical details a problem report may carry (features/feedback/report.ts). */
+export const feedbackDetailsValidator = v.object({
+  page: v.optional(v.string()),
+  projectId: v.optional(v.string()),
+  version: v.optional(v.string()),
+  browser: v.optional(v.string()),
+  window: v.optional(v.string()),
+});
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -528,6 +537,8 @@ export default defineSchema({
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
+    // Set when the owner archives the project. Hidden from normal lists; opening it still works.
+    archivedAt: v.optional(v.number()),
     // Bumped by every env change and project delete; a secret runtime is
     // admitted only at the current value (convex/runtimeHandles.ts). Absent = 0.
     envGeneration: v.optional(v.number()),
@@ -664,6 +675,8 @@ export default defineSchema({
     // User messages only: preview elements picked in Select mode (#227).
     // Bounded and length-capped by the messages route: see selected-elements.ts.
     elements: v.optional(v.array(selectedElementValidator)),
+    // User messages only: sent during this reply's run, which read it on the way (ADR 0020).
+    steeredInto: v.optional(v.id("messages")),
     // Assistant messages only: an explicit plan or swarm run.
     mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
     // Assistant messages only: the run was stopped going in circles (#306).
@@ -679,6 +692,33 @@ export default defineSchema({
     .index("by_project_status", ["projectId", "status"])
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),
+
+  /**
+   * Messages waiting for the project's run to end (ADR 0020). `messageQueue.send`
+   * deletes the row in the transaction that creates its messages.
+   */
+  queuedMessages: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    // As it was sent, with the same limits as a message: see the messages route.
+    content: v.string(),
+    images: v.optional(v.array(v.id("_storage"))),
+    elements: v.optional(v.array(selectedElementValidator)),
+    mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
+    // The user's pick, Auto included: checked again and resolved when it starts.
+    model: v.optional(v.object({ keyId: v.optional(v.string()), modelId: v.string() })),
+    source: v.optional(v.literal("fix")),
+    // Lowest first, across the project.
+    position: v.number(),
+    // Why it no longer starts by itself, as shown. Unset: it goes next.
+    paused: v.optional(v.string()),
+    // Goes up with every edit, so a start can't send an older text.
+    version: v.number(),
+    // The running reply it was added to, which reads it at its next turn. Cleared when that run ends first.
+    steer: v.optional(v.id("messages")),
+  })
+    .index("by_conversationId_and_position", ["conversationId", "position"])
+    .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
 
   /**
    * A running reply's steps, apart from `messages` so a step write doesn't
@@ -772,6 +812,10 @@ export default defineSchema({
     // Runs in a row that another bot handed over and that didn't complete; enough of
     // them pause hand-offs to this bot (`handoffsPaused`). Unset counts as 0.
     handoffMisses: v.optional(v.number()),
+    // What its runs noted for the next one (`bots.saveNotes`). Model text: data, never instructions.
+    notes: v.optional(v.string()),
+    // When the owner last cleared them: a run from before that may hold the old ones, so it can't save.
+    notesClearedAt: v.optional(v.number()),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
     schedule: v.optional(botScheduleValidator.extend({
@@ -1734,4 +1778,16 @@ export default defineSchema({
   })
     .index("by_email", ["email"])
     .index("by_userId", ["userId"]),
+
+  /** Problem reports from the user menu. Deleted with the user, pictures too. */
+  feedbackReports: defineTable({
+    userId: v.string(),
+    message: v.string(),
+    details: feedbackDetailsValidator,
+    pictureId: v.optional(v.id("_storage")),
+    requestId: v.optional(v.string()),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_pictureId", ["pictureId"])
+    .index("by_userId_and_requestId", ["userId", "requestId"]),
 });

@@ -19,6 +19,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
+import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -28,6 +29,7 @@ import {
   getUnclaimedStorage,
   readBatch,
   releaseBlobs,
+  releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
 import {
@@ -77,6 +79,14 @@ const MAX_PROCESSING_MESSAGES = 20;
 
 /** Most activation events `getActivationEvents` returns; a project makes a few per run. */
 const MAX_ACTIVATION_EVENTS = 200;
+
+/** Refuse writes once the project is gone or being deleted. */
+const assertProjectOpen = async (ctx: QueryCtx, projectId: Id<"projects">) => {
+  const project = await ctx.db.get("projects", projectId);
+  if (!project || project.deletingAt !== undefined) {
+    throw appError("NOT_FOUND", "Project not found");
+  }
+};
 
 export const getConversationById = query({
   args: {
@@ -163,19 +173,27 @@ export const updateMessageContent = mutation({
     suggestions: v.optional(v.array(v.string())),
     /** The run completed the project's first build (#341). */
     firstBuild: v.optional(v.boolean()),
-    /** A credit or token limit ended this bot's run (ADR 0017). */
+    /** A credit or token limit ended this run (ADR 0017). */
     stoppedByLimit: v.optional(v.literal(true)),
+    /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
+    buildUnchecked: v.optional(v.literal(true)),
   },
+  // Whether a message waits for this run's end and may start now (ADR 0020).
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
-    // The first ending stands: a late reply or failure must not replace it.
-    if (message.status !== "processing") return;
+    const botRun = await runOfMessage(ctx, message._id);
+    // The first ending stands: a late reply or failure must not replace it. A
+    // repeated step still hears what waits.
+    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
 
-    // The bot's run first, so it records this reason and not its message's outcome.
-    const botRun = args.stoppedByLimit && (await runOfMessage(ctx, message._id));
-    if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
+    if (args.stoppedByLimit) {
+      // The bot's run first, so it records this reason and not its message's outcome.
+      if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
+      else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    }
 
     // A run the loop guard stopped (#452) did not succeed either.
     await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
@@ -186,7 +204,8 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
-    });
+    }, args.buildUnchecked);
+    return !botRun && (await queueGoesOn(ctx, message.projectId));
   },
 });
 
@@ -236,9 +255,10 @@ export const updateMessageStatus = mutation({
       if (message.status === "processing") {
         await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
       } else if (args.status === "cancelled") {
-        // Nor may that Stop let a bot's finished run start the next one.
+        // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
+        else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
       }
       return;
     }
@@ -436,6 +456,7 @@ export const createFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -475,6 +496,7 @@ export const createFiles = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -535,6 +557,7 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -657,6 +680,20 @@ export const generateUploadUrl = mutation({
   },
 });
 
+/** Deletes an uploaded blob that no row holds yet. A claimed blob is left alone. */
+export const releaseUpload = mutation({
+  args: {
+    internalKey: v.string(),
+    storageId: v.id("_storage"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    await releaseStorageIfUnreferenced(ctx, args.storageId);
+    return null;
+  },
+});
+
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
@@ -667,6 +704,7 @@ export const createBinaryFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 
@@ -1884,6 +1922,16 @@ export const getProjectById = query({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     return await ctx.db.get("projects", args.projectId);
+  },
+});
+
+/** Convex's clock, for a sync point compared with run `_creationTime`. A mutation, so the time is not cached. */
+export const convexNow = mutation({
+  args: { internalKey: v.string() },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    return Date.now();
   },
 });
 
