@@ -71,7 +71,7 @@ test.describe("first build preview", () => {
           { id: "update", kind: "tool", tool: "updateFile", targets: ["src/index.css"], status: "running", startedAt: Date.now() },
         ],
       });
-      await expect(written).toContainText("src/App.tsx");
+      await expect(written.getByTitle("src/App.tsx", { exact: true })).toHaveText("App.tsx");
       await expect(building.locator(".animate-ping")).toHaveCount(0);
 
       for (const [name, width, height] of [["desktop", 1440, 900], ["phone", 375, 812], ["tablet", 768, 1024]] as const) {
