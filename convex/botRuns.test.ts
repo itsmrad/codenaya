@@ -496,6 +496,20 @@ describe("ending a run", () => {
     expect(await getBot(t, botId)).toMatchObject({ enabled: false, consecutiveFailures: FAILURES_TO_DISABLE });
   });
 
+  test("a run at its step limit completed, and its ending counts for nothing", async () => {
+    const { t } = setup();
+    const { botId } = await addBot(t);
+    await work(t, botId, "error");
+    const { runId, messageId } = await begin(t, botId);
+    await admitCall(t, messageId);
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "x", ending: "step_limit" });
+    const ended = await getRun(t, runId);
+    expect(ended.status).toBe("completed");
+    expect(ended).not.toHaveProperty("stoppedBy");
+    expect(await getBot(t, botId)).toMatchObject({ enabled: true, consecutiveFailures: 0 });
+    expect(await getMessage(t, messageId)).toMatchObject({ ending: "step_limit" });
+  });
+
   test("a stop that came before the limit's ending stands", async () => {
     const { t } = setup();
     const { runId, messageId } = await begin(t, (await addBot(t)).botId);

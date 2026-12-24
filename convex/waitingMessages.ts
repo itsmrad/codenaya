@@ -8,6 +8,9 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
  * `botRunEnd.ts` has to load before that.
  */
 
+/** Most messages that wait in one project, over all its conversations. */
+export const MAX_QUEUED_PER_PROJECT = 50;
+
 /** How long after a run's end the next one may take to start before the queue pauses. */
 const START_TIMEOUT_MS = 90_000;
 
@@ -16,6 +19,13 @@ export const goingOn = (ctx: QueryCtx, projectId: Id<"projects">) =>
   ctx.db
     .query("queuedMessages")
     .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId).eq("paused", undefined));
+
+/** Everything that waits in a project, paused or not. */
+export const waitingInProject = (ctx: QueryCtx, projectId: Id<"projects">) =>
+  ctx.db
+    .query("queuedMessages")
+    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId))
+    .take(MAX_QUEUED_PER_PROJECT);
 
 /**
  * Whether the run or import that just ended has a message to start. If nothing starts

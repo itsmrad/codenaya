@@ -1405,16 +1405,36 @@ describe("checkBuild tool (#465)", () => {
     return rows;
   };
 
-  const runTool = async (envVars: unknown, arrange?: () => void) => {
+  const runTool = async (envVars: unknown, arrange?: () => void, userWords?: () => string | null) => {
     vi.stubEnv("E2B_API_KEY", "e2b_key");
     mocks.query.mockImplementation(async (ref) =>
       getFunctionName(ref) === "system:getEnvVarsForSandbox" ? envVars : rowsOf(starter()),
     );
     arrange?.();
-    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1" });
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords });
     const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
     return tool.handler({}, { step } as unknown as Parameters<typeof tool.handler>[1]);
   };
+
+  const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };
+  const withViolet = () => mocks.query.mockImplementation(async (ref) =>
+    getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), VIOLET]));
+
+  it("adds a warning about a look the user never asked for to a passing check only", async () => {
+    fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+    const warned = await runTool([], withViolet, () => "habit tracker");
+    expect(warned).toMatch(/^Build verified\n/);
+    expect(warned).toContain("Warning: this app has a look the user did not ask for.");
+    expect(warned).toContain("- src/pages/home.tsx:1: ");
+
+    fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+    expect(await runTool([], withViolet, () => "a violet habit tracker")).not.toContain("Warning:");
+    // An app that was there before the run.
+    fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+    expect(await runTool([], withViolet, () => null)).not.toContain("Warning:");
+    fakeSandbox({ exitCode: 0 }, { exitCode: 1, stdout: "src/App.tsx: broken" });
+    expect(await runTool([], withViolet, () => "habit tracker")).not.toContain("Warning:");
+  });
 
   it("skips the warm preview and redacts the output when the project has secrets", async () => {
     mocks.resolveEnv.mockResolvedValue({

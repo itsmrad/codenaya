@@ -87,6 +87,33 @@ describe("sending", () => {
     expect(await processing()).toHaveLength(1);
   });
 
+  test("takes an archived chat back when it starts or waits, not when it is only asked or full", async () => {
+    const archive = () => t.run((ctx) => ctx.db.patch("conversations", chatId, { archivedAt: 5 }));
+    const archivedAt = async () => (await t.run((ctx) => ctx.db.get("conversations", chatId)))!.archivedAt;
+    await archive();
+    await send("Hi", { runModel: undefined });
+    expect(await archivedAt()).toBe(5);
+    const running = await startRun();
+    expect(await archivedAt()).toBeUndefined();
+
+    await archive();
+    await wait("Later");
+    expect(await archivedAt()).toBeUndefined();
+    for (let i = 1; i < MAX_QUEUED_MESSAGES; i++) await wait(`${i}`);
+    await archive();
+    expect(await send("One too many")).toEqual({ state: "full" });
+    expect(await archivedAt()).toBe(5);
+
+    // A waiting message whose turn it is does so too, also when it has to wait again.
+    const row = (await next())!;
+    await start(row);
+    expect(await archivedAt()).toBeUndefined();
+    await archive();
+    await end(running);
+    await start(row);
+    expect(await archivedAt()).toBeUndefined();
+  });
+
   test("stops at the cap", async () => {
     await startRun();
     for (let i = 0; i < MAX_QUEUED_MESSAGES; i++) await wait(`${i}`);
@@ -242,6 +269,9 @@ describe("pausing", () => {
     ["a failed or refused run", (id: Id<"messages">) => end(id, { outcome: "error" }), "problem"],
     ["a stuck run", (id: Id<"messages">) => end(id, { stuck: { reason: "repeated-error" } }), "problem"],
     ["a run out of credits", (id: Id<"messages">) => end(id, { stoppedByLimit: true }), "limit"],
+    ["a run at its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" }), "limit"],
+    ["a run at its step limit whose build nobody could check",
+      (id: Id<"messages">) => end(id, { outcome: "error", buildUnchecked: true, ending: "step_limit" }), "limit"],
   ])("%s keeps everything and starts nothing", async (_name, finish, words) => {
     const running = await startRun();
     await wait("Second");
@@ -257,6 +287,16 @@ describe("pausing", () => {
     const running = await startRun();
     await wait("Second");
     expect(await end(running, { outcome: "error", buildUnchecked: true })).toBe(true);
+    expect(await pauses()).toEqual([undefined]);
+  });
+
+  test.each([
+    ["a cut-off answer", { ending: "cut_off" }],
+    ["a build nobody could check", { outcome: "error", buildUnchecked: true, ending: "build_unverified" }],
+  ] as const)("the ending of %s holds nothing by itself", async (_name, fields) => {
+    const running = await startRun();
+    await wait("Second");
+    expect(await end(running, fields)).toBe(true);
     expect(await pauses()).toEqual([undefined]);
   });
 
@@ -334,6 +374,7 @@ describe("pausing", () => {
       ["completed", (id) => end(id)],
       ["failed", (id) => end(id, { outcome: "error" })],
       ["reached its limit", (id) => end(id, { stoppedByLimit: true })],
+      ["used up its steps", (id) => end(id, { ending: "step_limit" })],
     ])("that %s goes on with what waits, before the next bot", async (_name, finish) => {
       const { runId, admit } = await startBot();
       const reply = await open(runId);

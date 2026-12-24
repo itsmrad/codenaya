@@ -691,6 +691,9 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // On a snapshot taken before a restore: the endings that restore replaced, so
+    // undoing it puts them back. Small: the runs since the restored checkpoint.
+    replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
     // Taken before a bot's run: these have a cap of their own (ADR 0017).
     byBot: v.optional(v.literal(true)),
   })

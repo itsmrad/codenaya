@@ -108,7 +108,9 @@ export const ConversationSidebar = ({
   const { openIntegrations } = useProjectIntegrations();
   const [agentModel, setAgentModel] = useAgentModel();
   const uploadImages = useUploadChatImages(projectId);
-  const [chosenMode, setMode] = useState<ComposerMode>("build");
+  const chosenMode = useChatStore((state) => state.chosenModes[projectId]) ?? "build";
+  const chooseMode = useChatStore((state) => state.chooseMode);
+  const setMode = (mode: ComposerMode) => chooseMode(projectId, mode);
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build.
   const mode = chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;

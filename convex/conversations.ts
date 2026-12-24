@@ -1,6 +1,7 @@
-import { v } from "convex/values";
+import { getConvexSize, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 
 import { verifyAuth } from "./auth";
 import { withImageUrls } from "./chatImages";
@@ -8,8 +9,10 @@ import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { readRun } from "./messageSteps";
+import { CASCADE_BATCH_BYTES, CASCADE_BATCH_SIZE, deleteRows, readBatch, releaseBlobs } from "./projectCascade";
 import { getOwnedProject } from "./projects";
-import { messageStepValidator } from "./schema";
+import schema, { messageStepValidator } from "./schema";
+import { waitingInProject } from "./waitingMessages";
 
 /** Newest conversations listed per project (#53). */
 const MAX_CONVERSATIONS_LISTED = 200;
@@ -20,19 +23,50 @@ const MAX_MESSAGES_LISTED = 500;
 /** Most requests `olderRequests` returns as agent context. */
 const MAX_OLDER_REQUESTS = 50;
 
-/** The conversation, when `ownerId` owns its project. */
+/** Most chats deleted at once: as many as are listed. */
+const MAX_CONVERSATIONS_REMOVED = MAX_CONVERSATIONS_LISTED;
+
+const MAX_TITLE_LENGTH = 100;
+
+/** What the version history calls the checkpoint of a run whose chat was deleted. Its own label is the request. */
+export const DELETED_CHAT_LABEL = "Before a run in a deleted chat";
+
+/** The conversation, when `ownerId` owns its project. Null once it is deleted, which another tab can still show. */
 const getOwnedConversation = async (
   ctx: QueryCtx,
   id: Id<"conversations">,
   ownerId: string,
 ) => {
   const conversation = await ctx.db.get("conversations", id);
-  // Conversations are only deleted with their project, so this reads as "gone".
-  if (!conversation) {
-    throw appError("NOT_FOUND", "Conversation not found");
-  }
-  await getOwnedProject(ctx, conversation.projectId, ownerId);
+  if (conversation) await getOwnedProject(ctx, conversation.projectId, ownerId);
   return conversation;
+};
+
+const assertNotOfBot = ({ botId }: Doc<"conversations">) => {
+  if (botId) throw appError("INVALID_ARGUMENT", "A bot's chat can't be changed.");
+};
+
+/** One of the caller's own chats, to change it. */
+const requireOwnChat = async (ctx: QueryCtx, id: Id<"conversations">) => {
+  const identity = await verifyAuth(ctx);
+  const chat = await getOwnedConversation(ctx, id, identity.subject);
+  if (!chat) throw appError("NOT_FOUND", "This chat no longer exists.");
+  assertNotOfBot(chat);
+  return chat;
+};
+
+const assertNoRunIn = async (
+  ctx: QueryCtx,
+  projectId: Id<"projects">,
+  ids: Set<Id<"conversations">>,
+  action: string,
+) => {
+  const processing = ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "processing"));
+  for await (const { conversationId } of processing) {
+    if (ids.has(conversationId)) throw appError("CONFLICT", `Stop the running agent before ${action}.`);
+  }
 };
 
 export const create = mutation({
@@ -54,6 +88,170 @@ export const create = mutation({
   },
 });
 
+export const rename = mutation({
+  args: { id: v.id("conversations"), title: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireOwnChat(ctx, args.id);
+    const title = args.title.trim();
+    if (!title || title.length > MAX_TITLE_LENGTH) {
+      throw appError("INVALID_ARGUMENT", `A chat's name needs 1 to ${MAX_TITLE_LENGTH} characters.`);
+    }
+    await ctx.db.patch("conversations", args.id, { title });
+    return null;
+  },
+});
+
+export const setPinned = mutation({
+  args: { id: v.id("conversations"), pinned: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, pinned }) => {
+    await requireOwnChat(ctx, id);
+    await ctx.db.patch("conversations", id, { pinnedAt: pinned ? Date.now() : undefined });
+    return null;
+  },
+});
+
+/** Puts a chat away, out of `getByProject`, or takes it back. A message sent in it also takes it back. */
+export const setArchived = mutation({
+  args: { id: v.id("conversations"), archived: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, archived }) => {
+    const { projectId } = await requireOwnChat(ctx, id);
+    if (archived) await assertNoRunIn(ctx, projectId, new Set([id]), "archiving its chat");
+    await ctx.db.patch("conversations", id, { archivedAt: archived ? Date.now() : undefined });
+    return null;
+  },
+});
+
+/**
+ * Deletes chats for good, all of them or none, and returns how many; one already
+ * gone is skipped. The chats and what waits in them go at once, the rest in
+ * batches (`deleteBatch`). Files, checkpoints and the credit ledger stay.
+ */
+export const removeMany = mutation({
+  args: { projectId: v.id("projects"), ids: v.array(v.id("conversations")) },
+  returns: v.number(),
+  handler: async (ctx, { projectId, ids }) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, projectId, identity.subject);
+    if (ids.length > MAX_CONVERSATIONS_REMOVED) {
+      throw appError("LIMIT_EXCEEDED", `Delete at most ${MAX_CONVERSATIONS_REMOVED} chats at once.`);
+    }
+    const found = new Set<Id<"conversations">>();
+    for (const id of new Set(ids)) {
+      const chat = await ctx.db.get("conversations", id);
+      if (!chat) continue;
+      if (chat.projectId !== projectId) throw appError("NOT_FOUND", "Conversation not found");
+      assertNotOfBot(chat);
+      found.add(id);
+    }
+    if (found.size === 0) return 0;
+    // The pull stops for a run made since it began (`assertPullCanWrite`), which it could no longer see.
+    if (project.activePullCheckpointId) {
+      throw appError("CONFLICT", "Wait until the pull from GitHub is done before deleting chats.");
+    }
+    await assertNoRunIn(ctx, projectId, found, "deleting its chat");
+
+    const waiting = (await waitingInProject(ctx, projectId)).filter(({ conversationId }) => found.has(conversationId));
+    await deleteRows(ctx, "queuedMessages", waiting);
+    for (const id of found) await ctx.db.delete("conversations", id);
+    const images = imagesOf(waiting);
+    if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
+    await ctx.scheduler.runAfter(0, internal.conversations.deleteBatch, { projectId, ids: [...found] });
+    return found.size;
+  },
+});
+
+const imagesOf = (rows: Pick<Doc<"messages">, "images">[]) => [...new Set(rows.flatMap(({ images }) => images ?? []))];
+
+/** One batch of the messages of deleted chats, with what hangs off them. Reschedules itself until all are gone. */
+export const deleteBatch = internalMutation({
+  args: { projectId: v.id("projects"), ids: v.array(v.id("conversations")) },
+  returns: v.null(),
+  handler: async (ctx, { projectId, ids: [conversationId, ...others] }) => {
+    // Messages whose own rows don't all fit in this batch: they go in a later one.
+    const unfinished = new Set<Id<"messages">>();
+    const { rows, more } = await readBatch(
+      ctx.db.query("messages").withIndex("by_conversation", (q) => q.eq("conversationId", conversationId)),
+      async ({ _id: messageId }) => {
+        const tasks = await readBatch(ctx.db
+          .query("agentTasks")
+          .withIndex("by_message", (q) => q.eq("messageId", messageId)));
+        await deleteRows(ctx, "agentTasks", tasks.rows);
+        const questions = await readBatch(ctx.db
+          .query("runQuestions")
+          .withIndex("by_messageId_and_invocationId", (q) => q.eq("messageId", messageId)));
+        await deleteRows(ctx, "runQuestions", questions.rows);
+        const reports = await readBatch(ctx.db
+          .query("runReports")
+          .withIndex("by_messageId_and_kind", (q) => q.eq("messageId", messageId)));
+        await deleteRows(ctx, "runReports", reports.rows);
+        if (tasks.more || questions.more || reports.more) unfinished.add(messageId);
+        return [...tasks.rows, ...questions.rows, ...reports.rows].reduce((bytes, row) => bytes + getConvexSize(row), 0);
+      },
+    );
+    const messages = rows.filter(({ _id }) => !unfinished.has(_id));
+    for (const { _id: messageId } of messages) {
+      const checkpoint = await ctx.db
+        .query("checkpoints")
+        .withIndex("by_message", (q) => q.eq("messageId", messageId))
+        .first();
+      if (checkpoint) {
+        await ctx.db.patch("checkpoints", checkpoint._id, { messageId: undefined, label: DELETED_CHAT_LABEL });
+      }
+    }
+    await deleteRows(ctx, "messages", messages);
+
+    const images = imagesOf(messages);
+    if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
+    const ids = more || unfinished.size > 0 ? [conversationId, ...others] : others;
+    if (ids.length) await ctx.scheduler.runAfter(0, internal.conversations.deleteBatch, { projectId, ids });
+    return null;
+  },
+});
+
+/**
+ * Deletes pictures of deleted messages that no message still shows. Nothing
+ * indexes a picture's messages, so this walks the project's requests page by
+ * page and drops the pictures it meets. One sent meanwhile comes last, on the
+ * page read in the transaction that deletes.
+ */
+export const releaseImages = internalMutation({
+  args: {
+    projectId: v.id("projects"),
+    images: v.array(v.id("_storage")),
+    cursor: v.union(v.string(), v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { projectId, images, cursor }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("messages")
+      // Requests have no status.
+      .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", undefined))
+      .paginate({ cursor, numItems: CASCADE_BATCH_SIZE, maximumBytesRead: CASCADE_BATCH_BYTES });
+    const used = new Set(imagesOf([...page, ...(isDone ? await waitingInProject(ctx, projectId) : [])]));
+    const unused = images.filter((id) => !used.has(id));
+    const free = isDone ? unused.slice(0, CASCADE_BATCH_SIZE) : [];
+    for (const storageId of free) {
+      const image = await ctx.db
+        .query("chatImages")
+        .withIndex("by_storageId", (q) => q.eq("storageId", storageId))
+        .unique();
+      if (image) await ctx.db.delete("chatImages", image._id);
+    }
+    await releaseBlobs(ctx, free);
+    const rest = unused.slice(free.length);
+    if (rest.length) {
+      await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, {
+        projectId, images: rest, cursor: isDone ? cursor : continueCursor,
+      });
+    }
+    return null;
+  },
+});
+
+/** Null once the chat is deleted; a chat the caller may not see is refused. */
 export const getById = query({
   args: {
     id: v.id("conversations"),
@@ -65,7 +263,7 @@ export const getById = query({
   },
 });
 
-/** The user's own chats, newest first. A bot's conversations are left out: the newest one opens by default. */
+/** The user's own chats that are not put away, newest first. A bot's conversations are left out: the newest one opens by default. */
 export const getByProject = query({
   args: {
     projectId: v.id("projects"),
@@ -77,7 +275,27 @@ export const getByProject = query({
 
     return await ctx.db
       .query("conversations")
-      .withIndex("by_projectId_and_botId", (q) => q.eq("projectId", args.projectId).eq("botId", undefined))
+      .withIndex("by_projectId_and_botId_and_archivedAt", (q) =>
+        q.eq("projectId", args.projectId).eq("botId", undefined).eq("archivedAt", undefined))
+      .order("desc")
+      .take(MAX_CONVERSATIONS_LISTED);
+  },
+});
+
+/** The user's own chats that are put away, the last one first. */
+export const listArchived = query({
+  args: { projectId: v.id("projects") },
+  returns: v.array(schema.tables.conversations.validator.extend({
+    _id: v.id("conversations"),
+    _creationTime: v.number(),
+  })),
+  handler: async (ctx, { projectId }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    return await ctx.db
+      .query("conversations")
+      .withIndex("by_projectId_and_botId_and_archivedAt", (q) =>
+        q.eq("projectId", projectId).eq("botId", undefined).gt("archivedAt", 0))
       .order("desc")
       .take(MAX_CONVERSATIONS_LISTED);
   },
@@ -101,7 +319,8 @@ export const getMessages = query({
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
 
-    await getOwnedConversation(ctx, args.conversationId, identity.subject);
+    // The messages of a deleted chat go in batches, so it is empty from the start.
+    if (!(await getOwnedConversation(ctx, args.conversationId, identity.subject))) return [];
 
     const messages = await ctx.db
       .query("messages")

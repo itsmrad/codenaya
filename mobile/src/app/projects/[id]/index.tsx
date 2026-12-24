@@ -102,8 +102,10 @@ export default function ProjectChat() {
   const projects = useQuery(api.projects.get);
   const conversations = useQuery(api.conversations.getByProject, { projectId });
   const [selectedId, setSelectedId] = useState<Id<"conversations">>();
-  const conversationId = selectedId ?? conversations?.[0]?._id;
-  const conversation = conversations?.find((item) => item._id === conversationId);
+  // Null once it is deleted, here or elsewhere: then the newest chat opens. A chat put away stays open.
+  const selected = useQuery(api.conversations.getById, selectedId ? { id: selectedId } : "skip");
+  const conversationId = (selected === null ? undefined : selectedId) ?? conversations?.[0]?._id;
+  const conversation = selected ?? conversations?.find((item) => item._id === conversationId);
   const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
   // Sent while a run was going, here or on the web: the server starts them one after another.
   const queued = useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");

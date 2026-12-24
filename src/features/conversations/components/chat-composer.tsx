@@ -11,6 +11,7 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
+  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import {
   Tooltip,
@@ -24,9 +25,10 @@ import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
-import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
+import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
 import type { Delivery } from "../message-queue";
+import { CHAT_IMAGE_ACCEPT, prepareChatImage, refusedImagesMessage } from "../prepare-chat-image";
 import {
   adoptNewChatDraft,
   chatDraftKey,
@@ -119,15 +121,16 @@ export const ChatComposer = (props: ChatComposerProps) => {
         <span aria-live="polite" className="sr-only">{slashMenu.announcement || fileMenu.announcement}</span>
         <PromptInput
           onSubmit={props.onSubmit}
-          accept={CHAT_IMAGE_TYPES.join(",")}
+          accept={CHAT_IMAGE_ACCEPT}
           multiple
           maxFiles={MAX_CHAT_IMAGES}
           maxFileSize={MAX_CHAT_IMAGE_BYTES}
-          onError={({ code }) =>
+          prepareFile={prepareChatImage}
+          onError={({ code, files }) =>
             toast.error(
               code === "max_files"
                 ? `Attach up to ${MAX_CHAT_IMAGES} images per message.`
-                : `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB.`,
+                : refusedImagesMessage(code, files),
             )
           }
         >
@@ -186,10 +189,14 @@ const ComposerBox = ({
   const steers = running && delivery === "steer";
   const queues = running || importing;
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
+  const preparing = usePromptInputAttachments().files.some((file) => file.prepare);
 
   return (
     <>
       <PromptInputBody>
+        <span role="status" className="sr-only">
+          {imageCount > 0 && (preparing ? "Preparing pictures" : `${imageCount} ${imageCount === 1 ? "picture" : "pictures"} attached`)}
+        </span>
         <ComposerChips draftKey={draftKey} draft={draft} />
         <ComposerImageNotes
           draftKey={draftKey}
@@ -262,7 +269,7 @@ const ComposerBox = ({
                   size="sm"
                   variant={running ? "ghost" : "default"}
                   disabled={
-                    enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                    enhancer.isEnhancing || sending || preparing || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                   }
                   aria-label={steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
