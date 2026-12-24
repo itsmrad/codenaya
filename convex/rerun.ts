@@ -1,8 +1,10 @@
 import { v, type Infer } from "convex/values";
 
+import { GOAL_STOPS } from "../src/features/conversations/goal";
 import { MAX_REPLACED_BYTES, MAX_REPLACED_MESSAGES } from "../src/features/conversations/rerun";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { activeGoal, stopGoal } from "./chatGoals";
 import { restoreWithUndo } from "./checkpoints";
 
 /**
@@ -10,6 +12,9 @@ import { restoreWithUndo } from "./checkpoints";
  * one. The replaced messages stay stored, hidden from the chat and the agent.
  * `messageQueue.send` calls both functions in the transaction that starts the run.
  */
+
+/** Open waits looked through, newest first. The replaced replies are the chat's newest too. */
+const MAX_WAITS_READ = 100;
 
 /** What the user saw when they asked for it. Strings, because they come from a request body. */
 export const replaceValidator = v.object({
@@ -61,7 +66,7 @@ export async function findReplaced(
   return (checkpoint?._id ?? null) === replace.checkpointId ? { rows, checkpoint } : "changed";
 }
 
-/** Puts the files back as they were before the request, with an undo point, and hides the messages. */
+/** Puts the files back as they were before the request, with an undo point, hides the messages, and ends what they left going. */
 export async function replaceMessages(ctx: MutationCtx, conversation: Doc<"conversations">, { rows, checkpoint }: Replaced) {
   if (checkpoint) {
     await restoreWithUndo(ctx, checkpoint, "Before running again");
@@ -72,6 +77,20 @@ export async function replaceMessages(ctx: MutationCtx, conversation: Doc<"conve
   }
   const replacedAt = Date.now();
   for (const { _id } of rows) await ctx.db.patch("messages", _id, { replacedAt });
+  // Else its waiting round would go on with work that was just taken back.
+  const goal = await activeGoal(ctx, conversation.projectId);
+  if (goal && rows.some(({ goalId }) => goalId === goal._id)) await stopGoal(ctx, goal._id, GOAL_STOPS.replaced);
+  // Nobody sees any more what these replies promised to tell, and the new run may promise it again.
+  const replacedIds = new Set(rows.map(({ _id }) => _id));
+  const waits = await ctx.db
+    .query("chatWaits")
+    .withIndex("by_conversationId_and_closed", (q) => q.eq("conversationId", conversation._id).eq("closed", undefined))
+    .order("desc")
+    .take(MAX_WAITS_READ);
+  for (const { _id, messageId, status } of waits) {
+    if (!replacedIds.has(messageId)) continue;
+    await ctx.db.patch("chatWaits", _id, { closed: true, ...(status === "waiting" ? { status: "stopped" as const } : {}) });
+  }
   // The agent's memory was cleared after this request: that is taken back too.
   if (conversation.contextStartsAt !== undefined && conversation.contextStartsAt > rows[0]._creationTime) {
     await ctx.db.patch("conversations", conversation._id, { contextStartsAt: undefined });
