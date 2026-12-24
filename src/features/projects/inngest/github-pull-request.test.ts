@@ -5,6 +5,8 @@
  * functions against an in-memory GitHub. Nothing here talks to GitHub.
  */
 import { convexTest } from "convex-test";
+import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../../../convex/_generated/api";
@@ -769,9 +771,51 @@ describe("refusals say what to do", () => {
     expect(gh.head(branch)).toBe(theirs);
   });
 
+  it("but retries when GitHub does not know the new commit yet", async () => {
+    const step = stepRunner();
+    gh.git.createRef.mockRejectedValueOnce(refuse(422, "Object does not exist"));
+
+    await expect(send({}, step)).rejects.toMatchObject({ name: "Error", message: "Object does not exist" });
+    await send({}, step);
+
+    expect(gh.opened).toHaveLength(1);
+  });
+
   it("but leaves a rate limit to be retried", async () => {
     gh.repos.get.mockRejectedValue(refuse(403, "API rate limit exceeded", { "x-ratelimit-remaining": "0" }));
     await expect(send()).rejects.toMatchObject({ name: "Error", message: "API rate limit exceeded" });
+  });
+});
+
+describe("an ordinary push GitHub refuses", () => {
+  beforeEach(() => addRun("One", { "index.html": "v2" }));
+
+  it.each([
+    ["the sign-in expired", 401, "Bad credentials", /Reconnect GitHub/],
+    ["the account lost access", 404, "Not Found", /acme\/app wasn't found on GitHub.*lost access/],
+    ["the repository is archived", 403, "Repository was archived so is read-only.", /acme\/app is archived/],
+  ])("tells the user when %s", async (_, status, raw, message) => {
+    gh.git.createTree.mockRejectedValue(refuse(status, raw));
+
+    const error = await push().then(
+      () => { throw new Error("Expected a failure"); },
+      (failure: Error) => failure,
+    );
+
+    expect(error).toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringMatching(new RegExp(`^\\[for user\\] .*${message.source}`)),
+    });
+    expect(error.message).not.toContain(raw);
+  });
+
+  it.each([
+    ["a branch that moved meanwhile", 422, "Update is not a fast forward"],
+    ["an outage", 502, "Server Error"],
+  ])("but leaves %s to be retried", async (_, status, raw) => {
+    gh.git.updateRef.mockRejectedValueOnce(refuse(status, raw));
+    await expect(push()).rejects.toMatchObject({ name: "Error", message: raw });
+    await expect(push()).resolves.toMatchObject({ branch: "main" });
   });
 });
 
@@ -853,6 +897,43 @@ describe("POST /api/github/push", () => {
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBeTruthy();
     expect(mocks.send).toHaveBeenCalledTimes(10);
+  });
+
+  const key = `ghp_${"aB3dE6gH9jK2mN5pQ8sT1vW4"}`;
+  it.each([{ title: `Use ${key}` }, { body: `token ${key}` }])(
+    "refuses a title or description holding a key before any event holds it: %o",
+    async (pullRequest) => {
+      const res = await post(pushPOST, { pullRequest, acknowledged: true });
+      const reply = await res.text();
+
+      expect(res.status).toBe(422);
+      expect(reply).toContain("title or description contains what looks like a secret");
+      expect(reply).not.toContain(key);
+      expect(mocks.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("accepts a description about MCP that lists long file paths", async () => {
+    const body = "Add an MCP server\n\n- added `src/features/integrations/server-v2.ts`";
+    expect((await post(pushPOST, { pullRequest: { body } })).status).toBe(200);
+  });
+});
+
+describe("POST /api/github/pull", () => {
+  it("says so when the project is over the file limit", async () => {
+    gh.commit("main", { "theirs.md": "x" });
+    mocks.query.mockImplementation(async (ref, args) => {
+      if (getFunctionName(ref) === "files:getTransferFiles") {
+        throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "This project has too many files." });
+      }
+      return t.query(ref, args);
+    });
+
+    const res = await post(pullPOST);
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "This project has too many files." });
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 });
 

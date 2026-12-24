@@ -4,12 +4,13 @@ import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
 
 import { inngest } from "@/inngest/client";
+import { detectCredential } from "@/features/integrations/credential-guard";
 import {
   getGithubToken,
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
-import { PR_BODY_MAX, PR_TITLE_MAX } from "@/features/projects/pull-request";
+import { PR_BODY_MAX, PR_TEXT_HOLDS_SECRET, PR_TITLE_MAX } from "@/features/projects/pull-request";
 import {
   GITHUB_PUSH_RATE_LIMIT,
   checkRateLimit,
@@ -50,6 +51,17 @@ export async function POST(request: Request) {
 
   if (invalid) {
     return invalid;
+  }
+
+  // Inngest keeps event payloads, so a key must not get into one. The job checks
+  // again, against the project's own secrets too.
+  const { title = "", body = "" } = data.pullRequest ?? {};
+  // The MCP rule takes any long file path for a key, and descriptions list files.
+  if (detectCredential(`${title}\n${body}`).matchedRules.some((rule) => rule !== "mcp-opaque-token")) {
+    return NextResponse.json(
+      { error: PR_TEXT_HOLDS_SECRET, code: "credential_detected" },
+      { status: 422 }
+    );
   }
 
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;

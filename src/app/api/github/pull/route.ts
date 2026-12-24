@@ -12,6 +12,7 @@ import {
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 import { settleStoredSync } from "@/features/projects/server/github-pull-request";
+import { userMessage } from "@/features/projects/server/user-error";
 import { currentFiles } from "@/features/projects/inngest/push-to-github";
 import { differsFromCommit } from "@/features/projects/inngest/pull-from-github";
 import { GITHUB_SYNC_CONFLICT } from "@/features/projects/constants";
@@ -108,6 +109,10 @@ export async function POST(request: Request) {
   } catch (error) {
     const response = githubFailure(error, sync);
     if (response) return response;
+    const message = error instanceof Error ? userMessage(error) : undefined;
+    if (message) {
+      return NextResponse.json({ error: message }, { status: 409 });
+    }
     throw error;
   }
 

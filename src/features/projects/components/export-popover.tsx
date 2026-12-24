@@ -280,7 +280,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     await ky.post("/api/github/export/reset", {
       json: { projectId },
     });
-    setOpen(false);
+    handleOpenChange(false);
   };
 
   const renderContent = () => {
@@ -450,8 +450,9 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
               size="sm"
               variant="outline"
               className="w-full"
-              // A running agent would write over the pulled files.
-              disabled={!unpushed || unpushed.running}
+              // A running agent would write over the pulled files, and the
+              // syncing view would hide why a pull request failed.
+              disabled={gate.checking || drafting || sendingPullRequest || !unpushed || unpushed.running}
               onClick={() => startPull()}
             >
               Pull from GitHub

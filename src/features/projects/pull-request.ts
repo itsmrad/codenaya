@@ -11,6 +11,9 @@ export const PR_TITLE_MAX = 256;
 export const PR_BODY_MAX = 65_536;
 const MAX_LISTED_FILES = 100;
 
+export const PR_TEXT_HOLDS_SECRET =
+  "The pull request title or description contains what looks like a secret. Remove it, then try again.";
+
 export type RunVerdict = NonNullable<ReturnType<typeof runVerdict>>;
 
 export interface FileChange {
