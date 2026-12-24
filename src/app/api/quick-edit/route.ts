@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { MAX_FILE_NAME_LENGTH, codeText, parseJsonBody, promptText } from "@/lib/parse-json-body";
 
+import { fillPrompt } from "@/lib/fill-prompt";
 import { getFirecrawl } from "@/lib/firecrawl";
 import { MAX_SCRAPED_CHARS, MAX_SCRAPE_URLS } from "@/lib/scrape-limits";
 import { QUICK_EDIT_TIMEOUT_MS } from "@/lib/request-timeouts";
@@ -122,11 +123,12 @@ export async function POST(request: Request) {
         }
       }
 
-      const prompt = QUICK_EDIT_PROMPT
-        .replace("{selectedCode}", selectedCode)
-        .replace("{fullCode}", fullCode || "")
-        .replace("{instruction}", instruction)
-        .replace("{documentation}", documentationContext);
+      const prompt = fillPrompt(QUICK_EDIT_PROMPT, {
+        selectedCode,
+        fullCode: fullCode ?? "",
+        instruction,
+        documentation: documentationContext,
+      });
 
       signal.throwIfAborted();
       const { object } = await generateObject({
