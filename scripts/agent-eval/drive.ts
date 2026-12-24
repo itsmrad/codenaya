@@ -5,6 +5,7 @@ import { userConvexClient } from "../../e2e/convex-client";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { buildFlatFileList } from "../../src/features/sandbox-preview/utils/file-tree";
+import { withLiveSteps } from "../../src/features/conversations/agent-steps";
 import { SWARM_MODE } from "../../src/features/conversations/plan-mode";
 import { capture, probePreview, sanitize, screenshot } from "./capture";
 import { MODELS, readUsage, recordUsage, totalUsd } from "./cost";
@@ -52,6 +53,8 @@ async function observe(page: Page, user: ConvexHttpClient, options: Options, tra
     }
     await probePreview(page, trail);
     const active = await user.query(api.conversations.getActiveRun, { projectId });
+    // So a run cut short here still has its steps in the trail.
+    trail.messages = trail.messages.map((m) => withLiveSteps(m, active));
     const done = assistants.length > 0 && assistants.every((m) => m.status === "completed" || m.status === "cancelled");
     if (!active && done) {
       idleSince ||= Date.now();

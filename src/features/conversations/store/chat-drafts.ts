@@ -243,10 +243,16 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export const isChatComposerMounted = () => activeKey !== null;
+/** True when the composer on screen is the one for this draft. */
+export const isChatComposerShowing = (key: string) => activeKey === key;
+
+let draftEpoch = 0;
+/** Bumps when sign-out clears drafts, so a send still in flight does not write them back. */
+export const chatDraftEpoch = () => draftEpoch;
 
 onClearChatDrafts(() => {
   drafts.clear();
+  draftEpoch += 1;
   notify();
 });
 
