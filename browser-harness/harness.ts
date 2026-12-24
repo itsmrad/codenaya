@@ -1,0 +1,154 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
+
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test as base } from "@playwright/test";
+import { convexTest } from "convex-test";
+import { makeFunctionReference } from "convex/server";
+import type { Value } from "convex/values";
+
+import type { Doc, Id } from "../convex/_generated/dataModel";
+import schema from "../convex/schema";
+
+export const KEY = "harness-key";
+export const ALICE = "user_alice";
+Object.assign(process.env, { CODENAYA_CONVEX_INTERNAL_KEY: KEY, BOTS_ENABLED: "true" });
+
+const convexDir = path.join(__dirname, "../convex");
+const files = [...readdirSync(convexDir), ...readdirSync(path.join(convexDir, "_generated")).map((name) => `_generated/${name}`)];
+const modules = Object.fromEntries(
+  files
+    .filter((name) => /\.[jt]s$/.test(name) && !/\.(test|d)\.ts$/.test(name))
+    .map((name) => [`./${name}`, () => import(path.join(convexDir, name))]),
+);
+
+type NewMessage = Partial<Omit<Doc<"messages">, "_id" | "_creationTime">>;
+
+/** A project of Alice's with one chat, in a database of its own, and the page that shows it. */
+export class App {
+  readonly t = convexTest(schema, modules);
+  readonly alice = this.t.withIdentity({ subject: ALICE });
+  readonly errors: string[] = [];
+  /** Requests to `/api/*` as they came in. */
+  readonly posts: { path: string; body: unknown }[] = [];
+  /** What `/api/*` does and answers, by path. Anything else succeeds and does nothing. */
+  readonly routes: Record<string, (body: never) => unknown> = {};
+  projectId!: Id<"projects">;
+  chatId!: Id<"conversations">;
+
+  constructor(readonly page: Page, private readonly name: string) {}
+
+  async start(theme: string) {
+    const { page, t, alice } = this;
+    await t.run(async (ctx) => {
+      await ctx.db.insert("users", { clerkUserId: ALICE, name: "Alice Example", updatedAt: 1 });
+      this.projectId = await ctx.db.insert("projects", { name: "Bakery shop", ownerId: ALICE, updatedAt: Date.now() });
+      this.chatId = await ctx.db.insert("conversations", { projectId: this.projectId, title: "Opening hours", updatedAt: Date.now() });
+    });
+    page.on("console", (message) => {
+      // The address of a failed request is in the response below.
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) this.errors.push(message.text());
+    });
+    page.on("response", (response) => {
+      // Links to pages that are not in the harness are looked up ahead.
+      if (response.status() >= 400 && !response.url().includes("_rsc=")) this.errors.push(`${response.status()} ${response.url()}`);
+    });
+    page.on("pageerror", (error) => this.errors.push(`uncaught: ${error.message}`));
+    await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
+      try {
+        const run = alice[kind] as (ref: unknown, args: unknown) => Promise<unknown>;
+        return { value: await run(makeFunctionReference(name), args) };
+      } catch (error) {
+        const { message, data } = error as Error & { data?: Value };
+        // convex-test hands a ConvexError's data on as a string, as the server does.
+        return { error: `${name}: ${message}`, data: typeof data === "string" && /^[{["]/.test(data) ? JSON.parse(data) : data };
+      }
+    });
+    await page.addInitScript((chosen) => localStorage.setItem("theme", chosen), theme);
+    // No network at all but the app itself.
+    await page.route((url) => url.hostname !== "localhost", (route) =>
+      route.request().url().includes("/api/storage/")
+        ? route.fulfill({ path: path.join(__dirname, "../public/og.png") })
+        : route.abort());
+    await page.route("**/_vercel/**", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
+    await page.route("**/api/**", async (route) => {
+      if (new URL(route.request().url()).hostname !== "localhost") return route.fallback();
+      const { pathname } = new URL(route.request().url());
+      const body = route.request().postDataJSON() as never;
+      this.posts.push({ path: pathname, body });
+      await route.fulfill({ json: (await this.routes[pathname]?.(body)) ?? { success: true } });
+    });
+  }
+
+  message(role: "user" | "assistant", content: string, more: NewMessage = {}) {
+    return this.t.run((ctx) =>
+      ctx.db.insert("messages", { conversationId: this.chatId, projectId: this.projectId, role, content, status: "completed", ...more }));
+  }
+
+  file(name: string, content: string) {
+    return this.alice.mutation(makeFunctionReference<"mutation">("files:createFile"), { projectId: this.projectId, name, content });
+  }
+
+  skill(name: string, description: string) {
+    return this.alice.mutation(makeFunctionReference<"mutation">("skills:create"), { projectId: this.projectId, name, description, body: "Do it." });
+  }
+
+  /** Opens the project and waits for its chat. */
+  async open() {
+    await this.page.goto(`/projects/${this.projectId}`);
+    if (this.phone) await this.page.getByRole("tab", { name: "Chat" }).click();
+    await expect(this.box).toBeVisible({ timeout: 30_000 });
+  }
+
+  get box() {
+    return this.page.getByPlaceholder("Describe a change or ask a question…");
+  }
+
+  /** Shows what the test changed in the database. */
+  refresh() {
+    return this.page.evaluate(() => window.__refresh());
+  }
+
+  get phone() {
+    return this.page.viewportSize()!.width < 768;
+  }
+
+  /** A control of the chat's or the project's top bar, which a phone keeps in the project menu. */
+  async press(name: string) {
+    if (this.phone) await this.page.getByRole("button", { name: "More actions" }).click();
+    await this.page.getByRole("button", { name, exact: true }).click();
+  }
+
+  /** Checks names, labels and contrast of what is on the screen, and takes a picture for the run's artifact. */
+  async look(name: string, within = "body") {
+    await this.shot(name);
+    // The rules read the page, not the engine, so one browser is enough.
+    if (this.page.context().browser()?.browserType().name() !== "chromium") return;
+    const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      // Radix names the content of a closed fold, which is only there once it is open.
+      // Streamdown's code blocks can't be scrolled with the keyboard, which only a change there solves.
+      .disableRules(["aria-valid-attr-value", "scrollable-region-focusable"]).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
+    await this.expectNoSidewaysScroll();
+  }
+
+  /** A picture for the run's artifact. */
+  async shot(name: string) {
+    await this.page.screenshot({ path: path.join(__dirname, "shots", name, `${this.name}.png`), animations: "disabled" });
+  }
+
+  /** Nothing pushes the page sideways. */
+  async expectNoSidewaysScroll() {
+    expect(await this.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  }
+}
+
+export const test = base.extend<{ app: App }>({
+  app: async ({ page, colorScheme }, provide, info) => {
+    const app = new App(page, info.project.name);
+    await app.start(colorScheme ?? "light");
+    await provide(app);
+    expect(app.errors, "console errors").toEqual([]);
+  },
+});
+export { expect };
