@@ -87,6 +87,7 @@ import {
   DEV_SERVER_ENVS,
   DevServerStartError,
   PROXY_SCRIPT_PATH,
+  SHORT_CALL_MS,
   installWithDevServerStopped,
   runDevServer,
   type DevStart,
@@ -97,6 +98,7 @@ import {
   shouldInjectBridge,
 } from "@/features/sandbox-preview/server/preview-proxy";
 import { parsePortFromOutput, waitForServerPort } from "@/features/sandbox-preview/server/server-port";
+import { starterPackagesCommand } from "@/features/sandbox-preview/server/starter-packages";
 import { appendHostFlag, detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { activeSetup, needsInstall, type ProjectSetup } from "@/features/sandbox-preview/utils/project-setup";
 import {
@@ -638,6 +640,13 @@ export async function POST(request: Request) {
           });
         } else if (needsInstall(setup, files.map((file) => file.path))) {
           send({ type: "output", data: `$ ${installCmd}\n` });
+
+          // Another package manager could refuse packages that npm installed.
+          const readyPackages = setup?.installCommand
+            ? null
+            : starterPackagesCommand(files.find((file) => file.path === "package.json")?.content);
+          // Best effort: without them the install takes longer, that's all.
+          if (readyPackages) await sandbox.run(readyPackages, { cwd: WORK_DIR, timeoutMs: SHORT_CALL_MS }).catch(() => {});
 
           const installResult = await runInstall(
             sandbox,
