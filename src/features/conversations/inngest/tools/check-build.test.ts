@@ -1531,6 +1531,8 @@ describe("checkBuild tool (#465)", () => {
     }
     expect(results.map((result) => result.includes("this run used its 3"))).toEqual([false, false, false, true]);
     expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
+    // Only the check without steps looked for the preview.
+    expect(e2b.list).toHaveBeenCalledTimes(1);
   });
 
   const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };
