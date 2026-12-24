@@ -297,7 +297,7 @@ export const seedSwarmConversation = async (page: Page, projectId: string) => {
     conversationId,
     finishPricing: async () => {
       await system.mutation(api.agentTasks.upsertTaskSteps, { internalKey, agentTaskId: pricing, steps: [write("src/sections/pricing.tsx", "done")] });
-      await system.mutation(api.agentTasks.finishTask, { internalKey, agentTaskId: pricing, status: "done", selfCheck: "skipped (swarm sandbox cap reached)" });
+      await system.mutation(api.agentTasks.finishTask, { internalKey, agentTaskId: pricing, status: "done", selfCheck: "skipped (limit of 2 per run reached)" });
     },
     cancel: () => system.mutation(api.system.updateMessageStatus, { internalKey, messageId, status: "cancelled" }),
   };

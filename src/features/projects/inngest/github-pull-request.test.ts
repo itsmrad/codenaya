@@ -353,6 +353,32 @@ describe("opening and updating a pull request", () => {
     expect(gh.opened[0].body).not.toContain("- One");
   });
 
+  it("has its checks followed only when the owner switched that on, and counts the fixes sent", async () => {
+    await addRun("Make it blue", { "index.html": "v2" });
+    await send();
+    expect(mocks.send).not.toHaveBeenCalled();
+
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { fixFailedChecks: { tries: 2 } }));
+    await addRun("Fix the test", { "index.html": "v3" });
+    await send({ fix: { number: 1, tries: 1 } });
+    const { headSha } = (await sync()).pullRequest!;
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(mocks.send).toHaveBeenCalledWith({
+      id: `checks-${projectId}-${headSha}`,
+      name: "github/checks.watch",
+      data: { projectId, userId: "owner", number: 1, headSha, tries: 1 },
+    });
+  });
+
+  it("does not open another pull request for a fix whose own was closed", async () => {
+    await addRun("Make it blue", { "index.html": "v2" });
+    await send();
+    gh.close(1);
+    await addRun("Fix the test", { "index.html": "v3" });
+    await expect(send({ fix: { number: 1, tries: 1 } })).rejects.toThrow(/no longer open, so the fix was not sent/);
+    expect(gh.opened).toHaveLength(1);
+  });
+
   it("refuses an ordinary push while the pull request is open", async () => {
     await addRun("One", { "index.html": "v2" });
     await send();

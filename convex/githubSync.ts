@@ -28,12 +28,14 @@ export const syncedAt = (sync: NonNullable<Doc<"projects">["githubSync"]>) =>
 /**
  * Finished agent runs that may have written files since `since`, oldest
  * first, at most MAX_PUSH_RUNS. Plan-mode replies wrote nothing. `more` is set
- * when there are runs past those.
+ * when there are runs past those. Replaced runs count only `withReplaced`: they
+ * are gone from the chat, but they did write files.
  */
 export async function runsSince(
   ctx: QueryCtx,
   projectId: Id<"projects">,
   since: number,
+  { withReplaced = false } = {},
 ) {
   const finished = (status: "completed" | "cancelled") =>
     ctx.db
@@ -46,6 +48,7 @@ export async function runsSince(
   const runs = batches
     .flat()
     .filter((message) => message.role === "assistant" && message.mode !== "plan")
+    .filter((message) => withReplaced || message.replacedAt === undefined)
     .sort((a, b) => a._creationTime - b._creationTime);
   return {
     runs: runs.slice(0, MAX_PUSH_RUNS),
@@ -71,6 +74,78 @@ export const unpushedRuns = query({
       )
       .first();
     return { count: runs.length, more, running: running !== null };
+  },
+});
+
+/** Lets the agent fix failed checks of the project's pull request by itself, or not (0). */
+export const setFixFailedChecks = mutation({
+  args: { projectId: v.id("projects"), tries: v.union(v.literal(0), v.literal(1), v.literal(2)) },
+  returns: v.null(),
+  handler: async (ctx, { projectId, tries }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    await ctx.db.patch("projects", projectId, { fixFailedChecks: tries === 0 ? undefined : { tries } });
+    return null;
+  },
+});
+
+/** Shown beside the setting: what became of the last automatic fix. */
+export const noteFixFailedChecks = mutation({
+  args: { internalKey: v.string(), projectId: v.id("projects"), note: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, projectId, note }) => {
+    validateInternalKey(internalKey);
+    const project = await ctx.db.get("projects", projectId);
+    if (project?.fixFailedChecks) {
+      await ctx.db.patch("projects", projectId, {
+        fixFailedChecks: { ...project.fixFailedChecks, note: note.slice(0, MAX_FIX_NOTE) },
+      });
+    }
+    return null;
+  },
+});
+
+const MAX_FIX_NOTE = 500;
+/** How far back in a chat the last reply's model is looked for. */
+const MAX_MODEL_LOOKBACK = 20;
+
+/**
+ * What an automatic fix goes by: the runs since the last sync, whether one is
+ * going, and the owner's newest chat with the model it last used.
+ */
+export const fixContext = query({
+  args: { internalKey: v.string(), projectId: v.id("projects") },
+  returns: v.object({
+    runs: v.array(v.id("messages")),
+    running: v.boolean(),
+    conversationId: v.union(v.id("conversations"), v.null()),
+    model: v.optional(v.object({ keyId: v.optional(v.string()), modelId: v.string() })),
+  }),
+  handler: async (ctx, { internalKey, projectId }) => {
+    validateInternalKey(internalKey);
+    const project = await ctx.db.get("projects", projectId);
+    const { runs } = project?.githubSync
+      ? await runsSince(ctx, projectId, syncedAt(project.githubSync))
+      : { runs: [] };
+    const conversation = await ctx.db
+      .query("conversations")
+      .withIndex("by_projectId_and_botId", (q) => q.eq("projectId", projectId).eq("botId", undefined))
+      .order("desc")
+      .first();
+    const messages = conversation
+      ? await ctx.db
+          .query("messages")
+          .withIndex("by_conversation", (q) => q.eq("conversationId", conversation._id))
+          .order("desc")
+          .take(MAX_MODEL_LOOKBACK)
+      : [];
+    const used = messages.find(({ runModel }) => runModel)?.runModel;
+    return {
+      runs: runs.map(({ _id }) => _id),
+      running: (await runningAgent(ctx, projectId)) !== null,
+      conversationId: conversation?._id ?? null,
+      ...(used ? { model: { modelId: used.modelId, ...(used.keyId ? { keyId: used.keyId } : {}) } } : {}),
+    };
   },
 });
 
@@ -124,7 +199,7 @@ async function assertPullCanWrite(
     throw appError("CONFLICT", `The pull was cancelled or replaced by another sync. ${RESTORE_HINT}`);
   }
   const checkpoint = await ctx.db.get("checkpoints", checkpointId);
-  const since = checkpoint && (await runsSince(ctx, projectId, checkpoint._creationTime));
+  const since = checkpoint && (await runsSince(ctx, projectId, checkpoint._creationTime, { withReplaced: true }));
   if (
     !since ||
     since.runs.length > 0 ||

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LOST_RUN_MESSAGE } from "../../agent-steps";
 import { refusedRunReply } from "../../failed-run-reply";
 import { keyFailureMessage } from "@/features/ai-providers/server/resolve-run-model";
-import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, UNFINISHED_REPLY, priorTurns } from "./conversation-history";
+import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, OLDER_REQUESTS_NOTE, OLDER_REQUESTS_REPLY, UNFINISHED_REPLY, priorTurns } from "./conversation-history";
 
 import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/ai-providers/server/platform-model";
 import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
@@ -26,6 +26,16 @@ const unfinished = (content: string) => [
 ];
 
 describe("priorTurns", () => {
+  it("puts older requests first, in one turn that says they are over", () => {
+    const older = [{ content: "Build a todo app" }, { content: "Use blue", added: true as const }];
+    expect(priorTurns([user("Add filters"), reply("Added."), user("Next")], "current", older)).toEqual([
+      { type: "text", role: "user", content: `${OLDER_REQUESTS_NOTE}\n\n- Build a todo app\n- (added while you worked) Use blue` },
+      { type: "text", role: "assistant", content: OLDER_REQUESTS_REPLY },
+      { type: "text", role: "user", content: "Add filters" },
+      { type: "text", role: "assistant", content: "Added." },
+    ]);
+  });
+
   it.each([
     AI_NOT_CONFIGURED_MESSAGE,
     ...Object.values(PROMO_REFUSAL_MESSAGES),

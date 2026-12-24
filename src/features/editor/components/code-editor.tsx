@@ -12,6 +12,7 @@ import { customSetup } from "../extensions/custom-setup";
 import { suggestion } from "../extensions/suggestion";
 import { quickEdit } from "../extensions/quick-edit";
 import { selectionTooltip } from "../extensions/selection-tooltip";
+import { type LineRange, selectedLines } from "../line-comments";
 import { applyChanges, lineEnding, toLf } from "../line-endings";
 
 // Below this width the minimap takes too much of the code area.
@@ -26,6 +27,10 @@ interface Props {
   fileName: string;
   initialValue?: string;
   onChange?: (value: string, previousValue: string) => void;
+  /** Opens a comment on the selected lines of `content`. */
+  onComment?: (content: string, lines: LineRange) => void;
+  /** The editor once it is there, for a toolbar outside it; null when it goes away. */
+  onView?: (view: EditorView | null) => void;
   /** Viewing only (a share link, #260): no edits and no AI actions, which act on the viewer's own project. */
   readOnly?: boolean;
 }
@@ -34,6 +39,8 @@ export const CodeEditor = ({
   fileName, 
   initialValue = "",
   onChange,
+  onComment,
+  onView,
   readOnly = false,
 }: Props) => {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -42,6 +49,8 @@ export const CodeEditor = ({
   const rawRef = useRef(initialValue);
   const eolRef = useRef("\n");
   const onChangeRef = useRef(onChange);
+  const onCommentRef = useRef(onComment);
+  const onViewRef = useRef(onView);
   const [themeCompartment] = useState(() => new Compartment());
   const { resolvedTheme } = useTheme();
 
@@ -50,12 +59,16 @@ export const CodeEditor = ({
   }, [fileName])
 
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
+  useEffect(() => { onCommentRef.current = onComment; }, [onComment]);
+  useEffect(() => { onViewRef.current = onView; }, [onView]);
 
   useEffect(() => {
     if (!editorRef.current) return;
 
     rawRef.current = initialValue;
     eolRef.current = lineEnding(initialValue);
+    const comment = onCommentRef.current && ((target: EditorView) =>
+      onCommentRef.current?.(target.state.doc.toString(), selectedLines(target.state)));
     const view = new EditorView({
       doc: initialValue,
       parent: editorRef.current,
@@ -66,7 +79,7 @@ export const CodeEditor = ({
         languageExtension,
         readOnly
           ? EditorState.readOnly.of(true)
-          : [suggestion(fileName), quickEdit(fileName), selectionTooltip(fileName), keymap.of([indentWithTab])],
+          : [suggestion(fileName), quickEdit(fileName), selectionTooltip(fileName, comment), keymap.of([indentWithTab])],
         minimap(),
         indentationMarkers(),
         EditorView.contentAttributes.of({ "aria-label": `Editor: ${fileName}` }),
@@ -84,10 +97,12 @@ export const CodeEditor = ({
     });
 
     viewRef.current = view;
+    onViewRef.current?.(view);
 
     return () => {
       view.destroy();
       viewRef.current = null;
+      onViewRef.current?.(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialValue and resolvedTheme only seed the new view
   }, [languageExtension]);

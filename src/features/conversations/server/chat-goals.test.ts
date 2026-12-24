@@ -165,6 +165,13 @@ describe("a goal", () => {
     expect(await waiting()).toEqual([]);
   });
 
+  it("stops when the model gives no answer", async () => {
+    await start();
+    await run(write(), text(""), text(""));
+    expect(await goals()).toMatchObject([{ status: "stopped", endReason: GOAL_STOPS.error }]);
+    expect(rounds()).toHaveLength(1);
+  });
+
   it("asks again for a report that holds a credential, and stores none", async () => {
     await start();
     const outcome = await run(write(), report(false, `Use ghp_${"a1B2".repeat(9)}`), text("Done."));

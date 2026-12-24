@@ -54,6 +54,11 @@ describe("describeToolCall", () => {
     ).toEqual(["src/App.jsx"]);
   });
 
+  it("names the file a picture goes to, not its prompt", () => {
+    const input = { path: "./public/hero.png", prompt: "A kite", shape: "square" };
+    expect(describeToolCall({ name: "createImage", input }, pathOf)).toEqual(["public/hero.png"]);
+  });
+
   it("joins created file names onto the parent folder path", () => {
     expect(
       describeToolCall(

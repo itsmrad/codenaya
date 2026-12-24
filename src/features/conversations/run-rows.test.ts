@@ -66,6 +66,13 @@ describe("rows", () => {
     },
   ])("$name", ({ steps, live, failed, expected }) => expect(shape(steps, live, failed)).toEqual(expected));
 
+  it("counts a picture the agent made as a written file", () => {
+    const made = tool("img", "createImage", ["public/hero.png"]);
+    expect(shape([made])).toEqual([["Wrote 1 file", "img"]]);
+    expect(changedFiles([made])).toEqual(["public/hero.png"]);
+    expect(lineLabel({ key: "img", step: made, targets: made.targets! }, false)).toBe("Created picture");
+  });
+
   it("says how long a stretch of work took", () => {
     expect(rows({ steps: [read, { ...edit, startedAt: 4_000, endedAt: 31_000 }] }, false)).toMatchObject([{ kind: "work", duration: "31s" }]);
   });
@@ -102,6 +109,7 @@ it("labels what a live run is doing", () => {
   expect(liveStepLabel([tool("a", "writeFiles", ["src/a.ts", "b.ts", "c.ts"], running)])).toBe("Writing a.ts and 2 more…");
   expect(liveStepLabel([tool("a", "readFiles", ["a.ts", "b.ts"], running)])).toBe("Reading 2 files…");
   expect(liveStepLabel([tool("a", "handOff", [], running)])).toBe("Handing work to another bot…");
+  expect(liveStepLabel([tool("a", "saveNotes", [], running)])).toBe("Saving notes…");
 });
 
 it("splits off only a marked text its run left unfinished", () => {

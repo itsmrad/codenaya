@@ -42,6 +42,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   listFiles: { running: "Listing files", done: "Listed files", mergeable: true },
   writeFiles: { running: "Writing", done: "Wrote" },
   createFiles: { running: "Creating", done: "Created" },
+  createImage: { running: "Creating picture", done: "Created picture" },
   createFolder: { running: "Creating folder", done: "Created folder" },
   scaffoldViteApp: { running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
   updateFile: { running: "Editing", done: "Edited" },
@@ -56,6 +57,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   delegateTasks: { running: "Delegating", done: "Delegated" },
   reportGoal: { running: "Checking the goal", done: "Checked the goal" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
+  saveNotes: { running: "Saving notes", done: "Saved notes" },
   checkBuild: { running: "Checking build", done: "Checked build" },
 };
 
