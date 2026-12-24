@@ -262,6 +262,64 @@ describe("GitHub pull (#343)", () => {
     await expect(write(second)).rejects.toThrow(/cancelled or replaced/);
   });
 
+  test("links the project to the branch it switched to", async () => {
+    const { t } = setup();
+    const { projectId } = await seedProject(t);
+    await t.mutation(api.githubSync.finishPull, {
+      internalKey: INTERNAL_KEY, projectId, checkpointId: await beforePull(t, projectId), sha: "abc", branch: "shop",
+    });
+    expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.githubSync).toMatchObject({
+      repo: "octocat/widgets", branch: "shop", lastSyncedSha: "abc",
+    });
+  });
+
+  describe("discardFileChange", () => {
+    const discard = (t: T, projectId: Id<"projects">, path: string, file?: { content: string }, internalKey = INTERNAL_KEY) =>
+      t.mutation(api.githubSync.discardFileChange, { internalKey, projectId, path, file });
+
+    test("puts back, recreates or deletes that one file, each undone by its checkpoint", async () => {
+      const { t, alice } = setup();
+      const { projectId } = await seedProject(t);
+      const before = await tree(t, projectId);
+
+      await discard(t, projectId, "src/app.ts", { content: "sent" });
+      expect(await tree(t, projectId)).toEqual({ ...before, "src/app.ts": "sent" });
+      await discard(t, projectId, "lib/deep/gone.ts", { content: "back" });
+      expect(await tree(t, projectId)).toMatchObject({ "lib/deep/gone.ts": "back", "src/app.ts": "sent" });
+      await discard(t, projectId, "src/main.ts");
+      expect(await tree(t, projectId)).not.toHaveProperty("src/main.ts");
+
+      const checkpoints = await alice.query(api.checkpoints.list, { projectId });
+      expect(checkpoints.map(({ label }) => label)).toEqual(
+        ["src/main.ts", "lib/deep/gone.ts", "src/app.ts"].map((path) => `Before discarding changes in ${path}`),
+      );
+      await alice.mutation(api.checkpoints.restore, { checkpointId: checkpoints[2]._id });
+      expect(await tree(t, projectId)).toEqual(before);
+    });
+
+    test("replaces no other file or folder", async () => {
+      const { t } = setup();
+      const { projectId } = await seedProject(t);
+      const before = await tree(t, projectId);
+      await expect(discard(t, projectId, "src", { content: "a file on GitHub" })).rejects.toThrow(/src is in the way/);
+      await expect(discard(t, projectId, "index.html/page.ts", { content: "x" })).rejects.toThrow(/index.html is in the way/);
+      await expect(discard(t, projectId, "src")).rejects.toThrow(/no longer in the project/);
+      expect(await tree(t, projectId)).toEqual(before);
+    });
+
+    test("refuses during a run or a pull, and without the internal key", async () => {
+      const { t } = setup();
+      const { projectId, conversationId } = await seedProject(t);
+      await expect(discard(t, projectId, "index.html", { content: "x" }, "wrong")).rejects.toThrow();
+      await beforePull(t, projectId);
+      await expect(discard(t, projectId, "index.html", { content: "x" })).rejects.toThrow(/pull is in progress/);
+      await t.run((ctx) =>
+        ctx.db.insert("messages", { projectId, conversationId, role: "assistant", content: "", status: "processing" }),
+      );
+      await expect(discard(t, projectId, "index.html", { content: "x" })).rejects.toThrow(/Stop the running agent/);
+    });
+  });
+
   test("replaces most of a big project without going over the file cap", async () => {
     const { t } = setup();
     const { projectId } = await seedProject(t);
