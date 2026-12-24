@@ -10,6 +10,7 @@ import { buildAiSdkModel } from "./ai-sdk-model";
 import {
   AI_NOT_CONFIGURED_MESSAGE,
   isPlatformConfigured,
+  isPlatformKeyRefusal,
   platformCatalog,
   platformEditorModel,
 } from "./platform-model";
@@ -102,7 +103,7 @@ export async function resolveEditorModel({
   };
 }
 
-const notConfigured = () =>
+const platformUnavailable = () =>
   NextResponse.json({ error: AI_NOT_CONFIGURED_MESSAGE, code: "ai_not_configured" }, { status: 503 });
 
 const keyErrorResponse = (message: string) =>
@@ -111,7 +112,8 @@ const keyErrorResponse = (message: string) =>
 /**
  * Runs an editor AI request on the resolved model. Key problems come back as a
  * 422 with `code: PROVIDER_KEY_ERROR_CODE`; a provider refusing the key also
- * marks it invalid, as an agent run does. Other errors propagate.
+ * marks it invalid, as an agent run does. The platform's key missing or refused
+ * is a 503. Other errors propagate.
  */
 export async function withEditorModel(
   { userId, thinking }: { userId: string; thinking?: boolean },
@@ -119,7 +121,7 @@ export async function withEditorModel(
 ): Promise<Response> {
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
   if (!internalKey) {
-    return notConfigured();
+    return platformUnavailable();
   }
 
   let resolved: EditorModel | null;
@@ -136,13 +138,16 @@ export async function withEditorModel(
   }
 
   if (!resolved) {
-    return notConfigured();
+    return platformUnavailable();
   }
 
   const { model, key } = resolved;
   try {
     return await generate(model);
   } catch (error) {
+    if (!key && isPlatformKeyRefusal(error)) {
+      return platformUnavailable();
+    }
     if (!key || !isProviderKeyRejection(error)) {
       throw error;
     }

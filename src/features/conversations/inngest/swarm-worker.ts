@@ -21,6 +21,7 @@ import {
 } from "../swarm";
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
 import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
+import { directionSection } from "../design-style";
 import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { splitSuggestions } from "../suggestions";
 import { runCreditLimit } from "./lib/run-credit-limit";
@@ -49,6 +50,8 @@ export interface SwarmWorkerEvent {
   ownerId: string;
   model: AgentModelChoice;
   planOverview: string;
+  /** The orchestrator's design direction; absent on events queued before it was asked for. */
+  design?: string;
   /** Other tasks in this plan; absent on events queued before static ownership checks. */
   siblingOwnedPaths?: string[];
   /** The user's request (already capped), context only: the worker builds just its task. */
@@ -109,8 +112,8 @@ export const swarmWorker = inngest.createFunction(
       }));
     },
   },
-  async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
-    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, siblingOwnedPaths, originalPrompt, projectGuidance = "", depth = 1 } = event.data as SwarmWorkerEvent;
+  async ({ event, step, runId, attempt }): Promise<SwarmWorkerResult> => {
+    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, design, siblingOwnedPaths, originalPrompt, projectGuidance = "", depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
@@ -154,7 +157,8 @@ export const swarmWorker = inngest.createFunction(
         }
         throw error;
       });
-    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, agentTaskId, source: runModel.metering.source });
+    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, agentTaskId, source: runModel.metering.source,
+      keyRefused: attempt > 0 ? runModel.keyRefused : undefined });
     // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
@@ -194,7 +198,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + projectGuidance, tree, planOverview,
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + projectGuidance, tree, planOverview, directionSection(design),
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);

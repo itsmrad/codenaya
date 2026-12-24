@@ -157,6 +157,7 @@ describe("processMessage when a reply hits the output limit", () => {
     expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests[1].messages.at(-1))).toContain(OUTPUT_LIMIT_NOTE);
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: "Done." });
+    expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("ending");
     // The user read it live, so it stays: recorded once, though the run is replayed, as its live text goes.
     const records = mutationArgs("system:upsertMessageSteps").filter(({ steps }) => JSON.stringify(steps).includes(PARTIAL));
     expect(records).toMatchObject([{ endedTurn: 0, steps: [{ id: "words-final-0", words: true, text: PARTIAL }, { id: TURN_HEARTBEAT_ID }] }]);
@@ -170,6 +171,11 @@ describe("processMessage when a reply hits the output limit", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
     expect(codingRequests(outcome.inferenceBodies)).toHaveLength(MAX_CUT_OFF_RETRIES + 1);
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: PARTIAL, ending: "cut_off" });
+    // It only says why: what waits still starts, as before.
+    expect(update).not.toHaveProperty("outcome");
+    expect(update).not.toHaveProperty("stoppedByLimit");
   });
 
   it("records one heartbeat step per turn start, under one id", async () => {

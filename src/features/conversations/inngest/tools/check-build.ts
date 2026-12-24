@@ -5,15 +5,19 @@ import { createTool } from "@inngest/agent-kit";
 import { SandboxError } from "e2b";
 
 import {
+  APP_NOT_OPENING,
   BUILD_CHECK_UNFINISHED,
   BUILD_NOT_CHECKED,
   BUILD_VERIFIED,
   STATIC_CHECKS_FAILED,
   STATIC_CHECKS_PASSED,
+  toolResultError,
   buildPathIndex,
 } from "@/features/conversations/agent-steps";
+import { FILES_ONLY_SCOPE, builtScope, scopeLines } from "@/features/conversations/build-check-scope";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { redact } from "@/features/integrations/server/env/stream-redactor";
+import { type OpenedApp, openApp } from "@/features/sandbox-preview/server/open-app";
 import {
   MAX_LIVE_SANDBOXES,
   type ProjectFile,
@@ -50,6 +54,7 @@ import {
 import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
 import { convex } from "@/lib/convex-client";
 
+import { bannedStyles, bannedStylesWarning } from "./banned-styles";
 import { brokenImagesWarning, brokenRemoteImages, remoteImageUrls } from "./remote-images";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -61,6 +66,8 @@ interface CheckBuildToolOptions {
   internalKey: string;
   /** Project owner; finds their running preview sandbox to build in (#465). */
   ownerId?: string;
+  /** All the user wrote for a new app, to warn about a banned look; null for an app that was there before. */
+  userWords?: () => string | null;
 }
 
 /** Install, type check and build together must finish within this; swarm projects build in 115-130 s. */
@@ -147,6 +154,10 @@ type BuildJob = {
   /** Advisory findings appended to a passing result (#333). */
   notes: string;
   framework: Framework;
+  /** Also open the built app (`openApp`). */
+  open: boolean;
+  /** The project has variables; the check runs without them. */
+  hasEnvVars: boolean;
 };
 
 /** The step budget ran out; reported as an unfinished check. */
@@ -210,7 +221,7 @@ const unfinished = (error: unknown, secrets: readonly string[] | null = [], { pa
 };
 
 const notBuilt = (reason: string) =>
-  `${STATIC_CHECKS_PASSED}\n${reason}, so the type check and build did not run. ` +
+  `${STATIC_CHECKS_PASSED}\n${scopeLines(FILES_ONLY_SCOPE)}\n${reason}, so the type check and build did not run. ` +
   "Say in Notes that the build was not verified.";
 
 /**
@@ -225,15 +236,25 @@ export const buildCommand = (framework: Framework, paths: Set<string>) => {
   return [tsconfig && `npx tsc --noEmit -p ${tsconfig}`, "npx vite build"].filter(Boolean).join(" && ");
 };
 
+/** Whether a build command also type checks: tsc does, and `next build` in a TypeScript project not told to skip it. */
+const checksTypes = (command: string, files: ProjectFile[], paths: Set<string>) =>
+  /\btsc\b/.test(command) ||
+  (/\bnext build\b/.test(command) && paths.has("tsconfig.json") &&
+    !files.some(({ path, content }) => /^next\.config\./.test(path) && content.includes("ignoreBuildErrors")));
+
+/** What the built app did when it was opened, as the result tells the agent: a failure's body, or a note. Output redacted. */
+const openedAppText = ({ reason = "", details }: OpenedApp, dir: string, secrets: readonly string[] | null) =>
+  reason + (details ? `\n${failureOutput({ exitCode: 1, stdout: "", stderr: details }, dir, secrets, "vite")}` : "");
+
 /**
- * Writes the files to `dir`, then runs `npm install` and the build there,
- * within CHECK_TIMEOUT_MS and the step deadline. Returns the tool result for
+ * Writes the files to `dir`, then runs `npm install` and the build there and
+ * opens the built app, within CHECK_TIMEOUT_MS and the step deadline. Returns the tool result for
  * a finished check; throws on sandbox failures and timeouts.
  */
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, open, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -253,15 +274,24 @@ const buildIn = async (
     return `Error: npm install failed. Fix package.json, then call checkBuild again:\n${failureOutput(install, dir, secrets, framework)}`;
   }
 
-  const build = await run(sandbox, buildCommand(framework, paths), timeLeft(), dir);
+  const command = buildCommand(framework, paths);
+  const build = await run(sandbox, command, timeLeft(), dir);
   if (build.exitCode !== 0) {
     return `Error: Build failed. Fix these errors, then call checkBuild again:\n${failureOutput(build, dir, secrets, framework)}`;
   }
 
+  const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now() }) : null;
+  if (app?.cutShort) await killBuildProcesses(sandbox, dir);
+  if (app?.failed) return `${APP_NOT_OPENING}. Fix this, then call checkBuild again:\n${openedAppText(app, dir, secrets)}`;
+  const appNote = app?.reason
+    ? `\nNote on opening the app (this does not fail the check; the cause can be a missing environment variable, an outside service or the check itself, so change code only when it is clearly at fault): ${openedAppText(app, dir, secrets)}`
+    : "";
+  const scope = builtScope({ types: checksTypes(command, files, paths), opened: app?.opened ?? null, hasEnvVars });
+
   const broken = await brokenImages;
   // One pass over all the URLs (none holds a newline), and the warning's own text left as it is.
   const warning = broken.length > 0 ? brokenImagesWarning(redact(broken.join("\n"), secrets).split("\n")) : "";
-  return `${BUILD_VERIFIED}\nDependencies installed, and the type check and production build passed.` + notes + warning;
+  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + notes + warning;
 };
 
 /** How long a project's check skips its warm preview after the warm build timed out. */
@@ -490,12 +520,16 @@ type CheckOptions = {
   secrets?: readonly string[] | null;
   /** Finish by this time (epoch ms) when it is sooner than the step's own budget, e.g. a caller's invoke timeout. */
   deadline?: number;
+  /** False builds without opening the app, for a project that is not whole yet. */
+  open?: boolean;
+  /** The project has environment variables, or may have: a page that fails without them is no error. */
+  hasEnvVars?: boolean;
 };
 
 /**
- * Static checks, then `npm install` and the Vite or Next.js build: in the
- * given `sandbox`, else the owner's running preview sandbox when there is one,
- * else a throwaway sandbox. Returns the tool result, with `secrets` redacted from the raw
+ * Static checks, then `npm install`, the Vite or Next.js build and a look at the built app: in the
+ * given `sandbox`, else the owner's running preview sandbox when there is one (which
+ * only builds), else a throwaway sandbox. Returns the tool result, with `secrets` redacted from the raw
  * output before it is trimmed: a passing summary, or an "Error: ..." message
  * the agent can act on. Never throws.
  *
@@ -512,6 +546,8 @@ export const checkProjectBuild = async ({
   sourceDir,
   secrets = [],
   deadline = Infinity,
+  open = true,
+  hasEnvVars = false,
 }: CheckOptions): Promise<string> => {
   const problems = [
     ...missingReferencedFiles(files),
@@ -530,10 +566,14 @@ export const checkProjectBuild = async ({
     : "";
   const framework = projectFramework(files, paths);
   if (!framework) {
-    return `${BUILD_NOT_CHECKED}\nStatic checks passed. checkBuild only builds Vite and Next.js projects, so this one was not built.` + notes;
+    return `${BUILD_NOT_CHECKED}\n${scopeLines(FILES_ONLY_SCOPE)}\nStatic checks passed. checkBuild only builds Vite and Next.js projects, so this one was not built.` + notes;
   }
 
-  const job: BuildJob = { files, paths, deadline: Math.min(Date.now() + STEP_BUDGET_MS, deadline), secrets, notes, framework };
+  const job: BuildJob = {
+    files, paths, deadline: Math.min(Date.now() + STEP_BUDGET_MS, deadline), secrets, notes, framework, open,
+    // The project's own .env files are kept out of every check too.
+    hasEnvVars: hasEnvVars || [...paths].some((path) => /\.env/i.test(path) && isSecretPath(path)),
+  };
   if (suppliedSandbox) {
     // Snapshot files must stay inside this check's directory.
     if (!files.every(({ path }) => isSafeProjectPath(path))) {
@@ -576,7 +616,8 @@ export const checkProjectBuild = async ({
   const warmPreview = framework === "next" || framework === "tanstack-start" ? undefined : preview;
   if (warmPreview) {
     if (!warmWasSlow(warmPreview.projectId)) {
-      const warm = await checkInWarmSandbox(pool, warmPreview, job);
+      // Not opened here: whether a browser fits in memory beside the user's dev server is unknown.
+      const warm = await checkInWarmSandbox(pool, warmPreview, { ...job, open: false });
       if (warm) return warm;
     }
     if (job.deadline - Date.now() < MIN_COLD_BUILD_MS) {
@@ -613,12 +654,13 @@ export const createCheckBuildTool = ({
   projectId,
   internalKey,
   ownerId,
+  userWords,
 }: CheckBuildToolOptions) => {
   return createTool({
     name: "checkBuild",
     description:
-      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox. " +
-      "Call it once before the final summary when files changed. Returns the errors to fix, or a passing result.",
+      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the first page of the built app. " +
+      "Call it once before the final summary when files changed. Returns the errors to fix, or a passing result that lists what was checked and what was not.",
     parameters: z.object({}),
     handler: async (_params, { step: toolStep }) => {
       // Null until resolved, so a failure before then hides the error's text too.
@@ -654,7 +696,7 @@ export const createCheckBuildTool = ({
             if (typeof row.content === "string") files.push({ path, content: row.content });
           }
 
-          return await checkProjectBuild({
+          const result = await checkProjectBuild({
             // Names stay in `paths` for the static checks; no sandbox gets a secret file's content.
             files: withoutSecretFiles(files),
             paths,
@@ -664,7 +706,14 @@ export const createCheckBuildTool = ({
             // The preview's sandbox has these variables in .env, where install
             // scripts and vite.config could read them into the output.
             preview: ownerId && envVars?.length === 0 ? { projectId, ownerId } : undefined,
+            hasEnvVars: envVars?.length !== 0,
           });
+          // A failed check has errors to fix first; its next passing one brings the warning.
+          const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
+          const banned = words === null ? [] : bannedStyles(withoutSecretFiles(files), words);
+          if (!banned.length) return result;
+          // With secrets that could not be read, no line of the project's files is shown.
+          return result + (secrets ? redact(bannedStylesWarning(banned), secrets) : "");
         });
       } catch (error) {
         return unfinished(error, secrets);

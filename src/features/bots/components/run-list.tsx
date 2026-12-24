@@ -124,7 +124,7 @@ export const RunRow = ({ run }: { run: Run }) => {
             {run.trigger === "schedule" && (
               <span className="inline-flex shrink-0 items-center gap-1">
                 <CalendarClockIcon aria-hidden="true" className="size-3" />
-                Scheduled
+                {run.suggests ? "Looked around" : "Scheduled"}
               </span>
             )}
             {run.trigger === "event" && (

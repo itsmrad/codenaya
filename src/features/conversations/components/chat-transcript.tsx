@@ -33,7 +33,7 @@ export interface PendingMessage {
   imageUrls: string[];
   elements?: SelectedElement[];
   userCount: number;
-  /** Sent during a run: it shows in the queue, not in the chat. */
+  /** Sent during a run or an import: it shows in the queue, not in the chat. */
   waits?: boolean;
 }
 
