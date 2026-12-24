@@ -35,7 +35,7 @@ export const PreviewBuilding = ({ projectId, steps, fixing = false }: { projectI
         </div>
         <ul
           aria-label="Files written so far"
-          className="grid min-w-0 grid-cols-[repeat(2,minmax(0,auto))] justify-start gap-x-7 gap-y-1 font-mono text-[13px] leading-[22px] text-foreground empty:hidden @2xl:max-w-[45%] @2xl:pt-2.5"
+          className="grid min-w-0 grid-cols-[repeat(2,minmax(0,auto))] justify-start gap-x-7 gap-y-1 font-mono text-[13px] leading-[22px] text-foreground @2xl:max-w-[45%] @2xl:pt-2.5"
         >
           {paths.slice(0, FILE_LIMIT).map((path) => (
             <li
