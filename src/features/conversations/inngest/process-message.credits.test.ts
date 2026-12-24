@@ -214,6 +214,53 @@ describe("processMessage credit limit", () => {
   });
 });
 
+describe("the project's limit for one run", () => {
+  const inference = { ...toolCall("listFiles"), usage: { prompt_tokens: 1_000, completion_tokens: 1_000 } }; // $0.02 = 3 credits
+  const reply = () => mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
+  const given = (runCreditLimit: number, ledger: () => number) => mocks.query.mockImplementation(async (ref) => {
+    const name = getFunctionName(ref);
+    if (name === "system:getProjectById") return { ownerId: "user_1", runCreditLimit };
+    if (name === "system:getConversationById") return { title: "Existing chat" };
+    if (name === "credits:runCreditsForServer") return ledger();
+    return QUERIES[name]?.();
+  });
+
+  it("ends the run with a summary and says so, where credits aren't enforced too", async () => {
+    given(6, () => 3 * usageRecords().length);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: inference }, { data: inference }, { data: text("Half of it.") },
+    ]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(outcome.inferenceBodies).toHaveLength(3);
+    expect(JSON.stringify(outcome.inferenceBodies.at(-1))).toContain("limit for one run (credits: 6)");
+    expect(reply()).toMatchObject({ ending: "run_limit", stoppedByLimit: true });
+    expect(reply().content).toContain("Half of it.\n\nThis run stopped because it reached this project's limit for one run (credits: 6).");
+    expect(reply().content).not.toContain("ran out of credits");
+    expect(reply()).not.toHaveProperty("outcome");
+  });
+
+  it("counts what the helpers used, from the run's ledger", async () => {
+    given(50, () => 60);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: inference }, { data: text("Half of it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(reply()).toHaveProperty("ending", "run_limit");
+  });
+
+  it("holds while the ledger can't be read", async () => {
+    given(3, () => { throw new Error("Convex down"); });
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: inference }, { data: text("Half of it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(reply()).toHaveProperty("ending", "run_limit");
+  });
+
+  it("leaves a run below it alone", async () => {
+    given(50, () => 3);
+    await drive({ modelId: "x-ai/grok-4.7" }, [{ data: inference }, { data: text("All of it.") }]);
+    expect(reply()).toMatchObject({ content: "All of it." });
+    expect(reply()).not.toHaveProperty("ending");
+  });
+});
+
 describe("execution admission", () => {
   it("refuses the project owner's hold at run start, before inference, with enforcement off", async () => {
     mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"

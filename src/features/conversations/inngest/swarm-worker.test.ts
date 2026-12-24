@@ -128,6 +128,44 @@ describe("swarmWorker", () => {
     }
   });
 
+  describe("the limit of the whole run", () => {
+    const spent = (credits: () => number) => {
+      const other = mocks.query.getMockImplementation()!;
+      mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "credits:runCreditsForServer" ? credits() : other(ref));
+    };
+
+    it("makes no model call once the others have used it up", async () => {
+      spent(() => 50);
+      const outcome = await run([], { runCreditLimit: 50 });
+      expect(outcome.inferenceBodies).toEqual([]);
+      expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringContaining("limit for one run (credits: 50)") });
+      expect(mutationArgs("agentTasks:finishTask")).toHaveLength(1);
+    });
+
+    it("sums up when the run reaches it", async () => {
+      spent(() => mutationArgs("credits:recordRunUsage").length ? 50 : 10);
+      const outcome = await run([{ data: toolCall("listFiles") }, { data: text("Half of it.") }], { runCreditLimit: 50 });
+      expect(outcome.inferenceBodies).toHaveLength(2);
+      expect(JSON.stringify(outcome.inferenceBodies.at(-1))).toContain("limit for one run (credits: 50)");
+      expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringContaining("Half of it.") });
+    });
+
+    it("is passed on to a sub-orchestrator's own workers", async () => {
+      MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role: "sub-orchestrator" });
+      MUTATIONS["agentTasks:createTasks"] = ({ tasks }) => (tasks as unknown[]).map((_, i) => `child_${i}`);
+      spent(() => 1);
+      const plan = { tasks: ["a", "b"].map((id) => ({ id, title: id, brief: `Build ${id}.`, ownedPaths: [`src/pages/${id}.tsx`] })) };
+      const done = { status: "done", summary: "Built it.", writtenPaths: ["src/pages/a.tsx"] };
+      try {
+        const outcome = await run([{ data: toolCall("delegateTasks", plan) }, { data: text("Built it.") }], { runCreditLimit: 50 }, [done, done]);
+        expect((outcome.invocations as Array<{ payload: { data: object } }>).map(({ payload }) => payload.data))
+          .toEqual([expect.objectContaining({ runCreditLimit: 50 }), expect.objectContaining({ runCreditLimit: 50 })]);
+      } finally {
+        MUTATIONS["agentTasks:startTask"] = () => TASK;
+      }
+    });
+  });
+
   it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
     const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
 

@@ -106,6 +106,7 @@ interface Row {
   /** Replies from before `ending` was stored don't tell this one. */
   newOnly?: true;
 }
+const LIMIT_REPLY = "This run stopped because it reached this project's limit for one run (credits: 50).";
 const rows: Row[] = [
   { name: "stopped", status: "cancelled", content: "", says: "This run was stopped.", button: "Try again" },
   { name: "crashed", ending: "error", content: AGENT_FAILURE_MESSAGE, says: "Something went wrong", button: "Try again" },
@@ -117,6 +118,7 @@ const rows: Row[] = [
   { name: "cut off", ending: "cut_off", content: "I was abo", says: "cut off", button: "Try again", keeps: "I was abo", newOnly: true },
   { name: "no credits to start", ending: "credits", content: refusedRunReply(noCredits), says: noCredits, button: "Get credits", href: "/settings/billing" },
   { name: "credits ran out", ending: "credits", content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}`, says: OUT_OF_CREDITS_REPLY, button: "Get credits", href: "/settings/billing", keeps: "Half of it." },
+  { name: "its own limit reached", ending: "run_limit", content: `Half of it.\n\n${LIMIT_REPLY}`, says: LIMIT_REPLY, button: "Continue", keeps: "Half of it.", newOnly: true },
   { name: "on hold", ending: "account", content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), says: PLATFORM_UNAVAILABLE_MESSAGE, button: "Open billing", href: "/settings/billing" },
   { name: "own key", ending: "key", content: keyFailureMessage("Your Work key was rejected by the provider."), says: "Your Work key was rejected by the provider. Your request was not sent", button: "Open AI providers", href: "/settings/ai-providers" },
   { name: "the platform's key", ending: "key", content: AI_NOT_CONFIGURED_MESSAGE, says: AI_NOT_CONFIGURED_MESSAGE, button: "Open AI providers", href: "/settings/ai-providers" },

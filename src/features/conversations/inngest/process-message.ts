@@ -150,6 +150,7 @@ import {
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
 import { splitSuggestions } from '../suggestions';
+import { createRunCap } from './lib/run-cap';
 import { createSupervision } from './lib/supervise';
 import { SWARM_DELEGATE_AGENT_NAME, swarmRequest, swarmRun } from './lib/swarm-run';
 
@@ -287,7 +288,8 @@ export const processMessage = inngest.createFunction(
       }
       // A failed read throws: a supervised run must never start unsupervised.
       const project = policy ? null : await convex.query(api.system.getProjectById, { internalKey, projectId });
-      return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}) };
+      return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}),
+        ...(project?.runCreditLimit ? { runCreditLimit: project.runCreditLimit } : {}) };
     });
     let admittedLimit: number | null = null;
     if (limited) {
@@ -354,9 +356,18 @@ export const processMessage = inngest.createFunction(
     let codingCostUsd = 0;
     let codingTokens = 0;
     const tokenLimit = policyTokenLimit(policy, runModel.metering.source);
-    const outOfCredits = () =>
-      (creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit) || codingTokens >= tokenLimit;
-    const limitTexts = policyLimitTexts(policy, creditLimit) ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
+    // Fixed at the start, so a change of the setting doesn't reach a run under way.
+    const runCap = createRunCap({
+      internalKey, messageId, source: runModel.metering.source,
+      limit: (budget as { runCreditLimit?: number } | null)?.runCreditLimit,
+    });
+    const balanceUsed = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;
+    const capReached = () => runCap.reached(creditsForCost(codingCostUsd));
+    const outOfCredits = () => balanceUsed() || capReached() || codingTokens >= tokenLimit;
+    // Without credits a new run can't start, so that is the one to tell.
+    const stoppedByCap = () => capReached() && !balanceUsed();
+    const limitTexts = () => stoppedByCap() ? runCap.texts
+      : policyLimitTexts(policy, creditLimit) ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
     const runKey = runModel.key;
@@ -423,9 +434,9 @@ export const processMessage = inngest.createFunction(
     const callOf = () => modelRequest?.pricing && {
       source: runModel.metering.source, before: { ...usage }, ...estimateCall(modelRequest.body, modelRequest.pricing, cachedTokens),
     };
-    const sendUsage = (id: string) => {
+    const sendUsage = async (id: string) => {
       const totals = { ...usage };
-      return step.run(id, async () => {
+      runCap.note(await step.run(id, async () => {
         try {
           await convex.mutation(api.credits.recordRunUsage, {
             internalKey,
@@ -437,7 +448,8 @@ export const processMessage = inngest.createFunction(
         } catch (error) {
           console.error("[credits] failed to record run usage", error);
         }
-      });
+        return await runCap.read();
+      }));
     };
     const recordUsage = async (raw: string | undefined, pricing: ModelPricing | undefined) => {
       const tokens = usageOfResponse(raw);
@@ -791,7 +803,7 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -1061,7 +1073,7 @@ export const processMessage = inngest.createFunction(
           }
           const trimmed = trimFileHistory([...earlierTurns, ...withSteers(turns)]);
           const { stuck } = loopGuard;
-          const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
+          const summaryNote = creditStopped ? limitTexts().note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
           const nudge =
             agent.name === SUMMARY_AGENT_NAME
               ? summaryNote
@@ -1347,14 +1359,14 @@ export const processMessage = inngest.createFunction(
     // A refused repair leaves the build unverified; the reply says why.
     const limitReached = creditStopped || outOfCredits();
     const refusal = limitReached || verified ? undefined : gate.refusal();
-    const stopNote = limitReached ? limitTexts.reply : refusal;
+    const stopNote = limitReached ? limitTexts().reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
     // Only says why, what most needs doing first. A stuck run has its own card.
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined
       : noAnswer ? "error"
-      : limitReached ? "credits"
+      : limitReached ? (stoppedByCap() ? "run_limit" : "credits")
       : refusal ? refusalEnding(refusal)
       : lastResult?.agentName === SUMMARY_AGENT_NAME ? "step_limit"
       : hitOutputLimit(lastResult?.raw) ? "cut_off"

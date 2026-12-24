@@ -87,6 +87,18 @@ export const getRunCredits = query({
   },
 });
 
+/** What a run was charged so far, its helpers included, for the project's limit per run. */
+export const runCreditsForServer = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.number(),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    const project = message && (await ctx.db.get("projects", message.projectId));
+    return project ? ((await creditsOfRun(ctx, messageId, project.ownerId)) ?? 0) : 0;
+  },
+});
+
 /** `userId`'s account, for the send routes' credit check. */
 export const getForServer = query({
   args: { internalKey: v.string(), userId: v.string() },

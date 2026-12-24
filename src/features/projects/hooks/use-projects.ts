@@ -75,6 +75,10 @@ export const useUpdateProjectInstructions = () => {
   return useMutation(api.projects.updateInstructions);
 };
 
+export const useSetRunCreditLimit = () => {
+  return useMutation(api.projects.setRunCreditLimit);
+};
+
 export const useUpdateProjectTheme = () => {
   return useMutation(api.projects.updateTheme);
 };
