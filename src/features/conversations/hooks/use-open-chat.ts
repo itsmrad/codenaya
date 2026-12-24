@@ -18,7 +18,9 @@ export const useOpenChat = (projectId: Id<"projects">) => {
   const conversations = useConversations(projectId);
 
   const ownConversationId = conversations?.[0]?._id ?? null;
-  const activeConversationId = selectedConversationId ?? ownConversationId;
+  // Null once it is deleted, here or in another tab. One put away stays open.
+  const selected = useConversation(selectedConversationId);
+  const activeConversationId = (selected === null ? null : selectedConversationId) ?? ownConversationId;
 
   const activeConversation = useConversation(activeConversationId);
   // Opened from the bots page, to read what the bot answered (ADR 0017).

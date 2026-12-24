@@ -183,8 +183,12 @@ export const deleteBatch = internalMutation({
           .query("runQuestions")
           .withIndex("by_messageId_and_invocationId", (q) => q.eq("messageId", messageId)));
         await deleteRows(ctx, "runQuestions", questions.rows);
-        if (tasks.more || questions.more) unfinished.add(messageId);
-        return [...tasks.rows, ...questions.rows].reduce((bytes, row) => bytes + getConvexSize(row), 0);
+        const reports = await readBatch(ctx.db
+          .query("runReports")
+          .withIndex("by_messageId_and_kind", (q) => q.eq("messageId", messageId)));
+        await deleteRows(ctx, "runReports", reports.rows);
+        if (tasks.more || questions.more || reports.more) unfinished.add(messageId);
+        return [...tasks.rows, ...questions.rows, ...reports.rows].reduce((bytes, row) => bytes + getConvexSize(row), 0);
       },
     );
     const messages = rows.filter(({ _id }) => !unfinished.has(_id));

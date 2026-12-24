@@ -54,6 +54,8 @@ const question = (ctx: MutationCtx, conversationId: Id<"conversations">, message
     projectId, conversationId, messageId, ownerId: ALICE, invocationId: "call", question: "Which one?",
     options: [], status: "expired", expiresAt: 0,
   });
+const report = (ctx: MutationCtx, messageId: Id<"messages">, kind?: "review") =>
+  ctx.db.insert("runReports", { projectId, messageId, kind, startedAt: 0 });
 const picture = () =>
   t.run(async (ctx) => {
     const storageId = await ctx.storage.store(new Blob(["png"]));
@@ -161,6 +163,8 @@ describe("a deleted chat", () => {
           await task(ctx, id, "a");
           await task(ctx, id, "b");
           await question(ctx, chat, id);
+          await report(ctx, id);
+          await report(ctx, id, "review");
         }
       }
       await wait(ctx, chat, 1);
@@ -168,7 +172,7 @@ describe("a deleted chat", () => {
       const reply = await message(ctx, other, { role: "assistant", status: "completed" });
       const elsewhere = await ctx.db.insert("projects", { name: "Second", ownerId: ALICE, updatedAt: 1 });
       return [
-        reply, await message(ctx, other), await task(ctx, reply, "a"), await question(ctx, other, reply),
+        reply, await message(ctx, other), await task(ctx, reply, "a"), await question(ctx, other, reply), await report(ctx, reply),
         await wait(ctx, other, 2), other, await message(ctx, await newChat(ctx, elsewhere), {}, elsewhere),
       ];
     });
@@ -192,6 +196,7 @@ describe("a deleted chat", () => {
     expect(await count("messages")).toBe(3);
     expect(await count("agentTasks")).toBe(1);
     expect(await count("runQuestions")).toBe(1);
+    expect(await count("runReports")).toBe(1);
     expect(await t.run(async (ctx) => await Promise.all(kept.map((id) => ctx.db.get(id))))).not.toContain(null);
     expect(await remove()).toBe(0);
   });

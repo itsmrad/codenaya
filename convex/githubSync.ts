@@ -111,7 +111,7 @@ const MAX_MODEL_LOOKBACK = 20;
 
 /**
  * What an automatic fix goes by: the runs since the last sync, whether one is
- * going, and the owner's newest chat with the model it last used.
+ * going, and the owner's newest chat that is not put away, with the model it last used.
  */
 export const fixContext = query({
   args: { internalKey: v.string(), projectId: v.id("projects") },
@@ -129,7 +129,8 @@ export const fixContext = query({
       : { runs: [] };
     const conversation = await ctx.db
       .query("conversations")
-      .withIndex("by_projectId_and_botId", (q) => q.eq("projectId", projectId).eq("botId", undefined))
+      .withIndex("by_projectId_and_botId_and_archivedAt", (q) =>
+        q.eq("projectId", projectId).eq("botId", undefined).eq("archivedAt", undefined))
       .order("desc")
       .first();
     const messages = conversation
