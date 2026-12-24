@@ -17,6 +17,7 @@ vi.mock("@/features/skills/hooks/use-skills", () => ({
 }));
 vi.mock("@/components/file-type-icon", () => ({ FileTypeIcon: () => null }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
+vi.mock("./supervision-picker", () => ({ SupervisionPicker: () => null }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 const DRAFT = chatDraftKey("p1", "c1");
