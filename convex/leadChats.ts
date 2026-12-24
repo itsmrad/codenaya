@@ -88,7 +88,7 @@ async function leadOf(ctx: QueryCtx, messageId: Id<"messages">) {
   const reply = await ctx.db.get("messages", messageId);
   if (reply?.status !== "processing") return null;
   const conversation = await ctx.db.get("conversations", reply.conversationId);
-  return conversation?.lead ? { conversation, lead: conversation.lead } : null;
+  return conversation?.lead ? { reply, conversation, lead: conversation.lead } : null;
 }
 
 /** What the lead's agent reads: its limit and each chat, with the start of its latest reply. Null in any other chat. */
@@ -126,7 +126,7 @@ export const startChat = mutation({
     if (detectCredential(`${title}\n${task}`).detected) return { refused: "The task holds something that looks like a password or key. Name the environment variable instead." };
     const found = await leadOf(ctx, messageId);
     if (!found) return { refused: "This chat can't start other chats, or its run has ended." };
-    const { conversation: { _id: leadId, projectId }, lead } = found;
+    const { reply: { runModel }, conversation: { _id: leadId, projectId }, lead } = found;
 
     const before = await ctx.db
       .query("conversations")
@@ -144,6 +144,8 @@ export const startChat = mutation({
     });
     await ctx.db.insert("queuedMessages", {
       projectId, conversationId, content: task, version: 0,
+      // The model the user picked for the lead, so a run on their own key stays on it.
+      ...(runModel ? { model: { modelId: runModel.modelId, ...(runModel.keyId ? { keyId: runModel.keyId } : {}) } } : {}),
       // After everything the user sent before, and after the lead's earlier tasks.
       position: Math.max(Date.now(), ...waiting.map(({ position }) => position + 1)),
     });

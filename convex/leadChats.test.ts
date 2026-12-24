@@ -114,3 +114,9 @@ test("a message to a lead always runs read-only, and never starts a goal", async
   if (!("messageId" in sent)) throw new Error("not started");
   expect(await t.run((ctx) => ctx.db.get("messages", sent.messageId))).toMatchObject({ mode: "plan" });
 });
+
+test("a started chat runs on the lead's model", async () => {
+  await t.run((ctx) => ctx.db.patch("messages", messageId, { runModel: { modelId: "m", label: "M" } }));
+  await started("Page");
+  expect(await queued()).toMatchObject([{ model: { modelId: "m" } }]);
+});
