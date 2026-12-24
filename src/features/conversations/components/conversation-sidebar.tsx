@@ -5,11 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from "@/components/ai-elements/conversation";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
@@ -28,7 +23,6 @@ import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
 import { BRAND_FILE } from "@/features/templates/make-it-mine";
 import { useProject } from "@/features/projects/hooks/use-projects";
-import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-menu";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
@@ -60,13 +54,11 @@ import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
 import { ChatNotices } from "./chat-notices";
+import { ChatTranscript, type PendingMessage } from "./chat-transcript";
 import { RunRow, SendFailureRow } from "./composer-tray";
 import { MessageQueueList } from "./message-queue-list";
 import type { ComposerMode } from "./plan-mode-toggle";
-import {
-  type MessageMode,
-  diagnoseStuckMessage,
-} from "../plan-mode";
+import type { MessageMode } from "../plan-mode";
 import type { AgentModelChoice } from "../agent-models";
 import {
   CREDENTIAL_FAILURE,
@@ -76,9 +68,7 @@ import {
   type SendFailure,
   sendFailure,
 } from "../send-failure";
-import { buildPathIndex, stuckFilePath } from "../agent-steps";
-import { AssistantMessage, UserMessage } from "./chat-message";
-import { parseSuggestion, type SuggestionAction } from "../suggestions";
+import { buildPathIndex } from "../agent-steps";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
@@ -88,13 +78,6 @@ import {
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
-import { useProjectNotes } from "@/features/projects/hooks/use-project-notes";
-import { type NoteDraft, ProjectNoteDialog } from "@/features/projects/components/project-notes";
-import {
-  dismissNoteProposal,
-  isNoteProposalDismissed,
-} from "@/features/projects/utils/note-proposals";
-import { looksLikeLastingPreference } from "@/features/projects/notes";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
 
@@ -121,31 +104,8 @@ export const ConversationSidebar = ({
   actionsInSheet = false,
 }: ConversationSidebarProps) => {
   const { openIntegrations } = useProjectIntegrations();
-  // A next-step chip's IDE action; false when this page doesn't offer it, so
-  // the chip fills the composer instead.
-  const runSuggestionAction = (action: SuggestionAction) => {
-    if (action.kind === "connect") {
-      // shortcut: opens the dialog without the provider picked; use
-      // CONNECTORS' integrationLink once its ?integrations= handling lands,
-      // keeping the other query params (engine).
-      openIntegrations();
-      return true;
-    }
-    const run = useCommandPalette.getState().commands[action.kind];
-    run?.();
-    return Boolean(run);
-  };
   const [agentModel, setAgentModel] = useAgentModel();
-  const skillNames = useEnabledSkillNames(projectId);
   const uploadImages = useUploadChatImages(projectId);
-  // null: an older backend without notes, so the actions stay hidden (#630).
-  const notes = useProjectNotes(projectId);
-  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
-  const [dismissedProposalId, setDismissedProposalId] = useState<string | null>(null);
-  const dismissProposal = (messageId: string) => {
-    dismissNoteProposal(projectId, messageId);
-    setDismissedProposalId(messageId);
-  };
   const [chosenMode, setMode] = useState<ComposerMode>("build");
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build.
@@ -217,14 +177,7 @@ export const ConversationSidebar = ({
 
   // The message being sent shows at once, until its saved copy arrives; the
   // request saves it only after a few server round-trips.
-  const [pending, setPending] = useState<{
-    text: string;
-    imageUrls: string[];
-    elements?: SelectedElement[];
-    userCount: number;
-    /** Sent during a run: it shows in the queue, not in the chat. */
-    waits?: boolean;
-  } | null>(null);
+  const [pending, setPending] = useState<PendingMessage | null>(null);
   // Why the last message was not sent, shown in the conversation it was for.
   const [failure, setFailure] = useState<
     (SendFailure & { conversationId: Id<"conversations"> | null }) | null
@@ -624,17 +577,6 @@ export const ConversationSidebar = ({
     }
   };
 
-  const addedTo = (replyId: Id<"messages">) => {
-    const added = allMessages?.filter(({ steeredInto }) => steeredInto === replyId);
-    return added?.length
-      ? added.map(({ _id, _creationTime, content, imageUrls, elements }) => ({
-          id: _id,
-          at: _creationTime,
-          node: <UserMessage content={content} imageUrls={imageUrls} elements={elements} skillNames={skillNames} />,
-        }))
-      : undefined;
-  };
-
   return (
     <>
       <PastConversationsDialog
@@ -704,107 +646,42 @@ export const ConversationSidebar = ({
             </Button>
           </div>
         </div>
-        {isEmpty && starters && !pending ? (
-          <ChatEmptyState
-            starters={starters}
-            onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
-          >
-            {idOfPath.has(BRAND_FILE) && (
-              <MakeItMineCard
-                idOfPath={idOfPath}
-                onDescribe={(prompt) => void handleSubmit({ text: prompt, files: [] })}
-              />
-            )}
-          </ChatEmptyState>
-        ) : (
-        <Conversation className="flex-1">
-          <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
-            {conversationMessages?.map((message, messageIndex) =>
-              message.role === "user" ? (
-                <UserMessage
-                  key={message._id}
-                  content={message.content}
-                  imageUrls={message.imageUrls}
-                  elements={message.elements}
-                  skillNames={skillNames}
-                  // The saved copy of the pending message replaces it in place.
-                  animate={Boolean(history && !history.messageIds.has(message._id)) && !pending}
-                  onRemember={
-                    notes
-                      ? () => {
-                          setNoteDraft({ text: message.content.trim() });
-                          dismissProposal(message._id);
-                        }
-                      : undefined
-                  }
-                  onDismissProposal={
-                    notes &&
-                    messageIndex === conversationMessages.length - 2 &&
-                    (conversationMessages[messageIndex + 1].status ?? "completed") === "completed" &&
-                    dismissedProposalId !== message._id &&
-                    !isNoteProposalDismissed(projectId, message._id) &&
-                    looksLikeLastingPreference(message.content, messageIndex > 0) &&
-                    !notes.some((note) => note.text === message.content.trim())
-                      ? () => dismissProposal(message._id)
-                      : undefined
-                  }
-                />
-              ) : (
-                <AssistantMessage
-                  key={message._id}
-                  message={message}
-                  added={addedTo(message._id)}
-                  isLast={messageIndex === conversationMessages.length - 1}
-                  pathOf={pathOf}
-                  onOpenFile={handleOpenFile}
-                  onRetry={() => resend.onRetry(message)}
-                  onBuildPlan={async (build) => {
-                    setMode("build");
-                    return (await sendMessage(build)) === "sent";
-                  }}
-                  stuckRetry={message.stuck && resend.stuckRetry(message)}
-                  onSuggestion={(line) => {
-                    const { label, action } = parseSuggestion(line);
-                    if (action && runSuggestionAction(action)) return;
-                    appendChatDraftText(draftKey, label);
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
-                  onDiagnose={() => {
-                    if (!message.stuck) return;
-                    setMode("plan");
-                    // Added after any draft, not over it, then focused to review and send.
-                    appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
-                  checkpointId={
-                    checkpoints && (checkpointByMessage.get(message._id)?._id ?? null)
-                  }
-                  revertDisabled={isProcessing}
-                  onRestore={
-                    checkpointByMessage.has(message._id) && !isProcessing
-                      ? () => setRestoreTarget(checkpointByMessage.get(message._id)!)
-                      : undefined
-                  }
-                />
-              ),
-            )}
-            {pending && !pending.waits && userCount <= pending.userCount && (
-              <UserMessage
-                content={pending.text}
-                imageUrls={pending.imageUrls}
-                elements={pending.elements}
-                skillNames={skillNames}
-                animate
-              />
-            )}
-          </ConversationContent>
-          <ConversationScrollButton
-            aria-label="Scroll to bottom"
-            className="bottom-3 size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90"
-          />
-        </Conversation>
-        )}
-        <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
+        <ChatTranscript
+          projectId={projectId}
+          conversationId={activeConversationId}
+          panelRef={panelRef}
+          draftKey={draftKey}
+          messages={conversationMessages}
+          history={history?.messageIds}
+          pending={pending}
+          userCount={userCount}
+          emptyState={
+            isEmpty && starters && !pending && (
+              <ChatEmptyState
+                starters={starters}
+                onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
+              >
+                {idOfPath.has(BRAND_FILE) && (
+                  <MakeItMineCard
+                    idOfPath={idOfPath}
+                    onDescribe={(prompt) => void handleSubmit({ text: prompt, files: [] })}
+                  />
+                )}
+              </ChatEmptyState>
+            )
+          }
+          running={isProcessing}
+          checkpoints={checkpoints && checkpointByMessage}
+          onRestore={setRestoreTarget}
+          pathOf={pathOf}
+          onOpenFile={handleOpenFile}
+          resend={resend}
+          onBuildPlan={async (build) => {
+            setMode("build");
+            return (await sendMessage(build)) === "sent";
+          }}
+          onPlanMode={() => setMode("plan")}
+        />
         <ChatComposer
           projectId={projectId}
           conversationId={showingPendingNew ? null : activeConversationId}
