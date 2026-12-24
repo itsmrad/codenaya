@@ -39,7 +39,7 @@ describe("reconnect credentials in place", () => {
     await alice.mutation(api.system.updateUserConnectionCredential, args);
     const connection = await alice.run((ctx) => ctx.db.get(link.userConnectionId));
     expect(connection).toMatchObject({
-      status: "active", credentialRef: "ref", serverUrl: "https://example.com/mcp-v2", scopes: [], ciphertext: "new-ciphertext",
+      status: "active", label: "GitHub", credentialRef: "ref", serverUrl: "https://example.com/mcp-v2", scopes: [], ciphertext: "new-ciphertext",
     });
     expect(connection?.statusMessage).toBeUndefined();
     expect(connection?.refreshLeaseId).toBeUndefined();
@@ -64,6 +64,32 @@ describe("reconnect credentials in place", () => {
       status: "active", serverUrl: "https://example.com/mcp", scopes: ["read"], ciphertext: "new-ciphertext",
     });
   });
+});
+
+test("a connection saved with a label the user already has for that provider gets the first free number", async () => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+  const { alice } = await setup();
+  const connect = async (label: string, userId = ALICE, providerId = "github") => {
+    const { connectionId } = await alice.mutation(api.system.createUserConnection, {
+      internalKey: "test-key", userId, providerId, label, authMode: "oauth", serverUrl: "https://example.com/mcp",
+      credentialRef: "ref", maskedPreview: "****", scopes: [],
+      kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a",
+    });
+    return { connectionId, label: (await alice.run((ctx) => ctx.db.get(connectionId)))!.label };
+  };
+
+  const second = await connect("GitHub");
+  expect(second.label).toBe("GitHub 2");
+  expect((await connect("GitHub")).label).toBe("GitHub 3");
+  await alice.run((ctx) => ctx.db.delete(second.connectionId));
+  expect((await connect("GitHub")).label).toBe("GitHub 2");
+  expect((await connect("Work")).label).toBe("Work");
+  // Neither another user's connection nor another provider's counts.
+  expect((await connect("GitHub", "user_bob")).label).toBe("GitHub");
+  expect((await connect("GitHub", ALICE, "neon")).label).toBe("GitHub");
+  // The reconnect form refuses a label over 80 characters.
+  await connect("x".repeat(80));
+  expect((await connect("x".repeat(80))).label).toBe(`${"x".repeat(78)} 2`);
 });
 
 test("a connection keeps its number among those to one provider while an earlier one needs a new sign-in", async () => {

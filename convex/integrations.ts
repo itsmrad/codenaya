@@ -24,7 +24,7 @@ import { connectionName, getProvider } from "../src/features/integrations/catalo
  */
 
 /** Most connections read for one user, and links for one project (#212). */
-const MAX_USER_CONNECTIONS = 100;
+export const MAX_USER_CONNECTIONS = 100;
 export const MAX_PROJECT_CONNECTIONS = 100;
 
 /** Pending approvals listed at once; a run waits on one at a time. */
