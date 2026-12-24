@@ -161,7 +161,6 @@ export const ComposerImageNotes = ({
   draftKey,
   lostImages,
   acceptsImages,
-  running,
   visionSwitch,
   onSwitchModel,
 }: {
@@ -169,7 +168,6 @@ export const ComposerImageNotes = ({
   /** Images the saved draft had, when none are attached now. */
   lostImages: number;
   acceptsImages: boolean;
-  running: boolean;
   /**
    * A one-click switch to a model that reads images (#562). It only changes the
    * picked model and keeps the draft and images for the user to send.
@@ -231,11 +229,6 @@ export const ComposerImageNotes = ({
             "No model you can pick reads images. Remove the images to send."
           )}
         </div>
-      )}
-      {running && (
-        <p className="w-full px-3.5 pt-2.5 text-[13px] text-muted-foreground">
-          Images can&apos;t wait in the queue. Send this once the run ends.
-        </p>
       )}
     </>
   );

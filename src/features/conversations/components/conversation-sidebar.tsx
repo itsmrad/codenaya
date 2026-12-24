@@ -36,31 +36,29 @@ import {
   useConversations,
   useCreateConversation,
   useMessages,
+  useRunState,
 } from "../hooks/use-conversations";
+import { useQueuedMessages } from "../hooks/use-message-queue";
 
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { PastConversationsDialog } from "./past-conversations-dialog";
 import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
 import {
-  type QueuedFollowUp,
   appendChatDraftText,
   chatDraftEpoch,
   chatDraftKey,
   isChatComposerShowing,
-  isOwnFollowUp,
   readChatDraft,
   restoreChatDraft,
-  setFollowUp,
-  takeFollowUp,
   updateChatDraft,
-  useFollowUp,
   useUnconfirmed,
 } from "../store/chat-drafts";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
-import { QueuedRow, RunRow, SendFailureRow } from "./composer-tray";
+import { RunRow, SendFailureRow } from "./composer-tray";
+import { MessageQueueList } from "./message-queue-list";
 import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
 import {
@@ -79,7 +77,6 @@ import {
 import { buildPathIndex, stuckFilePath } from "../agent-steps";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
-import { composerSubmitAction, followUpAction } from "../follow-up";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
@@ -197,25 +194,27 @@ export const ConversationSidebar = ({
     selectedConversationId ?? conversations?.[0]?._id ?? null;
 
   const activeConversation = useConversation(activeConversationId);
-  // Each conversation keeps its own follow-up (#257); only the open one's shows.
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   // The pending "new" draft shows only while the chat that was open at the click is still open.
   const showingPendingNew = openingConversation && activeConversationId === openingFrom;
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
-  const followUp = useFollowUp(draftKey);
+  const queue = useQueuedMessages(activeConversationId);
+  const projectRunning = useRunState(projectId)?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
   // List still loading, or an existing conversation's messages not in yet: a send
-  // would open a new conversation or cancel a live run. An empty loaded list (`[]`)
+  // would open a new conversation. An empty loaded list (`[]`)
   // has nothing to wait for. A failed query throws rather than staying undefined.
   const waitingForMessages =
     conversations === undefined ||
     (Boolean(activeConversationId) && conversationMessages === undefined);
   // For a send in flight, whose closure still holds the messages from when it began.
   const latestMessages = useRef(conversationMessages);
+  const latestQueue = useRef(queue);
   useEffect(() => {
     latestMessages.current = conversationMessages;
-  }, [conversationMessages]);
+    latestQueue.current = queue;
+  }, [conversationMessages, queue]);
 
   // The message being sent shows at once, until its saved copy arrives; the
   // request saves it only after a few server round-trips.
@@ -224,6 +223,8 @@ export const ConversationSidebar = ({
     imageUrls: string[];
     elements?: SelectedElement[];
     userCount: number;
+    /** Sent during a run: it shows in the queue, not in the chat. */
+    waits?: boolean;
   } | null>(null);
   // Why the last message was not sent, shown in the conversation it was for.
   const [failure, setFailure] = useState<
@@ -281,8 +282,7 @@ export const ConversationSidebar = ({
     useCommandPalette.getState().commands["show-code"]?.();
   };
 
-  // A run counts as running until the server says it ended, however quiet it is:
-  // a send would cancel it.
+  // A run counts as running until the server says it ended, however quiet it is.
   const processingMessage = conversationMessages?.findLast(
     (msg) => msg.status === "processing"
   );
@@ -468,13 +468,17 @@ export const ConversationSidebar = ({
       // older identical line would look like this send.
       const arrived =
         conversationMessages !== undefined &&
-        latestMessages.current?.some(
+        (latestMessages.current?.some(
           (message) =>
             message.role === "user" &&
             message.conversationId === conversationId &&
             message.content === text &&
             !conversationMessages.some(({ _id }) => _id === message._id),
-        );
+        ) ||
+          (conversationId === activeConversationId &&
+            latestQueue.current?.some(
+              ({ _id, content }) => content === text && !queue?.some((waiting) => waiting._id === _id),
+            )));
       if (arrived && failure.result !== "failed") {
         if (chatDraftEpoch() === epoch) {
           updateChatDraft(chatDraftKey(projectId, conversationId), { unconfirmed: undefined });
@@ -530,48 +534,6 @@ export const ConversationSidebar = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queuedMessage, pending, isProcessing, waitingForMessages, conversations, projectId]);
 
-  // A follow-up typed during a run (#257) goes out once that run completes,
-  // after any message queued from outside the chat, leaving the draft alone.
-  // A stopped or failed run gives it back to the composer instead.
-  const sendFollowUp = async ({ text, mode, model }: QueuedFollowUp) => {
-    // Like a typed message, it shows at once as pending.
-    setPending({ text, imageUrls: [], userCount });
-    const epoch = chatDraftEpoch();
-    try {
-      const result = await sendMessage(text, undefined, mode, model, undefined, true);
-      if ((result === "blocked" || result === "unknown") && chatDraftEpoch() === epoch) {
-        appendChatDraftText(draftKey, text);
-        if (result === "unknown") updateChatDraft(draftKey, { unconfirmed: true });
-      }
-    } finally {
-      setPending(null);
-    }
-  };
-  const followUpNext =
-    followUp &&
-    // One from before a reload, or another tab's, waits for the user (see `isOwnFollowUp`).
-    isOwnFollowUp(followUp) &&
-    followUpAction(
-      followUp,
-      conversationMessages,
-      Boolean(pending || isProcessing || waitingForMessages || queuedMessage),
-    );
-  useEffect(() => {
-    if (!followUpNext || followUpNext === "wait") return;
-    // Taken from the store, so a re-run of this effect can't act on it twice.
-    const taken = takeFollowUp(draftKey);
-    if (!taken) return;
-    if (followUpNext === "drop") {
-      appendChatDraftText(draftKey, taken.text);
-      toast.info("The run didn't finish, so your queued message wasn't sent. It's back in the composer.");
-      return;
-    }
-    // The send is the external effect.
-    void (async () => sendFollowUp(taken))();
-    // sendMessage is recreated every render; the follow-up's state is what matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey, followUpNext]);
-
   const handleSubmit = async (message: PromptInputMessage) => {
     if (creating.current && showingPendingNew) {
       toast.info("Wait until the new conversation is ready.");
@@ -579,37 +541,9 @@ export const ConversationSidebar = ({
     }
     // Keep the typed text: PromptInput clears the box when submit returns.
     if (waitingForMessages) throw new Error("Messages not loaded");
-    // During a run, a submit only queues one follow-up for when it ends
-    // (#257); stopping is the Stop button's or Esc's job.
-    const action = composerSubmitAction({
-      running: isProcessing,
-      text: message.text,
-      hasImages: message.files.length > 0,
-      hasFollowUp: Boolean(followUp),
-    });
-    if (action === "images-not-queued") {
-      toast.error("Images can't be queued. Attach them once the run ends.");
-      // PromptInput keeps its attachments when submit throws.
-      throw new Error("Images not queued");
-    }
-    if (action === "already-queued") {
-      toast.error("A message is already queued. Edit or remove it first.");
-    }
-    if (action === "queue" && processingMessage) {
-      const { contexts, elements } = readChatDraft(draftKey);
-      if (contexts.length > 0 || elements.length > 0) {
-        toast.info("Selected code and elements stay in the box and aren't queued.");
-      }
-      // The mode is read now: it's what the user picked for this message.
-      setFollowUp(draftKey, {
-        text: message.text,
-        afterMessageId: processingMessage._id,
-        mode: mode === "build" ? undefined : mode,
-        model: agentModel,
-      });
-      updateChatDraft(draftKey, { text: "" });
-    }
-    if (action !== "send") return;
+    // An empty box during a run: Enter never stops it.
+    const { contexts: codes, elements: picked } = readChatDraft(draftKey);
+    if (!message.text.trim() && !message.files.length && !codes.length && !picked.length) return;
     // One send at a time (the empty state's prompts bypass the disabled Send).
     if (pending || sending.current) {
       toast.info("Wait until this message finishes sending.");
@@ -636,6 +570,7 @@ export const ConversationSidebar = ({
       imageUrls: message.files.map((file) => file.url),
       elements,
       userCount,
+      waits: isProcessing,
     });
     // A starter prompt sends its own text and leaves a typed one in the box.
     // Words typed while images were read stay; the sent prefix does not.
@@ -668,10 +603,8 @@ export const ConversationSidebar = ({
       sending.current = false;
       setPending(null);
       // A message that wasn't saved, or may not be, goes back to the composer, before anything typed since.
-      // Leave the queued follow-up as it is now: the user may have removed it during the send.
       if ((result === "blocked" || result === "unknown") && chatDraftEpoch() === epoch) {
-        const { followUp: _followUp, ...kept } = draft;
-        restoreChatDraft(draftKey, { ...kept, text: message.text });
+        restoreChatDraft(draftKey, { ...draft, text: message.text });
       }
     }
   }
@@ -870,7 +803,7 @@ export const ConversationSidebar = ({
                 />
               ),
             )}
-            {pending && userCount <= pending.userCount && (
+            {pending && !pending.waits && userCount <= pending.userCount && (
               <UserMessage
                 content={pending.text}
                 imageUrls={pending.imageUrls}
@@ -940,37 +873,19 @@ export const ConversationSidebar = ({
               stoppingAndUndoing={stoppingAndUndoing}
             />
           )}
-          {followUp && (
-            <QueuedRow
-              followUp={followUp}
-              confirmLabel={
-                isOwnFollowUp(followUp) || waitingForMessages
-                  ? undefined
-                  : isProcessing
-                    ? "Keep queued"
-                    : "Send now"
-              }
-              onConfirm={() => {
-                if (waitingForMessages) return;
-                if (isProcessing && processingMessage) {
-                  setFollowUp(draftKey, { ...followUp, afterMessageId: processingMessage._id });
-                } else if (!pending) {
-                  const taken = takeFollowUp(draftKey);
-                  if (taken) void sendFollowUp(taken);
-                }
-                panelRef.current?.querySelector("textarea")?.focus();
-              }}
-              onEdit={() => {
-                setFollowUp(draftKey, null);
-                appendChatDraftText(draftKey, followUp.text);
-                panelRef.current?.querySelector("textarea")?.focus();
-              }}
-              onRemove={() => {
-                setFollowUp(draftKey, null);
-                panelRef.current?.querySelector("textarea")?.focus();
-              }}
-            />
-          )}
+          <MessageQueueList
+            key={activeConversationId}
+            conversationId={activeConversationId}
+            queue={queue ?? []}
+            adding={pending?.waits ? pending.text : undefined}
+            running={projectRunning}
+            elsewhere={projectRunning && !isProcessing}
+            onLostEdit={(text) => {
+              appendChatDraftText(draftKey, text);
+              toast.info("That message is no longer waiting. Your change is in the box.");
+            }}
+            onDone={() => panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus()}
+          />
         </ChatComposer>
       </div>
     </>

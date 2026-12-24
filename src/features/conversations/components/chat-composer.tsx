@@ -56,7 +56,7 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit queues one follow-up instead (#257). */
+  /** A run is going: a submit waits for its end (ADR 0020). */
   running: boolean;
   /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
   waitingForMessages?: boolean;
@@ -69,7 +69,7 @@ interface ChatComposerProps {
   visionSwitch?: VisionSwitch;
   /** Notices above the box: approvals and credits. */
   notices: ReactNode;
-  /** What is happening now, joined to the top of the box: the run, the queued message, a failed send. */
+  /** What is happening now, joined to the top of the box: the run, the waiting messages, a failed send. */
   children: ReactNode;
 }
 
@@ -140,9 +140,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
       </div>
       {running && (
         <p className="px-2 pt-1 text-xs text-muted-foreground">
-          {draft.followUp && draft.text
-            ? "One message can wait at a time. Edit or remove the queued one to replace it."
-            : "Your next message waits until this run ends, with the model and mode picked here."}
+          Your next message waits until this run ends, with the model and mode picked here.
         </p>
       )}
     </div>
@@ -170,7 +168,7 @@ const ComposerBox = ({
   setText: (text: string) => void;
   slashMenu: ReturnType<typeof useSkillSlashMenu>;
 }) => {
-  const { text, contexts, elements, followUp } = draft;
+  const { text, contexts, elements } = draft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const enhancer = useEnhancePrompt(text, setText);
   const imageCount = useDraftImageCount(
@@ -196,7 +194,6 @@ const ComposerBox = ({
           draftKey={draftKey}
           lostImages={draft.imageCount}
           acceptsImages={acceptsImages}
-          running={running}
           visionSwitch={visionSwitch}
           onSwitchModel={(choice) => {
             onModelChange(choice);
@@ -216,7 +213,6 @@ const ComposerBox = ({
               event.key === "Enter" &&
               !event.shiftKey &&
               sending &&
-              !running &&
               !slashMenu.open &&
               !event.nativeEvent.isComposing
             ) {
@@ -255,10 +251,7 @@ const ComposerBox = ({
                 size="sm"
                 variant={running ? "outline" : "default"}
                 disabled={
-                  enhancer.isEnhancing ||
-                  (running
-                    ? Boolean(followUp) || !text.trim()
-                    : sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages))
+                  enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                 }
                 aria-label={running ? "Queue message" : "Send"}
                 className={cn(
