@@ -57,6 +57,7 @@ export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-previ
 export { SANDBOX_GONE } from "../../../src/features/sandbox-preview/utils/sandbox-error";
 export { BOOT_OUT_OF_TIME, afterBootStream } from "../../../src/features/sandbox-preview/utils/boot-stream-end";
 export { PLATFORM_UNAVAILABLE_MESSAGE } from "../../../src/features/billing/credits";
+export { leadUsageLine } from "../../../src/features/conversations/lead-chat";
 export { goalCreditsLine, goalShown, goalStatusLine } from "../../../src/features/conversations/goal";
 export { formatCredits } from "../../../src/features/billing/plans";
 export { formatResetTime, usageView } from "../../../src/features/billing/usage";

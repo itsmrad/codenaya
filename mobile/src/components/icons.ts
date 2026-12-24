@@ -10,6 +10,7 @@ export { default as ArrowUpRight } from "lucide-react-native/icons/arrow-up-righ
 export { default as BadgeCheck } from "lucide-react-native/icons/badge-check";
 export { default as BookOpen } from "lucide-react-native/icons/book-open";
 export { default as Bot } from "lucide-react-native/icons/bot";
+export { default as CornerLeftUp } from "lucide-react-native/icons/corner-left-up";
 export { default as Braces } from "lucide-react-native/icons/braces";
 export { default as Bug } from "lucide-react-native/icons/bug";
 export { default as ChartColumn } from "lucide-react-native/icons/chart-column";
