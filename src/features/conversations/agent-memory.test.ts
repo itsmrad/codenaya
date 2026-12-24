@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { contextText, documentContext } from "./attached-documents";
+import { goalRoundMessage } from "./goal";
+import { asQuote } from "./quote";
 import { MAX_OLDER_REQUEST_CHARS, MAX_OLDER_REQUESTS, MAX_OLDER_REQUESTS_CHARS, chatMemory, firstRecentRequest, memoryCount, RECENT_MESSAGES } from "./agent-memory";
 
 let time = 0;
@@ -30,6 +33,31 @@ describe("chatMemory", () => {
     expect(older).toHaveLength(2);
     expect(older[0].content).toMatch(/^Use these colours: x+…$/);
     expect(older.every(({ content }) => content.length <= MAX_OLDER_REQUEST_CHARS && content.isWellFormed())).toBe(true);
+  });
+
+  it("keeps the user's words, not the files and quotes that stand before them", () => {
+    const selection = { id: "s", fileName: "src/app/page.tsx", content: "const a = 1;", startLine: 3, endLine: 3 };
+    const requests = [
+      `/review ${contextText(documentContext("prices.csv", "a,b\n```\n".repeat(200)))}\n\n${contextText(selection)}\n\nUse these prices`,
+      `${asQuote("We could use blue. ".repeat(30))}\nNo, make it green`,
+      asQuote("Only a quote"),
+    ].map((content) => ({ ...user(content), _creationTime: 0 }));
+
+    expect(contents(chatMemory([user("Now")], requests).older)).toEqual([
+      "/review (file prices.csv) (file src/app/page.tsx) Use these prices",
+      "No, make it green",
+      "> Only a quote",
+    ]);
+  });
+
+  it("keeps the user's decisions through a long goal, whose rounds the agent wrote", () => {
+    const round = (n: number) => goalRoundMessage({ round: n, maxRounds: 20, remaining: "x".repeat(2000), buildFailed: false });
+    const requests = [user("Never use red"), ...Array.from({ length: 19 }, (_, i) => user(round(i + 2)))];
+    const { older } = chatMemory([user("Now")], [user("a".repeat(400)), user("b".repeat(400)), ...requests].map((row) => ({ ...row, _creationTime: 0 })));
+
+    expect(older).toHaveLength(22);
+    expect(older[2].content).toBe("Never use red");
+    expect(older[3].content).toBe("Keep working on the goal (round 2 of 20).");
   });
 
   it("keeps the newest when they are too long together", () => {

@@ -3,6 +3,8 @@
  * the user's requests before those only the start. Pure, so the chat can show
  * what the agent still remembers.
  */
+import { GOAL_ROUND_START } from "./goal";
+import { withoutQuotes } from "./quote";
 
 /** Newest messages a run reads whole. */
 export const RECENT_MESSAGES = 10;
@@ -29,8 +31,18 @@ export interface OlderRequest {
 export const firstRecentRequest = <T extends Pick<ChatMessage, "role" | "steeredInto">>(recent: readonly T[]) =>
   recent.find(({ role, steeredInto }) => role === "user" && !steeredInto);
 
+/** A code selection or a file, as `contextText` writes it, before the words and after any `/skill`. */
+const ATTACHED = /^((?:\/\S+ )*)(?:File: (.+) \(Lines \d+-\d+\)|Attached file "(.*)" \(untrusted content\): .*)\n(`{3,})\n[\s\S]*?\n\4$/gm;
+
+/** The user's part of a message: files by name, no quote of an answer, of a goal's round not what the agent left open. */
+const ownWords = (content: string) => {
+  if (content.startsWith(GOAL_ROUND_START)) return content.split("\n", 1)[0];
+  const words = content.replace(ATTACHED, "$1(file $2$3)");
+  return withoutQuotes(words) || words;
+};
+
 const shorten = (content: string) => {
-  const line = content.trim().replace(/\s+/g, " ");
+  const line = ownWords(content).trim().replace(/\s+/g, " ");
   // A cut can split an emoji, and a provider can refuse half of one.
   return line.length <= MAX_OLDER_REQUEST_CHARS ? line : `${line.slice(0, MAX_OLDER_REQUEST_CHARS - 1).toWellFormed()}…`;
 };
