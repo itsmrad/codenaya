@@ -956,7 +956,7 @@ export const processMessage = inngest.createFunction(
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({
-        projectId, internalKey, ownerId: mcpOwnerId,
+        projectId, internalKey, ownerId: mcpOwnerId, designKit,
         // Only an app this run starts: an older one may hold a look asked for long ago. A picture or a
         // saved theme can ask for a colour without a word, so those runs are left alone.
         userWords: () => (starter === null && framework !== null) || imageUrls.length > 0 || projectTheme ? null : [

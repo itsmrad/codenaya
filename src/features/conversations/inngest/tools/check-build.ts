@@ -57,6 +57,8 @@ import { activeSetup, needsInstall, type SetupCommands } from "@/features/sandbo
 import { convex } from "@/lib/convex-client";
 
 import { bannedStyles, bannedStylesWarning } from "./banned-styles";
+import type { DesignKitName } from "../../design-kits";
+import { designFaults, designWarning, hasDesignWarning } from "./design-check";
 import { brokenImagesWarning, brokenRemoteImages, remoteImageUrls } from "./remote-images";
 
 import { api } from "../../../../../convex/_generated/api";
@@ -70,6 +72,8 @@ interface CheckBuildToolOptions {
   ownerId?: string;
   /** All the user wrote for a new app, to warn about a banned look; null for an app that was there before. */
   userWords?: () => string | null;
+  /** The design kit this app was given, for leftovers of its example. */
+  designKit?: DesignKitName | null;
 }
 
 /** Install, type check and build together must finish within this; swarm projects build in 115-130 s. */
@@ -697,7 +701,10 @@ export const createCheckBuildTool = ({
   internalKey,
   ownerId,
   userWords,
+  designKit,
 }: CheckBuildToolOptions) => {
+  // Kept by the handler, not the step: on a replay the recorded results set it again.
+  let designChecked = false;
   return createTool({
     name: "checkBuild",
     description:
@@ -708,7 +715,7 @@ export const createCheckBuildTool = ({
       // Null until resolved, so a failure before then hides the error's text too.
       let secrets: string[] | null = null;
       try {
-        return await toolStep?.run("check-build", async () => {
+        const checked = await toolStep?.run("check-build", async () => {
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
           const result = await checkProjectBuild({
@@ -726,10 +733,13 @@ export const createCheckBuildTool = ({
           // A failed check has errors to fix first; its next passing one brings the warning.
           const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
           const banned = words === null ? [] : bannedStyles(input.files, words);
-          if (!banned.length) return result;
+          const faults = words === null || designChecked ? [] : designFaults(input.files, words, designKit);
+          const warnings = (banned.length ? bannedStylesWarning(banned) : "") + (faults.length ? designWarning(faults) : "");
           // With secrets that could not be read, no line of the project's files is shown.
-          return result + (secrets ? redact(bannedStylesWarning(banned), secrets) : "");
+          return result + (secrets ? redact(warnings, secrets) : "");
         });
+        designChecked ||= hasDesignWarning(checked);
+        return checked;
       } catch (error) {
         return unfinished(error, secrets);
       }
