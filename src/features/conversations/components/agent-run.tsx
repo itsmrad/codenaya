@@ -27,6 +27,7 @@ import {
   runWaitHint,
   runWrittenPaths,
 } from "../agent-steps";
+import { type BuildCheckScope, lastCheckScope } from "../build-check-scope";
 import { useRunChanges } from "../hooks/use-checkpoints";
 import { useLiveText } from "../hooks/use-conversations";
 import { useReconnecting } from "../hooks/use-reconnecting";
@@ -436,6 +437,14 @@ const ChangedFiles = ({
   );
 };
 
+/** What the run's last check looked at and what is left for the user to try. */
+const CheckScope = ({ checked, notChecked }: BuildCheckScope) => (
+  <div className="mt-2.25 space-y-0.5 text-[13px]/[19px] text-muted-foreground">
+    {checked.length > 0 && <p><span className="font-medium">Checked:</span> {checked.join(", ")}</p>}
+    <p><span className="font-medium">Not checked:</span> {notChecked.join(", ")}</p>
+  </div>
+);
+
 /** A message the user added to the run, and when the agent read it. */
 export interface AddedMessage {
   id: string;
@@ -575,6 +584,7 @@ export const AgentRun = ({
     plural(commandCount(toolSteps), "command"),
     fixed > 0 && "fixed the build",
   ].filter(Boolean).join(", ") || stepCount;
+  const scope = status === "completed" ? lastCheckScope(toolSteps) : undefined;
   const broken = errors > 0 || failed || Boolean(previewNote);
   // How long the current step has gone on; between steps, since the last one ended.
   const since = current?.line?.step.startedAt ?? steps.findLast((step) => step.endedAt)?.endedAt ?? startedAt;
@@ -745,6 +755,7 @@ export const AgentRun = ({
           }
         />
       )}
+      {scope && <CheckScope {...scope} />}
       {report === "tour" && messageId && (
         <RunTourDialog messageId={messageId} onClose={() => setReport(null)} onOpenFile={onOpenFile} />
       )}
