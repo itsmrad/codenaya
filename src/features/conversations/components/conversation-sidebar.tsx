@@ -21,7 +21,7 @@ import {
   useAiProviderKeys,
   usePlatformModelsOrCatalog,
 } from "@/features/ai-providers/hooks/use-ai-providers";
-import { modelAcceptsImages, modelIdsFor } from "@/features/ai-providers/registry";
+import { modelAcceptsImages } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
@@ -40,6 +40,7 @@ import {
   useRunState,
 } from "../hooks/use-conversations";
 import { useOpenChat } from "../hooks/use-open-chat";
+import { useResend } from "../hooks/use-resend";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import type { Delivery } from "../message-queue";
 
@@ -68,7 +69,7 @@ import {
   type MessageMode,
   diagnoseStuckMessage,
 } from "../plan-mode";
-import { type AgentModelChoice, nextTier } from "../agent-models";
+import type { AgentModelChoice } from "../agent-models";
 import {
   CREDENTIAL_FAILURE,
   OFFLINE_FAILURE,
@@ -590,13 +591,9 @@ export const ConversationSidebar = ({
     }
   }
 
-  /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = async (messageIndex: number, mode?: MessageMode, model?: AgentModelChoice) => {
-    const prompt = conversationMessages
-      ?.slice(0, messageIndex)
-      .findLast((m) => m.role === "user");
+  const resendPrompt = async (prompt: Doc<"messages">, mode?: MessageMode, model?: AgentModelChoice) => {
     // One send at a time, as in handleSubmit: a double click would start a second paid run.
-    if (!prompt || pending || sending.current) return;
+    if (pending || sending.current) return;
     sending.current = true;
     setPending({
       text: prompt.content,
@@ -613,28 +610,7 @@ export const ConversationSidebar = ({
     }
   };
 
-  /**
-   * A stuck run's retry (#306): one tier up, on the run's key or the platform,
-   * whichever served it, and only when that one offers the model.
-   */
-  const stuckRetry = (message: Doc<"messages">, messageIndex: number) => {
-    const runModel = message.runModel;
-    const next = runModel && nextTier(runModel.modelId);
-    if (!next) return undefined;
-    const key = runModel.keyId && modelKeys?.find((k) => k._id === runModel.keyId);
-    const offered = runModel.keyId
-      ? Boolean(key && modelIdsFor(key).includes(next.id))
-      : platform.models.some((m) => m.id === next.id);
-    if (!offered) return undefined;
-    const choice = { ...(runModel.keyId ? { keyId: runModel.keyId } : {}), modelId: next.id };
-    return {
-      ...next,
-      onRetry: () => {
-        setAgentModel(choice);
-        void resend(messageIndex, message.mode, choice);
-      },
-    };
-  };
+  const resend = useResend({ messages: conversationMessages, resendPrompt, onModelChange: setAgentModel });
 
   /** Throws (keeping the attachments) when the images can't be sent. */
   const uploadMessageImages = async (files: FileUIPart[]) => {
@@ -783,12 +759,12 @@ export const ConversationSidebar = ({
                   isLast={messageIndex === conversationMessages.length - 1}
                   pathOf={pathOf}
                   onOpenFile={handleOpenFile}
-                  onRetry={() => void resend(messageIndex, message.mode)}
+                  onRetry={() => resend.onRetry(message)}
                   onBuildPlan={async (build) => {
                     setMode("build");
                     return (await sendMessage(build)) === "sent";
                   }}
-                  stuckRetry={message.stuck && stuckRetry(message, messageIndex)}
+                  stuckRetry={message.stuck && resend.stuckRetry(message)}
                   onSuggestion={(line) => {
                     const { label, action } = parseSuggestion(line);
                     if (action && runSuggestionAction(action)) return;
