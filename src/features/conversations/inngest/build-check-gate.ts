@@ -1,5 +1,5 @@
 import { BUILD_CHECK_UNFINISHED, BUILD_VERIFIED, buildCheckLabel, toolResultError } from "../agent-steps";
-import { OUTPUT_LIMIT_ERROR } from "./lib/output-limit";
+import { isRefusedCall } from "./lib/json-args";
 import { isUnknownToolResult } from "./lib/unknown-tools";
 
 /**
@@ -73,10 +73,8 @@ const buildState = (results: ToolCalls[]) => {
   let last: "unchecked" | "passed" | "unverified" | "failed" | "unfinished" = "unchecked";
   let checks = 0;
   for (const { tool, content } of results.flatMap((result) => result.toolCalls)) {
-    if (isUnknownToolResult(content)) continue;
+    if (isUnknownToolResult(content) || isRefusedCall(content)) continue;
     if (WRITE_TOOLS.has(tool.name)) {
-      // A refused cut-off call changed nothing.
-      if ((content as { data?: unknown } | null)?.data === OUTPUT_LIMIT_ERROR) continue;
       // Multi-mutation tools may have written some files before failing.
       if (!ATOMIC_WRITE_TOOLS.has(tool.name) || toolResultError(content) === undefined) {
         wrote = true;

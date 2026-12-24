@@ -7,6 +7,8 @@ import {
   errorSignature,
 } from "./loop-detector";
 import { BUILD_CHECK_UNFINISHED } from "../agent-steps";
+import { INVALID_ARGS_ERROR } from "./lib/json-args";
+import { OUTPUT_LIMIT_ERROR } from "./lib/output-limit";
 import { SYNTAX_ERRORS_NOTE } from "./tools/syntax-error";
 
 const ID_A = "k57b9c2xq1m4n8p0r3s6t9v2w5y8z1ab";
@@ -298,6 +300,16 @@ describe("detectLoop", () => {
     expect(detectLoop([unknown, unknown])).toBeNull();
     expect(detectLoop([unknown, unknown, unknown])).toMatchObject({ reason: "repeated-error" });
     expect(detectLoop([batch("Error: service failed")])).toMatchObject({ reason: "repeated-error" });
+  });
+
+  it.each([INVALID_ARGS_ERROR, OUTPUT_LIMIT_ERROR])("stops only on replies in a row whose calls never ran: %s", (error) => {
+    const refused = () => {
+      const calls = times(3, () => call("writeFiles", error));
+      return { output: calls.flatMap((c) => c.output), toolCalls: calls.flatMap((c) => c.toolCalls) };
+    };
+    expect(detectLoop([refused(), refused()])).toBeNull();
+    expect(detectLoop(times(4, () => [refused(), write(ID_A)]).flat())).toBeNull();
+    expect(detectLoop([refused(), refused(), refused()])).toMatchObject({ reason: "repeated-error" });
   });
 
   it("counts a turn's parallel calls one by one", () => {

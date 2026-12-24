@@ -145,6 +145,22 @@ const rawArgsCall = (name: string, args: string) => ({
   }],
 });
 
+describe("a tool call whose arguments are broken JSON", () => {
+  // The parser used to throw on the saved reply, on every try, so the run failed.
+  it("answers the model, writes nothing, and the run finishes", async () => {
+    const broken = '{"files":[{"path":"src/a.ts","content":"export';
+    const outcome = await drive(MODEL, [{ data: rawArgsCall("writeFiles", broken) }, { data: text("Done.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: true } });
+    expect(mutationArgs("system:createFiles")).toEqual([]);
+    const second = outcome.inferenceBodies[1] as ChatBody;
+    expect(toolResult(second)).toContain("must be an object in valid JSON");
+    // A provider refuses a history with broken arguments in it.
+    expect(JSON.stringify(second.messages)).toContain('"arguments":"{}"');
+    expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: "Done." })]);
+  });
+});
+
 describe("a tool call whose arguments parse to a scalar", () => {
   it.each(["5", "true"])("refuses an MCP tool called with %s and keeps the run going", async (raw) => {
     connectMcp();
