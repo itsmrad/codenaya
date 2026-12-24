@@ -91,7 +91,7 @@ vi.mock("./past-conversations-dialog", () => ({
       ? createElement(
           "div",
           null,
-          ...chat.conversations.map((conversation) =>
+          ...(chat.conversations ?? []).map((conversation) =>
             createElement("button", { key: conversation._id, onClick: () => onSelect(conversation._id) }, conversation.title),
           ),
         )
