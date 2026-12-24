@@ -3,7 +3,7 @@ import type { DesignKit } from "./kit";
 
 export const smallDrawings: DesignKit = {
   look: "small drawings: blush ground, one deep raspberry panel with the thing of the moment drawn large, the rest of the week as small tiles with their own drawings, a check list beside it",
-  asked: /\b(?:cute|friendly|cosy|cozy|warm|soft|playful|hand-?drawn icons?)\b/gi,
+  asked: /\b(?:cute|friendly|cosy|cozy|warm|soft|hand-?drawn icons?)\b/gi,
   subject: /\b(?:recipes?|meals?|cook(?:ing|book)?|food|dinner|groceries|grocery|plants?|pets?|dogs?|cats?|family|kids?|babies|baby|chores?|household|wardrobe|outfits?|habits?|journal|mood|skincare|beauty)\b/gi,
   theme: STYLE_THEMES.raspberry,
   fonts: { heading: ["Gabarito", [400, 500, 600, 700, 800]] },

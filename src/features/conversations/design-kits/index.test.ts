@@ -45,10 +45,12 @@ describe("the kit a new app gets", () => {
   it("follows the look the user names", () => {
     expect(picks("professional habit tracker for a clinic")).toEqual(new Set(["warm-dashboard"]));
     expect(picks("a pixel art to-do list")).toEqual(new Set(["arcade"]));
+    expect(picks("a luxury hotel website")).toEqual(new Set(["quiet-luxury"]));
+    expect(picks("neo-brutalist portfolio")).toEqual(new Set(["loud-poster"]));
   });
 
   it("is none for a look no kit has", () => {
-    for (const words of ["minimalist notes app", "neo-brutalist portfolio", "a luxury hotel website"]) expect(picks(words)).toEqual(new Set([null]));
+    for (const words of ["minimalist notes app", "a glassmorphism weather app"]) expect(picks(words)).toEqual(new Set([null]));
   });
 
   it("does not take a look the user turns down", () => {
@@ -62,6 +64,14 @@ describe("the kit a new app gets", () => {
     expect(picks("habit tracker")).toEqual(new Set(["colour-blocks", "small-drawings"]));
     expect(picks("something for my uncle").size).toBe(4);
     expect(pickDesignKit("habit tracker", "a")).toBe(pickDesignKit("habit tracker", "a"));
+  });
+
+  it("has one theme button in apps, and none on sites", () => {
+    for (const [name, { modes }] of KITS) {
+      const section = designKitSection(name);
+      expect(section.includes("function ThemeSwitch")).toBe(modes === undefined || modes === "dark first");
+      if (modes === "one") expect(section).toContain("No theme switch");
+    }
   });
 
   it("puts the user first in its text, and is empty without a kit", () => {

@@ -6,7 +6,7 @@ export const nightLime: DesignKit = {
   asked: /\b(?:dark (?:ui|look|design|and bold)|black and (?:green|lime)|neon|sleek)\b/gi,
   subject: /\b(?:gym|fitness|workouts?|training|runn(?:ing|er)|sports?|music|podcasts?|analytics|metrics|monitor(?:ing)?|crypto|trading|stocks?|servers?|developers?|api|timers?|focus|sleep|cars?|energy)\b/gi,
   theme: STYLE_THEMES["night lime"],
-  firstMode: "dark",
+  modes: "dark first",
   fonts: { heading: ["Onest", [400, 500, 600, 700]] },
   radius: "1.375rem",
   rules: [

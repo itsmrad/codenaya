@@ -10,6 +10,7 @@ export const photoMarket: DesignKit = {
     dark: ["#1D1411", "#2C1F19", "#FFF1D6", "#CDB393", "#FFC94A", "#22170B"],
     fields: ["#FFC94A", "#FF9F7A", "#A9CDA0"],
   },
+  modes: "own switch",
   fonts: { heading: ["Fraunces", [400, 500, 600]], text: ["Figtree", [400, 500, 600, 700]] },
   radius: "0.75rem",
   rules: [

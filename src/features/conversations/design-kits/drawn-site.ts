@@ -6,10 +6,11 @@ export const drawnSite: DesignKit = {
   asked: /\b(?:illustrat(?:ed|ions?)|drawn|storybook|whimsical|charming)\b/gi,
   subject: /\b(?:website|landing page|home ?page|restaurant|cafe|café|bakery|hotel|travel|trips?|tours?|trains?|camping|festival|events?|wedding|museum|farm|garden|portfolio|agency|non-?profit|charity)\b/gi,
   theme: STYLE_THEMES["night pine"],
+  modes: "one",
   fonts: { heading: ["Young Serif", [400]], text: ["Figtree", [400, 500, 600, 700]] },
   radius: "1.375rem",
   rules: [
-    "First screen: about 900px high, no side margins for the scene. Always the dark ground (wrap it in className=\"dark\"), the sections below follow the visitor's mode.",
+    "First screen: about 900px high, no side margins for the scene. Always the dark ground (wrap it in className=\"dark\"), the sections below stand on the light one.",
     "The h1 is clamp(46px,7.3vw,104px), font-normal, leading-[0.98], tracking-[-0.035em], two short lines, the second in the field-1 colour.",
     "Scene: 4-5 flat colours in three depths (far, middle, near), 25 to 50 simple shapes, one bright subject in the accent, one small slow movement. Draw what this business really has: its street, its oven, its boat.",
     "Below: ruled rows (2px lines, serif names, 25px padding), wide margins, py-24 between sections, no cards.",

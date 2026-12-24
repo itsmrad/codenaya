@@ -9,6 +9,7 @@ export const brightShop: DesignKit = {
     dark: ["#1E0A11", "#33141F", "#FFEDF0", "#DBAAB6", "#FF8FB0", "#2A0F18"],
     fields: ["#FFD9CC", "#FFE9A8", "#FFC9D6", "#FFDFAE", "#D8EBC4"],
   },
+  modes: "one",
   fonts: { heading: ["Bricolage Grotesque", [400, 500, 600, 700, 800]] },
   radius: "1.625rem",
   rules: [

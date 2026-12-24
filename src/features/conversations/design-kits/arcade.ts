@@ -3,14 +3,14 @@ import type { DesignKit } from "./kit";
 export const arcade: DesignKit = {
   look: "arcade: near-black ground, chunky pixel headlines, own pixel drawings, progress as a track your figure walks, stepped corners",
   asked: /\b(?:pixel(?:ated| art)?|arcade|8-?bit|retro gam(?:e|ing)|gamif(?:y|ied|ication))\b/gi,
-  subject: /\b(?:games?|quests?|levels?|points|streaks?|rewards?|badges?|quiz(?:zes)?|trivia|leaderboards?|challenges?|flashcards?|kids?|learn(?:ing)?|xp)\b/gi,
+  subject: /\b(?:games?|quests?|levels?|points|streaks?|rewards?|badges?|trivia|leaderboards?|challenges?|xp)\b/gi,
   theme: {
     fits: "games, streaks, rewards",
     light: ["#F6F5EC", "#FFFFFF", "#14150F", "#5C5E50", "#14150F", "#C9F23C"],
     dark: ["#0B0C0A", "#171915", "#F5F7EE", "#A9AE9E", "#C9F23C", "#0B0C0A"],
     fields: ["#FFD21A", "#FF7A59", "#5CC8FF", "#7DDB6A"],
   },
-  firstMode: "dark",
+  modes: "dark first",
   fonts: { heading: ["Jersey 10", [400]], text: ["Onest", [400, 500, 600, 700]] },
   radius: "0rem",
   rules: [

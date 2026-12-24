@@ -4,7 +4,7 @@ import { SIDEBAR, type DesignKit } from "./kit";
 export const warmDashboard: DesignKit = {
   look: "warm dashboard: cream ground, dark sidebar, one yellow field with today's number, roomy rows with one action each",
   asked: /\b(?:professional|business(?:-like)?|corporate)\b/gi,
-  subject: /\b(?:dashboards?|admin|clinic|patients?|doctors?|crm|customers?|clients?|staff|employees?|team|invoices?|orders|inventory|bookings?|appointments?|reports?|manage(?:ment|r)?|school|salon|tickets?|support)\b/gi,
+  subject: /\b(?:dashboards?|admin|clinic|patients?|doctors?|customers?|clients?|staff|employees?|team|bookings?|appointments?|reports?|manage(?:ment|r)?|school|salon|tickets?|support)\b/gi,
   theme: STYLE_THEMES.daybreak,
   fonts: { heading: ["Bricolage Grotesque", [400, 500, 600, 700]] },
   radius: "1.25rem",

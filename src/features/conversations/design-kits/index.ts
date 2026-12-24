@@ -1,12 +1,17 @@
 import { STYLE_BAN } from "../design-style";
 import { asks } from "../inngest/tools/banned-styles";
 import { arcade } from "./arcade";
+import { bigButtons } from "./big-buttons";
 import { brightShop } from "./bright-shop";
+import { cleanTable } from "./clean-table";
 import { colourBlocks } from "./colour-blocks";
 import { drawnSite } from "./drawn-site";
-import type { DesignKit } from "./kit";
+import { frontPage } from "./front-page";
+import { THEME_SWITCH, type DesignKit } from "./kit";
+import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
 import { photoMarket } from "./photo-market";
+import { quietLuxury } from "./quiet-luxury";
 import { smallDrawings } from "./small-drawings";
 import { warmDashboard } from "./warm-dashboard";
 
@@ -20,6 +25,11 @@ export const DESIGN_KITS = {
   "photo-market": photoMarket,
   arcade,
   "bright-shop": brightShop,
+  "quiet-luxury": quietLuxury,
+  "big-buttons": bigButtons,
+  "clean-table": cleanTable,
+  "loud-poster": loudPoster,
+  "front-page": frontPage,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
@@ -27,7 +37,7 @@ const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 /** Kits that suit nearly any app, for a subject no kit knows. */
 const ANY_APP: DesignKitName[] = ["warm-dashboard", "night-lime", "colour-blocks", "small-drawings"];
 /** Looks a user can name that no kit has: the recipes in STYLE_GUIDE cover those. A new kit for one takes its word out here. */
-const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|(?:neo-?)?brutalis[tm]|editorial|luxur(?:y|ious)|elegant|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk|newspaper|magazine style)\b/i;
+const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk)\b/i;
 
 const hits = (words: string, pattern: RegExp | undefined) => (pattern ? words.match(pattern)?.length ?? 0 : 0);
 const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
@@ -78,6 +88,13 @@ export const kitTokens = ({ theme }: DesignKit, mode: "light" | "dark"): Record<
 const block = (selector: string, tokens: Record<string, string>) =>
   `${selector} { ${Object.entries(tokens).map(([name, value]) => `--${name}: ${value};`).join(" ")} }`;
 
+const MODES = {
+  one: "No theme switch and no dark mode: this site keeps the :root tokens.",
+  both: 'Light and dark: ThemeSwitch in the header with first="system".',
+  "dark first": 'Light and dark: ThemeSwitch in the header with first="dark".',
+  "own switch": "Light and dark: the switch below, saved in localStorage as a dark class on the html element; a first visit follows the system.",
+};
+
 const fontLine = (use: string, [name, weights]: [string, number[]]) =>
   `${use} ${name} ${weights.join(", ")} (Vite: @fontsource/${name.toLowerCase().replace(/ /g, "-")})`;
 
@@ -93,6 +110,8 @@ export const designKitSection = (name: DesignKitName | null) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const { fonts } = kit;
+  // A site with one look only needs the dark tokens where a part of it stands on them.
+  const dark = kit.modes === "one" && !kit.code.includes('className="dark ') ? "" : `${block(".dark", kitTokens(kit, "dark"))}\n`;
   const names = [...kit.theme.fields.map((_, index) => `field-${index + 1}`), "field-foreground"];
   return `
 
@@ -105,16 +124,15 @@ Only the user can change it: where their own words, references or bans, the proj
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):
 ${block(":root", { radius: kit.radius, ...kitTokens(kit, "light") })}
-${block(".dark", kitTokens(kit, "dark"))}
-In @theme inline add ${names.map((token) => `--color-${token}: var(--${token});`).join(" ")}
+${dark}In @theme inline add ${names.map((token) => `--color-${token}: var(--${token});`).join(" ")}
 Fields are flat areas and always carry text-field-foreground, in both modes.
 Fonts: ${fonts.text ? `${fontLine("headings", fonts.heading)} as --font-display; ${fontLine("text", fonts.text)} as --font-sans` : `${fontLine("everything", fonts.heading)} as --font-sans`}.
-Light/dark toggle in the header, saved in localStorage; a first visit ${kit.firstMode === "dark" ? "starts dark" : "follows the system"}.
+${MODES[kit.modes ?? "both"]}
 
 ${kit.rules.map((rule) => `- ${rule}`).join("\n")}
 
 \`\`\`tsx
-${kit.code}
+${kit.code}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${THEME_SWITCH}` : ""}
 \`\`\`
 ${STYLE_BAN}
 </design_kit>`;
