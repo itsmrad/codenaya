@@ -6,7 +6,7 @@ import { splitSuggestions } from "./suggestions";
 
 const ID = "j977re57j3xkq2m8d4fz6t1vn0c5ab7e";
 const UNKNOWN_ID = "k57abc12def34ghi56jkl78mno90pqr1";
-const pathOf = (id: string) => (id === ID ? "src/App.tsx" : undefined);
+const pathOf = (id: string): string | undefined => (id === ID ? "src/App.tsx" : undefined);
 
 const BLOCK = "<suggestions>\n[publish] Publish the site\n- Add dark mode\n</suggestions>";
 const SAMPLES: Record<string, string> = {
