@@ -38,7 +38,7 @@ const chat = vi.hoisted(() => {
     renders: 0,
     task: "",
     /** What the last reply was given. */
-    reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
+    reply: null as { onRetry: () => Promise<boolean>; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -1096,17 +1096,18 @@ describe("during a run", () => {
 });
 
 describe("a reply's own buttons", () => {
+  // `onRetry` ends with its send, so it is not awaited here.
   it("sends a retried prompt once, however often it is clicked", async () => {
     let answer: (response: Response) => void = () => {};
     post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
-    await act(async () => { chat.reply!.onRetry(); chat.reply!.onRetry(); });
-    await act(async () => chat.reply!.onRetry());
+    await act(async () => { void chat.reply!.onRetry(); void chat.reply!.onRetry(); });
+    await act(async () => void chat.reply!.onRetry());
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect((await sentBody()).message).toBe("message 198");
     await act(async () => answer(json({ success: true })));
     await settle();
-    await act(async () => chat.reply!.onRetry());
+    await act(async () => void chat.reply!.onRetry());
     await settle();
     expect(post).toHaveBeenCalledTimes(2);
   });

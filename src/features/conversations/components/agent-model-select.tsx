@@ -37,6 +37,16 @@ import { cn } from "@/lib/utils";
 
 import type { AgentModelChoice } from "../agent-models";
 
+const TRIGGER_LABEL = "Agent model";
+
+/** Opens the picker inside `panel`, from a button elsewhere in it. */
+export const openModelPicker = (panel: HTMLElement | null) => {
+  const trigger = panel?.querySelector<HTMLElement>(`[aria-label="${TRIGGER_LABEL}"]`);
+  trigger?.focus();
+  // A key, not click(): Radix ignores a click once a mouse has pressed the trigger.
+  trigger?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+};
+
 /** Item with a muted tag on the right (the model's vendor or key). Drawn as
  *  `::after` so the trigger, which mirrors the item text, shows the name only. */
 const TAGGED_ITEM =
@@ -93,7 +103,7 @@ export const AgentModelSelect = ({
         <TooltipTrigger asChild>
           <PromptInputSelectTrigger
             size="sm"
-            aria-label="Agent model"
+            aria-label={TRIGGER_LABEL}
             aria-invalid={isLocked || undefined}
             className={cn(
               "h-7 w-56 min-w-0 max-w-full gap-1 rounded-md px-2 text-xs dark:bg-transparent dark:hover:bg-accent",

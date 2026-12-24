@@ -14,9 +14,9 @@ import { HANDOFF_ENDS } from "../src/features/bots/refusals";
  * and `admitBotRun` checks everything again and marks the hand-off as started.
  */
 
-/** The bots `run` may hand work to now: its owner's picks that are still there, on and not paused. None from a trial or the last depth. */
+/** The bots `run` may hand work to now: its owner's picks that are still there, on and not paused. None from a run that only reads or the last depth. */
 export async function handoffTargets(ctx: QueryCtx, run: Doc<"botRuns">, bot: Doc<"bots">) {
-  if (run.trial || run.depth >= MAX_BOT_DEPTH) return [];
+  if (run.trial || run.suggests || run.depth >= MAX_BOT_DEPTH) return [];
   const targets = await Promise.all((bot.handoffBotIds ?? []).map((id) => ctx.db.get("bots", id)));
   return targets.flatMap((target) => (target?.enabled && !handoffsPaused(target) ? [target] : []));
 }

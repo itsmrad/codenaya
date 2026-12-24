@@ -25,6 +25,7 @@ import { diagnoseStuckMessage } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
 import { appendChatDraftText } from "../store/chat-drafts";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
+import { openModelPicker } from "./agent-model-select";
 import { AssistantMessage, UserMessage } from "./chat-message";
 
 /** A message being sent, shown until its saved copy arrives. */
@@ -166,6 +167,7 @@ export const ChatTranscript = ({
                   onOpenFile={onOpenFile}
                   {...(botChat ? {} : {
                     onRetry: () => resend.onRetry(message),
+                    onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
                     stuckRetry: message.stuck && resend.stuckRetry(message),
                     onSuggestion: (line: string) => {

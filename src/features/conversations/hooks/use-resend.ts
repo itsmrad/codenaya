@@ -10,8 +10,8 @@ import type { ChatMessage } from "./use-conversations";
 
 interface ResendOptions {
   messages: ChatMessage[] | undefined;
-  /** Sends the prompt again, unless another send is going: the panel holds that lock for every send. */
-  resendPrompt: (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => Promise<void>;
+  /** Sends the prompt again, unless another send is going: the panel holds that lock for every send. False when it was not sent. */
+  resendPrompt: (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => Promise<boolean>;
   onModelChange: (model: AgentModelChoice) => void;
 }
 
@@ -25,7 +25,7 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
     const prompt = messages
       ?.slice(0, messages.indexOf(reply))
       .findLast((m) => m.role === "user");
-    if (prompt) await resendPrompt(prompt, reply.mode, model);
+    return prompt ? await resendPrompt(prompt, reply.mode, model) : false;
   };
 
   /**
@@ -51,5 +51,5 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
     };
   };
 
-  return { onRetry: (reply: ChatMessage) => void resend(reply), stuckRetry };
+  return { onRetry: (reply: ChatMessage) => resend(reply), stuckRetry };
 };
