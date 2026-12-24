@@ -3,6 +3,8 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => true }));
+
 import { NO_ACTIVITY, addActivity, type ActivityBatch } from "../utils/preview-inspector";
 import { PreviewPane } from "./preview-pane";
 

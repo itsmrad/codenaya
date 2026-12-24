@@ -69,7 +69,7 @@ import {
 } from "../src/features/projects/constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
-import { lockedPathMessage } from "../src/features/conversations/agent-steps";
+import { lockedPathMessage, turnHeartbeat } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -313,8 +313,8 @@ export const getRecentMessages = query({
     );
     const messages = await ctx.db
       .query("messages")
-      .withIndex("by_conversation", (q) =>
-        q.eq("conversationId", args.conversationId)
+      .withIndex("by_conversationId_and_replacedAt", (q) =>
+        q.eq("conversationId", args.conversationId).eq("replacedAt", undefined)
       )
       .order("desc")
       .take(limit);
@@ -1742,6 +1742,16 @@ export const createMcpApproval = mutation({
       if (existing) return existing._id;
     }
 
+    // Only a run that is still going can ask. Asking shows it is alive: it writes
+    // nothing while it waits, and two waits outlast the lost-run limit.
+    if (args.messageId) {
+      const message = await ctx.db.get("messages", args.messageId);
+      if (!message || message.projectId !== args.projectId || message.status !== "processing") {
+        throw appError("CONFLICT", "This run has ended");
+      }
+      await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
+    }
+
     return await ctx.db.insert("mcpApprovals", {
       projectId: args.projectId,
       ownerId: project.ownerId,
@@ -1768,7 +1778,8 @@ export const createMcpApproval = mutation({
  *
  * Failing closed is deliberate: a row that is missing, unapproved or already
  * consumed all return false, because none of those states establish that it is
- * safe to send a migration again.
+ * safe to send a migration again. So does a run that has ended: its reply is
+ * read in this transaction, so a Stop lands either before the claim or after it.
  */
 export const claimMcpApproval = mutation({
   args: {
@@ -1782,6 +1793,8 @@ export const claimMcpApproval = mutation({
     if (!approval) return false;
     if (approval.status !== "approved") return false;
     if (approval.consumedAt !== undefined) return false;
+    const message = approval.messageId ? await ctx.db.get("messages", approval.messageId) : null;
+    if (message?.status !== "processing") return false;
 
     await ctx.db.patch("mcpApprovals", args.approvalId, {
       consumedAt: Date.now(),

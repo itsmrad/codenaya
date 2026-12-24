@@ -1,18 +1,27 @@
 // @vitest-environment happy-dom
+import { getFunctionName } from "convex/server";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   sandbox: {} as Record<string, unknown>,
   files: [{ _id: "f", name: "package.json", type: "file", content: "{}" }],
+  sandboxEnabled: [] as boolean[],
+  results: {} as Record<string, unknown>,
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
-vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: () => undefined, useMutation: () => async () => undefined }));
+vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: (query: Parameters<typeof getFunctionName>[0]) => mocks.results[getFunctionName(query)], useMutation: () => async () => undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/projects/p", useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({ useSandbox: () => mocks.sandbox }));
+vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({
+  useSandbox: ({ enabled }: { enabled: boolean }) => {
+    mocks.sandboxEnabled.push(enabled);
+    return mocks.sandbox;
+  },
+}));
 vi.mock("../hooks/use-files", () => ({ useFilesWithContent: () => mocks.files }));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
+vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => true }));
 // Lays out by measuring, which this DOM can't.
 vi.mock("allotment", () => {
   const Box = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
@@ -28,10 +37,10 @@ const running = (previewUrl: string) => ({
   restart: () => {}, recoverDevServer: async () => "unavailable", checkRunning,
 });
 let root: ReturnType<typeof createRoot>;
-const render = (previewUrl: string) => {
+const render = (previewUrl: string, firstBuild = false) => {
   mocks.sandbox = running(previewUrl);
   return act(async () => root.render(createElement(PreviewView, {
-    projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
   })));
 };
 const loadFrame = () => act(async () => { document.querySelector("iframe")!.dispatchEvent(new Event("load")); });
@@ -42,6 +51,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.useFakeTimers();
   checkRunning.mockClear();
+  mocks.sandboxEnabled = [];
+  mocks.results = {};
   mocks.toast.error.mockClear();
   mocks.toast.success.mockClear();
   mocks.toast.warning.mockClear();
@@ -133,6 +144,8 @@ it("drops a clear wait when the frame reloads", async () => {
 
 it("listens to the app's console only while its tab is open, and starts over on a new page", async () => {
   await render("https://app.example");
+  // Past the reload that follows a start.
+  await act(async () => vi.advanceTimersByTime(2500));
   const app = { postMessage: vi.fn() };
   Object.defineProperty(document.querySelector("iframe")!, "contentWindow", { value: app });
   const says = (fields: object, origin = "https://app.example") => act(async () => {
@@ -176,4 +189,53 @@ it("listens to the app's console only while its tab is open, and starts over on 
   await press("Toggle terminal");
   await press("Console");
   expect(document.body.textContent).toContain("kept while hidden");
+});
+
+describe("holding the preview during a first build", () => {
+  const packageJson = mocks.files;
+  const page = [{ _id: "i", name: "index.html", type: "file", content: "<p>Hi" }];
+  const idle = { "conversations:getRunState": { isRunning: false }, "conversations:getActiveRun": null };
+  const building = {
+    "conversations:getRunState": { isRunning: true, firstBuild: true },
+    "conversations:getActiveRun": { messageId: "m", firstBuild: true, steps: [] },
+  };
+  afterEach(() => { mocks.files = packageJson; });
+
+  // Without a package.json, every run reads as a first build.
+  it("keeps a static site's preview through later runs", async () => {
+    mocks.files = page;
+    mocks.results = idle;
+    await render("about:blank");
+    expect(mocks.sandboxEnabled.at(-1)).toBe(true);
+    mocks.sandboxEnabled = [];
+    mocks.results = building;
+    await render("about:blank", true);
+    expect(mocks.sandboxEnabled).not.toContain(false);
+  });
+
+  it("still waits for the first build of a project that was opened empty", async () => {
+    mocks.files = [];
+    mocks.results = idle;
+    await render("about:blank");
+    mocks.results = building;
+    mocks.files = page;
+    await render("about:blank", true);
+    expect(mocks.sandboxEnabled.at(-1)).toBe(false);
+    mocks.results = idle;
+    await render("about:blank");
+    expect(mocks.sandboxEnabled.at(-1)).toBe(true);
+  });
+});
+
+it("loads the page again before a cloud preview when it is still isolated for the in-browser engine", async () => {
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  await render("about:blank");
+  expect(reload).not.toHaveBeenCalled();
+
+  await act(async () => root.unmount());
+  vi.stubGlobal("crossOriginIsolated", true);
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await render("about:blank");
+  expect(reload).toHaveBeenCalledOnce();
+  expect(mocks.sandboxEnabled.at(-1)).toBe(false);
 });
