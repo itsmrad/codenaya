@@ -23,6 +23,7 @@ import type { useResend } from "../hooks/use-resend";
 import { diagnoseStuckMessage } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
 import { appendChatDraftText } from "../store/chat-drafts";
+import { MAX_REPLACED_MESSAGES } from "../rerun";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { openModelPicker } from "./agent-model-select";
 import { AssistantMessage, UserMessage } from "./chat-message";
@@ -62,6 +63,8 @@ interface ChatTranscriptProps {
   pathOf: (fileId: string) => string | undefined;
   onOpenFile: (path: string) => void;
   resend: ReturnType<typeof useResend>;
+  /** Opens a request to run it again in place. Unset while nothing can be put back. */
+  onRerun?: (requestId: Id<"messages">) => void;
   onBuildPlan: (message: string) => Promise<boolean>;
   onPlanMode: () => void;
 }
@@ -85,6 +88,7 @@ export const ChatTranscript = ({
   pathOf,
   onOpenFile,
   resend,
+  onRerun,
   onBuildPlan,
   onPlanMode,
 }: ChatTranscriptProps) => {
@@ -125,6 +129,14 @@ export const ChatTranscript = ({
       : undefined;
   };
 
+  /** Opens the request at `index`, unless too much came after it. */
+  const rerunAt = (index: number) => {
+    const request = messages?.[index];
+    return onRerun && request?.role === "user" && messages!.length - index <= MAX_REPLACED_MESSAGES
+      ? () => onRerun(request._id)
+      : undefined;
+  };
+
   return (
     <>
       {emptyState || (
@@ -149,6 +161,7 @@ export const ChatTranscript = ({
                         }
                       : undefined
                   }
+                  onEdit={rerunAt(messageIndex)}
                   onDismissProposal={
                     notes &&
                     messageIndex === messages.length - 2 &&
@@ -174,6 +187,7 @@ export const ChatTranscript = ({
                     onContinue: () => resend.onContinue(message),
                     continueDisabled: busy,
                     credits: resend.creditsFor(message),
+                    onRerun: rerunAt(messageIndex - 1),
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
                     stuckRetry: message.stuck && resend.stuckRetry(message),

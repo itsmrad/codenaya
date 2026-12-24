@@ -9,6 +9,7 @@ import {
   CopyIcon,
   HammerIcon,
   PencilIcon,
+  Repeat2Icon,
   ListChecksIcon,
   RotateCcwIcon,
   Undo2Icon,
@@ -71,6 +72,8 @@ interface UserMessageProps {
   animate?: boolean;
   /** Opens "Remember for this project" with this text (#630); hidden when unset. */
   onRemember?: () => void;
+  /** Opens this request to change it and run it again. */
+  onEdit?: () => void;
   /** Proposes saving this message as a note; set only when it reads like a lasting preference. */
   onDismissProposal?: () => void;
 }
@@ -83,6 +86,7 @@ export const UserMessage = ({
   skillNames,
   animate = false,
   onRemember,
+  onEdit,
   onDismissProposal,
 }: UserMessageProps) => {
   const textRef = useRef<HTMLDivElement>(null);
@@ -194,16 +198,23 @@ export const UserMessage = ({
           </Button>
         </div>
       )}
-      {onRemember && !onDismissProposal && (
+      {(onEdit || (onRemember && !onDismissProposal)) && (
         <MessageActions className={GAP_ACTIONS}>
-          <MessageAction
-            label="Remember for this project"
-            tooltip="Remember for this project"
-            onClick={onRemember}
-            className={MESSAGE_ACTION}
-          >
-            <BookmarkPlusIcon className="size-4" />
-          </MessageAction>
+          {onEdit && (
+            <MessageAction label="Edit and run again" tooltip="Edit and run again" onClick={onEdit} className={MESSAGE_ACTION}>
+              <PencilIcon className="size-4" />
+            </MessageAction>
+          )}
+          {onRemember && !onDismissProposal && (
+            <MessageAction
+              label="Remember for this project"
+              tooltip="Remember for this project"
+              onClick={onRemember}
+              className={MESSAGE_ACTION}
+            >
+              <BookmarkPlusIcon className="size-4" />
+            </MessageAction>
+          )}
         </MessageActions>
       )}
     </div>
@@ -225,6 +236,8 @@ interface AssistantMessageProps {
   continueDisabled?: boolean;
   /** Whether a run that ended without credits can go on now. */
   credits?: RunCredits;
+  /** Opens the last request to run it again in place, on another model. */
+  onRerun?: () => void;
   /** Opens the model picker, for a run whose model was refused. */
   onPickModel?: () => void;
   /** Set when a checkpoint was taken before this run (#43). */
@@ -253,6 +266,7 @@ export const AssistantMessage = ({
   onContinue,
   continueDisabled,
   credits,
+  onRerun,
   onPickModel,
   onRestore,
   onBuildPlan,
@@ -313,6 +327,17 @@ export const AssistantMessage = ({
   );
   const forkAction = checkpointId && <ForkCheckpointButton checkpointId={checkpointId} iconClassName={MESSAGE_ACTION} />;
 
+  const rerunAction = isLast && onRerun && (
+    <MessageAction
+      label="Try again with another model"
+      tooltip="Try again with another model"
+      onClick={onRerun}
+      className={MESSAGE_ACTION}
+    >
+      <Repeat2Icon className="size-4" />
+    </MessageAction>
+  );
+
   const outcome = verdict && (
     <span role="status" aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`} className="text-[13px]/[19px] text-muted-foreground">
       {RUN_VERDICT_LABELS[verdict]}
@@ -368,8 +393,9 @@ export const AssistantMessage = ({
         <p className="text-sm text-muted-foreground">Request cancelled</p>
       )}
       {/* A stopped run may still have changed files. */}
-      {status === "cancelled" && (restoreAction || checkpointId) && (
+      {status === "cancelled" && (restoreAction || checkpointId || rerunAction) && (
         <MessageActions className="-mt-1.5 -ml-2 gap-0">
+          {rerunAction}
           {restoreAction}
           {forkAction}
         </MessageActions>
@@ -478,6 +504,7 @@ export const AssistantMessage = ({
                 <RotateCcwIcon className="size-4" />
               </MessageAction>
             )}
+            {rerunAction}
             {/* The stuck card offers it already. */}
             {!message.stuck && restoreAction}
             {forkAction}
