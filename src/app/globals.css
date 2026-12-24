@@ -334,6 +334,10 @@ html.lenis, html.lenis body {
 .chat-prose :is(.task-list-item > input, .task-list-item > p:first-child > input) {
   @apply absolute top-[0.3em] left-0 m-0;
 }
+/* A table scrolls sideways, so its columns stay as wide as their longest word. */
+.chat-prose [data-streamdown="table"] {
+  overflow-wrap: break-word;
+}
 .chat-prose [data-streamdown="inline-code"] {
   @apply rounded bg-muted px-1 py-0.5 font-mono text-[12.5px];
 }
