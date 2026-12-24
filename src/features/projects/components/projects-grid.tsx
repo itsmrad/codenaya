@@ -25,7 +25,7 @@ const SORTS = {
 };
 type SortKey = keyof typeof SORTS;
 
-/** Cards shown before "Show all": two rows at the widest layout. */
+/** Cards shown before "Show all": two rows at the widest layout. Only a longer list has search and sort. */
 const COLLAPSED_COUNT = 8;
 
 /** The columns of the pictures; on phones each project is a row. */
@@ -37,56 +37,60 @@ interface ProjectsGridProps {
   aside?: ReactNode;
 }
 
-/** "Your projects", last edited first: a searchable, sortable grid. Its controls sit on the tab row when there is room. */
+/** "Your projects", last edited first; a long list can be searched and sorted. Its controls sit on the tab row when there is room. */
 export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("updated");
   const [showAll, setShowAll] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
+  const long = (projects?.length ?? 0) > COLLAPSED_COUNT;
+  // A list that shrinks loses its controls, and with them what they were set to.
   const filtered = (projects ?? [])
-    .filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort(SORTS[sort].compare);
+    .filter((p) => !long || p.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort(SORTS[long ? sort : "updated"].compare);
   const visible = showAll || query ? filtered : filtered.slice(0, COLLAPSED_COUNT);
 
   return (
     <section aria-label="Your projects">
-      <div className="mb-5 flex h-9 items-center gap-1 md:absolute md:top-0 md:right-0 md:mb-0">
-        <div className="relative flex h-full flex-1 items-center md:w-52 md:flex-none">
-          <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
-          <input
-            ref={searchRef}
-            type="search"
-            aria-label="Search projects"
-            placeholder="Search projects"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="h-full w-full rounded-lg bg-muted pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:text-base"
-          />
+      {long && (
+        <div className="mb-5 flex h-9 items-center gap-1 md:absolute md:top-0 md:right-0 md:mb-0">
+          <div className="relative flex h-full flex-1 items-center md:w-52 md:flex-none">
+            <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label="Search projects"
+              placeholder="Search projects"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="h-full w-full rounded-lg bg-muted pr-3 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:text-base"
+            />
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="gap-1.5 px-3 text-sm font-normal text-muted-foreground">
+                <ArrowUpDownIcon className="size-3.5" />
+                {SORTS[sort].label}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={6} className={cn(MENU_CONTENT, "w-48")}>
+              <MenuHeader>Sort by</MenuHeader>
+              <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SortKey)} className="p-1">
+                {(Object.keys(SORTS) as SortKey[]).map((key) => (
+                  <DropdownMenuRadioItem
+                    key={key}
+                    value={key}
+                    className={cn(MENU_ITEM, "pl-8 data-[state=checked]:text-foreground [&_svg]:fill-brand [&_svg]:text-brand")}
+                  >
+                    {SORTS[key].label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="gap-1.5 px-3 text-sm font-normal text-muted-foreground">
-              <ArrowUpDownIcon className="size-3.5" />
-              {SORTS[sort].label}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" sideOffset={6} className={cn(MENU_CONTENT, "w-48")}>
-            <MenuHeader>Sort by</MenuHeader>
-            <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SortKey)} className="p-1">
-              {(Object.keys(SORTS) as SortKey[]).map((key) => (
-                <DropdownMenuRadioItem
-                  key={key}
-                  value={key}
-                  className={cn(MENU_ITEM, "pl-8 data-[state=checked]:text-foreground [&_svg]:fill-brand [&_svg]:text-brand")}
-                >
-                  {SORTS[key].label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      )}
 
       {projects && filtered.length === 0 ? (
         <div className="py-16 text-center">
