@@ -1,9 +1,10 @@
 import { isBinaryFile } from "isbinaryfile";
-import type { Octokit } from "octokit";
+import { Octokit } from "octokit";
 import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
+import { uploadBlob } from "@/lib/upload-blob";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { userError, userMessage } from "@/features/projects/server/user-error";
@@ -15,8 +16,9 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { TreeEntry } from "../../../../convex/checkpoints";
 import { textFromUtf8Bytes } from "../utf8-text";
-import { MAX_TEXT_FILE_BYTES, chunkFiles, uploadBlob } from "./import-github-repo";
-import { gitBlobSha } from "./push-to-github";
+import { MAX_TEXT_FILE_BYTES, chunkFiles } from "./import-github-repo";
+import { checkpointFiles, currentFiles, gitBlobSha, unsentChanges } from "./push-to-github";
+import { switchBlock, unsentWork } from "../server/git-tools";
 
 // Matches MAX_CHECKPOINT_FILES (convex/checkpoints.ts): a bigger project gets
 // no checkpoint, so its pull couldn't be undone.
@@ -27,12 +29,16 @@ interface PullFromGithubEvent {
   userId: string;
   // The remote head the route checked, so the pull applies what the user saw.
   sha: string;
+  // Set to switch the project to this branch, whose head `sha` is.
+  branch?: string;
 }
 
 /**
  * "Pull from GitHub" (#343): checkpoints the project, then writes the linked
  * branch's tree over it in batches and deletes what the tree doesn't have.
- * Restoring the "Before pull" checkpoint undoes it.
+ * Restoring the "Before pull" checkpoint undoes it. With `branch`, the project
+ * is linked to that branch afterwards; that is refused while any file here
+ * isn't on GitHub.
  */
 export const pullFromGithub = inngest.createFunction(
   {
@@ -64,7 +70,7 @@ export const pullFromGithub = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { projectId, userId, sha } = event.data as PullFromGithubEvent;
+    const { projectId, userId, sha, branch } = event.data as PullFromGithubEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) {
@@ -92,10 +98,22 @@ export const pullFromGithub = inngest.createFunction(
         .mutation(api.githubSync.createPullCheckpoint, {
           internalKey,
           projectId,
-          label: `Before pull from GitHub @ ${sha.slice(0, 7)}`,
+          label: branch
+            ? `Before pull of ${branch} @ ${sha.slice(0, 7)}`
+            : `Before pull from GitHub @ ${sha.slice(0, 7)}`,
         })
         .catch(refusalIsFinal);
     });
+
+    if (branch) {
+      await step.run("check-unsent-work", async () => {
+        const sync = project.githubSync!;
+        const files = await checkpointFiles(internalKey, projectId, checkpointId);
+        const block =
+          switchBlock(sync) ?? unsentWork(await unsentChanges(new Octokit({ auth: githubToken }), sync, files));
+        if (block) throw userError(block);
+      });
+    }
 
     // One step: the archive can't be passed between steps. A retry writes the
     // same tree again; unchanged files are left alone.
@@ -147,6 +165,24 @@ export const pullFromGithub = inngest.createFunction(
         );
       }
 
+      if (branch) {
+        // Edits made since the checkpoint are in no commit and no checkpoint. A
+        // file that already matches the branch was written by an earlier attempt.
+        const before = new Map(
+          (await checkpointFiles(internalKey, projectId, checkpointId)).map((file) => [file.path, file.content ?? file.storageId])
+        );
+        const edited = (await currentFiles(internalKey, projectId)).some(
+          ({ path, content, storageId }) =>
+            before.get(path) !== (content ?? storageId) &&
+            (content === undefined ? tree.get(path) !== "file" : texts.get(path) !== content)
+        );
+        if (edited) {
+          throw userError(
+            'The project changed while switching, so the switch was stopped. Restore the "Before pull" checkpoint from the history if needed, then try again.'
+          );
+        }
+      }
+
       // Paths GitHub no longer has go first (the checkpoint keeps them), so
       // the batches never take the project over the file cap.
       await convex
@@ -183,7 +219,7 @@ export const pullFromGithub = inngest.createFunction(
           .catch(refusalIsFinal);
       }
       await convex
-        .mutation(api.githubSync.finishPull, { internalKey, projectId, checkpointId, sha })
+        .mutation(api.githubSync.finishPull, { internalKey, projectId, checkpointId, sha, branch })
         .catch(refusalIsFinal);
     });
 

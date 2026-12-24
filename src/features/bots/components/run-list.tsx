@@ -1,14 +1,16 @@
 "use client";
 
 import { formatDistanceStrict } from "date-fns";
-import { CalendarClockIcon, ForwardIcon, SquareIcon } from "lucide-react";
+import { CalendarClockIcon, ForwardIcon, SquareIcon, WebhookIcon } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { useChatStore } from "@/features/conversations/store/use-chat-store";
 
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
@@ -27,10 +29,11 @@ const STOPPED_BY = {
   limit: "Reached a limit",
 };
 
-const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt }: Run) => {
+const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt, nothingToReport }: Run) => {
   if (status === "running") return "Still going";
   if (status === "failed") return error;
   if (status === "stopped") return STOPPED_BY[stoppedBy ?? "owner"];
+  if (nothingToReport) return "Nothing to report";
   return startedAt && endedAt ? `Finished in ${formatDistanceStrict(endedAt, startedAt)}` : "Finished";
 };
 
@@ -71,6 +74,10 @@ export const RunRow = ({ run }: { run: Run }) => {
   const row = useRef<HTMLLIElement>(null);
   const [stopping, setStopping] = useState(false);
   const at = run.startedAt ?? run._creationTime;
+  const router = useRouter();
+  const selectConversation = useChatStore((state) => state.selectConversation);
+  // A run that never started has no chat, and one of a deleted project none to open.
+  const chat = run.projectName === null ? undefined : run.conversationId;
 
   // A completed run has no Stop, but its hand-off may still start the next bot.
   const action =
@@ -113,10 +120,17 @@ export const RunRow = ({ run }: { run: Run }) => {
                 {run.projectName}
               </Link>
             )}
+            {run.trial && <span className="shrink-0">Trial, changes nothing</span>}
             {run.trigger === "schedule" && (
               <span className="inline-flex shrink-0 items-center gap-1">
                 <CalendarClockIcon aria-hidden="true" className="size-3" />
                 Scheduled
+              </span>
+            )}
+            {run.trigger === "event" && (
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <WebhookIcon aria-hidden="true" className="size-3" />
+                Started by an event
               </span>
             )}
             {run.trigger === "handoff" && (
@@ -134,7 +148,23 @@ export const RunRow = ({ run }: { run: Run }) => {
       <time dateTime={new Date(at).toISOString()} className="text-right text-xs text-muted-foreground tabular-nums md:text-left">
         {formatRunTime(at)}
       </time>
-      <p className="min-w-0 text-xs break-words text-muted-foreground">{howItEnded(run)}</p>
+      <div className="min-w-0 text-xs break-words text-muted-foreground">
+        <p>{howItEnded(run)}</p>
+        {chat && (
+          <Button
+            variant="link"
+            size="sm"
+            aria-label={`Open the chat of ${run.botName}`}
+            className="h-auto min-h-7 px-0 text-xs text-brand-text pointer-coarse:min-h-11"
+            onClick={() => {
+              selectConversation(run.projectId, chat);
+              router.push(`/projects/${run.projectId}`);
+            }}
+          >
+            Open chat
+          </Button>
+        )}
+      </div>
       <div className="justify-self-end">
         {action && (
           <Button

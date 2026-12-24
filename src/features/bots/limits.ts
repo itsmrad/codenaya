@@ -5,6 +5,7 @@
  * only: the mobile typecheck compiles convex/, where "@/" is another folder.
  */
 import { BOT_MARKS } from "../../components/glyph/glyphs";
+import { detectCredential } from "../integrations/credential-guard";
 
 /** Bot runs that may start below the first one in a chain: depths 0, 1 and 2. */
 export const MAX_BOT_DEPTH = 2;
@@ -46,6 +47,15 @@ export const SCHEDULE_BATCH_SIZE = 50;
  */
 export const SCHEDULE_READ_SIZE = 200;
 
+/** The most an event at a bot's web address may weigh, and how much of its text is kept and shown to the model. */
+export const EVENT_MAX_BYTES = 64 * 1024;
+export const EVENT_BODY_MAX_LENGTH = 16_000;
+/** Per bot. The daily limits bound its runs; this bounds what is stored. */
+export const EVENTS_PER_MINUTE = 10;
+export const EVENTS_KEPT_PER_BOT = 20;
+/** Two events without an id and with the same content are one event this long: senders repeat a call within minutes. */
+export const SAME_EVENT_MS = 10 * 60_000;
+
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 export const HANDOFF_BRIEF_MAX_LENGTH = 2_000;
@@ -77,6 +87,13 @@ export const BOT_TOOLS: ReadonlySet<string> = new Set([
   SAVE_NOTES_TOOL,
 ]);
 
+/** Those of them that only look at the project's files: all a trial gets. */
+export const READ_TOOLS: readonly string[] = ["listFiles", "readFiles", "searchFiles"];
+
+/** What a bot's whole reply is when it changed nothing and its owner needs to know nothing. */
+export const NOTHING_TO_REPORT = "Nothing to report.";
+export const saysNothingToReport = (reply: string) => /^nothing to report\.?$/i.test(reply.trim());
+
 const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
 
 /** Returns the first reason the bot is invalid, or null when it is valid. */
@@ -96,6 +113,10 @@ export function validateBot(bot: {
   }
   if (bot.instructions.length < 1 || bot.instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     return `Bot instructions must be 1-${BOT_INSTRUCTIONS_MAX_LENGTH.toLocaleString("en-US")} characters`;
+  }
+  // As in the chat: both go to the model.
+  if (detectCredential(`${bot.name}\n${bot.instructions}`).detected) {
+    return "A bot can't hold credentials. Remove the secret and add the connection through Integrations instead";
   }
   if (bot.toolNames.some((name) => !BOT_TOOLS.has(name))) {
     return "Bots can only use the tools that read, search and edit project files or keep notes";

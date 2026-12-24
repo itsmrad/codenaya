@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
 const mocks = vi.hoisted(() => ({ report: undefined as unknown, request: vi.fn() }));
-vi.mock("../hooks/use-run-report", () => ({ useRunReport: () => mocks.report, requestRunTour: mocks.request }));
+vi.mock("../hooks/use-run-report", () => ({ useRunReport: () => mocks.report, requestRunReport: mocks.request }));
 
 import { RunTourDialog } from "./run-tour-dialog";
 
@@ -44,7 +44,7 @@ it("says that it uses credits and asks only on a click", async () => {
   expect(mocks.request).not.toHaveBeenCalled();
 
   await act(async () => button("Explain changes").click());
-  expect(mocks.request).toHaveBeenCalledWith("m1");
+  expect(mocks.request).toHaveBeenCalledWith("m1", undefined);
   expect(document.querySelector("[role=status]")?.textContent).toBe("You have no credits left.");
 });
 

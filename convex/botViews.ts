@@ -111,7 +111,7 @@ export const runs = query({
   returns: v.object({
     runs: v.array(
       schema.tables.botRuns.validator
-        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt", "trigger", "handoff")
+        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt", "trigger", "handoff", "trial", "nothingToReport", "conversationId")
         .extend({
           _id: v.id("botRuns"),
           _creationTime: v.number(),
@@ -164,7 +164,8 @@ export const runs = query({
           const sender = run.parentRunId && (await ctx.db.get("botRuns", run.parentRunId));
           return {
             _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger,
-            handoff: run.handoff,
+            handoff: run.handoff, trial: run.trial, nothingToReport: run.nothingToReport,
+            conversationId: run.conversationId,
             sentBy: sender?.botName,
             projectName: projects.get(projectId) ?? null,
             mark: marks.get(run.botId),

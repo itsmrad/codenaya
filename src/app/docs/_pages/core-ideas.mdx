@@ -1,3 +1,4 @@
+import { RECENT_MESSAGES } from "@/features/conversations/agent-memory";
 import { CREDIT_VALUE_USD } from "@/features/billing/plans";
 
 Seven words come back on every page of these docs. This is what they mean.
@@ -8,7 +9,7 @@ One app: its files, its chats, its environment variables and its settings. Proje
 
 ## Conversation
 
-A chat inside a project. A project can have many. They all work on the same files, but the agent only knows what was said in the current one, and there it reads the last 10 messages. Start a new conversation when you begin something unrelated.
+A chat inside a project. A project can have many. They all work on the same files, but the agent only knows what was said in the current one, and there it reads the last {RECENT_MESSAGES} messages and the start of [your older requests](/docs/projects#what-the-agent-remembers). Start a new conversation when you begin something unrelated.
 
 ## Run
 

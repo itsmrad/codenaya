@@ -15,6 +15,8 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_SYNC_BRANCH } from "../constants";
 import { lastPushedSha } from "../utils/github-checks";
 import { checkpointMenuLabel, comparisonBaseline } from "../utils/source-control";
+import { FixFailedChecksSetting } from "./fix-failed-checks";
+import { GitToolsButton } from "./git-tools-button";
 import { GithubChecksStatus } from "./github-checks-status";
 import { PullRequestReviewButton } from "./pull-request-review-button";
 
@@ -47,8 +49,12 @@ export function SourceControlPane({ project, projectId, disabled }: {
         {project === undefined ? <p role="status" className="text-muted-foreground">Loading repository…</p>
           : sync ? <p className="break-all font-mono">{sync.repo} · {sync.syncBranchSha ? GITHUB_SYNC_BRANCH : sync.branch}</p>
           : <p className="text-muted-foreground">No linked repository. Connect GitHub through Export.</p>}
-        {sync && pushedSha && <GithubChecksStatus key={pushedSha} projectId={projectId} repo={sync.repo} sha={pushedSha} />}
+        {sync && pushedSha && <GithubChecksStatus key={pushedSha} projectId={projectId} repo={sync.repo} sha={pushedSha} fixable />}
+        {sync && project?.exportStatus === "exporting" && <p role="status" className="text-muted-foreground">Syncing with GitHub…</p>}
+        {sync && project?.exportStatus === "failed" && <p role="alert" className="break-words leading-relaxed text-destructive">{project.exportError ?? "The last sync failed."}</p>}
+        {sync && <GitToolsButton projectId={projectId} sync={sync} disabled={disabled || project?.exportStatus === "exporting"} />}
         {sync && <PullRequestReviewButton projectId={projectId} number={sync.pullRequest?.number} />}
+        {sync && <FixFailedChecksSetting projectId={projectId} setting={project?.fixFailedChecks} />}
         <details>
           <summary className="cursor-pointer text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sync details</summary>
         {sync && (
@@ -59,7 +65,7 @@ export function SourceControlPane({ project, projectId, disabled }: {
             <p role="status" className="text-muted-foreground">{unpushed instanceof Error ? "Couldn't load pending runs." : unpushed === undefined ? "Loading pending runs…" : unpushed ? `${unpushed.count}${unpushed.more ? "+" : ""} finished runs since sync${unpushed.running ? " · agent running" : ""}` : "No sync information."}</p>
           </>
         )}
-        <p className="mt-2 leading-relaxed text-muted-foreground">Push and pull in Export. Finished agent runs become GitHub commits on push; older runs may share one summary commit. This history shows checkpoints, without per-run commit SHAs or local Git branches.</p>
+        <p className="mt-2 leading-relaxed text-muted-foreground">Push and pull in Export. Finished agent runs become GitHub commits on push; older runs may share one summary commit. This history shows checkpoints. Branches and commits on GitHub are under Files, branches, commits.</p>
         </details>
       </div>
 

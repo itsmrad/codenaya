@@ -21,10 +21,14 @@ const harness = vi.hoisted(() => ({
   pages: new Map<number | undefined, unknown>(),
   keys: [] as unknown[],
   press: vi.fn<(endedRunId?: string) => Promise<string | null>>(async () => null),
+  pressTry: vi.fn<(endedRunId?: string) => Promise<string | null>>(async () => null),
   create: vi.fn<(args: unknown) => Promise<string>>(async () => "new-bot"),
   update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   clearNotes: vi.fn<(args: unknown) => Promise<null>>(async () => null),
+  hook: { hook: null, events: [] } as { hook: unknown; events: unknown[] },
+  makeSecret: vi.fn<(botId: string, kind: string) => Promise<string>>(async () => "cnb_new"),
+  removeHook: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   stop: vi.fn(async () => {}),
   stopChain: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
@@ -42,13 +46,16 @@ vi.mock("../hooks/use-bots", () => ({
   useUpdateBot: () => harness.update,
   useSetBotSchedule: () => harness.setSchedule,
   useClearBotNotes: () => harness.clearNotes,
+  useBotEvents: () => harness.hook,
+  useRemoveBotHook: () => harness.removeHook,
 }));
 vi.mock("../requests", () => ({
-  createRunPress: () => harness.press,
+  createRunPress: (_id: string, _newId: unknown, trial?: boolean) => (trial ? harness.pressTry : harness.press),
   stopBotRun: harness.stop,
   stopBotChain: harness.stopChain,
   stopAllBotRuns: harness.stopAll,
   deleteBot: harness.remove,
+  makeHookSecret: harness.makeSecret,
   requestError: async () => "",
 }));
 const platform = vi.hoisted(() => ({
@@ -68,7 +75,9 @@ vi.mock("./bot-picks", async (original) => ({
   ProjectPicks: () => null,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => router,
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
@@ -134,6 +143,20 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("a run's chat opens in its project", async () => {
+  const { useChatStore } = await import("@/features/conversations/store/use-chat-store");
+  harness.pages.set(undefined, {
+    runs: [{ ...run("r1", "Tidy"), status: "completed", conversationId: "c9" }, { ...run("r2", "Unstarted"), status: "failed" }],
+    olderThan: null,
+  });
+  await draw();
+  await press("Open the chat of Tidy");
+  expect(useChatStore.getState().selectedConversations.p1).toBe("c9");
+  expect(router.push).toHaveBeenCalledWith("/projects/p1");
+  // It never got one.
+  expect(() => button("Open the chat of Unstarted")).toThrow();
 });
 
 test("without a page there is no menu link either", async () => {
@@ -228,6 +251,27 @@ test("a refused start shows its reason on the row", async () => {
   expect(harness.press).toHaveBeenCalledWith("r9"); // the run that had ended before this press
   expect(document.querySelector('[role="alert"]')?.textContent).toBe("This project already has a run in progress.");
   expect(button("Try again: Tidy")).toBe(document.activeElement);
+});
+
+test("Try starts a trial and says where its answer is", async () => {
+  await draw();
+  await press("Try Tidy without changing anything");
+  expect(harness.pressTry).toHaveBeenCalledTimes(1);
+  expect(harness.press).not.toHaveBeenCalled();
+  expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("only reads files"));
+});
+
+test("a run says that it was a trial, or that there was nothing to report", async () => {
+  harness.pages.set(undefined, {
+    runs: [
+      { ...run("r1", "Tidy"), status: "completed", startedAt: 1, endedAt: 5_000, trial: true },
+      { ...run("r2", "Tidy"), status: "completed", startedAt: 1, endedAt: 5_000, nothingToReport: true },
+    ],
+    olderThan: null,
+  });
+  await draw();
+  expect(text()).toContain("Trial, changes nothing");
+  expect(text()).toContain("Nothing to report");
 });
 
 test("on the owner's own key the limit is told in tokens, not credits", async () => {
@@ -915,6 +959,66 @@ test("the owner reads a bot's notes as plain text and clears them", async () => 
   await draw();
   await press("Notes of Tidy");
   expect(text()).toContain("No notes yet.");
+});
+
+test("a bot gets a web address, whose secret is shown until the dialog closes", async () => {
+  harness.hook = { hook: null, events: [] };
+  await draw();
+  await press("Web address of Tidy");
+  expect(text()).toContain("Each event starts a run and spends your credits, at most about 5 a run and 40 a day, with nobody watching.");
+  expect(() => button("Replace secret")).toThrow();
+
+  const hook = { hookId: "h1", kind: "signature", secretAt: 1 };
+  harness.makeSecret.mockImplementationOnce(async () => {
+    harness.hook = { hook, events: [] };
+    return "cnb_first";
+  });
+  await press("Signed body");
+  await press("Create web address");
+  expect(harness.makeSecret).toHaveBeenCalledWith("b1", "signature");
+  const value = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)?.value;
+  expect(value("bot-hook-address")).toMatch(/\/api\/bot-events\/h1$/);
+  expect(value("bot-hook-secret")).toBe("cnb_first");
+
+  await press("Close");
+  await press("Web address of Tidy");
+  expect(value("bot-hook-secret")).toBeUndefined();
+  expect(text()).toContain("can't be shown again");
+
+  await press("Replace secret");
+  await press("Replace it");
+  expect(harness.makeSecret).toHaveBeenLastCalledWith("b1", "signature");
+  expect(value("bot-hook-secret")).toBe("cnb_new");
+
+  await press("Remove address");
+  await press("Cancel");
+  expect(harness.removeHook).not.toHaveBeenCalled();
+  await press("Remove address");
+  await press("Remove it");
+  expect(harness.removeHook).toHaveBeenCalledWith({ botId: "b1" });
+});
+
+test("the owner sees what came in, as plain text, and why it started nothing", async () => {
+  harness.hook = {
+    hook: { hookId: "h1", kind: "bearer", secretAt: 1 },
+    events: [
+      { _id: "e2", _creationTime: 2, status: "refused", reason: "Not enough credits.", body: "<b>Build</b> failed", cut: true },
+      { _id: "e1", _creationTime: 1, status: "started", body: "" },
+    ],
+  };
+  await draw();
+  await press("Web address of Tidy");
+  for (const shown of ["Did not start", "Not enough credits.", "<b>Build</b> failed", "Only the beginning was kept.", "Started the bot", "It had no text."]) {
+    expect(text()).toContain(shown);
+  }
+});
+
+test("while bots are switched off no address is made", async () => {
+  Object.assign(harness, { page: "off", hook: { hook: null, events: [] } });
+  await draw();
+  await press("Web address of Tidy");
+  await press("Create web address");
+  expect(harness.makeSecret).not.toHaveBeenCalled();
 });
 
 test("keeping notes is a tick in the editor", async () => {

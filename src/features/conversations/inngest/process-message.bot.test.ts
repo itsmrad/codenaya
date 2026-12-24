@@ -172,13 +172,19 @@ describe("a bot's run", () => {
   });
 
   it("treats the event's text as data: it forces no skill", async () => {
-    startBot();
+    startBot({ toolNames: ["editFile"] });
     const body = request(await drive(MODEL, [DONE], "/seo do it"));
     expect(system(body)).not.toContain("## Active skills");
     expect(String(body.messages.at(-1)!.content)).toContain("<outside_data>\n/seo do it\n</outside_data>");
     const checkpoint = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:createProjectCheckpoint");
     expect(checkpoint![1].label).toMatch(/^Run "Tidy"/);
     expect(checkpoint![1].label).not.toContain("outside_data");
+  });
+
+  it("makes no checkpoint when it can only read", async () => {
+    startBot();
+    await drive(MODEL, [DONE], "");
+    expect(called(mocks.mutation)).not.toContain("system:createProjectCheckpoint");
   });
 
   it.each([

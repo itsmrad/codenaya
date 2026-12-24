@@ -2,6 +2,15 @@ import ky, { HTTPError } from "ky";
 import { toast } from "sonner";
 import { useState } from "react";
 
+import { fileMention, parseFileMentions } from "../file-mentions";
+
+/** `enhanced`, with the files `original` points at that the rewrite dropped. */
+const keepFileMentions = (original: string, enhanced: string) => {
+  const kept = parseFileMentions(enhanced);
+  const lost = parseFileMentions(original).filter((path) => !kept.includes(path));
+  return lost.length > 0 ? `${enhanced}\n\nFiles: ${lost.map(fileMention).join(" ")}` : enhanced;
+};
+
 /**
  * Rewrites a composer's text into a clearer build request via
  * `/api/enhance-prompt`, keeping the original so the user can undo.
@@ -24,8 +33,9 @@ export const useEnhancePrompt = (
       const { prompt } = await ky
         .post("/api/enhance-prompt", { json: { prompt: value }, timeout: 30_000 })
         .json<{ prompt: string }>();
-      setLast({ original: value, enhanced: prompt });
-      setValue(prompt);
+      const enhanced = keepFileMentions(value, prompt);
+      setLast({ original: value, enhanced });
+      setValue(enhanced);
     } catch (error) {
       const body =
         error instanceof HTTPError

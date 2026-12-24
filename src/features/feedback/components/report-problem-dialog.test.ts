@@ -6,6 +6,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { UserMenu } from "@/components/user-menu";
 
+// Loaded up front, so the user menu's lazy import resolves at once.
+import "./report-problem-dialog-impl";
+
 vi.mock("convex/react", () => ({
   useQuery: () => undefined,
   useMutation: () => async () => "http://test/upload",

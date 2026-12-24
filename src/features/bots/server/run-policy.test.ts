@@ -5,12 +5,13 @@ vi.mock("@/lib/convex-client", () => ({ convex: {} }));
 import type { McpApprovalGate } from "@/features/integrations/adapters/agentkit";
 import { repairTools } from "@/features/conversations/server/sandbox-repair";
 
-import { BOT_TOOLS, SAVE_NOTES_TOOL } from "../limits";
+import { BOT_TOOLS, NOTHING_TO_REPORT, SAVE_NOTES_TOOL } from "../limits";
 import {
   type BotRunPolicy,
   REPAIR_TOOLS,
   buildBotSection,
   mayRepairBuild,
+  mayWriteFiles,
   policyApprovalGate,
   policyConnections,
   policyLimitTexts,
@@ -43,6 +44,17 @@ const ENGINE_TOOLS = [
 const names = (change: Partial<BotRunPolicy>) =>
   policyTools(policy(change), ENGINE_TOOLS, [connectionTool]).map(({ name }) => name);
 
+describe("a trial", () => {
+  it("is told to change nothing, and only a real run may say that there is nothing to report", () => {
+    const trial = policy({ trial: true });
+    expect(policyRequest(trial, "")).toContain('Try "Tidy": change nothing');
+    expect(buildBotSection(trial)).toContain("This is a trial.");
+    expect(buildBotSection(trial)).not.toContain(NOTHING_TO_REPORT);
+    expect(buildBotSection(policy())).toContain(NOTHING_TO_REPORT);
+    expect(buildBotSection(policy())).not.toContain("trial");
+  });
+});
+
 describe("without a policy", () => {
   it("every function returns what it was given", () => {
     const gate: McpApprovalGate = async () => ({ approved: true });
@@ -61,6 +73,14 @@ describe("without a policy", () => {
     expect(policyTokenLimit(undefined, "byok")).toBe(Infinity);
     expect(policyLimitTexts(undefined, 5)).toBeUndefined();
   });
+});
+
+it("only a bot with a tool that changes files may write them", () => {
+  expect(mayWriteFiles(undefined)).toBe(true);
+  expect(mayWriteFiles(policy({ toolNames: ["readFiles", "listFiles", "searchFiles", SAVE_NOTES_TOOL] }))).toBe(false);
+  // Not a tool a bot may have, so it grants nothing.
+  expect(mayWriteFiles(policy({ toolNames: ["scaffoldViteApp"] }))).toBe(false);
+  expect(mayWriteFiles(policy({ toolNames: ["readFiles", "createFolder"] }))).toBe(true);
 });
 
 describe("policyTools", () => {

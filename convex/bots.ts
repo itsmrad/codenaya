@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertModelChoice } from "./aiProviders";
 import { verifyAuth } from "./auth";
+import { deleteEventsOfBot } from "./botEvents";
 import { runOfMessage, stoppedRunsValidator } from "./botRunEnd";
 import { stopRunsOfBot } from "./botRuns";
 import { appError } from "./errors";
@@ -189,6 +190,7 @@ export const saveNotes = mutation({
     const run = await runOfMessage(ctx, messageId);
     const bot = run && (await ctx.db.get("bots", run.botId));
     if (!bot || run.status !== "running") return "This run was stopped.";
+    if (run.trial) return "This is a trial, so nothing is saved.";
     // The owner may have unticked it since the run started.
     if (!bot.toolNames.includes(SAVE_NOTES_TOOL)) return "This bot may no longer keep notes.";
     if (bot.notesClearedAt !== undefined && run._creationTime <= bot.notesClearedAt) {
@@ -214,6 +216,7 @@ export const remove = mutation({
     validateInternalKey(internalKey);
     const { bot } = await getOwnedBot(ctx, botId, ownerId);
     const stopped = await stopRunsOfBot(ctx, bot);
+    await deleteEventsOfBot(ctx, bot._id);
     await ctx.db.delete("bots", bot._id);
     return stopped;
   },
