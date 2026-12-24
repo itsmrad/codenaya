@@ -163,6 +163,18 @@ it("keeps the files the text points at when Enhance drops one", async () => {
 describe("the marks behind the text", () => {
   const layer = () => host.querySelector<HTMLElement>('[data-testid="composer-text-marks"]');
 
+  const marks = new Map<string, Set<Range>>();
+  const marked = (name: string) => [...(marks.get(name) ?? [])].map(String);
+  beforeEach(() => {
+    marks.clear();
+    vi.stubGlobal("Highlight", class extends Set<Range> {
+      constructor(...ranges: Range[]) {
+        super(ranges);
+      }
+    });
+    vi.stubGlobal("CSS", { supports: () => true, highlights: marks });
+  });
+
   it("follow the text, which stays the box's own, and are not read out", async () => {
     const box = textarea();
     await type("Make it bigger");
@@ -171,21 +183,25 @@ describe("the marks behind the text", () => {
     await type(text);
     expect(textarea()).toBe(box);
     expect(box.value).toBe(text);
-    // One more line end, so an empty last line has its height.
-    expect(layer()!.textContent).toBe(`${text}\n`);
-    expect([...layer()!.querySelectorAll("span[class]")].map((mark) => mark.textContent)).toEqual(["-", "`App`", "**bigger**"]);
+    // One piece of text: cut in elements, its letters would stand elsewhere than in the box.
+    expect(layer()!.firstChild!.childNodes).toHaveLength(1);
+    expect(layer()!.textContent).toBe(text);
+    expect(marked("composer-code")).toEqual(["`App`"]);
+    expect(marked("composer-bold")).toEqual(["-", "**bigger**"]);
     expect(layer()!.getAttribute("aria-hidden")).toBe("true");
     await type("Make it bigger");
     expect(layer()).toBeNull();
+    expect(marks.size).toBe(0);
   });
 
-  it("scroll with the text, and are as wide as it without its scrollbar", async () => {
+  it("move with the text, and are as wide as it without its scrollbar", async () => {
+    Object.defineProperty(textarea(), "offsetWidth", { value: 336 });
     Object.defineProperty(textarea(), "clientWidth", { value: 321 });
     await type("- one\n- two");
-    expect(layer()!.style.width).toBe("321px");
+    expect(layer()!.style.right).toBe("15px");
     textarea().scrollTop = 40;
     textarea().dispatchEvent(new Event("scroll"));
-    expect(layer()!.scrollTop).toBe(40);
+    expect((layer()!.firstChild as HTMLElement).style.transform).toBe("translateY(-40px)");
   });
 
   it("leave Enter and the @ menu as they are", async () => {
