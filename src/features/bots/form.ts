@@ -10,12 +10,13 @@ export interface BotForm {
   toolNames: string[];
   skillKeys: string[];
   connectionIds: BotView["connectionIds"];
+  handoffBotIds: NonNullable<BotView["handoffBotIds"]>;
   creditsPerRun: string;
   creditsPerDay: string;
   enabled: boolean;
 }
 
-/** A new bot: no tool, skill or connection until the owner ticks it. */
+/** A new bot: no tool, skill, connection or hand-off until the owner ticks it. */
 export const emptyForm = (mark: string, model: BotForm["model"]): BotForm => ({
   mark,
   name: "",
@@ -24,6 +25,7 @@ export const emptyForm = (mark: string, model: BotForm["model"]): BotForm => ({
   toolNames: [],
   skillKeys: [],
   connectionIds: [],
+  handoffBotIds: [],
   creditsPerRun: "",
   creditsPerDay: "",
   enabled: true,
@@ -37,6 +39,7 @@ export const formOfBot = (bot: BotView, mark: string): BotForm => ({
   toolNames: bot.toolNames,
   skillKeys: bot.skillKeys,
   connectionIds: bot.connectionIds,
+  handoffBotIds: bot.handoffBotIds ?? [],
   creditsPerRun: String(bot.creditsPerRun),
   creditsPerDay: String(bot.creditsPerDay),
   enabled: bot.enabled,

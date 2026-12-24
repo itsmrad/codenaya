@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/user-menu";
 
-import { MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { MAX_OWN_KEY_TOKENS_PER_RUN, MISSES_TO_STOP_SCHEDULE } from "../limits";
+import { BOT_REFUSALS, HANDOFF_ENDS } from "../refusals";
 import { Bots, BotsView } from "./bots-view";
 import type { BotView } from "./bot-row";
 
@@ -23,6 +25,7 @@ const harness = vi.hoisted(() => ({
   update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   stop: vi.fn(async () => {}),
+  stopChain: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
   remove: vi.fn(async () => {}),
 }));
@@ -40,6 +43,7 @@ vi.mock("../hooks/use-bots", () => ({
 vi.mock("../requests", () => ({
   createRunPress: () => harness.press,
   stopBotRun: harness.stop,
+  stopBotChain: harness.stopChain,
   stopAllBotRuns: harness.stopAll,
   deleteBot: harness.remove,
   requestError: async () => "",
@@ -55,7 +59,11 @@ vi.mock("@/features/ai-providers/hooks/use-ai-providers", () => ({
   usePlatformModelsOrCatalog: () => platform.current ?? catalog,
 }));
 vi.mock("@/features/conversations/components/agent-model-select", () => ({ AgentModelSelect: () => null }));
-vi.mock("./bot-picks", () => ({ CheckList: () => null, ProjectPicks: () => null }));
+// The hand-off picks are real; the others need their own queries.
+vi.mock("./bot-picks", async (original) => ({
+  ...(await original<typeof import("./bot-picks")>()),
+  ProjectPicks: () => null,
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -536,4 +544,159 @@ test("UTC can always be picked as the time zone", async () => {
   await press("Edit Tidy");
   const zones = [...(document.getElementById("schedule-zone") as HTMLSelectElement).options].map((o) => o.value);
   expect(zones.filter((zone) => zone === "UTC")).toHaveLength(1);
+});
+
+const other = (id: string, name: string, fields: Partial<BotView> = {}) =>
+  bot({ _id: id as BotView["_id"], name, ...fields });
+/** The tick box of the bot named `name` in the editor. */
+const pick = (name: string) =>
+  [...document.querySelectorAll("label")]
+    .find((label) => label.textContent?.startsWith(name))
+    ?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+
+test("the editor offers the project's other bots and leaves deleted ones out of the save", async () => {
+  harness.bots = [
+    bot({ handoffBotIds: ["deleted"] as unknown as BotView["handoffBotIds"] }),
+    other("b2", "Review"),
+    other("b3", "Elsewhere", { projectId: "p2" as BotView["projectId"] }),
+    other("b4", "Sleeper", { enabled: false }),
+    other("b5", "Stuck", { handoffMisses: MISSES_TO_STOP_SCHEDULE }),
+  ];
+  await draw();
+  await press("Edit Tidy");
+  expect(pick("Tidy")).toBeUndefined();
+  expect(pick("Elsewhere")).toBeUndefined();
+  expect(pick("Sleeper")?.parentElement?.textContent).toContain("Off: it gets no work");
+  expect(pick("Stuck")?.parentElement?.textContent).toContain("Paused");
+  await act(async () => pick("Review")?.click());
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", handoffBotIds: ["b2"] });
+});
+
+test("a paused bot says why and can be allowed again without changing it", async () => {
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE })];
+  await draw();
+  expect(text()).toContain("Other bots can't hand work to this one");
+  // The text kept on the run that asked names this button.
+  expect(BOT_REFUSALS.handoff_paused).toContain("Allow hand-offs again");
+  await press("Allow hand-offs again: Tidy");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1" });
+  expect(document.activeElement).toBe(button("Run Tidy"));
+});
+
+test("a bot that isn't paused says nothing about it", async () => {
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE - 1 })];
+  await draw();
+  expect(text()).not.toContain("Allow hand-offs again");
+});
+
+const handoff = { botId: "b2", botName: "Review", brief: "Check <b>form.ts</b>", status: "waiting" };
+const showRuns = async (...runs: object[]) => {
+  harness.pages = new Map([[undefined, { runs, olderThan: null }]]);
+  await draw();
+};
+const runRow = (name: string) => [...document.querySelectorAll("li")].find((li) => li.textContent?.includes(name));
+
+test("a handed-over run says which bot sent it", async () => {
+  await showRuns({ ...run("r2", "Second"), trigger: "handoff", sentBy: "Tidy" });
+  expect(runRow("Second")?.textContent).toContain("Handed over by Tidy");
+});
+
+test("the run that asked shows why nothing started, and the brief as plain text", async () => {
+  await showRuns({
+    ...run("r1", "First"),
+    status: "completed",
+    handoff: { ...handoff, status: "refused", reason: BOT_REFUSALS.daily_runs },
+  });
+  const row = runRow("First");
+  expect(row?.textContent).toContain(`Review didn't start. ${BOT_REFUSALS.daily_runs}`);
+  // Run is refused too for some reasons, such as this one, so it isn't promised.
+  expect(row?.textContent).toContain("You can try Run on that bot, but the same reason may stop it.");
+  expect(row?.textContent).not.toContain("To run it anyway");
+  expect(row?.querySelector("details")?.textContent).toContain(handoff.brief);
+  expect(row?.querySelector("b")).toBeNull();
+  expect(row?.textContent).not.toContain("Stop chain");
+});
+
+test("no run by hand is offered for a bot that was deleted", async () => {
+  await showRuns({
+    ...run("r1", "First"),
+    status: "completed",
+    handoff: { ...handoff, status: "refused", reason: HANDOFF_ENDS.deleted },
+  });
+  expect(runRow("First")?.textContent).toContain(HANDOFF_ENDS.deleted);
+  expect(runRow("First")?.textContent).not.toContain("try Run");
+});
+
+test("a completed run whose hand-off waits offers Stop chain", async () => {
+  await showRuns({ ...run("r1", "First"), status: "completed", handoff });
+  expect(text()).toContain("About to start Review.");
+  await press("Stop chain: First");
+  expect(harness.stopChain).toHaveBeenCalledWith("r1");
+  expect(harness.stop).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(runRow("First"));
+});
+
+test.each([
+  ["running", "waiting", "Will hand work to Review when this run finishes."],
+  ["completed", "started", "Handed work to Review."],
+])("a %s run with a %s hand-off says so", async (status, state, line) => {
+  await showRuns({ ...run("r1", "First"), status, handoff: { ...handoff, status: state } });
+  expect(text()).toContain(line);
+  expect(text()).not.toContain("Stop chain");
+});
+
+test("a schedule switched on elsewhere doesn't bring back a change the owner had undone", async () => {
+  harness.bots = [scheduled({ nextRunAt: undefined })];
+  await draw();
+  await press("Edit Tidy");
+  await flipSchedule();
+  await type("schedule-time", "10:00");
+  await flipSchedule(); // off again: nothing is unsaved
+  harness.bots = [scheduled({ time: "09:00" })];
+  await draw();
+  expect((document.getElementById("schedule-time") as HTMLInputElement).value).toBe("09:00");
+});
+
+// The failures that pause a bot also switch it off, and allowing hand-offs doesn't switch it on.
+const pausedAndOff = { handoffMisses: MISSES_TO_STOP_SCHEDULE, enabled: false };
+
+test("allowing hand-offs to a bot that is off says it still has to be switched on", async () => {
+  harness.bots = [bot(pausedAndOff)];
+  await draw();
+  await press("Allow hand-offs again: Tidy");
+  expect(toast.success).toHaveBeenCalledWith(
+    "Hand-offs to Tidy are allowed again. Switch it on before other bots can hand work to it.",
+  );
+});
+
+test("the editor's note on a paused bot that is off names both", async () => {
+  harness.bots = [bot(), other("b2", "Stuck", pausedAndOff)];
+  await draw();
+  await press("Edit Tidy");
+  expect(pick("Stuck")?.parentElement?.textContent).toContain(
+    "Paused and off: it gets no work until you allow hand-offs again and switch it on",
+  );
+});
+
+const never = () => new Promise<never>(() => {});
+
+test.each([
+  ["Stop", "Stop First", { status: "running" }, harness.stop],
+  ["Stop chain", "Stop chain: First", { status: "completed", handoff }, harness.stopChain],
+])("a second press on %s while the first is open sends nothing", async (_name, label, fields, send) => {
+  send.mockImplementationOnce(never);
+  await showRuns({ ...run("r1", "First"), ...fields });
+  await press(label);
+  await press(label);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test("a second press on Allow hand-offs again while the first is open sends nothing", async () => {
+  harness.update.mockImplementationOnce(never);
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE })];
+  await draw();
+  await press("Allow hand-offs again: Tidy");
+  await press("Allow hand-offs again: Tidy");
+  expect(harness.update).toHaveBeenCalledOnce();
 });

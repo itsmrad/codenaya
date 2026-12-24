@@ -1,9 +1,9 @@
 "use client";
 
 import { formatDistanceStrict } from "date-fns";
-import { CalendarClockIcon, SquareIcon } from "lucide-react";
+import { CalendarClockIcon, ForwardIcon, SquareIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,8 @@ import { Spinner } from "@/components/ui/spinner";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
 import { useBotRuns } from "../hooks/use-bots";
-import { requestError, stopBotRun } from "../requests";
+import { HANDOFF_ENDS } from "../refusals";
+import { requestError, stopBotChain, stopBotRun } from "../requests";
 import { BotMark, RunStatus } from "./bot-look";
 import { formatRunTime } from "./bot-row";
 
@@ -33,14 +34,52 @@ const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt }: Run) => {
   return startedAt && endedAt ? `Finished in ${formatDistanceStrict(endedAt, startedAt)}` : "Finished";
 };
 
+/** What a run handed on to another bot, told on the run that asked. */
+const HandoffNote = ({ status, handoff }: { status: Run["status"]; handoff: NonNullable<Run["handoff"]> }) => {
+  const { botName, brief, reason } = handoff;
+  const refused = handoff.status === "refused";
+  return (
+    <div className="col-span-full min-w-0 space-y-1 text-xs wrap-anywhere text-muted-foreground md:pl-11">
+      <p>
+        {refused
+          ? `${botName} didn't start. ${reason}`
+          : handoff.status === "started"
+            ? `Handed work to ${botName}.`
+            : status === "running"
+              ? `Will hand work to ${botName} when this run finishes.`
+              : `About to start ${botName}.`}
+        {refused && reason !== HANDOFF_ENDS.deleted &&
+          " You can try Run on that bot, but the same reason may stop it. A run by hand doesn't get the brief below."}
+      </p>
+      <details>
+        <summary className="w-fit cursor-pointer rounded-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden">
+          Brief for {botName}
+        </summary>
+        {/* A model wrote it: plain text only. */}
+        <p className="mt-1 rounded-md border bg-well px-3 py-2 whitespace-pre-wrap">{brief}</p>
+      </details>
+    </div>
+  );
+};
+
 export const RunRow = ({ run }: { run: Run }) => {
+  const row = useRef<HTMLLIElement>(null);
   const [stopping, setStopping] = useState(false);
   const at = run.startedAt ?? run._creationTime;
 
-  const stop = async () => {
+  // A completed run has no Stop, but its hand-off may still start the next bot.
+  const action =
+    run.status === "running"
+      ? { label: "Stop", send: stopBotRun }
+      : run.handoff?.status === "waiting" ? { label: "Stop chain", send: stopBotChain } : null;
+
+  const stop = async (send: typeof stopBotRun, pressed: Element) => {
+    if (stopping) return;
     setStopping(true);
     try {
-      await stopBotRun(run._id);
+      await send(run._id);
+      // The button goes once the list hears of it.
+      if (document.activeElement === pressed || document.activeElement === document.body) row.current?.focus();
     } catch (error) {
       toast.error(await requestError(error));
     } finally {
@@ -49,12 +88,16 @@ export const RunRow = ({ run }: { run: Run }) => {
   };
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b px-4 py-3.5 sm:px-6 md:grid-cols-[minmax(0,1.2fr)_7.5rem_7rem_minmax(0,1.4fr)_5.5rem] md:px-8">
+    <li
+      ref={row}
+      tabIndex={-1}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-b px-4 py-3.5 outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6 md:grid-cols-[minmax(0,1.2fr)_7.5rem_7rem_minmax(0,1.4fr)_7rem] md:px-8"
+    >
       <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1">
         <BotMark mark={run.mark} className="size-8" />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-foreground">{run.botName}</p>
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {run.projectName === null ? (
               <span className="truncate">Deleted project</span>
             ) : (
@@ -71,6 +114,12 @@ export const RunRow = ({ run }: { run: Run }) => {
                 Scheduled
               </span>
             )}
+            {run.trigger === "handoff" && (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <ForwardIcon aria-hidden="true" className="size-3 shrink-0" />
+                <span className="truncate">{run.sentBy ? `Handed over by ${run.sentBy}` : "Handed over"}</span>
+              </span>
+            )}
           </p>
         </div>
       </div>
@@ -82,19 +131,22 @@ export const RunRow = ({ run }: { run: Run }) => {
       </time>
       <p className="min-w-0 text-xs break-words text-muted-foreground">{howItEnded(run)}</p>
       <div className="justify-self-end">
-        {run.status === "running" && (
+        {action && (
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void stop()}
-            disabled={stopping}
-            aria-label={`Stop ${run.botName}`}
+            onClick={(event) => void stop(action.send, event.currentTarget)}
+            // Not `disabled`: that would drop keyboard focus off the button.
+            aria-disabled={stopping}
+            aria-label={action.label === "Stop" ? `Stop ${run.botName}` : `Stop chain: ${run.botName}`}
+            className="aria-disabled:opacity-50"
           >
             {stopping ? <Spinner /> : <SquareIcon aria-hidden="true" className="fill-current" />}
-            Stop
+            {action.label}
           </Button>
         )}
       </div>
+      {run.handoff && <HandoffNote status={run.status} handoff={run.handoff} />}
     </li>
   );
 };

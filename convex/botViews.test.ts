@@ -146,6 +146,20 @@ test("a run says what started it", async () => {
   expect((await alice.query(api.botViews.runs, {})).runs[0].trigger).toBe("schedule");
 });
 
+test("a run carries what it hands on, and a handed-over one the bot that sent it", async () => {
+  const { t, alice } = setup();
+  const mine = await addBot(t);
+  const handoff = { botId: mine.botId, botName: "Review", brief: "Check it", status: "refused" as const, reason: "No" };
+  const parentRunId = await addRun(t, mine, { handoff });
+  later();
+  await addRun(t, mine, { trigger: "handoff", parentRunId, botName: "Review" });
+
+  const [second, first] = (await alice.query(api.botViews.runs, {})).runs;
+  expect(second.sentBy).toBe("Tidy");
+  expect(first.handoff).toEqual(handoff);
+  expect(first.sentBy).toBeUndefined();
+});
+
 test("a bot's last run is its newest, started or not", async () => {
   const { t, alice } = setup();
   const bot = await addBot(t);
