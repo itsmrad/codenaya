@@ -3,10 +3,10 @@
 import { useEffect, useState, type MouseEvent } from "react";
 
 import { PROMPT_EXAMPLES } from "@/features/projects/utils/prompt-examples";
+import { useHydratedReducedMotion } from "@/hooks/use-hydrated-reduced-motion";
 
 import { LandScene } from "./land-scene";
 import { LandingPromptComposer } from "./landing-prompt-composer";
-import { useHydratedReducedMotion } from "./reveal";
 
 import "./hero.css";
 

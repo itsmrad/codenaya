@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Pause, Play } from "lucide-react";
 
+import { useHydratedReducedMotion } from "@/hooks/use-hydrated-reduced-motion";
+
 import { useLandingTheme } from "./landing-theme";
-import { useHydratedReducedMotion } from "./reveal";
 
 import "./land-scene.css";
 
