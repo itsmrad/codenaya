@@ -273,7 +273,8 @@ afterEach(async () => {
     expect(authorization ?? "").not.toMatch(KEYS);
     if (host === "api.e2b.app") expect({ key, authorization }).toEqual({ key: expect.stringMatching(/^e2b_key_/), authorization: null });
     else expect(key).toBeNull();
-    expect(body).not.toMatch(/our|8192|e2b_/);
+    // Whole values: a template's random name can hold "our".
+    expect(body).not.toMatch(/our-private-template|ours\.example|\b8192\b|e2b_/);
   }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

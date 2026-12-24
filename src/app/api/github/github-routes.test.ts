@@ -1,3 +1,4 @@
+import { ClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -124,6 +125,30 @@ describe.each(routes)("POST /api/github/$name", ({ call, githubSync }) => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: GITHUB_NOT_LINKED });
     expect(mocks.inngestSend).not.toHaveBeenCalled();
+  });
+});
+
+describe("a GitHub link Clerk can't use", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+    mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
+  });
+
+  const refusal = (status: number) =>
+    new ClerkAPIResponseError("refused", { status, data: [{ code: "any", message: "any" }] });
+
+  it("asks to connect GitHub again instead of failing", async () => {
+    mocks.getUserOauthAccessToken.mockRejectedValue(refusal(422));
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: GITHUB_NOT_LINKED });
+  });
+
+  it("does not blame the link for an outage", async () => {
+    mocks.getUserOauthAccessToken.mockRejectedValue(refusal(500));
+    await expect(importPOST(post({ url: "https://github.com/acme/widgets" }))).rejects.toThrow("refused");
   });
 });
 

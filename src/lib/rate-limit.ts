@@ -295,6 +295,13 @@ export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Reading a pull request in the app, and commenting on, approving or merging it. */
+export const GITHUB_PULL_REQUEST_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-pull-request",
+  limit: 30,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",
@@ -313,6 +320,13 @@ export const GITHUB_BRANCHES_RATE_LIMIT: RateLimitConfig = {
 export const ADMIN_MODELS_FETCH_RATE_LIMIT: RateLimitConfig = {
   scope: "admin-models-fetch",
   limit: 10,
+  windowMs: 60_000,
+};
+
+/** A model reads a finished run's changes: one long, charged call. */
+export const RUN_REPORT_RATE_LIMIT: RateLimitConfig = {
+  scope: "run-report",
+  limit: 5,
   windowMs: 60_000,
 };
 
@@ -362,6 +376,27 @@ export const SANDBOX_BUILD_RATE_LIMIT: RateLimitConfig = {
 export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
   scope: "sandbox-connections-remove",
   limit: 10,
+  windowMs: 60_000,
+};
+
+/** Connecting a hosting account tests its token with two requests to the host. */
+export const HOSTING_CONNECT_RATE_LIMIT: RateLimitConfig = {
+  scope: "hosting-connect",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** Each publish sends the whole project to the user's hosting account, which builds it. */
+export const HOSTING_PUBLISH_RATE_LIMIT: RateLimitConfig = {
+  scope: "hosting-publish",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** The publish window asks every five seconds while the host builds. */
+export const HOSTING_STATUS_RATE_LIMIT: RateLimitConfig = {
+  scope: "hosting-status",
+  limit: 30,
   windowMs: 60_000,
 };
 

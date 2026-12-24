@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { GithubChecksStatus } from "./github-checks-status";
 
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: null }) }));
+
 const fetchMock = vi.fn<() => Promise<Response>>();
 let observed: (entries: { intersectionRatio: number }[]) => void;
 let hidden = false;
