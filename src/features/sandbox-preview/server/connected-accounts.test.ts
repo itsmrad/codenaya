@@ -454,6 +454,35 @@ describe("removing a connection", () => {
     expect(await sweepRemovedConnections(internalKey)).toEqual({ removed: 1, waiting: 0 });
   });
 
+  it("spends a minute on a pass while E2B hangs, and at most 15 seconds of it on each kill", async () => {
+    for (let i = 0; i < 25; i++) start("key-a", alices, `sbx_${i}`);
+    await beginRemoval(alices);
+    const startedAt = Date.now();
+    const list = e2b.Sandbox.list.getMockImplementation()!;
+    e2b.Sandbox.list.mockImplementationOnce((opts) => {
+      vi.advanceTimersByTime(7_000);
+      return list(opts);
+    });
+    const limits: number[] = [];
+    const read = e2b.Sandbox.getFullInfo.getMockImplementation()!;
+    e2b.Sandbox.getFullInfo.mockImplementation(async (_id, opts) => {
+      const { requestTimeoutMs } = opts as { requestTimeoutMs?: number };
+      const endsAt = Date.now() + (requestTimeoutMs ?? 60_000);
+      limits.push(requestTimeoutMs!);
+      // Five at a time, which all end together.
+      await new Promise((resolve) => setImmediate(resolve));
+      vi.setSystemTime(endsAt);
+      throw new e2b.Timeout("timed out");
+    });
+    try {
+      expect(await sweepRemovedConnections(internalKey)).toEqual({ removed: 0, waiting: 1 });
+    } finally {
+      e2b.Sandbox.getFullInfo.mockImplementation(read);
+    }
+    expect(limits).toEqual([15_000, 15_000, 15_000, 8_000].flatMap((limit) => Array(5).fill(limit)));
+    expect(Date.now() - startedAt).toBe(60_000);
+  });
+
   it("covers a deleted account, and one user's dead key doesn't hold up another's", async () => {
     start("key-a", alices, "same");
     start("key-b", bobs, "same", BOB);
