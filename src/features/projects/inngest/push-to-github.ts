@@ -170,7 +170,7 @@ async function readPlan(octokit: Octokit, internalKey: string, projectId: Id<"pr
 type Plan = Awaited<ReturnType<typeof readPlan>>;
 
 /** A commit's tree as the next one is compared with it. */
-type CommitBase = { tree: string; blobs: Map<string, string> };
+type CommitBase = { tree: string; blobs: Map<string, string>; modes: Map<string, string> };
 
 /** Binaries already downloaded, by storage id. */
 type Binaries = Map<string, { bytes: Buffer; sha: string; uploaded: boolean }>;
@@ -192,23 +192,29 @@ async function readCommitBase(
   if (remoteTree.truncated) {
     throw userError("GitHub returned an incomplete file listing for this repository. No files were pushed. Export this project to a new repository, or reduce the linked repository's file count before retrying.");
   }
-  return {
-    tree: commit.tree.sha,
-    blobs: new Map(remoteTree.tree.flatMap(item =>
-      item.type === "blob" && item.path && item.sha ? [[item.path, item.sha] as const] : [])),
-  };
+  const blobs = new Map<string, string>();
+  const modes = new Map<string, string>();
+  for (const item of remoteTree.tree) {
+    if (item.type === "blob" && item.path && item.sha) {
+      blobs.set(item.path, item.sha);
+      if (item.mode) modes.set(item.path, item.mode);
+    }
+  }
+  return { tree: commit.tree.sha, blobs, modes };
 }
 
 /** What committing `files` on `base` changes, and the resulting path → blob SHA. */
 async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Binaries) {
   const blobs = new Map([...base.blobs].filter(([path]) => isPrivatePath(path)));
+  const modes = new Map([...base.modes].filter(([path]) => isPrivatePath(path)));
   const changes: {
     path: string;
-    mode: "100644";
+    mode: string;
     type: "blob";
     content?: string;
     sha?: string | null;
   }[] = [];
+  const modeOf = (path: string) => base.modes.get(path) ?? "100644";
   // Binaries the changes point at, which GitHub needs before the tree.
   const uploads = new Set<NonNullable<ReturnType<Binaries["get"]>>>();
 
@@ -217,8 +223,9 @@ async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Bina
     if (file.content !== undefined) {
       const sha = gitBlobSha(Buffer.from(file.content));
       blobs.set(file.path, sha);
+      modes.set(file.path, modeOf(file.path));
       if (base.blobs.get(file.path) !== sha) {
-        changes.push({ path: file.path, mode: "100644", type: "blob", content: file.content });
+        changes.push({ path: file.path, mode: modeOf(file.path), type: "blob", content: file.content });
       }
     } else if (file.storageId && file.storageUrl) {
       // shortcut: each push downloads every binary once to hash it; store
@@ -230,22 +237,26 @@ async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Bina
         binaries.set(file.storageId, binary);
       }
       blobs.set(file.path, binary.sha);
+      modes.set(file.path, modeOf(file.path));
       if (base.blobs.get(file.path) !== binary.sha) {
         uploads.add(binary);
-        changes.push({ path: file.path, mode: "100644", type: "blob", sha: binary.sha });
+        changes.push({ path: file.path, mode: modeOf(file.path), type: "blob", sha: binary.sha });
       }
     } else {
       // A blob we can't read: leave the remote copy alone, never delete it.
       const kept = base.blobs.get(file.path);
-      if (kept) blobs.set(file.path, kept);
+      if (kept) {
+        blobs.set(file.path, kept);
+        modes.set(file.path, modeOf(file.path));
+      }
     }
   }
   for (const path of base.blobs.keys()) {
     if (!blobs.has(path)) {
-      changes.push({ path, mode: "100644", type: "blob", sha: null });
+      changes.push({ path, mode: modeOf(path), type: "blob", sha: null });
     }
   }
-  return { blobs, changes, uploads };
+  return { blobs, changes, uploads, modes };
 }
 
 /** The plan's commits on top of `from`, ending at `current`. Creates them; moves no branch. */
@@ -301,7 +312,7 @@ async function buildCommits(
   const binaries: Binaries = new Map();
   let committed = 0;
   for (const commit of commits) {
-    const { blobs, changes, uploads } = await diffFiles(base, commit.files, binaries);
+    const { blobs, changes, uploads, modes } = await diffFiles(base, commit.files, binaries);
     if (changes.length === 0) continue;
 
     for (const binary of uploads) {
@@ -328,7 +339,7 @@ async function buildCommits(
       parents: [parent],
     });
     parent = created.sha;
-    base = { tree: tree.sha, blobs };
+    base = { tree: tree.sha, blobs, modes };
     committed++;
   }
 

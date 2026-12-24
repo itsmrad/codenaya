@@ -45,7 +45,7 @@ import { gitBlobSha, pushToGithub } from "./push-to-github";
 import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 /** A small in-memory GitHub: commits, trees as path → blob SHA, and refs. */
-function fakeGithub(files: Record<string, string>) {
+function fakeGithub(files: Record<string, string>, modes: Record<string, string> = {}) {
   const trees = new Map<string, Map<string, string>>();
   const commits = new Map<string, { tree: string; parents: string[]; message: string }>();
   const refs = new Map<string, string>();
@@ -79,7 +79,12 @@ function fakeGithub(files: Record<string, string>) {
     }),
     getTree: vi.fn(({ tree_sha }: { tree_sha: string }) => ({
       data: {
-        tree: [...trees.get(tree_sha)!].map(([path, sha]) => ({ path, sha, type: "blob" })),
+        tree: [...trees.get(tree_sha)!].map(([path, sha]) => ({
+          path,
+          sha,
+          type: "blob",
+          mode: modes[path] ?? "100644",
+        })),
         truncated: false,
       },
     })),
@@ -455,6 +460,18 @@ describe("pushToGithub (#343)", () => {
 
     await expect(runJob()).resolves.toMatchObject({ commits: 0 });
     expect(gh.log("main")).toEqual([]);
+  });
+
+  it("keeps an executable file's mode when its content changes", async () => {
+    fakeGithub({ "run.sh": "echo v1" }, { "run.sh": "100755" });
+    project({ runs: [], files: { "run.sh": "echo v2" } });
+
+    await runJob();
+
+    const change = vi.mocked(mocks.github.createTree).mock.calls[0][0] as {
+      tree: { path: string; mode: string }[];
+    };
+    expect(change.tree).toEqual([expect.objectContaining({ path: "run.sh", mode: "100755" })]);
   });
 
   it("never deletes a binary it could not read", async () => {
