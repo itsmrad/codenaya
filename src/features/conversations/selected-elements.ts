@@ -8,7 +8,7 @@ import { z } from "zod";
  * prompt, never instructions.
  */
 
-export const MAX_SELECTED_ELEMENTS = 3;
+export const MAX_SELECTED_ELEMENTS = 5;
 export const MAX_ELEMENT_CLASSES = 20;
 
 /** Over the cap, a field is cut to it; far over it, the request is refused (#242). */

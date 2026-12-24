@@ -18,6 +18,7 @@ import { clearPendingStartsOnUserChange } from "@/features/auth/utils/clear-pend
 import { clearAllChatDrafts } from "@/features/conversations/store/clear-chat-drafts";
 import { clearAllProjectSessions } from "@/features/editor/editor-session";
 
+import { DeviceAlertsKeeper } from "./device-alerts-keeper";
 import { SpotlightTracker } from "./spotlight";
 import { ThemeProvider } from "./theme-provider";
 
@@ -99,6 +100,7 @@ export const Providers = ({ children }: { children: React.ReactNode }) => {
       <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
         <EnsureCurrentUser />
         <ClearDraftsOnSignOut />
+        <DeviceAlertsKeeper />
         <ThemeProvider
           attribute="class"
           defaultTheme="light"

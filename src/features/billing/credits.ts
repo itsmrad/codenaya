@@ -230,6 +230,8 @@ export const SWARM_CREDIT_MESSAGE = "You need at least 20 credits to start a new
 
 export const PLATFORM_UNAVAILABLE_MESSAGE = "Platform AI is unavailable for this account. Check your account status or use your own key.";
 
+export const ACCOUNT_DELETED_MESSAGE = "This account has been deleted.";
+
 /**
  * Why `minimum` credits can't be spent, for the user, or null when they can.
  * Uses the server's authoritative availability; never rebuilds balances from
@@ -262,3 +264,8 @@ export function platformCreditRefusal(
       : "Your credits are used up. You get more when your subscription renews.";
   return `${spent} To keep going now, add your own key in Settings → AI providers.`;
 }
+
+/** Whether `text` starts with a refusal for too few credits, from above. A hold is none. */
+export const isCreditRefusal = (text: string) =>
+  text.startsWith(SWARM_CREDIT_MESSAGE) ||
+  /^(This model needs about |You've reached today's credit limit\.|Your credits are used up\.)/.test(text);

@@ -24,6 +24,7 @@ import { diagnoseStuckMessage } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
 import { appendChatDraftText } from "../store/chat-drafts";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
+import { openModelPicker } from "./agent-model-select";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { TranscriptTools } from "./transcript-tools";
 
@@ -33,7 +34,7 @@ export interface PendingMessage {
   imageUrls: string[];
   elements?: SelectedElement[];
   userCount: number;
-  /** Sent during a run: it shows in the queue, not in the chat. */
+  /** Sent during a run or an import: it shows in the queue, not in the chat. */
   waits?: boolean;
 }
 
@@ -167,6 +168,7 @@ export const ChatTranscript = ({
                   onOpenFile={onOpenFile}
                   {...(botChat ? {} : {
                     onRetry: () => resend.onRetry(message),
+                    onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
                     stuckRetry: message.stuck && resend.stuckRetry(message),
                     onSuggestion: (line: string) => {

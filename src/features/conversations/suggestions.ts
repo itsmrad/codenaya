@@ -1,5 +1,5 @@
-import { getProvider, isProviderVisible } from "../integrations/catalog";
 import { HIDDEN_UNTIL_PAYMENT_PROVIDER_CHOSEN } from "../integrations/hidden-until-payment-provider";
+import { providerName } from "../integrations/provider-names";
 
 /**
  * Next steps a build reply ends with (#256), in a `<suggestions>` block of one
@@ -31,7 +31,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 /** Whether a line names a hidden provider, by its id (as in a connect tag) or its name. */
 const namesHiddenProvider = (line: string, hidden: readonly string[]) =>
   hidden.some((id) =>
-    new RegExp(`\\b(?:${escapeRegExp(id)}|${escapeRegExp(getProvider(id)?.displayName ?? id)})\\b`, "i").test(line),
+    new RegExp(`\\b(?:${escapeRegExp(id)}|${escapeRegExp(providerName(id) ?? id)})\\b`, "i").test(line),
   );
 
 /**
@@ -97,7 +97,8 @@ export const parseSuggestion = (line: string): { label: string; action: Suggesti
   const [, providerId, kind] = match;
   if (providerId) {
     const id = providerId.toLowerCase();
-    return { label, action: isProviderVisible(id) ? { kind: "connect", providerId: id } : null };
+    const visible = providerName(id) !== undefined && !HIDDEN_UNTIL_PAYMENT_PROVIDER_CHOSEN.includes(id);
+    return { label, action: visible ? { kind: "connect", providerId: id } : null };
   }
   return { label, action: { kind: kind.toLowerCase() as "publish" | "env-vars" } };
 };

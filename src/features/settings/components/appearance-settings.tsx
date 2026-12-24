@@ -16,6 +16,8 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { useBuildSignalPreferences } from "@/hooks/use-build-signals";
 
+import { DeviceAlerts } from "./device-alerts";
+
 const THEMES = [
   { value: "system", label: "System", icon: MonitorIcon },
   { value: "light", label: "Light", icon: SunIcon },
@@ -125,6 +127,8 @@ export const AppearanceSettings = () => {
           </div>
         </CardContent>
       </Card>
+
+      <DeviceAlerts />
     </div>
   );
 };

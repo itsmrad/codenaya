@@ -5,9 +5,13 @@ import { createContext, type ReactNode, useContext } from "react";
 import { useBillingSummary } from "../hooks/use-billing-summary";
 
 const FreeLimitedContext = createContext(false);
+const BillingOnContext = createContext(false);
 
 /** Whether the pickers offer only what Free may run. False until the user is known to be on Free. */
 export const useFreeLimited = () => useContext(FreeLimitedContext);
+
+/** Whether plans and credits can be bought on the billing page: the server's rollout switch. */
+export const useBillingOn = () => useContext(BillingOnContext);
 
 /**
  * Tells the pickers inside it what the user's plan allows, as the server does
@@ -19,7 +23,7 @@ export const PlanLimitsProvider = ({ restrictFree, children }: { restrictFree: b
   const summary = useBillingSummary(restrictFree);
   return (
     <FreeLimitedContext.Provider value={restrictFree && summary?.plan === "free"}>
-      {children}
+      <BillingOnContext.Provider value={restrictFree}>{children}</BillingOnContext.Provider>
     </FreeLimitedContext.Provider>
   );
 };

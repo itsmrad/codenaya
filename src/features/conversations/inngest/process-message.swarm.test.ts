@@ -176,6 +176,7 @@ describe("processMessage swarm mode", () => {
   });
 
   it("hands every worker the project's instruction sections it built, and nothing when there are none", async () => {
+    projectFiles = [{ _id: "readme", name: "README.md", type: "file" }];
     const turns = () => [
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
     ];
@@ -240,6 +241,21 @@ describe("processMessage swarm mode", () => {
     // Worker writes are the run's writes: with no sandbox to build in, the reply says it's unverified.
     expect(mutationArgs("system:createFiles")).toEqual([]);
     expect(String(mutationArgs("system:updateMessageContent").at(-1)?.content)).toContain(BUILD_NOT_BUILT_NOTE);
+  });
+
+  it("hands the lead's design direction to every worker, and still runs a call recorded without one", async () => {
+    const plan = { ...PLAN, design: "Ledger: petrol on white. Ban: no purple." };
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", plan) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ], [DONE, NAV_DONE]);
+    expect(outcome.invocations).toHaveLength(2);
+    for (const invocation of outcome.invocations) expect(invocation).toMatchObject({ payload: { data: { design: plan.design } } });
+
+    const old = await swarm([
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ], [DONE, NAV_DONE]);
+    expect(old.invocations).toHaveLength(2);
+    for (const invocation of old.invocations) expect(invocation).not.toHaveProperty("payload.data.design");
   });
 
   it("runs a sub-orchestrator on Sonnet beside a worker, with room for its own workers", async () => {
