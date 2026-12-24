@@ -8,6 +8,7 @@ import { importGithubRepo } from "@/features/projects/inngest/import-github-repo
 import { exportToGithub } from "@/features/projects/inngest/export-to-github";
 import { pushToGithub } from "@/features/projects/inngest/push-to-github";
 import { pullFromGithub } from "@/features/projects/inngest/pull-from-github";
+import { buildSandboxTemplate } from "@/features/sandbox-preview/inngest/build-sandbox-template";
 import { sweepRevokedRuntimes } from "@/features/sandbox-preview/inngest/sweep-revoked-runtimes";
 import { rewrapEnvKeys } from "@/features/integrations/inngest/rewrap-env-keys";
 
@@ -23,6 +24,7 @@ export const { GET, POST, PUT } = serve({
     pushToGithub,
     pullFromGithub,
     sweepRevokedRuntimes,
+    buildSandboxTemplate,
     rewrapEnvKeys,
   ],
 });

@@ -8,7 +8,8 @@ import { areUserAccountsEnabled } from "./provider/config";
 import { openUserE2bProvider } from "./provider/e2b";
 import { sharedTimeout } from "./provider/helpers";
 import {
-  type AccountRef, type ConnectedProvider, SandboxConfigError, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
+  type AccountRef, type ConnectedE2b, type ConnectedProvider, SandboxConfigError, SandboxRateLimitError, SandboxTemplateNotReadyError,
+  SandboxTimeoutError, SandboxUnreachableError, type TemplateBuildRef,
 } from "./provider/types";
 
 /**
@@ -34,12 +35,21 @@ const START_MS = 10 * 60_000;
  */
 const MAX_LIFE_MS = 70 * 60_000;
 
-/** Opens the row's account. Its errors never carry the key. */
-export async function openConnection(row: Connection): Promise<ConnectedProvider> {
+/**
+ * Opens the row's account, for reaching and stopping what runs there. It has no image to start a sandbox from
+ * unless given a `template`: to run a project, use `openReadyConnection`. Its errors never carry the key.
+ */
+export async function openConnection(row: Connection, template?: TemplateBuildRef): Promise<ConnectedE2b> {
   const apiKey = await openProviderKey(row, "sandboxConnections").catch(() => {
     throw new SandboxConfigError("The connected account's saved key could not be opened");
   });
-  return openUserE2bProvider(row._id, { apiKey });
+  return openUserE2bProvider(row._id, { apiKey, template: template && `${template.templateId}:${template.buildId}` });
+}
+
+/** Opens the row's account for running a project, which only a connection whose template was built and tested can. */
+export async function openReadyConnection(row: Connection): Promise<ConnectedProvider> {
+  if (!row.template) throw new SandboxTemplateNotReadyError("The connected account's template is not ready");
+  return openConnection(row, row.template);
 }
 
 /**
@@ -104,9 +114,23 @@ async function stopEverything(row: Connection) {
 }
 
 /**
+ * Whether no template build of ours can still be running on the account, which the row must
+ * outlive: E2B has no way to stop one. A build past its deadline counts as ended.
+ */
+async function isBuildOver(row: Connection) {
+  const build = row.templateBuild;
+  if (!build || build.expiresAt <= Date.now()) return true;
+  const { templateId, buildId } = build;
+  // Without ids it was never started; a request to create it is over by `START_MS`.
+  if (!templateId || !buildId) return true;
+  return ["ready", "error", "missing"].includes(await (await openConnection(row)).templates.status({ templateId, buildId }));
+}
+
+/**
  * One pass over the connections being removed, deleted accounts' included: stops their
  * sandboxes, then deletes the row and its key. Not before a start that began ahead of the
- * removal must have finished, and after `MAX_LIFE_MS` whether or not the kills worked.
+ * removal must have finished, nor while a template build is running, and after `MAX_LIFE_MS`
+ * whether or not the kills worked.
  */
 export async function sweepRemovedConnections(internalKey: string) {
   const rows = await convex.mutation(api.sandboxConnections.claimRemovals, { internalKey });
@@ -119,6 +143,7 @@ export async function sweepRemovedConnections(internalKey: string) {
         return false;
       });
       if (age <= (isStopped ? START_MS : MAX_LIFE_MS)) return false;
+      if (age <= MAX_LIFE_MS && !(await isBuildOver(row))) return false;
       await convex.mutation(api.sandboxConnections.finishRemoval, { internalKey, userId: row.userId, connectionId: row._id });
       return true;
     } catch (error) {
