@@ -18,10 +18,9 @@ let host: HTMLElement;
 let root: Root;
 
 const Box = () =>
-  createElement(PromptInput, { onSubmit, maxFiles: 1, children: [
-    createElement(ComposerChips, { key: "chips", draftKey: key, draft: useChatDraft(key) }),
-    createElement(PromptInputTextarea, { key: "text" }),
-  ] });
+  createElement(PromptInput, { onSubmit, maxFiles: 1 },
+    createElement(ComposerChips, { draftKey: key, draft: useChatDraft(key) }),
+    createElement(PromptInputTextarea));
 
 const query = <T extends Element>(selector: string) => document.querySelector<T>(selector);
 const button = (name: string) =>

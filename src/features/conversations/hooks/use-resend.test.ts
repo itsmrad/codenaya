@@ -18,8 +18,10 @@ import { useResend } from "./use-resend";
 const prompt = { _id: "u1", role: "user", content: "Build it", images: ["i1"], elements: [{ tag: "a" }] } as unknown as ChatMessage;
 const replyOf = (extra: object) => ({ _id: "a1", role: "assistant", content: "", ...extra }) as unknown as ChatMessage;
 const resendPrompt = vi.fn();
+/** Its own hooks are mocked above, so it runs outside a component. */
+const resendFor = useResend;
 const resendOn = (reply: ChatMessage, agentModel: AgentModelChoice) =>
-  useResend({ messages: [prompt, reply], agentModel, resendPrompt, onModelChange: vi.fn() });
+  resendFor({ messages: [prompt, reply], agentModel, resendPrompt, onModelChange: vi.fn() });
 const continueRun = (reply: ChatMessage, modelId: string) => resendOn(reply, { modelId }).onContinue(reply);
 
 beforeEach(() => {
