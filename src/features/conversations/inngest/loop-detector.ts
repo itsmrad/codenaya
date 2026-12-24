@@ -11,6 +11,7 @@ import {
   sanitizeAgentText,
   toolResultError,
 } from "../agent-steps";
+import { isRefusedCall } from "./lib/json-args";
 import { isUnknownToolResult } from "./lib/unknown-tools";
 import { SYNTAX_ERRORS_NOTE } from "./tools/syntax-error";
 
@@ -172,6 +173,9 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
   const pathOfId = new Map<string, string>();
 
   const unknownErrors = new Set<string>();
+  // Replies with a refused call since a call last worked. Nothing ran, so refusals spread over a run are no loop.
+  let refusedReplies = 0;
+  let refusedReply = -1;
   let reply = -1;
   for (const call of runCalls(results)) {
     if (reply !== call.reply) {
@@ -185,6 +189,12 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
 
     const error = toolResultError(call.content);
     if (error) {
+      if (isRefusedCall(call.content)) {
+        if (refusedReply !== reply) refusedReplies += 1;
+        refusedReply = reply;
+        if (refusedReplies >= MAX_SAME_ERROR) return { reason: "repeated-error", error, signature: errorSignature(error) };
+        continue;
+      }
       // A check that could not run (a sandbox timeout) says nothing about the code.
       if (call.name === "checkBuild" && error.startsWith(BUILD_CHECK_UNFINISHED)) continue;
       markFailed();
@@ -202,6 +212,7 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
       }
       continue;
     }
+    refusedReplies = 0;
     if (editPath) editArrayErrors.delete(editPath);
     const passed = call.name === "checkBuild" ? buildCheckLabel(call.content) : undefined;
     if (passed) {

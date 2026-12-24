@@ -1,5 +1,7 @@
 import type { Message, Tool } from "@inngest/agent-kit";
 
+import { OUTPUT_LIMIT_ERROR } from "./output-limit";
+
 /** The array params of the file tools, by tool. Other string params are never parsed: a real string can be valid JSON. */
 const JSON_ARGS: Record<string, readonly string[]> = {
   writeFiles: ["files"],
@@ -84,6 +86,12 @@ export const decodeToolInput = (name: string, input: unknown) => {
 /** The result of a call whose arguments aren't an object, in the "Error..." form the run block shows. */
 export const INVALID_ARGS_ERROR =
   "Error: Tool arguments must be an object in valid JSON, so this call did not run and nothing was changed.";
+
+/** Whether a call was refused before it ran, for its arguments or a cut-off reply: it changed nothing. */
+export const isRefusedCall = (content: unknown) => {
+  const data = (content as { data?: unknown } | null)?.data;
+  return data === INVALID_ARGS_ERROR || data === OUTPUT_LIMIT_ERROR;
+};
 
 /** Stands in for a scalar input, or the text AgentKit gives for broken JSON. Handlers refuse it by identity; it serializes as `{}`. */
 const INVALID_ARGS_INPUT: Record<string, never> = Object.freeze({});
