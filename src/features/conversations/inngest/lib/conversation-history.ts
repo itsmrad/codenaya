@@ -12,7 +12,7 @@ export const DEFAULT_REPLY_MESSAGE =
 /** Stands in for the reply of an earlier request that was stopped or failed. */
 export const UNFINISHED_REPLY = "(This request was stopped or failed before it finished; no reply was given.)";
 
-/** Stands in for the reply that is being written, for the question asked beside its run (ADR 0021). */
+/** Stands in for the reply that is being written, for the question asked beside its run (ADR 0023). */
 export const RUNNING_REPLY = "(Work on this request is going on right now, in another run. It has no reply yet.)";
 
 /** Opens the list of requests from before the turns a run reads whole. */

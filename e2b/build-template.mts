@@ -6,9 +6,9 @@
  * This template is the official Node 22 LTS image, which E2B turns into a
  * sandbox with the same `user` account and /home/user home the route expects.
  *
- * It also installs both starters' dependencies (Vite and Next.js) once and
- * keeps only the npm cache (~/.npm), so a preview's `npm install
- * --prefer-offline` mostly resolves from disk (#338). Rebuild when a
+ * It also holds every starter's installed packages and the npm cache
+ * (~/.npm), so a preview's `npm install --prefer-offline` finds most of what
+ * it needs on disk (#338). Rebuild when a
  * starter's package.json changes. The recipe is template-recipe.ts, which
  * also builds the template in a user's own E2B account.
  *

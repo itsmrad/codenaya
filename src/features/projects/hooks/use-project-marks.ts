@@ -5,7 +5,8 @@ import { useQueries } from "convex/react";
 
 import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useExpiryClock } from "@/features/integrations/hooks/use-expiry-clock";
-import type { WaitingApproval } from "@/features/integrations/needs-you";
+import { useWaitingQuestions } from "@/features/integrations/hooks/use-run-questions";
+import type { WaitingApproval, WaitingRow } from "@/features/integrations/needs-you";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
@@ -87,7 +88,8 @@ export const useProjectMarks = () => {
   // The same subscription "Needs you" holds on every page. `useQueries` returns
   // a failure instead of throwing it: a mark is not worth the dashboard.
   const result = useQueries(QUERIES).waiting;
-  const rows = Array.isArray(result) ? (result as WaitingApproval[]) : [];
+  const approvals = Array.isArray(result) ? (result as WaitingApproval[]) : [];
+  const rows: WaitingRow[] = [...approvals, ...useWaitingQuestions()];
   const now = useExpiryClock(rows.length > 0);
   const waiting = new Set<string>(rows.filter((row) => row.expiresAt > now).map((row) => row.projectId));
   const seen = parse(useSyncExternalStore(subscribe, readRaw, () => null));

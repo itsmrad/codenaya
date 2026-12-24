@@ -31,4 +31,4 @@ registerHooks({
 const recipe: typeof import("../src/features/sandbox-preview/server/template-recipe") = await import(
   new URL("../src/features/sandbox-preview/server/template-recipe.ts", import.meta.url).href
 );
-export const { STARTER_WARMUP_COMMANDS, TEMPLATE_RESOURCES, e2bTemplate } = recipe;
+export const { BROWSER_INSTALL_COMMAND, STARTER_WARMUP_COMMANDS, TEMPLATE_RESOURCES, e2bTemplate } = recipe;

@@ -56,8 +56,8 @@ const redactFixPrompt = async (message: string, internalKey: string, projectId: 
  * Sends a person's message: POST /api/messages, and a waiting message's turn
  * (ADR 0020). Every check runs each time, so a message that waited is judged by
  * what holds when it starts. While a run is going in the project, a person's or
- * a bot's, the message waits for its end, or is answered beside a person's in
- * its own chat; nothing here ever cancels that run.
+ * a bot's, or its files are being imported, the message waits for the end of both,
+ * or is answered beside a person's run in its own chat; nothing here ever cancels that run.
  *
  * `userId` is the signed-in user or the project's owner, never from a body.
  */
@@ -76,7 +76,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
   const { conversationId, message, model, images, elements, source, delivery } = input;
-  // What is asked beside a run only reads (ADR 0021), also when that run has just ended.
+  // What is asked beside a run only reads (ADR 0023), also when that run has just ended.
   const mode = delivery === "aside" ? PLAN_MODE : input.mode;
 
   if (detectCredential(message).detected) {

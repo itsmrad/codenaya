@@ -66,6 +66,11 @@ export const RUN_ERROR_MAX_LENGTH = 500;
 
 /** Picked like any other tool, but it writes the bot's own notes and no file. */
 export const SAVE_NOTES_TOOL = "saveNotes";
+/** What one look around may suggest. */
+export const MAX_SUGGESTIONS = 3;
+export const SUGGESTION_MAX_LENGTH = 400;
+/** The newest suggestions the owner closed, which the bot is told not to repeat. */
+export const CLOSED_SUGGESTIONS_KEPT = 10;
 
 /**
  * The agent tools a bot may be given, by name: reading, searching and editing

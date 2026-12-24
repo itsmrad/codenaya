@@ -79,6 +79,7 @@ describe("forceToolCall", () => {
     expect(toolForcing(buildAgentKitModel({ provider: "custom", apiKey: "k", baseUrl: "https://openrouter.ai/api/v1", model: "x-ai/grok-4.7" }))).toBe("auto");
     expect(toolForcing(routed("anthropic/claude-opus-5.5"))).toBe("auto");
     expect(toolForcing(anthropicKey("claude-opus-5-5"))).toBe("auto");
+    expect(toolForcing(anthropicKey("claude-sonnet-5-6"))).toBe("auto");
     expect(toolForcing(routed("anthropic/claude-haiku-5.5"))).toBe("force-thinking-off");
     expect(toolForcing(anthropicKey("claude-haiku-5-5"))).toBe("force-thinking-off");
     expect(toolForcing(buildAgentKitModel({ provider: "custom", apiKey: "k", baseUrl: "https://llm.example.com/v1", model: "m" }))).toBe("auto");

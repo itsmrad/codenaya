@@ -94,6 +94,8 @@ describe("buildDesignTokensSection", () => {
     expect(section).toContain("--radius: 0.5rem;");
     expect(section).toContain('"@fontsource/dm-sans"');
     expect(section).toContain('class="dark" on <html>');
+    // A violet theme is the owner's choice, so the ban on purple gives way.
+    expect(section).toContain("They count as the user's own words");
   });
 
   it("follows the project instructions", () => {

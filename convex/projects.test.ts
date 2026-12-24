@@ -778,6 +778,37 @@ describe("project theme (#302)", () => {
   });
 });
 
+describe("supervision", () => {
+  test("only the owner sets what the agent asks about first; leaving it out clears it", async () => {
+    const { t, alice, bob } = setup();
+    const id = await t.run((ctx) => ctx.db.insert("projects", { name: "p", ownerId: ALICE, updatedAt: 0 }));
+    const saved = async () => (await alice.query(api.projects.getById, { id })).askBefore;
+
+    for (const askBefore of ["deletes", "changes"] as const) {
+      await alice.mutation(api.projects.setAskBefore, { id, askBefore });
+      expect(await saved()).toBe(askBefore);
+    }
+    await expect(bob.mutation(api.projects.setAskBefore, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setAskBefore, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe("changes");
+
+    await alice.mutation(api.projects.setAskBefore, { id });
+    expect(await saved()).toBeUndefined();
+  });
+
+  test("a duplicate and a fork keep it", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await seedProject(t, ALICE);
+    await alice.mutation(api.projects.setAskBefore, { id: projectId, askBefore: "deletes" });
+    const checkpointId = await t.run((ctx) => createCheckpoint(ctx, { projectId, label: "First version" }));
+
+    const copies = [
+      await alice.mutation(api.projects.duplicate, { id: projectId }),
+      await alice.mutation(api.projects.forkFromCheckpoint, { checkpointId }),
+    ];
+    for (const id of copies) expect((await alice.query(api.projects.getById, { id })).askBefore).toBe("deletes");
+  });
+});
 
 describe("fork from checkpoint (#229)", () => {
   afterEach(() => vi.useRealTimers());

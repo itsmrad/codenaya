@@ -33,7 +33,7 @@ const requestSchema = z.object({
   mode: z.enum([PLAN_MODE, SWARM_MODE]).optional(),
   // A fix request ("Fix with AI" #223, loop-breaker retry #306): Auto routes it to the fix model.
   source: z.literal("fix").optional(),
-  // During this chat's run: read by it at its next turn, answered beside it (ADR 0021), or sent after it. Without it, after (ADR 0020).
+  // During this chat's run: read by it at its next turn, answered beside it (ADR 0023), or sent after it. Without it, after (ADR 0020).
   delivery: z.enum(DELIVERIES).optional(),
 });
 

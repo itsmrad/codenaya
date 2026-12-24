@@ -4,6 +4,7 @@ import { detectCredential } from "../src/features/integrations/credential-guard"
 import { MAX_CHAT_IMAGES } from "../src/features/conversations/chat-images";
 import { MAX_QUEUED_MESSAGES, combineTexts } from "../src/features/conversations/message-queue";
 import { MAX_SELECTED_ELEMENTS } from "../src/features/conversations/selected-elements";
+import { isImporting } from "../src/features/projects/utils/import-going";
 import { MAX_PROMPT_LENGTH } from "../src/lib/prompt-limit";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -15,17 +16,14 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 import { runModelValidator, selectedElementValidator } from "./schema";
-import { goingOn } from "./waitingMessages";
+import { MAX_QUEUED_PER_PROJECT, goingOn, waitingInProject } from "./waitingMessages";
 
 /**
- * Messages sent while a run is going, a person's or a bot's, wait here and start
- * one after another (ADR 0020). `send` is the one place a person's run begins, so a
+ * Messages sent while a run is going, a person's or a bot's, or while the project
+ * is being imported, wait here and start one after another (ADR 0020). `send` is the one place a person's run begins, so a
  * project never has two, and a waiting message starts at most once. A question
- * asked beside the run is answered at once, by a run that can't write (ADR 0021).
+ * asked beside the run is answered at once, by a run that can't write (ADR 0023).
  */
-
-/** Most messages that wait in one project, over all its conversations. */
-const MAX_QUEUED_PER_PROJECT = 50;
 
 /** Newest messages `readSteers` looks through for those added to its run. */
 const MAX_READ_BACK = 50;
@@ -36,8 +34,15 @@ export const QUEUE_PAUSES = {
   error: "The last run ended with a problem.",
   limit: "The last run reached a limit.",
   unstarted: "The next message couldn't be started.",
+  importFailed: "The import failed.",
 } as const;
 
+/** Longest import error shown with a paused queue. The notice above the project has the whole text. */
+const MAX_PAUSE_ERROR = 200;
+
+/** Pauses what was sent during an import that failed, with the import's own reason when it is short. */
+export const pauseForFailedImport = (ctx: MutationCtx, projectId: Id<"projects">, error?: string) =>
+  pauseQueue(ctx, projectId, [QUEUE_PAUSES.importFailed, error && error.length <= MAX_PAUSE_ERROR && error].filter(Boolean).join(" "));
 
 const waitingIn = (ctx: QueryCtx, conversationId: Id<"conversations">) =>
   ctx.db
@@ -58,9 +63,11 @@ export const pauseUnstarted = internalMutation({
   returns: v.null(),
   handler: async (ctx, { queuedId }) => {
     const queued = await ctx.db.get("queuedMessages", queuedId);
-    if (queued && queued.paused === undefined && !(await runGoing(ctx, queued.projectId))) {
-      await pauseQueue(ctx, queued.projectId, QUEUE_PAUSES.unstarted);
-    }
+    if (!queued || queued.paused !== undefined || (await runGoing(ctx, queued.projectId))) return null;
+    // A bot's run can end during an import, whose own end starts the message.
+    const project = await ctx.db.get("projects", queued.projectId);
+    if (!project || isImporting(project)) return null;
+    await pauseQueue(ctx, queued.projectId, QUEUE_PAUSES.unstarted);
     return null;
   },
 });
@@ -181,7 +188,7 @@ export const readSteers = mutation({
       });
       await ctx.db.delete("queuedMessages", _id);
     }
-    // From the newest back: only questions asked beside the run (ADR 0021) can lie between them.
+    // From the newest back: only questions asked beside the run (ADR 0023) can lie between them.
     const read = (await ctx.db
       .query("messages")
       .withIndex("by_conversation", (q) =>
@@ -195,7 +202,7 @@ export const readSteers = mutation({
 
 /**
  * Sends a person's message, new or `queued`. While a run is going in the
- * project it waits; otherwise its two messages are created here and the
+ * project, or its files are being imported, it waits; otherwise its two messages are created here and the
  * waiting row goes, in one transaction. Without `runModel` it only waits or
  * says "idle": the caller asks that before it takes anything for the run.
  */
@@ -214,7 +221,7 @@ export const send = mutation({
     queued: v.optional(v.object({ id: v.id("queuedMessages"), version: v.number(), asked: v.boolean() })),
     /** Goes into the work of this chat's run, if one is going. Otherwise it is sent as usual. */
     steer: v.optional(v.boolean()),
-    /** Asks beside this chat's run, if one is going: answered at once and read-only (ADR 0021). Otherwise it is sent as usual. */
+    /** Asks beside this chat's run, if one is going: answered at once and read-only (ADR 0023). Otherwise it is sent as usual. */
     aside: v.optional(v.boolean()),
     runModel: v.optional(runModelValidator),
   },
@@ -232,7 +239,7 @@ export const send = mutation({
     const conversation = await ctx.db.get("conversations", conversationId);
     if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
     const { projectId } = conversation;
-    await getOwnedProject(ctx, projectId, ownerId);
+    const project = await getOwnedProject(ctx, projectId, ownerId);
     if (images?.length) await assertOwnedImages(ctx, images, { projectId, ownerId });
 
     const row = queued && (await ctx.db.get("queuedMessages", queued.id));
@@ -246,13 +253,19 @@ export const send = mutation({
     const running = await runGoing(ctx, projectId);
     const beside = aside === true && running?.reply?.conversationId === conversationId;
     if (beside && (await answering(ctx, projectId))) return { state: "answering" as const };
-    if (running && !beside) {
+    // A chat that is written to is no longer put away, also when the message only waits.
+    const unarchive = async () => {
+      if (conversation.archivedAt !== undefined) await ctx.db.patch("conversations", conversationId, { archivedAt: undefined });
+    };
+    // An import starts by deleting every file, so a run beside it would lose its work.
+    if ((running && !beside) || isImporting(project)) {
       if (row) {
+        await unarchive();
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
         return { state: "queued" as const, queuedId: row._id };
       }
       const waiting = await waitingIn(ctx, conversationId);
-      if (waiting.length >= MAX_QUEUED_MESSAGES || (await countInProject(ctx, projectId)) >= MAX_QUEUED_PER_PROJECT) {
+      if (waiting.length >= MAX_QUEUED_MESSAGES || (await waitingInProject(ctx, projectId)).length >= MAX_QUEUED_PER_PROJECT) {
         return { state: "full" as const };
       }
       const queuedId = await ctx.db.insert("queuedMessages", {
@@ -262,10 +275,11 @@ export const send = mutation({
         ...(mode ? { mode } : {}),
         ...(model ? { model } : {}),
         ...(source ? { source } : {}),
-        ...(steer && running.reply?.conversationId === conversationId ? { steer: running.reply._id } : {}),
+        ...(steer && running?.reply?.conversationId === conversationId ? { steer: running.reply._id } : {}),
         position: Math.max(Date.now(), (waiting.at(-1)?.position ?? 0) + 1),
         version: 0,
       });
+      await unarchive();
       return { state: "queued" as const, queuedId };
     }
     if (!runModel) return { state: "idle" as const };
@@ -283,16 +297,10 @@ export const send = mutation({
       ...(beside ? { aside: true, mode: "plan" } as const : {}),
     });
     if (!beside) await recordRunStarted(ctx, projectId);
-    await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now() });
+    await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now(), archivedAt: undefined });
     return { state: "started" as const, messageId };
   },
 });
-
-const countInProject = async (ctx: QueryCtx, projectId: Id<"projects">) =>
-  (await ctx.db
-    .query("queuedMessages")
-    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId))
-    .take(MAX_QUEUED_PER_PROJECT)).length;
 
 // ─── The chat's list ───
 
@@ -307,7 +315,8 @@ const requireOwnedQueued = async (ctx: QueryCtx, id: Id<"queuedMessages">) => {
 const ownedWaiting = async (ctx: QueryCtx, conversationId: Id<"conversations">) => {
   const identity = await verifyAuth(ctx);
   const conversation = await ctx.db.get("conversations", conversationId);
-  if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
+  // Deleted, maybe while another tab shows it: nothing waits there.
+  if (!conversation) return [];
   await getOwnedProject(ctx, conversation.projectId, identity.subject);
   return await waitingIn(ctx, conversationId);
 };

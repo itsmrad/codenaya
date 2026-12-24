@@ -28,13 +28,14 @@ const extras = ({ imageCount, elementCount, mode }: QueuedMessage) =>
     .filter(Boolean)
     .join(", ");
 
-/** The messages that wait for the run to end, or for its next step (ADR 0020), above the composer. */
+/** The messages that wait for the run or the import to end, or for the run's next step (ADR 0020), above the composer. */
 export const MessageQueueList = ({
   conversationId,
   queue,
   adding,
   running,
   elsewhere,
+  importing,
   byBot,
   onStopBot,
   onLostEdit,
@@ -44,10 +45,12 @@ export const MessageQueueList = ({
   queue: QueuedMessage[];
   /** A message on its way into the queue. */
   adding?: string;
-  /** A run is going in the project, in this chat or another. */
+  /** A run is going in the project, in this chat or another, or it is being imported. */
   running: boolean;
   /** That run is in another chat, so nothing here shows it. */
   elsewhere: boolean;
+  /** The project's files are still being copied in: said here before anything waits, so people know they can write. */
+  importing: boolean;
   /** That run is a bot's. */
   byBot: boolean;
   onStopBot: () => Promise<void>;
@@ -69,6 +72,12 @@ export const MessageQueueList = ({
   const steers = queue.filter(({ steer }) => steer).length;
   const after = queue.length - steers;
   const paused = queue.find((message) => message.paused)?.paused;
+  const any = queue.length > 0 || adding !== undefined;
+  const reason =
+    paused ??
+    (importing
+      ? any ? "Starts when the import is done." : "What you send now starts when it is done."
+      : elsewhere ? (byBot ? "Waiting for a bot to finish." : "Waiting for the run in another chat.") : undefined);
 
   const sendNow = async (id: Id<"queuedMessages">) => {
     setStarting(id);
@@ -84,24 +93,23 @@ export const MessageQueueList = ({
     setStoppingBot(false);
   };
 
-  if (queue.length === 0 && !adding) return null;
+  if (!any && !importing) return null;
 
   return (
     <section aria-label="Waiting messages">
-      <div className={cn(ROW, after < 2 && !paused && !elsewhere && "sr-only")}>
+      <div className={cn(ROW, after < 2 && !reason && "sr-only")}>
         <p role="status" className="min-w-0 flex-1 py-1">
           <span className="font-medium">
             {paused
               ? "Queue paused."
-              : [steers && `${steers} added to this work`, (after || !steers) && `${after} queued`].filter(Boolean).join(", ") + (elsewhere ? "." : "")}
+              : !any
+                ? "Importing your project."
+                // One on its way counts, so this never says "0 queued".
+                : [steers && `${steers} added to this work`, (after || !steers) && `${after || 1} queued`].filter(Boolean).join(", ") + (reason ? "." : "")}
           </span>
-          {(paused ?? elsewhere) && (
-            <span className="text-muted-foreground">
-              {" "}{paused ?? (byBot ? "Waiting for a bot to finish." : "Waiting for the run in another chat.")}
-            </span>
-          )}
+          {reason && <span className="text-muted-foreground"> {reason}</span>}
         </p>
-        {elsewhere && byBot && !paused && (
+        {elsewhere && byBot && !paused && !importing && (
           <Button
             type="button"
             size="sm"

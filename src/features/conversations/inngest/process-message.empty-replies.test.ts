@@ -105,7 +105,7 @@ describe("processMessage when the model sends back nothing", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
     expect(codingRequests(outcome.inferenceBodies)).toHaveLength(MAX_EMPTY_REPLIES);
-    expect(ending()).toEqual([{ internalKey: "ik", messageId: "m1", content: NO_ANSWER_MESSAGE, outcome: "error" }]);
+    expect(ending()).toEqual([{ internalKey: "ik", messageId: "m1", content: NO_ANSWER_MESSAGE, outcome: "error", ending: "error" }]);
     expect(isFailedRunReply(NO_ANSWER_MESSAGE)).toBe(true);
   });
 
@@ -116,6 +116,7 @@ describe("processMessage when the model sends back nothing", () => {
     expect(codingRequests(outcome.inferenceBodies)).toHaveLength(4);
     expect(ending()).toMatchObject([{ content: "Done." }]);
     expect(ending()[0]).not.toHaveProperty("outcome");
+    expect(ending()[0]).not.toHaveProperty("ending");
   });
 
   it("charges the replies it got and nothing more", async () => {
@@ -131,14 +132,14 @@ describe("processMessage when the model sends back nothing", () => {
 
     expect(outcome.inferenceBodies).toHaveLength(1 + MAX_EMPTY_REPLIES);
     // Without `buildUnchecked`, which would let the waiting messages start.
-    expect(ending()).toEqual([{ internalKey: "ik", messageId: "m1", content: NO_ANSWER_MESSAGE, outcome: "error" }]);
+    expect(ending()).toEqual([{ internalKey: "ik", messageId: "m1", content: NO_ANSWER_MESSAGE, outcome: "error", ending: "error" }]);
   });
 
   it("counts as a failure of a bot's run", async () => {
     conversation = { title: "Tidy", botId: "bot1" };
     await drive(MODEL, [EMPTY], "");
 
-    expect(ending()).toMatchObject([{ content: NO_ANSWER_MESSAGE, outcome: "error" }]);
+    expect(ending()).toMatchObject([{ content: NO_ANSWER_MESSAGE, outcome: "error", ending: "error" }]);
     expect(ending()[0]).not.toHaveProperty("stoppedByLimit");
   });
 
@@ -147,7 +148,7 @@ describe("processMessage when the model sends back nothing", () => {
     const costly = { data: { ...EMPTY.data, usage: { prompt_tokens: 0, completion_tokens: 1_000_000 } } };
     await drive(MODEL, [costly], "");
 
-    expect(ending()).toMatchObject([{ stoppedByLimit: true }]);
+    expect(ending()).toMatchObject([{ stoppedByLimit: true, ending: "credits" }]);
     expect(ending()[0]).not.toHaveProperty("outcome");
   });
 });

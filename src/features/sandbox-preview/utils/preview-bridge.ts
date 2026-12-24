@@ -96,12 +96,54 @@ export function installPreviewBridge(
       ),
     ]).then(() => failed);
   };
+  const describe = (target: Element) => {
+    const rect = target.getBoundingClientRect();
+    const path: string[] = [];
+    let node: Element | null = target;
+    while (node && path.join(" > ").length < 512) {
+      const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
+      path.unshift(node.tagName.toLowerCase() + ":nth-child(" + index + ")");
+      node = node.parentElement;
+    }
+    return {
+      tag: target.tagName.toLowerCase().slice(0, 64),
+      id: target.id.slice(0, 128),
+      classes: Array.from(target.classList).slice(0, 20).map((name) => name.slice(0, 64)),
+      text: (target.textContent || "").trim().slice(0, 200),
+      outerHTML: target.outerHTML.slice(0, 2048),
+      domPath: path.join(" > ").slice(0, 512),
+      siblingText: (target.parentElement?.textContent || "").trim().slice(0, 300),
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    };
+  };
+  // The element a circled area is about: what lies inside it, or what holds all of that;
+  // with nothing whole inside, what is at its middle. Looked up at 8 by 8 points, so only what shows counts.
+  const elementIn = (area: { x: number; y: number; width: number; height: number }) => {
+    const at = (x: number, y: number) => win.document.elementFromPoint(area.x + area.width * x, area.y + area.height * y);
+    const isInside = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= area.x && rect.top >= area.y && rect.right <= area.x + area.width && rect.bottom <= area.y + area.height;
+    };
+    let found: Element | null = null;
+    for (let i = 0; i < 64; i++) {
+      let element = at(((i % 8) + 0.5) / 8, (Math.floor(i / 8) + 0.5) / 8);
+      if (!element || !isInside(element)) continue;
+      while (element.parentElement && isInside(element.parentElement)) element = element.parentElement;
+      if (!found) found = element;
+      while (found && !found.contains(element)) found = found.parentElement;
+    }
+    return found || at(0.5, 0.5);
+  };
   win.addEventListener("message", (event) => {
     try {
       if (!parentOrigin || event.origin !== parentOrigin || event.source !== win.parent ||
         event.data?.source !== source || event.data?.version !== version) return;
       if (event.data.kind === "select:on") selecting = true;
       if (event.data.kind === "select:off") stopSelecting();
+      if (event.data.kind === "area:pick") {
+        const element = elementIn(event.data.area);
+        event.ports[0].postMessage(element && describe(element));
+      }
       if (event.data.kind === "inspect:on") inspect?.(true);
       if (event.data.kind === "inspect:off") inspect?.(false);
       if (event.data.kind === "data:clear") {
@@ -134,24 +176,7 @@ export function installPreviewBridge(
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
-      const rect = target.getBoundingClientRect();
-      const path: string[] = [];
-      let node: Element | null = target;
-      while (node && path.join(" > ").length < 512) {
-        const index = node.parentElement ? Array.from(node.parentElement.children).indexOf(node) + 1 : 1;
-        path.unshift(node.tagName.toLowerCase() + ":nth-child(" + index + ")");
-        node = node.parentElement;
-      }
-      const element = {
-        tag: target.tagName.toLowerCase().slice(0, 64),
-        id: target.id.slice(0, 128),
-        classes: Array.from(target.classList).slice(0, 20).map((name) => name.slice(0, 64)),
-        text: (target.textContent || "").trim().slice(0, 200),
-        outerHTML: target.outerHTML.slice(0, 2048),
-        domPath: path.join(" > ").slice(0, 512),
-        siblingText: (target.parentElement?.textContent || "").trim().slice(0, 300),
-        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      };
+      const element = describe(target);
       stopSelecting();
       win.parent.postMessage({ source, version, kind: "select:picked", element }, parentOrigin);
     } catch {
@@ -339,7 +364,7 @@ export function insertBridge(html: string, bridge: string): string {
 
 export const injectPreviewBridge = (html: string) => insertBridge(html, PREVIEW_BRIDGE_SCRIPT);
 
-const pickedElement = z.object({
+export const pickedElement = z.object({
   tag: z.string().max(64),
   id: z.string().max(128).optional(),
   classes: z.array(z.string().max(64)).max(20).optional(),

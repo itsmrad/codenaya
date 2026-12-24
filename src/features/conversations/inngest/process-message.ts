@@ -21,6 +21,7 @@ import {
   envVarsPromptSection,
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
+import { designKitNote, designKitSection, isDesignKit, pickDesignKit } from "../design-kits";
 import { createSearchFilesTool } from './tools/search-files';
 import { createReadFilesTool } from './tools/read-files';
 import { createListFilesTool } from './tools/list-files';
@@ -40,6 +41,7 @@ import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
+import { createTrySetupTool } from './tools/try-setup';
 import {
   BUILD_CHECK_RESERVE_STEPS,
   BUILD_FAILED_NOTE,
@@ -64,6 +66,7 @@ import {
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
+import { isPlatformKeyRefusal } from '@/features/ai-providers/server/platform-model';
 import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
 import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
@@ -78,6 +81,7 @@ import {
   toolResultRecipeIds,
   turnHeartbeat,
 } from '../agent-steps';
+import { buildCheckScope } from '../build-check-scope';
 import {
   buildIntegrationsPromptSection,
   buildMcpAgentTools,
@@ -135,7 +139,8 @@ import {
 import { createEmptyReplies } from './lib/empty-reply';
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
-import { NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
+import { AI_NOT_CONFIGURED_MESSAGE, AI_UNAVAILABLE_UNCHANGED_MESSAGE, NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
+import { type RunEnding, refusalEnding } from '../run-ending';
 import { startNextQueued } from '../server/start-queued';
 import {
   type MessageMode,
@@ -146,6 +151,7 @@ import {
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
 import { splitSuggestions } from '../suggestions';
+import { createSupervision } from './lib/supervise';
 import { SWARM_DELEGATE_AGENT_NAME, swarmRequest, swarmRun } from './lib/swarm-run';
 
 interface MessageEvent {
@@ -164,6 +170,10 @@ interface MessageEvent {
   mode?: MessageMode;
 };
 
+/** The reply of a run that is refused before its model answered once. */
+const refusedAtStart = (reason: string) =>
+  refusedRunReply(reason === AI_NOT_CONFIGURED_MESSAGE ? AI_UNAVAILABLE_UNCHANGED_MESSAGE : reason);
+
 /** The agent that runs the last step, with tools off. */
 const SUMMARY_AGENT_NAME = "codenaya-summary";
 
@@ -173,7 +183,7 @@ export const processMessage = inngest.createFunction(
     middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a message sent during a run waits for its end (ADR 0020).
-    // Only a question asked beside it runs too (ADR 0021), and waits here while two others go.
+    // Only a question asked beside it runs too (ADR 0023), and waits here while two others go.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -194,6 +204,7 @@ export const processMessage = inngest.createFunction(
             messageId,
             content: AGENT_FAILURE_MESSAGE,
             outcome: "error",
+            ending: "error",
           });
         });
         // After a bot's run: a person's own failed run has paused what waits.
@@ -244,7 +255,7 @@ export const processMessage = inngest.createFunction(
       : undefined;
     if (bot && !bot.allowed) {
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
-        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
+        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error", ending: refusalEnding(bot.reason!),
       }));
       return await unsuccessful();
     }
@@ -276,7 +287,9 @@ export const processMessage = inngest.createFunction(
         // An outage still takes the snapshot, preserving the nonfatal empty list.
         console.error("[process-message] MCP connection admission failed", error);
       }
-      return { version: 1, admission, refusal, hasMcpConnections };
+      // A failed read throws: a supervised run must never start unsupervised.
+      const project = policy ? null : await convex.query(api.system.getProjectById, { internalKey, projectId });
+      return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}) };
     });
     let admittedLimit: number | null = null;
     if (limited) {
@@ -286,7 +299,7 @@ export const processMessage = inngest.createFunction(
       if (!admission.allowed) {
         // A duplicate execution must never close or overwrite the admitted one.
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
+          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error", ending: refusalEnding(admission.reason!),
         }));
         return await unsuccessful();
       }
@@ -318,8 +331,9 @@ export const processMessage = inngest.createFunction(
         await convex.mutation(api.system.updateMessageContent, {
           internalKey,
           messageId,
-          content: refusedRunReply(error.message),
+          content: refusedAtStart(error.message),
           outcome: "error",
+          ending: refusalEnding(error.message),
         });
       });
       return await unsuccessful();
@@ -329,6 +343,13 @@ export const processMessage = inngest.createFunction(
     const gate = createInferenceGate({
       internalKey, projectId, messageId, source: runModel.metering.source,
       refusalOf: policyRefusal(policy, { internalKey, messageId }),
+      keyRefused: attempt > 0 ? runModel.keyRefused : undefined,
+    });
+
+    // What the user is asked about first. Nothing in a run that started before there was a choice.
+    const supervision = createSupervision({
+      askBefore: policy || planMode ? undefined : (budget as { askBefore?: Doc<'projects'>['askBefore'] } | null)?.askBefore,
+      internalKey, projectId, messageId, gate,
     });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
@@ -368,6 +389,7 @@ export const processMessage = inngest.createFunction(
             `Your ${key.label} key was rejected by the provider.`,
           ),
           outcome: "error",
+          ending: "key",
         });
       });
       return await unsuccessful();
@@ -453,7 +475,7 @@ export const processMessage = inngest.createFunction(
     });
     // A run that started before there were older requests saved only the recent messages.
     const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
-    // A question asked beside this chat's run (ADR 0021). It is in plan mode, so it has only that mode's tools.
+    // A question asked beside this chat's run (ADR 0023). It is in plan mode, so it has only that mode's tools.
     const aside = recentMessages.find((msg) => msg._id === messageId)?.aside === true;
 
     // Images and picked elements on the user message this run answers: the last one before it.
@@ -470,6 +492,7 @@ export const processMessage = inngest.createFunction(
           messageId,
           content: RUN_IMAGES_REFUSED_MESSAGE,
           outcome: "error",
+          ending: "refused",
         });
       });
       return { success: false, messageId, conversationId };
@@ -511,6 +534,7 @@ export const processMessage = inngest.createFunction(
     let projectInstructions: string | undefined;
     let projectNotes: Doc<'projects'>['notes'];
     let projectTheme: ProjectTheme | undefined;
+    let chosenKit: string | undefined;
 
     try {
       // Fetched unconditionally: checkBuild needs the owner whether or not this
@@ -523,6 +547,7 @@ export const processMessage = inngest.createFunction(
       projectInstructions = project?.instructions;
       projectNotes = project?.notes;
       projectTheme = project?.theme;
+      chosenKit = project?.designKit;
 
       let entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
         internalKey,
@@ -750,12 +775,26 @@ export const processMessage = inngest.createFunction(
 
     // Swarm workers get the same text (see swarmRun).
     const projectGuidance = buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme) + repositoryInstructions;
+    // A new app gets one design to build from, the user's pick or ours. A saved theme or a picture already sets the look,
+    // and an app with files of its own is never restyled.
+    const designKit = policy || planMode || projectTheme || imageUrls.length > 0 ? null : await step.run("pick-design-kit", async () => {
+      try {
+        const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
+        if (files.length > 0 && starterFramework(files) === null) return null;
+        if (isDesignKit(chosenKit)) return chosenKit;
+        return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId);
+      } catch (error) {
+        console.error("[process-message] design kit failed", error);
+        return null;
+      }
+    });
+    const guidance = projectGuidance + designKitSection(designKit, projectId);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -792,7 +831,7 @@ export const processMessage = inngest.createFunction(
     const systemPrompt = [
       basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
-      projectGuidance,
+      guidance,
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
@@ -803,11 +842,14 @@ export const processMessage = inngest.createFunction(
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
+      supervision.promptNote,
     ].join("");
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy || aside ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("
+
+");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
@@ -922,7 +964,16 @@ export const processMessage = inngest.createFunction(
       ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey, messageId })] : []),
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
-      createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
+      createCheckBuildTool({
+        projectId, internalKey, ownerId: mcpOwnerId, designKit,
+        // Only an app this run starts: an older one may hold a look asked for long ago. A picture or a
+        // saved theme can ask for a colour without a word, so those runs are left alone.
+        userWords: () => (starter === null && framework !== null) || imageUrls.length > 0 || projectTheme ? null : [
+          projectGuidance, message, ...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content),
+          ...steers.map(({ message: { content } }) => typeof content === "string" ? content : content.map((part) => part.text).join("\n")),
+        ].join("\n"),
+      }),
+      createTrySetupTool({ projectId, internalKey }),
       createScrapeUrlsTool(),
       ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.
@@ -933,7 +984,7 @@ export const processMessage = inngest.createFunction(
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
-    ], mcpTools).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
+    ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
     const buildCheckGate = createBuildCheckGate();
@@ -1089,6 +1140,7 @@ export const processMessage = inngest.createFunction(
             return result.toolCalls.map(({ tool, content }) => {
               const error = toolResultError(content, pathOf);
               const label = !error && tool.name === "checkBuild" ? buildCheckLabel(content) : undefined;
+              const checks = tool.name === "checkBuild" ? buildCheckScope((content as { data?: unknown } | null)?.data) : undefined;
               const recipeIds = toolResultRecipeIds(content);
               return {
                 id: tool.id,
@@ -1097,6 +1149,7 @@ export const processMessage = inngest.createFunction(
                 status: error ? ("error" as const) : ("done" as const),
                 ...(error ? { error } : {}),
                 ...(label ? { text: label } : {}),
+                ...(checks ? { checks } : {}),
                 ...(recipeIds.length > 0 ? { recipeIds } : {}),
                 startedAt: endedAt,
                 endedAt,
@@ -1159,22 +1212,22 @@ export const processMessage = inngest.createFunction(
         }
 
         // A split swarm run delegates once its foundation is written (see swarmRun).
-        if (!lastStep && swarm.forceDelegation(results, callCount)) return delegateAgent;
+        if (!lastStep && !supervision.stopped() && swarm.forceDelegation(results, callCount)) return delegateAgent;
 
         // Stop routing to this agent if there's a final text response without
         // tool calls, unless files changed since the last passing build check
         // and there are steps left for it.
         if (hasTextResponse && !hasToolCalls) {
-          return !lastStep && buildCheckGate.shouldContinue(results)
+          return !lastStep && !supervision.stopped() && buildCheckGate.shouldContinue(results)
             ? codingAgent
             : undefined;
         }
         if (lastStep || loopGuard.check(results)) return summaryAgent;
         // Keep the last turns for checking and fixing the build, not more writes.
-        if (
+        if (!supervision.stopped() && (
           callCount >= maxSteps - 1 - BUILD_CHECK_RESERVE_STEPS ||
           gate.steps() >= MAX_RUN_INNGEST_STEPS - BUILD_CHECK_RESERVE_INNGEST_STEPS
-        ) buildCheckGate.reserve(results);
+        )) buildCheckGate.reserve(results);
         return codingAgent;
       }
     });
@@ -1204,10 +1257,11 @@ export const processMessage = inngest.createFunction(
       if (error instanceof AccessUnconfirmedError) throw error;
       await settleRun("record-usage-on-error");
       if (gate.replyEnded()) return await unsuccessful();
-      const content = gate.refusal();
+      const content = gate.refusal() ?? (!runKey && isPlatformKeyRefusal(error) ? AI_NOT_CONFIGURED_MESSAGE : undefined);
       if (content) {
+        const reply = usageRecords === 0 ? refusedAtStart(content) : refusedRunReply(content);
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: refusedRunReply(content), outcome: "error",
+          internalKey, messageId, content: reply, outcome: "error", ending: refusalEnding(content),
         }));
         return await unsuccessful();
       }
@@ -1236,7 +1290,7 @@ export const processMessage = inngest.createFunction(
     // Changes that ended on a failed or missing check get a repair here, before
     // the run completes, so it needs no open tab. Its model calls are metered
     // like the run's; cancelling the run stops it between steps.
-    const repairNeeded = !stuck && !noAnswer && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
+    const repairNeeded = !stuck && !noAnswer && !supervision.stopped() && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
     if (repairNeeded && outOfCredits()) creditStopped = true;
     const repairBudget = new AbortController();
     // The repair sees only the errors and the files they name, not the chat,
@@ -1256,6 +1310,7 @@ export const processMessage = inngest.createFunction(
           ...(cheapRepair ? { model: cheapRepair, fallbackModel: codingModel } : { model: codingModel }),
           step: (id, fn) => step.run(id, fn),
           signal: AbortSignal.any([repairBudget.signal, gate.signal]),
+          supervised: supervision.active,
           onResponse: async (raw, onFallback) => {
             await recordUsage(raw, cheapRepair && !onFallback ? runModel.metering.title : runModel.metering.coding);
             if (outOfCredits()) {
@@ -1296,9 +1351,19 @@ export const processMessage = inngest.createFunction(
     const { content: modelReply, suggestions } = splitSuggestions(assistantResponse);
     // A refused repair leaves the build unverified; the reply says why.
     const limitReached = creditStopped || outOfCredits();
-    const stopNote = limitReached ? limitTexts.reply : verified ? undefined : gate.refusal();
+    const refusal = limitReached || verified ? undefined : gate.refusal();
+    const stopNote = limitReached ? limitTexts.reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
+    // Only says why, what most needs doing first. A stuck run has its own card.
+    const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
+    const ending: RunEnding | undefined = stuck ? undefined
+      : noAnswer ? "error"
+      : limitReached ? "credits"
+      : refusal ? refusalEnding(refusal)
+      : lastResult?.agentName === SUMMARY_AGENT_NAME ? "step_limit"
+      : hitOutputLimit(lastResult?.raw) ? "cut_off"
+      : buildEnding;
 
     // Update the assistant message with the response (this also sets status to completed)
     const messagesWait = await step.run("update-assistant-message", async () => {
@@ -1314,6 +1379,7 @@ export const processMessage = inngest.createFunction(
         ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
         // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
         ...(!verified && !stuck && !noAnswer && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
+        ...(ending ? { ending } : {}),
       })
     });
     if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });

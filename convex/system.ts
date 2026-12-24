@@ -9,6 +9,7 @@ import {
   aiProviderValidator,
   importInfoValidator,
   githubSyncValidator,
+  messageEndingValidator,
   messageStepValidator,
   projectSourceValidator,
   selectedElementValidator,
@@ -19,7 +20,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
-import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { QUEUE_PAUSES, pauseForFailedImport, pauseQueue } from "./messageQueue";
 import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
@@ -51,6 +52,7 @@ import {
   writeFileContent,
 } from "./fileContents";
 import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
+import { scheduleAlert } from "./pushSubscriptions";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -178,6 +180,8 @@ export const updateMessageContent = mutation({
     stoppedByLimit: v.optional(v.literal(true)),
     /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
     buildUnchecked: v.optional(v.literal(true)),
+    /** Why the run ended early or badly. Only "step_limit" does more than say so: what waits then waits for the person. */
+    ending: v.optional(messageEndingValidator),
   },
   // Whether a message waits for this run's end and may start now (ADR 0020).
   returns: v.boolean(),
@@ -186,7 +190,7 @@ export const updateMessageContent = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     const botRun = await runOfMessage(ctx, message._id);
-    // Nothing waits for an answer beside a run (ADR 0021).
+    // Nothing waits for an answer beside a run (ADR 0023).
     const queueWaits = !message.aside;
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
@@ -196,6 +200,9 @@ export const updateMessageContent = mutation({
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
       else if (queueWaits) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    } else if (args.ending === "step_limit" && !botRun && queueWaits) {
+      // Not `stoppedByLimit`: a bot's run that used up its steps still completed.
+      await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
     // A run the loop guard stopped (#452) did not succeed either.
@@ -207,6 +214,7 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
+      ...(args.ending ? { ending: args.ending } : {}),
     }, args.buildUnchecked);
     return queueWaits && (await queueGoesOn(ctx, message.projectId));
   },
@@ -787,6 +795,9 @@ export const updateImportStatus = mutation({
       importError: args.error?.slice(0, MAX_IMPORT_ERROR_LENGTH),
       updatedAt: Date.now(),
     });
+    // What was sent during the import (ADR 0020): the job starts it, or it waits for the user.
+    if (args.status === "completed") await queueGoesOn(ctx, args.projectId);
+    if (args.status === "failed") await pauseForFailedImport(ctx, args.projectId, args.error);
     return null;
   },
 });
@@ -1038,6 +1049,7 @@ export const createProjectWithConversation = mutation({
     source: projectSourceValidator,
     firstBuildPending: v.optional(v.boolean()),
     nameSource: v.optional(v.literal("generated")),
+    designKit: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
@@ -1050,6 +1062,7 @@ export const createProjectWithConversation = mutation({
       updatedAt: now,
       ...(args.firstBuildPending ? { firstBuildPending: true } : {}),
       ...(args.nameSource ? { nameSource: args.nameSource } : {}),
+      ...(args.designKit ? { designKit: args.designKit } : {}),
     });
     await countProjectBuilt(ctx);
     await recordProjectEvent(ctx, projectId, {
@@ -1769,6 +1782,7 @@ export const createMcpApproval = mutation({
       await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
     }
 
+    await scheduleAlert(ctx, args.projectId, "needsYou", args.expiresAt);
     return await ctx.db.insert("mcpApprovals", {
       projectId: args.projectId,
       ownerId: project.ownerId,

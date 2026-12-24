@@ -70,7 +70,7 @@ describe("AI provider registry", () => {
     expect(baseUrlFor({ provider: "openai", baseUrl: "https://evil.example" })).toBe(
       "https://api.openai.com/v1",
     );
-    expect(modelIdsFor({ provider: "anthropic" })).toContain("claude-opus-5-5");
+    expect(modelIdsFor({ provider: "anthropic" })).toEqual(expect.arrayContaining(["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"]));
     expect(() => baseUrlFor({ provider: "custom" })).toThrow();
   });
 

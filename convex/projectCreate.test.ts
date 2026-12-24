@@ -34,7 +34,7 @@ type T = ReturnType<typeof setup>;
 const create = (
   t: T,
   files: readonly { path: string; content: string }[],
-  { prompt, internalKey = INTERNAL_KEY }: { prompt?: string; internalKey?: string } = {},
+  { prompt, internalKey = INTERNAL_KEY, designKit }: { prompt?: string; internalKey?: string; designKit?: string } = {},
 ) =>
   t.mutation(api.projectCreate.createSeededProject, {
     internalKey,
@@ -45,6 +45,7 @@ const create = (
     ...(prompt
       ? { nameSource: "generated" as const, message: { content: prompt, mode: "plan" as const } }
       : {}),
+    ...(designKit ? { designKit } : {}),
     files: [...files],
   });
 
@@ -117,6 +118,15 @@ describe("createSeededProject", () => {
     expect(all.messages).toEqual([]);
     expect(all.projects[0]).not.toHaveProperty("firstBuildPending");
     expect(all.activationEvents.map((event) => event.name)).toEqual(["project_created", "package_json_ready"]);
+  });
+
+  test("keeps the picked design kit on the project, and no field without one", async () => {
+    const t = setup();
+    await create(t, VITE_REACT_STARTER, { prompt: "Build it", designKit: "arcade" });
+    await create(t, VITE_REACT_STARTER, { prompt: "Build it" });
+    const { projects } = await readAll(t);
+    expect(projects[0].designKit).toBe("arcade");
+    expect(projects[1]).not.toHaveProperty("designKit");
   });
 
   test("leaves nothing behind when the last write fails", async () => {

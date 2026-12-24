@@ -1,20 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useQueries } from "convex/react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 
 import { Glyph } from "@/components/glyph/glyph";
 import { NeedsYouCard } from "@/components/needs-you-card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { showBrowserNotification, useBuildSignalPreferences } from "@/hooks/use-build-signals";
+import { convexErrorMessage } from "@/lib/convex-error";
 
 import { useExpiryClock } from "../hooks/use-expiry-clock";
 import { useResolveApproval } from "../hooks/use-integrations";
+import { useAnswerQuestion, useWaitingQuestions } from "../hooks/use-run-questions";
 import {
   answerFromList,
+  answerQuestionFromList,
+  isQuestion,
   latchElsewhere,
   needsYouItems,
   notifyNewApprovals,
@@ -24,6 +29,8 @@ import {
   type ApprovalDecision,
   type Outcome,
   type WaitingApproval,
+  type WaitingQuestion,
+  type WaitingRow,
 } from "../needs-you";
 import { getNeedsYouSlots, useNeedsYouSlots } from "./needs-you-slot";
 import { api } from "../../../../convex/_generated/api";
@@ -47,7 +54,7 @@ const writeSeen = (seen: string[]) => {
   }
 };
 
-const idsOutside = (rows: WaitingApproval[], shown: ReadonlySet<string>) =>
+const idsOutside = (rows: WaitingRow[], shown: ReadonlySet<string>) =>
   new Set<string>(rows.filter((row) => !shown.has(row._id)).map((row) => row._id));
 
 /** Deny leads: refusing is the safe answer. */
@@ -64,13 +71,17 @@ export default function NeedsYou() {
   // `useQueries` returns a failure instead of throwing it: this sits above every
   // page, so a throw here would take the whole app down.
   const result = useQueries(QUERIES).waiting;
-  const rows = result instanceof Error ? undefined : (result as WaitingApproval[] | undefined);
+  const approvals = result instanceof Error ? undefined : (result as WaitingApproval[] | undefined);
+  const questions = useWaitingQuestions();
+  // The effects below run again for a new array.
+  const rows = useMemo<WaitingRow[] | undefined>(() => approvals && [...approvals, ...questions], [approvals, questions]);
   const resolve = useResolveApproval();
+  const answerQuestion = useAnswerQuestion();
   const router = useRouter();
   const slots = useNeedsYouSlots();
   const { notifEnabled } = useBuildSignalPreferences();
   const [openSlot, setOpenSlot] = useState<HTMLElement | null>(null);
-  const [held, setHeld] = useState<WaitingApproval[]>([]);
+  const [held, setHeld] = useState<WaitingRow[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   // Empty until the page has been looked at, so a question the chat has already
   // drawn never shows here. One it draws later leaves at the next tick.
@@ -151,6 +162,17 @@ export default function NeedsYou() {
     setOutcomes((known) => ({ ...known, [row._id]: outcome }));
   };
 
+  const answerOwn = async ({ _id: id }: WaitingQuestion, given: { optionId: string } | { text: string }) => {
+    try {
+      const outcome = await answerQuestionFromList(id, given, answerQuestion);
+      setOutcomes((known) => ({ ...known, [id]: outcome }));
+    } catch (error) {
+      // The card says that it was not sent; this says why.
+      toast.error(convexErrorMessage(error, "Unable to send your answer. Please try again."));
+      throw error;
+    }
+  };
+
   // A header can have a slot per layout; CSS shows one, and only that one can be opened.
   const entry = (slot: HTMLElement) => (
     <Popover open={openSlot === slot} onOpenChange={(next) => setOpenSlot(next ? slot : null)}>
@@ -180,19 +202,22 @@ export default function NeedsYou() {
         {items.map(({ row, closed, note }) => (
           <div key={row._id} className="flex shrink-0 flex-col gap-1.5">
             <NeedsYouCard
-              question={`${providerName(row)} wants to run ${row.toolName}`}
-              detail={row.argsPreview}
-              options={OPTIONS}
+              {...(isQuestion(row)
+                ? { question: row.question, detail: row.detail, options: row.options, allowText: row.allowText }
+                : { question: `${providerName(row)} wants to run ${row.toolName}`, detail: row.argsPreview, options: OPTIONS })}
               closed={closed}
               source={{ projectName: row.projectName, href: `/projects/${row.projectId}` }}
               onAnswer={(given) => {
+                if (isQuestion(row)) return answerOwn(row, given);
                 if ("optionId" in given) return answer(row, given.optionId as ApprovalDecision);
               }}
             />
             {/* Both texts share one cell, so closing a card doesn't move the ones below. */}
             <p className="grid px-1 text-xs text-muted-foreground *:[grid-area:1/1]">
               <span className={note ? "invisible" : undefined}>
-                {`Runs on your real ${providerName(row)} data and can't be undone here. Unanswered at ${format(row.expiresAt, "HH:mm")}, it is refused.`}
+                {isQuestion(row)
+                  ? `The agent waits for your answer until ${format(row.expiresAt, "HH:mm")}.`
+                  : `Runs on your real ${providerName(row)} data and can't be undone here. Unanswered at ${format(row.expiresAt, "HH:mm")}, it is refused.`}
               </span>
               {note && <span>{note}</span>}
             </p>

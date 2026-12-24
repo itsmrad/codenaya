@@ -19,6 +19,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.test.ts", "convex/**/*.test.ts", "scripts/agent-eval/**/*.test.ts", "scripts/*.test.ts", "daytona/*.test.ts"],
     // Convex codegen output and Next build artifacts contain no tests.
     exclude: ["node_modules/**", ".next/**", "convex/_generated/**"],

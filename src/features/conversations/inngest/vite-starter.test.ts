@@ -60,4 +60,13 @@ describe("Vite starter UI (#294)", () => {
       expect(files.get(`src/components/ui/${name}.tsx`)).not.toMatch(/hsl\(var\(--|from "(?:cn|radix-ui)"|@\/registry\//);
     }
   });
+
+  it("lets a dialog or sheet be made wider with a plain max-w class", () => {
+    // tailwind-merge keeps a base "sm:max-w-*" beside "max-w-5xl", and it then wins on every computer.
+    for (const name of ["dialog", "sheet"]) {
+      const source = files.get(`src/components/ui/${name}.tsx`)!;
+      expect(source).toMatch(/[ "]max-w-(?:lg|sm)[ "]/);
+      expect(source).not.toMatch(/:max-w-/);
+    }
+  });
 });
