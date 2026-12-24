@@ -881,9 +881,9 @@ export const PreviewView = ({
                     )}
                   >
                     <div className="h-9 flex items-center pl-3.5 pr-1.5 text-[12.5px] gap-2 text-muted-foreground border-b shrink-0">
-                      <PreviewStatusBadge status={status} />
                       {/* Read-only output, so it isn't called a terminal (#480). */}
                       Logs
+                      <PreviewStatusBadge status={status} />
                       <Button
                         size="sm"
                         variant="ghost"
