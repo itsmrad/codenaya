@@ -30,6 +30,7 @@ import { ImportGithubDialog } from "./import-github-dialog";
 import { NewProjectDialog } from "./new-project-dialog";
 import { PromptComposer } from "./prompt-composer";
 import { ProjectsGrid } from "./projects-grid";
+import { RecentChats } from "./recent-chats";
 
 const LINK =
   "flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
@@ -273,6 +274,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
               <TabsContent value="projects">
                 {/* Beside a lone project, where the row is empty (below it on narrow screens). */}
                 <ProjectsGrid projects={allProjects} aside={lone && <div className="max-lg:col-span-full">{checklist}</div>} />
+                <RecentChats />
               </TabsContent>
               <TabsContent value="templates">{templates}</TabsContent>
               <TabsContent value="community" className="group">

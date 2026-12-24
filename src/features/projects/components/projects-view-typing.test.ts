@@ -27,6 +27,7 @@ vi.mock("./first-run-checklist", () => ({ FirstRunChecklist: () => "[checklist]"
 vi.mock("./import-github-dialog", () => ({ ImportGithubDialog: () => null }));
 vi.mock("./new-project-dialog", () => ({ NewProjectDialog: () => null }));
 vi.mock("./projects-grid", () => ({ ProjectsGrid: ({ aside }: { aside?: ReactNode }) => createElement("div", null, "[projects]", aside) }));
+vi.mock("./recent-chats", () => ({ RecentChats: () => null }));
 
 let root: Root;
 let host: HTMLElement;
