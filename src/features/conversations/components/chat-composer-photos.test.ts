@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { EMPTY_DRAFT, chatDraftKey, updateChatDraft } from "../store/chat-drafts";
+import { EMPTY_DRAFT, chatDraftKey, readChatDraft, updateChatDraft } from "../store/chat-drafts";
 import { ChatComposer } from "./chat-composer";
 
 vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => [] }));
@@ -156,5 +156,16 @@ it("says nothing about a photo that fails after another chat was opened", async 
   await attach(heic("IMG_1.heic"));
   await show("c2");
   await act(async () => work.get("IMG_1.heic")!.fail());
+  expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("puts a text file in the draft it was attached to, next to a picture", async () => {
+  await attach(png, new File(["a,b\n1,2\n"], "prices.csv", { type: "text/csv" }));
+  await show("c2");
+  await act(() => vi.waitFor(() => expect(readChatDraft(chatDraftKey("p1", "c1")).contexts).toHaveLength(1)));
+  expect(readChatDraft(chatDraftKey("p1", "c1")).contexts[0]).toMatchObject({ fileName: "prices.csv", document: true, endLine: 2 });
+  expect(chips()).toEqual([]);
+  await show("c1");
+  expect(host.querySelector('[aria-label="Remove prices.csv, 2 lines"]')).not.toBeNull();
   expect(toast.error).not.toHaveBeenCalled();
 });
