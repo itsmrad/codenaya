@@ -41,7 +41,7 @@ const chat = vi.hoisted(() => {
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
     queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
     projectRunning: false,
-    project: undefined as { name: string; importStatus?: string } | undefined,
+    project: undefined as { name: string; importStatus?: string; _creationTime: number } | undefined,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
 });
@@ -1143,7 +1143,7 @@ describe("the waiting messages", () => {
 describe("while the project is being imported", () => {
   const status = () => host.querySelector("[aria-label='Waiting messages'] [role=status]")?.textContent;
   beforeEach(async () => {
-    chat.project = { name: "hello", importStatus: "importing" };
+    chat.project = { name: "hello", importStatus: "importing", _creationTime: Date.now() };
     chat.conversations = [];
     chat.messages = [];
     await render();
@@ -1183,7 +1183,7 @@ describe("while the project is being imported", () => {
   });
 
   it("says why a waiting message paused when the import fails, and sends it on a click", async () => {
-    chat.project = { name: "hello", importStatus: "failed" };
+    chat.project = { name: "hello", importStatus: "failed", _creationTime: Date.now() };
     chat.conversations = [{ _id: "c1", title: "Chat" }];
     chat.queue = [waits("q1", "Add a footer", "The import failed.")];
     await render();
@@ -1195,7 +1195,7 @@ describe("while the project is being imported", () => {
   });
 
   it("is gone when the import is done and nothing waits", async () => {
-    chat.project = { name: "hello", importStatus: "completed" };
+    chat.project = { name: "hello", importStatus: "completed", _creationTime: Date.now() };
     await render();
     expect(status()).toBeUndefined();
     expect(button("Send")).toBeTruthy();

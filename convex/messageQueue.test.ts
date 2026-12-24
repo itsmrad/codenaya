@@ -181,6 +181,12 @@ describe("during an import", () => {
     expect(await messages()).toEqual([]);
   });
 
+  test("an import that was lost hours ago holds nothing back", async () => {
+    await wait("First");
+    vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
+    expect(await start((await next())!)).toMatchObject({ state: "started" });
+  });
+
   test("keeps the cap, and refuses another user", async () => {
     for (let i = 0; i < MAX_QUEUED_MESSAGES; i++) await wait(`${i}`);
     expect(await send("One too many")).toEqual({ state: "full" });

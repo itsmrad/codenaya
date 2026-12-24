@@ -30,6 +30,7 @@ import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
 import { BRAND_FILE } from "@/features/templates/make-it-mine";
 import { useProject } from "@/features/projects/hooks/use-projects";
+import { isImporting } from "@/features/projects/utils/import-going";
 import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-menu";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
@@ -267,7 +268,7 @@ export const ConversationSidebar = ({
   // Wait for the project, and its files unless it's an import (those load
   // after the import), so the starters don't swap while loading.
   const project = useProject(projectId);
-  const importing = project?.importStatus === "importing";
+  const importing = project ? isImporting(project) : false;
   const starters =
     project && (project.importStatus || files !== undefined)
       ? chatStarters({

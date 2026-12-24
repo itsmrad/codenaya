@@ -4,6 +4,7 @@ import { detectCredential } from "../src/features/integrations/credential-guard"
 import { MAX_CHAT_IMAGES } from "../src/features/conversations/chat-images";
 import { MAX_QUEUED_MESSAGES, combineTexts } from "../src/features/conversations/message-queue";
 import { MAX_SELECTED_ELEMENTS } from "../src/features/conversations/selected-elements";
+import { isImporting } from "../src/features/projects/utils/import-going";
 import { MAX_PROMPT_LENGTH } from "../src/lib/prompt-limit";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -252,7 +253,7 @@ export const send = mutation({
 
     const running = await personRunning(ctx, projectId);
     // An import starts by deleting every file, so a run beside it would lose its work.
-    if (running || project.importStatus === "importing") {
+    if (running || isImporting(project)) {
       if (row) {
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
         return { state: "queued" as const, queuedId: row._id };

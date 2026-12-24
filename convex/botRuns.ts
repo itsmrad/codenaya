@@ -21,6 +21,7 @@ import {
   RUN_START_TIMEOUT_MS,
 } from "../src/features/bots/limits";
 import { BOT_REFUSALS, HANDOFF_ENDS, type BotRefusal } from "../src/features/bots/refusals";
+import { isImporting } from "../src/features/projects/utils/import-going";
 
 /**
  * The bookkeeping of bot runs (ADR 0017). `admitBotRun` is the only way a run
@@ -145,7 +146,7 @@ export const admitBotRun = mutation({
     if (!bot.enabled) return refuse("bot_disabled");
     if (project.archivedAt !== undefined) return refuse("project_archived");
     // An import starts by deleting every file, so a run beside it would lose its work.
-    if (project.importStatus === "importing") return refuse("project_importing");
+    if (isImporting(project)) return refuse("project_importing");
     // It may have been switched off since the tick claimed this due time.
     if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 
