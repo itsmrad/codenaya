@@ -50,6 +50,7 @@ import {
   TOOL_BUTTON,
 } from "./composer-attachments";
 import { ComposerSecretNote } from "./composer-secret-note";
+import { ComposerTextMarks } from "./composer-text-marks";
 import { ComposerTray } from "./composer-tray";
 import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
@@ -181,6 +182,12 @@ export const ChatComposer = (props: ChatComposerProps) => {
   );
 };
 
+/**
+ * The font and room of the text, shared with the marks behind it.
+ * 16 px where a finger taps it: iOS zooms the page into anything smaller.
+ */
+const TEXT = "px-4 pt-3.25 pb-1 text-base/6 md:text-[15px]/6 pointer-coarse:text-base/6";
+
 /** The box itself: attachments, text, and the row of actions. Inside PromptInput, which shows the images. */
 const ComposerBox = ({
   projectId,
@@ -251,44 +258,46 @@ const ComposerBox = ({
           }}
         />
         <ComposerSecretNote projectId={projectId} draftKey={draftKey} text={text} textareaRef={textareaRef} />
-        <PromptInputTextarea
-          ref={textareaRef}
-          placeholder="Describe a change or ask a question…"
-          // 16 px where a finger taps it: iOS zooms the page into anything smaller.
-          className="min-h-15.5 px-4 pt-3.25 pb-1 text-base/6 max-md:max-h-36 max-md:min-h-10.5 md:text-[15px]/6 pointer-coarse:text-base/6"
-          onChange={(event) => {
-            setText(event.target.value);
-            fileMenu.onType(event);
-          }}
-          onSelect={fileMenu.onSelectionChange}
-          onKeyDown={(event) => {
-            // Send stays disabled until the POST finishes; Enter should still say why.
-            if (
-              event.key === "Enter" &&
-              !event.shiftKey &&
-              sending &&
-              !slashMenu.open &&
-              !fileMenu.open &&
-              !event.nativeEvent.isComposing
-            ) {
-              event.preventDefault();
-              toast.info("Wait until this message finishes sending.");
-              return;
-            }
-            if (
-              onModeChange && isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
-              !event.defaultPrevented && !enhancer.isEnhancing && mode !== "swarm"
-            ) {
-              event.preventDefault();
-              onModeChange(mode === "plan" ? "build" : "plan");
-              return;
-            }
-            slashMenu.onKeyDown(event);
-            fileMenu.onKeyDown(event);
-          }}
-          value={text}
-          disabled={enhancer.isEnhancing}
-        />
+        <div className="relative flex w-full flex-1 flex-col">
+          {!enhancer.isEnhancing && <ComposerTextMarks text={text} textareaRef={textareaRef} className={TEXT} />}
+          <PromptInputTextarea
+            ref={textareaRef}
+            placeholder="Describe a change or ask a question…"
+            className={cn("relative min-h-15.5 max-md:max-h-36 max-md:min-h-10.5", TEXT)}
+            onChange={(event) => {
+              setText(event.target.value);
+              fileMenu.onType(event);
+            }}
+            onSelect={fileMenu.onSelectionChange}
+            onKeyDown={(event) => {
+              // Send stays disabled until the POST finishes; Enter should still say why.
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                sending &&
+                !slashMenu.open &&
+                !fileMenu.open &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                toast.info("Wait until this message finishes sending.");
+                return;
+              }
+              if (
+                onModeChange && isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
+                !event.defaultPrevented && !enhancer.isEnhancing && mode !== "swarm"
+              ) {
+                event.preventDefault();
+                onModeChange(mode === "plan" ? "build" : "plan");
+                return;
+              }
+              slashMenu.onKeyDown(event);
+              fileMenu.onKeyDown(event);
+            }}
+            value={text}
+            disabled={enhancer.isEnhancing}
+          />
+        </div>
       </PromptInputBody>
       <PromptInputFooter className="flex-col items-stretch gap-1 px-2 pt-0 pb-2">
         {onModeChange && <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />}

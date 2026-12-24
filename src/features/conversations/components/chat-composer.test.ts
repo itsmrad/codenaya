@@ -160,6 +160,61 @@ it("keeps the files the text points at when Enhance drops one", async () => {
   expect(textarea().value).toBe('Larger buttons in @Header.tsx\n\nFiles: @"Dockerfile"');
 });
 
+describe("the marks behind the text", () => {
+  const layer = () => host.querySelector<HTMLElement>('[data-testid="composer-text-marks"]');
+
+  const marks = new Map<string, Set<Range>>();
+  const marked = (name: string) => [...(marks.get(name) ?? [])].map(String);
+  beforeEach(() => {
+    marks.clear();
+    vi.stubGlobal("Highlight", class extends Set<Range> {
+      constructor(...ranges: Range[]) {
+        super(ranges);
+      }
+    });
+    vi.stubGlobal("CSS", { supports: () => true, highlights: marks });
+  });
+
+  it("follow the text, which stays the box's own, and are not read out", async () => {
+    const box = textarea();
+    await type("Make it bigger");
+    expect(layer()).toBeNull();
+    const text = "- Make `App` **bigger**\n";
+    await type(text);
+    expect(textarea()).toBe(box);
+    expect(box.value).toBe(text);
+    // One piece of text: cut in elements, its letters would stand elsewhere than in the box.
+    expect(layer()!.firstChild!.childNodes).toHaveLength(1);
+    // One more line end, so an empty last line has its height.
+    expect(layer()!.textContent).toBe(`${text}\n`);
+    expect(marked("composer-code")).toEqual(["`App`"]);
+    expect(marked("composer-bold")).toEqual(["-", "**bigger**"]);
+    expect(layer()!.getAttribute("aria-hidden")).toBe("true");
+    await type("Make it bigger");
+    expect(layer()).toBeNull();
+    expect(marks.size).toBe(0);
+  });
+
+  it("scroll with the text, and are as wide as it without its scrollbar", async () => {
+    Object.defineProperty(textarea(), "offsetWidth", { value: 336 });
+    Object.defineProperty(textarea(), "clientWidth", { value: 321 });
+    await type("- one\n- two");
+    expect(layer()!.style.right).toBe("15px");
+    textarea().scrollTop = 40;
+    textarea().dispatchEvent(new Event("scroll"));
+    expect(layer()!.scrollTop).toBe(40);
+  });
+
+  it("leave Enter and the @ menu as they are", async () => {
+    await type("- **Fix** @he");
+    expect(names()).toEqual(["Header.tsx", "Hero.tsx"]);
+    await press("Enter");
+    expect(textarea().value).toBe("- **Fix** @Header.tsx ");
+    await press("Enter");
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+});
+
 // Send was cut off at 390 px wherever the browser also shows the microphone.
 it("makes room for Send on a phone: its word goes, and the other buttons may shrink", () => {
   const send = host.querySelector("button[aria-label=Send]")!;

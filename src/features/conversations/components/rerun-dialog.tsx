@@ -16,8 +16,10 @@ import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
+import { splitAttached } from "../attached-documents";
 import type { Rerun } from "../rerun";
 import { AgentModelSelect } from "./agent-model-select";
+import { AttachedNames } from "./attached-names";
 import { RestorePlan } from "./checkpoint-dialogs";
 
 interface RerunDialogProps {
@@ -42,17 +44,18 @@ export const RerunDialog = ({ rerun, onClose, ...props }: RerunDialogProps) => (
 );
 
 const RerunForm = ({ rerun, model: current, busy, onClose, onRun }: RerunDialogProps & { rerun: Rerun }) => {
-  const [text, setText] = useState(rerun.content);
+  const [{ names, words, join }] = useState(() => splitAttached(rerun.content));
+  const [text, setText] = useState(words);
   const [model, setModel] = useState(current);
   const [running, setRunning] = useState(false);
   const { later, images, elements, startedGoal } = rerun;
   const { checkpointId } = rerun.replace;
-  const empty = !text.trim() && images.length === 0 && elements.length === 0;
+  const empty = !text.trim() && names.length === 0 && images.length === 0 && elements.length === 0;
 
   const run = async () => {
     setRunning(true);
     try {
-      if (await onRun(rerun, text, model)) onClose();
+      if (await onRun(rerun, join(text), model)) onClose();
     } finally {
       setRunning(false);
     }
@@ -69,10 +72,11 @@ const RerunForm = ({ rerun, model: current, busy, onClose, onRun }: RerunDialogP
             : "There is no checkpoint from before it, so your files stay as they are now."}
         </DialogDescription>
       </DialogHeader>
+      <AttachedNames names={names} />
       <Textarea
         aria-label="Your request"
         value={text}
-        maxLength={MAX_PROMPT_LENGTH}
+        maxLength={MAX_PROMPT_LENGTH - (rerun.content.length - words.length)}
         disabled={running}
         onChange={(event) => setText(event.target.value)}
         className="max-h-[40dvh] overflow-y-auto"
