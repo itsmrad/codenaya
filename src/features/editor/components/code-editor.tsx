@@ -2,24 +2,25 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { EditorView, keymap } from "@codemirror/view";
 import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { useTheme } from "next-themes";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { indentWithTab } from "@codemirror/commands";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
 
 import { minimap } from "../extensions/minimap";
-import { customTheme, darkCursorTheme, lightTheme } from "../extensions/theme";
+import { customTheme, darkTheme, lightTheme } from "../extensions/theme";
 import { getLanguageExtension } from "../extensions/language-extension";
 import { customSetup } from "../extensions/custom-setup";
 import { suggestion } from "../extensions/suggestion";
 import { quickEdit } from "../extensions/quick-edit";
 import { selectionTooltip } from "../extensions/selection-tooltip";
+import { applyChanges, lineEnding, toLf } from "../line-endings";
 
 // Below this width the minimap takes too much of the code area.
 const MINIMAP_MIN_EDITOR_WIDTH = 600;
-const externalContent = Annotation.define<boolean>();
+/** Marks accepted content and carries its raw text, line endings included. */
+const externalContent = Annotation.define<string>();
 
 export const editorTheme = (resolvedTheme?: string) =>
-  resolvedTheme === "light" ? lightTheme : [oneDark, darkCursorTheme];
+  resolvedTheme === "light" ? lightTheme : darkTheme;
 
 interface Props {
   fileName: string;
@@ -37,8 +38,9 @@ export const CodeEditor = ({
 }: Props) => {
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  // The view's document as a string, so each change serializes it once (#605).
-  const docRef = useRef(initialValue);
+  // The file text the view shows, with the file's own line endings; CodeMirror's document has only LF.
+  const rawRef = useRef(initialValue);
+  const eolRef = useRef("\n");
   const onChangeRef = useRef(onChange);
   const [themeCompartment] = useState(() => new Compartment());
   const { resolvedTheme } = useTheme();
@@ -52,7 +54,8 @@ export const CodeEditor = ({
   useEffect(() => {
     if (!editorRef.current) return;
 
-    docRef.current = initialValue;
+    rawRef.current = initialValue;
+    eolRef.current = lineEnding(initialValue);
     const view = new EditorView({
       doc: initialValue,
       parent: editorRef.current,
@@ -63,16 +66,18 @@ export const CodeEditor = ({
         languageExtension,
         readOnly
           ? EditorState.readOnly.of(true)
-          : [suggestion(fileName), quickEdit(), selectionTooltip(fileName), keymap.of([indentWithTab])],
+          : [suggestion(fileName), quickEdit(fileName), selectionTooltip(fileName), keymap.of([indentWithTab])],
         minimap(),
         indentationMarkers(),
         EditorView.contentAttributes.of({ "aria-label": `Editor: ${fileName}` }),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
-          const previous = docRef.current;
-          docRef.current = update.state.doc.toString();
-          if (update.transactions.some((tr) => tr.docChanged && !tr.annotation(externalContent))) {
-            onChangeRef.current?.(docRef.current, previous);
+          const previous = rawRef.current;
+          for (const tr of update.transactions) {
+            rawRef.current = tr.annotation(externalContent) ?? applyChanges(rawRef.current, tr.changes, eolRef.current);
+          }
+          if (update.transactions.some((tr) => tr.docChanged && tr.annotation(externalContent) === undefined)) {
+            onChangeRef.current?.(rawRef.current, previous);
           }
         })
       ],
@@ -91,19 +96,26 @@ export const CodeEditor = ({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    const before = docRef.current;
-    if (before === initialValue) return;
+    if (rawRef.current === initialValue) return;
+    const before = toLf(rawRef.current);
+    const next = toLf(initialValue);
+    eolRef.current = lineEnding(initialValue);
+    if (before === next) {
+      // Only line endings changed, which the document does not hold.
+      rawRef.current = initialValue;
+      return;
+    }
     let from = 0;
     let end = before.length;
-    let nextEnd = initialValue.length;
-    while (from < end && from < nextEnd && before[from] === initialValue[from]) from++;
-    while (end > from && nextEnd > from && before[end - 1] === initialValue[nextEnd - 1]) {
+    let nextEnd = next.length;
+    while (from < end && from < nextEnd && before[from] === next[from]) from++;
+    while (end > from && nextEnd > from && before[end - 1] === next[nextEnd - 1]) {
       end--;
       nextEnd--;
     }
     view.dispatch({
-      changes: { from, to: end, insert: initialValue.slice(from, nextEnd) },
-      annotations: [externalContent.of(true), Transaction.addToHistory.of(false)],
+      changes: { from, to: end, insert: next.slice(from, nextEnd) },
+      annotations: [externalContent.of(initialValue), Transaction.addToHistory.of(false)],
     });
   }, [initialValue]);
 
@@ -136,7 +148,7 @@ export const CodeEditor = ({
     // stack above them. `!` because CodeMirror's unlayered styles beat Tailwind's.
     <div
       ref={editorRef}
-      className="isolate size-full pl-4 bg-background data-narrow:[&_.cm-minimap-gutter]:hidden!"
+      className="isolate size-full bg-background data-narrow:[&_.cm-minimap-gutter]:hidden!"
     />
   );
 };

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useAuth } from "@clerk/nextjs";
 import { Authenticated } from "convex/react";
 import { useTheme } from "next-themes";
@@ -15,6 +16,7 @@ import {
   EyeIcon,
   GitBranchIcon,
   GlobeIcon,
+  GraduationCapIcon,
   HistoryIcon,
   KeyboardIcon,
   KeyRoundIcon,
@@ -26,7 +28,6 @@ import {
   PlugIcon,
   PlusIcon,
   RocketIcon,
-  SparklesIcon,
   SunIcon,
   UploadIcon,
   UsersIcon,
@@ -50,14 +51,16 @@ import {
 import { isCommandPaletteKey } from "@/lib/shortcuts";
 import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { confirmLeaveEditor } from "@/features/editor/hooks/use-editor-leave-guard";
-import { PlanLimitsProvider } from "@/features/billing/components/plan-limits";
 import { SETTINGS_NAV } from "@/features/settings/nav";
 
 import { useProjects } from "../hooks/use-projects";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
-import { ImportGithubDialog } from "./import-github-dialog";
-import { NewProjectDialog } from "./new-project-dialog";
 import { Doc } from "../../../../convex/_generated/dataModel";
+
+const CommandPaletteDialogs = dynamic(
+  () => import("./command-palette-dialogs").then((m) => m.CommandPaletteDialogs),
+  { ssr: false },
+);
 
 const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "show-code": CodeIcon,
@@ -72,7 +75,7 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "download-zip": DownloadIcon,
   "export-github": UploadIcon,
   integrations: PlugIcon,
-  skills: SparklesIcon,
+  skills: GraduationCapIcon,
   "env-vars": KeyRoundIcon,
 };
 
@@ -134,6 +137,9 @@ export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
   const openShortcuts = useShortcutsDialog((state) => state.setOpen);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  // Fetched when the palette first opens, so a dialog picked from it opens at once.
+  const [dialogsWanted, setDialogsWanted] = useState(false);
+  if (open && !dialogsWanted) setDialogsWanted(true);
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -169,10 +175,10 @@ export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
         title="Command palette"
         description="Search for a project, a page or an action"
         showCloseButton={false}
-        // The prompt box's window look: mono bar, mono group labels, brand selection.
-        className="rounded-lg sm:max-w-xl [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-normal [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.14em] [&_[cmdk-item][data-selected=true]]:bg-brand/[0.07]"
+        // The prompt box's window look: title bar, plain group labels, brand selection.
+        className="rounded-lg sm:max-w-xl [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-normal [&_[cmdk-item][data-selected=true]]:bg-brand/[0.07]"
       >
-        <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/40 px-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+        <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/40 px-4 text-xs text-muted-foreground">
           <span className="size-1.5 motion-safe:animate-pulse rounded-full bg-brand" />
           Commands
         </div>
@@ -246,21 +252,21 @@ export const CommandPalette = ({ restrictFree }: { restrictFree: boolean }) => {
             </CommandItem>
           </CommandGroup>
         </CommandList>
-        <div className="flex h-10 items-center gap-4 border-t border-border bg-muted/30 px-4 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+        <div className="flex h-10 items-center gap-4 border-t border-border bg-muted/30 px-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5"><Kbd>↑↓</Kbd> Move</span>
           <span className="flex items-center gap-1.5"><Kbd>↵</Kbd> Run</span>
           <span className="ml-auto flex items-center gap-1.5"><Kbd>Esc</Kbd> Close</span>
         </div>
       </CommandDialog>
-      {/* Mounted only while open: the composer subscribes to model queries. */}
-      <Authenticated>
-        {newProjectOpen && (
-          <PlanLimitsProvider restrictFree={restrictFree}>
-            <NewProjectDialog open onOpenChange={setNewProjectOpen} />
-          </PlanLimitsProvider>
-        )}
-        {importOpen && <ImportGithubDialog open onOpenChange={setImportOpen} />}
-      </Authenticated>
+      {dialogsWanted && (
+        <CommandPaletteDialogs
+          restrictFree={restrictFree}
+          newProjectOpen={newProjectOpen}
+          onNewProjectOpenChange={setNewProjectOpen}
+          importOpen={importOpen}
+          onImportOpenChange={setImportOpen}
+        />
+      )}
     </>
   );
 };

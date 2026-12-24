@@ -22,7 +22,7 @@ import { ChatComposer } from "@/components/chat-composer";
 import { FilesPane } from "@/components/files-pane";
 import { PreviewPane } from "@/components/preview-pane";
 import { ChatEmptyState } from "@/components/chat-empty-state";
-import { AssistantMessage, UserMessage, useRunStalled } from "@/components/chat-message";
+import { AssistantMessage, UserMessage } from "@/components/chat-message";
 import { GithubExportSheet } from "@/components/github-export-sheet";
 import { GitHubIcon } from "@/components/github-icon";
 import { DotGrid, HeaderFrame, monoLabel } from "@/components/grid";
@@ -46,13 +46,14 @@ import { Sheet, SheetRow } from "@/components/sheet";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAgentModel } from "@/lib/agent-model";
 import { api } from "@/lib/api";
+import { chatDraftKey } from "@/lib/chat-drafts";
 import { useUploadChatImages } from "@/lib/chat-images";
 import { useSandbox } from "@/lib/sandbox";
 import { takeFirstMessage } from "@/lib/create-project";
 import { timeAgo } from "@/lib/format";
 import { postApi, webUrl } from "@/lib/http";
 import { shareProjectZip } from "@/lib/project-zip";
-import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson } from "@/lib/shared";
+import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson, withLiveSteps } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 /** Same title the web gives a new conversation (DEFAULT_CONVERSATION_TITLE). */
@@ -102,7 +103,15 @@ export default function ProjectChat() {
   const [selectedId, setSelectedId] = useState<Id<"conversations">>();
   const conversationId = selectedId ?? conversations?.[0]?._id;
   const conversation = conversations?.find((item) => item._id === conversationId);
-  const messages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
+  // Sent while a run was going, here or on the web: the server starts them one after another.
+  const queued = useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");
+  // Loading until the running reply's steps are in too, so it never shows without them.
+  const activeRun = useQuery(api.conversations.getActiveRun, { projectId });
+  const messages = useMemo(
+    () => (activeRun === undefined ? undefined : savedMessages?.map((message) => withLiveSteps(message, activeRun))),
+    [savedMessages, activeRun],
+  );
   // The messages a conversation opened with: they are history and never
   // animate; anything that arrives later fades up (as on the web).
   const [history, setHistory] = useState<{ conversationId?: string; ids: Set<string> }>();
@@ -155,13 +164,16 @@ export default function ProjectChat() {
     [checkpoints],
   );
 
-  // A stalled run doesn't count: the composer offers Send (which clears it).
-  const processing = messages?.findLast((message) => message.status === "processing");
-  const stalled = useRunStalled(processing);
-  const running = Boolean(processing) && !stalled;
+  // However quiet it is, until the server says it ended.
+  const running = Boolean(messages?.some((message) => message.status === "processing"));
+  // List still loading, or this conversation's messages not in yet: do not send, and do not show Stop.
+  // An empty loaded list (`[]`) has nothing to wait for; sending there still works.
+  const waitingForMessages =
+    conversations === undefined || (Boolean(conversationId) && messages === undefined);
 
   /** Sends to the active conversation, creating one first if there is none. */
   const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
     const { ok, data } = await postApi(
@@ -173,6 +185,7 @@ export default function ProjectChat() {
   };
 
   const send = async (text: string, images: ImagePickerAsset[]) => {
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     setPending({ text, imageUrls: images.map((image) => image.uri) });
     try {
       const uploaded = images.length ? await uploadImages(images) : { ids: [] };
@@ -190,15 +203,18 @@ export default function ProjectChat() {
 
   // A dashboard prompt with images: sent here, where images upload to the project.
   useEffect(() => {
+    if (waitingForMessages) return;
     const first = takeFirstMessage(projectId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- dispatch the pending prompt once when navigation opens the project
     if (first) send(first.text, first.images).then(report, unreachable);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project opens
-  }, [projectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the conversation's messages are in
+  }, [projectId, waitingForMessages]);
 
   const stop = async () => {
     const failed = () => toast.error("Couldn't stop the run. Try again.");
-    await postApi("/api/messages/cancel", { projectId }, getToken).then(({ ok }) => !ok && failed(), failed);
+    // 504 is no answer in time, not a failure (as on the web): the message's status says whether it stopped.
+    await postApi("/api/messages/cancel", { projectId }, getToken)
+      .then(({ ok, status }) => !ok && status !== 504 && failed(), failed);
   };
 
   const newConversation = async () => {
@@ -325,7 +341,7 @@ export default function ProjectChat() {
                       onOpenFile={openFile}
                       onRetry={() => {
                         // The prompt before this reply, resent as-is in the reply's mode.
-                        const prompt = ordered.slice(index + 1).find((message) => message.role === "user");
+                        const prompt = ordered.slice(index + 1).find((message) => message.role === "user" && !message.steeredInto);
                         if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
                       }}
                       onBuildPlan={() => {
@@ -340,8 +356,23 @@ export default function ProjectChat() {
             )}
           </View>
           <View style={{ backgroundColor: c.background }}>
+            {/* shortcut: shown, not changed here; add edit, remove and send with the phone's own queue job. */}
+            {queued?.map((message) => (
+              <View key={message._id} style={[styles.queued, { borderColor: c.border }]}>
+                <Text style={[styles.queuedText, { color: c.foreground }]} numberOfLines={1}>
+                  {message.content || "Images"}
+                </Text>
+                <Text style={[styles.queuedState, { color: c.mutedForeground }]}>
+                  {message.paused ? `Paused. ${message.paused} Send or remove it on the web.` : message.steer
+                      ? "Added to this work. The agent reads it at its next step."
+                      : "Queued. Starts when the run ends."}
+                </Text>
+              </View>
+            ))}
             <ChatComposer
+              draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
               running={running}
+              waiting={waitingForMessages}
               agent={agent}
               planMode={planMode}
               onPlanModeChange={setPlanMode}
@@ -394,6 +425,7 @@ export default function ProjectChat() {
           icon={<Sparkles size={16} color={c.foreground} />}
           onPress={() => setSheet("skills")}
         />
+        <SheetRow label="What changed" detail="Files from a run" icon={<History size={16} color={c.foreground} />} onPress={() => { setSheet(undefined); router.push({ pathname: "/projects/[id]/changes", params: { id } }); }} />
         <SheetRow
           label="Integrations & env"
           detail="Connections and environment variables"
@@ -631,6 +663,9 @@ const styles = StyleSheet.create({
   tabMark: { position: "absolute", top: -1, left: 0, right: 0, height: 2 },
   list: { padding: 16, gap: 24 },
   pending: { opacity: 0.6, marginTop: 18 },
+  queued: { borderTopWidth: 1, paddingHorizontal: 16, paddingVertical: 8 },
+  queuedText: { fontSize: 14, fontFamily: font.medium },
+  queuedState: { marginTop: 2, fontSize: 12, fontFamily: font.regular },
   sheetEmpty: { textAlign: "center", paddingVertical: 24, fontSize: 14, fontFamily: font.regular },
   restore: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
   dim: { opacity: 0.5 },

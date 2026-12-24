@@ -7,7 +7,7 @@ const config = getDefaultConfig(__dirname);
 // helpers, model catalogs, slash-skill parsing, starter templates, first-run
 // progress, preview boot helpers): the app bundles them directly instead of
 // copying them.
-config.watchFolders = ["conversations", "ai-providers", "integrations", "skills", "templates", "projects/utils", "sandbox-preview/utils"].map(
+config.watchFolders = ["conversations", "ai-providers", "integrations", "skills", "templates", "projects/utils", "sandbox-preview/utils", "billing"].map(
   (feature) => path.resolve(__dirname, "../src/features", feature),
 );
 

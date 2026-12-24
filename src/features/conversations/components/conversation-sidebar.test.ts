@@ -1,0 +1,1135 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  EMPTY_DRAFT,
+  addChatContext,
+  chatDraftKey,
+  readChatDraft,
+  updateChatDraft,
+} from "../store/chat-drafts";
+import { clearAllChatDrafts } from "../store/clear-chat-drafts";
+import { STOP_GRACE_MS } from "../run-cancel";
+import { useChatStore } from "../store/use-chat-store";
+import { useEditorStore } from "@/features/editor/store/use-editor-store";
+import { ConversationSidebar } from "./conversation-sidebar";
+
+/** The real chat panel and composer over fixture data: 200 messages, no backend. */
+const chat = vi.hoisted(() => {
+  const message = (index: number) => ({
+    _id: `m${index}`,
+    _creationTime: index,
+    conversationId: "c1",
+    projectId: "p1",
+    role: index % 2 ? "assistant" : "user",
+    content: `message ${index}`,
+    status: "completed",
+  });
+  return {
+    messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
+    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
+    renders: 0,
+    /** What the last reply was given. */
+    reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
+    create: vi.fn(async () => "c1"),
+    messagesReady: true,
+    messagesFailed: false,
+    activeRun: vi.fn<(projectId: string | null) => null>(() => null),
+    queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
+    projectRunning: false,
+    actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
+  };
+});
+
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), { error: vi.fn(), warning: vi.fn(), info: vi.fn(), success: vi.fn(), dismiss: vi.fn() }),
+);
+vi.mock("sonner", () => ({ toast }));
+
+vi.mock("./chat-message", () => {
+  const Message = () => {
+    chat.renders += 1;
+    return null;
+  };
+  const AssistantMessage = ({ added, isLast, ...reply }: { added?: { id: string; node: unknown }[]; isLast: boolean } & NonNullable<typeof chat.reply>) => {
+    chat.renders += 1;
+    if (isLast) chat.reply = reply;
+    return added ? createElement("div", { "data-added": added.map(({ id }) => id).join() }) : null;
+  };
+  return { UserMessage: Message, AssistantMessage };
+});
+vi.mock("../hooks/use-conversations", () => ({
+  useConversation: () => chat.conversations?.[0],
+  useConversations: () => chat.conversations,
+  useCreateConversation: () => chat.create,
+  useMessages: (id: string | null) => {
+    if (id && chat.messagesFailed) throw new Error("messages query failed");
+    return id && chat.messagesReady ? chat.messages : undefined;
+  },
+  useActiveRun: chat.activeRun,
+  useLiveReply: (message: unknown) => message,
+  useRunState: () => ({ isRunning: chat.projectRunning, firstBuild: false }),
+}));
+vi.mock("../hooks/use-message-queue", async (original) => ({
+  ...(await original<typeof import("../hooks/use-message-queue")>()),
+  useQueuedMessages: () => chat.queue,
+  useQueueActions: () => chat.actions,
+}));
+vi.mock("convex/react", async (original) => ({
+  ...(await original<typeof import("convex/react")>()),
+  useQuery: () => undefined,
+  useQueries: () => ({}),
+  useMutation: () => vi.fn(),
+}));
+vi.mock("@/features/integrations/components/project-integrations-context", () => ({
+  useProjectIntegrations: () => ({ openIntegrations: vi.fn() }),
+}));
+vi.mock("../hooks/use-checkpoints", () => ({
+  useCheckpoints: () => [],
+  useRestoreCheckpoint: () => vi.fn(),
+  undoAction: vi.fn(),
+}));
+vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
+vi.mock("./past-conversations-dialog", () => ({
+  PastConversationsDialog: ({
+    open,
+    onSelect,
+  }: {
+    open: boolean;
+    onSelect: (id: string) => void;
+  }) =>
+    open
+      ? createElement(
+          "div",
+          null,
+          ...(chat.conversations ?? []).map((conversation) =>
+            createElement("button", { key: conversation._id, onClick: () => onSelect(conversation._id) }, conversation.title),
+          ),
+        )
+      : null,
+}));
+vi.mock("./checkpoint-dialogs", () => ({ CheckpointHistoryDialog: () => null, RestoreCheckpointDialog: () => null }));
+vi.mock("@/features/skills/hooks/use-skills", () => ({
+  useProjectSkills: () => [{ name: "review", enabled: true }],
+}));
+
+const history = chat.messages;
+const DRAFT = chatDraftKey("p1", "c1");
+const NEW_DRAFT = chatDraftKey("p1", null);
+const post = vi.fn<(request: Request) => Promise<Response>>();
+const sentBody = async (call = 0) => post.mock.calls[call][0].clone().json();
+const json = (body: object, init?: ResponseInit) => new Response(JSON.stringify(body), init);
+
+let root: Root;
+let host: HTMLElement;
+const textarea = () => host.querySelector("textarea")!;
+const button = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+const render = () =>
+  act(async () =>
+    root.render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ConversationSidebar, { projectId: "p1" as Id<"projects"> }),
+      ),
+    ),
+  );
+const type = (text: string) =>
+  act(async () => {
+    // React tracks the value through the element's own setter, so go around it as a browser does.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea(), text);
+    textarea().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", post);
+  post.mockReset().mockImplementation(async () => json({ success: true }));
+  chat.messages = history;
+  chat.conversations = [{ _id: "c1", title: "Chat" }];
+  chat.messagesReady = true;
+  chat.messagesFailed = false;
+  chat.queue = [];
+  chat.projectRunning = false;
+  for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
+  toast.mockClear();
+  toast.error.mockClear();
+  toast.warning.mockClear();
+  toast.info.mockClear();
+  useChatStore.setState({ queuedMessage: null, sendPending: false, selectedConversations: {} });
+  for (const key of [DRAFT, NEW_DRAFT, chatDraftKey("p1", "c2")]) updateChatDraft(key, { ...EMPTY_DRAFT, unconfirmed: undefined });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await render();
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+/** A run in progress, as the last message. */
+const startRun = async (startedAt = Date.now()) => {
+  chat.messages = [...history, { ...history[1], _id: "run", _creationTime: startedAt, content: "", status: "processing" }];
+  chat.projectRunning = true;
+  await render();
+};
+const waits = (_id: string, content: string, paused?: string) => ({ _id, content, imageCount: 0, elementCount: 0, paused });
+const byText = (text: string) => [...host.querySelectorAll("button")].filter((element) => element.textContent === text);
+const pressEnter = () =>
+  act(async () => {
+    textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+const openConversation = async (title: string) => {
+  await act(async () => button("Past conversations")!.click());
+  await act(async () => [...host.querySelectorAll("button")].find((element) => element.textContent === title)!.click());
+};
+const attachImage = async (name = "shot.png") => {
+  const file = new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
+  await act(async () => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+
+describe("typing in the composer", () => {
+  it("re-renders none of the messages above it", async () => {
+    expect(chat.renders).toBeGreaterThanOrEqual(200);
+    chat.renders = 0;
+    for (const text of ["m", "ma", "mak", "make", "make it blue"]) await type(text);
+    expect(textarea().value).toBe("make it blue");
+    expect(chat.renders).toBe(0);
+  });
+});
+
+describe("sending", () => {
+  it("sends the text with the selected code, and clears both", async () => {
+    await act(async () => addChatContext({ fileName: "App.tsx", content: "const a = 1;", startLine: 3, endLine: 4 }));
+    expect(button("Remove App.tsx, lines 3–4")).toBeTruthy();
+    await type("explain this");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).message).toBe("File: App.tsx (Lines 3-4)\n```\nconst a = 1;\n```\n\nexplain this");
+    expect(readChatDraft(DRAFT)).toEqual(EMPTY_DRAFT);
+  });
+
+  it("gives a refused message back whole, and says how long to wait", async () => {
+    post.mockImplementation(async () => json({ error: "Too many requests." }, { status: 429, headers: { "Retry-After": "42" } }));
+    await act(async () => addChatContext({ fileName: "App.tsx", content: "const a = 1;", startLine: 3, endLine: 4 }));
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect(textarea().value).toBe("make it blue");
+    expect(readChatDraft(DRAFT).contexts).toHaveLength(1);
+    expect(host.querySelector("[role=alert]")!.textContent).toMatch(/Try again in 4[12] seconds/);
+    await act(async () => button("Dismiss")!.click());
+    expect(host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("says offline when offline, without a request", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("You're offline");
+    expect(textarea().value).toBe("make it blue");
+    vi.restoreAllMocks();
+  });
+
+  it("carries the draft into the conversation the first send creates", async () => {
+    chat.conversations = [];
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(readChatDraft(NEW_DRAFT).text).toBe("first message");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
+    expect(readChatDraft(NEW_DRAFT).text).toBe("");
+    expect(readChatDraft(DRAFT).text).toBe("first message");
+    expect(textarea().value).toBe("first message");
+  });
+
+  it("toasts a failed send after the project is left, instead of staying silent", async () => {
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => root.unmount());
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(toast.warning.mock.calls.length + toast.error.mock.calls.length).toBeGreaterThan(0);
+    root = createRoot(host);
+    await render();
+  });
+
+  it("keeps the unanswered-send warning after a reload", async () => {
+    post.mockImplementation(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("may already be sent");
+    expect(readChatDraft(DRAFT).unconfirmed).toBe(true);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    expect(textarea().value).toBe("make it blue");
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("may already be sent");
+    await type("make it blue please");
+    expect(host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("does not send while an existing conversation's messages are still loading", async () => {
+    chat.messagesReady = false;
+    await render();
+    await type("make it blue");
+    expect(button("Send")!.disabled).toBe(true);
+    await pressEnter();
+    await act(async () => button("Send")!.click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("make it blue");
+    expect(button("Stop")).toBeNull();
+  });
+
+  it("loads a run's live steps without waiting for the messages, so old steps don't animate in", async () => {
+    chat.messagesReady = false;
+    chat.activeRun.mockClear();
+    await act(async () => root.render(null));
+    await render();
+    expect(chat.activeRun).toHaveBeenCalledWith("p1");
+  });
+
+  it("sends once those messages arrive and no run is going", async () => {
+    chat.messagesReady = false;
+    await render();
+    await type("make it blue");
+    await pressEnter();
+    expect(post).not.toHaveBeenCalled();
+    chat.messagesReady = true;
+    await render();
+    await pressEnter();
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("make it blue");
+  });
+
+  it("queues once those messages arrive and a run is still going", async () => {
+    chat.messagesReady = false;
+    await render();
+    await type("add a footer");
+    await pressEnter();
+    expect(post).not.toHaveBeenCalled();
+    chat.messages = [...history, { ...history[1], _id: "run", content: "", status: "processing" }];
+    chat.messagesReady = true;
+    await render();
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).message).toBe("add a footer");
+  });
+
+  it("does not send or create a conversation while the conversation list is still loading", async () => {
+    chat.conversations = undefined;
+    chat.create.mockClear();
+    await render();
+    await type("make it blue");
+    expect(button("Send")!.disabled).toBe(true);
+    await pressEnter();
+    await act(async () => button("Send")!.click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(chat.create).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("make it blue");
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    chat.messages = [...history, { ...history[1], _id: "run", content: "", status: "processing" }];
+    await render();
+    expect(textarea().value).toBe("make it blue");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).message).toBe("make it blue");
+  });
+
+  it("sends when the conversation list has loaded empty", async () => {
+    chat.conversations = [];
+    chat.messagesReady = false;
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(button("Send")!.disabled).toBe(false);
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
+  });
+
+  it("sends when there is no conversation yet, so the skipped messages query does not lock the box", async () => {
+    chat.conversations = [];
+    chat.messagesReady = false;
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(button("Send")!.disabled).toBe(false);
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
+  });
+
+  it("does not sit on a locked box when the messages query fails", async () => {
+    chat.messagesFailed = true;
+    await expect(render()).rejects.toThrow("messages query failed");
+  });
+
+  it("counts a 500 as sent when the message is already in the chat", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    chat.messages = [...history, { ...history[0], _id: "saved", content: "make it blue" }];
+    await render();
+    await act(async () => release());
+    await settle();
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+  });
+
+  it("puts the typed text back after switching conversation during a send", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await openConversation("Other");
+    expect(textarea().value).toBe("");
+    await act(async () => release());
+    await settle();
+    await openConversation("Chat");
+    expect(readChatDraft(DRAFT).text).toBe("make it blue");
+    expect(textarea().value).toBe("make it blue");
+  });
+
+  it("toasts a refused send after switching conversation, and a send in the other chat keeps that reason", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "Too many requests." }, { status: 429, headers: { "Retry-After": "42" } }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await openConversation("Other");
+    await act(async () => release());
+    await settle();
+    expect(toast.error.mock.calls.length + toast.warning.mock.calls.length).toBeGreaterThan(0);
+    post.mockImplementation(async () => json({ success: true }));
+    await type("hello from B");
+    await pressEnter();
+    await settle();
+    await openConversation("Chat");
+    expect(textarea().value).toBe("make it blue");
+    expect(host.querySelector("[role=alert]")!.textContent).toMatch(/Try again in 4[12] seconds/);
+  });
+
+  it("toasts a refused send when the composer remounts mid-send", async () => {
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render();
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(toast.warning.mock.calls.length + toast.error.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("sends a message during a run that has been quiet for 11 minutes, and leaves Stop in place", async () => {
+    await startRun(Date.now() - 11 * 60_000);
+    await type("add a footer");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).message).toBe("add a footer");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(button("Stop")).toBeTruthy();
+  });
+
+  it("says why Enter does nothing while a send is still waiting and no run has started", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await type("and a footer");
+    await pressEnter();
+    await settle();
+    expect(toast.error.mock.calls.length + toast.info.mock.calls.length + toast.warning.mock.calls.length).toBeGreaterThan(0);
+    expect(textarea().value).toBe("and a footer");
+    expect(post.mock.calls.filter(([request]) => String(typeof request === "string" ? request : request?.url).includes("/api/messages"))).toHaveLength(1);
+    await act(async () => release());
+    await settle();
+  });
+
+  it("keeps only the new words after typing while attached images are read", async () => {
+    const RealFileReader = FileReader;
+    vi.stubGlobal(
+      "FileReader",
+      class extends RealFileReader {
+        readAsDataURL(blob: Blob) {
+          setTimeout(() => super.readAsDataURL(blob), 40);
+        }
+      },
+    );
+    await attachImage();
+    await type("look at this");
+    await pressEnter();
+    await type("look at this please");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
+    await settle();
+    expect(textarea().value).toBe(" please");
+    expect(readChatDraft(DRAFT).text).toBe(" please");
+  });
+
+  it("does not write a failed send back after sign-out cleared the drafts", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ error: "no" }, { status: 500 }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await act(async () => clearAllChatDrafts());
+    await act(async () => release());
+    await settle();
+    expect(readChatDraft(DRAFT).text).toBe("");
+  });
+
+  it("keeps images attached in the other chat when the first send succeeds", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await openConversation("Other");
+    await attachImage("other.png");
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
+    await act(async () => release());
+    await settle();
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
+    expect(host.textContent).toContain("other.png");
+  });
+
+  it("puts text typed after New conversation into the new chat, not the old one", async () => {
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("for the new chat");
+    expect(readChatDraft(DRAFT).text).toBe("");
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+    expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the new chat");
+    expect(readChatDraft(DRAFT).text).toBe("");
+    expect(textarea().value).toBe("for the new chat");
+  });
+
+  it("does not send to the old chat when Enter is pressed while New conversation is still creating", async () => {
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("for the new chat");
+    await pressEnter();
+    await settle();
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("new conversation"))).toBe(true);
+    expect(post.mock.calls.filter(([request]) => String(typeof request === "string" ? request : request?.url).includes("/api/messages"))).toHaveLength(0);
+    expect(textarea().value).toBe("for the new chat");
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+  });
+
+  it("sends nothing from the pending new chat while a run is going", async () => {
+    await startRun();
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("new conversation"))).toBe(true);
+    expect(post).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("why is it slow?");
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+  });
+
+  it("shows the other chat's draft if the user switches away while New conversation is creating", async () => {
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    updateChatDraft(chatDraftKey("p1", "c2"), { text: "saved in other" });
+    let finish!: (id: string) => void;
+    chat.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await type("for the new chat");
+    await openConversation("Other");
+    expect(textarea().value).toBe("saved in other");
+    post.mockImplementation(async () => json({ success: true }));
+    await type("from other");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c2");
+    chat.conversations = [
+      { _id: "c3", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await act(async () => finish("c3"));
+    await settle();
+  });
+
+  it("creates only one conversation when New conversation is clicked twice", async () => {
+    chat.create.mockClear();
+    let finish!: (id: string) => void;
+    chat.create.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await act(async () => button("New conversation")!.click());
+    await act(async () => button("New conversation")!.click());
+    expect(chat.create).toHaveBeenCalledTimes(1);
+    chat.conversations = [
+      { _id: "c2", title: "New conversation" },
+      { _id: "c1", title: "Chat" },
+    ];
+    await act(async () => finish("c2"));
+    await settle();
+  });
+
+  it("does not write an outside queued message back after sign-out cleared the drafts", async () => {
+    let reject!: (error: Error) => void;
+    post.mockImplementation(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    await act(async () => useChatStore.getState().queueMessage({ projectId: "p1", text: "fix the header" }));
+    await settle();
+    await act(async () => clearAllChatDrafts());
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(readChatDraft(DRAFT).text).toBe("");
+  });
+
+  it("lets Enter pick a skill while a send is waiting, instead of the still-sending toast", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await type("/");
+    await pressEnter();
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("finishes sending"))).toBe(false);
+    expect(textarea().value).toBe("/review ");
+    await act(async () => release());
+    await settle();
+  });
+
+  it("does not show the still-sending toast when Enter confirms an IME word", async () => {
+    let release!: () => void;
+    post.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(json({ success: true }));
+        }),
+    );
+    await type("make it blue");
+    await pressEnter();
+    await type("and a footer");
+    await act(async () => {
+      textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true }));
+    });
+    expect(toast.info.mock.calls.some(([message]) => String(message).includes("finishes sending"))).toBe(false);
+    expect(textarea().value).toBe("and a footer");
+    await act(async () => release());
+    await settle();
+  });
+
+  it("sends once when Enter is pressed twice while images are still being read", async () => {
+    const RealFileReader = FileReader;
+    vi.stubGlobal(
+      "FileReader",
+      class extends RealFileReader {
+        readAsDataURL(blob: Blob) {
+          setTimeout(() => super.readAsDataURL(blob), 40);
+        }
+      },
+    );
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await type("look at this");
+    await pressEnter();
+    await pressEnter();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
+    await settle();
+    expect(
+      post.mock.calls.filter(([request]) => String(typeof request === "string" ? request : request?.url).includes("/api/messages")),
+    ).toHaveLength(1);
+  });
+});
+
+describe("a slow server", () => {
+  /** Answers after `ms`, or fails when the browser gives up first, as fetch does. */
+  const answerAfter = (ms: number) =>
+    post.mockImplementation(
+      (request) =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => resolve(json({ success: true })), ms);
+          request.signal.addEventListener("abort", () => reject(request.signal.reason));
+        }),
+    );
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("counts an answer after more than 10 seconds as sent, asking once", async () => {
+    answerAfter(25_000);
+    await type("make it blue");
+    await pressEnter();
+    await pass(30_000);
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks to check the chat when no answer comes, without sending again", async () => {
+    answerAfter(500_000);
+    await type("make it blue");
+    await pressEnter();
+    await pass(200_000);
+    const notice = host.querySelector("[role=alert]")!.textContent!;
+    expect(notice).toContain("Check the chat before you send it again");
+    expect(notice).not.toMatch(/fail/i);
+    expect(textarea().value).toBe("make it blue");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts it as sent when the message is already in the chat", async () => {
+    answerAfter(500_000);
+    await type("make it blue");
+    await pressEnter();
+    chat.messages = [...history, { ...history[0], _id: "saved", content: "make it blue" }];
+    await render();
+    await pass(200_000);
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts an unanswered queued message back in the box", async () => {
+    answerAfter(500_000);
+    await act(async () => useChatStore.getState().queueMessage({ projectId: "p1", text: "fix the header" }));
+    await pass(200_000);
+    expect(textarea().value).toBe("fix the header");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(useChatStore.getState().queuedMessage).toBeNull();
+  });
+});
+
+describe("during a run", () => {
+  it("keeps Stop focused while stopping, and ignores a second click", async () => {
+    await startRun();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS + 50))));
+    let release!: () => void;
+    post.mockImplementation(async (request) => {
+      if (String(request.url).includes("/api/messages/cancel")) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return json({ success: true });
+    });
+    const stop = button("Stop")!;
+    stop.focus();
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    await settle();
+    const stopping = [...host.querySelectorAll("button")].find((element) => element.textContent === "Stopping…")!;
+    expect(stopping.getAttribute("aria-disabled")).toBe("true");
+    expect(stopping.disabled).toBe(false);
+    expect(document.activeElement).toBe(stopping);
+    expect([...host.querySelectorAll("[role=status]")].some((element) => element.textContent === "Stopping the run")).toBe(true);
+    await act(async () => stopping.click());
+    await settle();
+    expect(post.mock.calls.filter(([request]) => String(request.url).includes("/api/messages/cancel"))).toHaveLength(1);
+    release();
+  });
+
+  it("sends with the mode and pictures picked now, shows it as waiting and not in the chat", async () => {
+    await startRun();
+    let release!: () => void;
+    post.mockImplementation(() => new Promise((resolve) => {
+      release = () => resolve(json({ success: true, queued: true }));
+    }));
+    await act(async () => host.querySelector<HTMLButtonElement>('[role=radio][aria-label="Ask / Plan"]')!.click());
+    expect(button("Queue message")!.disabled).toBe(true);
+    await pressEnter();
+    expect(post).not.toHaveBeenCalled();
+    await type("why is it slow?");
+    chat.renders = 0;
+    await pressEnter();
+    expect(await sentBody()).toMatchObject({ message: "why is it slow?", mode: "plan" });
+    expect(textarea().value).toBe("");
+    expect(host.querySelector("[aria-label='Waiting messages']")!.textContent).toContain("why is it slow?");
+    await act(async () => release());
+    await settle();
+    expect(host.querySelector("[aria-label='Waiting messages']")).toBeNull();
+    expect(host.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("sends into the run or after it, as picked, and remembers the choice", async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem, removeItem: vi.fn() });
+    await startRun();
+    const choose = async (name: string) => {
+      const trigger = button("When to send during a run")!;
+      await act(async () => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      const item = document.querySelector<HTMLElement>(`[role=menuitemradio][aria-label="${name}"]`)!;
+      const checked = item.getAttribute("aria-checked");
+      await act(async () => item.click());
+      return checked;
+    };
+    await type("add a footer");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).delivery).toBe("after");
+
+    expect(await choose("Add to this work")).toBe("false");
+    expect(setItem).toHaveBeenCalledWith("codenaya:delivery", "steer");
+    expect(button("Add to this work")).toBeTruthy();
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect((await sentBody(1)).delivery).toBe("steer");
+
+    // It says nothing about a message that starts a run.
+    chat.messages = history;
+    await render();
+    expect(host.querySelector("[aria-label='When to send during a run']")).toBeNull();
+    await type("next thing");
+    await pressEnter();
+    await settle();
+    expect(await sentBody(2)).not.toHaveProperty("delivery");
+    await startRun();
+    expect(await choose("After this")).toBe("false");
+  });
+
+  it("shows a message the run has read inside its reply, which stays the last one", async () => {
+    await startRun();
+    const reply = chat.messages.at(-1)!;
+    chat.messages = [...chat.messages.slice(0, -1), { ...history[0], _id: "s1", content: "Use blue", steeredInto: "run" }, reply];
+    chat.renders = 0;
+    await render();
+    expect(host.querySelectorAll("[data-added]")).toHaveLength(1);
+    expect(host.querySelector("[data-added=s1]")).toBeTruthy();
+  });
+
+  it("puts a message back in the box when too many wait", async () => {
+    await startRun();
+    post.mockImplementation(async () => json({ error: "10 messages are already waiting.", code: "queue_full" }, { status: 409 }));
+    await type("one more");
+    await pressEnter();
+    await settle();
+    expect(textarea().value).toBe("one more");
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("already waiting");
+  });
+
+  it("counts an unanswered send as sent when it waits in the queue", async () => {
+    await startRun();
+    let reject!: (error: Error) => void;
+    post.mockImplementation(() => new Promise((_, fail) => {
+      reject = fail;
+    }));
+    await type("add a footer");
+    await pressEnter();
+    chat.queue = [waits("q1", "add a footer")];
+    await render();
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
+  });
+
+  it("drops attached images when starting a new conversation, and says so", async () => {
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [
+        { _id: "c2", title: "New conversation" },
+        { _id: "c1", title: "Chat" },
+      ];
+      return "c2";
+    });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
+    await act(async () => button("New conversation")!.click());
+    await settle();
+    expect(host.querySelector("[data-testid=composer-attachments]")).toBeNull();
+    expect(toast.info.mock.calls.some(([message]) => String(message).toLowerCase().includes("image"))).toBe(true);
+  });
+
+  it("moves focus back to the textarea after dismissing a failed send", async () => {
+    post.mockImplementation(async () => json({ error: "Too many requests." }, { status: 429, headers: { "Retry-After": "42" } }));
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    await act(async () => button("Dismiss")!.click());
+    expect(document.activeElement).toBe(textarea());
+  });
+});
+
+describe("a reply's own buttons", () => {
+  it("sends a retried prompt once, however often it is clicked", async () => {
+    let answer: (response: Response) => void = () => {};
+    post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await act(async () => { chat.reply!.onRetry(); chat.reply!.onRetry(); });
+    await act(async () => chat.reply!.onRetry());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("message 198");
+    await act(async () => answer(json({ success: true })));
+    await settle();
+    await act(async () => chat.reply!.onRetry());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds a next step after typed text, not over it", async () => {
+    await type("make it blue");
+    await act(async () => chat.reply!.onSuggestion("Add a footer"));
+    expect(textarea().value).toBe("make it blue\nAdd a footer");
+  });
+});
+
+it("stays in the chosen chat when the window's width mounts the panel elsewhere", async () => {
+  chat.conversations = [{ _id: "c1", title: "Chat" }, { _id: "c2", title: "Older" }];
+  await render();
+  await openConversation("Older");
+  await act(async () => root.render(null));
+  await render();
+  await type("for the older chat");
+  expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+});
+
+it("does not draw the messages again when a file is opened", async () => {
+  const before = chat.renders;
+  await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));
+  expect(chat.renders).toBe(before);
+});
+
+describe("the waiting messages", () => {
+  const PAUSED = "You stopped the run.";
+  const statuses = () => [...host.querySelectorAll("[role=status]")].map((element) => element.textContent);
+  const edit = async (id: number, text: string) => {
+    await act(async () => host.querySelectorAll<HTMLButtonElement>("button[aria-label='Edit queued message']")[id].click());
+    const box = host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Edit queued message']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return (key: string) =>
+      act(async () => void box.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+  };
+
+  it("start by themselves during a run, and only wait for a click once paused", async () => {
+    chat.queue = [waits("q1", "Add a footer"), waits("q2", "Then a header")];
+    await startRun();
+    expect(statuses()).toContain("2 queued");
+    expect([...byText("Send now"), ...byText("Keep queued")]).toEqual([]);
+
+    chat.queue = chat.queue.map((message) => ({ ...message, paused: PAUSED }));
+    await render();
+    expect(byText("Keep queued")).toHaveLength(2);
+    chat.messages = history;
+    chat.projectRunning = false;
+    await render();
+    expect(statuses()).toContain(`Queue paused. ${PAUSED}`);
+    await act(async () => byText("Send now")[1].click());
+    await settle();
+    expect(post.mock.calls[0][0].url).toContain("/api/messages/queued");
+    expect(await sentBody()).toEqual({ queuedId: "q2" });
+  });
+
+  it("say which of them the run will read, and leave those out of the order", async () => {
+    chat.queue = [{ ...waits("s1", "Use blue"), steer: true }, waits("q1", "Add a footer")];
+    await startRun();
+    expect(statuses()).toContain("1 added to this work, 1 queued");
+    const items = [...host.querySelectorAll("[aria-label='Waiting messages'] li")].map((item) => item.textContent);
+    expect(items).toEqual(["Use blueRead at the next step", "Add a footer"]);
+    expect(button("Move queued message")).toBeNull();
+    expect(byText("Combine into one")).toEqual([]);
+  });
+
+  it("say why one couldn't be sent", async () => {
+    chat.queue = [waits("q1", "Add a footer", PAUSED)];
+    await render();
+    post.mockImplementation(async () => json({ error: "You have no credits left." }, { status: 402 }));
+    await act(async () => byText("Send now")[0].click());
+    await settle();
+    expect(toast.error).toHaveBeenCalledWith("You have no credits left.");
+  });
+
+  it("say so when they wait for another chat's run", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    chat.projectRunning = true;
+    await render();
+    expect(statuses()).toContain("1 queued. Waiting for the run in another chat.");
+  });
+
+  it("are edited in place with Enter, left with Esc, removed and combined", async () => {
+    chat.queue = [waits("q1", "Add a footer"), waits("q2", "Then a header")];
+    await startRun();
+    await (await edit(1, "Then a big header"))("Enter");
+    expect(chat.actions.update).toHaveBeenCalledWith({ id: "q2", content: "Then a big header" });
+    expect(document.activeElement).toBe(textarea());
+
+    await (await edit(0, "Changed my mind"))("Escape");
+    expect(chat.actions.update).toHaveBeenCalledTimes(1);
+    expect(textarea().value).toBe("");
+    // That Esc was the edit's: it doesn't ask to stop the run.
+    expect(toast).not.toHaveBeenCalled();
+
+    await act(async () => button("Remove queued message")!.click());
+    expect(chat.actions.remove).toHaveBeenCalledWith({ id: "q1" });
+    await act(async () => byText("Combine into one")[0].click());
+    expect(chat.actions.combine).toHaveBeenCalledWith({ conversationId: "c1" });
+  });
+
+  it("give an edit to the box when its message starts meanwhile", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    await startRun();
+    await edit(0, "Add a footer with links");
+    chat.queue = [];
+    await render();
+    expect(textarea().value).toBe("Add a footer with links");
+    expect(toast.info).toHaveBeenCalledWith("That message is no longer waiting. Your change is in the box.");
+  });
+
+  it("stay as they are when the chat closes during an edit, which is not copied to the box", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    await startRun();
+    await edit(0, "Add a footer with links");
+    await act(async () => root.render(null));
+    expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
+    expect(readChatDraft(DRAFT).text).toBe("");
+  });
+});

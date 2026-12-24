@@ -8,15 +8,9 @@ export interface CodenayaLogoProps extends React.SVGProps<SVGSVGElement> {
 }
 
 /**
- * Official Codenaya Brand Mark:
- * - Canvas: 120 x 120 units
- * - Ring: Outer radius 50, inner radius 28, stroke 22
- * - Opening: 76°, cut square along the radius
- * - Cursor: 14 x 28 with a 2 unit corner radius
- * - Gap: 3 units between the cursor and each end of the ring
- * - Optical centre: x = 59
- *
- * The ring inherits the text colour (currentColor); the cursor is --brand.
+ * The dawn mark: a C on the 5x5 glyph grid, with the sun rising in its opening.
+ * The letter inherits the text colour (currentColor); the dot is the scene sun.
+ * The same shapes are in app/icon.svg and public/logo.svg.
  */
 export function CodenayaLogo({
   size = 24,
@@ -32,7 +26,7 @@ export function CodenayaLogo({
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 120 120"
+      viewBox="-0.25 -0.25 5.5 5.5"
       width={size}
       height={size}
       fill="none"
@@ -42,15 +36,14 @@ export function CodenayaLogo({
     >
       <path
         fill="currentColor"
-        d="M99.4 29.2A50 50 0 1 0 99.4 90.8L82.1 77.2A28 28 0 1 1 82.1 42.8Z"
+        d="M2 0H4V1H3A1 1 0 0 1 2 2V3A1 1 0 0 1 3 4H4V5H2A1 1 0 0 1 1 4A1 1 0 0 1 0 3V2A1 1 0 0 1 1 1A1 1 0 0 1 2 0Z"
       />
-      <rect
-        x="94"
-        y="46"
-        width="14"
-        height="28"
-        rx="2"
-        fill="var(--brand)"
+      <circle
+        cx="4.5"
+        cy="2.5"
+        r=".5"
+        // The fallback is for global-error, which renders without globals.css.
+        fill="var(--color-scene-sun, #ffd23f)"
         className={cn(blinking && "animate-logo-cursor-blink motion-reduce:animate-none")}
       />
     </svg>

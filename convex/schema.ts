@@ -26,6 +26,9 @@ export const messageStepValidator = v.object({
   endedAt: v.optional(v.number()),
   // Known-error recipes matched in the tool's error output (#334).
   recipeIds: v.optional(v.array(v.string())),
+  // A "thinking" step that holds the agent's own words to the user, not its
+  // reasoning. Absent on steps recorded before the two were told apart.
+  words: v.optional(v.literal(true)),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -69,6 +72,7 @@ export const stuckRunValidator = v.object({
     v.literal("repeated-error"),
     v.literal("repeated-write"),
     v.literal("repeated-syntax-error"),
+    v.literal("repeated-calls"),
   ),
   fileId: v.optional(v.string()),
   path: v.optional(v.string()),
@@ -203,6 +207,26 @@ export const billingResourceIdsValidator = v.object({
 /** Who pays for a run (ADR 0011). Only "platform" runs cost credits. */
 export const runSourceValidator = v.union(v.literal("platform"), v.literal("promo"), v.literal("byok"));
 
+/** What is known about a model call before its answer, at the route's price. */
+export const openModelCallValidator = v.object({
+  source: runSourceValidator,
+  // The model that runs, when it differs from the one the message or task names.
+  modelId: v.optional(v.string()),
+  model: v.optional(v.string()),
+  inputTokens: v.number(),
+  cacheReadTokens: v.number(),
+  inputUsd: v.number(),
+  outputUsdPerMTok: v.number(),
+  // The run's totals before this call: the ledger can already hold the call itself.
+  before: v.object({
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    cacheReadTokens: v.number(),
+    cacheWriteTokens: v.number(),
+    costUsd: v.number(),
+  }),
+});
+
 /** Workspace layouts (#524); "board" is the agent board (#525), shown only while swarm is on. */
 export const workspaceModeValidator = v.union(v.literal("ide"), v.literal("chat"), v.literal("board"));
 
@@ -275,6 +299,16 @@ const activationEventValidator = v.union(
   }),
 );
 
+/** What the owner picks for a share link (`projects.createShareLink`). */
+export const shareOptionsValidator = v.object({
+  mode: v.union(v.literal("snapshot"), v.literal("latest")),
+  minutes: v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60)),
+  updateSnapshot: v.optional(v.boolean()),
+});
+
+/** The findings shown in a share review, plus explicit consent for a too-large project. */
+export const acceptedFindingsValidator = v.object({ ids: v.array(v.string()), tooLarge: v.boolean() });
+
 /** A project's brand theme (#302). `font` is a `THEME_FONTS` id; colours are `#rrggbb`. */
 export const projectThemeValidator = v.object({
   primary: v.string(),
@@ -283,6 +317,16 @@ export const projectThemeValidator = v.object({
   font: v.string(),
   defaultMode: v.union(v.literal("light"), v.literal("dark"), v.literal("system")),
 });
+
+/** What a pull request holds (ADR 0018). */
+const sentCommitFields = {
+  branch: v.string(),
+  // The commit on `branch` above that matches the project as of `headAt`.
+  headSha: v.string(),
+  headAt: v.number(),
+  // The linked branch had moved past the last sync when this was sent.
+  baseMoved: v.boolean(),
+};
 
 /** A project's link to its GitHub repo (#343). */
 export const githubSyncValidator = v.object({
@@ -295,11 +339,112 @@ export const githubSyncValidator = v.object({
   // instead, continuing from this commit and time.
   syncBranchSha: v.optional(v.string()),
   syncBranchAt: v.optional(v.number()),
+  // The pull request holding changes `branch` doesn't have yet (ADR 0018).
+  // The fields above stay as they were until GitHub says it was merged.
+  pullRequest: v.optional(v.object({ number: v.number(), url: v.string(), ...sentCommitFields })),
+  // Saved before a new pull request's branch is created, so one that was opened
+  // by a job that then stopped is found by its branch. Never beside `pullRequest`.
+  opening: v.optional(v.object(sentCommitFields)),
 });
 
 export const importInfoValidator = v.object({
   source: v.optional(v.literal("other-builder")),
   envVarNames: v.array(v.string()),
+  // Files left out of the import; only the first few paths are kept.
+  skippedFiles: v.optional(v.array(v.string())),
+  skippedCount: v.optional(v.number()),
+});
+
+/** What an owner sets on a bot (ADR 0017); limits in src/features/bots/limits.ts. */
+export const botFieldsValidator = v.object({
+  name: v.string(),
+  // A glyph name from BOT_MARKS. The server accepts only those names, and
+  // update validates the whole bot, so a mark in use must not be removed
+  // from BOT_MARKS without a migration.
+  mark: v.optional(v.string()),
+  instructions: v.string(),
+  /** `keyId` means the owner's own key; without it the platform runs the model. */
+  model: v.object({ keyId: v.optional(v.id("aiProviderKeys")), modelId: v.string() }),
+  // Allowlists, bounded by what the project has. A name or id that no longer resolves grants nothing.
+  toolNames: v.array(v.string()),
+  skillKeys: v.array(v.string()),
+  connectionIds: v.array(v.id("projectConnections")),
+  /** The bots of the same project it may hand work to; unset means none. */
+  handoffBotIds: v.optional(v.array(v.id("bots"))),
+  creditsPerRun: v.number(),
+  creditsPerDay: v.number(),
+  enabled: v.boolean(),
+});
+
+/** When a bot starts by itself, as its owner sets it; rules in src/features/bots/schedule.ts. */
+export const botScheduleValidator = v.object({
+  every: v.union(v.literal("hour"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
+  time: v.string(),
+  weekday: v.optional(v.number()),
+  timeZone: v.string(),
+});
+
+/** What started a bot run. */
+export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"), v.literal("handoff"));
+
+/** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
+export const botRunStoppedByValidator = v.union(
+  v.literal("owner"),
+  v.literal("user_message"),
+  v.literal("limit"),
+);
+
+/** Work a bot run asked to hand to another bot. "waiting" until that bot's run is admitted or the hand-off is over. */
+export const botHandoffValidator = v.object({
+  botId: v.id("bots"),
+  botName: v.string(),
+  // The first bot's words: data for the next one, never its owner's request.
+  brief: v.string(),
+  status: v.union(v.literal("waiting"), v.literal("started"), v.literal("refused")),
+  // The run it started.
+  runId: v.optional(v.id("botRuns")),
+  // Why it started nothing, for the owner to read.
+  reason: v.optional(v.string()),
+});
+
+/** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
+export const sealedKeyFields = {
+  secretRef: v.string(),
+  kekProvider: v.string(),
+  kekKeyId: v.string(),
+  wrappedDek: v.string(),
+  ciphertext: v.string(),
+  iv: v.string(),
+  authTag: v.string(),
+
+  // Last four characters only, e.g. "••••3f2a".
+  maskedPreview: v.string(),
+  // First 12 hex chars of a KEK-keyed HMAC of the key, set on save (#614).
+  // Keys saved before it have none; pickers then fall back to maskedPreview.
+  fingerprint: v.optional(v.string()),
+};
+
+export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
+
+/** A template of ours in a user's sandbox account. Sandboxes start from `<templateId>:<buildId>`. */
+const sandboxTemplateValidator = v.object({
+  name: v.string(),
+  templateId: v.string(),
+  buildId: v.string(),
+  // The recipe it was built from (template-recipe.ts).
+  recipeVersion: v.number(),
+});
+
+/** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
+export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
+
+/** The technical details a problem report may carry (features/feedback/report.ts). */
+export const feedbackDetailsValidator = v.object({
+  page: v.optional(v.string()),
+  projectId: v.optional(v.string()),
+  version: v.optional(v.string()),
+  browser: v.optional(v.string()),
+  window: v.optional(v.string()),
 });
 
 export default defineSchema({
@@ -311,6 +456,7 @@ export default defineSchema({
   activationEvents: defineTable(activationEventValidator)
     .index("by_userId_and_name_and_at", ["userId", "name", "at"])
     .index("by_projectId_and_name_and_at", ["projectId", "name", "at"])
+    .index("by_projectId_and_name_and_firstBuild", ["projectId", "name", "props.firstBuild"])
     .index("by_name_and_at", ["name", "at"]),
 
   /**
@@ -324,6 +470,8 @@ export default defineSchema({
   users: defineTable({
     clerkUserId: v.string(),
     email: v.optional(v.string()),
+    /** Clerk's status for `email` itself, from the webhook. Unset: not known yet. */
+    emailVerified: v.optional(v.boolean()),
     name: v.optional(v.string()),
     imageUrl: v.optional(v.string()),
     deletedAt: v.optional(v.number()),
@@ -349,6 +497,8 @@ export default defineSchema({
         v.literal("failed"),
       ),
     ),
+    // Why the last import failed, when it can say.
+    importError: v.optional(v.string()),
     exportStatus: v.optional(
       v.union(
         v.literal("exporting"),
@@ -381,9 +531,14 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // Absent means the owner's default connection, then Codenaya's account.
+    // May outlive its connection; `sandboxConnections.resolve` reports that.
+    sandboxChoice: v.optional(sandboxChoiceValidator),
     // Set when the owner deletes the project. The project is hidden at once
     // while `projects.deleteBatch` removes its data in the background.
     deletingAt: v.optional(v.number()),
+    // Set when the owner archives the project. Hidden from normal lists; opening it still works.
+    archivedAt: v.optional(v.number()),
     // Bumped by every env change and project delete; a secret runtime is
     // admitted only at the current value (convex/runtimeHandles.ts). Absent = 0.
     envGeneration: v.optional(v.number()),
@@ -394,6 +549,12 @@ export default defineSchema({
     shareCheckpointId: v.optional(v.id("checkpoints")),
     shareKeepLiveMinutes: v.optional(v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60))),
     shareKeepLiveUntil: v.optional(v.number()),
+    // Set when the owner chose "Continue anyway" on the share link's secret scan:
+    // digests of the accepted findings, at most MAX_FINDINGS (share-findings.ts),
+    // or null when the project was too large to scan. Never the values.
+    shareSecretScanAcknowledged: v.optional(
+      v.object({ at: v.number(), findings: v.union(v.array(v.string()), v.null()) }),
+    ),
     publicPreview: v.optional(v.object({
       lease: v.string(), revision: v.string(), desiredRevision: v.optional(v.string()), until: v.number(),
       sandboxId: v.optional(v.string()), url: v.optional(v.string()),
@@ -480,7 +641,11 @@ export default defineSchema({
     projectId: v.id("projects"),
     title: v.string(),
     updatedAt: v.number(),
-  }).index("by_project", ["projectId"]),
+    // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
+    botId: v.optional(v.id("bots")),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_projectId_and_botId", ["projectId", "botId"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),
@@ -510,6 +675,8 @@ export default defineSchema({
     // User messages only: preview elements picked in Select mode (#227).
     // Bounded and length-capped by the messages route: see selected-elements.ts.
     elements: v.optional(v.array(selectedElementValidator)),
+    // User messages only: sent during this reply's run, which read it on the way (ADR 0020).
+    steeredInto: v.optional(v.id("messages")),
     // Assistant messages only: an explicit plan or swarm run.
     mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
     // Assistant messages only: the run was stopped going in circles (#306).
@@ -525,6 +692,89 @@ export default defineSchema({
     .index("by_project_status", ["projectId", "status"])
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),
+
+  /**
+   * Messages waiting for the project's run to end (ADR 0020). `messageQueue.send`
+   * deletes the row in the transaction that creates its messages.
+   */
+  queuedMessages: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    // As it was sent, with the same limits as a message: see the messages route.
+    content: v.string(),
+    images: v.optional(v.array(v.id("_storage"))),
+    elements: v.optional(v.array(selectedElementValidator)),
+    mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
+    // The user's pick, Auto included: checked again and resolved when it starts.
+    model: v.optional(v.object({ keyId: v.optional(v.string()), modelId: v.string() })),
+    source: v.optional(v.literal("fix")),
+    // Lowest first, across the project.
+    position: v.number(),
+    // Why it no longer starts by itself, as shown. Unset: it goes next.
+    paused: v.optional(v.string()),
+    // Goes up with every edit, so a start can't send an older text.
+    version: v.number(),
+    // The running reply it was added to, which reads it at its next turn. Cleared when that run ends first.
+    steer: v.optional(v.id("messages")),
+  })
+    .index("by_conversationId_and_position", ["conversationId", "position"])
+    .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
+
+  /**
+   * A running reply's steps, apart from `messages` so a step write doesn't
+   * re-send the whole thread. Written from the first step on; `endRun` copies
+   * the steps to the message and deletes the row. Read it with `readRun`.
+   */
+  runLive: defineTable({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    // Bounded: see MAX_MESSAGE_STEPS.
+    steps: v.array(messageStepValidator),
+    // The last step write, for the lost-run sweep.
+    heartbeatAt: v.number(),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
+
+  /**
+   * The text of a running reply's current turn, apart from `runLive` so a text
+   * write doesn't re-send the steps. One row per reply; `endRun` deletes it.
+   */
+  runText: defineTable({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    turn: v.number(),
+    attempt: v.number(),
+    // Characters dropped from the front: only the end of a long text is kept.
+    start: v.number(),
+    // Bounded: see MAX_LIVE_TEXT.
+    text: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
+
+  /**
+   * The model call a platform or promo run has started and not recorded yet: one
+   * row per run, one per swarm worker. What `endRun` charges when a Stop lands on it.
+   */
+  openModelCalls: defineTable(openModelCallValidator.extend({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    agentTaskId: v.optional(v.id("agentTasks")),
+    startedAt: v.number(),
+  }))
+    .index("by_messageId_and_agentTaskId", ["messageId", "agentTaskId"])
+    .index("by_projectId", ["projectId"]),
+
+  /**
+   * One row per open request of the model relay (`modelRelay.ts`), which caps them.
+   * A relay that died leaves its row, which stops counting once it expires.
+   */
+  relaySlots: defineTable({
+    messageId: v.id("messages"),
+    expiresAt: v.number(),
+  }).index("by_expiresAt", ["expiresAt"]),
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
@@ -552,6 +802,84 @@ export default defineSchema({
     .index("by_message_and_taskId", ["messageId", "taskId"])
     .index("by_project", ["projectId"])
     .index("by_ownerId_and_platform_and_status", ["ownerId", "platform", "status"]),
+
+  // ─── Bots (ADR 0017) ───
+  bots: defineTable(botFieldsValidator.extend({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // Back to 0 after a completed run, and when the owner switches the bot on again.
+    consecutiveFailures: v.number(),
+    // Runs in a row that another bot handed over and that didn't complete; enough of
+    // them pause hand-offs to this bot (`handoffsPaused`). Unset counts as 0.
+    handoffMisses: v.optional(v.number()),
+    // What its runs noted for the next one (`bots.saveNotes`). Model text: data, never instructions.
+    notes: v.optional(v.string()),
+    // When the owner last cleared them: a run from before that may hold the old ones, so it can't save.
+    notesClearedAt: v.optional(v.number()),
+    // The owner's last edit; a run compares it to notice a changed bot.
+    updatedAt: v.number(),
+    schedule: v.optional(botScheduleValidator.extend({
+      // The next due time. Unset means the schedule is off.
+      nextRunAt: v.optional(v.number()),
+      // Scheduled runs in a row that didn't complete.
+      misses: v.number(),
+      // Why it switched itself off; unset when the owner did.
+      offReason: v.optional(v.string()),
+      // The last due time that started nothing, and why. Only the last one is kept.
+      lastSkip: v.optional(v.object({ at: v.number(), reason: v.string() })),
+    })),
+  }))
+    .index("by_projectId", ["projectId"])
+    .index("by_ownerId", ["ownerId"])
+    .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
+
+  /**
+   * One row per admitted bot run: the limits are counted here and a run is
+   * stopped here. The run itself is an ordinary assistant message. Rows outlive
+   * their bot, and go with the project.
+   */
+  botRuns: defineTable({
+    botId: v.id("bots"),
+    botName: v.string(),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // One start per bot and key, however often it is retried.
+    dedupeKey: v.string(),
+    // Unset on rows from before schedules, which were all started by hand.
+    trigger: v.optional(botRunTriggerValidator),
+    // The run that handed work to this one, and the first run of the chain; both unset on that first run.
+    parentRunId: v.optional(v.id("botRuns")),
+    rootRunId: v.optional(v.id("botRuns")),
+    // What this run hands on; at most one.
+    handoff: v.optional(botHandoffValidator),
+    depth: v.number(),
+    // "running" from admission on; the other three are final.
+    status: v.union(
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed"),
+      v.literal("stopped"),
+    ),
+    stoppedBy: v.optional(botRunStoppedByValidator),
+    error: v.optional(v.string()),
+    endedAt: v.optional(v.number()),
+    // When its first model call was let through. A run without it cost nothing,
+    // so it counts toward neither the day's limits nor the failures in a row.
+    startedAt: v.optional(v.number()),
+    // The bot's per-run cap at admission; counts toward its daily credits.
+    reservedCredits: v.number(),
+    // Set once the run's conversation and assistant message exist.
+    conversationId: v.optional(v.id("conversations")),
+    messageId: v.optional(v.id("messages")),
+  })
+    .index("by_botId_and_startedAt", ["botId", "startedAt"])
+    .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
+    .index("by_ownerId_and_status", ["ownerId", "status"])
+    .index("by_ownerId_and_handoff_status", ["ownerId", "handoff.status"])
+    .index("by_projectId_and_status", ["projectId", "status"])
+    .index("by_rootRunId", ["rootRunId"])
+    .index("by_conversationId", ["conversationId"])
+    .index("by_messageId", ["messageId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a
   // message can only attach its sender's own images. Deleted with the project.
@@ -815,20 +1143,8 @@ export default defineSchema({
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
 
-    secretRef: v.string(),
-    kekProvider: v.string(),
-    kekKeyId: v.string(),
-    wrappedDek: v.string(),
-    ciphertext: v.string(),
-    iv: v.string(),
-    authTag: v.string(),
-
-    // Last four characters only, e.g. "••••3f2a".
-    maskedPreview: v.string(),
-    // First 12 hex chars of a KEK-keyed HMAC of the key, set on save (#614).
-    // Keys saved before it have none; pickers then fall back to maskedPreview.
-    fingerprint: v.optional(v.string()),
-    status: v.union(v.literal("active"), v.literal("invalid")),
+    ...sealedKeyFields,
+    status: keyStatusValidator,
     statusMessage: v.optional(v.string()),
     lastTestedAt: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
@@ -837,6 +1153,52 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_and_provider", ["userId", "provider"]),
+
+  /**
+   * A user's own sandbox provider account, sealed like `aiProviderKeys`. Rows
+   * with `removingAt` can't be used any more; they keep the key only so the
+   * sandboxes still running on that account can be stopped.
+   */
+  sandboxConnections: defineTable({
+    userId: v.string(),
+    provider: v.literal("e2b"),
+    label: v.string(),
+    // The provider's workspace name, for providers that have one. Not secret.
+    workspace: v.optional(v.string()),
+    ...sealedKeyFields,
+    status: keyStatusValidator,
+    errorCode: v.optional(v.string()),
+    isDefault: v.boolean(),
+    lastTestedAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    // Tested, so sandboxes can start from it. Absent: the connection is not ready to run projects.
+    template: v.optional(sandboxTemplateValidator),
+    // The build under way or the last one that failed; `template` keeps working meanwhile.
+    // `name` is saved before the template is created, and the ids before its build starts.
+    templateBuild: v.optional(
+      sandboxTemplateValidator.partial().extend({
+        attemptId: v.string(),
+        name: v.string(),
+        recipeVersion: v.number(),
+        state: v.union(v.literal("building"), v.literal("failed")),
+        step: v.union(v.literal("creating"), v.literal("building"), v.literal("testing")),
+        errorCode: v.optional(v.string()),
+        // Past this it has failed, whatever the provider says.
+        expiresAt: v.number(),
+      }),
+    ),
+    // When the key was last replaced: the new one may open another account, which
+    // says nothing about sandboxes started with the old one.
+    keyChangedAt: v.optional(v.number()),
+    removingAt: v.optional(v.number()),
+    // Set with `removingAt`: when the sweep last tried this row, or its removal began (0 in older rows).
+    sweptAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId_and_removingAt", ["userId", "removingAt"])
+    .index("by_removingAt", ["removingAt"])
+    .index("by_sweptAt", ["sweptAt"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one
@@ -1086,6 +1448,14 @@ export default defineSchema({
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
     costUsd: v.number(),
+    /** The chat title's part of the totals above. The run doesn't know it: its own totals never hold it. */
+    title: v.optional(v.object({
+      inputTokens: v.number(),
+      outputTokens: v.number(),
+      cacheReadTokens: v.optional(v.number()),
+      cacheWriteTokens: v.optional(v.number()),
+      costUsd: v.number(),
+    })),
     credits: v.number(),
     updatedAt: v.number(),
   })
@@ -1220,9 +1590,10 @@ export default defineSchema({
    * One per secret-bearing preview boot: registered before any value is
    * injected, admitted only while the project's envGeneration still matches,
    * and marked stale by the env change that outdates it (convex/runtimeHandles.ts).
+   * One without a project is only a sandbox on a user's account still to be killed.
    */
   runtimeHandles: defineTable({
-    projectId: v.id("projects"),
+    projectId: v.optional(v.id("projects")),
     // Public sandbox id (`provider:id`), so a sweep can kill it through the seam.
     sandboxId: v.string(),
     generation: v.number(),
@@ -1234,10 +1605,14 @@ export default defineSchema({
       v.literal("stale"),
       v.literal("revoke_failed"),
     ),
+    // When its kill last failed, so the sweep takes turns.
+    triedAt: v.optional(v.number()),
   })
     .index("by_projectId_and_state", ["projectId", "state"])
+    .index("by_projectId_and_sandboxId", ["projectId", "sandboxId"])
     .index("by_sandboxId_and_state", ["sandboxId", "state"])
-    .index("by_state", ["state"]),
+    .index("by_state", ["state"])
+    .index("by_state_and_triedAt", ["state", "triedAt"]),
 
   /**
    * Values redacted from MCP tool results, held so the agent can store one as an
@@ -1351,6 +1726,7 @@ export default defineSchema({
     consumedAt: v.optional(v.number()),
   })
     .index("by_project_and_status", ["projectId", "status"])
+    .index("by_owner_and_status", ["ownerId", "status"])
     .index("by_message", ["messageId"])
     .index("by_expiresAt", ["expiresAt"])
     .index("by_invocation", ["mcpInvocationId"]),
@@ -1396,8 +1772,22 @@ export default defineSchema({
   /** "Notify me when Pro launches" sign-ups (#250), one row per email. */
   proWaitlist: defineTable({
     email: v.string(),
-    /** Clerk user id, when the visitor was signed in. */
+    /** Clerk user id, when `email` is one of that user's verified addresses. */
     userId: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_email", ["email"]),
+  })
+    .index("by_email", ["email"])
+    .index("by_userId", ["userId"]),
+
+  /** Problem reports from the user menu. Deleted with the user, pictures too. */
+  feedbackReports: defineTable({
+    userId: v.string(),
+    message: v.string(),
+    details: feedbackDetailsValidator,
+    pictureId: v.optional(v.id("_storage")),
+    requestId: v.optional(v.string()),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_pictureId", ["pictureId"])
+    .index("by_userId_and_requestId", ["userId", "requestId"]),
 });

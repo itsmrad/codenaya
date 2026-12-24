@@ -3,7 +3,12 @@
  * touch Convex or E2B (#235).
  */
 
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Captured before any test stubs the global.
+const nodeFetch = globalThis.fetch;
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -447,6 +452,7 @@ describe("POST /api/sandbox after ready (#492)", () => {
       if (done) throw new Error(`stream ended before ${type}`);
       text += decoder.decode(value, { stream: true });
     }
+    return text;
   };
 
   const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
@@ -528,6 +534,33 @@ describe("POST /api/sandbox after ready (#492)", () => {
     }
   });
 
+  it.each([
+    ["a new boot, by the provider's word", undefined, async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 3_600_000) }), 3_600_000],
+    ["a resumed boot, whose sandbox is older", "sbx_ends", async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 1_200_000) }), 1_200_000],
+    ["nothing when that can't be read", undefined, async () => { throw new Error("down"); }, undefined],
+  ])("tells the client when the sandbox ends: %s", async (_name, resumeSandboxId, getInfo, left) => {
+    const sandbox = { ...bootableSandbox("sbx_ends").sandbox, getInfo };
+    mocks.sandboxCreate.mockResolvedValue(sandbox);
+    mocks.sandboxConnect.mockResolvedValue(sandbox);
+    const client = new AbortController();
+    const res = await POST(new Request("http://localhost/api/sandbox", {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path: "index.html", content: "" }], resumeSandboxId }),
+      signal: client.signal,
+    }));
+    const reader = res.body!.getReader();
+    try {
+      const ready = JSON.parse((await readUntil(reader, "ready")).split("\n").find((line) => line.includes('"type":"ready"'))!);
+      if (left === undefined) return expect(ready).not.toHaveProperty("endsInMs");
+      expect(ready.endsInMs).toBeLessThanOrEqual(left);
+      expect(ready.endsInMs).toBeGreaterThan(left - 60_000);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ends");
+    }
+  });
+
   it("keeps waiting on a provider edge 404 or 5xx and is ready on any answer from the proxy", async () => {
     const answers = [
       new Response("", { status: 404 }),
@@ -560,6 +593,37 @@ describe("POST /api/sandbox after ready (#492)", () => {
       client.abort();
       await drain(reader);
       forgetSandbox("sbx_ready_proxy502");
+    }
+  });
+
+  it.each([
+    ["the app's own home page redirect", 307, () => "/login"],
+    ["an absolute redirect", 302, (port: number) => `http://127.0.0.1:${port}/target`],
+  ])("counts %s as ready without requesting its target", async (_name, status, location) => {
+    const requested: string[] = [];
+    const server = createServer((req, res) => {
+      requested.push(req.url!);
+      if (req.url === "/") {
+        res.writeHead(status, { location: location((server.address() as AddressInfo).port) });
+      }
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    // Node's own fetch, so the redirect handling under test is real.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => nodeFetch(`http://127.0.0.1:${port}/`, init)),
+    );
+    const { client, reader } = await bootToReady("sbx_ready_redirect");
+    try {
+      // One request: the redirect was the answer, neither followed nor retried.
+      expect(requested).toEqual(["/"]);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ready_redirect");
+      server.close();
     }
   });
 
@@ -688,7 +752,7 @@ describe("POST /api/sandbox replaces the project's earlier preview (#492)", () =
     expect(mocks.sandboxKill).toHaveBeenCalledWith("sbx_orphan", { apiKey: "e2b-test" });
     expect(mocks.sandboxCreate).toHaveBeenCalled();
     // The fan-out policy is wired: without it, a failing fallback would fail every boot.
-    const health = { primary: "e2b", cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
+    const health = { primary: "e2b", fallbacks: [], cooldown: expect.objectContaining({ coolDown: expect.any(Function) }) };
     expect(killProjectPreviews).toHaveBeenCalledWith(expect.any(Array), "user_1", "proj_1", health);
     expect(atLiveSandboxCap).toHaveBeenCalledWith(expect.any(Array), "user_1", health);
   });

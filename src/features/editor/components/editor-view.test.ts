@@ -10,6 +10,7 @@ const fileId = "file" as Id<"files">;
 const file = { _id: fileId, name: "booking.tsx", content: "old heading" };
 
 vi.mock("@/features/projects/hooks/use-files", () => ({ useFile: () => file, useUpdateFile: () => vi.fn() }));
+vi.mock("convex/react", () => ({ useQuery: () => undefined }));
 vi.mock("../hooks/use-editor", () => ({ useEditor: () => ({ activeTabId: fileId }) }));
 vi.mock("./top-navigation", () => ({ TopNavigation: () => null }));
 vi.mock("./file-breadcrumbs", () => ({ FileBreadcrumbs: () => null }));

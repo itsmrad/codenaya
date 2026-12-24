@@ -23,9 +23,22 @@ export const isPrivatePath = (path: string, type: "file" | "folder" = "file") =>
 export const withoutPrivateFiles = <T extends { path: string; type?: "file" | "folder" }>(files: T[]) =>
   files.filter(({ path, type }) => !isPrivatePath(path, type));
 
+/** Drop rows whose parent folder is already gone, so a half-deleted tree is not flattened to the root. */
+const withPresentParents = <T extends PathIndexFile>(files: T[]): T[] => {
+  const byId = new Map(files.map((file) => [file._id, file]));
+  const present = (file: T, depth = 0): boolean => {
+    if (!file.parentId) return true;
+    if (depth > 64) return false;
+    const parent = byId.get(file.parentId);
+    return !!parent && present(parent, depth + 1);
+  };
+  return files.filter((file) => present(file));
+};
+
 /** Filter before content hydration or storage URL generation, retaining the original tree ids. */
 export const transferableTree = <T extends PathIndexFile & { type: "file" | "folder" }>(files: T[]): T[] => {
-  const pathOf = buildPathIndex(files);
-  return withoutPrivateFiles(files.map(file => ({ file, type: file.type, path: pathOf(file._id) ?? file.name })))
+  const kept = withPresentParents(files);
+  const pathOf = buildPathIndex(kept);
+  return withoutPrivateFiles(kept.map(file => ({ file, type: file.type, path: pathOf(file._id) ?? file.name })))
     .map(({ file }) => file);
 };

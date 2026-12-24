@@ -14,11 +14,12 @@ import { cn } from "@/lib/utils";
 import { convexErrorMessage, getAppError } from "@/lib/convex-error";
 import { Button } from "@/components/ui/button";
 
-import { getProvider } from "../catalog";
+import { useExpiryClock } from "../hooks/use-expiry-clock";
 import {
   usePendingApprovals,
   useResolveApproval,
 } from "../hooks/use-integrations";
+import { getProvider } from "../catalog";
 import { Id } from "../../../../convex/_generated/dataModel";
 
 /**
@@ -68,27 +69,7 @@ interface ApprovalPromptProps {
 export const ApprovalPrompt = ({ projectId }: ApprovalPromptProps) => {
   const approvals = usePendingApprovals(projectId);
 
-  // Lazy initialiser, not an effect: seeding state during render keeps the
-  // first paint's countdown correct without tripping set-state-in-effect.
-  const [now, setNow] = React.useState<number>(() => Date.now());
-
-  const hasApprovals = (approvals?.length ?? 0) > 0;
-
-  React.useEffect(() => {
-    if (!hasApprovals) {
-      return;
-    }
-
-    // The effect body itself never calls setState — only the interval callback
-    // does, which is what `react-hooks/set-state-in-effect` permits.
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-
-    return () => {
-      clearInterval(timer);
-    };
-  }, [hasApprovals]);
+  const now = useExpiryClock((approvals?.length ?? 0) > 0);
 
   // Loading (`undefined`) and empty both render nothing. This lives inside a
   // chat transcript, so a skeleton would flash on every query update and read
@@ -119,8 +100,7 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
   >(null);
   const [expiredError, setExpiredError] = React.useState(false);
 
-  const providerName =
-    getProvider(approval.providerId)?.displayName ?? approval.providerId;
+  const providerName = getProvider(approval.providerId)?.displayName ?? approval.providerId;
 
   const remainingMs = approval.expiresAt - now;
   const isExpired = remainingMs <= 0 || expiredError;
@@ -162,10 +142,12 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
 
   return (
     <div
+      // The "Needs you" list leaves out a question that is on screen here.
+      data-approval-prompt={approval._id}
       role="region"
       aria-label={`Approval required for ${providerName} tool ${approval.toolName}`}
       className={cn(
-        "rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-left",
+        "rounded-lg border border-warning/30 bg-warning-surface p-3 text-left",
         isExpired && "border-border/60 bg-muted/30"
       )}
     >
@@ -178,7 +160,7 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
         ) : (
           <TriangleAlertIcon
             aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+            className="mt-0.5 size-4 shrink-0 text-warning"
           />
         )}
 

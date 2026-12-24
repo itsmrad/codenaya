@@ -274,10 +274,38 @@ export const SECURITY_SCAN_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Each push reads the whole project and writes to GitHub on the user's token. */
+export const GITHUB_PUSH_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-push",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** Reads the linked repository to write a pull request's starting text. */
+export const GITHUB_PR_DRAFT_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-pr-draft",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** The source control pane asks about once every 30 seconds until the result is final. */
+export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-checks",
+  limit: 20,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",
   limit: 5,
+  windowMs: 60_000,
+};
+
+/** Listing branches for the import picker is a GitHub read, not an import. */
+export const GITHUB_BRANCHES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-branches",
+  limit: 20,
   windowMs: 60_000,
 };
 
@@ -300,6 +328,48 @@ export const BILLING_CHECKOUT_RATE_LIMIT: RateLimitConfig = {
   scope: "billing-checkout",
   limit: 5,
   windowMs: 60_000,
+};
+
+/** Connecting an own sandbox account tests its key with one request to the provider; so does a new key. */
+export const SANDBOX_CONNECT_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-connect",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** A new key also stops every sandbox on the account, up to a minute of requests to the provider. */
+export const SANDBOX_REPLACE_KEY_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-replace-key",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** Testing a saved key is one request to the provider. */
+export const SANDBOX_TEST_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-test",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** Each press after a failed build can start another one, which the user's provider bills. */
+export const SANDBOX_BUILD_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-build",
+  limit: 5,
+  windowMs: 60 * 60_000,
+};
+
+/** Removing stops every sandbox on the account, up to a minute of requests to the provider. */
+export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-remove",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** A problem report writes a row and may keep a picture; five covers someone reporting in a row. */
+export const FEEDBACK_RATE_LIMIT: RateLimitConfig = {
+  scope: "feedback",
+  limit: 5,
+  windowMs: 10 * 60_000,
 };
 
 /** Standard 429 response with a `Retry-After` header. */

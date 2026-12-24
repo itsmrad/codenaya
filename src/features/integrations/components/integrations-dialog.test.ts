@@ -43,7 +43,7 @@ vi.mock("./connect-api-key-form", () => ({
 }));
 vi.mock("./project-connections-panel", () => ({ ProjectConnectionsPanel: () => null }));
 
-import { IntegrationsDialog } from "./integrations-dialog";
+import { IntegrationsDialog, IntegrationsDialogBody } from "./integrations-dialog";
 
 const render = (initialProviderId?: string, initialPrefill?: CustomServerPrefill) => renderToStaticMarkup(createElement(IntegrationsDialog, {
   open: true, onOpenChange: () => {}, initialProviderId, initialPrefill,
@@ -60,7 +60,7 @@ const renderOpening = (initialProviderId?: string) => {
   state.renderingDialog = true;
   let tree;
   try {
-    tree = IntegrationsDialog({ open: true, onOpenChange: () => {}, initialProviderId });
+    tree = IntegrationsDialogBody({ open: true, initialProviderId });
   } finally {
     state.renderingDialog = false;
   }

@@ -83,10 +83,15 @@ test.describe("preview open in new tab", () => {
       await expect(link).toBeVisible({ timeout: 30_000 });
       await expect(link).toHaveAttribute("href", ownerUrl);
       await expect(page.getByRole("textbox", { name: "Preview address", exact: true })).toHaveValue(ownerUrl);
-      await page.getByRole("button", { name: "Open on phone", exact: true }).click();
-      await expect(page.getByRole("textbox", { name: "Preview URL", exact: true })).toHaveValue(ownerUrl);
-      await expect(page.getByRole("link", { name: "Open preview in new tab", exact: true })).toHaveAttribute("href", ownerUrl);
-      await page.keyboard.press("Escape");
+      // A phone-width panel is already a phone-sized frame, so the QR control is hidden.
+      if (layout.name === "phone") {
+        await expect(page.getByRole("button", { name: "Open on phone", exact: true })).toHaveCount(0);
+      } else {
+        await page.getByRole("button", { name: "Open on phone", exact: true }).click();
+        await expect(page.getByRole("textbox", { name: "Preview URL", exact: true })).toHaveValue(ownerUrl);
+        await expect(page.getByRole("link", { name: "Open preview in new tab", exact: true })).toHaveAttribute("href", ownerUrl);
+        await page.keyboard.press("Escape");
+      }
       await expect(link).toHaveAttribute("target", "_blank");
       await expect(link).toHaveAttribute("rel", "noopener noreferrer");
       await expect(refresh).toBeEnabled();

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ChevronDownIcon, ExternalLinkIcon, EyeOffIcon, RocketIcon } from "lucide-react";
+import { ChevronDownIcon, ExternalLinkIcon, EyeOffIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Glyph } from "@/components/glyph/glyph";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -54,9 +55,9 @@ export const PublishedMenu = ({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           {trigger ?? <button aria-label="Published" title="Published" className={className}>
-            <RocketIcon aria-hidden="true" className="size-3.5 text-brand" />
-            <span className="hidden @3xl:inline">Published</span>
-            <ChevronDownIcon aria-hidden="true" className="hidden @3xl:block size-3" />
+            <Glyph name="publish" size={15} />
+            Published
+            <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
           </button>}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">

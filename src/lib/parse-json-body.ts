@@ -38,3 +38,5 @@ export const parseJsonBody = async <S extends z.ZodType>(
  */
 export const promptText = z.string().max(MAX_PROMPT_LENGTH);
 export const codeText = z.string().max(200_000);
+/** No real file name is longer, and the cap bounds the name matching. */
+export const MAX_FILE_NAME_LENGTH = 1024;

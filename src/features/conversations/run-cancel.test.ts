@@ -5,12 +5,13 @@ import {
   ESC_CONFIRM_MS,
   escapeToStop,
   OPEN_OVERLAY,
+  pressToStop,
   shouldEscapeCancelRun,
   STOP_GRACE_MS,
 } from "./run-cancel";
 
 const kyPost = vi.hoisted(() => vi.fn());
-vi.mock("ky", () => ({ default: { post: kyPost } }));
+vi.mock("ky", async (importOriginal) => ({ ...(await importOriginal<typeof import("ky")>()), default: { post: kyPost } }));
 
 const esc = (init: Partial<KeyboardEvent> = {}) =>
   ({ key: "Escape", defaultPrevented: false, repeat: false, ...init }) as KeyboardEvent;
@@ -76,28 +77,30 @@ describe("escapeToStop", () => {
   });
 });
 
-describe("cancelRun", () => {
+describe("pressToStop", () => {
   const startedAt = 10_000;
 
-  beforeEach(() => kyPost.mockReset());
-
-  it("ignores Stop right after the run starts: the second click of a double-click on Send", async () => {
-    expect(await cancelRun("p1", "button", startedAt, startedAt + 200)).toBe(false);
-    expect(await cancelRun("p1", "button", startedAt, startedAt + STOP_GRACE_MS - 1)).toBe(false);
-    expect(kyPost).not.toHaveBeenCalled();
+  it("asks again right after the run starts: the second click of a double-click on Send", () => {
+    expect(pressToStop(startedAt)(startedAt + 200)).toBe("confirm");
+    expect(pressToStop(startedAt)(startedAt + STOP_GRACE_MS - 1)).toBe("confirm");
   });
 
-  it("cancels on a deliberate Stop after the grace period, naming the button", async () => {
-    expect(await cancelRun("p1", "button", startedAt, startedAt + STOP_GRACE_MS)).toBe(true);
-    expect(kyPost).toHaveBeenCalledWith("/api/messages/cancel", {
-      json: { projectId: "p1", source: "button" },
-    });
+  it("stops on the second press, however early, so a deliberate Stop always works", () => {
+    const press = pressToStop(startedAt);
+    expect(press(startedAt + 200)).toBe("confirm");
+    expect(press(startedAt + 600)).toBe("stop");
   });
 
-  it("cancels on Esc at once, naming Esc", async () => {
-    expect(await cancelRun("p1", "esc", startedAt, startedAt + 200)).toBe(true);
-    expect(kyPost).toHaveBeenCalledWith("/api/messages/cancel", {
-      json: { projectId: "p1", source: "esc" },
-    });
+  it("stops on the first press after the grace period", () => {
+    expect(pressToStop(startedAt)(startedAt + STOP_GRACE_MS)).toBe("stop");
+  });
+});
+
+describe("cancelRun", () => {
+  beforeEach(() => kyPost.mockReset().mockReturnValue({ json: async () => ({}) }));
+
+  it.each(["button", "esc"] as const)("asks the server to cancel, naming the %s", async (source) => {
+    await cancelRun("p1", source);
+    expect(kyPost).toHaveBeenCalledWith("/api/messages/cancel", expect.objectContaining({ json: { projectId: "p1", source } }));
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { ArrowLeftIcon } from "lucide-react";
 import { fetchQuery } from "convex/nextjs";
@@ -12,12 +13,18 @@ import { ShowcaseDetail } from "@/features/showcase/components/showcase-detail";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
+// The navbar reads the pathname, unknown while prerendering this route. Render the
+// page per request instead of hiding all of it behind a <Suspense> fallback.
+export const instant = false;
+
 type ShowcaseIdPageProps = {
   params: Promise<{ id: string }>;
 };
 
 /** One public showcase project, shared by the metadata and the page render. */
 const getShowcaseProject = cache(async (id: string) => {
+  // The Convex client calls Math.random(), which must not run while prerendering.
+  await connection();
   try {
     return await fetchQuery(api.showcase.getById, {
       id: id as Id<"showcaseProjects">,
@@ -69,7 +76,7 @@ const ShowcaseIdPage = (props: ShowcaseIdPageProps) => {
     <PublicShell>
       <Link
         href="/showcase"
-        className="flex h-11 items-center gap-2 border-b border-border px-6 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground md:px-8"
+        className="flex h-11 items-center gap-2 border-b border-border px-6 text-xs text-muted-foreground transition-colors hover:text-foreground md:px-8"
       >
         <ArrowLeftIcon className="size-3.5" />
         Community showcase

@@ -41,5 +41,5 @@ it("leaves the switch enabled when notifications can be requested", () => {
   permission = "default";
   const { html, disabled } = notificationSwitch();
   expect(disabled).toBe(false);
-  expect(html).toContain("Sends a system notification");
+  expect(html).toContain("waits for your approval");
 });

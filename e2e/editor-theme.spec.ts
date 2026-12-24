@@ -100,9 +100,9 @@ test.describe("editor and terminal theme", () => {
     const editor = page.locator(".cm-content");
     await expect(editor).toContainText("return a + b");
 
-    // Light theme: every token passes WCAG AA and the editor is not One Dark.
+    // Light theme: every token passes WCAG AA and the editor is not the night palette.
     const light = await textContrast(page, ".cm-content");
-    expect(light.colors).not.toContain("rgb(171, 178, 191)");
+    expect(light.colors).not.toContain("rgb(237, 237, 237)");
     expect(light.colors.length).toBeGreaterThan(4);
     expect(light.min).toBeGreaterThanOrEqual(4.5);
 
@@ -118,15 +118,15 @@ test.describe("editor and terminal theme", () => {
     await switchTheme(page, "dark");
     await expect
       .poll(async () => (await textContrast(page, ".cm-content")).colors)
-      .toContain("rgb(171, 178, 191)");
+      .toContain("rgb(237, 237, 237)");
     expect((await textContrast(page, ".cm-content")).min).toBeGreaterThanOrEqual(4.5);
 
     // The preview terminal follows the theme too.
     await page.getByRole("tab", { name: "Preview" }).click();
     const rows = page.locator(".xterm-rows");
-    await expect(rows).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(rows).toHaveCSS("color", "rgb(237, 237, 237)");
     await switchTheme(page, "light");
-    await expect(rows).toHaveCSS("color", "rgb(56, 58, 66)");
+    await expect(rows).toHaveCSS("color", "rgb(14, 21, 38)");
 
     expect(errors.filter((error) => !/status of 503 .*\/api\/sandbox/.test(error))).toEqual([]);
   });

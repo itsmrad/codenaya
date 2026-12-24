@@ -1,7 +1,7 @@
 import { buildPathIndex, lockedPathMessage } from "../src/features/conversations/agent-steps";
 import { compilePathGlob, compileSearch, MAX_SEARCH_RESULTS, SEARCH_BYTE_BUDGET, REGEX_SEARCH_BYTE_BUDGET, MAX_SEARCH_CONTENT_LOOKUPS, SEARCH_TRUNCATED } from "../src/features/conversations/file-search";
 import { validateInternalKey } from "./internalKey";
-import { v } from "convex/values";
+import { getConvexSize, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import {
@@ -20,14 +20,11 @@ import {
   withoutContent,
   writeFileContent,
 } from "./fileContents";
-import {
-  CASCADE_BATCH_SIZE,
-  releaseStorageIfUnreferenced,
-} from "./projectCascade";
-import { getOwnedProject } from "./projects";
+import { readBatch, releaseStorageIfUnreferenced } from "./projectCascade";
+import { getOwnedProject, touchProject } from "./projects";
 import { isSecretPath, withoutSecretFiles } from "./secretFiles";
 import schema from "./schema";
-import { transferableTree } from "./projectTransfer";
+import { isPrivatePath, transferableTree } from "./projectTransfer";
 import { recordPackageJsonReady } from "./activationEvents";
 import { Doc, Id } from "./_generated/dataModel";
 
@@ -151,10 +148,14 @@ export const findSibling = async (
  * inside one transaction's limits (#212). Root removal is the logical delete:
  * checkpoints exclude orphan descendants and restore reconciles their rows
  * before recreating the tree with new ids, safe from these queued batches.
+ * Returns the bytes of text it had to read to delete the file.
  */
-export const deleteFileTree = async (ctx: MutationCtx, file: Doc<"files">) => {
+export const deleteFileTree = async (
+  ctx: MutationCtx,
+  file: Doc<"files">,
+): Promise<number> => {
   // Any file can hold a row (updateFile doesn't check the type), so always look.
-  await writeFileContent(ctx, file, undefined);
+  const content = await writeFileContent(ctx, file, undefined);
   await ctx.db.delete("files", file._id);
 
   // Then its blob, unless another file or checkpoint still uses it
@@ -168,6 +169,7 @@ export const deleteFileTree = async (ctx: MutationCtx, file: Doc<"files">) => {
       parentId: file._id,
     });
   }
+  return content ? getConvexSize(content) : 0;
 };
 
 /** One batch of a deleted folder's children; reschedules itself until done. */
@@ -175,18 +177,15 @@ export const deleteFolderContents = internalMutation({
   args: { projectId: v.id("projects"), parentId: v.id("files") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const children = await ctx.db
+    const children = ctx.db
       .query("files")
       .withIndex("by_project_and_parent_and_name", (q) =>
         q.eq("projectId", args.projectId).eq("parentId", args.parentId)
-      )
-      .take(CASCADE_BATCH_SIZE);
+      );
+    // Each child's text is read to delete it, so it counts toward the batch.
+    const { more } = await readBatch(children, (child) => deleteFileTree(ctx, child));
 
-    for (const child of children) {
-      await deleteFileTree(ctx, child);
-    }
-
-    if (children.length === CASCADE_BATCH_SIZE) {
+    if (more) {
       await ctx.scheduler.runAfter(0, internal.files.deleteFolderContents, args);
     }
     return null;
@@ -276,6 +275,34 @@ export const getFile = query({
   },
 });
 
+const filePathOf = async (ctx: QueryCtx, file: Doc<"files">) => {
+  const parts = [file.name];
+  let parentId = file.parentId;
+  while (parentId) {
+    const parent = await ctx.db.get("files", parentId);
+    if (!parent || parent.projectId !== file.projectId) break;
+    parts.unshift(parent.name);
+    parentId = parent.parentId;
+  }
+  return parts.join("/");
+};
+
+/** Download URL for one stored file the owner is viewing. Null when there is none. */
+export const getFileStorageUrl = query({
+  args: { id: v.id("files") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const file = await ctx.db.get("files", args.id);
+    if (!file) return null;
+    await getOwnedProject(ctx, file.projectId, identity.subject);
+    if (!file.storageId) return null;
+    // Same private-path gate as the transfer URLs.
+    if (isPrivatePath(await filePathOf(ctx, file), file.type)) return null;
+    return await ctx.storage.getUrl(file.storageId);
+  },
+});
+
 /**
  * Builds the full path to a file by traversing up the parent chain.
  *
@@ -352,7 +379,7 @@ export const createFile = mutation({
   returns: v.id("files"),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    await getOwnedProject(ctx, args.projectId, identity.subject);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -371,10 +398,7 @@ export const createFile = mutation({
     });
     await insertFileContent(ctx, fileId, args.projectId, args.content);
     await recordPackageJsonReady(ctx, args);
-
-    await ctx.db.patch("projects", args.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
 
     return fileId;
   },
@@ -388,7 +412,7 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    await getOwnedProject(ctx, args.projectId, identity.subject);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -406,9 +430,7 @@ export const createFolder = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch("projects", args.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
   },
 });
 
@@ -419,7 +441,7 @@ export const renameFile = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     // Check if a file with the new name already exists in the same parent folder
     if (await findSibling(ctx, { ...file, name: args.newName }, args.id)) {
@@ -437,9 +459,7 @@ export const renameFile = mutation({
       updatedAt: now,
     });
 
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: now,
-    });
+    await touchProject(ctx, project);
   }
 });
 
@@ -449,13 +469,11 @@ export const deleteFile = mutation({
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     await deleteFileTree(ctx, file);
 
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: Date.now(),
-    });
+    await touchProject(ctx, project);
   }
 });
 
@@ -468,7 +486,7 @@ export const updateFile = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
-    const { file } = await getOwnedFile(ctx, args.id, identity.subject);
+    const { file, project } = await getOwnedFile(ctx, args.id, identity.subject);
 
     if (args.expectedContent !== undefined && (
       file.type !== "file" || file.storageId ||
@@ -479,10 +497,7 @@ export const updateFile = mutation({
 
     // Doesn't touch the `files` doc, so file lists don't re-run on every autosave.
     await writeFileContent(ctx, file, args.content);
-
-    await ctx.db.patch("projects", file.projectId, {
-      updatedAt: Date.now(),
-    });
+    await touchProject(ctx, project);
     return null;
   },
 });

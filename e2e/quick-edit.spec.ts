@@ -77,8 +77,9 @@ test.describe("quick edit widget", () => {
 
     // An open dialog covers the widget instead of the other way round.
     await openQuickEdit();
-    await page.getByRole("button", { name: "Integrations" }).first().click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("button", { name: "Integrations", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Integrations" })).toBeVisible();
     const box = (await instruction.boundingBox())!;
     const widgetOnTop = await page.evaluate(
       ({ x, y }) => {

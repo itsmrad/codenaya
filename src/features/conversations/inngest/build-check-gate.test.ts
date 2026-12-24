@@ -14,6 +14,7 @@ import {
   needsBuildRepair,
   unverifiedBuildNote,
 } from "./build-check-gate";
+import { INVALID_ARGS_ERROR } from "./lib/json-args";
 import { OUTPUT_LIMIT_ERROR } from "./lib/output-limit";
 import { brokenImagesWarning } from "./tools/remote-images";
 
@@ -93,8 +94,8 @@ describe("hasUncheckedWrites", () => {
     expect(hasUncheckedWrites([turn(call("updateFile")), turn(call("checkBuild", "Build verified")), turn(failedCheck())])).toBe(true);
   });
 
-  it("ignores a cut-off write that was refused", () => {
-    expect(hasUncheckedWrites([turn(call("writeFiles", OUTPUT_LIMIT_ERROR)), turn()])).toBe(false);
+  it.each([OUTPUT_LIMIT_ERROR, INVALID_ARGS_ERROR])("ignores a write that was refused: %s", (error) => {
+    expect(hasUncheckedWrites([turn(call("writeFiles", error)), turn()])).toBe(false);
   });
 
   it("is false once the check and both fix attempts are spent", () => {

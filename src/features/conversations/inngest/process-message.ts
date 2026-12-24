@@ -1,5 +1,4 @@
-import { creditLimitsEnforced } from "@/features/billing/credits";
-import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
+import { createAgent, createNetwork, type TextMessage, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
@@ -7,10 +6,14 @@ import { NonRetriableError } from "inngest";
 import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import {
+  CODING_AGENT_PROMPT_NO_SCAFFOLD,
   CODING_AGENT_SYSTEM_PROMPT,
   TANSTACK_START_NOTE,
+  BUILD_CHECK_RESERVE_INNGEST_STEPS,
   MAX_AGENT_STEPS,
+  MAX_RUN_INNGEST_STEPS,
   STARTER_NOTES,
+  STEER_NOTE,
   STEP_BUDGET_NOTE,
   OUT_OF_CREDITS_NOTE,
   OUT_OF_CREDITS_REPLY,
@@ -29,7 +32,8 @@ import { createCreateFolderTool } from './tools/create-folder';
 import { createRenameFileTool } from './tools/rename-file';
 import { createDeleteFilesTool } from './tools/delete-files';
 import { createWriteFilesTool } from './tools/write-files';
-import { buildProjectTreePromptSection, getProjectFiles } from './tools/paths';
+import { getFileByAgentId } from './tools/get-file';
+import { buildProjectTreePromptSection, getProjectFiles, indexProjectFiles } from './tools/paths';
 import { createScrapeUrlsTool } from './tools/scrape-urls';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
@@ -37,6 +41,7 @@ import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
 import {
   BUILD_CHECK_RESERVE_STEPS,
+  BUILD_FAILED_NOTE,
   BUILD_REPAIR_NUDGE,
   createBuildCheckGate,
   needsBuildRepair,
@@ -57,16 +62,16 @@ import {
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
-import { forceToolCall, withoutToolCalls, withPromptCache } from '@/features/ai-providers/server/agentkit-model';
+import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
+import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
-import { costUsd, creditsForCost, usageOfResponse } from '@/features/billing/credits';
+import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from '@/features/billing/credits';
 import {
   type AgentStep,
   buildCheckLabel,
   buildPathIndex,
-  clampStepText,
-  describeToolCall,
-  sanitizeAgentText,
+  stepsFromResponse,
+  wordsSentBack,
   toolResultError,
   toolResultRecipeIds,
   turnHeartbeat,
@@ -74,6 +79,7 @@ import {
 import {
   buildIntegrationsPromptSection,
   buildMcpAgentTools,
+  type McpToolBuildResult,
 } from '@/features/integrations/server/mcp/build-agent-tools';
 import {
   createConvexApprovalGate,
@@ -89,15 +95,32 @@ import {
   resolveSkills,
 } from '@/features/skills/server/resolve-skills';
 import { buildSkillsPromptSection, buildSupabaseHintSection } from '@/features/skills/server/prompt';
-import { buildProjectInstructionsSection } from '@/features/projects/instructions';
+import { createHandOffTool, startHandoff } from '@/features/bots/server/hand-off';
+import {
+  buildBotSection,
+  mayRepairBuild,
+  policyApprovalGate,
+  policyConnections,
+  policyLimitTexts,
+  policyMode,
+  policyModelRefusal,
+  policyRefusal,
+  policyRequest,
+  policySkills,
+  policyTokenLimit,
+  policyTools,
+  tokensToward,
+} from '@/features/bots/server/run-policy';
+import { buildProjectInstructionsSection, buildRepositoryInstructionsSection, REPOSITORY_INSTRUCTION_PATHS } from '@/features/projects/instructions';
 import type { ProjectTheme } from '@/features/projects/theme';
 import { promptFramework, starterFramework } from './starter-only';
 import { detectFramework } from '@/features/sandbox-preview/utils/framework';
-import { generateConversationTitle } from './generate-title';
+import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
 import { withSelectedElements } from '../selected-elements';
-import { trimFileHistory } from "./lib/trim-file-history";
+import { type HistoryMessage, trimFileHistory } from "./lib/trim-file-history";
+import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import {
   MAX_CUT_OFF_RETRIES,
   OUTPUT_LIMIT_NOTE,
@@ -107,6 +130,8 @@ import {
 } from './lib/output-limit';
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
+import { refusedRunReply } from '../failed-run-reply';
+import { startNextQueued } from '../server/start-queued';
 import {
   type MessageMode,
   PLAN_MODE,
@@ -136,26 +161,12 @@ interface MessageEvent {
 /** The agent that runs the last step, with tools off. */
 const SUMMARY_AGENT_NAME = "codenaya-summary";
 
-/**
- * The model's reasoning, which AgentKit drops when it parses the response.
- * OpenRouter (and OpenAI-compatible endpoints) return it as `message.reasoning`;
- * other providers leave it out, so this is empty for them.
- */
-const modelReasoning = (raw?: string): string => {
-  try {
-    const reasoning: unknown = JSON.parse(raw ?? "{}")?.choices?.[0]?.message?.reasoning;
-    return typeof reasoning === "string" ? reasoning.trim() : "";
-  } catch {
-    return "";
-  }
-};
-
 export const processMessage = inngest.createFunction(
   {
     id: "process-message",
-    middleware: [InferenceGateMiddleware],
+    middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
-    // One per project already holds: a new message cancels the running one.
+    // One per project already holds: a message sent during a run waits for its end (ADR 0020).
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -181,17 +192,16 @@ export const processMessage = inngest.createFunction(
       }
     }
   },
-  async ({ event, step, runId, logger }) => {
+  async ({ event, step, runId, logger, attempt, maxAttempts }) => {
     const {
       messageId,
       conversationId,
       projectId,
-      message,
+      message: sentMessage,
       model: requestedModel,
       mode: requestedMode,
     } = event.data as MessageEvent;
     let model = requestedModel;
-    let mode = requestedMode;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
 
@@ -211,33 +221,62 @@ export const processMessage = inngest.createFunction(
       throw new NonRetriableError("Conversation not found");
     }
 
+    // A bot's run (ADR 0017): what it may do, read once. Undefined for every run a user starts.
+    const bot = conversation.botId
+      ? await step.run("load-bot-policy", () => convex.query(api.botPolicy.getForRun, {
+          internalKey, messageId, conversationId, projectId,
+        }))
+      : undefined;
+    if (bot && !bot.allowed) {
+      if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
+        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
+      }));
+      return { success: false, messageId, conversationId };
+    }
+    const policy = bot?.policy;
+    const message = policyRequest(policy, sentMessage);
+    let mode = policyMode(policy, requestedMode);
+
     // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
     const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
       internalKey, messageId, projectId, conversationId, runId, legacyStarted,
     });
+    // A bot's run keeps to its own limit where credits aren't enforced, too.
+    const limited = creditLimitsEnforced() || policy !== undefined;
     const choiceOf = (picked: typeof model): AgentModelChoice =>
       picked && typeof picked === "object" ? picked : { modelId: picked ?? "" };
     const budget: unknown = await step.run("get-run-credit-limit", async () => {
-      const admission = creditLimitsEnforced() ? await claim() : null;
+      const admission = limited ? await claim() : null;
       // Decided once, here: a replay, or a run from before this check, reads as admitted.
       const refusal = admission?.allowed === false ? null
         : await runStartRefusal({ internalKey, projectId, choice: choiceOf(admission ? admission.runModel : model) });
-      return { version: 1, admission, refusal };
+      // Freeze whether to take an MCP snapshot without adding a step to runs
+      // with no connections. Never persist the connection records themselves.
+      let hasMcpConnections = true;
+      try {
+        hasMcpConnections = (await convex.query(api.system.getProjectMcpConnections, {
+          internalKey, projectId,
+        })).length > 0;
+      } catch (error) {
+        // An outage still takes the snapshot, preserving the nonfatal empty list.
+        console.error("[process-message] MCP connection admission failed", error);
+      }
+      return { version: 1, admission, refusal, hasMcpConnections };
     });
     let admittedLimit: number | null = null;
-    if (creditLimitsEnforced()) {
+    if (limited) {
       const current = budget as { version?: number; admission?: Awaited<ReturnType<typeof claim>> } | null;
       const admission = current && typeof current === "object" && current.version === 1 && current.admission
         ? current.admission : await step.run("claim-legacy-credit-admission", () => claim(true));
       if (!admission.allowed) {
         // A duplicate execution must never close or overwrite the admitted one.
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: admission.reason!, outcome: "error",
+          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
         }));
         return { success: false, messageId, conversationId };
       }
       model = admission.runModel;
-      mode = admission.mode;
+      mode = policyMode(policy, admission.mode);
       admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
 
@@ -254,6 +293,8 @@ export const processMessage = inngest.createFunction(
       const startRefusal = (budget as { refusal?: string | null } | null)?.refusal;
       if (startRefusal) throw new ModelChoiceError(startRefusal, 403);
       runModel = await resolveRunModel({ internalKey, projectId, choice: choiceOf(model) });
+      const botRefusal = policyModelRefusal(policy, choiceOf(model), runModel);
+      if (botRefusal) throw new ModelChoiceError(botRefusal, 403);
     } catch (error) {
       if (!(error instanceof ProviderKeyError) && !(error instanceof ModelChoiceError)) {
         throw error;
@@ -262,7 +303,7 @@ export const processMessage = inngest.createFunction(
         await convex.mutation(api.system.updateMessageContent, {
           internalKey,
           messageId,
-          content: error.message,
+          content: refusedRunReply(error.message),
           outcome: "error",
         });
       });
@@ -270,12 +311,18 @@ export const processMessage = inngest.createFunction(
     }
 
     // Every agent of the run makes its inferences inside this gate.
-    const gate = createInferenceGate({ internalKey, projectId, source: runModel.metering.source });
+    const gate = createInferenceGate({
+      internalKey, projectId, messageId, source: runModel.metering.source,
+      refusalOf: policyRefusal(policy, { internalKey, messageId }),
+    });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
-    // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
     let codingCostUsd = 0;
-    const outOfCredits = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;
+    let codingTokens = 0;
+    const tokenLimit = policyTokenLimit(policy, runModel.metering.source);
+    const outOfCredits = () =>
+      (creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit) || codingTokens >= tokenLimit;
+    const limitTexts = policyLimitTexts(policy, creditLimit) ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
     const runKey = runModel.key;
@@ -333,6 +380,14 @@ export const processMessage = inngest.createFunction(
     // nothing, and one that failed is caught up by the next (or the final one).
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
     let usageRecords = 0;
+    // Input the prompt cache holds, 0 when the coding model has none.
+    let cachedTokens = 0;
+    // The coding or repair request being made and its model's price.
+    let modelRequest: { body: unknown; pricing: ModelPricing | undefined } | undefined;
+    /** For the gate: what a call costs if the user stops it. The user's own key has no price. */
+    const callOf = () => modelRequest?.pricing && {
+      source: runModel.metering.source, before: { ...usage }, ...estimateCall(modelRequest.body, modelRequest.pricing, cachedTokens),
+    };
     const sendUsage = (id: string) => {
       const totals = { ...usage };
       return step.run(id, async () => {
@@ -341,6 +396,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             messageId,
             source: runModel.metering.source,
+            endsCall: true,
             ...totals,
           });
         } catch (error) {
@@ -348,12 +404,7 @@ export const processMessage = inngest.createFunction(
         }
       });
     };
-    const recordUsage = async (
-      raw: string | undefined,
-      pricing: ModelPricing | undefined,
-      // The title runs alongside the coding agent, so it gets a fixed id.
-      id = `record-usage-${++usageRecords}`,
-    ) => {
+    const recordUsage = async (raw: string | undefined, pricing: ModelPricing | undefined) => {
       const tokens = usageOfResponse(raw);
       usage.inputTokens += tokens.inputTokens;
       usage.outputTokens += tokens.outputTokens;
@@ -361,8 +412,10 @@ export const processMessage = inngest.createFunction(
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
-      if (id !== "record-usage-title") codingCostUsd += cost;
-      await sendUsage(id);
+      if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
+      codingCostUsd += cost;
+      codingTokens += tokensToward(tokens);
+      await sendUsage(`record-usage-${++usageRecords}`);
     };
 
     // Fetch recent messages for conversation context
@@ -387,6 +440,7 @@ export const processMessage = inngest.createFunction(
           internalKey,
           messageId,
           content: RUN_IMAGES_REFUSED_MESSAGE,
+          outcome: "error",
         });
       });
       return { success: false, messageId, conversationId };
@@ -405,19 +459,18 @@ export const processMessage = inngest.createFunction(
     // Resolved before the agent is created so discovered tools can be handed to it
     // and the connected services described in the system prompt.
     //
-    // Deliberately *not* wrapped in a step. AgentKit tools are closures holding
-    // live credentials, so they cannot be serialised as a step result — they have
-    // to be built in the function body regardless. Wrapping only the discovery
-    // would mean doing every MCP handshake twice: once inside the step for the
-    // cached summary, once outside to rebuild the closures. Discovery is read-only
-    // and idempotent, so re-running it on a retry is harmless; the individual tool
-    // *calls* are what need step isolation, and the adapter wraps each of those.
+    // Live tool closures hold credentials and must be rebuilt outside steps.
+    // Only admitted names are persisted, so discovery changes cannot turn a
+    // saved refused call into an executable one on replay.
     //
     // Non-fatal by design. A project with a broken integration still gets a working
     // agent run with its file tools intact — the alternative is that one expired
     // token makes the product unusable.
     let mcpTools: Tool.Any[] = [];
+    // Legacy budgets always take the snapshot, even with empty or failed discovery.
+    const hasMcpConnections = (budget as { hasMcpConnections?: boolean } | null)?.hasMcpConnections ?? true;
     let mcpSummaries: string[] = [];
+    let mcpServices: McpToolBuildResult['connectedServices'] = [];
     let mcpWarnings: string[] = [];
     let mcpBaselines: Array<{
       projectConnectionId: string;
@@ -442,11 +495,12 @@ export const processMessage = inngest.createFunction(
       projectNotes = project?.notes;
       projectTheme = project?.theme;
 
-      let entries = await convex.query(api.system.getProjectMcpConnections, {
+      let entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
         internalKey,
         projectId,
-      });
+      }));
 
+      if (!hasMcpConnections) entries = [];
       const hasExpiringOAuthConnection = entries.some(
         ({ connection }) => oauthConnectionNeedsRefresh(connection),
       );
@@ -458,10 +512,10 @@ export const processMessage = inngest.createFunction(
             // Re-read inside the durable step. Another run may have refreshed the
             // connection after the outer query, and the Convex lease below makes
             // refresh-token rotation single-writer across workers.
-            const freshEntries = await convex.query(
+            const freshEntries = policyConnections(policy, await convex.query(
               api.system.getProjectMcpConnections,
               { internalKey, projectId },
-            );
+            ));
 
             return await refreshExpiredOAuthConnections(
               freshEntries.map(({ connection }) => connection),
@@ -509,10 +563,10 @@ export const processMessage = inngest.createFunction(
 
         // Never hand the stale access token from the first query to discovery.
         // A failed terminal refresh is now needs_reauth and is excluded here.
-        entries = await convex.query(api.system.getProjectMcpConnections, {
+        entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
           internalKey,
           projectId,
-        });
+        }));
 
         // A transient refresh failure deliberately keeps the connection active
         // so a later run can retry. It must still be excluded from this run:
@@ -532,14 +586,22 @@ export const processMessage = inngest.createFunction(
               messageId,
             }
           : undefined;
+        const askApproval = mcpContext && createConvexApprovalGate(mcpContext);
+        // A slow answer takes up to 37 Inngest steps, and one reply can ask for many.
+        const countedApprovalGate: typeof askApproval = askApproval && (async (request) => {
+          if (gate.steps() >= MAX_RUN_INNGEST_STEPS) {
+            return { approved: false, reason: "this run is at its step limit, so the user was not asked." };
+          }
+          const decision = await askApproval(request);
+          gate.addSteps(decision.skippedSleeps ?? 0);
+          return decision;
+        });
 
         const built = await buildMcpAgentTools({
           entries,
           // Without a resolvable owner there is nobody to ask, so no gate is
           // passed and destructive tools refuse rather than run unreviewed.
-          approvalGate: mcpContext
-            ? createConvexApprovalGate(mcpContext)
-            : undefined,
+          approvalGate: policyApprovalGate(policy, countedApprovalGate),
           audit: mcpContext ? createConvexAuditSink(mcpContext) : undefined,
           // Redacted values become refs bound to this run, for setEnvVarFromRef.
           storeEnvRefs: mcpOwnerId
@@ -551,6 +613,7 @@ export const processMessage = inngest.createFunction(
 
         mcpTools = built.tools;
         mcpSummaries = built.connectedSummaries;
+        mcpServices = built.connectedServices;
         mcpWarnings.push(...built.warnings);
         mcpBaselines = built.baselinesToRecord;
 
@@ -573,6 +636,22 @@ export const processMessage = inngest.createFunction(
       console.error("[process-message] MCP resolution failed", error);
       mcpWarnings = ["Integrations could not be loaded for this run."];
     }
+
+    const admittedMcpNames = hasMcpConnections
+      ? await step.run("admit-mcp-tool-names", () => planMode ? [] : mcpTools.map((tool) => tool.name))
+      : [];
+    const admittedTools = mcpTools.filter((tool) => admittedMcpNames.includes(tool.name));
+    // Untouched when nothing was left out, and in plan mode (which has no integration tools
+    // at all), so the cached prompt prefix stays the same.
+    if (!planMode && admittedTools.length !== mcpTools.length) {
+      mcpSummaries = mcpServices.flatMap(({ label, toolNames }) => {
+        const names = toolNames.filter((name) => admittedMcpNames.includes(name));
+        const excluded = toolNames.length - names.length;
+        if (excluded > 0) mcpWarnings.push(`${label}: ${excluded} tool(s) were not loaded when this run started, so it cannot use them. The next message can.`);
+        return names.length > 0 ? [`${label}: ${names.join(", ")}`] : [];
+      });
+    }
+    mcpTools = admittedTools;
 
     // Persist newly-trusted baselines so the next run can detect drift. In a step
     // because it is a write with side effects, unlike discovery.
@@ -598,10 +677,10 @@ export const processMessage = inngest.createFunction(
     // tokens go in up-front with their bodies; the message is left as sent.
     const { skills, forced, unavailable } = await step.run("resolve-skills", async () => {
       try {
-        const projectSkills = await convex.query(api.system.getProjectSkills, {
+        const projectSkills = policySkills(policy, await convex.query(api.system.getProjectSkills, {
           internalKey,
           projectId,
-        });
+        }));
         return {
           skills: resolveSkills(projectSkills),
           ...resolveForcedSkills(projectSkills, parseSlashSkills(message)),
@@ -623,13 +702,34 @@ export const processMessage = inngest.createFunction(
       }
     });
 
+    // The project's own AGENTS.md or CLAUDE.md, read each run so an edit counts on
+    // the next one. Non-fatal: the agent can still read the file itself.
+    const repositoryInstructions = await step.run("get-repository-instructions", async () => {
+      try {
+        const { byPath } = indexProjectFiles(await getProjectFiles(internalKey, projectId));
+        for (const path of REPOSITORY_INSTRUCTION_PATHS) {
+          const entry = byPath.get(path)?.file;
+          const file = entry && await getFileByAgentId(internalKey, projectId, entry._id);
+          const section = buildRepositoryInstructionsSection(path, file?.content ?? "");
+          if (section) return section;
+        }
+      } catch (error) {
+        console.error("[process-message] repository instructions failed", error);
+      }
+      return "";
+    });
+
+    // Swarm workers get the same text (see swarmRun).
+    const projectGuidance = buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme) + repositoryInstructions;
+
     // Most stable first, so the cacheable prefix is shared across runs (#295):
-    // base, project instructions, skill index and integrations, then the project tree, forced
+    // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), model, request: swarmRequest(earlierTurns, request), internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
-    const soloFirstBuild = !planMode && swarm.tools.length === 0 && await step.run(
+    // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
+    const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
       "check-first-build",
       () => convex.query(api.projects.conversationNeedsFirstBuildForServer, { internalKey, conversationId }),
     );
@@ -657,10 +757,13 @@ export const processMessage = inngest.createFunction(
         console.error("[env-vars] could not read the project's variable names", error);
         return undefined;
       });
+    // Only Vite projects get scaffoldViteApp, so only their prompt names it. By framework alone:
+    // plan mode shares a build run's prompt prefix, and says itself which tools it has.
+    const basePrompt = app === "vite" ? CODING_AGENT_SYSTEM_PROMPT : CODING_AGENT_PROMPT_NO_SCAFFOLD;
     const systemPrompt = [
-      CODING_AGENT_SYSTEM_PROMPT,
+      basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
-      buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme),
+      projectGuidance,
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
@@ -670,41 +773,64 @@ export const processMessage = inngest.createFunction(
       planMode ? PLAN_MODE_PROMPT : "",
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
+      buildBotSection(policy),
     ].join("");
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
     // for the chat panel's activity block. Each write is its own step, so replays
     // reuse the recorded result instead of writing again, and it never throws:
     // a failed write must not fail the agent run.
-    const recordSteps = (
-      id: string,
+    const writeSteps = async (
       build: (pathOf: (fileId: string) => string | undefined) => AgentStep[],
       withPaths: boolean,
-    ) =>
-      step.run(id, async () => {
-        try {
-          const pathOf = withPaths
-            ? buildPathIndex(
-                await convex.query(api.system.getProjectFiles, {
-                  internalKey,
-                  projectId,
-                }),
-              )
-            : () => undefined;
-          await convex.mutation(api.system.upsertMessageSteps, {
-            internalKey,
-            messageId,
-            steps: build(pathOf),
-          });
-        } catch (error) {
-          console.error("[agent-steps] failed to record steps", error);
-        }
-      });
+      endedTurn?: number,
+    ) => {
+      try {
+        const pathOf = withPaths
+          ? buildPathIndex(
+              await convex.query(api.system.getProjectFiles, {
+                internalKey,
+                projectId,
+              }),
+            )
+          : () => undefined;
+        await convex.mutation(api.system.upsertMessageSteps, {
+          internalKey,
+          messageId,
+          steps: build(pathOf),
+          ...(endedTurn === undefined ? {} : { endedTurn }),
+        });
+      } catch (error) {
+        console.error("[agent-steps] failed to record steps", error);
+      }
+    };
+    const recordSteps = (id: string, ...args: Parameters<typeof writeSteps>) => step.run(id, () => writeSteps(...args));
+
+    // What the user added to this run (ADR 0020), each before the turn that
+    // first read it. Rebuilt on a replay from the memoized turn starts.
+    const steers: { before: number; sentAt: number; message: TextMessage }[] = [];
+    /** Inside a step. A failed read must not fail the run: the next turn reads again from the last one it got. */
+    const readSteers = async () => {
+      try {
+        return await convex.mutation(api.messageQueue.readSteers, {
+          internalKey, messageId, images: runModel.acceptsImages,
+          ...(steers.length ? { after: steers.at(-1)!.sentAt } : {}),
+        });
+      } catch (error) {
+        console.error("[queue] failed to read what was added to the run", error);
+        return [];
+      }
+    };
+    /** This run's turns with those messages in their places. */
+    const withSteers = (history: HistoryMessage[]) => steers.length === 0 ? history : [
+      ...history.flatMap((message, index) => [...steers.filter(({ before }) => before === index).map((steer) => steer.message), message]),
+      ...steers.filter(({ before }) => before >= history.length).map((steer) => steer.message),
+    ];
 
     // Forced skills show in the run block as used, like a loadSkill call.
     if (forced.length > 0) {
@@ -734,7 +860,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             projectId,
             messageId,
-            label: message,
+            label: policy ? policyRequest(policy, "") : message,
           });
         } catch (error) {
           console.error("[checkpoints] failed to snapshot project", error);
@@ -743,7 +869,7 @@ export const processMessage = inngest.createFunction(
     }
 
     const registry = createRegistryCheck();
-    const tools: Tool.Any[] = [
+    const tools: Tool.Any[] = policyTools<Tool.Any>(policy, [
       createListFilesTool({ internalKey, projectId }),
       createReadFilesTool({ projectId, internalKey }),
       createSearchFilesTool({ projectId, internalKey }),
@@ -762,9 +888,10 @@ export const processMessage = inngest.createFunction(
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
+      ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
-    ].map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
+    ], mcpTools).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
     const buildCheckGate = createBuildCheckGate();
@@ -788,27 +915,63 @@ export const processMessage = inngest.createFunction(
 
     // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
-    // The base prompt is the same for every run, so runs share its cache.
-    const codingModel = withPromptCache(runModel.coding(0.3), CODING_AGENT_SYSTEM_PROMPT);
+    // The base prompt is the same for every run on the same framework, so runs share its cache.
+    const uncachedModel = runModel.coding(0.3);
+    const cachedModel = withPromptCache(uncachedModel, basePrompt);
+    // Outermost, so a relayed call is priced like a direct one.
+    const seen = (model: typeof cachedModel) => withRequestSeen(model, (body) => {
+      // The first call finds the shared start of the prompt cached: the tools, then the base prompt.
+      if (cachedModel !== uncachedModel && usageRecords === 0) cachedTokens = textTokens([body.tools, basePrompt]);
+      modelRequest = { body, pricing: runModel.metering.coding };
+    });
+    const codingModel = seen(cachedModel);
+    // The run's own turns may be streamed, never on a user's key. Title, repair and workers never are.
+    const relayUrl = chatRelayUrl();
+    const relay = relayUrl && runModel.platformProvider
+      ? createRelayTurns({ relayUrl, internalKey, messageId, provider: runModel.platformProvider, attempt, maxAttempts })
+      : undefined;
+    const turnModel = relay ? seen(relay.model(cachedModel)) : codingModel;
 
     // Create the coding agent with file tools
     const agentOptions: Parameters<typeof createAgent>[0] = {
       name: "codenaya",
       description: "An expert AI coding assistant",
       system: systemPrompt,
-      model: codingModel,
+      model: turnModel,
       // Plan mode is enforced here, not just asked for in the prompt.
       tools: planMode
         ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name))
         : tools,
       lifecycle: {
-        onStart: async ({ agent, prompt, history }) => {
+        onStart: async ({ agent, prompt, history, network }) => {
+          const turn = network?.state.results.length ?? 0;
+          relay?.startTurn(turn);
+          // The turn before may have ended in words and been sent back: they stay in the chat too.
+          const before = network?.state.results.at(-1);
+          const sentBack = (pathOf?: (fileId: string) => string | undefined) =>
+            before ? wordsSentBack(before, turn - 1, Date.now(), pathOf) : [];
+          const hasWords = sentBack().length > 0;
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
-          await recordSteps("record-turn-start", () => [turnHeartbeat(Date.now())], false);
-          const trimmed = trimFileHistory([...earlierTurns, ...(history ?? [])]);
+          const added = await step.run("record-turn-start", async () => {
+            await writeSteps(
+              (pathOf) => [...sentBack(pathOf), turnHeartbeat(Date.now())],
+              hasWords,
+              hasWords ? turn - 1 : undefined,
+            );
+            // Nobody writes in a bot's chat. The last turn has no tools to act on it: what comes then starts the next run.
+            return policy || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
+          });
+          const turns = history ?? [];
+          // Null in a run whose turn started before there were any.
+          for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
+            const text = withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements);
+            const [message] = withImageParts([{ type: "text", role: "user", content: `${STEER_NOTE}\n\n${text}` }], imageUrls);
+            steers.push({ before: turns.length, sentAt, message: message as TextMessage });
+          }
+          const trimmed = trimFileHistory([...earlierTurns, ...withSteers(turns)]);
           const { stuck } = loopGuard;
-          const summaryNote = creditStopped ? OUT_OF_CREDITS_NOTE : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
+          const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
           const nudge =
             agent.name === SUMMARY_AGENT_NAME
               ? summaryNote
@@ -839,6 +1002,7 @@ export const processMessage = inngest.createFunction(
           };
         },
         onResponse: async ({ agent, result, network }) => {
+          renameInvalidCalls(result.output, [...agent.tools.keys(), ...admittedMcpNames]);
           decodeToolCalls(result.output);
           await recordUsage(result.raw, runModel.metering.coding);
           // The last step must not write without a build check left to run;
@@ -849,64 +1013,19 @@ export const processMessage = inngest.createFunction(
           const calls = result.output.flatMap((m) =>
             m.type === "tool_call" ? m.tools : [],
           );
+          const turn = network?.state.results.length ?? 0;
           const cutOff = hitOutputLimit(result.raw);
           // Inngest's logger skips replays, so each cut-off reply logs once.
           if (cutOff) logger.warn("[agent] reply hit the output limit", { messageId, calls: calls.length });
-          // Raw reasoning can echo tool markup, model tokens and document ids.
-          const reasoning = sanitizeAgentText(modelReasoning(result.raw));
+          const stepsOf = (pathOf?: (fileId: string) => string | undefined) =>
+            stepsFromResponse(result, turn, Date.now(), pathOf);
           if (calls.length === 0) {
             if (cutOff) cutOffNote = true;
-            if (reasoning) {
-              // A run routed back by the build-check gate has two final turns.
-              const turn = network?.state.results.length ?? 0;
-              await recordSteps("record-final-thinking", () => [{
-                id: `thinking-final-${turn}`,
-                kind: "thinking" as const,
-                text: clampStepText(reasoning),
-                status: "done" as const,
-                startedAt: Date.now(),
-              }], false);
-            }
+            // A run routed back by the build-check gate has two final turns.
+            if (stepsOf().length > 0) await recordSteps("record-final-thinking", () => stepsOf(), false);
             return result;
           }
-          // Narration first: it is one line, and must survive the clamp when
-          // the reasoning is long.
-          const thought = clampStepText(
-            [
-              ...result.output.map((m) =>
-                m.type === "text" && m.role === "assistant"
-                  ? typeof m.content === "string"
-                    ? m.content
-                    : m.content.map((c) => c.text).join("")
-                  : "",
-              ),
-              reasoning,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-          );
-          await recordSteps("record-agent-steps", (pathOf) => {
-            const startedAt = Date.now();
-            return [
-              ...(thought
-                ? [{
-                    id: `thinking-${calls[0].id}`,
-                    kind: "thinking" as const,
-                    text: thought,
-                    status: "done" as const,
-                    startedAt,
-                  }]
-                : []),
-              ...calls.map((call) => ({
-                id: call.id,
-                kind: "tool" as const,
-                tool: call.name,
-                targets: describeToolCall(call, pathOf),
-                status: "running" as const,
-                startedAt,
-              })),
-            ];
-          }, true);
+          await recordSteps("record-agent-steps", stepsOf, true, turn);
           // After recording, so the run block still names the files it tried.
           if (cutOff) markCutOffCalls(result.output);
           return result;
@@ -942,19 +1061,19 @@ export const processMessage = inngest.createFunction(
         },
       },
     };
-    const codingAgent = createAgent(agentOptions);
+    const codingAgent = refuseUnknownTools(createAgent(agentOptions), admittedMcpNames);
     // The run's last step: the same agent with tools off, so it ends with a summary.
     const summaryAgent = createAgent({
       ...agentOptions,
       name: SUMMARY_AGENT_NAME,
-      model: withoutToolCalls(codingModel),
+      model: withoutToolCalls(turnModel),
     });
     // Swarm mode's forced turn: the same agent, made to call delegateTasks.
-    const delegateAgent = swarm.catchDelegation(createAgent({
+    const delegateAgent = swarm.catchDelegation(refuseUnknownTools(createAgent({
       ...agentOptions,
       name: SWARM_DELEGATE_AGENT_NAME,
-      model: forceToolCall(codingModel, "delegateTasks"),
-    }));
+      model: forceToolCall(turnModel, "delegateTasks"),
+    }), admittedMcpNames));
 
     const network = createNetwork({
       name: "codenaya-network",
@@ -977,7 +1096,8 @@ export const processMessage = inngest.createFunction(
         }
 
         // callCount, not results: seeded history would count as steps.
-        const lastStep = callCount >= MAX_AGENT_STEPS - 1;
+        const maxSteps = swarm.maxSteps();
+        const lastStep = callCount >= maxSteps - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
 
         // A stuck run has had its summary turn.
         if (loopGuard.stuck) return undefined;
@@ -1002,35 +1122,23 @@ export const processMessage = inngest.createFunction(
         }
         if (lastStep || loopGuard.check(results)) return summaryAgent;
         // Keep the last turns for checking and fixing the build, not more writes.
-        if (callCount >= MAX_AGENT_STEPS - 1 - BUILD_CHECK_RESERVE_STEPS) buildCheckGate.reserve(results);
+        if (
+          callCount >= maxSteps - 1 - BUILD_CHECK_RESERVE_STEPS ||
+          gate.steps() >= MAX_RUN_INNGEST_STEPS - BUILD_CHECK_RESERVE_INNGEST_STEPS
+        ) buildCheckGate.reserve(results);
         return codingAgent;
       }
     });
 
-    // The title runs alongside the coding agent, never before it (#338).
-    // Started here: earlier, Inngest would plan every step in between as a
-    // parallel step, one extra round trip each. It never throws.
-    let titleUsageRecorded = false;
-    const titleDone =
-      conversation.title === DEFAULT_CONVERSATION_TITLE
-        ? gate.run(() => generateConversationTitle({
-            step,
-            runModel,
-            request,
-            recordUsage: (raw) => {
-              titleUsageRecorded = true;
-              return recordUsage(raw, runModel.metering.title, "record-usage-title");
-            },
-            internalKey,
-            conversationId,
-          }))
-        : undefined;
-    // Every way out of the run waits for the title and flushes usage once: a
-    // failed last record has no later one to catch it up. A cancelled run
-    // stops between steps; its per-inference records are its flush.
+    // Its own function, so that no turn waits for it (#338).
+    if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
+      await step.run("request-title", () => requestTitle({ messageId, conversationId, projectId, model: choiceOf(model), request }));
+    }
+    // Every way out of the run flushes usage once: a failed last record has no
+    // later one to catch it up. A cancelled run stops between steps; its
+    // per-inference records are its flush.
     const settleRun = async (id: string) => {
-      await titleDone;
-      if (usageRecords > 0 || titleUsageRecorded) {
+      if (usageRecords > 0) {
         await sendUsage(id);
       }
     };
@@ -1038,23 +1146,21 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      result = await gate.run(() => network.run(
-        starterNote ? `${request}\n\n${starterNote}` : request,
-      ));
+      const runNetwork = () => network.run(starterNote ? `${request}\n\n${starterNote}` : request);
+      result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
-      if (error instanceof AccessUnconfirmedError) {
-        await titleDone;
-        throw error;
-      }
+      if (error instanceof AccessUnconfirmedError) throw error;
       await settleRun("record-usage-on-error");
+      if (gate.replyEnded()) return { success: false, messageId, conversationId };
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content, outcome: "error",
+          internalKey, messageId, content: refusedRunReply(content), outcome: "error",
         }));
         return { success: false, messageId, conversationId };
       }
+      if (isRelayFailure(error)) throw new NonRetriableError(error.message);
       return await endRunOnKeyRejection(error);
     }
 
@@ -1077,7 +1183,7 @@ export const processMessage = inngest.createFunction(
     // Changes that ended on a failed or missing check get a repair here, before
     // the run completes, so it needs no open tab. Its model calls are metered
     // like the run's; cancelling the run stops it between steps.
-    const repairNeeded = !stuck && needsBuildRepair(result.state.results);
+    const repairNeeded = !stuck && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
     if (repairNeeded && outOfCredits()) creditStopped = true;
     const repairBudget = new AbortController();
     // The repair sees only the errors and the files they name, not the chat,
@@ -1085,7 +1191,9 @@ export const processMessage = inngest.createFunction(
     // that fails. When the utility model is the run's model, there is no fallback.
     const modelName = (model: typeof codingModel) => ((model.options ?? {}) as { model?: string }).model;
     const utility = repairNeeded ? runModel.title(0.3) : undefined;
-    const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? utility : undefined;
+    const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? withRequestSeen(utility, (body) => {
+      modelRequest = { body, pricing: runModel.metering.title };
+    }) : undefined;
     const repair = repairNeeded && !outOfCredits()
       ? await gate.run(() => repairBuild({
           messageId,
@@ -1105,10 +1213,11 @@ export const processMessage = inngest.createFunction(
           recordSteps: async (build) => {
             await recordSteps("record-repair-steps", build, false);
           },
-        }))
+        }), callOf)
       : null;
 
     await settleRun("record-usage-final");
+    if (gate.replyEnded()) return { success: false, messageId, conversationId };
 
     // Changes that did not end on a verified build are not a working build.
     const noteBefore = unverifiedBuildNote(result.state.results);
@@ -1121,6 +1230,7 @@ export const processMessage = inngest.createFunction(
     // client sees the flag cleared by the time the run is no longer active.
     // The run that ends it gets the one-time publish / export card (#341).
     const firstBuild =
+      !policy &&
       verified &&
       wroteFiles(result.state.results) &&
       (await step.run("complete-first-build", () =>
@@ -1132,21 +1242,30 @@ export const processMessage = inngest.createFunction(
     // unclosed block must not swallow it.
     const { content: modelReply, suggestions } = splitSuggestions(assistantResponse);
     // A refused repair leaves the build unverified; the reply says why.
-    const stopNote = creditStopped || outOfCredits() ? OUT_OF_CREDITS_REPLY : verified ? undefined : gate.refusal();
+    const limitReached = creditStopped || outOfCredits();
+    const stopNote = limitReached ? limitTexts.reply : verified ? undefined : gate.refusal();
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
 
     // Update the assistant message with the response (this also sets status to completed)
-    await step.run("update-assistant-message", async () => {
-      await convex.mutation(api.system.updateMessageContent, {
+    const messagesWait = await step.run("update-assistant-message", async () => {
+      return await convex.mutation(api.system.updateMessageContent, {
         internalKey,
         messageId,
         content: buildNote && !stuck ? `${reply}\n\n${buildNote}` : reply,
-        ...(stuck ? { stuck } : verified || creditStopped ? {} : { outcome: "error" as const }),
+        // A bot's failures switch it off, so only a build that really failed is one.
+        ...(stuck ? { stuck } : verified || creditStopped || (policy && buildNote !== BUILD_FAILED_NOTE) ? {} : { outcome: "error" as const }),
         ...(suggestions.length ? { suggestions } : {}),
         ...(firstBuild ? { firstBuild: true } : {}),
+        // A loop ended the run before its summary reached the limit, so that stays a failure.
+        ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
+        ...(!verified && !stuck && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
       })
     });
+    if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
+    // Null in a run that ended before there was a queue.
+    if (messagesWait === true) await startNextQueued({ internalKey, projectId, step });
 
     return { success: true, messageId, conversationId };
   }

@@ -3,34 +3,12 @@
 import { formatDuration } from "@/lib/format-duration";
 import { useNow } from "@/hooks/use-now";
 
-import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { useReducedMotion } from "motion/react";
-import {
-  BookOpenIcon,
-  SearchIcon,
-  BrainIcon,
-  CheckCircle2Icon,
-  ChevronRightIcon,
-  CircleAlertIcon,
-  CircleXIcon,
-  FilePenIcon,
-  FilePlus2Icon,
-  FileSymlinkIcon,
-  FileTextIcon,
-  FileDiffIcon,
-  FileX2Icon,
-  FolderPlusIcon,
-  FolderTreeIcon,
-  GlobeIcon,
-  HammerIcon,
-  KeyRoundIcon,
-  PlugIcon,
-  WrenchIcon,
-  UsersIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { ChevronRightIcon } from "lucide-react";
 
-import { Shimmer } from "@/components/ai-elements/shimmer";
+import { MessageResponse } from "@/components/ai-elements/message";
+import { Glyph } from "@/components/glyph/glyph";
+import type { GlyphName } from "@/components/glyph/glyphs";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -42,115 +20,37 @@ import { cn } from "@/lib/utils";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import {
   type AgentStep,
-  BUILD_VERIFIED,
   FILE_WRITE_TOOLS,
-  STALLED_RUN_MS,
-  TURN_HEARTBEAT_ID,
+  closeOpenSteps,
   fixedBuildErrors,
-  lastRunActivity,
   previewErrorsNote,
   runWaitHint,
   runWrittenPaths,
 } from "../agent-steps";
 import { useRunChanges } from "../hooks/use-checkpoints";
-import { LineDelta, RunDiffDialog, totalDelta } from "./run-diff-dialog";
+import { useLiveText } from "../hooks/use-conversations";
+import { useReconnecting } from "../hooks/use-reconnecting";
+import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
+import { RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
-import { LoaderGrid } from "./run-loader";
 
-interface ToolMeta {
-  icon: LucideIcon;
-  running: string;
-  done: string;
-  /** Consecutive finished calls collapse into one row. */
-  mergeable?: boolean;
-}
+export { liveStepLabel } from "../run-rows";
 
-const TOOL_META: Record<string, ToolMeta> = {
-  searchFiles: { icon: SearchIcon, running: "Searching for", done: "Searched for" },
-  readFiles: { icon: FileTextIcon, running: "Reading", done: "Read", mergeable: true },
-  listFiles: { icon: FolderTreeIcon, running: "Listing files", done: "Listed files", mergeable: true },
-  writeFiles: { icon: FilePlus2Icon, running: "Writing", done: "Wrote" },
-  createFiles: { icon: FilePlus2Icon, running: "Creating", done: "Created" },
-  createFolder: { icon: FolderPlusIcon, running: "Creating folder", done: "Created folder" },
-  scaffoldViteApp: { icon: FolderPlusIcon, running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
-  updateFile: { icon: FilePenIcon, running: "Editing", done: "Edited" },
-  editFile: { icon: FilePenIcon, running: "Editing", done: "Edited" },
-  renameFile: { icon: FileSymlinkIcon, running: "Renaming", done: "Renamed" },
-  deleteFiles: { icon: FileX2Icon, running: "Deleting", done: "Deleted" },
-  scrapeUrls: { icon: GlobeIcon, running: "Fetching", done: "Fetched" },
-  // Removed tool, kept so older runs still render; their steps record the key only.
-  setEnvVar: { icon: KeyRoundIcon, running: "Setting env", done: "Set env" },
-  setEnvVarFromRef: { icon: KeyRoundIcon, running: "Setting env", done: "Set env" },
-  loadSkill: { icon: BookOpenIcon, running: "Loading skill", done: "Used skill" },
-  delegateTasks: { icon: UsersIcon, running: "Delegating", done: "Delegated" },
-  checkBuild: { icon: HammerIcon, running: "Checking build", done: "Checked build" },
-};
+/**
+ * The agent speaks from a margin: a glyph stands there for what is done, failed or live,
+ * and the words stand clear of it. `MARGIN` makes the room, `MarkGlyph` fills it.
+ */
+export const MARGIN = "pl-10";
 
-const toolMeta = (tool = ""): ToolMeta => {
-  if (TOOL_META[tool]) return TOOL_META[tool];
-  if (tool.includes("__")) {
-    const provider = tool.slice(0, tool.indexOf("__"));
-    return { icon: PlugIcon, running: `Calling ${provider}`, done: `Called ${provider}` };
-  }
-  return { icon: WrenchIcon, running: `Running ${tool}`, done: `Ran ${tool}` };
-};
+const MarkGlyph = ({ name, animate, className }: { name: GlyphName; animate?: boolean; className?: string }) => (
+  <Glyph name={name} size={25} animate={animate} className={cn("absolute top-0 -left-10", className)} />
+);
 
-const basename = (path: string) => path.split("/").pop() || path;
-
-/** A row as rendered: one step, or several merged finished reads/lists. */
-interface Row {
-  key: string;
-  step: AgentStep;
-  targets: string[];
-}
-
-const toRows = (steps: AgentStep[]): Row[] => {
-  const rows: Row[] = [];
-  for (const step of steps) {
-    // Bookkeeping for the stall clock, not something the agent did.
-    if (step.id === TURN_HEARTBEAT_ID) continue;
-    const previous = rows.at(-1);
-    const merge =
-      previous &&
-      previous.step.kind === step.kind &&
-      (step.kind === "thinking" ||
-        (previous.step.tool === step.tool &&
-          toolMeta(step.tool).mergeable &&
-          previous.step.status === "done" &&
-          step.status === "done"));
-    if (merge) {
-      previous.targets = [...previous.targets, ...(step.targets ?? [])];
-      if (step.kind === "thinking") {
-        previous.step = {
-          ...previous.step,
-          text: [previous.step.text, step.text].filter(Boolean).join("\n\n"),
-          endedAt: step.endedAt ?? previous.step.endedAt,
-        };
-      }
-      continue;
-    }
-    rows.push({ key: step.id, step, targets: step.targets ?? [] });
-  }
-  return rows;
-};
-
-const rowLabel = (row: Row, live: boolean) => {
-  const meta = toolMeta(row.step.tool);
-  // A passing check records what it verified ("Static checks passed").
-  const verb = live ? meta.running : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
-  if (row.step.tool === "delegateTasks") {
-    const count = row.targets.length;
-    return `${verb} ${count} ${count === 1 ? "task" : "tasks"}`;
-  }
-  // "Read 4 files" reads better than four chips with no count.
-  if (row.step.tool === "readFiles" && row.targets.length > 1) {
-    return `${verb} ${row.targets.length} files`;
-  }
-  return verb;
-};
+const liveGlyph = (tool = ""): GlyphName =>
+  FILE_WRITE_TOOLS.has(tool) ? "writing" : tool === "readFiles" || tool === "listFiles" || tool === "searchFiles" ? "reading" : tool ? "running" : "thinking";
 
 /** Shared by every file chip so run logs, swarm rows and changed files read alike. */
-const CHIP = "inline-flex min-w-0 items-center rounded-[6px] bg-muted/60 text-[11.5px] text-foreground/90 shadow-[inset_0_0_0_1px_var(--border)]";
+const CHIP = "inline-flex h-6 min-w-0 items-center rounded-[6px] bg-muted px-2 text-xs";
 
 interface FileChipProps {
   path: string;
@@ -164,7 +64,6 @@ interface FileChipProps {
 export const FileChip = ({ path, onOpen, label = false, full = false }: FileChipProps) => {
   const className = cn(
     CHIP,
-    "h-5.5 px-1.5",
     full ? "max-w-full" : "max-w-[55%] @sm:max-w-[60%]",
     label ? "font-sans" : "font-mono",
   );
@@ -174,7 +73,7 @@ export const FileChip = ({ path, onOpen, label = false, full = false }: FileChip
       type="button"
       title={path}
       onClick={() => onOpen(path)}
-      className={cn(className, "transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none")}
+      className={cn(className, "transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none")}
     >
       {name}
     </button>
@@ -197,7 +96,7 @@ const Targets = ({
   row,
   onOpenFile,
 }: {
-  row: Row;
+  row: StepLine;
   onOpenFile?: (path: string) => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -225,7 +124,7 @@ const Targets = ({
         <button
           type="button"
           onClick={() => setExpanded(true)}
-          className="h-5.5 rounded-[6px] px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="h-6 rounded-[6px] px-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           +{more} more
         </button>
@@ -234,27 +133,27 @@ const Targets = ({
   );
 };
 
-/** Icon on the timeline rule: opaque so the rule stops at it, hover included. */
-const RULE_ICON =
-  "relative z-10 size-3.5 shrink-0 bg-card text-muted-foreground transition-colors duration-150 group-hover/step:bg-[color-mix(in_srgb,var(--accent)_40%,var(--card))] motion-reduce:transition-none";
+/** A quiet line of finished work that unfolds. */
+const STEP_LINE = "flex min-h-6.5 max-w-full items-center gap-1.5 rounded-sm text-left text-[13.5px] text-muted-foreground max-md:min-h-11";
+const STEP_BUTTON = cn(STEP_LINE, "group/step w-full outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none");
+const STEP_CHEVRON = "size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none";
 
-const ThinkingRow = ({ step }: { step: AgentStep }) => {
+const ThinkingRow = ({ step, onOpenChange }: { step: AgentStep; onOpenChange?: (open: boolean) => void }) => {
   const [expanded, setExpanded] = useState(false);
   const text = step.text ?? "";
   return (
-    <Collapsible>
-      <CollapsibleTrigger className="group/step flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-foreground/80 outline-none transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none">
-        <BrainIcon className={RULE_ICON} />
+    <Collapsible onOpenChange={onOpenChange}>
+      <CollapsibleTrigger className={STEP_BUTTON}>
         <span>
           {step.endedAt ? `Thought for ${formatDuration(step.endedAt - step.startedAt)}` : "Thought"}
         </span>
-        <ChevronRightIcon className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[state=open]/step:rotate-90 motion-reduce:transition-none" />
+        <ChevronRightIcon className={cn(STEP_CHEVRON, "group-data-[state=open]/step:rotate-90")} />
       </CollapsibleTrigger>
       <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
-        <div className="mb-1 ml-7 border-l border-border pl-3">
+        <div className="my-1 border-l border-border pl-3">
           <p
             className={cn(
-              "whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-muted-foreground",
+              "whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted-foreground",
               !expanded && "line-clamp-10",
             )}
           >
@@ -281,11 +180,107 @@ const staggerDelay = (index: number, step: number) => `${Math.min(index, 5) * st
 
 const StepRow = ({
   row,
+  live = false,
+  onOpenFile,
+  onOpenChange,
+}: {
+  row: StepLine;
+  /** The step is still running. */
+  live?: boolean;
+  onOpenFile?: (path: string) => void;
+  /** The user opened or closed the row's reasoning. */
+  onOpenChange?: (open: boolean) => void;
+}) => {
+  const [errorExpanded, setErrorExpanded] = useState(false);
+
+  if (row.step.kind === "thinking") return <ThinkingRow step={row.step} onOpenChange={onOpenChange} />;
+  const failed = failedStep(row.step);
+  const marked = live || failed;
+  return (
+    <div className={cn("relative", marked && "my-5.5 first:mt-0 last:mb-0")}>
+      {live && <MarkGlyph name={liveGlyph(row.step.tool)} animate className="text-brand-text" />}
+      {failed && <MarkGlyph name="failed" className="text-destructive" />}
+      <div
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1",
+          marked ? "min-h-6.25 text-sm font-semibold" : "min-h-6.5 py-px text-[13.5px] text-muted-foreground",
+          live && "text-brand-text",
+          failed && "text-destructive",
+        )}
+      >
+        <span className="shrink-0">{lineLabel(row, live)}</span>
+        <Targets row={row} onOpenFile={onOpenFile} />
+      </div>
+      {failed && row.step.error && (
+        // A button so touch and keyboard users can expand the full error;
+        // `title` stays for mouse users.
+        <button
+          type="button"
+          aria-expanded={errorExpanded}
+          onClick={() => setErrorExpanded((expanded) => !expanded)}
+          title={row.step.error}
+          className="mt-1.25 block w-full rounded-sm bg-destructive-surface px-2.75 py-2.25 text-left font-mono text-xs/[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !errorExpanded && "line-clamp-3")}>{row.step.error}</span>
+        </button>
+      )}
+    </div>
+  );
+};
+
+/**
+ * A stretch of work: one summary line that unfolds to its steps. Failed steps
+ * stay in view when it is folded. Folded while the run goes; in an ended run,
+ * which is folded as a whole, one click shows every step.
+ */
+const WorkRow = ({
+  lines,
+  summary,
+  duration,
+  live,
+  onOpenFile,
+}: {
+  lines: StepLine[];
+  summary: string;
+  duration: string;
+  live: boolean;
+  onOpenFile?: (path: string) => void;
+}) => {
+  const [open, setOpen] = useState(!live);
+  const single = lines.length === 1;
+  return (
+    <>
+      {!single && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className={STEP_BUTTON}
+        >
+          <span className="min-w-0">{summary}</span>
+          <ChevronRightIcon className={cn(STEP_CHEVRON, open && "rotate-90")} />{" "}
+          <span className="ml-auto shrink-0 text-[13px] tabular-nums">{duration}</span>
+        </button>
+      )}
+      {lines
+        .filter((line) => single || open || failedStep(line.step))
+        .map((line) => (
+          // Reasoning opened while it is alone stays in view when the next step makes a fold of the two.
+          <StepRow key={line.key} row={line} onOpenFile={onOpenFile} onOpenChange={single ? setOpen : undefined} />
+        ))}
+    </>
+  );
+};
+
+const RunRowView = ({
+  row,
+  added,
   live,
   entryIndex,
   onOpenFile,
 }: {
-  row: Row;
+  row: RunRow;
+  added?: AddedMessage[];
   live: boolean;
   /** Position within the batch of rows that just arrived; unset for rows
    *  already there when the run mounted (history never re-animates). */
@@ -296,133 +291,50 @@ const StepRow = ({
   const [entry] = useState<CSSProperties | undefined>(() =>
     entryIndex === undefined ? undefined : { animationDelay: staggerDelay(entryIndex, 60) },
   );
-  const entryClass = entry && "animate-fade-up motion-reduce:animate-none";
-  const [errorExpanded, setErrorExpanded] = useState(false);
-
-  if (row.step.kind === "thinking") {
-    return row.step.text ? (
-      <div className={cn(entryClass)} style={entry}>
-        <ThinkingRow step={row.step} />
-      </div>
-    ) : null;
-  }
-  const { icon: Icon } = toolMeta(row.step.tool);
-  const running = live && row.step.status === "running";
-  const failed = row.step.status === "error";
-  const verified = row.step.tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   return (
-    <div className={cn(entryClass)} style={entry}>
-      {/* Icon column + label column: chips wrap under the label, clear of
-          the icon column and the timeline rule drawn through it. */}
-      <div
-        className={cn(
-          "group/step flex min-h-7 min-w-0 items-start gap-2 rounded-md px-1.5 py-1 text-[13px] text-foreground/80 transition-colors duration-150 hover:bg-accent/40 motion-reduce:transition-none",
-          failed && "text-destructive",
-        )}
-      >
-        <Icon className={cn(RULE_ICON, "mt-[3px]", failed && "text-destructive")} />
-        <div className="flex min-h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="shrink-0">{rowLabel(row, running)}</span>
-          <Targets row={row} onOpenFile={onOpenFile} />
-        </div>
-        {running && (
-          <span
-            aria-hidden
-            className="mt-1 size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-border border-t-foreground/70 motion-reduce:animate-none"
-          />
-        )}
-        {failed && <CircleXIcon className="mt-[3px] size-3.5 shrink-0 text-destructive" />}
-        {verified && <CheckCircle2Icon className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" />}
-      </div>
-      {failed && row.step.error && (
-        // A button so touch and keyboard users can expand the full error;
-        // `title` stays for mouse users.
-        <button
-          type="button"
-          aria-expanded={errorExpanded}
-          onClick={() => setErrorExpanded((expanded) => !expanded)}
-          title={row.step.error}
-          className={cn(
-            "block w-full rounded-sm pb-1 pl-7 text-left text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
-            errorExpanded ? "whitespace-pre-wrap break-words" : "truncate",
-          )}
-        >
-          {row.step.error}
-        </button>
+    <div
+      className={cn(
+        // Words start a new thought; the work they announce follows close.
+        (row.kind === "words" || row.kind === "added") && "mt-5.5 mb-1.5 first:mt-0 last:mb-0",
+        entry && "animate-fade-up motion-reduce:animate-none",
       )}
+      style={entry}
+    >
+      {row.kind === "words" ? (
+        <MessageResponse className="chat-prose">{row.text}</MessageResponse>
+      ) : row.kind === "added" ? (
+        added?.find(({ id }) => id === row.key)?.node
+      ) : row.kind === "work" ? (
+        <WorkRow lines={row.lines} summary={row.summary} duration={row.duration} live={live} onOpenFile={onOpenFile} />
+      ) : row.line ? (
+        <StepRow row={row.line} live onOpenFile={onOpenFile} />
+      ) : null}
     </div>
   );
 };
 
-/** Shared timeline for expanded swarm rows, without another run header. */
+/** The log of expanded swarm rows, without another run header. */
 export const AgentRunLog = ({
   steps,
   live,
+  failed,
   onOpenFile,
 }: {
   steps: AgentStep[];
   live: boolean;
+  /** The task failed, so a step it left open failed too. */
+  failed?: boolean;
   onOpenFile?: (path: string) => void;
 }) => (
-  <div className="relative before:absolute before:inset-y-1 before:left-[12.5px] before:w-px before:bg-border">
-    {toRows(steps).map((row) => (
-      <StepRow key={row.key} row={row} live={live} onOpenFile={onOpenFile} />
+  <div className={MARGIN}>
+    {rows({ steps, failed }, live).map((row) => (
+      <RunRowView key={row.key} row={row} live={live} onOpenFile={onOpenFile} />
     ))}
   </div>
 );
 
-/** What a live run is doing right now, e.g. "Creating page.tsx…". */
-export const liveStepLabel = (steps: AgentStep[]) => {
-  const current = [...toRows(steps)].reverse().find((row) => row.step.status === "running");
-  return current
-    ? `${rowLabel(current, true)}${current.targets[0] ? ` ${basename(current.targets[0])}` : ""}…`
-    : "Thinking…";
-};
-
-interface RunProgress {
-  status?: "processing" | "completed" | "cancelled";
-  _creationTime: number;
-  steps?: AgentStep[];
-}
-
-/**
- * True once a processing run has gone `STALLED_RUN_MS` without progress: it
- * most likely died without reporting back. Wakes once at the deadline rather
- * than ticking, and resets when a new step arrives.
- */
-export const useRunStalled = (run: RunProgress | undefined) => {
-  const deadline =
-    run?.status === "processing"
-      ? lastRunActivity(run._creationTime, run.steps ?? []) + STALLED_RUN_MS
-      : undefined;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (deadline === undefined) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, deadline - Date.now()));
-    return () => clearTimeout(timer);
-  }, [deadline]);
-  return deadline !== undefined && now >= deadline;
-};
-
-const LIVE_ROWS = 4;
-
 /** Changed-file chips shown before the rest collapse into "+N more". */
 const CHANGED_LIMIT = 4;
-
-/** Files a run created, edited or renamed into, in the order first written. */
-const changedFiles = (toolSteps: AgentStep[]) => [
-  ...new Set(
-    toolSteps
-      .filter((step) => step.status === "done" && FILE_WRITE_TOOLS.has(step.tool ?? ""))
-      .flatMap((step) =>
-        step.tool === "deleteFiles"
-          ? []
-          : step.tool === "renameFile"
-            ? (step.targets ?? []).slice(1)
-            : (step.targets ?? []),
-      ),
-  ),
-];
 
 /**
  * What a finished run wrote, one chip per file. `animate` pops the chips in
@@ -435,6 +347,7 @@ const ChangedFiles = ({
   delta,
   onReview,
   note,
+  outcome,
 }: {
   paths: string[];
   animate: boolean;
@@ -445,71 +358,81 @@ const ChangedFiles = ({
   onReview?: () => void;
   /** Why the run has no diff to review. */
   note?: string;
+  /** What the run came to, in a word. */
+  outcome?: ReactNode;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const visible = expanded ? paths : paths.slice(0, CHANGED_LIMIT);
   const more = paths.length - visible.length;
   return (
-    <div
-      data-slot="changed-files"
-      className="flex flex-wrap gap-1.5 border-t border-border px-3 py-2"
-    >
-      {visible.map((path, index) => (
-        <button
-          key={path}
-          type="button"
-          title={path}
-          disabled={!onOpenFile}
-          onClick={() => onOpenFile?.(path)}
-          className={cn(
-            CHIP,
-            "h-7 max-w-full px-2 font-mono transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:hover:bg-muted/60 motion-reduce:transition-none",
-            animate &&
-              "animate-in fade-in-0 zoom-in-95 fill-mode-both duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none",
+    <>
+      {paths.length > 0 && (
+        <div data-slot="changed-files" className="mt-2.25 flex flex-wrap gap-1.5">
+          {visible.map((path, index) => (
+            <button
+              key={path}
+              type="button"
+              title={path}
+              disabled={!onOpenFile}
+              onClick={() => onOpenFile?.(path)}
+              className={cn(
+                CHIP,
+                "max-w-full font-mono transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:hover:bg-muted motion-reduce:transition-none",
+                animate &&
+                  "animate-in fade-in-0 zoom-in-95 fill-mode-both duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none",
+              )}
+              style={animate ? { animationDelay: staggerDelay(index, 80) } : undefined}
+            >
+              <span className="truncate">{basename(path)}</span>
+            </button>
+          ))}
+          {more > 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="h-6 rounded-[6px] px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              +{more} more
+            </button>
           )}
-          style={animate ? { animationDelay: staggerDelay(index, 80) } : undefined}
-        >
-          <span className="truncate">{basename(path)}</span>
-        </button>
-      ))}
-      {more > 0 && (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="h-7 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-        >
-          +{more} more
-        </button>
+        </div>
       )}
-      {onReview && (
-        <button
-          type="button"
-          onClick={onReview}
-          className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none"
-        >
-          <FileDiffIcon className="size-3.5" />
-          Review changes
-          {delta && <LineDelta change={{ binary: false, tooLarge: false, ...delta }} />}
-        </button>
-      )}
-      {note && (
-        <span className="ml-auto inline-flex h-7 items-center text-[11.5px] text-muted-foreground">
-          {note}
-        </span>
-      )}
-    </div>
+      <div className="mt-2.25 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]/[19px] text-muted-foreground empty:hidden">
+        {onReview && (
+          <button
+            type="button"
+            onClick={onReview}
+            className="group/review relative inline-flex items-baseline gap-1.75 rounded-sm font-medium text-brand-text outline-none after:absolute after:inset-x-0 after:-top-2 after:-bottom-4.25 focus-visible:ring-2 focus-visible:ring-ring md:after:hidden"
+          >
+            <span className="group-hover/review:underline">Review changes</span>{" "}
+            {delta && <span className="font-mono text-xs tabular-nums">+{delta.additions} −{delta.deletions}</span>}
+          </button>
+        )}
+        {note && <span>{note}</span>}
+        {outcome}
+      </div>
+    </>
   );
 };
 
+/** A message the user added to the run, and when the agent read it. */
+export interface AddedMessage {
+  id: string;
+  at: number;
+  node: ReactNode;
+}
+
 interface AgentRunProps {
   steps: AgentStep[];
+  /** Oldest first. In their places while the run is open, under its summary when it is folded. */
+  added?: AddedMessage[];
   status: "processing" | "completed" | "cancelled";
   startedAt: number;
   completedAt?: number;
   /** "Provider · model" the run used, when recorded. */
   model?: string;
-  /** Processing, but silent for too long (see `useRunStalled`). */
-  stalled?: boolean;
+  /** The run failed rather than answering, so a step it left open failed too. */
+  failed?: boolean;
   onOpenFile?: (path: string) => void;
   /**
    * What the open preview reports, for the latest run only (#223). `sending`:
@@ -521,39 +444,63 @@ interface AgentRunProps {
    * Null once it was pruned; undefined while checkpoints load.
    */
   checkpointId?: Id<"checkpoints"> | null;
-  onStopAndUndo?: () => void;
-  stoppingAndUndoing?: boolean;
+  /** What the run came to, in a word, beside "Review changes". */
+  outcome?: ReactNode;
   /** An agent run is in progress, so files can't be reverted. */
   revertDisabled?: boolean;
   /** The run's message, for its cost once it finishes (#526). */
   messageId?: Id<"messages">;
+  /** With `messageId`, says when a live run is writing its text. */
+  projectId?: Id<"projects">;
 }
+
+/**
+ * What a live run is doing. Apart from the card, so text being written, which
+ * changes several times a second, re-renders only this.
+ */
+const LiveLabel = ({
+  line,
+  reply,
+}: {
+  line: StepLine | null;
+  reply: { projectId: Id<"projects">; messageId: Id<"messages"> } | null;
+}) => {
+  const writing = Boolean(useLiveText(line ? null : reply)?.text);
+  return (
+    <span className="min-w-0 truncate">
+      {/* The glyph beside it moves; the dots would say the same again. */}
+      {line ? currentLabel(line).replace(/…$/, "") : writing ? "Writing…" : currentLabel(line)}
+    </span>
+  );
+};
 
 /**
  * One assistant turn's agent activity: a single collapsible block, live while
  * the run is going and collapsed to a one-line summary once it finishes.
  */
 export const AgentRun = ({
-  steps,
+  steps: recordedSteps,
+  added = [],
   status,
   startedAt,
   completedAt,
   model,
-  stalled = false,
+  failed = false,
   onOpenFile,
   previewErrors,
   checkpointId,
-  onStopAndUndo,
-  stoppingAndUndoing,
+  outcome,
   revertDisabled = false,
   messageId,
+  projectId,
 }: AgentRunProps) => {
-  const live = status === "processing" && !stalled;
+  const live = status === "processing";
+  // Replies stored before endings closed their steps can still have open ones.
+  const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, failed);
   const [open, setOpen] = useState(live);
-  const [showAll, setShowAll] = useState(false);
   const toggled = useRef(false);
   const now = useNow(live);
-  const reduceMotion = useReducedMotion();
+  const reconnecting = useReconnecting(live);
   // Mounted mid-run: it settles in front of the user, so the summary and
   // changed files animate in. A finished run loaded from history doesn't.
   const [startedLive] = useState(live);
@@ -561,29 +508,28 @@ export const AgentRun = ({
   // Collapse shortly after the run ends, unless the user took control.
   useEffect(() => {
     if (live || toggled.current) return;
-    const timer = setTimeout(() => setOpen(false), 600);
+    const timer = setTimeout(() => {
+      if (!toggled.current) setOpen(false);
+    }, 600);
     return () => clearTimeout(timer);
   }, [live]);
 
-  const rows = toRows(steps);
+  const all = rows({ steps, added }, live);
+  // The header shows the current step.
+  const current = all.find((row) => row.kind === "current");
+  const list = all.filter((row) => row !== current);
   // Rows that arrived since the last update form a batch that fades up with a
   // stagger. Rows already there on mount (history) are never animated.
-  const [batch, setBatch] = useState({ count: rows.length, start: rows.length });
-  if (rows.length !== batch.count) {
-    setBatch({ count: rows.length, start: Math.min(batch.count, rows.length) });
+  const [batch, setBatch] = useState({ count: list.length, start: list.length });
+  if (list.length !== batch.count) {
+    setBatch({ count: list.length, start: Math.min(batch.count, list.length) });
   }
   const toolSteps = steps.filter((step) => step.kind === "tool");
   // Failed checks the agent later fixed are reported as a fixed build, not as errors.
   const fixed = fixedBuildErrors(toolSteps);
-  const errors = toolSteps.filter((step) => step.status === "error").length - fixed;
-  const changed = new Set(
-    toolSteps
-      .filter((step) => FILE_WRITE_TOOLS.has(step.tool ?? "") && step.status === "done")
-      .map((step) => step.targets?.[0])
-      .filter(Boolean),
-  ).size;
+  const errors =
+    toolSteps.filter(failedStep).length - fixed;
   const endedAt = completedAt ?? toolSteps.at(-1)?.endedAt;
-  const hidden = live && !showAll ? Math.max(0, rows.length - LIVE_ROWS) : 0;
   const written = status === "completed" ? changedFiles(toolSteps) : [];
   // Deletes count here though they have no chip, so a delete-only run can be reviewed.
   const wrote = status === "completed" && runWrittenPaths(toolSteps).length > 0;
@@ -591,25 +537,25 @@ export const AgentRun = ({
   const result = useRunChanges(wrote ? checkpointId : null);
   const changes = result instanceof Error ? undefined : result;
   const delta = changes ? totalDelta(changes) : undefined;
-  const filesChanged = changes?.length ?? changed;
+  const filesChanged = changes?.length ?? changedCount(toolSteps);
   const settle =
     startedLive && "animate-in fade-in-0 duration-300 motion-reduce:animate-none";
 
-  const liveLabel = liveStepLabel(steps);
   // A run that ended on a broken preview doesn't get the success state.
-  const previewNote = previewErrorsNote(status, stalled, previewErrors?.count ?? 0);
-  const hint = live ? runWaitHint({ startedAt, steps, now }) : undefined;
+  const previewNote = previewErrorsNote(status, previewErrors?.count ?? 0);
+  // Offline, the steps are as old as the connection: they say nothing about the run.
+  const hint = live && !reconnecting ? runWaitHint({ startedAt, steps, now }) : undefined;
 
+  const plural = (count: number, one: string) => count > 0 && `${count} ${one}${count === 1 ? "" : "s"}`;
+  const stepCount = plural(toolSteps.length, "step") || "0 steps";
   const summary = [
-    `${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`,
-    filesChanged > 0 &&
-      `${filesChanged} ${filesChanged === 1 ? "file" : "files"} changed` +
-        (delta ? ` +${delta.additions} −${delta.deletions}` : ""),
-    fixed > 0 && "Fixed the build",
-    model,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    plural(filesChanged, "file"),
+    plural(commandCount(toolSteps), "command"),
+    fixed > 0 && "fixed the build",
+  ].filter(Boolean).join(", ") || stepCount;
+  const broken = errors > 0 || failed || Boolean(previewNote);
+  // How long the current step has gone on; between steps, since the last one ended.
+  const since = current?.line?.step.startedAt ?? steps.findLast((step) => step.endedAt)?.endedAt ?? startedAt;
 
   return (
     <Collapsible
@@ -618,96 +564,84 @@ export const AgentRun = ({
         toggled.current = true;
         setOpen(next);
       }}
-      data-run-status={live ? "running" : stalled ? "stalled" : status}
-      className="@container w-full overflow-hidden rounded-xl border border-border bg-card/60"
+      data-run-status={live ? "running" : status}
+      className="@container flex w-full flex-col"
     >
-      <div className="flex items-center">
+      {/* A live run reads downwards, so what it does now stands under its steps. */}
+      <div className={cn("relative flex items-center gap-2", live && "order-1", live && open && list.length > 0 && "mt-5.5")}>
+        {live ? (
+          <MarkGlyph name={reconnecting ? "waiting" : liveGlyph(current?.line?.step.tool)} animate className="text-brand-text" />
+        ) : (
+          <MarkGlyph
+            name={status === "cancelled" ? "stopped" : broken ? "failed" : "done"}
+            animate={startedLive}
+            className={status === "cancelled" ? "text-muted-foreground" : broken ? "text-destructive" : "text-success"}
+          />
+        )}
         <CollapsibleTrigger
-          disabled={rows.length === 0}
-          className="group/run flex h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left text-[13px] outline-none transition-colors duration-100 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 disabled:cursor-default disabled:hover:bg-transparent"
+          disabled={list.length === 0}
+          className={cn(
+            "group/run relative flex min-h-6.25 min-w-0 items-baseline gap-1.75 rounded-sm text-left text-sm/[25px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
+            // A finger needs more than the line is high.
+            "after:absolute after:inset-x-0 after:-inset-y-2.5 md:after:hidden",
+            live && "flex-1 text-brand-text",
+          )}
         >
           {live ? (
             <>
-              <LoaderGrid />
-              {reduceMotion ? (
-                <span className="min-w-0 truncate text-muted-foreground">{liveLabel}</span>
+              {reconnecting ? (
+                <span className="min-w-0 truncate">Reconnecting…</span>
               ) : (
-                <Shimmer as="span" duration={1.4} className="min-w-0 truncate">
-                  {liveLabel}
-                </Shimmer>
-              )}
-              <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                {model && (
-                  <span className="hidden max-w-48 truncate @sm:inline" title={model}>
-                    {model} ·
-                  </span>
-                )}
-                <span className="font-mono tabular-nums">{formatDuration(now - startedAt)}</span>
+                <LiveLabel
+                  line={current?.line ?? null}
+                  reply={projectId && messageId ? { projectId, messageId } : null}
+                />
+              )}{" "}
+              <span className="ml-auto shrink-0 text-[13px] font-normal text-muted-foreground tabular-nums">
+                {formatDuration(now - since)}
               </span>
             </>
           ) : (
             <>
-              {errors > 0 || stalled || status === "cancelled" || previewNote ? (
-                <CircleAlertIcon
-                  className={cn(
-                    "size-3.5 shrink-0",
-                    errors > 0 || stalled || previewNote ? "text-destructive" : "text-muted-foreground",
-                    settle,
-                  )}
-                />
-              ) : (
-                <CheckCircle2Icon className={cn("size-3.5 shrink-0 text-muted-foreground", settle)} />
-              )}
-              <span className={cn("shrink-0 text-foreground/80", settle)}>
-                {stalled
-                  ? "Stopped responding"
+              <span className={cn("shrink-0", settle)}>
+                {status === "cancelled"
+                  ? `Stopped after ${stepCount}`
+                  : failed
+                  ? `Failed${endedAt ? ` after ${formatDuration(endedAt - startedAt)}` : ""}`
                   : previewNote
                   ? "Finished"
-                  : status === "cancelled"
-                  ? `Stopped after ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
                   : endedAt
                     ? `Worked for ${formatDuration(endedAt - startedAt)}`
                     : "Worked"}
-              </span>
+              </span>{" "}
               {status !== "cancelled" && (
-                <span className={cn("min-w-0 truncate text-muted-foreground", settle)} title={summary}>
-                  · {summary}
+                <span className={cn("min-w-0 truncate text-[13px] font-normal text-muted-foreground", settle)} title={summary}>
+                  {summary}
                 </span>
               )}
-              {messageId && status !== "processing" && <RunCost messageId={messageId} />}
               {/* Outside the truncating summary, so the summary is cut first and
                   the only text signal that a step failed stays visible (#264). */}
               {errors > 0 && (
-                <span className={cn("shrink-0 text-destructive", settle)}>
+                <span className={cn("shrink-0 text-[13px] font-normal text-destructive", settle)}>
                   · {errors} {errors === 1 ? "error" : "errors"}
                 </span>
               )}
               {previewNote && (
-                <span className={cn("shrink-0 text-destructive", settle)}>· {previewNote}</span>
+                <span className={cn("shrink-0 text-[13px] font-normal text-destructive", settle)}>· {previewNote}</span>
               )}
-              <ChevronRightIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/run:rotate-90 motion-reduce:transition-none" />
+              {list.length > 0 && (
+                <ChevronRightIcon className="size-3.5 shrink-0 self-center text-muted-foreground transition-transform duration-200 group-hover/run:text-foreground group-data-[state=open]/run:rotate-90 motion-reduce:transition-none" />
+              )}
             </>
           )}
         </CollapsibleTrigger>
-        {status === "processing" && checkpointId && onStopAndUndo && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="mr-1.5 h-7 shrink-0 px-2 text-xs"
-            disabled={stoppingAndUndoing}
-            onClick={onStopAndUndo}
-          >
-            {stoppingAndUndoing ? "Restoring…" : "Stop & undo"}
-          </Button>
-        )}
         {/* Beside the trigger: a button can't sit inside another button. */}
         {previewNote && previewErrors?.fix && (
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="mr-1.5 h-6 shrink-0 px-2 text-xs"
+            className="h-7 shrink-0 rounded-sm px-2.5 text-xs max-md:h-9"
             aria-label="Fix preview errors"
             disabled={previewErrors.sending}
             onClick={previewErrors.fix}
@@ -718,57 +652,65 @@ export const AgentRun = ({
       </div>
       {/* A quiet run says so honestly instead of looking frozen (#478). The
           live region stays mounted while the run is live, so screen readers
-          announce the hint when it appears. */}
+          announce the hint, or a lost connection, when it appears. */}
       {live && (
         <p
           role="status"
           className={cn(
             hint
-              ? "border-t border-border px-3 py-2 text-xs text-muted-foreground animate-in fade-in-0 duration-300 motion-reduce:animate-none"
+              // transition-none: it fades in at its place, and does not slide there from sr-only.
+              ? "order-1 mt-1 text-[13px]/5 text-muted-foreground transition-none animate-in fade-in-0 duration-300 motion-reduce:animate-none"
               : "sr-only",
           )}
         >
-          {hint}
+          {reconnecting ? "Reconnecting…" : hint}
         </p>
       )}
-      {rows.length > 0 && (
-        <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
-          <div className="border-t border-border px-1.5 py-1.5">
-            {hidden > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowAll(true)}
-                className="mb-1 pl-7 text-xs text-muted-foreground hover:text-foreground"
-              >
-                +{hidden} earlier {hidden === 1 ? "step" : "steps"}
-              </button>
-            )}
-            <div className="relative before:absolute before:inset-y-1 before:left-[12.5px] before:w-px before:bg-border">
-              {rows.slice(hidden).map((row, offset) => {
-                const index = hidden + offset;
-                return (
-                  <StepRow
-                    key={row.key}
-                    row={row}
-                    live={live}
-                    entryIndex={index >= batch.start ? index - batch.start : undefined}
-                    onOpenFile={onOpenFile}
-                  />
-                );
-              })}
-            </div>
+      {list.length > 0 && (
+        // As wide as the margin, so the fold's clipping keeps the glyphs in it.
+        <CollapsibleContent
+          className={cn(
+            "-ml-10 overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none",
+            MARGIN,
+          )}
+        >
+          {!live && (
+            <p className="mt-1 mb-2 text-[13px]/5 text-muted-foreground [overflow-wrap:anywhere]">
+              {[stepCount, model].filter(Boolean).join(" · ")}
+              {messageId && <> <RunCost messageId={messageId} /></>}
+            </p>
+          )}
+          <div>
+            {list.map((row, index) => (
+              <RunRowView
+                key={row.key}
+                row={row}
+                added={added}
+                live={live}
+                entryIndex={index >= batch.start ? index - batch.start : undefined}
+                onOpenFile={onOpenFile}
+              />
+            ))}
           </div>
         </CollapsibleContent>
       )}
-      {wrote && (
+      {!open && added.length > 0 && (
+        <div className="mt-2.25 space-y-2">
+          {added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
+        </div>
+      )}
+      {(wrote || outcome) && (
         <ChangedFiles
           paths={written}
           animate={startedLive}
           onOpenFile={onOpenFile}
           delta={delta}
+          outcome={outcome}
           onReview={changes?.length ? () => setReviewOpen(true) : undefined}
           note={
-            checkpointId === null
+            !wrote
+              ? undefined
+              : checkpointId === null
               ? "History no longer available"
               : result instanceof Error
                 ? "Diff unavailable"

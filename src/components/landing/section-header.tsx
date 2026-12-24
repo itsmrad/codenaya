@@ -5,11 +5,6 @@ import { motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
 
-/** Numbered sections on the page; the label reads `[ 01 / 05 ]`. */
-const SECTION_COUNT = 5;
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
 /** A `+` where two grid lines cross, on the frame's left or right rail. */
 export const GridCross = ({ className }: { className?: string }) => (
   <svg aria-hidden viewBox="0 0 9 9" className={cn("absolute z-10 size-[9px] text-foreground/30", className)}>
@@ -17,51 +12,41 @@ export const GridCross = ({ className }: { className?: string }) => (
   </svg>
 );
 
-/** The `[ 01 / 06 ] · LABEL` bar (`[ LABEL ]` without an index) across the grid. */
-export const LabelBar = ({ index, label }: { index?: number; label: string }) => (
-  <div className="relative flex h-11 items-center gap-3 border-b border-border px-6 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground md:px-8">
-    <span aria-hidden className="h-3.5 w-0.5 bg-brand" />
-    {index === undefined ? (
-      <span>[ {label} ]</span>
-    ) : (
-      <>
-        <span>
-          [ <span className="text-brand-text">{pad(index)}</span> / {pad(SECTION_COUNT)} ]
-        </span>
-        <span aria-hidden>·</span>
-        <span>{label}</span>
-      </>
-    )}
+/** A section's plain label bar across the grid. */
+export const LabelBar = ({ label }: { label: string }) => (
+  <div className="relative flex h-11 items-center border-b border-border px-6 text-xs text-muted-foreground md:px-8">
+    {label}
     <GridCross className="-bottom-[5px] -left-[5px]" />
     <GridCross className="-right-[5px] -bottom-[5px]" />
   </div>
 );
 
 /**
- * The top of a section: the `[ 01 / 06 ] · LABEL` bar on the grid (`[ LABEL ]`
- * without an index), then a headline with an optional accent phrase and a
- * one-line intro. Pages pass `as="h1"` for their title.
+ * The top of a section: its label bar, then a headline with an optional accent
+ * phrase and a one-line intro. Pages pass `as="h1"` for their title. A page
+ * title never fades in: it would stay invisible until hydration. Pass `still`
+ * for any other header on the first screen.
  */
 export const SectionHeader = ({
-  index,
   label,
   title,
   accent,
   description,
   as: Heading = "h2",
+  still = Heading === "h1",
 }: {
-  index?: number;
   label: string;
   title: ReactNode;
   accent?: string;
   description?: string;
   as?: "h1" | "h2";
+  still?: boolean;
 }) => {
   return (
     <>
-      <LabelBar index={index} label={label} />
+      <LabelBar label={label} />
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
+        initial={still ? false : { opacity: 0, y: 8 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.4 }}
         transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}

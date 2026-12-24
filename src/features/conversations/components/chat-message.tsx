@@ -1,17 +1,14 @@
 "use client";
 
-import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
-import { useReducedMotion } from "motion/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRightIcon,
   BookOpenIcon,
   CheckIcon,
   BookmarkPlusIcon,
   CopyIcon,
   HammerIcon,
-  KeyRoundIcon,
   PencilIcon,
-  PlugIcon,
-  RocketIcon,
   ListChecksIcon,
   RotateCcwIcon,
   Undo2Icon,
@@ -20,7 +17,6 @@ import {
 import {
   MessageAction,
   MessageActions,
-  MessageResponse,
 } from "@/components/ai-elements/message";
 import { Suggestion } from "@/components/ai-elements/suggestion";
 import { Badge } from "@/components/ui/badge";
@@ -33,18 +29,31 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { sanitizeAgentText, stuckFilePath } from "../agent-steps";
 import { useChatSendBlock } from "../hooks/use-queue-chat-message";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
+import { useLiveReply } from "../hooks/use-conversations";
 import { buildPlanMessage, isPlanReply } from "../plan-mode";
 import { userMessageBlocks } from "../user-message";
+import { isFailedRunReply } from "../failed-run-reply";
+import { splitKeptText } from "../run-rows";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
-import { AgentRun, useRunStalled } from "./agent-run";
+import { type AddedMessage, AgentRun, MARGIN } from "./agent-run";
 import { ForkCheckpointButton } from "./checkpoint-dialogs";
 import { PlanEditor } from "./plan-editor";
+import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
-import { parseSuggestion, type SuggestionAction } from "../suggestions";
+import { parseSuggestion } from "../suggestions";
 import { SwarmBoard } from "./swarm-board";
 import { type StuckRetry, StuckRunCard } from "./stuck-run-card";
 import { ElementChips } from "./element-chips";
 import type { SelectedElement } from "../selected-elements";
+
+const MESSAGE_ACTION = "h-7 w-7.5 rounded-sm text-muted-foreground hover:text-foreground max-md:size-10";
+
+/**
+ * A message's actions wait for a pointer in the gap under it, so they take no room.
+ * Without a pointer they are always there, and use some of that gap.
+ */
+const GAP_ACTIONS =
+  "gap-0 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:none)]:-mb-4 [@media(hover:hover)]:absolute [@media(hover:hover)]:top-full [@media(hover:hover)]:mt-0 [@media(hover:hover)]:*:h-5.5 [@media(hover:hover)]:group-[:not(:hover)]/msg:not-focus-within:opacity-0";
 
 interface UserMessageProps {
   content: string;
@@ -96,7 +105,7 @@ export const UserMessage = ({
     // wrap instead of widening the bubble past the panel.
     <div
       className={cn(
-        "group/user ml-auto flex min-w-0 max-w-[90%] flex-col items-end @sm:max-w-[85%]",
+        "group/msg relative ml-auto flex min-w-0 max-w-[85%] flex-col items-end",
         fadeUp && "animate-fade-up motion-reduce:animate-none",
       )}
     >
@@ -122,9 +131,9 @@ export const UserMessage = ({
         <div
           ref={textRef}
           className={cn(
-            "min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-sm/6 [overflow-wrap:anywhere]",
-            // 8 lines of text/6.
-            !expanded && "max-h-52",
+            "min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl rounded-br-[6px] bg-accent px-3.5 py-2.25 text-sm/[22px] [overflow-wrap:anywhere]",
+            // 8 lines and the padding.
+            !expanded && "max-h-[194px]",
           )}
         >
           {skills.length > 0 && (
@@ -178,15 +187,14 @@ export const UserMessage = ({
         </div>
       )}
       {onRemember && !onDismissProposal && (
-        <MessageActions className="mt-0.5 opacity-0 transition-opacity duration-100 group-hover/user:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+        <MessageActions className={GAP_ACTIONS}>
           <MessageAction
-            size="icon-sm"
             label="Remember for this project"
             tooltip="Remember for this project"
             onClick={onRemember}
-            className="size-7 text-muted-foreground hover:text-foreground"
+            className={MESSAGE_ACTION}
           >
-            <BookmarkPlusIcon className="size-3.5" />
+            <BookmarkPlusIcon className="size-4" />
           </MessageAction>
         </MessageActions>
       )}
@@ -194,42 +202,10 @@ export const UserMessage = ({
   );
 };
 
-/**
- * Reveals text a few characters per frame, so a reply that arrives while the
- * user is watching types out instead of appearing all at once. Text already
- * complete on mount (history) shows in full.
- */
-const useTypewriter = (text: string, animate: boolean) => {
-  const [shown, setShown] = useState(animate ? 0 : text.length);
-  useEffect(() => {
-    if (shown >= text.length) return;
-    // One character per frame when close, up to 8 when far behind, so a long
-    // reply catches up in seconds rather than minutes.
-    const frame = requestAnimationFrame(() =>
-      setShown((s) => {
-        const step = Math.min(8, Math.max(1, Math.ceil((text.length - s) / 40)));
-        return Math.min(text.length, s + step);
-      }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [shown, text.length]);
-  // Animation turned off mid-reply (e.g. reduced motion): show it all.
-  return animate ? text.slice(0, shown) : text;
-};
-
-/**
- * Plan replies are checklists (#263). Their checkboxes are display-only, so
- * screen readers skip them and read the step text instead.
- */
-const replyComponents = {
-  input: ({ node, ...props }: ComponentProps<"input"> & { node?: unknown }) => {
-    void node;
-    return <input {...props} aria-hidden="true" tabIndex={-1} />;
-  },
-};
-
 interface AssistantMessageProps {
   message: Doc<"messages">;
+  /** What the user added while this reply's run was going. */
+  added?: AddedMessage[];
   /** Last message in the conversation: gets the retry action. */
   isLast: boolean;
   pathOf?: (fileId: string) => string | undefined;
@@ -239,8 +215,6 @@ interface AssistantMessageProps {
   onRestore?: () => void;
   /** The checkpoint taken before this run; null once pruned (#225). */
   checkpointId?: Id<"checkpoints"> | null;
-  onStopAndUndo?: () => void;
-  stoppingAndUndoing?: boolean;
   /** An agent run is in progress, so files can't be reverted. */
   revertDisabled?: boolean;
   /** A plan-mode reply (#120): sends the plan, as is or edited (#527), as the next build message. */
@@ -253,14 +227,9 @@ interface AssistantMessageProps {
   onSuggestion?: (line: string) => void;
 }
 
-const ACTION_ICONS: Record<SuggestionAction["kind"], typeof PlugIcon> = {
-  connect: PlugIcon,
-  publish: RocketIcon,
-  "env-vars": KeyRoundIcon,
-};
-
 export const AssistantMessage = ({
-  message,
+  message: saved,
+  added,
   isLast,
   pathOf,
   onOpenFile,
@@ -271,10 +240,9 @@ export const AssistantMessage = ({
   onDiagnose,
   onSuggestion,
   checkpointId,
-  onStopAndUndo,
-  stoppingAndUndoing,
   revertDisabled,
 }: AssistantMessageProps) => {
+  const message = useLiveReply(saved) ?? saved;
   const [copied, setCopied] = useState(false);
   // The plan's Markdown while the user edits it; null when not editing.
   const [planDraft, setPlanDraft] = useState<string | null>(null);
@@ -284,13 +252,9 @@ export const AssistantMessage = ({
   // Cancel hands focus back to "Edit plan", which mounts again.
   const refocusEdit = useRef(false);
   const status = message.status ?? "completed";
-  const steps = message.steps ?? [];
+  const { steps, keptText } = splitKeptText(message.steps ?? []);
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
-  // Safety net for a run that died without reporting back (e.g. the worker
-  // crashed): after a long silence, offer a retry instead of a bare spinner.
-  // The server fails such a run for good after LOST_RUN_MS.
-  const stalled = useRunStalled(message);
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
   // Seen running: the reply settles in once it completes. A reply loaded
@@ -313,19 +277,23 @@ export const AssistantMessage = ({
     }
   };
   const tasks = useAgentTasks(message.mode === "swarm" ? message._id : null);
-  const reduceMotion = useReducedMotion();
-  const shown = useTypewriter(content, startedProcessing && !reduceMotion);
 
   const restoreAction = onRestore && status !== "processing" && (
     <MessageAction
-      size="icon-sm"
       label="Restore to before this run"
       tooltip="Restore to before this run"
       onClick={onRestore}
-      className="size-7 text-muted-foreground hover:text-foreground"
+      className={MESSAGE_ACTION}
     >
-      <Undo2Icon className="size-3.5" />
+      <Undo2Icon className="size-4" />
     </MessageAction>
+  );
+  const forkAction = checkpointId && <ForkCheckpointButton checkpointId={checkpointId} iconClassName={MESSAGE_ACTION} />;
+
+  const outcome = verdict && (
+    <span role="status" aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`} className="text-[13px]/[19px] text-muted-foreground">
+      {RUN_VERDICT_LABELS[verdict]}
+    </span>
   );
 
   const copy = () => {
@@ -334,91 +302,79 @@ export const AssistantMessage = ({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const run = (status === "processing" || steps.length > 0) && (
+  const run = (status === "processing" || steps.length > 0 || added) && (
     <AgentRun
       steps={steps}
+      added={added}
       status={status}
       startedAt={message._creationTime}
       completedAt={message.completedAt}
       model={message.runModel?.label}
-      stalled={stalled}
+      failed={Boolean(message.stuck) || isFailedRunReply(message.content)}
       onOpenFile={onOpenFile}
       previewErrors={isLast ? { ...previewErrors, sending: fixSending } : undefined}
-      onStopAndUndo={onStopAndUndo}
-      stoppingAndUndoing={stoppingAndUndoing}
+      outcome={outcome}
       checkpointId={checkpointId}
       revertDisabled={revertDisabled}
       messageId={message._id}
+      projectId={message.projectId}
     />
   );
 
   return (
-    <div className="group/msg flex w-full flex-col gap-3">
+    <div className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
       {message.mode === "swarm" ? (
         <SwarmBoard message={message} tasks={tasks} onOpenFile={onOpenFile}>
-          {run || undefined}
+          {run ? <div className={MARGIN}>{run}</div> : undefined}
         </SwarmBoard>
       ) : run}
-      {stalled && isLast && onRetry && (
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-5.5 items-center rounded-full bg-destructive/10 px-2 text-[11.5px] text-destructive">
-            Taking too long
-          </span>
-          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-            <RotateCcwIcon className="size-3.5" />
-            {/* Says what it does: sending stops the run that is still processing (#493). */}
-            Stop and retry
-          </Button>
-        </div>
-      )}
       {status === "cancelled" && steps.length === 0 && (
         <p className="text-sm text-muted-foreground">Request cancelled</p>
       )}
       {/* A stopped run may still have changed files. */}
       {status === "cancelled" && (restoreAction || checkpointId) && (
-        <MessageActions className="-ml-1.5 -mt-1">
+        <MessageActions className="-mt-1.5 -ml-2 gap-0">
           {restoreAction}
-          {checkpointId && <ForkCheckpointButton checkpointId={checkpointId} />}
+          {forkAction}
         </MessageActions>
       )}
-      {verdict && (
-        <Badge
-          variant="outline"
-          role="status"
-          aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`}
-          className="max-w-full whitespace-normal text-muted-foreground"
-        >
-          {RUN_VERDICT_LABELS[verdict]}
+      {!run && outcome}
+      {status === "completed" && isPlan && (
+        <Badge variant="outline" className={cn("-mb-1 text-muted-foreground", settle)}>
+          <ListChecksIcon />
+          Plan
         </Badge>
+      )}
+      {editingPlan && status === "completed" ? (
+        <PlanEditor
+          value={planDraft}
+          onChange={setPlanDraft}
+          onBuild={buildPlan}
+          onCancel={() => {
+            refocusEdit.current = true;
+            setPlanDraft(null);
+          }}
+          building={buildingPlan}
+        />
+      ) : (
+        // One element from the first live text to the finished reply, so its text never remounts.
+        <ReplyText
+          projectId={message.projectId}
+          messageId={message._id}
+          running={status === "processing"}
+          text={keptText || (status === "completed" ? content : "")}
+          className={cn(settle)}
+        />
+      )}
+      {status === "cancelled" && keptText && (
+        <p className="text-xs text-muted-foreground">The run was stopped here.</p>
+      )}
+      {/* Apart from the text the run left: code or bold text left open there must not run on into this. */}
+      {status === "completed" && keptText && content && (
+        <ReplyText projectId={message.projectId} messageId={message._id} running={false} text={content} />
       )}
       {status === "completed" && content && (
         <>
-          {isPlan && (
-            <Badge variant="outline" className={cn("-mb-1 text-muted-foreground", settle)}>
-              <ListChecksIcon />
-              Plan
-            </Badge>
-          )}
-          {editingPlan ? (
-            <PlanEditor
-              value={planDraft}
-              onChange={setPlanDraft}
-              onBuild={buildPlan}
-              onCancel={() => {
-                refocusEdit.current = true;
-                setPlanDraft(null);
-              }}
-              building={buildingPlan}
-            />
-          ) : (
-            <MessageResponse
-              className={cn("chat-prose", settle)}
-              controls={{ code: { copy: true, download: false } }}
-              components={replyComponents}
-            >
-              {shown}
-            </MessageResponse>
-          )}
           {verdict === "no-changes" && (
             <p className="text-xs text-muted-foreground">No files were changed in this run.</p>
           )}
@@ -462,58 +418,55 @@ export const AssistantMessage = ({
             </div>
           )}
           {message.firstBuild && <ShipCard projectId={message.projectId} />}
+          {/* The latest reply's stay in view. An earlier one's wait in the gap under it for a
+              pointer, so they take no room; without a pointer they are always there. */}
+          <MessageActions
+            className={cn(
+              "-mt-1.5 -ml-2 gap-0",
+              !isLast &&
+                GAP_ACTIONS,
+              startedProcessing && "animate-in fade-in-0 duration-300 motion-reduce:animate-none",
+            )}
+          >
+            <MessageAction
+              label={copied ? "Copied" : "Copy"}
+              tooltip={copied ? "Copied" : "Copy"}
+              onClick={copy}
+              className={MESSAGE_ACTION}
+            >
+              {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
+            </MessageAction>
+            {isLast && onRetry && (
+              <MessageAction label="Retry" tooltip="Retry" onClick={onRetry} className={MESSAGE_ACTION}>
+                <RotateCcwIcon className="size-4" />
+              </MessageAction>
+            )}
+            {/* The stuck card offers it already. */}
+            {!message.stuck && restoreAction}
+            {forkAction}
+          </MessageActions>
           {/* Only under the latest build reply; a plan has "Build this plan". */}
           {isLast && onSuggestion && message.mode !== "plan" && !message.stuck && message.suggestions?.length ? (
-            <div className={cn("flex flex-wrap gap-2", settle)}>
+            <div className={cn("-mt-1.5 flex flex-col items-start max-md:-mt-3", settle)}>
               {message.suggestions.map((line) => {
                 const { label, action } = parseSuggestion(line);
                 // The ship card already offers Publish under a first build.
                 if (message.firstBuild && action?.kind === "publish") return null;
-                const Icon = action && ACTION_ICONS[action.kind];
                 return (
                   <Suggestion
                     key={line}
+                    variant="link"
                     suggestion={line}
                     onClick={onSuggestion}
-                    className="h-auto whitespace-normal px-3 py-1.5 text-left text-xs font-normal"
+                    className="h-auto min-h-7.5 max-w-full shrink justify-start gap-2 rounded-sm px-0 py-1 text-left whitespace-normal text-foreground has-[>svg]:px-0 max-md:min-h-11"
                   >
-                    {Icon && <Icon className="size-3.5" aria-hidden />}
                     {label}
+                    <ArrowUpRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
                   </Suggestion>
                 );
               })}
             </div>
           ) : null}
-          <MessageActions
-            className={cn(
-              "-ml-1.5 -mt-1 opacity-0 transition-opacity duration-100 group-hover/msg:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
-              startedProcessing && "animate-in fade-in-0 duration-300 motion-reduce:animate-none",
-            )}
-          >
-            <MessageAction
-              size="icon-sm"
-              label={copied ? "Copied" : "Copy"}
-              tooltip={copied ? "Copied" : "Copy"}
-              onClick={copy}
-              className="size-7 text-muted-foreground hover:text-foreground"
-            >
-              {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-            </MessageAction>
-            {isLast && onRetry && (
-              <MessageAction
-                size="icon-sm"
-                label="Retry"
-                tooltip="Retry"
-                onClick={onRetry}
-                className="size-7 text-muted-foreground hover:text-foreground"
-              >
-                <RotateCcwIcon className="size-3.5" />
-              </MessageAction>
-            )}
-            {/* The stuck card offers it already. */}
-            {!message.stuck && restoreAction}
-            {checkpointId && <ForkCheckpointButton checkpointId={checkpointId} />}
-          </MessageActions>
         </>
       )}
     </div>

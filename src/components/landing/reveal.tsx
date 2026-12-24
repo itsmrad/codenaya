@@ -1,28 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { animate, motion, useInView, useReducedMotion } from "motion/react";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-const REDUCE = "(prefers-reduced-motion: reduce)";
-
 /**
- * Reduced motion for markup that depends on it: `false` while hydrating, like
- * the server, then the real value, so the first render always matches.
+ * Fades and lifts its children in the first time they scroll into view. Not for
+ * the first screen: its content would stay invisible until hydration.
  */
-export const useHydratedReducedMotion = () =>
-  useSyncExternalStore(
-    (onChange) => {
-      const query = matchMedia(REDUCE);
-      query.addEventListener("change", onChange);
-      return () => query.removeEventListener("change", onChange);
-    },
-    () => matchMedia(REDUCE).matches,
-    () => false,
-  );
-
-/** Fades and lifts its children in the first time they scroll into view. */
 export const Reveal = ({
   children,
   delay = 0,

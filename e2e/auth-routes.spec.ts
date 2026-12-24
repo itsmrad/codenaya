@@ -18,11 +18,11 @@ const VIEWPORTS = [
 // looked up.
 const PROJECT_PATH = "/projects/k57abc123def456ghi789jkl0mn1pqr2";
 
-/** Resolves `var(--brand)` to the computed `rgb(...)` the browser paints. */
-const brandColor = () => {
+/** Resolves `var(--primary)` beside the button to the computed `rgb(...)` the browser paints. */
+const primaryColor = (button: Element) => {
   const probe = document.createElement("div");
-  probe.style.color = "var(--brand)";
-  document.body.appendChild(probe);
+  probe.style.color = "var(--primary)";
+  button.parentElement!.appendChild(probe);
   const color = getComputedStyle(probe).color;
   probe.remove();
   return color;
@@ -54,7 +54,7 @@ test.describe("auth routes", () => {
         await expect(primary).toBeVisible();
         await expect(primary).toHaveCSS(
           "background-color",
-          await page.evaluate(brandColor),
+          await primary.evaluate(primaryColor),
         );
 
         expect(errors).toEqual([]);
@@ -66,7 +66,7 @@ test.describe("auth routes", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.goto("/");
-    await page.getByRole("link", { name: "Log in" }).click();
+    await page.getByRole("link", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/sign-in$/);
     await expect(page.locator(".cl-signIn-root")).toBeVisible();
 
@@ -97,7 +97,10 @@ test.describe("auth routes", () => {
 
     // `+clerk_test` emails accept the fixed code 424242 on development instances.
     await page.getByLabel("Email address").fill(E2E_EMAIL);
+    // The code screen shows before Clerk has sent the code; typing earlier fails the attempt.
+    const codeSent = page.waitForResponse((response) => response.url().includes("/prepare_first_factor"));
     await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await codeSent;
     await expect(page.getByText("Check your email")).toBeVisible();
     await page.keyboard.type("424242");
 

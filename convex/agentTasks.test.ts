@@ -3,11 +3,12 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { LOST_RUN_MS } from "../src/features/conversations/agent-steps";
+import { LOST_RUN_MS, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { RUN_ENDED_TASK_ERROR } from "./agentTasks";
 import { deleteProjectBatch, CASCADE_BATCH_SIZE } from "./projectCascade";
+import { MAX_MESSAGE_STEPS, mergeMessageSteps } from "./messageSteps";
 import schema from "./schema";
 import { MAX_SWARM_AGENTS } from "./swarm";
 
@@ -181,31 +182,52 @@ describe("agentTasks", () => {
       .rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
   });
 
-  test("merges steps exactly like messages, retaining omitted fields and the latest 100", async () => {
+  test("merges steps exactly like messages, retaining omitted fields and the latest 140", async () => {
     const t = setup();
     const parent = await seedMessage(t);
     const [agentTaskId] = await create(t, parent);
     const batches = [
       [{ id: "first", kind: "tool" as const, tool: "write", targets: ["src/page.tsx"], startedAt: 10, status: "running" as const }],
       [{ id: "first", kind: "tool" as const, startedAt: 20, status: "done" as const, endedAt: 30 }],
-      Array.from({ length: 105 }, (_, i) => ({ id: `step-${i}`, kind: "thinking" as const, startedAt: i + 40, status: "done" as const })),
+      Array.from({ length: 145 }, (_, i) => ({ id: `step-${i}`, kind: "thinking" as const, startedAt: i + 40, status: "done" as const })),
     ];
     for (const steps of batches) {
       await t.mutation(api.agentTasks.upsertTaskSteps, { internalKey: INTERNAL_KEY, agentTaskId, steps });
       await t.mutation(api.system.upsertMessageSteps, { internalKey: INTERNAL_KEY, messageId: parent.messageId, steps });
       const [row] = await get(t, parent.messageId);
-      expect(row.steps).toEqual(await t.run(async (ctx) => (await ctx.db.get("messages", parent.messageId))?.steps));
+      expect(row.steps).toEqual(await t.run(async (ctx) => (await ctx.db.query("runLive").withIndex("by_messageId", (q) => q.eq("messageId", parent.messageId)).unique())?.steps));
       if (steps[0].id === "first") {
         expect(row.steps[0]).toMatchObject({ startedAt: 10, targets: ["src/page.tsx"], tool: "write" });
       }
     }
     const [row] = await get(t, parent.messageId);
-    expect(row.steps).toHaveLength(100);
+    expect(row.steps).toHaveLength(140);
     expect(row.steps[0].id).toBe("step-5");
-    expect(row.steps.at(-1)?.id).toBe("step-104");
+    expect(row.steps.at(-1)?.id).toBe("step-144");
     await t.mutation(api.agentTasks.upsertTaskSteps, { internalKey: INTERNAL_KEY, agentTaskId, steps: row.steps });
     expect((await get(t, parent.messageId))[0].steps).toEqual(row.steps);
     expect((await get(t, parent.messageId))[0].updatedAt).toBe(1000);
+  });
+
+  test("keeps the steps that wrote files when a long run passes the limit", () => {
+    const step = (id: string, tool: string) => ({ id, kind: "tool" as const, tool, startedAt: 1, status: "done" as const });
+    const steps = mergeMessageSteps(
+      [step("write", "writeFiles")],
+      Array.from({ length: MAX_MESSAGE_STEPS + 5 }, (_, i) => step(`read-${i}`, "readFiles")),
+    );
+    expect(steps).toHaveLength(MAX_MESSAGE_STEPS);
+    expect(steps.slice(0, 2).map(({ id }) => id)).toEqual(["write", "read-6"]);
+  });
+
+  test("keeps showing the latest steps once every older one wrote a file", () => {
+    const step = (id: string, tool: string) => ({ id, kind: "tool" as const, tool, startedAt: 1, status: "done" as const });
+    const steps = mergeMessageSteps(
+      Array.from({ length: MAX_MESSAGE_STEPS }, (_, i) => step(`write-${i}`, "editFile")),
+      [turnHeartbeat(2), { ...step("check", "checkBuild"), status: "running" as const }],
+    );
+    expect(steps).toHaveLength(MAX_MESSAGE_STEPS);
+    expect(steps[0].id).toBe("write-2");
+    expect(steps.slice(-2).map(({ id }) => id)).toEqual([turnHeartbeat(2).id, "check"]);
   });
 
   test.each(["done", "error"] as const)("records %s lifecycle once; replays cannot reopen a finished task", async (status) => {

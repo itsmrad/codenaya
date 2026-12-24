@@ -24,14 +24,14 @@ test.describe("chat run block", () => {
       await page.goto(`/projects/${projectId}?engine=webcontainer`);
       await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
 
-      // Live run: the pixel loader animates, and freezes under reduced motion.
+      // Live run: the glyph animates, and freezes under reduced motion.
       const liveRun = page.locator('[data-run-status="running"]');
-      const loaderCell = liveRun.locator('[data-slot="run-loader"] > span').first();
-      await expect(loaderCell).toBeVisible({ timeout: 60_000 });
+      const glyph = liveRun.locator(".glyph-strip").first();
+      await expect(glyph).toBeVisible({ timeout: 60_000 });
       // Loaded history (bubbles, reply, rows) doesn't replay entry animations.
       expect(await chatEntryAnimations(page)).toBe(0);
-      const animationName = () => loaderCell.evaluate((cell) => getComputedStyle(cell).animationName);
-      expect(await animationName()).toBe("pixel-on");
+      const animationName = () => glyph.evaluate((strip) => getComputedStyle(strip).animationName);
+      expect(await animationName()).toBe("glyph-step");
       await page.emulateMedia({ reducedMotion: "reduce" });
       expect(await animationName()).toBe("none");
       await page.emulateMedia({ reducedMotion: "no-preference" });

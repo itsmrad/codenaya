@@ -494,6 +494,7 @@ export const PromptInput = ({
   // Refs
   const inputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const submitting = useRef(false);
 
   // ----- Local attachments (only used when no provider)
   const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
@@ -728,6 +729,9 @@ export const PromptInput = ({
 
   const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
+    // Images are read asynchronously: a second Enter must not start another send.
+    if (submitting.current) return;
+    submitting.current = true;
 
     const form = event.currentTarget;
     const text = usingProvider
@@ -744,6 +748,7 @@ export const PromptInput = ({
     }
 
     // Convert blob URLs to data URLs asynchronously
+    const submittedIds = files.map((file) => file.id);
     Promise.all(
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- id is UI-only, not part of FileUIPart
       files.map(async ({ id, ...item }) => {
@@ -758,35 +763,28 @@ export const PromptInput = ({
         return item;
       })
     )
-      .then((convertedFiles: FileUIPart[]) => {
+      .then(async (convertedFiles: FileUIPart[]) => {
         try {
-          const result = onSubmit({ text, files: convertedFiles }, event);
-
-          // Handle both sync and async onSubmit
-          if (result instanceof Promise) {
-            result
-              .then(() => {
-                clear();
-                if (usingProvider) {
-                  controller.textInput.clear();
-                }
-              })
-              .catch(() => {
-                // Don't clear on error - user may want to retry
-              });
-          } else {
-            // Sync function completed without throwing, clear attachments
-            clear();
-            if (usingProvider) {
-              controller.textInput.clear();
-            }
+          // Release once this submit has started: a later Enter may queue, and
+          // the caller still blocks sending the same message twice.
+          const pending = onSubmit({ text, files: convertedFiles }, event);
+          submitting.current = false;
+          await pending;
+          // Only the files that went with this send: another conversation may
+          // have attached new ones while it was in flight.
+          for (const id of submittedIds) remove(id);
+          if (usingProvider) {
+            controller.textInput.clear();
           }
         } catch {
           // Don't clear on error - user may want to retry
+        } finally {
+          submitting.current = false;
         }
       })
       .catch(() => {
         // Don't clear on error - user may want to retry
+        submitting.current = false;
       });
   };
 
@@ -795,12 +793,11 @@ export const PromptInput = ({
     <>
       <input
         accept={accept}
-        aria-label="Upload files"
+        aria-label="Message attachments"
         className="hidden"
         multiple={multiple}
         onChange={handleChange}
         ref={inputRef}
-        title="Upload files"
         type="file"
       />
       <form

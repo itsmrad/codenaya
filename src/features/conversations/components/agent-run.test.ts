@@ -7,6 +7,12 @@ import { AgentRun, AgentRunLog } from "./agent-run";
 
 // The run diff loads from Convex; the header under test doesn't need it.
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+// So does the text a live run writes.
+const liveText = vi.hoisted((): { current: { text: string } | null } => ({ current: null }));
+vi.mock("../hooks/use-conversations", async (original) => ({
+  ...(await original<object>()),
+  useLiveText: (reply: object | null) => (reply ? liveText.current : undefined),
+}));
 
 const step = (id: string, tool: string, status: AgentStep["status"], extra: Partial<AgentStep> = {}): AgentStep => ({
   id,
@@ -18,8 +24,8 @@ const step = (id: string, tool: string, status: AgentStep["status"], extra: Part
   ...extra,
 });
 
-const header = (steps: AgentStep[]) =>
-  renderToStaticMarkup(createElement(AgentRun, { steps, status: "completed", startedAt: 0, completedAt: 1_000 }));
+const header = (steps: AgentStep[], props: Partial<Parameters<typeof AgentRun>[0]> = {}) =>
+  renderToStaticMarkup(createElement(AgentRun, { steps, status: "completed", startedAt: 0, completedAt: 1_000, ...props }));
 
 describe("AgentRun header", () => {
   it("reports a fixed build instead of counting its failed checks as errors", () => {
@@ -30,14 +36,45 @@ describe("AgentRun header", () => {
       step("d", "updateFile", "done", { targets: ["src/App.tsx"] }),
       step("e", "checkBuild", "done", { text: BUILD_VERIFIED }),
     ]);
-    expect(html).toContain("Fixed the build");
+    expect(html).toContain("fixed the build");
     expect(html).not.toMatch(/\d+ errors?</);
   });
 
   it("still counts a build error the agent did not fix", () => {
     const html = header([step("a", "checkBuild", "error", { error: "Error: Build failed." })]);
-    expect(html).not.toContain("Fixed");
+    expect(html).not.toMatch(/fixed/i);
     expect(html).toContain("1 error");
+  });
+
+  it("never reads as a success when the run failed, also with no failed step", () => {
+    const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] })];
+    expect(header(steps)).toMatch(/<svg[^>]*text-success.*Worked for 1s/);
+    for (const previewErrors of [undefined, { count: 1, fix: null }]) {
+      const html = header(steps, { failed: true, previewErrors });
+      expect(html).toContain("Failed after 1s");
+      expect(html).toMatch(/<svg[^>]*text-destructive/);
+      expect(html).not.toMatch(/text-success|Worked|Finished/);
+    }
+  });
+
+  it("counts every file a call changed, a renamed one once", () => {
+    expect(header([
+      step("a", "createFiles", "done", { targets: ["a.ts", "b.ts"] }),
+      step("b", "updateFile", "done", { targets: ["a.ts"] }),
+      step("c", "renameFile", "done", { targets: ["old.ts", "new.ts"] }),
+    ])).toContain(">3 files<");
+  });
+});
+
+describe("a message added to the run", () => {
+  const added = [{ id: "m1", at: 5, node: "Use blue" }];
+  const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] }), step("b", "updateFile", "done", { startedAt: 10, targets: ["b.ts"] })];
+
+  it("sits between the steps while the run is open, and stays in view when it is folded", () => {
+    expect(header(steps, { added, status: "processing" })).toMatch(/a\.ts[^]*Use blue[^]*b\.ts/);
+    const folded = header(steps, { added });
+    expect(folded).toMatch(/data-state="closed"/);
+    expect(folded.split("Use blue")).toHaveLength(2);
   });
 });
 
@@ -59,6 +96,18 @@ describe("AgentRun while live", () => {
     const html = live([], 5_000);
     expect(html).toContain("Thinking…");
     expect(html).toContain('<p role="status" class="sr-only"></p>');
+  });
+
+  it("says that it is writing while text comes in, but names a running step first", () => {
+    const ids = { messageId: "m1", projectId: "p1" } as Partial<Parameters<typeof AgentRun>[0]>;
+    const label = (steps: AgentStep[], text: string) => {
+      liveText.current = { text };
+      return renderToStaticMarkup(createElement(AgentRun, { steps, status: "processing", startedAt: Date.now(), ...ids }));
+    };
+    expect(label([], "I built")).toContain("Writing…");
+    expect(label([], "")).toContain("Thinking…");
+    expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain(">Reading a.ts<");
+    liveText.current = null;
   });
 
   it("explains a long first step under the row", () => {
@@ -102,5 +151,61 @@ describe("delegateTasks row", () => {
   it("counts tasks while delegating and once delegated", () => {
     expect(log("running")).toContain("Delegating 3 tasks");
     expect(log("done")).toContain("Delegated 3 tasks");
+  });
+});
+
+// A step still open when its run ended never finished, so it never gets its finished label.
+describe("an unfinished step in an ended run", () => {
+  const open = (tool: string, targets: string[]) =>
+    step("w", tool, "running", { targets, endedAt: undefined });
+  // An ended run renders collapsed, so its rows are read from the log it shares them with.
+  const run = (props: Partial<Parameters<typeof AgentRun>[0]>, steps = [open("writeFiles", ["src/App.tsx"])]) => ({
+    header: renderToStaticMarkup(
+      createElement(AgentRun, { steps, status: "cancelled", startedAt: 0, completedAt: 1_000, ...props }),
+    ),
+    rows: renderToStaticMarkup(createElement(AgentRunLog, { steps, live: false, failed: props.failed })),
+  });
+
+  it("reads as stopped when the run was stopped, including in old messages", () => {
+    const { header, rows } = run({});
+    expect(rows).toContain("Stopped writing");
+    expect(rows).toContain("App.tsx");
+    expect(rows).not.toContain("Wrote");
+    expect(rows).not.toContain("animate-spin");
+    expect(rows).not.toContain("text-destructive");
+    expect(header).toContain("Stopped after 1 step");
+    expect(header).not.toContain("1 error");
+  });
+
+  it("reads as failed when the run failed", () => {
+    const { header, rows } = run({ status: "completed", failed: true });
+    expect(rows).toContain("Failed writing");
+    expect(rows).not.toContain("Wrote");
+    expect(rows).toContain("text-destructive");
+    expect(header).toContain("1 error");
+  });
+
+  it("reads the same once the ending has closed the step", () => {
+    const closed = (error: string) => [step("w", "writeFiles", "error", { targets: ["src/App.tsx"], error })];
+    const stopped = run({}, closed("Stopped"));
+    expect(stopped.rows).toContain("Stopped writing");
+    expect(stopped.rows).not.toContain("text-destructive");
+    expect(stopped.header).not.toContain("1 error");
+    expect(run({ status: "completed", failed: true }, closed("Interrupted")).rows).toContain("Failed writing");
+  });
+
+  it("covers every kind of tool label", () => {
+    expect(run({}, [open("delegateTasks", ["Hero", "Footer"])]).rows).toContain("Stopped delegating 2 tasks");
+    expect(run({}, [open("github__create_issue", ["create_issue"])]).rows).toContain("Stopped calling github");
+    expect(run({}, [open("checkBuild", [])]).rows).toContain("Stopped checking build");
+  });
+
+  it("keeps finished steps and ordinary tool errors as they were", () => {
+    const { rows } = run({}, [
+      step("a", "updateFile", "done", { targets: ["a.ts"] }),
+      step("b", "updateFile", "error", { targets: ["b.ts"], error: "Error: Patch failed" }),
+    ]);
+    expect(rows.match(/>Edited</g)).toHaveLength(2);
+    expect(rows).toContain("Error: Patch failed");
   });
 });

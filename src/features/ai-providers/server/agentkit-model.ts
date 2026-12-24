@@ -219,3 +219,18 @@ export function withPromptCache(model: AgentKitModel, sharedPrefix = ""): AgentK
     },
   } as AgentKitModel;
 }
+
+/**
+ * The same model, handing each request body to `onRequest` right before Inngest makes the
+ * inference: middleware isn't given it.
+ */
+export function withRequestSeen(model: AgentKitModel, onRequest: (body: RequestBody) => void): AgentKitModel {
+  const onCall = model.onCall as ((adapter: unknown, body: RequestBody) => void) | undefined;
+  return {
+    ...model,
+    onCall(adapter: unknown, body: RequestBody) {
+      onCall?.(adapter, body);
+      onRequest(body);
+    },
+  } as AgentKitModel;
+}

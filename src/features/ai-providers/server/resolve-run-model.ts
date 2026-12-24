@@ -335,7 +335,7 @@ export async function validateModelChoice({
     .catch(() => null);
 
   if (!key) {
-    throw new ModelChoiceError("AI provider key not found", 403);
+    throw new ModelChoiceError("AI provider key not found", 403, "key_not_found");
   }
   if (!modelIdsFor(key).includes(modelId)) {
     throw new ModelChoiceError("Model is not available for this key", 400);
@@ -484,6 +484,8 @@ export async function resolveWorkerModel({ role, ...args }: Parameters<typeof re
 export interface RunModel {
   /** Set for runs on the user's own key. Holds no key material. */
   key?: Pick<Doc<"aiProviderKeys">, "_id" | "userId" | "label">;
+  /** Set for runs on the platform's key alone: whose key it is. */
+  platformProvider?: PlatformProviderId;
   /** The coding agent's model. */
   coding: (temperature?: number) => AgentKitModel;
   /** Its id and "provider · model" label, as metered (a worker's may differ from the choice). */
@@ -599,6 +601,7 @@ export async function resolveRunModel({
     requirePlatformPricing(model);
     const title = isPlatformConfigured(utility.provider) && (!creditLimitsEnforced() || utility.pricing) ? utility : model;
     return {
+      platformProvider: model.provider,
       coding: (temperature) => platformAgentModel(model.provider, model.providerModelId, temperature),
       codingModel: { id: model.id, label: platformRunLabel(model) },
       title: (temperature) => platformAgentModel(title.provider, title.providerModelId, temperature),

@@ -6,6 +6,7 @@ import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { userError, userMessage } from "@/features/projects/server/user-error";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
 import { buildFilePaths, planFolderCreation } from "@/features/projects/utils/github-tree";
 import { isPrivatePath } from "../../../../convex/projectTransfer";
@@ -13,6 +14,7 @@ import { isPrivatePath } from "../../../../convex/projectTransfer";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { TreeEntry } from "../../../../convex/checkpoints";
+import { textFromUtf8Bytes } from "../utf8-text";
 import { MAX_TEXT_FILE_BYTES, chunkFiles, uploadBlob } from "./import-github-repo";
 import { gitBlobSha } from "./push-to-github";
 
@@ -56,8 +58,7 @@ export const pullFromGithub = inngest.createFunction(
           internalKey,
           projectId,
           status: "failed",
-          // Ours are written for the user; anything else stays in the logs.
-          error: error.name === "NonRetriableError" ? error.message : undefined,
+          error: userMessage(error),
         });
       });
     },
@@ -81,7 +82,7 @@ export const pullFromGithub = inngest.createFunction(
       return await convex.query(api.system.getProjectById, { internalKey, projectId });
     });
     if (!project?.githubSync) {
-      throw new NonRetriableError("Project is not linked to a GitHub repository");
+      throw userError("Project is not linked to a GitHub repository");
     }
     const [owner, repo] = project.githubSync.repo.split("/");
 
@@ -118,12 +119,12 @@ export const pullFromGithub = inngest.createFunction(
       ];
       for (const { path, type } of preserved) {
         if (tree.has(path) && tree.get(path) !== type) {
-          throw new NonRetriableError(`Pull would replace a local private file or its parent: ${path}`);
+          throw userError(`Pull would replace a local private file or its parent: ${path}`);
         }
         tree.set(path, type);
       }
       if (tree.size > MAX_PULL_ENTRIES) {
-        throw new NonRetriableError(
+        throw userError(
           `This pull would exceed ${MAX_PULL_ENTRIES} files and folders, including preserved local private entries. Remove unused files from the project or repository before retrying.`
         );
       }
@@ -133,14 +134,15 @@ export const pullFromGithub = inngest.createFunction(
       const texts = new Map<string, string>();
       for (const file of files) {
         if (await isBinaryFile(file.content)) continue;
-        const content = file.content.toString("utf-8");
+        const content = textFromUtf8Bytes(file.content);
+        if (content === null) continue;
         if (Buffer.byteLength(content) > MAX_TEXT_FILE_BYTES) unsupported.push(file.path);
         else texts.set(file.path, content);
       }
       if (unsupported.length > 0) {
         const named = unsupported.slice(0, 5).join(", ");
         const more = unsupported.length > 5 ? ` and ${unsupported.length - 5} more` : "";
-        throw new NonRetriableError(
+        throw userError(
           `These files can't be pulled (symlinks, or text over ${MAX_TEXT_FILE_BYTES / 1024} KB): ${named}${more}`
         );
       }
@@ -205,7 +207,7 @@ export const pullFromGithub = inngest.createFunction(
  */
 function refusalIsFinal(error: unknown): never {
   const refusal = getAppError(error);
-  throw refusal ? new NonRetriableError(refusal.message) : error;
+  throw refusal ? userError(refusal.message) : error;
 }
 
 /**

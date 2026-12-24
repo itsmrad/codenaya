@@ -23,12 +23,11 @@ INTEGRATIONS_REDIRECT_URI=http://localhost:3000/api/integrations/oauth/callback 
 # In production, swap the host for your real domain (https required off localhost).
 ```
 
-Use the **same `CODENAYA_LOCAL_KEK` in every environment**. A different value means
-credentials sealed in one cannot be opened in another, and the failure surfaces as a
-decryption error rather than a configuration one.
-
-**If you lose the key, stored credentials are unrecoverable.** That is the point of
-encryption — keep a copy in a password manager. Users would need to reconnect.
+Use a **separate `CODENAYA_LOCAL_KEK` for each environment**. Credentials sealed
+with one key cannot be opened with another, so each key stays with its environment's
+data; a mismatch surfaces as a decryption error, not a config error. **Lose a key and
+the credentials sealed with it are unrecoverable** — keep a copy of each in a password
+manager. Users would need to reconnect.
 
 ## Optional
 

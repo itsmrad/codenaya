@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
   entitlement: vi.fn(),
+  mcp: vi.fn(),
+  executeMcp: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
@@ -19,16 +21,33 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
+// A small orchestrator budget keeps the capped run fast; no other test here gets near it.
+vi.mock("./constants", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  MAX_SWARM_ORCHESTRATOR_STEPS: 12,
+}));
+
+vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/integrations/server/mcp/build-agent-tools")>()),
+  buildMcpAgentTools: mocks.mcp,
+}));
+
 import { withEnvPlatform } from "@/features/ai-providers/server/active-platform.mock";
+import { RELAY_FAILED } from "@/features/ai-providers/server/relay-claim";
+
+import { createTool } from "@inngest/agent-kit";
+import { z } from "zod";
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
+import { refusedRunReply } from "../failed-run-reply";
 import { inngest } from "@/inngest/client";
 import { mergeMessageSteps } from "../../../../convex/messageSteps";
 import type { AgentStep } from "../agent-steps";
 import { swarmHeader, swarmSoloReason } from "../swarm-status";
 import { BUILD_NOT_BUILT_NOTE } from "./build-check-gate";
-import { SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
+import { MAX_SWARM_ORCHESTRATOR_STEPS, STEP_BUDGET_NOTE, SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
 import { FOUNDATION_MAX_STEPS } from "../constants";
+import { MAX_FORCED_DELEGATIONS } from "./lib/swarm-run";
 import { drive, text, toolCall } from "./process-message.driver";
 
 let swarmEnabled: boolean;
@@ -100,9 +119,74 @@ beforeEach(() => {
   vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
   mocks.mutation.mockImplementation(async (ref, args) => MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+  mocks.executeMcp.mockResolvedValue("Ran MCP tool.");
+  mocks.mcp.mockImplementation(async () => ({
+    tools: [], connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+  }));
 });
 
 describe("processMessage swarm mode", () => {
+  it("ends an orchestrator that never stops with a summary at its own, lower step limit", async () => {
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", PLAN) },
+      ...Array.from({ length: MAX_SWARM_ORCHESTRATOR_STEPS - 2 }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
+      { data: text("**What was built:** part of it.") },
+    ], [DONE, NAV_DONE]);
+
+    const requests = codingRequests(outcome.inferenceBodies);
+    expect(requests).toHaveLength(MAX_SWARM_ORCHESTRATOR_STEPS);
+    expect(requests.at(-1)?.messages.at(-1)).toEqual({ role: "user", content: STEP_BUDGET_NOTE });
+  });
+
+  it.each<[string, () => string, { data: ReturnType<typeof toolCall> }[], unknown[]]>([
+    ["the request is too small to split", () => "Fix the typo in the title", [], []],
+    ["swarm was switched off after the send", () => { swarmEnabled = false; return PIZZERIA; }, [], []],
+    ["no valid plan came back", () => PIZZERIA, [
+      ...Array.from({ length: FOUNDATION_MAX_STEPS }, (_, i) => ({ data: toolCall("listFiles", { foundation: i }) })),
+      ...Array.from({ length: MAX_FORCED_DELEGATIONS }, () => ({ data: toolCall("delegateTasks", { tasks: [] }) })),
+    ], []],
+    ["another swarm already runs", () => {
+      const createTasks = () => { throw new ConvexError({ code: "CONFLICT", message: "busy" }); };
+      mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "agentTasks:createTasks" ? createTasks() : MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+      return PIZZERIA;
+    }, [{ data: toolCall("delegateTasks", PLAN) }], []],
+    ["every worker failed", () => PIZZERIA, [{ data: toolCall("delegateTasks", PLAN) }], [TIMED_OUT, TIMED_OUT]],
+  ])("keeps a normal build's step limit when the run builds solo: %s", async (_, prompt, refused, workers) => {
+    const turns = MAX_SWARM_ORCHESTRATOR_STEPS + 2;
+    const outcome = await swarm([
+      ...refused,
+      ...Array.from({ length: turns - refused.length }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
+      { data: text("Done.") },
+    ], workers, undefined, prompt());
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(codingRequests(outcome.inferenceBodies)).toHaveLength(turns + 1);
+    expect(JSON.stringify(outcome.inferenceBodies)).not.toContain(STEP_BUDGET_NOTE);
+  });
+
+  it("hands every worker the project's instruction sections it built, and nothing when there are none", async () => {
+    const turns = () => [
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ];
+    const guidance = (outcome: Awaited<ReturnType<typeof swarm>>) =>
+      (outcome.invocations as Array<{ payload: { data: { projectGuidance?: string } } }>).map(({ payload }) => payload.data.projectGuidance);
+    expect(guidance(await swarm(turns(), [DONE, NAV_DONE]))).toEqual([undefined, undefined]);
+
+    projectFiles = [{ _id: "agents", name: "AGENTS.md", type: "file" }];
+    mocks.query.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      if (name === "system:getProjectById") return { ownerId: "user_1", instructions: "Prices in INR." };
+      if (name === "system:getFileById") return { _id: "agents", type: "file", content: "Use tabs." };
+      return QUERIES[name]?.();
+    });
+    const outcome = await swarm(turns(), [DONE, NAV_DONE]);
+    const [pages, nav] = guidance(outcome);
+    expect(pages).toContain("<project_instructions>\nPrices in INR.\n</project_instructions>");
+    expect(pages).toContain("<repository_instructions>\n> Use tabs.\n</repository_instructions>");
+    expect(nav).toBe(pages);
+    expect(String(codingRequests(outcome.inferenceBodies)[0].messages[0].content)).toContain(pages);
+  });
+
   it("delegates once, checks the build and completes on the workers' writes alone", async () => {
     const outcome = await swarm([
       { data: toolCall("delegateTasks", PLAN) },
@@ -502,6 +586,22 @@ describe("processMessage swarm mode", () => {
       expect(swarmSoloReason(steps)).toMatch(/^delegation failed \(.*tool_choice/);
     });
 
+    it("gives a plain reason, not our internal code, when the relay gave up on the forced turn", async () => {
+      const outcome = await swarm([
+        { data: FOUNDATION },
+        { data: PAGE },
+        { data: { type: "error", error: { type: "relay_error", message: `${RELAY_FAILED}: 401` } } },
+        { data: toolCall("checkBuild") },
+        { data: text("Done.") },
+      ], []);
+
+      expect(outcome.finalType).toBe("function-resolved");
+      const steps = mutationArgs("system:upsertMessageSteps")
+        .reduce<AgentStep[]>((all, { steps }) => mergeMessageSteps(all, steps as AgentStep[]), []);
+      expect(swarmSoloReason(steps)).toBe("delegation failed (the model's reply failed)");
+      expect(JSON.stringify(mocks.mutation.mock.calls)).not.toContain(RELAY_FAILED);
+    });
+
     it("stops instead of building solo when the forced turn is refused", async () => {
       const allowed = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
       // Run start and the two foundation turns, then a hold.
@@ -512,7 +612,42 @@ describe("processMessage swarm mode", () => {
       expect(outcome.data).toMatchObject({ success: false });
       expect(outcome.inferenceBodies).toHaveLength(2);
       expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
-      expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+      expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
+    });
+
+    it("retries a missing admitted MCP tool on the delegation turn instead of building solo", async () => {
+      mocks.query.mockImplementation(async (ref) =>
+        getFunctionName(ref) === "system:getProjectMcpConnections"
+          ? [{ connection: { authType: "none" }, link: {} }]
+          : QUERIES[getFunctionName(ref)]?.());
+      mocks.mcp.mockResolvedValue({
+        tools: [createTool({ name: "mcp_existing", description: "mcp_existing", parameters: z.object({}), handler: mocks.executeMcp })],
+        connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+      });
+      const pauseAfterCall = () => mutationArgs("system:upsertMessageSteps")
+        .some(({ steps }) => steps.some((step: { id: string; status: string }) =>
+          step.id === "call_mcp_existing" && (step.status === "error" || step.status === "done")));
+      const first = await drive(
+        { modelId: "x-ai/grok-4.7" },
+        [{ data: FOUNDATION }, { data: PAGE }, { data: toolCall("mcp_existing") }],
+        PIZZERIA,
+        { mode: "swarm", ownerId: "user_1" },
+        { invokeResults: [], cancelWhen: pauseAfterCall },
+      );
+      expect(first.finalType).toBe("cancelled");
+      expect(mocks.executeMcp).toHaveBeenCalled();
+      mocks.mcp.mockResolvedValue({
+        tools: [], connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],
+      });
+      const replay = await drive(
+        { modelId: "x-ai/grok-4.7" },
+        [{ data: text("Done.") }],
+        PIZZERIA,
+        { mode: "swarm", ownerId: "user_1" },
+        { invokeResults: [], initialStepState: first.stepState },
+      );
+      expect(replay).toMatchObject({ finalType: "function-rejected", retriable: true });
+      expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
     });
 
     it("fails for a retry instead of building solo when the forced turn's access can't be read", async () => {

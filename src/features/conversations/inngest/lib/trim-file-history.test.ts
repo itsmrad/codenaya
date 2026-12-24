@@ -1,7 +1,7 @@
 import { type ToolMessage, createAgenticModelFromAiAdapter } from "@inngest/agent-kit";
 import { describe, expect, it } from "vitest";
 import { buildAgentKitModel } from "@/features/ai-providers/server/agentkit-model";
-import { FILE_HISTORY_THRESHOLD, MIN_CUT_TURNS, trimFileHistory, type HistoryMessage } from "./trim-file-history";
+import { FILE_HISTORY_THRESHOLD, MIN_CUT_TURNS, RESULT_HEAD_CHARS, trimFileHistory, type HistoryMessage } from "./trim-file-history";
 
 const payload = "line\n".repeat(5000);
 const turn = (i: number, name = "updateFile", input: Record<string, unknown> | null = { path: "a.ts", content: payload }, data: unknown = "ok"): HistoryMessage[] => {
@@ -75,6 +75,72 @@ describe("trimFileHistory", () => {
       ...turn(102, "readFiles", {}, payload),
     ];
     expect(trimFileHistory([...prefix, ...long()]).slice(0, prefix.length)).toEqual(prefix);
+  });
+
+  const trimmedResult = (name: string, data: unknown) =>
+    resultData(trimFileHistory([...turn(99, name, {}, data), ...long()])[1]) as string;
+
+  it.each(["searchFiles", "db__run_query"])("keeps the start of an old %s result and says the call already ran", (name) => {
+    const data = `src/a.ts:1: first hit\n${payload}`;
+    const text = trimmedResult(name, data);
+    expect(text.startsWith(data.slice(0, RESULT_HEAD_CHARS))).toBe(true);
+    expect(text).toContain(`[This call already ran. It returned ${data.length} characters;`);
+    expect(text.length).toBeLessThan(RESULT_HEAD_CHARS * 1.5);
+    expect(trimmedResult(name, "short result")).toBe("short result");
+    // A file name is no error.
+    expect(trimmedResult(name, `Error.tsx:1: hit\n${payload}`)).toContain("This call already ran.");
+  });
+
+  it("never invites the model to repeat an MCP call, which may have written something", () => {
+    const text = trimmedResult("db__apply_migration", payload);
+    expect(text).toContain("Do not repeat it");
+    expect(text).not.toMatch(/again|re-?run|retry/i);
+  });
+
+  it("shortens each scraped page and keeps the pages that failed", () => {
+    const failed = { url: "https://b.example", content: "Failed to scrape URL: https://b.example" };
+    const pages = JSON.parse(trimmedResult("scrapeUrls", JSON.stringify([{ url: "https://a.example", content: payload }, failed])));
+    expect(pages[0]).toEqual({ url: "https://a.example", content: expect.stringContaining("This call already ran.") });
+    expect(pages[0].content.length).toBeLessThan(RESULT_HEAD_CHARS * 1.5);
+    expect(pages[1]).toEqual(failed);
+  });
+
+  it.each([
+    `Error from DB tool "run_query": ${payload}`,
+    `Not permitted: "apply_migration" on DB was not run because the user declined. ${payload}`,
+    `Not performed: "apply_migration" on DB was already issued once. ${payload}`,
+  ])("keeps errors and refused MCP calls whole", (data) => {
+    expect(trimmedResult("db__apply_migration", data)).toBe(data);
+  });
+
+  it("keeps every env ref of a shortened result, with the text that names it", () => {
+    const ref = (n: number) => `key${n}: [env-ref:ref_${String(n).repeat(32)} public]`;
+    // The first is in the kept start, the second crosses its end.
+    const data = `${ref(1)}${"x".repeat(RESULT_HEAD_CHARS - 80)}\n${ref(2)}\n${payload}${ref(3)}`;
+    const text = trimmedResult("db__get_keys", data);
+    for (const n of [1, 2, 3]) expect(text.split(ref(n))).toHaveLength(2);
+    // No half ref is left at the end of the kept start.
+    expect(text.match(/\[env-ref:/g)).toHaveLength(3);
+  });
+
+  it("keeps the name of an env ref when it stands on the line before or after it", () => {
+    const key = (n: number) => `[env-ref:ref_${String(n).repeat(32)} secret]`;
+    const data = `${payload}{\n  "name": "anon_key",\n  "api_key": "${key(1)}"\n}\n${payload}{\n  "api_key": "${key(2)}",\n  "name": "service_role"\n}\n${payload}`;
+    const text = trimmedResult("db__get_keys", data);
+    expect(text).toContain(`"name": "anon_key",\n  "api_key": "${key(1)}"`);
+    expect(text).toContain(`"api_key": "${key(2)}",\n  "name": "service_role"`);
+  });
+
+  it("stays fast on a result full of unclosed env refs", () => {
+    const start = performance.now();
+    trimmedResult("db__get_keys", "[env-ref:".repeat(2_600));
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  it("never leaves half an emoji, which a provider can refuse as invalid JSON", () => {
+    const text = trimmedResult("db__get_keys", `${"x".repeat(RESULT_HEAD_CHARS - 1)}${"😀".repeat(2_000)}`);
+    expect(text).toContain("This call already ran");
+    expect(text).not.toMatch(/\p{Surrogate}/u);
   });
 
   it.each(["openai", "anthropic"] as const)("preserves call/result pairing through the %s adapter", (provider) => {

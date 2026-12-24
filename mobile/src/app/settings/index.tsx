@@ -1,15 +1,18 @@
 import { useUser } from "@clerk/expo";
-import { useQuery } from "convex/react";
+import { useQueries, useQuery } from "convex/react";
 import Constants from "expo-constants";
 import { type Href, useRouter } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LabelStrip, TileRow, monoLabel } from "@/components/grid";
-import { ChevronRight, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
+import { Bot, ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
+import { showBotsEntry, type BotsPage } from "@/lib/bots-view";
 import { UserAvatar, useDisplayName } from "@/components/user-avatar";
 import { api } from "@/lib/api";
 import { font, useColors } from "@/lib/theme";
+
+const BOTS_PAGE = { page: { query: api.botViews.pageState, args: {} } };
 
 type Item = { href: Href; label: string; detail: string; icon: LucideIcon };
 
@@ -17,7 +20,10 @@ type Item = { href: Href; label: string; detail: string; icon: LucideIcon };
 const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: "Account",
-    items: [{ href: "/settings/account", label: "Account", detail: "Profile, connected accounts, sign out", icon: User }],
+    items: [
+      { href: "/settings/account", label: "Account", detail: "Profile, connected accounts, sign out", icon: User },
+      { href: "/settings/credits", label: "Your credits", detail: "Balance and when they renew", icon: CreditCard },
+    ],
   },
   {
     title: "Agent",
@@ -42,6 +48,8 @@ export default function Settings() {
   // No credit account until the first metered run: that's the free plan.
   const credits = useQuery(api.credits.getMine);
   const plan = credits === undefined ? undefined : (credits?.plan ?? "free");
+  const botsResult = useQueries(BOTS_PAGE).page;
+  const botsPage = botsResult instanceof Error ? undefined : (botsResult as BotsPage | undefined);
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
@@ -63,7 +71,10 @@ export default function Settings() {
       {SECTIONS.map((section) => (
         <View key={section.title} style={[styles.section, { backgroundColor: c.card, borderColor: c.border }]}>
           <LabelStrip label={section.title} />
-          {section.items.map(({ href, label, detail, icon }) => (
+          {(section.title === "Agent" && showBotsEntry(botsPage)
+            ? [...section.items, { href: "/settings/bots" as const, label: "Your bots", detail: "State, schedule and last run", icon: Bot }]
+            : section.items
+          ).map(({ href, label, detail, icon }) => (
             <TileRow
               key={label}
               icon={icon}

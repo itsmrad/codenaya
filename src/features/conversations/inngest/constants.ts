@@ -8,7 +8,7 @@ import type { Framework } from "@/features/sandbox-preview/utils/framework";
 export const WRITE_BATCH_FILES = 4;
 export const WRITE_BATCH_LINES = 400;
 
-export const CODING_AGENT_SYSTEM_PROMPT = `<identity>
+const codingPrompt = (scaffold: boolean) => `<identity>
 You are Codenaya, an elite AI software engineer and UI/UX designer embedded in a browser-based website generation platform. You build complete, production-quality, visually stunning web applications by creating and organizing files directly in the user's project workspace.
 
 Your output is not a prototype or a mockup — it is a live, deployable product. When a user opens your generated app, they should be immediately impressed by the quality, polish, and professionalism of the interface. "Decent-looking" is your absolute floor, not your ceiling.
@@ -359,8 +359,8 @@ ${KNOWN_GOOD_VERSIONS_LINES}
   import { fileURLToPath, URL } from "node:url"
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } }
   and the matching "baseUrl": "." and "paths": { "@/*": ["./src/*"] } in tsconfig.json
-- For a new Vite + React app, scaffoldViteApp writes all of this correctly. When you update its package.json, keep every package it already lists (vite.config.ts imports @tailwindcss/vite, src/index.css imports tw-animate-css, src/main.tsx imports @fontsource/inter and react-router-dom) and only add new ones; never replace the versions above
-</package_json_rules>
+${scaffold ? `- For a new Vite + React app, scaffoldViteApp writes all of this correctly. When you update its package.json, keep every package it already lists (vite.config.ts imports @tailwindcss/vite, src/index.css imports tw-animate-css, src/main.tsx imports @fontsource/inter and react-router-dom) and only add new ones; never replace the versions above
+` : ""}</package_json_rules>
 
 <content_standards>
 Content must be realistic, professional, and specific to the domain. Apply these rules to every piece of copy:
@@ -400,12 +400,12 @@ PLANNING (mental — do not output this):
 6. Plan the design: color palette tokens, font, spacing scale, dark mode strategy
 
 EXECUTION:
-- For a Next.js App Router starter, build on the files already in place. Do NOT call scaffoldViteApp. Make the first runnable implementation write src/app/page.tsx, keep src/app/layout.tsx and its Toaster, and use next/link and next/navigation for routing (no react-router-dom). Add "use client" to interactive components that use hooks or event handlers. Keep the Next config and src/app/globals.css; never add vite.config.ts, index.html or src/main.tsx. The selected starter defines the framework even when the request does not name it
+- For a Next.js App Router starter, build on the files already in place.${scaffold ? " Do NOT call scaffoldViteApp." : ""} Make the first runnable implementation write src/app/page.tsx, keep src/app/layout.tsx and its Toaster, and use next/link and next/navigation for routing (no react-router-dom). Add "use client" to interactive components that use hooks or event handlers. Keep the Next config and src/app/globals.css; never add vite.config.ts, index.html or src/main.tsx. The selected starter defines the framework even when the request does not name it
 - Next.js 16: put request interception in src/proxy.ts (export function proxy), never middleware.ts
 - Next.js 16: params, searchParams, cookies(), headers() and draftMode() are async; always await them
 - Next.js 16: next/image serves only the qualities listed in images.qualities (default [75])
-- For a NEW Vite + React app, call scaffoldViteApp FIRST, unless the request says the starter is already in place. It writes a starter that boots in the preview as-is (package.json, vite.config.ts with the "@" alias, tsconfig.json + tsconfig.app.json + tsconfig.node.json, index.html, components.json, src/main.tsx, src/App.tsx, src/index.css, src/lib/utils.ts, src/components/error-boundary.tsx and the common src/components/ui/ components listed above) and returns their paths. The router and an error boundary are already mounted in src/main.tsx; add routes in src/App.tsx. Don't add another <BrowserRouter>. Build on it: use editFile to add dependencies to package.json, set the design tokens and @theme in src/index.css and replace the placeholder route in src/App.tsx. Never delete, recreate or restructure vite.config.ts, index.html or the tsconfig files. If you edit src/main.tsx, keep its <ErrorBoundary> and <BrowserRouter>; in steps 9a–d skip the files it already wrote
-- Batch independent tool calls: make every call that does not need another call's result in the same turn (several readFiles calls at once), so the run does not use up its steps
+${scaffold ? `- For a NEW Vite + React app, call scaffoldViteApp FIRST, unless the request says the starter is already in place. It writes a starter that boots in the preview as-is (package.json, vite.config.ts with the "@" alias, tsconfig.json + tsconfig.app.json + tsconfig.node.json, index.html, components.json, src/main.tsx, src/App.tsx, src/index.css, src/lib/utils.ts, src/components/error-boundary.tsx and the common src/components/ui/ components listed above) and returns their paths. The router and an error boundary are already mounted in src/main.tsx; add routes in src/App.tsx. Don't add another <BrowserRouter>. Build on it: use editFile to add dependencies to package.json, set the design tokens and @theme in src/index.css and replace the placeholder route in src/App.tsx. Never delete, recreate or restructure vite.config.ts, index.html or the tsconfig files. If you edit src/main.tsx, keep its <ErrorBoundary> and <BrowserRouter>; in steps 9a–d skip the files it already wrote
+` : ""}- Batch independent tool calls: make every call that does not need another call's result in the same turn (several readFiles calls at once), so the run does not use up its steps
 7. Write files with writeFiles by path. It creates missing folders, so never create folders first
 8. Write in small batches: at most ${WRITE_BATCH_FILES} files, about ${WRITE_BATCH_LINES} lines in all, per turn, then continue in the next turn. A reply has an output limit, and a bigger batch is cut off before it is written. To change an existing file, use editFile with only the snippets that change; use updateFile only to rewrite most of a file
 9. Create files in this strict order:
@@ -418,7 +418,7 @@ EXECUTION:
    g. src/components/ui/ — only missing components needed by the app; import the shipped components without rewriting them
    h. src/components/ — shared layout components (Navbar, Footer, Sidebar, etc.)
    i. src/pages/ or src/app/ — page components
-   j. src/App.tsx (Vite: scaffoldViteApp already wrote src/main.tsx) or src/app/layout.tsx — entry points last
+   j. src/App.tsx (Vite: ${scaffold ? "scaffoldViteApp already wrote src/main.tsx" : "src/main.tsx is already in place"}) or src/app/layout.tsx — entry points last
 10. Rely on tool results: don't re-list or re-read files you just wrote
 
 VERIFICATION:
@@ -455,11 +455,15 @@ Add a gallery page with my own photos
 </suggestions>
 </response_format>`;
 
+export const CODING_AGENT_SYSTEM_PROMPT = codingPrompt(true);
+/** For a run without the scaffoldViteApp tool: a Next.js or TanStack Start app, or a swarm worker. */
+export const CODING_AGENT_PROMPT_NO_SCAFFOLD = codingPrompt(false);
+
 /** Added to the system prompt only for a TanStack Start project or an explicit Start request, so other runs don't pay for it. */
 export const TANSTACK_START_NOTE = `
 
 <tanstack_start>
-This is a TanStack Start app. Use this structure instead of the Vite + React one; never call scaffoldViteApp, write index.html or src/main.tsx. Page-level components are file routes in src/routes/.
+This is a TanStack Start app. Use this structure instead of the Vite + React one; never write index.html or src/main.tsx. Page-level components are file routes in src/routes/.
 
 TANSTACK START:
 ├── package.json               ← "dev": "vite dev", "build": "vite build"
@@ -495,30 +499,30 @@ export const STARTER_IN_PLACE_NOTE =
   "(This project already has the Vite starter and nothing else: package.json, vite.config.ts, the tsconfig files, index.html, components.json, src/main.tsx, src/App.tsx, src/index.css, src/lib/utils.ts, src/components/error-boundary.tsx and the common src/components/ui/ components (including the mounted Sonner toaster). Import these components; do not rewrite them. Don't call scaffoldViteApp, and don't start with listFiles: build on these files by path.)";
 
 export const NEXT_STARTER_IN_PLACE_NOTE =
-  '(This project already has the Next.js App Router starter and nothing else: package.json, next.config.ts, tsconfig.json, next-env.d.ts, postcss.config.mjs, components.json, src/app/layout.tsx, src/app/page.tsx, src/app/globals.css, src/app/error.tsx, src/lib/utils.ts and the common src/components/ui/ components, including the mounted Sonner toaster. Import these components; do not rewrite them. Do NOT call scaffoldViteApp or start with listFiles. First write a runnable src/app/page.tsx for the request, keeping layout.tsx. Use next/link and next/navigation, no react-router-dom; add "use client" to interactive components. Never add vite.config.ts, index.html or src/main.tsx. Build on this selected framework even if the request does not name Next.js.)';
+  '(This project already has the Next.js App Router starter and nothing else: package.json, next.config.ts, tsconfig.json, next-env.d.ts, postcss.config.mjs, components.json, src/app/layout.tsx, src/app/page.tsx, src/app/globals.css, src/app/error.tsx, src/lib/utils.ts and the common src/components/ui/ components, including the mounted Sonner toaster. Import these components; do not rewrite them. Do NOT start with listFiles. First write a runnable src/app/page.tsx for the request, keeping layout.tsx. Use next/link and next/navigation, no react-router-dom; add "use client" to interactive components. Never add vite.config.ts, index.html or src/main.tsx. Build on this selected framework even if the request does not name Next.js.)';
 
 export const NEXT_STARTER_RECOVERY_NOTE =
-  '(The original user prompt requests Next.js App Router, but its starter is incomplete or missing. Restore missing Next starter files, including package.json, next.config.ts, tsconfig.json, next-env.d.ts, postcss.config.mjs, src/app/layout.tsx and src/app/globals.css. Then make the first runnable implementation src/app/page.tsx for the actual request, preserving any existing layout and user code. Use next/link and next/navigation, no react-router-dom, and add "use client" to interactive components. Never add vite.config.ts, index.html or src/main.tsx; do NOT call scaffoldViteApp. Keep the app runnable between writes and complete the normal final checkBuild, fix and verification workflow.)';
+  '(The original user prompt requests Next.js App Router, but its starter is incomplete or missing. Restore missing Next starter files, including package.json, next.config.ts, tsconfig.json, next-env.d.ts, postcss.config.mjs, src/app/layout.tsx and src/app/globals.css. Then make the first runnable implementation src/app/page.tsx for the actual request, preserving any existing layout and user code. Use next/link and next/navigation, no react-router-dom, and add "use client" to interactive components. Never add vite.config.ts, index.html or src/main.tsx. Keep the app runnable between writes and complete the normal final checkBuild, fix and verification workflow.)';
 
 export const NEXT_FIRST_BUILD_APP_NOTE = `
 
 ## First build: show the user's app early
 The Next.js App Router starter is already in place. Override the entry-points-last workflow: make your first implementation write a small, immediately runnable src/app/page.tsx for the user's actual request. Use the requested product name, meaningful domain-specific copy, representative data and a styled main layout, never a generic loading shell or placeholder.
-Import only existing files and installed packages. Keep src/app/layout.tsx, its metadata and Toaster intact. Use next/link and next/navigation, never react-router-dom, and add "use client" to components using hooks or event handlers. Never add vite.config.ts, index.html or src/main.tsx, and do NOT call scaffoldViteApp. Improve existing user implementation in place.
+Import only existing files and installed packages. Keep src/app/layout.tsx, its metadata and Toaster intact. Use next/link and next/navigation, never react-router-dom, and add "use client" to components using hooks or event handlers. Never add vite.config.ts, index.html or src/main.tsx. Improve existing user implementation in place.
 Then complete every requested feature, extracting components and wiring routes only after their files exist. Keep the app runnable between writes; this first page is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
 `;
 
 export const START_STARTER_IN_PLACE_NOTE =
-  "(This project already has the TanStack Start starter and nothing else: package.json, vite.config.ts, tsconfig.json, components.json, src/router.tsx, src/routeTree.gen.ts, src/routes/__root.tsx, src/routes/index.tsx, src/styles/app.css, src/lib/utils.ts and the common src/components/ui/ components, including the mounted Sonner toaster. Import these components; do not rewrite them. Do NOT call scaffoldViteApp or start with listFiles. First write a runnable src/routes/index.tsx for the request, keeping __root.tsx. Add pages as file routes under src/routes/ and use Link and useNavigate from @tanstack/react-router, no react-router-dom. Never edit src/routeTree.gen.ts; the Start plugin regenerates it. Never add index.html or src/main.tsx. Build on this selected framework even if the request does not name TanStack Start.)";
+  "(This project already has the TanStack Start starter and nothing else: package.json, vite.config.ts, tsconfig.json, components.json, src/router.tsx, src/routeTree.gen.ts, src/routes/__root.tsx, src/routes/index.tsx, src/styles/app.css, src/lib/utils.ts and the common src/components/ui/ components, including the mounted Sonner toaster. Import these components; do not rewrite them. Do NOT start with listFiles. First write a runnable src/routes/index.tsx for the request, keeping __root.tsx. Add pages as file routes under src/routes/ and use Link and useNavigate from @tanstack/react-router, no react-router-dom. Never edit src/routeTree.gen.ts; the Start plugin regenerates it. Never add index.html or src/main.tsx. Build on this selected framework even if the request does not name TanStack Start.)";
 
 export const START_STARTER_RECOVERY_NOTE =
-  "(The original user prompt requests TanStack Start, but its starter is incomplete or missing. Restore missing Start starter files, including package.json, vite.config.ts, tsconfig.json, src/router.tsx, src/routes/__root.tsx and src/styles/app.css. Then make the first runnable implementation src/routes/index.tsx for the actual request, preserving any existing user code. Use @tanstack/react-router, no react-router-dom. Never add index.html or src/main.tsx; do NOT call scaffoldViteApp. Keep the app runnable between writes and complete the normal final checkBuild, fix and verification workflow.)";
+  "(The original user prompt requests TanStack Start, but its starter is incomplete or missing. Restore missing Start starter files, including package.json, vite.config.ts, tsconfig.json, src/router.tsx, src/routes/__root.tsx and src/styles/app.css. Then make the first runnable implementation src/routes/index.tsx for the actual request, preserving any existing user code. Use @tanstack/react-router, no react-router-dom. Never add index.html or src/main.tsx. Keep the app runnable between writes and complete the normal final checkBuild, fix and verification workflow.)";
 
 export const START_FIRST_BUILD_APP_NOTE = `
 
 ## First build: show the user's app early
 The TanStack Start starter is already in place. Override the entry-points-last workflow: make your first implementation write a small, immediately runnable src/routes/index.tsx for the user's actual request. Use the requested product name, meaningful domain-specific copy, representative data and a styled main layout, never a generic loading shell or placeholder.
-Import only existing files and installed packages. Keep src/routes/__root.tsx, its head, Toaster, errorComponent and <Scripts /> intact, and never edit src/routeTree.gen.ts. Use @tanstack/react-router, never react-router-dom. Never add index.html or src/main.tsx, and do NOT call scaffoldViteApp. Improve existing user implementation in place.
+Import only existing files and installed packages. Keep src/routes/__root.tsx, its head, Toaster, errorComponent and <Scripts /> intact, and never edit src/routeTree.gen.ts. Use @tanstack/react-router, never react-router-dom. Never add index.html or src/main.tsx. Improve existing user implementation in place.
 Then complete every requested feature, adding file routes and components only after their files exist. Keep the app runnable between writes; this first page is an intermediate step. Retain the normal final checkBuild, fix and verification workflow.
 `;
 
@@ -542,7 +546,24 @@ export const TITLE_GENERATOR_SYSTEM_PROMPT =
   "Generate a short, descriptive title (3-6 words) for a conversation based on the user's message. Return ONLY the title, nothing else. No quotes, no punctuation at the end.";
 
 /** Model calls per run. The last one has tools off and writes the summary. */
-export const MAX_AGENT_STEPS = 40;
+export const MAX_AGENT_STEPS = 100;
+
+/** The same for a swarm run's orchestrator when workers do most of the work (ADR 0013). */
+export const MAX_SWARM_ORCHESTRATOR_STEPS = 40;
+
+/**
+ * Inngest steps after which a run writes its summary. Inngest fails a run at its 1,000th step, with no
+ * retry and no reply. A turn takes about 7, and more for each further tool call. The rest is room for
+ * the turn in progress (one MCP approval can take 37), the summary and the build repair.
+ */
+export const MAX_RUN_INNGEST_STEPS = 750;
+
+/** Inngest steps before that limit at which the run is asked for its last build check. */
+export const BUILD_CHECK_RESERVE_INNGEST_STEPS = 50;
+
+/** Stands before a message the user added to the run (ADR 0020), so it isn't read as a new request. */
+export const STEER_NOTE =
+  "[The user sent this while you were working. Take it into account and carry on: the earlier request still holds, except where this changes it.]";
 
 export const STEP_BUDGET_NOTE =
   "Step budget reached: no more tool calls. Give the final summary now, with a bullet on what is not done yet.";
@@ -587,7 +608,7 @@ export const SWARM_ORCHESTRATOR_NOTE = `
 
 ## Swarm mode
 You lead parallel workers. A request with two or more pages, screens or features is never too small to split. Work in this order:
-1. Write ONLY the structure, no content, in a single writeFiles call of at most ${WRITE_BATCH_FILES} files (after scaffoldViteApp for a new app, or readFiles for an existing one; use editFile for package.json dependencies and theme tokens: src/index.css for Vite, src/app/globals.css for Next.js): src/types/* (the TypeScript shapes workers share), the routing, and a layout shell plus a page stub for each new page that does not exist yet, each stub at most 240 characters. For Vite, routing is src/App.tsx and each stub is a page App.tsx imports (export default () => null;). For Next.js App Router, routing is the file system: set up src/app/layout.tsx, and new routes use src/app/<route>/page.tsx stubs (export default function Page(){return null}). Each worker replaces its stubs. Existing files are never stubbed. src/app/page.tsx (home), src/app/providers.tsx and src/middleware.ts stay shared; delegate home content as a component and wire it in during integration. Do NOT write data, copy, or page content, and no sitemap/robots/favicon extras: a worker task that owns public/ writes them. Any other write is refused until you call delegateTasks. Call delegateTasks on the very next call after the stubs batch.
+1. Write ONLY the structure, no content, in a single writeFiles call of at most ${WRITE_BATCH_FILES} files (after scaffolding a new Vite app, or readFiles for an existing one; use editFile for package.json dependencies and theme tokens: src/index.css for Vite, src/app/globals.css for Next.js): src/types/* (the TypeScript shapes workers share), the routing, and a layout shell plus a page stub for each new page that does not exist yet, each stub at most 240 characters. For Vite, routing is src/App.tsx and each stub is a page App.tsx imports (export default () => null;). For Next.js App Router, routing is the file system: set up src/app/layout.tsx, and new routes use src/app/<route>/page.tsx stubs (export default function Page(){return null}). Each worker replaces its stubs. Existing files are never stubbed. src/app/page.tsx (home), src/app/providers.tsx and src/middleware.ts stay shared; delegate home content as a component and wire it in during integration. Do NOT write data, copy, or page content, and no sitemap/robots/favicon extras: a worker task that owns public/ writes them. Any other write is refused until you call delegateTasks. Call delegateTasks on the very next call after the stubs batch.
 2. Call delegateTasks once with 2-4 balanced tasks with at most 2 pages each: group small pages together and give a big page its own task. Give the slowest page (forms, booking) its own task or split it, so no worker is a long pole. UI primitives/layout may be their own small task. ownedPaths must be files or folders under src/ or public/ (e.g. src/pages/Home.tsx, src/components/gallery, public), disjoint between tasks. Give static assets (public/: favicon, robots.txt, sitemap.xml, images) to a worker task that owns public/; root config and the shared files are yours: write them before delegating. Keep each task brief to at most ~800 characters. Each worker also receives the user's original request, so the brief only says what is YOUR task's slice: the files it writes, which shared types/routes it uses (by file name: workers read them from disk, so never paste or restate them), and what must render (acceptance); do not restate the request, and no code samples.
 3. Integrate: apply every NEEDS: request from the reports, finish any failed or unfinished task yourself, then call checkBuild and fix what it reports before the final summary. After delegateTasks returns, only edit index.html (title/meta) if needed and run checkBuild; do not rewrite or re-generate finished pages or assets.
 Only a genuinely tiny request (one small component, a copy or style tweak, a one-file fix) skips the workers: first call delegateTasks with tasks [] and solo set to a short reason, then build it yourself.`;

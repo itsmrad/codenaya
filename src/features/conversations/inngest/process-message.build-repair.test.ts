@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
   entitlement: vi.fn(),
+  reply: vi.fn(),
+  catalog: vi.fn(),
   createSandbox: vi.fn(),
   connectSandbox: vi.fn(),
   killSandbox: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock("e2b", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement, mocks.reply) } };
 });
 
 vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal) => ({
@@ -38,12 +40,13 @@ vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal)
   verifyAndFix: mocks.verifyAndFix,
 }));
 
+import { BOT_ADMISSION, PRICED_CATALOG } from "@/features/ai-providers/server/active-platform.mock";
 import { createAgent } from "@inngest/agent-kit";
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import type { RepairEvent, RepairResult, VerifyAndFixOptions } from "../server/sandbox-repair";
 import { DEFAULT_INSTALL_COMMAND, WORK_DIR } from "@/features/sandbox-preview/server/project-sandbox";
-import { BUILD_FAILED_NOTE, BUILD_REPAIRED_NOTE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
+import { BUILD_FAILED_NOTE, BUILD_NOT_BUILT_NOTE, BUILD_REPAIRED_NOTE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
 import { MAX_SERVER_REPAIRS } from "./build-repair";
 import { drive, text, toolCall } from "./process-message.driver";
 import { stopRepairSandboxes } from "./stop-repair-sandboxes";
@@ -127,8 +130,30 @@ const scriptedRepair = (result: RepairResult) => async (options: VerifyAndFixOpt
   return result;
 };
 
+/** The run is a bot's that has every tool the repair uses. */
+const asBot = (isRunning: () => boolean) => {
+  const bot: Record<string, () => unknown> = {
+    "system:getConversationById": () => ({ title: "Tidy", botId: "bot1" }),
+    "botPolicy:getForRun": () => ({
+      allowed: true,
+      policy: {
+        name: "Tidy", instructions: "Tidy up", skillKeys: [], connectionIds: [],
+        toolNames: ["readFiles", "writeFiles", "editFile", "deleteFiles", "createFiles"],
+        reservedCredits: 5,
+      },
+    }),
+  };
+  mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
+  mocks.catalog.mockReturnValue(PRICED_CATALOG);
+  const write = mocks.mutation.getMockImplementation()!;
+  mocks.mutation.mockImplementation(async (ref, args) =>
+    getFunctionName(ref) === "botRuns:admitModelCall" ? isRunning()
+      : getFunctionName(ref) === "credits:claimExecution" ? BOT_ADMISSION : write(ref, args));
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.reply.mockReturnValue({ status: "processing" });
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.stubEnv("E2B_API_KEY", "e2b_key");
@@ -220,7 +245,8 @@ describe("processMessage repair after the run", () => {
       mocks.entitlement.mockReturnValue({ plan: "pro", platformAllowed: false, reason: "on_hold", creditsLeft: 0, dayLeft: null });
       await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow(PLATFORM_UNAVAILABLE_MESSAGE);
       expect(signal?.aborted).toBe(true);
-      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+      // Files changed and not checked again: "not verified", but the refusal is why.
+      return { ok: false, status: "unverified", errors: [], filesChanged: ["main.ts"], attempts: 1, reason: "Cancelled" };
     });
 
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
@@ -228,9 +254,108 @@ describe("processMessage repair after the run", () => {
     expect(outcome.finalType).toBe("function-resolved");
     expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
-      content: expect.stringContaining(`${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}`),
+      content: `${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}\n\n${BUILD_UNVERIFIED_NOTE}`,
       outcome: "error",
     });
+    expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("buildUnchecked");
+  });
+
+  it("prices a repair call the user could stop at the model that makes it", async () => {
+    // The utility model costs more here, so its price would overcharge the run's own.
+    const utility = { ...PRICED_CATALOG.models[0], id: "utility", providerModelId: "utility", pricing: { mode: "blended", usdPerMTok: 2 } };
+    mocks.catalog.mockReturnValue({ ...PRICED_CATALOG, models: [...PRICED_CATALOG.models, utility], utilityModelId: "utility" });
+    mocks.verifyAndFix.mockImplementation(async ({ model, fallback }: VerifyAndFixOptions) => {
+      for (const used of [model, fallback!.model]) {
+        await createAgent({ name: "repair", system: "Fix it.", model: used! }).run("Fix it.");
+      }
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+    await drive({ modelId: "x-ai/grok-4.7" }, [...FAILED_RUN, { data: text("Fixed.") }, { data: text("Fixed.") }]);
+
+    const prices = mocks.reply.mock.calls.map(([args]) => (args as { call?: { outputUsdPerMTok: number } }).call?.outputUsdPerMTok);
+    expect(prices.filter((price, i) => price !== prices[i - 1])).toEqual([1, 2, 1]);
+  });
+
+  it("makes no repair call and writes nothing once the reply was ended during the repair", async () => {
+    mocks.verifyAndFix.mockImplementation(async ({ model, signal }: VerifyAndFixOptions) => {
+      mocks.reply.mockReturnValue({ status: "completed" });
+      await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow("already ended");
+      expect(signal?.aborted).toBe(true);
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false } });
+    expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("doesn't let a bot's verified run end the user's first build", async () => {
+    asBot(() => true);
+    mocks.verifyAndFix.mockImplementation(
+      scriptedRepair({ ok: true, status: "verified", errors: [], filesChanged: ["main.ts"], attempts: 1 }),
+    );
+    await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: `${NOTES}\n\n${BUILD_REPAIRED_NOTE}` });
+    expect(update).not.toHaveProperty("firstBuild");
+    expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
+  });
+
+  it("counts a bot's build as failed only when it really failed, not when it couldn't be checked", async () => {
+    asBot(() => true);
+    const repaired = (status: "failed" | "unverified") => scriptedRepair({
+      ok: false, status, errors: [], filesChanged: ["main.ts"], attempts: 1, reason: "Not verified",
+    });
+    mocks.verifyAndFix.mockImplementation(repaired("failed"));
+    await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
+      content: `${NOTES}\n\n${BUILD_FAILED_NOTE}`, outcome: "error",
+    });
+
+    mocks.verifyAndFix.mockImplementation(repaired("unverified"));
+    await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: `${NOTES}\n\n${BUILD_UNVERIFIED_NOTE}` });
+    expect(update).not.toHaveProperty("outcome");
+  });
+
+  it("says that a limit ended a bot's run whose last build check failed", async () => {
+    asBot(() => true);
+    const last = { data: { ...text(NOTES), usage: { prompt_tokens: 50_000, completion_tokens: 0 } } };
+    await drive({ modelId: "x-ai/grok-4.7" }, [...FAILED_RUN.slice(0, -1), last]);
+    expect(mocks.verifyAndFix).not.toHaveBeenCalled();
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: expect.stringContaining("limit per run (credits: 5)"), stoppedByLimit: true });
+    expect(update!.content).toContain(BUILD_FAILED_NOTE);
+  });
+
+  it("completes a bot's run in a project the check cannot build", async () => {
+    asBot(() => true);
+    projectFiles = [];
+    await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: write("main.ts", "console.log(1);\n") }, { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
+    ]);
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: `${SUMMARY}\n\n${BUILD_NOT_BUILT_NOTE}` });
+    expect(update).not.toHaveProperty("outcome");
+  });
+
+  it("makes no repair call for a bot whose run was stopped", async () => {
+    let running = true;
+    asBot(() => running);
+    mocks.verifyAndFix.mockImplementation(async ({ model, signal }: VerifyAndFixOptions) => {
+      running = false;
+      await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow("This run was stopped.");
+      expect(signal?.aborted).toBe(true);
+      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+    expect(mocks.verifyAndFix).toHaveBeenCalled();
+    expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
   });
 
   it("makes the same E2B calls as before in the default env (E2B only, no fallbacks)", async () => {
@@ -270,6 +395,8 @@ describe("processMessage repair after the run", () => {
       content: `${NOTES}\n\n${BUILD_FAILED_NOTE}`,
       outcome: "error",
     });
+    // What waits in the queue is held (ADR 0020).
+    expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("buildUnchecked");
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
     expect(mocks.killSandbox).toHaveBeenCalled();
   });
@@ -303,6 +430,7 @@ describe("processMessage repair after the run", () => {
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
       content: `${SUMMARY}\n\n${BUILD_UNVERIFIED_NOTE}`,
       outcome: "error",
+      buildUnchecked: true,
     });
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
     expect(mocks.killSandbox).toHaveBeenCalledWith("sbx_repair", { apiKey: "e2b_key" });
@@ -328,6 +456,21 @@ describe("processMessage repair after the run", () => {
     expect(outcome.finalType).toBe("function-resolved");
     expect(mocks.verifyAndFix).not.toHaveBeenCalled();
     expect(mutationArgs("system:updateMessageContent")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a project the check cannot build", [] as Row[], "e2b_key"],
+    ["no build sandbox", VITE_FILES, ""],
+  ])("lets the queue go on after a run with %s", async (_, files, key) => {
+    projectFiles = files.map((file) => ({ ...file }));
+    vi.stubEnv("E2B_API_KEY", key);
+    await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: write("main.ts", "console.log(1);\n") }, { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
+      { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
+    ]);
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
+      content: `${SUMMARY}\n\n${BUILD_NOT_BUILT_NOTE}`, outcome: "error", buildUnchecked: true,
+    });
   });
 
   it("does not start a sandbox for a project the check cannot build, even after a failed check", async () => {

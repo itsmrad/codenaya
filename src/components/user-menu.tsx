@@ -2,8 +2,10 @@
 
 import { UserButton } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
-import { SettingsIcon, ShieldIcon } from "lucide-react";
+import { BotIcon, MessageSquareWarningIcon, SettingsIcon, ShieldIcon } from "lucide-react";
+import { useRef, useState } from "react";
 
+import { ReportProblemDialog } from "@/features/feedback/components/report-problem-dialog";
 import { ACCOUNT_SETTINGS_URL, SETTINGS_URL } from "@/features/settings/nav";
 
 import { api } from "../../convex/_generated/api";
@@ -21,33 +23,53 @@ interface UserMenuProps {
 export const UserMenu = ({ avatarClassName }: UserMenuProps) => {
   // Cosmetic only: /admin and every admin function check on the server.
   const isAdmin = useQuery(api.admin.isAdmin);
+  // No entry point without a page behind it.
+  const botsPage = useQuery(api.botViews.pageState);
+  // Outside the button: its popover unmounts when it closes.
+  const [reporting, setReporting] = useState(false);
+  const menu = useRef<HTMLSpanElement>(null);
 
   return (
-    <UserButton
-      userProfileMode="navigation"
-      userProfileUrl={ACCOUNT_SETTINGS_URL}
-      appearance={{
-        elements: {
-          avatarBox: avatarClassName,
-          // An object, not a Tailwind class: Clerk's own styles outrank `hidden`.
-          userButtonPopoverActionButton__manageAccount: { display: "none" },
-        },
-      }}
-    >
-      <UserButton.MenuItems>
-        <UserButton.Link
-          label="Settings"
-          labelIcon={<SettingsIcon className="size-4" />}
-          href={SETTINGS_URL}
-        />
-        {isAdmin && (
-          <UserButton.Link
-            label="Admin"
-            labelIcon={<ShieldIcon className="size-4" />}
-            href="/admin"
-          />
-        )}
-      </UserButton.MenuItems>
-    </UserButton>
+    <>
+      <span ref={menu} className="contents">
+        <UserButton
+          userProfileMode="navigation"
+          userProfileUrl={ACCOUNT_SETTINGS_URL}
+          appearance={{
+            elements: {
+              avatarBox: avatarClassName,
+              // An object, not a Tailwind class: Clerk's own styles outrank `hidden`.
+              userButtonPopoverActionButton__manageAccount: { display: "none" },
+            },
+          }}
+        >
+          <UserButton.MenuItems>
+            {botsPage && <UserButton.Link label="Bots" labelIcon={<BotIcon className="size-4" />} href="/bots" />}
+            <UserButton.Link
+              label="Settings"
+              labelIcon={<SettingsIcon className="size-4" />}
+              href={SETTINGS_URL}
+            />
+            {isAdmin && (
+              <UserButton.Link
+                label="Admin"
+                labelIcon={<ShieldIcon className="size-4" />}
+                href="/admin"
+              />
+            )}
+            <UserButton.Action
+              label="Report a problem"
+              labelIcon={<MessageSquareWarningIcon className="size-4" />}
+              onClick={() => setReporting(true)}
+            />
+          </UserButton.MenuItems>
+        </UserButton>
+      </span>
+      <ReportProblemDialog
+        open={reporting}
+        onOpenChange={setReporting}
+        returnFocus={() => menu.current?.querySelector("button")?.focus()}
+      />
+    </>
   );
 };

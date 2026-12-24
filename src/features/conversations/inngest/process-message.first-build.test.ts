@@ -1,6 +1,6 @@
 /**
  * The first-build critical path (#338) in a real `processMessage` run: the
- * title runs alongside the coding agent and is settled on every way out, a
+ * title is another function's (generate-title.test.ts), a
  * starter-only project says so in the request, and only a run that wrote
  * files and verified its build ends a seeded project's first build (the
  * verified case is in process-message.check-build.test.ts).
@@ -59,7 +59,6 @@ const mutations = () =>
   mocks.mutation.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]);
 const called = (name: string) => mutations().filter(([n]) => n === name);
 
-const FAILED = { error: { name: "Error", message: "AI request failed with status 500" } };
 const WRITE = toolCall("createFiles", { parentId: "", files: [{ name: "App.tsx", content: "x" }] });
 const MODEL = { modelId: "x-ai/grok-4.7" };
 
@@ -81,60 +80,6 @@ beforeEach(() => {
   needsFirstBuild = false;
 });
 
-describe("processMessage title off the first-build path", () => {
-  it("requests the coding turn before the title resolves; a later title is still saved", async () => {
-    const outcome = await drive(MODEL, [
-      { data: text("Todo app"), held: true },
-      { data: text("Built it.") },
-    ]);
-
-    expect(outcome.finalType).toBe("function-resolved");
-    expect(outcome.inferenceRequests[1]).toBeLessThan(outcome.inferenceResolvedAt[0]!);
-    expect(called("system:updateConversationTitle")).toEqual([
-      ["system:updateConversationTitle", expect.objectContaining({ title: "Todo app" })],
-    ]);
-    expect(called("system:updateMessageContent")).toEqual([
-      ["system:updateMessageContent", expect.objectContaining({ content: "Built it." })],
-    ]);
-  });
-
-  it("finishes with the default title when the title fails after the coding run", async () => {
-    const outcome = await drive(MODEL, [{ ...FAILED, held: true }, { data: text("Built it.") }]);
-
-    expect(outcome.finalType).toBe("function-resolved");
-    expect(called("system:updateConversationTitle")).toEqual([]);
-    expect(called("system:updateMessageContent")).toHaveLength(1);
-    // The coding record, then the one final flush.
-    expect(called("credits:recordRunUsage")).toHaveLength(2);
-  });
-
-  it("waits for the title and flushes usage once when the coding run fails", async () => {
-    const outcome = await drive(MODEL, [{ data: text("Todo app"), held: true }, FAILED]);
-
-    expect(outcome.finalType).not.toBe("function-resolved");
-    expect(called("system:updateConversationTitle")).toHaveLength(1);
-    // The title's record, then the error path's flush.
-    expect(called("credits:recordRunUsage")).toHaveLength(2);
-    expect(called("projects:completeFirstBuild")).toEqual([]);
-  });
-
-  it("stops cleanly when cancelled while the title is pending", async () => {
-    const outcome = await drive(
-      MODEL,
-      [{ data: text("Todo app"), held: true }, { data: text("Built it.") }],
-      undefined,
-      {},
-      { cancelWhen: () => called("credits:recordRunUsage").length > 0 },
-    );
-
-    expect(outcome.finalType).toBe("cancelled");
-    // The coding turn's own record is the cancelled run's usage.
-    expect(called("credits:recordRunUsage")).toHaveLength(1);
-    expect(called("system:updateConversationTitle")).toEqual([]);
-    expect(called("system:updateMessageContent")).toEqual([]);
-  });
-});
-
 describe("processMessage first build (#338)", () => {
   it.each(["Build a Next.js todo app", "Build a todo app"])("keeps a modified Next app on its framework without recovery guidance (original prompt: %s)", async (originalPrompt) => {
     projectFiles = [
@@ -151,20 +96,20 @@ describe("processMessage first build (#338)", () => {
       { _id: "u2", role: "user", content: "Add search" },
       { _id: "m1", role: "assistant", content: "" },
     ];
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "Add search");
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }], "Add search");
     const { system, user } = codingRequest(outcome.inferenceBodies);
     for (const note of [NEXT_STARTER_RECOVERY_NOTE, NEXT_STARTER_IN_PLACE_NOTE, STARTER_IN_PLACE_NOTE]) {
       expect(user).not.toContain(JSON.stringify(note).slice(1, -1));
     }
     expect(system).not.toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("keeps Vite starter guidance and tools even when the original prompt named Next", async () => {
     needsFirstBuild = true;
     projectFiles = VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "Build a Next.js todo app");
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }], "Build a Next.js todo app");
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(system).toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(STARTER_IN_PLACE_NOTE).slice(1, -1));
@@ -178,14 +123,14 @@ describe("processMessage first build (#338)", () => {
     projectFiles = kind === "partial"
       ? [{ _id: "layout", name: "src/app/layout.tsx", type: "file" }]
       : [];
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "Build a Next JS todo app");
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }], "Build a Next JS todo app");
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(system).toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(system).not.toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(NEXT_STARTER_IN_PLACE_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
     expect(coding.tools?.map((tool) => tool.function.name)).toContain("writeFiles");
   });
 
@@ -197,38 +142,38 @@ describe("processMessage first build (#338)", () => {
       { _id: "u2", role: "user", content: "Continue" },
       { _id: "m1", role: "assistant", content: "" },
     ];
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "Continue");
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }], "Continue");
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(system).toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(system).not.toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("uses Start first-build guidance and does not offer the Vite scaffold for a Start starter", async () => {
     needsFirstBuild = true;
     projectFiles = TANSTACK_START_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }]);
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }]);
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(system).toContain(JSON.stringify(START_FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(system).not.toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(START_STARTER_IN_PLACE_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(STARTER_IN_PLACE_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("keeps an explicit Start request on Start when the seed is empty", async () => {
     needsFirstBuild = true;
     projectFiles = [];
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "Build a TanStack Start todo app");
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }], "Build a TanStack Start todo app");
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(system).toContain(JSON.stringify(START_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(START_STARTER_RECOVERY_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(NEXT_STARTER_RECOVERY_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it.each([
@@ -238,23 +183,23 @@ describe("processMessage first build (#338)", () => {
     ["an empty project asked for TanStack Start", [], "Build a TanStack Start blog", true],
   ])("adds the TanStack Start rules only for a Start run: %s", async (_, paths, prompt, start) => {
     projectFiles = paths.map((path) => ({ _id: `id:${path}`, name: path, type: "file" }));
-    const outcome = await drive(MODEL, [{ data: text("Blog") }, { data: text("Built it.") }], prompt);
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }], prompt);
     expect(codingRequest(outcome.inferenceBodies).system.includes("<tanstack_start>")).toBe(start);
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    if (start) expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    if (start) expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
   });
 
   it("uses Next first-build guidance and does not offer the Vite scaffold for a Next starter", async () => {
     needsFirstBuild = true;
     projectFiles = NEXT_APP_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }]);
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }]);
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(system).toContain(JSON.stringify(NEXT_FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(system).not.toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
     expect(user).toContain(JSON.stringify(NEXT_STARTER_IN_PLACE_NOTE).slice(1, -1));
     expect(user).not.toContain(JSON.stringify(STARTER_IN_PLACE_NOTE).slice(1, -1));
     const coding = (outcome.inferenceBodies as ChatBody[]).find((body) => body.tools)!;
-    expect(coding.tools?.map((tool) => tool.function.name)).not.toContain("scaffoldViteApp");
+    expect(JSON.stringify(coding)).not.toContain("scaffoldViteApp");
     expect(coding.tools?.map((tool) => tool.function.name)).toContain("writeFiles");
   });
 
@@ -264,7 +209,7 @@ describe("processMessage first build (#338)", () => {
       ? VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }))
       : [];
 
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }]);
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }]);
 
     expect(codingRequest(outcome.inferenceBodies).system)
       .toContain(JSON.stringify(FIRST_BUILD_APP_NOTE).slice(1, -1));
@@ -281,7 +226,7 @@ describe("processMessage first build (#338)", () => {
   ] as const)("does not add solo early App guidance for %s", async (_, firstBuild, mode) => {
     needsFirstBuild = firstBuild;
     const outcome = await drive(
-      MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "todo app", { mode },
+      MODEL, [{ data: text("Built it.") }], "todo app", { mode },
     );
 
     expect(codingRequest(outcome.inferenceBodies).system)
@@ -297,7 +242,7 @@ describe("processMessage first build (#338)", () => {
     });
 
     const outcome = await drive(
-      MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }], "todo app", { mode: "swarm" },
+      MODEL, [{ data: text("Built it.") }], "todo app", { mode: "swarm" },
     );
 
     expect(codingRequest(outcome.inferenceBodies).system)
@@ -307,7 +252,6 @@ describe("processMessage first build (#338)", () => {
   it("leaves the first build pending when the check could not build the app", async () => {
     // No sandbox and no Vite project: the check passes without building.
     await drive(MODEL, [
-      { data: text("Todo app") },
       { data: WRITE },
       { data: toolCall("checkBuild") },
       { data: text("Built it.") },
@@ -324,7 +268,7 @@ describe("processMessage first build (#338)", () => {
 
   it("leaves the first build pending when the run's changes were never checked", async () => {
     // The driver repeats the last reply, so every forced turn ends without a check.
-    await drive(MODEL, [{ data: text("Todo app") }, { data: WRITE }, { data: text("Built it.") }]);
+    await drive(MODEL, [{ data: WRITE }, { data: text("Built it.") }]);
 
     expect(called("projects:completeFirstBuild")).toEqual([]);
     expect(called("system:updateMessageContent")).toEqual([
@@ -339,7 +283,7 @@ describe("processMessage first build (#338)", () => {
     ["a reply that wrote nothing", {}],
     ["a plan", { mode: "plan" }],
   ])("leaves the first build pending after %s", async (_, extra) => {
-    await drive(MODEL, [{ data: text("Todo app") }, { data: text("Here's how.") }], "todo app", extra);
+    await drive(MODEL, [{ data: text("Here's how.") }], "todo app", extra);
 
     expect(called("projects:completeFirstBuild")).toEqual([]);
   });
@@ -351,7 +295,7 @@ describe("processMessage first build (#338)", () => {
       type: "file",
     }));
 
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }]);
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }]);
 
     const { system, user } = codingRequest(outcome.inferenceBodies);
     expect(user).toContain(JSON.stringify(STARTER_IN_PLACE_NOTE).slice(1, -1));
@@ -360,7 +304,7 @@ describe("processMessage first build (#338)", () => {
   });
 
   it("leaves any other project's request as sent", async () => {
-    const outcome = await drive(MODEL, [{ data: text("Todo app") }, { data: text("Built it.") }]);
+    const outcome = await drive(MODEL, [{ data: text("Built it.") }]);
 
     expect(codingRequest(outcome.inferenceBodies).user).not.toContain("Vite starter");
   });

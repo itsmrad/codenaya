@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FirstRunChecklist } from "@/components/first-run-checklist";
 import { LabelStrip, monoLabel } from "@/components/grid";
+import { NeedsYouList } from "@/components/needs-you-list";
 import { ArrowRight, Settings } from "@/components/icons";
 import { ProjectCard } from "@/components/project-card";
 import { PromptComposer } from "@/components/prompt-composer";
@@ -70,6 +71,8 @@ export default function Dashboard() {
         </Animated.View>
         <Animated.View entering={fadeUp({ rise: 0, duration: 500, delay: 200 })}>
           {projects && <FirstRunChecklist projects={projects} />}
+
+          <NeedsYouList />
 
           <View style={[styles.section, { backgroundColor: c.card, borderColor: c.border }]}>
           <LabelStrip

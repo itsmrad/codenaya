@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   account: vi.fn(),
   entitlement: vi.fn(),
   selfCheckWorker: vi.fn(),
+  reply: vi.fn(),
 }));
 
 vi.mock("../swarm-sandbox", async (importOriginal) => ({
@@ -25,7 +26,7 @@ vi.mock("../swarm-sandbox", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, mocks.account), mutation: withEntitlement(mocks.mutation, mocks.account, mocks.entitlement, mocks.reply) } };
 });
 
 import { createAgent } from "@inngest/agent-kit";
@@ -36,6 +37,7 @@ import { TURN_HEARTBEAT_ID } from "../agent-steps";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
 import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
+import { buildProjectInstructionsSection, buildRepositoryInstructionsSection } from "@/features/projects/instructions";
 import { swarmWorker } from "./swarm-worker";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 
@@ -81,6 +83,7 @@ const withUsage = (body: object) => ({ ...body, usage: { prompt_tokens: 1_000, c
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.reply.mockReturnValue({ status: "processing" });
   vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
@@ -91,6 +94,66 @@ beforeEach(() => {
 });
 
 describe("swarmWorker", () => {
+  it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
+    const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "done" } });
+    expect(taskSteps()).toContainEqual(expect.objectContaining({
+      id: "call_checkBuild", status: "error", error: expect.stringContaining("There is no tool named"),
+    }));
+  });
+
+  it("refuses a tool call whose arguments parse to a scalar, and finishes", async () => {
+    const outcome = await run([{
+      data: {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_listFiles", type: "function", function: { name: "listFiles", arguments: "5" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+    }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "done" } });
+    expect(taskSteps()).toContainEqual(expect.objectContaining({
+      id: "call_listFiles", status: "error", error: expect.stringContaining("arguments must be an object"),
+    }));
+  });
+
+  it("lets a known tool's validation answer null arguments, and finishes", async () => {
+    const outcome = await run([{
+      data: {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_readFiles", type: "function", function: { name: "readFiles", arguments: "null" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+    }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "done" } });
+    expect(taskSteps()).toContainEqual(expect.objectContaining({ id: "call_readFiles", status: "error" }));
+  });
+
+  it("makes no more calls once its parent's reply has ended", async () => {
+    mocks.mutation.mockImplementation(async (ref, args) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage") mocks.reply.mockReturnValue({ status: "cancelled" });
+      return MUTATIONS[getFunctionName(ref)]?.(args) ?? null;
+    });
+    const outcome = await run([{ data: withUsage(toolCall("listFiles")) }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "unfinished" } });
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect(mocks.selfCheckWorker).not.toHaveBeenCalled();
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+  });
+
   it("writes its owned file, refuses an outside write, and reports what it wrote", async () => {
     const outcome = await run([
       { data: toolCall("writeFiles", { files: [{ path: "src/pages/home.tsx", content: "export default () => null;\n" }] }) },
@@ -124,6 +187,7 @@ describe("swarmWorker", () => {
     expect(more).toHaveLength(0);
     expect(shared).toMatchObject({ cache_control: { type: "ephemeral" } });
     expect(shared.text).toContain("[swarm-worker]");
+    expect(shared.text).not.toContain("scaffoldViteApp");
     expect(shared.text).toContain(`as few writeFiles calls as you can, each at most ${WRITE_BATCH_FILES} files and about ${WRITE_BATCH_LINES} lines in all`);
     expect(shared.text).toContain("is cut off and writes NOTHING. editFile stays right for changes to existing files.");
     expect(shared.text).toContain("Read only files you must import from; shared types and stubs are listed in the tree.");
@@ -311,6 +375,24 @@ describe("swarmWorker", () => {
     const without = await run([{ data: text("Built it.") }]);
     const [bare] = without.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
     expect((bare.messages[0].content as SystemBlock[])[0].text).not.toContain("original request");
+  });
+
+  it("puts the project's instructions in the shared cached prompt, below its own rules, and none when absent", async () => {
+    const projectGuidance = buildProjectInstructionsSection("Prices in INR.") + buildRepositoryInstructionsSection("AGENTS.md", "Use tabs.");
+    const outcome = await run([{ data: text("Built it.") }], { projectGuidance });
+    const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+    const [shared, taskLine] = request.messages[0].content as SystemBlock[];
+    expect(shared).toMatchObject({ cache_control: { type: "ephemeral" } });
+    // The sections name <critical_rules>, so the worker's prompt must have it.
+    const order = ["\n</critical_rules>", "[swarm-worker]", "\nPrices in INR.\n", "\n> Use tabs.\n", "## Project files"]
+      .map((marker) => shared.text.indexOf(marker));
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(taskLine.text).toMatch(/^## Your task: /);
+
+    const without = await run([{ data: text("Built it.") }]);
+    const [bare] = without.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+    expect((bare.messages[0].content as SystemBlock[])[0].text).not.toMatch(/<(project|repository)_instructions>/);
   });
 
   it("stores its report without a suggestions block (#256)", async () => {
@@ -517,7 +599,7 @@ describe("swarmWorker as a sub-orchestrator", () => {
       { data: withUsage(toolCall("delegateTasks", CHILDREN)) }, // 2,000 tokens at Sonnet's $10/MTok
       { data: toolCall("writeFiles", { files: [{ path: "src/shop/index.tsx", content: "export {};\n" }] }) },
       { data: text("Built the shop.") },
-    ], { originalPrompt: LONG_REQUEST }, [CART, LIST]);
+    ], { originalPrompt: LONG_REQUEST, projectGuidance: "GUIDANCE" }, [CART, LIST]);
 
     expect(outcome.finalType).toBe("function-resolved");
     const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }>; tools: Array<{ function: { name: string } }> }>;
@@ -539,7 +621,7 @@ describe("swarmWorker as a sub-orchestrator", () => {
     expect(payload.data.originalPrompt).toHaveLength(MAX_ORIGINAL_PROMPT_CHARS);
     expect(payload.data.originalPrompt).toMatch(/^\[truncated\] .*NEWEST REQUEST$/);
     expect(outcome.invocations).toEqual([
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_0", parentAgentTaskId: "t1", parentMessageId: "m1", ownerId: "user_1", depth: 2, originalPrompt: capOriginalPrompt(LONG_REQUEST) }) }, timeout: "9m" }),
+      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_0", parentAgentTaskId: "t1", parentMessageId: "m1", ownerId: "user_1", depth: 2, originalPrompt: capOriginalPrompt(LONG_REQUEST), projectGuidance: "GUIDANCE" }) }, timeout: "9m" }),
       expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_1", parentAgentTaskId: "t1", depth: 2 }) }, timeout: "9m" }),
     ]);
     expect(outcome.data).toMatchObject({
@@ -548,6 +630,11 @@ describe("swarmWorker as a sub-orchestrator", () => {
     });
     // Its own ledger row, at the sub-orchestrator's (Sonnet) price.
     expect(mutationArgs("credits:recordRunUsage")[0]).toMatchObject({ agentTaskId: "t1", messageId: "m1", modelId: "anthropic/claude-sonnet-5.5" });
+    // What a Stop during the call would charge, to the same task and model.
+    const [{ agentTaskId, call }] = mocks.reply.mock.calls[0] as [{ agentTaskId: string; call: Record<string, unknown> }];
+    expect({ agentTaskId, call }).toMatchObject({ agentTaskId: "t1", call: { source: "platform", modelId: "anthropic/claude-sonnet-5.5" } });
+    expect(call.inputTokens).toBeGreaterThan(1_000);
+    expect(call.cacheReadTokens).toBeGreaterThan(0);
     expect(mutationArgs("credits:recordRunUsage")[0].costUsd).toBeCloseTo(0.02, 10);
   });
 
@@ -795,7 +882,19 @@ describe("access changes while a worker runs", () => {
     const outcome = await run([WRITE, { data: text("Built it.") }]);
     expect(refusal).toMatchObject({ message: PLATFORM_UNAVAILABLE_MESSAGE });
     expect(outcome.inferenceBodies).toHaveLength(2);
-    expect(outcome.data).toMatchObject({ status: "done", summary: "Built it." });
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${PLATFORM_UNAVAILABLE_MESSAGE}` });
+  });
+
+  it("reports unfinished when the parent reply ends during self-check repair", async () => {
+    mocks.selfCheckWorker.mockImplementation(async ({ model, signal }) => {
+      mocks.reply.mockReturnValue({ status: "completed" });
+      await createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.").catch(() => undefined);
+      expect(signal.aborted).toBe(true);
+      return { selfCheck: "skipped (check unavailable)", filesChanged: [] };
+    });
+    const outcome = await run([WRITE, { data: text("Built it.") }]);
+    expect(outcome.inferenceBodies).toHaveLength(2);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringMatching(/^Unfinished:/) });
   });
 
   it("stays on its task's model when the plan lapses and the default changes", async () => {

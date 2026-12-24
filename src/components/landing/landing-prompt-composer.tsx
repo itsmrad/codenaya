@@ -16,7 +16,16 @@ import { LandingModelPicker } from "./landing-model-picker";
  * with the picked model and mode. The dashboard's model chip and Enhance need an
  * account, so this box has its own signed-out model picker instead.
  */
-export const LandingPromptComposer = ({ className }: { className?: string }) => {
+export const LandingPromptComposer = ({
+  className,
+  placeholder,
+  restrictFree,
+}: {
+  className?: string;
+  placeholder?: string;
+  /** The server's billing switch: the model picker then marks what Free can't run. */
+  restrictFree?: boolean;
+}) => {
   const router = useRouter();
 
   const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => {
@@ -29,12 +38,13 @@ export const LandingPromptComposer = ({ className }: { className?: string }) => 
     <PromptComposer
       onSubmit={handleSubmit}
       showModelSelect={false}
-      showEnhance={false}
+      signedIn={false}
       tools={
         <HideOnError>
-          <LandingModelPicker />
+          <LandingModelPicker restrictFree={restrictFree} />
         </HideOnError>
       }
+      placeholder={placeholder}
       className={className}
     />
   );

@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
-import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   action,
   internalMutation,
@@ -10,8 +10,9 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint } from "./checkpoints";
+import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint, runningAgent } from "./checkpoints";
 import { verifyAuth } from "./auth";
+import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { deleteProjectBatch } from "./projectCascade";
@@ -23,9 +24,17 @@ import {
   copyProjectName,
   validateProjectName,
 } from "../src/features/projects/utils/project-name";
+import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
-import { projectThemeValidator } from "./schema";
+import { acceptedFindingsValidator, projectThemeValidator, shareOptionsValidator } from "./schema";
+import {
+  assertCanRemixShared,
+  assertShareChecked,
+  shareChange,
+  type ShareOptions,
+} from "./shareCheck";
+import type { AcceptedFindings } from "../src/features/share/share-findings";
 import { countProjectBuilt } from "./stats";
 import { recordProjectEvent } from "./activationEvents";
 import { lastRunStatuses } from "../src/features/projects/utils/project-status";
@@ -63,6 +72,17 @@ export async function getOwnedProject(
   }
 
   return project;
+}
+
+/**
+ * Marks the project edited, at most once a minute: every project query reads
+ * this row, so each patch re-runs all of them (ADR 0008).
+ */
+export async function touchProject(ctx: MutationCtx, project: Doc<"projects">) {
+  const now = Date.now();
+  if (now - project.updatedAt >= 60_000) {
+    await ctx.db.patch("projects", project._id, { updatedAt: now });
+  }
 }
 
 function assertValidName(name: string) {
@@ -172,14 +192,15 @@ export const getPartial = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
       .order("desc")
       .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .filter((q) => q.eq(q.field("archivedAt"), undefined))
       .take(Math.min(Math.max(Math.floor(args.limit), 1), MAX_PARTIAL_PROJECTS));
   },
 });
 
 /**
- * The user's projects, each with optional `published` and `lastRun` for its
- * dashboard card (#318). Both come from a fixed number of reads per user, not
- * per project.
+ * The user's projects, each with optional `published`, `lastRun` and
+ * `runFinishedAt` for its dashboard card (#318). All come from a fixed number
+ * of reads per user, not per project.
  */
 export const get = query({
   args: {},
@@ -192,6 +213,7 @@ export const get = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", userId))
       .order("desc")
       .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .filter((q) => q.eq(q.field("archivedAt"), undefined))
       .take(MAX_PROJECTS_LISTED);
 
     // shortcut: reads whole showcase rows, so a view of a published project
@@ -217,13 +239,59 @@ export const get = query({
         : [],
     );
     const lastRun = lastRunStatuses(started, finished);
+    // Read newest first and a Map keeps the last entry per key, so fill it oldest first.
+    const finishedAt = new Map([...finished].reverse().map((run) => [run.projectId, run.at]));
 
     // Unset rather than false/absent values, so older clients see the same docs.
     return projects.map((project) => ({
       ...project,
       published: published.has(project._id) || undefined,
       lastRun: lastRun.get(project._id),
+      runFinishedAt: finishedAt.get(project._id),
     }));
+  },
+});
+
+/** Archived projects, newest archive first. Opening one still uses `getById`. */
+export const listArchived = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await verifyAuth(ctx);
+    const projects = await ctx.db
+      .query("projects")
+      .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
+      .order("desc")
+      .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .filter((q) => q.neq(q.field("archivedAt"), undefined))
+      .take(MAX_PROJECTS_LISTED);
+    return projects.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+  },
+});
+
+export const archive = mutation({
+  args: { id: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, args.id, identity.subject);
+    if (project.archivedAt !== undefined) return null;
+    if (await runningAgent(ctx, project._id)) {
+      throw appError("CONFLICT", "An agent is working in this project. Wait for it to finish, then archive.");
+    }
+    await ctx.db.patch("projects", project._id, { archivedAt: Date.now() });
+    return null;
+  },
+});
+
+export const unarchive = mutation({
+  args: { id: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, args.id, identity.subject);
+    if (project.archivedAt === undefined) return null;
+    await ctx.db.patch("projects", project._id, { archivedAt: undefined });
+    return null;
   },
 });
 
@@ -261,7 +329,7 @@ export const rename = mutation({
 
 /**
  * Copies a project into a new one named "<name> (copy)": files, settings,
- * instructions, theme and project skills with their enabled states.
+ * instructions, theme, sandbox choice and project skills with their enabled states.
  * All env vars, secret files, conversations and integrations stay with the original.
  */
 export const duplicate = mutation({
@@ -279,6 +347,7 @@ export const duplicate = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);
@@ -352,6 +421,7 @@ export const forkFromCheckpoint = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);
@@ -377,34 +447,68 @@ export async function getSharedProject(ctx: QueryCtx, token: string) {
  * randomness and a token must be unpredictable.
  */
 export const createShareLink = action({
-  args: { projectId: v.id("projects"), options: v.optional(v.object({
-    mode: v.union(v.literal("snapshot"), v.literal("latest")),
-    minutes: v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60)),
-    updateSnapshot: v.optional(v.boolean()),
-  })) },
+  args: {
+    projectId: v.id("projects"),
+    options: v.optional(shareOptionsValidator),
+    /** What the owner was shown when they chose "Continue anyway" in the scan dialog. */
+    acceptedFindings: v.optional(acceptedFindingsValidator),
+  },
   returns: v.string(),
   handler: async (ctx, args): Promise<string> => {
     const identity = await verifyAuth(ctx);
-    if (args.options) await ctx.runMutation(api.projects.configureShare, { projectId: args.projectId, ...args.options });
     const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
     return await ctx.runMutation(internal.projects.setShareToken, {
-      projectId: args.projectId,
+      ...args,
       ownerId: identity.subject,
       token,
     });
   },
 });
 
-/** Stores `token` on the owner's project unless it already has one; returns the token in use. */
+/**
+ * Saves share options and, with `token`, turns the link on, in one
+ * transaction: a refused scan changes nothing.
+ */
+async function saveShare(
+  ctx: MutationCtx,
+  project: Doc<"projects">,
+  { options, token, accepted }: { options?: ShareOptions; token?: string; accepted?: AcceptedFindings },
+) {
+  const { takesSnapshot, needsCheck } = shareChange(project, options, token !== undefined);
+  const next: Partial<Doc<"projects">> = token ? { shareToken: token, shareEnabled: true } : {};
+  if (options) {
+    next.shareMode = options.mode;
+    next.shareKeepLiveMinutes = options.minutes;
+    next.shareKeepLiveUntil = options.minutes ? Date.now() + options.minutes * 60_000 : undefined;
+    next.shareCheckpointId = options.mode === "latest" ? undefined
+      : takesSnapshot ? await createCheckpoint(ctx, { projectId: project._id, label: "Shared version" })
+      : project.shareCheckpointId;
+  }
+  const shared = { ...project, ...next };
+  if (needsCheck) next.shareSecretScanAcknowledged = await assertShareChecked(ctx, shared, accepted);
+  await ctx.db.patch("projects", project._id, next);
+  if (project.shareCheckpointId && shared.shareCheckpointId !== project.shareCheckpointId) {
+    const old = await ctx.db.get("checkpoints", project.shareCheckpointId);
+    if (old) await deleteCheckpoint(ctx, old);
+  }
+}
+
+/** Turns the owner's link on, storing `token` unless the project already has one; returns the token in use. */
 export const setShareToken = internalMutation({
-  args: { projectId: v.id("projects"), ownerId: v.string(), token: v.string() },
+  args: {
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    token: v.string(),
+    options: v.optional(shareOptionsValidator),
+    acceptedFindings: v.optional(acceptedFindingsValidator),
+  },
   returns: v.string(),
   handler: async (ctx, args) => {
     const project = await getOwnedProject(ctx, args.projectId, args.ownerId);
     const token = project.shareToken ?? args.token;
-    await ctx.db.patch("projects", project._id, { shareToken: token, shareEnabled: true });
+    await saveShare(ctx, project, { options: args.options, token, accepted: args.acceptedFindings });
     return token;
   },
 });
@@ -439,25 +543,16 @@ export const getSharedFile = query({
 });
 
 export const configureShare = mutation({
-  args: { projectId: v.id("projects"), mode: v.union(v.literal("snapshot"), v.literal("latest")),
-    minutes: v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60)),
-    updateSnapshot: v.optional(v.boolean()) },
+  args: {
+    projectId: v.id("projects"),
+    ...shareOptionsValidator.fields,
+    acceptedFindings: v.optional(acceptedFindingsValidator),
+  },
   returns: v.null(),
-  handler: async (ctx, args) => {
+  handler: async (ctx, { projectId, acceptedFindings, ...options }) => {
     const identity = await verifyAuth(ctx);
-    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
-    const checkpointId = args.mode === "snapshot" &&
-      (args.updateSnapshot || !project.shareCheckpointId || project.shareMode !== "snapshot")
-      ? await createCheckpoint(ctx, { projectId: project._id, label: "Shared version" })
-      : project.shareCheckpointId;
-    await ctx.db.patch("projects", project._id, {
-      shareMode: args.mode, shareKeepLiveMinutes: args.minutes, shareCheckpointId: args.mode === "snapshot" ? checkpointId : undefined,
-      shareKeepLiveUntil: args.minutes ? Date.now() + args.minutes * 60_000 : undefined,
-    });
-    if (project.shareCheckpointId && (args.mode === "latest" || checkpointId !== project.shareCheckpointId)) {
-      const old = await ctx.db.get("checkpoints", project.shareCheckpointId);
-      if (old) await deleteCheckpoint(ctx, old);
-    }
+    const project = await getOwnedProject(ctx, projectId, identity.subject);
+    await saveShare(ctx, project, { options, accepted: acceptedFindings });
     return null;
   },
 });
@@ -470,10 +565,13 @@ export const remixShared = mutation({
     const identity = await verifyAuth(ctx);
     const project = await getSharedProject(ctx, args.token);
     if (!project) throw appError("NOT_FOUND", "Project not found");
+    // Before the check, so a caller past the limit can't keep starting scans.
+    await assertCanCopy(ctx, identity.subject);
+    // Checked here, not on save: saves are far more frequent than copies.
+    await assertCanRemixShared(ctx, project);
     if (project.shareMode !== "snapshot" || !project.shareCheckpointId) {
       return await remixProject(ctx, project._id, identity.subject, `${project.name} (imported)`);
     }
-    await assertCanCopy(ctx, identity.subject);
     const id = await ctx.db.insert("projects", { name: `${project.name} (imported)`, ownerId: identity.subject, updatedAt: Date.now() });
     await countProjectBuilt(ctx);
     await copyCheckpointFiles(ctx, project.shareCheckpointId, id);
@@ -494,6 +592,7 @@ export const remove = mutation({
     await getOwnedProject(ctx, args.id, identity.subject);
 
     await ctx.db.patch("projects", args.id, { deletingAt: Date.now() });
+    await stopProjectBotRuns(ctx, args.id);
     await bumpEnvGeneration(ctx, args.id);
     await ctx.scheduler.runAfter(0, internal.projects.deleteBatch, {
       id: args.id,
@@ -553,5 +652,76 @@ export const completeFirstBuild = mutation({
     if (!project?.firstBuildPending) return false;
     await ctx.db.patch("projects", projectId, { firstBuildPending: undefined });
     return true;
+  },
+});
+
+/** True when the import already finished, is being deleted, or has written a file or folder. */
+const importAlreadyStarted = async (ctx: MutationCtx, project: Doc<"projects">) => {
+  if (project.deletingAt) return true;
+  if (project.importStatus !== "importing") return true;
+  const file = await ctx.db
+    .query("files")
+    .withIndex("by_project", (q) => q.eq("projectId", project._id))
+    .first();
+  return file !== null;
+};
+
+const markImportDispatchFailed = async (ctx: MutationCtx, projectId: Id<"projects">) => {
+  await ctx.db.patch("projects", projectId, {
+    importStatus: "failed",
+    importError: IMPORT_DISPATCH_FAILED,
+    updatedAt: Date.now(),
+  });
+};
+
+/**
+ * After `inngest.send` throws: if the job already ended or wrote a file,
+ * leave the project alone. Otherwise mark the dispatch failed so a late job
+ * can stop. One mutation, so a completed import cannot be overwritten.
+ */
+export const settleImportDispatch = mutation({
+  args: { internalKey: v.string(), projectId: v.id("projects") },
+  returns: v.object({ started: v.boolean() }),
+  handler: async (ctx, { internalKey, projectId }) => {
+    validateInternalKey(internalKey);
+    const project = await ctx.db.get("projects", projectId);
+    if (!project) throw appError("NOT_FOUND", "Project not found");
+    if (await importAlreadyStarted(ctx, project)) return { started: true };
+    await markImportDispatchFailed(ctx, projectId);
+    return { started: false };
+  },
+});
+
+/**
+ * Inngest has the import event, so the job owns the end state from here.
+ * Without this, a queued or still downloading import would be failed.
+ * The route and every attempt of the job call it, so a check that already ran
+ * or was cancelled is left alone: cancelling it again can throw.
+ */
+export const confirmImportDispatch = mutation({
+  args: { internalKey: v.string(), dispatchCheckId: v.id("_scheduled_functions") },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, dispatchCheckId }) => {
+    validateInternalKey(internalKey);
+    const check = await ctx.db.system.get("_scheduled_functions", dispatchCheckId);
+    if (check?.state.kind === "pending") await ctx.scheduler.cancel(dispatchCheckId);
+    return null;
+  },
+});
+
+/**
+ * Fires after IMPORT_STUCK_CHECK_MS unless the route or the job confirmed the dispatch.
+ * Same end state as settleImportDispatch, including when the route could not
+ * reach Convex after send threw.
+ */
+export const failUnstartedImport = internalMutation({
+  args: { projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, { projectId }) => {
+    const project = await ctx.db.get("projects", projectId);
+    if (!project) return null;
+    if (await importAlreadyStarted(ctx, project)) return null;
+    await markImportDispatchFailed(ctx, projectId);
+    return null;
   },
 });

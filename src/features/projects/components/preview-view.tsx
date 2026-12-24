@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   useState,
   useSyncExternalStore,
@@ -24,6 +25,8 @@ import {
   BoxIcon,
   LockIcon,
   KeyRoundIcon,
+  PowerOffIcon,
+  EraserIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -32,7 +35,6 @@ import { useWebContainer } from "@/features/webcontainer-preview/hooks/use-webco
 import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
 import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
-import { PreviewTerminal } from "@/features/sandbox-preview/components/preview-terminal";
 import { logsAfterClear } from "@/features/sandbox-preview/utils/cleared-logs";
 import { PreviewBuilding } from "@/features/sandbox-preview/components/preview-building";
 import { liveStepLabel } from "@/features/conversations/components/agent-run";
@@ -45,17 +47,21 @@ import {
   usePreviewTerminal,
 } from "@/features/sandbox-preview/components/preview-terminal-strip";
 import {
+  PREVIEW_BAR_ICON,
   PREVIEW_DEVICE_WIDTHS,
   PreviewDeviceToggle,
   usePreviewDevice,
   type PreviewDevice,
 } from "@/features/sandbox-preview/components/preview-device-toggle";
+import { PreviewFrame, PreviewZoomItems } from "@/features/sandbox-preview/components/preview-zoom";
+import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
 import { buildFlatFileList, hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW } from "@/features/sandbox-preview/utils/boot-plan";
+import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   appErrorKey,
   bannerError,
@@ -68,7 +74,7 @@ import {
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
 import { selectedElementSchema } from "@/features/conversations/selected-elements";
-import { useChatStore } from "@/features/conversations/store/use-chat-store";
+import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
   PREVIEW_PROTOCOL_VERSION,
@@ -102,13 +108,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 import { useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
 import { previewEngineUrl } from "../utils/preview-engine";
-import { useActiveRun } from "@/features/conversations/hooks/use-conversations";
+import { useActiveRun, useRunState } from "@/features/conversations/hooks/use-conversations";
 import {
   useChatSendBlock,
   useQueueChatMessage,
@@ -127,7 +134,7 @@ const subscribeOrigin = () => () => {};
 
 type PreviewEngine = "sandbox" | "webcontainer";
 
-const WAITING_FOR_BUILD = "Waiting for the first build...";
+const WAITING_FOR_BUILD = "Waiting for the first build";
 
 /** How long an error must stay shown after a run before it is fixed without a click. */
 const AUTO_FIX_DELAY_MS = 3000;
@@ -142,6 +149,8 @@ const AUTO_FIX_WINDOW_MS = 2 * 60_000;
  * server don't start against a burst of writes. The run's end boots it anyway.
  */
 const FIRST_BOOT_QUIET_MS = 2000;
+/** How long the preview has to say it cleared its saved data. */
+const CLEAR_DATA_TIMEOUT_MS = 5000;
 
 /** What the collapsed terminal shows until the engine writes its first line. */
 const stripPlaceholder = (building: boolean, isLoading: boolean) => {
@@ -149,6 +158,14 @@ const stripPlaceholder = (building: boolean, isLoading: boolean) => {
   if (isLoading) return "Starting...";
   return "No output yet";
 };
+
+const PreviewTerminal = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-terminal").then((mod) => mod.PreviewTerminal),
+  {
+    ssr: false,
+    loading: () => <div className="relative flex-1 min-h-0" />,
+  },
+);
 
 export const PreviewView = ({
   projectId,
@@ -177,6 +194,8 @@ export const PreviewView = ({
   const [refreshKey, setRefreshKey] = useState(0);
   const refreshKeyRef = useRef(refreshKey);
   const [device, setDevice] = usePreviewDevice();
+  const [zoom, setZoom] = useState<PreviewZoom>(1);
+  const isMobile = useIsMobile();
   
   // URL dictates isolation mode via next.config.ts conditional headers
   const engineParam = searchParams.get("engine") as PreviewEngine | null;
@@ -194,7 +213,9 @@ export const PreviewView = ({
   // files reach it through the file sync, and a changed package.json re-runs
   // the install (#254). WebContainer doesn't re-install, so it still waits for
   // the run to end.
-  const activeRun = useActiveRun(projectId);
+  // Loading until the shell's own run state is in too: `firstBuild` is set from it.
+  const liveRun = useActiveRun(projectId);
+  const activeRun = useRunState(projectId) && liveRun;
   const hasPackageJson = files ? hasRootPackageJson(files) : false;
   // Latched: holding a booted sandbox again would kill it, e.g. when a later
   // run reads as a first build too.
@@ -238,6 +259,7 @@ export const PreviewView = ({
   // full even when it repeats the cleared lines (#480).
   if (clearedLogs && !terminalOutput.startsWith(clearedLogs)) setClearedLogs("");
   const errorKind = activeEngine === "sandbox" ? sandbox.errorKind : null;
+  const ended = status === "ended";
   // WebContainer has no phase events: booting covers creating it and writing
   // the files, installing covers the install and starting the dev server.
   const bootPhase: BootPhase | null =
@@ -252,16 +274,41 @@ export const PreviewView = ({
   // and runtime errors and Vite overlay errors (#497) posted by the bridge
   // script injected into the preview.
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const sendSelectMode = useCallback(() => {
+  const postToPreview = useCallback((kind: "select:on" | "select:off" | "data:clear") => {
     const origin = previewTargetOrigin(previewUrl);
     if (!origin) return;
     iframeRef.current?.contentWindow?.postMessage({
       source: PREVIEW_MESSAGE_SOURCE,
       version: PREVIEW_PROTOCOL_VERSION,
-      kind: selecting ? "select:on" : "select:off",
+      kind,
     }, origin);
-  }, [previewUrl, selecting]);
+  }, [previewUrl]);
+  const sendSelectMode = useCallback(
+    () => postToPreview(selecting ? "select:on" : "select:off"),
+    [postToPreview, selecting],
+  );
   useEffect(sendSelectMode, [sendSelectMode]);
+  // The app is another origin, so only its bridge can clear what it saved. Set while waiting for it.
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopWaitingForClear = useCallback(() => {
+    if (clearTimer.current) clearTimeout(clearTimer.current);
+    clearTimer.current = null;
+  }, []);
+  useEffect(() => stopWaitingForClear, [previewUrl, refreshKey, stopWaitingForClear]);
+  const clearDataAndReload = () => {
+    stopWaitingForClear();
+    // A preview started before this bridge, or one that can't verify this page, never answers.
+    clearTimer.current = setTimeout(() => {
+      clearTimer.current = null;
+      toast.error(
+        // A WebContainer app without a root index.html has no bridge, and a restart won't add one.
+        activeEngine === "webcontainer"
+          ? "This preview can't clear its app's saved data from here."
+          : "Couldn't clear this app's saved data. Refresh the page and try again. If it still fails, restart the preview.",
+      );
+    }, CLEAR_DATA_TIMEOUT_MS);
+    postToPreview("data:clear");
+  };
   const [runtimeError, setRuntimeError] = useState<AppError | null>(null);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -271,18 +318,26 @@ export const PreviewView = ({
         (error) => setRuntimeError((prev) => error ? mergeAppError(prev, error) : null),
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
-          if (!useChatStore.getState().addElement(selectedElementSchema.parse(element))) {
+          if (!addChatElement(selectedElementSchema.parse(element))) {
             toast.error("You can attach up to 3 elements");
           }
           setSelectChosen(false);
           onElementPicked();
         },
         () => setSelectChosen(false),
+        (failed) => {
+          // Only when asked: the app can't make the IDE reload it.
+          if (!clearTimer.current) return;
+          stopWaitingForClear();
+          if (failed) toast.warning("Reloaded, but some saved data couldn't be cleared");
+          else toast.success("Cleared saved data. HttpOnly cookies and the browser cache stay.");
+          setRefreshKey((key) => key + 1);
+        },
       );
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [previewUrl, onElementPicked]);
+  }, [previewUrl, onElementPicked, stopWaitingForClear]);
   // An edit or a reload may have fixed it; the bridge reports it again if not.
   const [runtimeErrorScope, setRuntimeErrorScope] = useState({ files, previewUrl, refreshKey });
   if (
@@ -476,10 +531,15 @@ export const PreviewView = ({
   // The iframe's latest load, so first_preview_shown waits until it is visible.
   const [loadedPreview, setLoadedPreview] = useState<string | null>(null);
   const previewKey = `${projectId}:${previewUrl}:${refreshKey}`;
+  // A frame that loads again may be showing the provider's own page for a sandbox that is gone.
+  const loadedUrlRef = useRef<typeof previewUrl>(null);
+  const { checkRunning } = sandbox;
   const handlePreviewLoad = useCallback(() => {
     setLoadedPreview(previewKey);
     sendSelectMode();
-  }, [previewKey, sendSelectMode]);
+    if (loadedUrlRef.current === previewUrl) void checkRunning();
+    loadedUrlRef.current = previewUrl;
+  }, [previewKey, sendSelectMode, previewUrl, checkRunning]);
 
   // A hook error right after a late dependency made Vite re-optimize (#486) is two
   // React copies in a stale page; a reload heals it. Vite's own reload gets a moment
@@ -536,20 +596,28 @@ export const PreviewView = ({
   const building =
     buildingRun &&
     status !== "error" &&
+    !ended &&
     (coveringTransientError || status !== "running" || !previewUrl || brokenDuringBuild) ? (
-      <PreviewBuilding steps={buildingRun.steps} />
+      <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
   const stillBuilding =
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
   // The app stays mounted underneath, so its bridge still reports errors.
-  const cover = autoFixing ? <PreviewBuilding steps={activeRun?.steps ?? []} fixing /> : building;
+  const cover = autoFixing && !ended ? <PreviewBuilding projectId={projectId} steps={activeRun?.steps ?? []} fixing /> : building;
+  // Config, limit and account failures already say what to do under their own titles.
+  const failure =
+    error && (errorKind ?? "transient") === "transient"
+      ? startFailure({ error, phase: activeEngine === "sandbox" ? bootPhase : null, log: terminalOutput })
+      : null;
   const content = (
     <PreviewContent
+      projectId={projectId}
       onPreviewLoad={handlePreviewLoad}
       iframeRef={iframeRef}
       errorBanner={errorBanner}
       error={error}
+      ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
       isLoading={isLoading}
       bootPhase={bootPhase}
       bootHistory={sandbox.bootHistory}
@@ -558,6 +626,7 @@ export const PreviewView = ({
       previewUrl={previewUrl}
       refreshKey={refreshKey}
       device={device}
+      zoom={zoom}
       restart={restart}
       errorKind={errorKind}
       onUseWebContainer={() => switchEngine("webcontainer")}
@@ -565,6 +634,7 @@ export const PreviewView = ({
       agentWorking={Boolean(activeRun)}
       building={cover}
       stillBuilding={stillBuilding}
+      failure={failure}
     />
   );
 
@@ -613,7 +683,7 @@ export const PreviewView = ({
   }, [sandboxOnly, status, previewUrl]);
 
   return (
-    <div className="h-full flex flex-col bg-transparent gap-3">
+    <div className="h-full flex flex-col bg-background">
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
@@ -621,11 +691,11 @@ export const PreviewView = ({
       {activeEngine === "webcontainer" && (withheldSecretCount ?? 0) > 0 && (
         <div
           role="status"
-          className="shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/[0.07] text-xs"
+          className="shrink-0 flex items-start gap-2.5 px-4 py-3 border-b bg-warning-surface text-xs"
         >
           <LockIcon
             aria-hidden="true"
-            className="size-3.5 mt-0.5 shrink-0 text-amber-500"
+            className="size-3.5 mt-0.5 shrink-0 text-warning"
           />
           <div className="min-w-0 flex-1">
             <p className="font-medium text-foreground">
@@ -648,76 +718,103 @@ export const PreviewView = ({
           </Button>
         </div>
       )}
-      <div className="p-1.5 shrink-0 border border-border/50 rounded-xl bg-background shadow-sm flex flex-wrap items-center gap-2">
-        <div className="flex items-center p-0.5 bg-muted/40 rounded-lg border border-border/50">
-          <ButtonGroup aria-label="Refresh preview">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={isLoading || !previewUrl}
-              onClick={() => setRefreshKey(k => k + 1)}
-              title="Refresh page"
-              aria-label="Refresh page"
-            >
-              <RotateCwIcon data-icon="inline-start" />
-              Refresh
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  title="Refresh options"
-                  aria-label="Refresh options"
+      <div className="flex h-12 shrink-0 items-center gap-px border-b px-0.5 md:h-[42px] md:px-2">
+        <ButtonGroup aria-label="Refresh preview" className="items-center">
+          <Button
+            size="icon"
+            variant="ghost"
+            className={PREVIEW_BAR_ICON}
+            disabled={isLoading || !previewUrl}
+            onClick={() => setRefreshKey(k => k + 1)}
+            title="Refresh page"
+            aria-label="Refresh page"
+          >
+            <RotateCwIcon />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-5 rounded-sm text-muted-foreground max-md:h-11 max-md:w-7"
+                title="Refresh options"
+                aria-label="Refresh options"
+              >
+                <ChevronDownIcon className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  disabled={isLoading}
+                  onSelect={restart}
+                  title={`Restart ${activeEngine}`}
+                  aria-label={`Restart ${activeEngine}`}
                 >
-                  <ChevronDownIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    disabled={isLoading}
-                    onSelect={restart}
-                    title={`Restart ${activeEngine}`}
-                    aria-label={`Restart ${activeEngine}`}
-                  >
-                    <RefreshCwIcon />
-                    Restart {activeEngine}
+                  <RefreshCwIcon />
+                  Restart {activeEngine}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={status !== "running" || !previewUrl}
+                  onSelect={clearDataAndReload}
+                  title="Clears the app's local storage, databases, caches and the cookies this page can read, then reloads. HttpOnly cookies stay."
+                >
+                  <EraserIcon />
+                  Clear saved data and reload
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Preview engine</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={activeEngine} aria-label="Preview engine">
+                <DropdownMenuRadioItem
+                  value="sandbox"
+                  onSelect={() => switchEngine("sandbox")}
+                  title="Use high-fidelity E2B Sandbox"
+                >
+                  <ServerIcon />
+                  Cloud sandbox
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem
+                  value="webcontainer"
+                  onSelect={() => switchEngine("webcontainer")}
+                  title="Use in-browser WebContainers"
+                  disabled={sandboxOnly}
+                >
+                  <BoxIcon />
+                  In-browser (WebContainer)
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              {/* A phone's bar has no room for these. */}
+              {isMobile && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={toggleTerminal}>
+                    <TerminalSquareIcon />
+                    {showTerminal ? "Hide logs" : "Show logs"}
                   </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel>Preview engine</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={activeEngine} aria-label="Preview engine">
-                  <DropdownMenuRadioItem
-                    value="sandbox"
-                    onSelect={() => switchEngine("sandbox")}
-                    title="Use high-fidelity E2B Sandbox"
-                  >
-                    <ServerIcon />
-                    Cloud sandbox
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem
-                    value="webcontainer"
-                    onSelect={() => switchEngine("webcontainer")}
-                    title="Use in-browser WebContainers"
-                    disabled={sandboxOnly}
-                  >
-                    <BoxIcon />
-                    In-browser (WebContainer)
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </ButtonGroup>
-          <PreviewSelectToggle
-            active={selecting}
-            disabled={status !== "running"}
-            onActiveChange={setSelectChosen}
-          />
-        </div>
-
+                  <DropdownMenuItem onSelect={onOpenEnvVars}>
+                    <KeyRoundIcon />
+                    Environment variables
+                  </DropdownMenuItem>
+                </>
+              )}
+              {previewUrl && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Zoom</DropdownMenuLabel>
+                  <PreviewZoomItems zoom={zoom} onChange={setZoom} />
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ButtonGroup>
+        <PreviewSelectToggle
+          active={selecting}
+          disabled={status !== "running"}
+          onActiveChange={setSelectChosen}
+        />
         {/* A phone-width panel is already a phone-sized frame. */}
-        <div className="hidden @md:block">
+        <div className="ml-3.5 hidden items-center gap-px @lg/ide:flex max-md:hidden">
           <PreviewDeviceToggle device={device} onChange={setDevice} />
         </div>
 
@@ -725,40 +822,42 @@ export const PreviewView = ({
           url={addressUrl}
           running={Boolean(previewUrl)}
           loadingLabel={isLoading ? (status === "booting" ? `Starting ${activeEngine}...` : "Installing...") : null}
-          waitingLabel={!error ? (building ? WAITING_FOR_BUILD : "Ready to preview") : null}
+          waitingLabel={ended ? "Preview ended" : !error ? (building ? WAITING_FOR_BUILD : "Ready to preview") : null}
         />
 
-        <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-lg border border-border/50">
-          <OpenOnPhonePopover
-            previewUrl={previewUrl ? addressUrl : null}
-            status={status}
-            activeEngine={activeEngine}
-          />
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-8 rounded-md hover:bg-muted"
-            title={showTerminal ? "Hide logs" : "Show logs"}
-            aria-label="Toggle terminal"
-            aria-pressed={showTerminal}
-            onClick={toggleTerminal}
-          >
-            <TerminalSquareIcon className="size-4" />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-8 rounded-md hover:bg-muted"
-            title="Environment variables"
-            aria-label="Environment variables"
-            onClick={onOpenEnvVars}
-          >
-            <KeyRoundIcon className="size-4" />
-          </Button>
-        </div>
+        {!isMobile && (
+          <div className="ml-3.5 flex items-center gap-px">
+            <OpenOnPhonePopover
+              previewUrl={previewUrl ? addressUrl : null}
+              status={status}
+              activeEngine={activeEngine}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              className={PREVIEW_BAR_ICON}
+              title={showTerminal ? "Hide logs" : "Show logs"}
+              aria-label="Toggle terminal"
+              aria-pressed={showTerminal}
+              onClick={toggleTerminal}
+            >
+              <TerminalSquareIcon className="size-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              className={PREVIEW_BAR_ICON}
+              title="Environment variables"
+              aria-label="Environment variables"
+              onClick={onOpenEnvVars}
+            >
+              <KeyRoundIcon className="size-4" />
+            </Button>
+          </div>
+        )}
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+      <div className="flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 relative">
           {/* Resize the logs pane without moving or remounting the preview. */}
           <Allotment
@@ -766,25 +865,22 @@ export const PreviewView = ({
             defaultSizes={[300, 150]}
           >
             <Allotment.Pane minSize={100}>
-              <div className={cn("size-full", showTerminal && "pb-1.5")}>
-                {content}
-              </div>
+              {content}
             </Allotment.Pane>
 
             <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
               {showTerminal && (
-                <div className="size-full pt-1.5">
+                <div className="size-full">
                   <motion.div
                     initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.15, ease: "easeOut" }}
                     className={cn(
-                      "size-full rounded-xl bg-background border border-border/50 shadow-sm overflow-hidden flex flex-col",
-                      status === "error" && "ring-1 ring-destructive/40",
+                      "size-full bg-background border-t overflow-hidden flex flex-col",
+                      status === "error" && "border-destructive/40",
                     )}
                   >
-                    <div className="h-9 flex items-center pl-4 pr-1.5 text-xs font-medium gap-2 text-muted-foreground border-b border-border/50 shrink-0 bg-muted/20">
-                      <TerminalSquareIcon className="size-4" />
+                    <div className="h-9 flex items-center pl-3.5 pr-1.5 text-[12.5px] gap-2 text-muted-foreground border-b shrink-0">
                       {/* Read-only output, so it isn't called a terminal (#480). */}
                       Logs
                       <PreviewStatusBadge status={status} />
@@ -825,14 +921,17 @@ export const PreviewView = ({
 const ERROR_TITLES: Record<SandboxErrorKind, string> = {
   config: "Cloud sandbox isn't available",
   rate_limit: "Cloud sandbox limit reached",
+  account: "Your sandbox account couldn't start this preview",
   transient: "Preview failed to start",
 };
 
 const PreviewContent = ({
+  projectId,
   onPreviewLoad,
   iframeRef,
   errorBanner,
   error,
+  ended,
   isLoading,
   bootPhase,
   bootHistory,
@@ -841,6 +940,7 @@ const PreviewContent = ({
   previewUrl,
   refreshKey,
   device,
+  zoom,
   restart,
   errorKind,
   onUseWebContainer,
@@ -848,12 +948,16 @@ const PreviewContent = ({
   agentWorking,
   building,
   stillBuilding,
+  failure,
 }: {
+  projectId: string;
   onPreviewLoad: () => void;
   iframeRef: RefObject<HTMLIFrameElement | null>;
   /** The app's build or runtime error, over the running preview. */
   errorBanner: ReactNode;
   error: string | null | undefined;
+  /** Why the preview that ran here is gone: its time limit, or anything else. */
+  ended: "time" | "other" | null;
   isLoading: boolean;
   bootPhase: BootPhase | null;
   bootHistory: BootHistory;
@@ -862,6 +966,7 @@ const PreviewContent = ({
   previewUrl: string | null | undefined;
   refreshKey: number;
   device: PreviewDevice;
+  zoom: PreviewZoom;
   restart: () => void;
   errorKind: SandboxErrorKind | null;
   onUseWebContainer: () => void;
@@ -872,10 +977,10 @@ const PreviewContent = ({
   building: ReactNode;
   /** The first build's current step, while the agent writes into a running preview. */
   stillBuilding: string | null;
+  /** `error` in plain words; null when its own title already says what to do. */
+  failure: ReturnType<typeof startFailure> | null;
 }) => (
-  <div className="size-full rounded-xl overflow-hidden relative isolate">
-    <div className="absolute inset-0 rounded-xl ring-1 ring-inset ring-border/50 pointer-events-none z-50" />
-
+  <div className="size-full overflow-hidden relative isolate">
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
     {building && <div className="absolute inset-0 z-10">{building}</div>}
 
@@ -907,16 +1012,17 @@ const PreviewContent = ({
     )}
 
     {error && (
-      <div className="size-full flex items-center justify-center text-muted-foreground bg-background p-4">
-        <div
-          role="alert"
-          className="flex flex-col items-center gap-2 max-w-md mx-auto text-center"
-        >
+      // Scrolls, and leaves room for the fix banner, so opened details stay reachable.
+      <div className={cn("size-full flex overflow-y-auto text-muted-foreground bg-background p-4", errorBanner && "pb-40")}>
+        <div className="m-auto flex w-full max-w-md flex-col items-center gap-2 text-center">
           <AlertTriangleIcon className="size-6" />
-          <p className="text-sm font-medium text-foreground">
-            {ERROR_TITLES[errorKind ?? "transient"]}
-          </p>
-          <p className="text-xs leading-relaxed">{error}</p>
+          {/* Only these two are announced; opening the details must not re-read the card. */}
+          <div role="alert" className="flex flex-col items-center gap-2">
+            <p className="text-sm font-medium text-foreground">
+              {failure?.title ?? ERROR_TITLES[errorKind ?? "transient"]}
+            </p>
+            <p className="text-xs leading-relaxed">{failure?.hint ?? error}</p>
+          </div>
           <div className="flex flex-wrap justify-center gap-2 mt-1">
             <Button size="sm" variant="outline" onClick={restart}>
               <RefreshCwIcon className="size-4" />
@@ -930,6 +1036,32 @@ const PreviewContent = ({
               </Button>
             )}
           </div>
+          {failure?.details && (
+            <details className="w-full text-xs">
+              <summary className="cursor-pointer rounded-md py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                Show details
+              </summary>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/50 bg-muted/30 p-2 text-left font-mono text-[11px]">
+                {failure.details}
+              </pre>
+            </details>
+          )}
+        </div>
+      </div>
+    )}
+
+    {ended && (
+      <div className="size-full flex items-center justify-center text-muted-foreground bg-background p-4">
+        <div role="alert" className="flex flex-col items-center gap-2 max-w-md mx-auto text-center">
+          <PowerOffIcon aria-hidden="true" className="size-6" />
+          <p className="text-sm font-medium text-foreground">Preview ended</p>
+          <p className="text-xs leading-relaxed">
+            {ended === "time" ? "Previews stop after an hour." : "This preview is no longer running."} Your files are saved.
+          </p>
+          <Button size="sm" className="mt-1" onClick={restart}>
+            <RefreshCwIcon className="size-4" />
+            Restart preview
+          </Button>
         </div>
       </div>
     )}
@@ -937,6 +1069,7 @@ const PreviewContent = ({
     {isLoading && !error && (
       <PreviewBootSteps
         key={activeEngine}
+        projectId={projectId}
         phase={bootPhase}
         history={activeEngine === "sandbox" ? bootHistory : undefined}
         log={terminalOutput}
@@ -945,23 +1078,25 @@ const PreviewContent = ({
     )}
 
     {previewUrl && (
-      <div className="size-full flex justify-center bg-muted/30">
-        <iframe
-          ref={iframeRef}
-          key={refreshKey}
-          src={previewUrl}
-          className="h-full w-full max-w-full border-0 bg-background data-[framed=true]:border-x data-[framed=true]:border-border/50"
-          style={{ width: PREVIEW_DEVICE_WIDTHS[device] ?? undefined }}
-          data-framed={device !== "desktop"}
-          title="Preview"
-          // Covered: out of reach of keyboard and screen readers, but still
-          // mounted so its bridge reports errors.
-          inert={Boolean(building)}
-          onLoad={onPreviewLoad}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-          allow="cross-origin-isolated"
-        />
-      </div>
+      <PreviewFrame deviceWidth={PREVIEW_DEVICE_WIDTHS[device]} zoom={zoom}>
+        {(style) => (
+          <iframe
+            ref={iframeRef}
+            key={refreshKey}
+            src={previewUrl}
+            className="h-full w-full max-w-full border-0 bg-background data-[framed=true]:border-x data-[framed=true]:border-border/50"
+            style={style}
+            data-framed={device !== "desktop"}
+            title="Preview"
+            // Covered: out of reach of keyboard and screen readers, but still
+            // mounted so its bridge reports errors.
+            inert={Boolean(building)}
+            onLoad={onPreviewLoad}
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+            allow="cross-origin-isolated"
+          />
+        )}
+      </PreviewFrame>
     )}
 
     {errorBanner}

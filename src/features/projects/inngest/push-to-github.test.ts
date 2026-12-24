@@ -2,12 +2,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getFunctionName } from "convex/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   query: vi.fn(),
   kyGet: vi.fn(),
+  scanEnv: [] as object[],
   github: {} as Record<string, (args: never) => unknown>,
 }));
 
@@ -18,7 +19,7 @@ vi.mock("@/features/projects/server/github-token", () => ({
   requireJobGithubToken: async () => "gho_test",
 }));
 vi.mock("@/features/security/server/scan-stored-project", () => ({
-  storedScanEnv: async () => [],
+  storedScanEnv: async () => mocks.scanEnv,
 }));
 vi.mock("ky", () => ({ default: { get: mocks.kyGet } }));
 vi.mock("octokit", () => ({
@@ -41,9 +42,10 @@ vi.mock("@/inngest/client", () => ({
 
 import { RequestError } from "octokit";
 import { gitBlobSha, pushToGithub } from "./push-to-github";
+import { asOnFailureReceives } from "./sdk-error.test-utils";
 
 /** A small in-memory GitHub: commits, trees as path → blob SHA, and refs. */
-function fakeGithub(files: Record<string, string>) {
+function fakeGithub(files: Record<string, string>, modes: Record<string, string> = {}) {
   const trees = new Map<string, Map<string, string>>();
   const commits = new Map<string, { tree: string; parents: string[]; message: string }>();
   const refs = new Map<string, string>();
@@ -77,7 +79,12 @@ function fakeGithub(files: Record<string, string>) {
     }),
     getTree: vi.fn(({ tree_sha }: { tree_sha: string }) => ({
       data: {
-        tree: [...trees.get(tree_sha)!].map(([path, sha]) => ({ path, sha, type: "blob" })),
+        tree: [...trees.get(tree_sha)!].map(([path, sha]) => ({
+          path,
+          sha,
+          type: "blob",
+          mode: modes[path] ?? "100644",
+        })),
         truncated: false,
       },
     })),
@@ -146,6 +153,7 @@ function project(opts: {
   files: Record<string, string>;
   githubSync?: object;
   more?: boolean;
+  instructions?: string;
 }) {
   mocks.query.mockImplementation(async (ref, args) => {
     switch (getFunctionName(ref)) {
@@ -171,6 +179,8 @@ function project(opts: {
           content,
           storageUrl: null,
         }));
+      case "system:getProjectById":
+        return { instructions: opts.instructions };
     }
     throw new Error(`unexpected query ${getFunctionName(ref)}`);
   });
@@ -341,6 +351,89 @@ describe("pushToGithub (#343)", () => {
     ]);
   });
 
+  it("keeps a secret in a file name an earlier run made and a later one renamed out of history", async () => {
+    const name = `ghp_${"aB3dE6gH9jK2mN5pQ8sT1vW4"}.txt`;
+    const gh = fakeGithub({ "index.html": "v1" });
+    project({
+      runs: [
+        { prompt: "Make a file", summary: "", checkpointId: null },
+        { prompt: "Rename it", summary: "", checkpointId: "cp2" },
+      ],
+      checkpoints: { cp2: { "index.html": "v1", [name]: "x" } },
+      files: { "index.html": "v1", "notes.txt": "x" },
+    });
+
+    await runJob();
+
+    expect(gh.log("main")).toEqual([
+      {
+        message: expect.stringMatching(/^Changes from 2 agent runs/),
+        files: { "index.html": gh.sha("v1"), "notes.txt": gh.sha("x") },
+      },
+    ]);
+    expect(JSON.stringify(vi.mocked(mocks.github.createTree).mock.calls)).not.toContain(name);
+  });
+
+  it.each(["createRef", "updateRef"])(
+    "retries when GitHub does not know the new commit yet in %s on the sync branch",
+    async (call) => {
+      const gh = fakeGithub({ "index.html": "v1" });
+      gh.pushElsewhere("main");
+      let githubSync: object = LINKED;
+      if (call === "updateRef") {
+        gh.refs.set("codenaya-sync", "c0");
+        githubSync = { ...LINKED, syncBranchSha: "c0", syncBranchAt: 100 };
+      }
+      project({ runs: [{ prompt: "Edit", summary: "", checkpointId: null }], files: { "index.html": "v2" }, githubSync });
+      vi.mocked(mocks.github[call]).mockImplementationOnce(() => {
+        throw new RequestError("Object does not exist", 422, {} as never);
+      });
+
+      await expect(runJob()).rejects.toMatchObject({ name: "Error", message: "Object does not exist" });
+      await expect(runJob()).resolves.toMatchObject({ branch: "codenaya-sync", commits: 1 });
+    },
+  );
+
+  describe("a secret in a prompt or summary", () => {
+    const key = `ghp_${"aB3dE6gH9jK2mN5pQ8sT1vW4"}`;
+    const messages = (gh: ReturnType<typeof fakeGithub>) => gh.log("main").map((commit) => commit.message);
+    afterEach(() => {
+      mocks.scanEnv = [];
+    });
+
+    it.each([
+      ["one commit per run", "cp2", 2],
+      ["one commit for all runs", null, 1],
+    ])("stays out of the message with %s", async (_, checkpointId, commits) => {
+      const gh = fakeGithub({ "index.html": "v1" });
+      project({
+        runs: [
+          { prompt: `Use ${key}`, summary: "- Done", checkpointId: null },
+          { prompt: "Add a footer", summary: `- Footer with ${key}`, checkpointId },
+        ],
+        checkpoints: { cp2: { "index.html": "v2" } },
+        files: { "index.html": "v3" },
+      });
+
+      await runJob();
+
+      expect(messages(gh)).toHaveLength(commits);
+      expect(messages(gh).join("\n")).not.toContain(key);
+      expect(messages(gh).join("\n")).toContain("Add a footer");
+    });
+
+    it("is not assumed because of how an env var is named", async () => {
+      // A finding of its own (`env:…`), which says nothing about the text.
+      mocks.scanEnv = [{ key: "VITE_APP_SECRET", value: "not-in-the-text", visibility: "public" }];
+      const gh = fakeGithub({ "index.html": "v1" });
+      project({ runs: [{ prompt: "Make it blue", summary: "- Blue", checkpointId: null }], files: { "index.html": "v2" } });
+
+      await runJob();
+
+      expect(messages(gh)).toEqual(["Make it blue\n\n- Blue"]);
+    });
+  });
+
   it("commits manual edits without runs, and moves nothing when nothing changed", async () => {
     const gh = fakeGithub({ "index.html": "v1" });
     project({ runs: [], files: { "index.html": "by hand" } });
@@ -355,6 +448,41 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).resolves.toMatchObject({ commits: 0 });
     expect(gh.refs.get("main")).toBe(head);
     expect(mocks.github.updateRef).not.toHaveBeenCalled();
+    expect(savedSync()).toEqual({ ...LINKED, lastSyncedSha: head, lastSyncedAt: PLAN_AT });
+  });
+
+  it("does not record a sync branch when the remote moved and nothing was committed", async () => {
+    const gh = fakeGithub({ "index.html": "v1" });
+    gh.pushElsewhere("main");
+    project({ runs: [], files: { "index.html": "v1" } });
+
+    await expect(runJob()).resolves.toMatchObject({ branch: "main", commits: 0 });
+    expect(gh.refs.has("codenaya-sync")).toBe(false);
+    expect(savedSync()).toBeUndefined();
+  });
+
+  it("keeps the generated AGENTS.md that export added", async () => {
+    const gh = fakeGithub({ "index.html": "v1", "AGENTS.md": "Use green.\n" });
+    project({
+      runs: [],
+      files: { "index.html": "v1" },
+      instructions: "Use green.",
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ commits: 0 });
+    expect(gh.log("main")).toEqual([]);
+  });
+
+  it("keeps an executable file's mode when its content changes", async () => {
+    fakeGithub({ "run.sh": "echo v1" }, { "run.sh": "100755" });
+    project({ runs: [], files: { "run.sh": "echo v2" } });
+
+    await runJob();
+
+    const change = vi.mocked(mocks.github.createTree).mock.calls[0][0] as {
+      tree: { path: string; mode: string }[];
+    };
+    expect(change.tree).toEqual([expect.objectContaining({ path: "run.sh", mode: "100755" })]);
   });
 
   it("never deletes a binary it could not read", async () => {
@@ -413,11 +541,14 @@ describe("pushToGithub (#343)", () => {
     expect(gh.log("main")).toEqual([]);
     expect(mocks.github.createTree).not.toHaveBeenCalled();
     await (pushToGithub as unknown as { config: { onFailure: (ctx: unknown) => Promise<void> } }).config.onFailure({
-      event: { data: { event: { data: { projectId: "p1" } } } }, error,
+      event: { data: { event: { data: { projectId: "p1" } } } },
+      error: asOnFailureReceives(error, { fromStep: true }),
       step: { run: (_name: string, fn: () => unknown) => fn() },
     });
-    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({ status: "failed", error: error.message });
-
+    expect(mocks.mutation.mock.calls.at(-1)?.[1]).toMatchObject({
+      status: "failed",
+      error: expect.stringMatching(/^GitHub returned an incomplete file listing/),
+    });
   });
 
   it("downloads and uploads a binary used at two paths once", async () => {
@@ -455,19 +586,22 @@ describe("pushToGithub onFailure", () => {
   });
 
   it("shows the user why a push stopped", async () => {
-    const error = Object.assign(new Error("Merge its pull request"), { name: "NonRetriableError" });
-    await onFailure(error);
+    mocks.query.mockResolvedValue(null);
+    const error = await runJob().then(() => undefined, (failure: unknown) => failure);
+    mocks.mutation.mockClear();
+
+    await onFailure(asOnFailureReceives(error, { fromStep: true }));
 
     expect(mocks.mutation.mock.calls[0][1]).toEqual({
       internalKey: "test-key",
       projectId: "p1",
       status: "failed",
-      error: "Merge its pull request",
+      error: "Project is not linked to a GitHub repository",
     });
   });
 
   it("keeps other errors out of the UI", async () => {
-    await onFailure(new Error("socket hang up"));
+    await onFailure(asOnFailureReceives(new Error("socket hang up"), { fromStep: true }));
 
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ status: "failed", error: undefined });
   });

@@ -1,0 +1,110 @@
+/**
+ * Hard limits on bots and their runs (ADR 0017), and what a bot's fields may hold.
+ *
+ * Plain TS, so Convex and the UI enforce the same rules. Import by relative path
+ * only: the mobile typecheck compiles convex/, where "@/" is another folder.
+ */
+import { BOT_MARKS } from "../../components/glyph/glyphs";
+
+/** Bot runs that may start below the first one in a chain: depths 0, 1 and 2. */
+export const MAX_BOT_DEPTH = 2;
+/** Runs in one chain, the first included. */
+export const MAX_RUNS_PER_CHAIN = 5;
+export const MAX_PARALLEL_RUNS_PER_OWNER = 2;
+/** Per UTC day. */
+export const MAX_RUNS_PER_BOT_PER_DAY = 20;
+export const MAX_BOTS_PER_PROJECT = 10;
+/** Failed runs in a row that switch a bot off. */
+export const FAILURES_TO_DISABLE = 3;
+/**
+ * Input and output tokens of one run on the owner's own key, where credits say
+ * nothing: about 36 average steps. The engine allows 100, whose size it doesn't limit.
+ */
+export const MAX_OWN_KEY_TOKENS_PER_RUN = 1_000_000;
+/** An admitted run without a message after this long failed to start. */
+export const RUN_START_TIMEOUT_MS = 5 * 60_000;
+
+/**
+ * Scheduled runs in a row that didn't complete and switch the schedule off, and
+ * as many handed-over ones that end the hand-offs to a bot.
+ */
+export const MISSES_TO_STOP_SCHEDULE = 3;
+/** Whether other bots may hand no more work to this one, because it didn't finish the last of it. */
+export const handoffsPaused = ({ handoffMisses = 0 }: { handoffMisses?: number }) => handoffMisses >= MISSES_TO_STOP_SCHEDULE;
+/**
+ * A due time older than this is skipped, not started late: a morning run isn't
+ * wanted at noon. Six ticks, so a short outage loses nothing, and half of the
+ * shortest schedule, so a late run is never close to the next one.
+ */
+export const SCHEDULE_MAX_LATE_MS = 30 * 60_000;
+/** Bots started per tick; the rest wait for the next one, oldest first. */
+export const SCHEDULE_BATCH_SIZE = 50;
+/**
+ * Due bots read per tick. More than are started, so bots that are switched off
+ * or too late don't take the places of those that can start. Bounded because a
+ * row holds the bot's instructions, and Convex limits what one mutation reads.
+ */
+export const SCHEDULE_READ_SIZE = 200;
+
+export const BOT_NAME_MAX_LENGTH = 60;
+export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
+export const HANDOFF_BRIEF_MAX_LENGTH = 2_000;
+/** The notes a bot keeps between its runs: one text, which every save replaces. */
+export const BOT_NOTES_MAX_LENGTH = 2_000;
+export const DEDUPE_KEY_MAX_LENGTH = 200;
+export const RUN_ERROR_MAX_LENGTH = 500;
+
+/** Picked like any other tool, but it writes the bot's own notes and no file. */
+export const SAVE_NOTES_TOOL = "saveNotes";
+
+/**
+ * The agent tools a bot may be given, by name: reading, searching and editing
+ * the project's files, and keeping notes. Anything else is refused, so a new agent tool stays
+ * out of bots until it is added here. Skills, connections and the bots it may
+ * hand work to are picked separately.
+ */
+export const BOT_TOOLS: ReadonlySet<string> = new Set([
+  "listFiles",
+  "readFiles",
+  "searchFiles",
+  "writeFiles",
+  "createFiles",
+  "updateFile",
+  "editFile",
+  "createFolder",
+  "renameFile",
+  "deleteFiles",
+  SAVE_NOTES_TOOL,
+]);
+
+const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
+
+/** Returns the first reason the bot is invalid, or null when it is valid. */
+export function validateBot(bot: {
+  name: string;
+  mark?: string;
+  instructions: string;
+  toolNames: string[];
+  creditsPerRun: number;
+  creditsPerDay: number;
+}): string | null {
+  if (bot.name.length < 1 || bot.name.length > BOT_NAME_MAX_LENGTH) {
+    return `Bot name must be 1-${BOT_NAME_MAX_LENGTH} characters`;
+  }
+  if (bot.mark !== undefined && !BOT_MARKS.some((mark) => mark === bot.mark)) {
+    return "Bot mark must be one of the bot marks";
+  }
+  if (bot.instructions.length < 1 || bot.instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
+    return `Bot instructions must be 1-${BOT_INSTRUCTIONS_MAX_LENGTH.toLocaleString("en-US")} characters`;
+  }
+  if (bot.toolNames.some((name) => !BOT_TOOLS.has(name))) {
+    return "Bots can only use the tools that read, search and edit project files or keep notes";
+  }
+  if (!isCreditCap(bot.creditsPerRun) || !isCreditCap(bot.creditsPerDay)) {
+    return "Credit limits must be whole numbers above zero";
+  }
+  if (bot.creditsPerRun > bot.creditsPerDay) {
+    return "The credit limit per run can't be higher than the limit per day";
+  }
+  return null;
+}

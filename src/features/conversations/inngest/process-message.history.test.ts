@@ -101,7 +101,7 @@ describe("processMessage conversation history", () => {
       { _id: "a1", role: "assistant", content: "Earlier reply" },
     );
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      ...Array.from({ length: MAX_AGENT_STEPS - 1 }, () => ({ data: toolCall("listFiles") })),
+      ...Array.from({ length: MAX_AGENT_STEPS - 1 }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
       { data: text("Summary.") },
     ], "Now make it dark");
     expect(outcome.finalType).toBe("function-resolved");
@@ -121,9 +121,7 @@ describe("processMessage conversation history", () => {
   const SWARM: Record<string, unknown> = { mode: "swarm", ownerId: "user_1" };
   /** The first coding request's messages after the system prompt, as the model got them. */
   const firstCall = async (request: string, event: Record<string, unknown>) => {
-    // A new chat titles itself first; that inference never carries tools.
-    const titled = conversationTitle === DEFAULT_CONVERSATION_TITLE ? [{ data: text("Pizzeria"), held: true }] : [];
-    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [...titled, { data: text("Done.") }], request, event);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: text("Done.") }], request, event);
     const body = firstCodingRequest(outcome.inferenceBodies)!;
     expect(body.messages[0].role).toBe("system");
     return body.messages.slice(1).map(({ role, content }) => ({ role, content }));
@@ -232,7 +230,7 @@ it("bounds file payloads in a long stub run and deterministically replays the re
   recentMessages = conversation();
   const inferences = [
     ...Array.from({ length: 24 }, (_, i) => {
-      const data = toolCall("readFiles", { fileIds: ["f1"] });
+      const data = toolCall("readFiles", { fileIds: ["f1"], turn: i });
       data.choices[0].message.tool_calls[0].id = `read_${i}`;
       return { data };
     }),

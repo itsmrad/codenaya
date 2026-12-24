@@ -1,9 +1,10 @@
-import { v } from "convex/values";
+import { compareValues, v } from "convex/values";
 
 import { MAX_ENV_KEY_LENGTH, MAX_ENV_VARS, isValidEnvKey } from "../src/features/integrations/env-keys";
 import { publicValueSecretRule } from "../src/features/integrations/credential-guard";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   aiProviderValidator,
   importInfoValidator,
@@ -14,18 +15,21 @@ import {
   stuckRunValidator,
   runModelValidator,
 } from "./schema";
-import { closeOpenTasks } from "./agentTasks";
+import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
+import { endRun } from "./runEndings";
+import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps } from "./messageSteps";
+import { endLiveTurn, recordProgress } from "./messageSteps";
 import {
-  CASCADE_BATCH_SIZE,
   deleteRows,
   getUnclaimedStorage,
+  readBatch,
   releaseBlobs,
+  releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
 import {
@@ -52,11 +56,19 @@ import { countProjectBuilt } from "./stats";
 import {
   recordPackageJsonReady,
   recordProjectEvent,
-  recordRunFinished,
   recordRunStarted,
 } from "./activationEvents";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
+import {
+  IMPORT_DISPATCH_FAILED,
+  IMPORT_STUCK_CHECK_MS,
+  MAX_IMPORT_ERROR_LENGTH,
+  MAX_SKIPPED_FILE_PATH_LENGTH,
+  MAX_SKIPPED_FILES_LISTED,
+} from "../src/features/projects/constants";
+import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
+import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
@@ -67,6 +79,14 @@ const MAX_PROCESSING_MESSAGES = 20;
 
 /** Most activation events `getActivationEvents` returns; a project makes a few per run. */
 const MAX_ACTIVATION_EVENTS = 200;
+
+/** Refuse writes once the project is gone or being deleted. */
+const assertProjectOpen = async (ctx: QueryCtx, projectId: Id<"projects">) => {
+  const project = await ctx.db.get("projects", projectId);
+  if (!project || project.deletingAt !== undefined) {
+    throw appError("NOT_FOUND", "Project not found");
+  }
+};
 
 export const getConversationById = query({
   args: {
@@ -153,51 +173,63 @@ export const updateMessageContent = mutation({
     suggestions: v.optional(v.array(v.string())),
     /** The run completed the project's first build (#341). */
     firstBuild: v.optional(v.boolean()),
+    /** A credit or token limit ended this run (ADR 0017). */
+    stoppedByLimit: v.optional(v.literal(true)),
+    /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
+    buildUnchecked: v.optional(v.literal(true)),
   },
+  // Whether a message waits for this run's end and may start now (ADR 0020).
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    if ((await ctx.db.get("messages", args.messageId))?.status === "cancelled") return;
+    const message = await ctx.db.get("messages", args.messageId);
+    if (!message) throw appError("NOT_FOUND", "Message not found");
+    const botRun = await runOfMessage(ctx, message._id);
+    // The first ending stands: a late reply or failure must not replace it. A
+    // repeated step still hears what waits.
+    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
+
+    if (args.stoppedByLimit) {
+      // The bot's run first, so it records this reason and not its message's outcome.
+      if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
+      else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    }
 
     // A run the loop guard stopped (#452) did not succeed either.
-    await recordRunFinished(
-      ctx,
-      await ctx.db.get("messages", args.messageId),
-      args.outcome ?? (args.stuck ? "error" : "ok"),
-    );
-    await ctx.db.patch("messages", args.messageId, {
+    await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
       content: args.content,
-      status: "completed" as const,
-      completedAt: Date.now(),
       ...(args.stuck ? { stuck: args.stuck } : {}),
       // Bounded as in the schema, whatever the caller sends.
       ...(args.suggestions?.length
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
-    });
-    await closeOpenTasks(ctx, args.messageId);
+    }, args.buildUnchecked);
+    return !botRun && (await queueGoesOn(ctx, message.projectId));
   },
 });
 
 // Records agent activity for display. Upserts by step id so replays are no-ops.
+// Only while the run is going: a late write must not reopen an ended trail.
 export const upsertMessageSteps = mutation({
   args: {
     internalKey: v.string(),
     messageId: v.id("messages"),
     steps: v.array(messageStepValidator),
+    /** The model turn whose text these steps hold; its live text goes. */
+    endedTurn: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
 
     const message = await ctx.db.get("messages", args.messageId);
-    if (!message) {
+    if (message?.status !== "processing") {
       return null;
     }
 
-    await ctx.db.patch("messages", args.messageId, {
-      steps: mergeMessageSteps(message.steps ?? [], args.steps),
-    });
+    await recordProgress(ctx, message, args.steps);
+    if (args.endedTurn !== undefined) await endLiveTurn(ctx, message, args.endedTurn);
     return null;
   },
 });
@@ -214,21 +246,23 @@ export const updateMessageStatus = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    if ((await ctx.db.get("messages", args.messageId))?.status === "cancelled") return;
+    const message = await ctx.db.get("messages", args.messageId);
+    if (!message) throw appError("NOT_FOUND", "Message not found");
+    if (message.status === "cancelled") return;
 
     if (args.status !== "processing") {
-      await recordRunFinished(
-        ctx,
-        await ctx.db.get("messages", args.messageId),
-        args.status === "cancelled" ? "cancelled" : "ok",
-      );
-      // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
-      if (args.status !== "cancelled") await closeOpenTasks(ctx, args.messageId);
+      // The first ending stands: a late Stop must not hide a finished reply.
+      if (message.status === "processing") {
+        await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
+      } else if (args.status === "cancelled") {
+        // Nor may that Stop let a finished run start the next one.
+        const botRun = await runOfMessage(ctx, message._id);
+        if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
+        else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+      }
+      return;
     }
-    await ctx.db.patch("messages", args.messageId, {
-      status: args.status,
-      completedAt: args.status === "processing" ? undefined : Date.now(),
-    });
+    await ctx.db.patch("messages", args.messageId, { status: "processing", completedAt: undefined });
   },
 });
 
@@ -299,6 +333,9 @@ export const updateConversationTitle = mutation({
    handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
 
+    // Only a chat nobody has named yet.
+    const untitled = await ctx.db.get("conversations", args.conversationId);
+    if (untitled?.title !== DEFAULT_CONVERSATION_TITLE) return;
     await ctx.db.patch("conversations", args.conversationId, {
       title: args.title,
       updatedAt: Date.now(),
@@ -419,6 +456,7 @@ export const createFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -458,6 +496,7 @@ export const createFiles = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -518,6 +557,7 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -612,23 +652,21 @@ export const cleanup = mutation({
     validateInternalKey(args.internalKey);
 
     // Content rows first, so none is left without its file.
-    const contents = await ctx.db
+    const { rows: contents } = await readBatch(ctx.db
       .query("fileContents")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .take(CASCADE_BATCH_SIZE);
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId)));
     if (await deleteRows(ctx, "fileContents", contents)) {
       return { deleted: contents.length, done: false };
     }
 
-    const files = await ctx.db
+    const { rows: files, more } = await readBatch(ctx.db
       .query("files")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .take(CASCADE_BATCH_SIZE);
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId)));
 
     await deleteRows(ctx, "files", files);
     await releaseBlobs(ctx, files.map((file) => file.storageId));
 
-    return { deleted: files.length, done: files.length < CASCADE_BATCH_SIZE };
+    return { deleted: files.length, done: !more };
   },
 });
 
@@ -642,6 +680,20 @@ export const generateUploadUrl = mutation({
   },
 });
 
+/** Deletes an uploaded blob that no row holds yet. A claimed blob is left alone. */
+export const releaseUpload = mutation({
+  args: {
+    internalKey: v.string(),
+    storageId: v.id("_storage"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    await releaseStorageIfUnreferenced(ctx, args.storageId);
+    return null;
+  },
+});
+
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
@@ -652,6 +704,7 @@ export const createBinaryFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 
@@ -686,28 +739,46 @@ export const updateImportStatus = mutation({
         v.literal("failed")
       )
     ),
+    error: v.optional(v.string()),
   },
-  returns: v.null(),
+  // "refused": the import already ended as a dispatch failure, so nothing was written.
+  returns: v.union(v.null(), v.literal("refused")),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     const project = await ctx.db.get("projects", args.projectId);
     if (!project) throw appError("NOT_FOUND", "Project not found");
     if (project.deletingAt) return null; // deleting: a late status write must not fail the import
+    // A lost reply or the stuck-import check already ended this as a dispatch failure.
+    if (
+      project.importStatus === "failed" &&
+      project.importError === IMPORT_DISPATCH_FAILED
+    ) {
+      return "refused" as const;
+    }
     if (args.importInfo && (
       args.importInfo.envVarNames.length > MAX_ENV_VARS ||
+      (args.importInfo.skippedFiles?.length ?? 0) > MAX_SKIPPED_FILES_LISTED ||
       args.importInfo.envVarNames.some((key) => !isValidEnvKey(key) || key.length > MAX_ENV_KEY_LENGTH)
     )) {
-      throw appError("INVALID_ARGUMENT", "Invalid imported environment variable names");
+      throw appError("INVALID_ARGUMENT", "Invalid import details");
     }
 
+    const importInfo = args.importInfo && {
+      ...args.importInfo,
+      ...(args.importInfo.skippedFiles && {
+        skippedFiles: args.importInfo.skippedFiles.map((path) => path.slice(0, MAX_SKIPPED_FILE_PATH_LENGTH)),
+      }),
+    };
+
     await ctx.db.patch("projects", args.projectId, {
-      ...(args.importInfo ? {
-        importInfo: args.importInfo,
-        ...(!project.instructions && args.importInfo.source ? {
+      ...(importInfo ? {
+        importInfo,
+        ...(!project.instructions && importInfo.source ? {
           instructions: "Imported from another builder. Keep the existing hosted backend and its data in place; configure its environment variables rather than migrating it.",
         } : {}),
       } : {}),
       importStatus: args.status,
+      importError: args.error?.slice(0, MAX_IMPORT_ERROR_LENGTH),
       updatedAt: Date.now(),
     });
     return null;
@@ -751,15 +822,25 @@ export const updateExportStatus = mutation({
   },
 });
 
-/** Links the project to its GitHub repo or moves its sync point (#343). */
+/**
+ * Links the project to its GitHub repo or moves its sync point (#343). With
+ * `expected`, only while the stored state is still the one the caller read.
+ */
 export const setGithubSync = mutation({
   args: {
     internalKey: v.string(),
     projectId: v.id("projects"),
     githubSync: githubSyncValidator,
+    expected: v.optional(githubSyncValidator),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    if (args.expected) {
+      const project = await ctx.db.get("projects", args.projectId);
+      if (compareValues(project?.githubSync, args.expected) !== 0) {
+        throw appError("CONFLICT", "The project was synced meanwhile. Try again.");
+      }
+    }
     await ctx.db.patch("projects", args.projectId, { githubSync: args.githubSync });
   },
 });
@@ -797,6 +878,11 @@ export const getGithubPushPlan = query({
             createdAt: run._creationTime,
             prompt: checkpoint?.label ?? "",
             summary: run.content,
+            // What the server reads the run's build check from, for pull request text.
+            status: run.status,
+            mode: run.mode,
+            stuck: run.stuck,
+            steps: run.steps?.filter((step) => step.kind === "tool"),
             checkpointId: checkpoint?._id ?? null,
           };
         }),
@@ -867,6 +953,25 @@ export const getProjectFilesWithUrls = query({
   },
 });
 
+const insertImportingProject = async (
+  ctx: MutationCtx,
+  { name, ownerId }: { name: string; ownerId: string },
+) => {
+  const projectId = await ctx.db.insert("projects", {
+    name,
+    ownerId,
+    updatedAt: Date.now(),
+    importStatus: "importing",
+  });
+  await countProjectBuilt(ctx);
+  await recordProjectEvent(ctx, projectId, {
+    name: "project_created",
+    props: { source: "import" },
+  });
+  return projectId;
+};
+
+/** Kept for app versions released before `createImportProject`. */
 export const createProject = mutation({
   args: {
     internalKey: v.string(),
@@ -875,20 +980,35 @@ export const createProject = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    return await insertImportingProject(ctx, args);
+  },
+});
 
-    const projectId = await ctx.db.insert("projects", {
-      name: args.name,
-      ownerId: args.ownerId,
-      updatedAt: Date.now(),
-      importStatus: "importing",
-    });
-    await countProjectBuilt(ctx);
-    await recordProjectEvent(ctx, projectId, {
-      name: "project_created",
-      props: { source: "import" },
-    });
-
-    return projectId;
+/**
+ * Creates the project and schedules the check that ends it if its import is
+ * never dispatched. Convex may be unreachable from the route after send
+ * throws, so the check is scheduled here; `confirmImportDispatch` cancels it.
+ */
+export const createImportProject = mutation({
+  args: {
+    internalKey: v.string(),
+    name: v.string(),
+    ownerId: v.string(),
+  },
+  returns: v.object({
+    projectId: v.id("projects"),
+    dispatchCheckId: v.id("_scheduled_functions"),
+  }),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const projectId = await insertImportingProject(ctx, args);
+    // Annotated: the reference to `internal` makes the inferred type circular.
+    const dispatchCheckId: Id<"_scheduled_functions"> = await ctx.scheduler.runAfter(
+      IMPORT_STUCK_CHECK_MS,
+      internal.projects.failUnstartedImport,
+      { projectId },
+    );
+    return { projectId, dispatchCheckId };
   },
 });
 
@@ -1802,6 +1922,16 @@ export const getProjectById = query({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     return await ctx.db.get("projects", args.projectId);
+  },
+});
+
+/** Convex's clock, for a sync point compared with run `_creationTime`. A mutation, so the time is not cached. */
+export const convexNow = mutation({
+  args: { internalKey: v.string() },
+  returns: v.number(),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    return Date.now();
   },
 });
 

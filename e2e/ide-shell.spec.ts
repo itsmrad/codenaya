@@ -88,7 +88,7 @@ test.describe("IDE responsive layout", () => {
     const tabBar = page.getByRole("tablist", { name: "Workspace views" });
     const tab = (name: string) => tabBar.getByRole("tab", { name });
     const composer = page.getByPlaceholder("Describe a change or ask a question…");
-    const terminalToggle = page.getByRole("button", { name: "Toggle terminal" });
+    const refreshOptions = page.getByRole("button", { name: "Refresh options" });
 
     // Opens on the chat, full width and usable.
     await expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
@@ -103,11 +103,11 @@ test.describe("IDE responsive layout", () => {
     await expect(page.getByRole("button", { name: "Create file", exact: true })).toBeVisible();
 
     await tab("Preview").click();
-    await expect(terminalToggle).toBeVisible();
+    await expect(refreshOptions).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
     await tab("Chat").click();
-    await expect(terminalToggle).toBeHidden();
+    await expect(refreshOptions).toBeHidden();
     await expect(composer).toHaveValue("draft survives tab switches");
     await expectNoHorizontalOverflow(page);
 

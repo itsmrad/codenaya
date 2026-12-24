@@ -1,0 +1,281 @@
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
+import { toast } from "sonner";
+
+import {
+  PromptInput,
+  PromptInputBody,
+  PromptInputFooter,
+  type PromptInputMessage,
+  PromptInputSpeechButton,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputTools,
+} from "@/components/ai-elements/prompt-input";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { SkillSlashMenu, useSkillSlashMenu } from "@/features/skills/components/skill-slash-menu";
+import { useKeyboardInset } from "@/hooks/use-keyboard-inset";
+import { isComposerPlanKey } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
+
+import type { Id } from "../../../../convex/_generated/dataModel";
+import type { AgentModelChoice } from "../agent-models";
+import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
+import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
+import type { Delivery } from "../message-queue";
+import {
+  adoptNewChatDraft,
+  chatDraftKey,
+  setActiveChatDraft,
+  updateChatDraft,
+  useChatDraft,
+} from "../store/chat-drafts";
+import type { VisionSwitch } from "../vision-switch";
+import { AgentModelSelect } from "./agent-model-select";
+import {
+  ComposerAttachButton,
+  ComposerChips,
+  ComposerImageNotes,
+  TOOL_BUTTON,
+  useDraftImageCount,
+} from "./composer-attachments";
+import { ComposerTray } from "./composer-tray";
+import { DeliveryMenu } from "./delivery-menu";
+import { EnhancePromptButton } from "./enhance-prompt-button";
+import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
+
+interface ChatComposerProps {
+  projectId: Id<"projects">;
+  /** Null until the project has a conversation; its draft then moves there. */
+  conversationId: Id<"conversations"> | null;
+  /** False while "+ New conversation" is still creating, so a switch does not take the pending draft. */
+  adoptNewDraft?: boolean;
+  /** Throws to keep the attached images. */
+  onSubmit: (message: PromptInputMessage) => Promise<void>;
+  /** A message is on its way, so another can't be sent yet. */
+  sending: boolean;
+  /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
+  running: boolean;
+  delivery: Delivery;
+  onDeliveryChange: (delivery: Delivery) => void;
+  /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
+  waitingForMessages?: boolean;
+  mode: ComposerMode;
+  onModeChange: (mode: ComposerMode) => void;
+  swarmEnabled: boolean;
+  model: AgentModelChoice;
+  onModelChange: (model: AgentModelChoice) => void;
+  acceptsImages: boolean;
+  visionSwitch?: VisionSwitch;
+  /** Notices above the box: approvals and credits. */
+  notices: ReactNode;
+  /** What is happening now, joined to the top of the box: the run, the waiting messages, a failed send. */
+  children: ReactNode;
+}
+
+/**
+ * The chat's message box. It alone reads the draft, so typing re-renders this
+ * and not the messages above it.
+ */
+export const ChatComposer = (props: ChatComposerProps) => {
+  const { projectId, conversationId, notices, children, adoptNewDraft = true } = props;
+  const draftKey = chatDraftKey(projectId, conversationId);
+  const draft = useChatDraft(draftKey);
+  const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
+  const slashMenu = useSkillSlashMenu(projectId, draft.text, setText);
+  const keyboardInset = useKeyboardInset();
+
+  // Whatever was written before the first conversation existed belongs to it. That covers the
+  // first send and "New conversation", and a failed first send that comes back here.
+  const newDraft = useChatDraft(chatDraftKey(projectId, null));
+  useEffect(() => {
+    if (conversationId && adoptNewDraft) adoptNewChatDraft(projectId, conversationId);
+  }, [projectId, conversationId, newDraft, adoptNewDraft]);
+
+  useEffect(() => {
+    setActiveChatDraft(draftKey);
+    return () => setActiveChatDraft(null);
+  }, [draftKey]);
+
+  return (
+    <div
+      className="chat-composer px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
+      style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
+    >
+      {notices}
+      <ComposerTray>{children}</ComposerTray>
+      <div className="relative">
+        {slashMenu.open && (
+          <SkillSlashMenu
+            items={slashMenu.items}
+            activeName={slashMenu.activeName}
+            onActiveChange={slashMenu.setActive}
+            onSelect={slashMenu.select}
+          />
+        )}
+        <PromptInput
+          onSubmit={props.onSubmit}
+          accept={CHAT_IMAGE_TYPES.join(",")}
+          multiple
+          maxFiles={MAX_CHAT_IMAGES}
+          maxFileSize={MAX_CHAT_IMAGE_BYTES}
+          onError={({ code }) =>
+            toast.error(
+              code === "max_files"
+                ? `Attach up to ${MAX_CHAT_IMAGES} images per message.`
+                : `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB.`,
+            )
+          }
+        >
+          <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} slashMenu={slashMenu} />
+        </PromptInput>
+      </div>
+    </div>
+  );
+};
+
+/** The box itself: attachments, text, and the row of actions. Inside PromptInput, which holds the images. */
+const ComposerBox = ({
+  projectId,
+  sending,
+  running,
+  delivery,
+  onDeliveryChange,
+  waitingForMessages,
+  mode,
+  onModeChange,
+  swarmEnabled,
+  model,
+  onModelChange,
+  acceptsImages,
+  visionSwitch,
+  draftKey,
+  draft,
+  setText,
+  slashMenu,
+}: ChatComposerProps & {
+  draftKey: string;
+  draft: ReturnType<typeof useChatDraft>;
+  setText: (text: string) => void;
+  slashMenu: ReturnType<typeof useSkillSlashMenu>;
+}) => {
+  const { text, contexts, elements } = draft;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const enhancer = useEnhancePrompt(text, setText);
+  const imageCount = useDraftImageCount(
+    draftKey,
+    (previous) => previous === chatDraftKey(projectId, null),
+  );
+
+  // Browsers without `field-sizing` (older iOS) keep a textarea at its minimum height.
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || CSS.supports("field-sizing", "content")) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${textarea.scrollHeight}px`;
+  }, [text]);
+
+  const steers = running && delivery === "steer";
+  const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
+
+  return (
+    <>
+      <PromptInputBody>
+        <ComposerChips draftKey={draftKey} draft={draft} />
+        <ComposerImageNotes
+          draftKey={draftKey}
+          lostImages={draft.imageCount}
+          acceptsImages={acceptsImages}
+          visionSwitch={visionSwitch}
+          onSwitchModel={(choice) => {
+            onModelChange(choice);
+            // The switch button unmounts; keep focus in the composer.
+            textareaRef.current?.focus();
+          }}
+        />
+        <PromptInputTextarea
+          ref={textareaRef}
+          placeholder="Describe a change or ask a question…"
+          // 16 px where a finger taps it: iOS zooms the page into anything smaller.
+          className="min-h-15.5 px-4 pt-3.25 pb-1 text-base/6 max-md:max-h-36 max-md:min-h-10.5 md:text-[15px]/6 pointer-coarse:text-base/6"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // Send stays disabled until the POST finishes; Enter should still say why.
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              sending &&
+              !slashMenu.open &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              toast.info("Wait until this message finishes sending.");
+              return;
+            }
+            if (
+              isComposerPlanKey(event.nativeEvent, event.currentTarget) &&
+              !event.defaultPrevented && !enhancer.isEnhancing && mode !== "swarm"
+            ) {
+              event.preventDefault();
+              onModeChange(mode === "plan" ? "build" : "plan");
+              return;
+            }
+            slashMenu.onKeyDown(event);
+          }}
+          value={text}
+          disabled={enhancer.isEnhancing}
+        />
+      </PromptInputBody>
+      <PromptInputFooter className="flex-col items-stretch gap-1 px-2 pt-0 pb-2">
+        <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />
+        <div className="flex items-center">
+          <AgentModelSelect
+            triggerClassName="w-auto min-w-16 shrink gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
+            value={model}
+            onValueChange={onModelChange}
+          />
+          <PromptInputTools className="ml-auto shrink-0 gap-0">
+            <ComposerAttachButton />
+            {/* Keyed, so moving to another conversation drops words still being heard. */}
+            <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
+            <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />
+          </PromptInputTools>
+          <div className={cn("ml-1.5 flex shrink-0 rounded-[9px]", running && "bg-muted")}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PromptInputSubmit
+                  size="sm"
+                  variant={running ? "ghost" : "default"}
+                  disabled={
+                    enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                  }
+                  aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
+                  className={cn(
+                    "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
+                  )}
+                >
+                  {steers ? "Add" : running ? "Queue" : "Send"}
+                  {/* On a phone the model's name needs the room. */}
+                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                </PromptInputSubmit>
+              </TooltipTrigger>
+              <TooltipContent>
+                {steers
+                  ? "Add to this work (Enter)"
+                  : running
+                    ? "Queue (Enter). It waits until this run ends."
+                    : "Send (Enter). Shift+Enter starts a new line."}
+              </TooltipContent>
+            </Tooltip>
+            {running && <DeliveryMenu delivery={delivery} onDeliveryChange={onDeliveryChange} />}
+          </div>
+        </div>
+      </PromptInputFooter>
+    </>
+  );
+};

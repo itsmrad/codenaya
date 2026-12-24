@@ -10,11 +10,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
+  catalog: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
 // A small budget keeps the replayed run fast; the routing is the same at 40.
@@ -23,6 +24,7 @@ vi.mock("./constants", async (importOriginal) => ({
   MAX_AGENT_STEPS: 4,
 }));
 
+import { BOT_ADMISSION, PRICED_CATALOG } from "@/features/ai-providers/server/active-platform.mock";
 import { BUILD_CHECK_NUDGE, BUILD_NOT_BUILT_NOTE, BUILD_RESERVE_NUDGE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
 import { MAX_AGENT_STEPS, STEP_BUDGET_NOTE } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -106,6 +108,10 @@ describe("processMessage step budget", () => {
       { data: text(summary) },
     ]);
 
+    // Each turn's record names its turn, so the live text of that turn goes with it.
+    expect(mutationArgs("system:upsertMessageSteps").flatMap(({ endedTurn }) => endedTurn ?? []))
+      .toEqual(Array.from({ length: MAX_AGENT_STEPS - 1 }, (_, turn) => turn));
+
     expect(outcome.finalType).toBe("function-resolved");
     const requests = codingRequests(outcome.inferenceBodies);
     expect(requests).toHaveLength(MAX_AGENT_STEPS);
@@ -117,6 +123,24 @@ describe("processMessage step budget", () => {
     expect(JSON.stringify(requests.slice(0, -1))).not.toContain(STEP_BUDGET_NOTE);
 
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: summary });
+  });
+
+  it("makes no summary call for a bot whose run was stopped", async () => {
+    let asked = 0;
+    const bot: Record<string, () => unknown> = {
+      "system:getConversationById": () => ({ title: "Tidy", botId: "bot1" }),
+      "botPolicy:getForRun": () => ({
+        allowed: true, policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: [], connectionIds: [], reservedCredits: 5 },
+      }),
+    };
+    mocks.catalog.mockReturnValue(PRICED_CATALOG);
+    mocks.mutation.mockImplementation(async (ref) =>
+      getFunctionName(ref) === "botRuns:admitModelCall" ? ++asked < MAX_AGENT_STEPS
+        : getFunctionName(ref) === "credits:claimExecution" ? BOT_ADMISSION : null);
+    mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }]);
+
+    expect(outcome.inferenceBodies).toHaveLength(MAX_AGENT_STEPS - 1);
   });
 
   it("keeps a summary given on the last step, saying the changes were not checked", async () => {
@@ -195,6 +219,11 @@ describe("processMessage step budget", () => {
     const requests = codingRequests(outcome.inferenceBodies);
     expect(requests).toHaveLength(MAX_AGENT_STEPS);
     expect(requests.at(-2)?.messages.at(-1)).toEqual({ role: "user", content: BUILD_CHECK_NUDGE });
+
+    // The answer the gate sent back stays in the run block; the last one is the reply.
+    expect(recordedSteps().filter((step) => step.id.startsWith("words-"))).toMatchObject([
+      { id: `words-final-${MAX_AGENT_STEPS - 3}`, text: "**What was built:** a cleanup." },
+    ]);
 
     const last = requests.at(-1);
     expect(last?.tool_choice).toBe("none");

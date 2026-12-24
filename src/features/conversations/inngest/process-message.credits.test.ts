@@ -21,6 +21,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
+import { refusedRunReply } from "../failed-run-reply";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -77,28 +78,26 @@ beforeEach(() => {
 });
 
 describe("processMessage credit metering", () => {
-  it("records the title and each coding inference as running totals, each at its route's price", async () => {
+  it("records each coding inference as running totals, at its route's price", async () => {
     await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Todo app", 900, 100) }, // title on mini: $0.001
       { data: withUsage("Built it.", 1_000, 1_000) }, // coding on grok: $0.02
     ]);
 
     const records = usageRecords();
     // One per inference, then the final one that catches up a failed last record.
-    expect(records).toHaveLength(3);
+    expect(records).toHaveLength(2);
     expect(records[0]).toEqual({
       internalKey: "ik",
       messageId: "m1",
       source: "platform",
-      inputTokens: 900,
-      outputTokens: 100,
+      endsCall: true,
+      inputTokens: 1_000,
+      outputTokens: 1_000,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
-      costUsd: 0.001,
+      costUsd: 0.02,
     });
-    expect(records[1]).toMatchObject({ inputTokens: 1_900, outputTokens: 1_100 });
-    expect(records[1].costUsd).toBeCloseTo(0.021, 10);
-    expect(records[2]).toEqual(records[1]);
+    expect(records[1]).toEqual(records[0]);
   });
 
   it("still finishes the run when recording usage fails", async () => {
@@ -108,11 +107,32 @@ describe("processMessage credit metering", () => {
     });
 
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Todo app", 1, 1) },
       { data: withUsage("Built it.", 1, 1) },
     ]);
 
     expect(outcome.finalType).toBe("function-resolved");
+  });
+
+  it("sends usage that could not be recorded once more when the run then fails", async () => {
+    let isDown = true;
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage" && isDown) {
+        isDown = false;
+        throw new Error("Convex down");
+      }
+      return null;
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 900, completion_tokens: 100 } } },
+      { error: { name: "Error", message: "AI request failed with status 500" } },
+    ]);
+
+    expect(outcome.finalType).not.toBe("function-resolved");
+    const [lost, flushed, ...more] = usageRecords();
+    expect(lost).toMatchObject({ inputTokens: 900, outputTokens: 100, costUsd: 0.01 });
+    expect(flushed).toEqual(lost);
+    expect(more).toEqual([]);
   });
 });
 
@@ -150,6 +170,7 @@ describe("processMessage credit limit", () => {
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
     expect(reply.content).toContain("ran out of credits");
     expect(reply.outcome).not.toBe("error");
+    expect(reply).toHaveProperty("stoppedByLimit", true); // holds what waits in the queue
     expect(claims()).toHaveLength(1); // one durable snapshot, however many replays
   });
 
@@ -179,21 +200,6 @@ describe("processMessage credit limit", () => {
     expect(reply.outcome).not.toBe("error");
   });
 
-  it.each([false, true])("excludes title cost from routing even when its completion is held: %s", async (held) => {
-    mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
-    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Expensive title", 100_000, 100_000), held }, // $0.20 on mini exceeds the balance
-      { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 100, completion_tokens: 100 } } },
-      { data: withUsage("The real final answer.", 100, 100) }, // coding total $0.004 stays below it
-    ]);
-    expect(outcome.finalType).toBe("function-resolved");
-    expect(outcome.inferenceBodies).toHaveLength(3); // title plus two coding turns, no summary
-    expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
-    const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
-    expect(reply.content).toBe("The real final answer.");
-    expect(usageRecords().at(-1).costUsd).toBeCloseTo(0.204, 10); // settlement still bills the title
-  });
-
   it.each(["promo", "unenforced"])("leaves %s runs uncapped", async (kind) => {
     if (kind === "promo") mocks.catalog.mockReturnValue({ ...CATALOG, models: CATALOG.models.map((m) => ({ ...m, access: "promo_unlimited" })) });
     else vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
@@ -217,7 +223,7 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
-    expect(reply).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
   });
 
   it("refuses a newly queued zero-balance run before title, summary, or model inference", async () => {
@@ -229,6 +235,8 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     expect(mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "credits:claimExecution")).toHaveLength(1);
+    expect(mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1])
+      .toMatchObject({ content: refusedRunReply("You have 0 credits left."), outcome: "error" });
   });
 
   it("lets an admitted parent finish past zero and replay its final success", async () => {
@@ -243,7 +251,6 @@ describe("execution admission", () => {
       return null;
     });
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Title", 1, 1) },
       { data: withUsage("Finished past zero.", 100_000, 100_000) },
     ], "List files", { mode: "swarm" });
     expect(outcome.finalType).toBe("function-resolved");

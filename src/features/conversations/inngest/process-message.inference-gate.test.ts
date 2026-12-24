@@ -14,17 +14,17 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   catalog: vi.fn(),
   entitlement: vi.fn(),
+  reply: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement, mocks.reply) } };
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
-import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { AGENT_FAILURE_MESSAGE } from "../failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, refusedRunReply } from "../failed-run-reply";
 import { processMessage } from "./process-message";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -74,6 +74,7 @@ beforeEach(() => {
   mocks.mutation.mockResolvedValue(null);
   mocks.catalog.mockReturnValue(CATALOG);
   mocks.entitlement.mockReturnValue(view("pro"));
+  mocks.reply.mockReturnValue({ status: "processing" });
 });
 
 describe("access before each new inference", () => {
@@ -86,7 +87,7 @@ describe("access before each new inference", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
     expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
-    expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply()).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
   });
 
   it("finishes and meters a run whose last call was made before the hold", async () => {
@@ -110,15 +111,13 @@ describe("access before each new inference", () => {
     expect(mocks.entitlement).not.toHaveBeenCalled();
   });
 
-  it("refuses the title and the coding call alike", async () => {
-    state.title = DEFAULT_CONVERSATION_TITLE;
+  it("refuses the first coding call", async () => {
     mocks.entitlement.mockReturnValueOnce(view("pro")).mockReturnValue(HOLD);
     const outcome = await drive({ modelId: "big" }, TURNS);
 
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(mutationArgs("system:updateConversationTitle")).toEqual([]);
-    expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply()).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
   });
 
   it.each([
@@ -137,7 +136,78 @@ describe("access before each new inference", () => {
 
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
-    expect(reply()).toMatchObject({ content, outcome: "error" });
+    expect(reply()).toMatchObject({ content: refusedRunReply(content), outcome: "error" });
+  });
+});
+
+describe("what a call costs if the user stops it", () => {
+  type Started = { call?: { source: string; inputTokens: number; cacheReadTokens: number; inputUsd: number; before: { costUsd: number } } };
+  const started = () => mocks.reply.mock.calls.map(([args]) => args as Started);
+
+  it("is stored before each coding call, and closed by its usage", async () => {
+    await drive({ modelId: "big" }, TURNS);
+
+    const coding = started().map(({ call }) => call!);
+    expect(coding).toHaveLength(2);
+    for (const call of coding) {
+      expect(call.source).toBe("platform");
+      expect(call.inputTokens).toBeGreaterThan(1_000);
+      expect(call.inputUsd).toBeCloseTo((call.inputTokens * 10) / 1e6, 10);
+    }
+    // The totals before each call: nothing, then the first call's $0.02.
+    expect(coding[0].before.costUsd).toBe(0);
+    expect(coding[1].before.costUsd).toBeCloseTo(0.02, 10);
+    for (const { endsCall } of mutationArgs("credits:recordRunUsage")) expect(endsCall).toBe(true);
+  });
+
+  it("still counts the cached prompt after an answer that reports no usage", async () => {
+    mocks.catalog.mockReturnValue({ ...CATALOG, models: [...CATALOG.models, model("anthropic/claude-x")] });
+    await drive({ modelId: "anthropic/claude-x" }, [{ data: toolCall("listFiles") }, TURNS[1]]);
+    const cached = started().map(({ call }) => call!.cacheReadTokens);
+    expect(cached.length).toBeGreaterThan(1);
+    for (const tokens of cached) expect(tokens).toBeGreaterThan(1_000);
+  });
+});
+
+describe("a reply that already ended", () => {
+  /** Ends the reply once the first call's usage is in. */
+  const endsAfterFirstCall = (reply: unknown) =>
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage") mocks.reply.mockReturnValue(reply);
+      return null;
+    });
+
+  it.each([
+    ["stopped", { status: "cancelled" }],
+    ["swept or failed", { status: "completed" }],
+    ["deleted", null],
+  ])("makes no more calls, keeps the usage and leaves a %s reply alone", async (_, ended) => {
+    endsAfterFirstCall(ended);
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    // Resolved, so Inngest neither retries nor runs onFailure.
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false } });
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("starts no coding call", async () => {
+    mocks.reply.mockReturnValue({ status: "cancelled" });
+    const outcome = await drive({ modelId: "big" }, TURNS);
+
+    expect(outcome.data).toMatchObject({ success: false });
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("replays a finished run without reading the reply", async () => {
+    const finished = await drive({ modelId: "big" }, TURNS);
+    mocks.reply.mockClear().mockReturnValue({ status: "completed" });
+
+    const replay = await drive({ modelId: "big" }, [], undefined, {}, { initialStepState: finished.stepState });
+    expect(replay.data).toEqual(finished.data);
+    expect(mocks.reply).not.toHaveBeenCalled();
   });
 });
 
@@ -192,7 +262,7 @@ describe("the plan's models, once at run start", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     expect(mocks.entitlement).toHaveBeenCalledOnce();
-    expect(reply()).toMatchObject({ content: expect.stringContaining("isn't available on your plan"), outcome: "error" });
+    expect(reply()).toMatchObject({ content: expect.stringMatching(/isn't available on your plan.* The run ended before it finished\.$/), outcome: "error" });
   });
 
   it("keeps an admitted run on its model when Pro lapses", async () => {

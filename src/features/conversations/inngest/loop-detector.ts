@@ -1,6 +1,8 @@
 import {
   BUILD_CHECK_UNFINISHED,
   BUILD_VERIFIED,
+  FILE_WRITE_TOOLS,
+  MAX_SAME_CALLS,
   MAX_SAME_ERROR,
   MAX_SAME_FILE_WRITES,
   MAX_SAME_SYNTAX_ERROR,
@@ -11,11 +13,14 @@ import {
   sanitizeAgentText,
   toolResultError,
 } from "../agent-steps";
+import { isRefusedCall } from "./lib/json-args";
+import { isUnknownToolResult } from "./lib/unknown-tools";
 import { SYNTAX_ERRORS_NOTE } from "./tools/syntax-error";
 
 /**
  * Stops a run going in circles (#306): the same tool error, rewrites of one
- * file that keep failing, or one file that keeps failing to parse. Pure; the
+ * file that keep failing, one file that keeps failing to parse, or the same
+ * calls with the same results in reply after reply. Pure; the
  * router calls it after every turn that made tool calls.
  */
 
@@ -26,6 +31,10 @@ export const STUCK_FALLBACK_REPLY =
 /** Sent once when this run hits the error the previous run got stuck on. */
 export const PREVIOUS_ERROR_HINT =
   "The previous fix attempt failed with the same error; change approach or ask the user.";
+
+/** Sent when half of MAX_SAME_CALLS replies in a row did the same. */
+export const REPEATED_CALLS_HINT =
+  `Your last ${MAX_SAME_CALLS / 2} replies made the same tool calls and got the same results. Do something different, or finish with what you have.`;
 
 /** The last turn's note, in place of the step budget note. */
 export const stuckNote = ({ reason, error }: StuckRun) =>
@@ -40,6 +49,7 @@ type ToolResults = {
 };
 
 interface Call {
+  reply: number;
   name: string;
   input: Record<string, unknown>;
   content: unknown;
@@ -47,11 +57,12 @@ interface Call {
 
 /** Each tool call of the run with its input. */
 const runCalls = (results: ToolResults[]): Call[] =>
-  results.flatMap(({ output, toolCalls }) => {
+  results.flatMap(({ output, toolCalls }, reply) => {
     const inputs = new Map(
       output.flatMap((m) => (m.type === "tool_call" ? m.tools ?? [] : [])).map((t) => [t.id, t.input]),
     );
     return toolCalls.map(({ tool, content }) => ({
+      reply,
       name: tool.name,
       input: (inputs.get(tool.id) ?? {}) as Record<string, unknown>,
       content,
@@ -150,8 +161,23 @@ const callErrors = (call: Call, pathOfId: Map<string, string>) => {
     : syntaxErrors(call.content, writtenFiles(call, pathOfId)).map(([, entry]) => entry);
 };
 
-/** The first loop in the run's tool calls, or null while it makes progress. */
-export const detectLoop = (results: ToolResults[]): StuckRun | null => {
+/** Replies a loop is looked for in: the same error now and then in a long run is no loop. */
+const LOOP_WINDOW = 40;
+
+/** How many of the last replies in a row made the same calls and got the same results. */
+const repeatedReplies = (results: ToolResults[]) => {
+  const signature = (result: ToolResults) =>
+    JSON.stringify(runCalls([result]).map(({ name, input, content }) => [name, input, content]));
+  const last = results.at(-1);
+  if (!last?.toolCalls.length) return 0;
+  const repeated = signature(last);
+  const different = results.findLastIndex((result) => signature(result) !== repeated);
+  return results.length - 1 - different;
+};
+
+/** The first loop in the run's last replies, or null while it makes progress. */
+export const detectLoop = (allResults: ToolResults[]): StuckRun | null => {
+  const results = allResults.slice(-LOOP_WINDOW);
   const errors = new Map<string, number>();
   const editArrayErrors = new Map<string, number>();
   const syntax = new Map<string, number>();
@@ -168,18 +194,40 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
   };
   const pathOfId = new Map<string, string>();
 
+  const unknownErrors = new Set<string>();
+  // Replies with a refused call since such a call last worked: per tool, and one count for all that write files.
+  // Nothing ran, so refusals spread over a run are no loop.
+  const refusals = new Map<string, { replies: number; reply: number }>();
+  let reply = -1;
   for (const call of runCalls(results)) {
+    if (reply !== call.reply) {
+      reply = call.reply;
+      unknownErrors.clear();
+    }
     const written = writtenFiles(call, pathOfId);
     // The file an error is about, when the call wrote just one.
     const file = written.length === 1 ? written[0].ref : {};
     const editPath = call.name === "editFile" ? normalizePath(str(call.input.path)) : undefined;
 
+    const kind = FILE_WRITE_TOOLS.has(call.name) ? "write" : call.name;
     const error = toolResultError(call.content);
     if (error) {
+      if (isRefusedCall(call.content)) {
+        const refused = refusals.get(kind) ?? { replies: 0, reply: -1 };
+        if (refused.reply !== reply) refused.replies += 1;
+        refused.reply = reply;
+        refusals.set(kind, refused);
+        if (refused.replies >= MAX_SAME_ERROR) return { reason: "repeated-error", error, signature: errorSignature(error) };
+        continue;
+      }
       // A check that could not run (a sandbox timeout) says nothing about the code.
       if (call.name === "checkBuild" && error.startsWith(BUILD_CHECK_UNFINISHED)) continue;
       markFailed();
       const signature = errorSignature(error);
+      if (isUnknownToolResult(call.content)) {
+        if (unknownErrors.has(signature)) continue;
+        unknownErrors.add(signature);
+      }
       // This validation error names no file; unrelated edits must not accumulate it (#686).
       const count = editPath && error === "Error: Invalid input: expected array, received string"
         ? bump(editArrayErrors, editPath)
@@ -189,6 +237,7 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
       }
       continue;
     }
+    refusals.delete(kind);
     if (editPath) editArrayErrors.delete(editPath);
     const passed = call.name === "checkBuild" ? buildCheckLabel(call.content) : undefined;
     if (passed) {
@@ -225,7 +274,7 @@ export const detectLoop = (results: ToolResults[]): StuckRun | null => {
       }
     }
   }
-  return null;
+  return repeatedReplies(results) >= MAX_SAME_CALLS ? { reason: "repeated-calls" } : null;
 };
 
 /** Whether any call in the run reported an error with this signature. */
@@ -240,7 +289,8 @@ export const repeatsError = (results: ToolResults[], signature: string) => {
 /**
  * Per run: `check` after each tool turn finds a loop (kept once found) and
  * queues the one-time hint when the run repeats `previousSignature`, the error
- * the previous run got stuck on; `takeHint` hands a turn that hint.
+ * the previous run got stuck on, or a hint when its replies start to repeat;
+ * `takeHint` hands a turn that hint.
  */
 export const createLoopGuard = (previousSignature?: string) => {
   let stuck: StuckRun | null = null;
@@ -256,6 +306,7 @@ export const createLoopGuard = (previousSignature?: string) => {
         hinted = true;
         hint = PREVIOUS_ERROR_HINT;
       }
+      if (repeatedReplies(results) === MAX_SAME_CALLS / 2) hint = REPEATED_CALLS_HINT;
       return stuck;
     },
     takeHint() {

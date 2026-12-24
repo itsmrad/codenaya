@@ -1,3 +1,5 @@
+import { getConvexSize, type Value } from "convex/values";
+
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { appError } from "./errors";
@@ -17,6 +19,31 @@ import { appError } from "./errors";
 
 /** Rows deleted per call. Small enough to stay well inside one transaction. */
 export const CASCADE_BATCH_SIZE = 100;
+
+/** A row can be 1 MiB and a transaction reads 16 MiB, so a batch also stops here. */
+const CASCADE_BATCH_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The next rows to delete from a range whose rows can carry large text. A fixed
+ * count of those overflows the read limit, and the same rows come first on every
+ * retry, so the delete never finishes. `handle` deals with a row as it is read
+ * and returns the other bytes that took. `more` means rows may remain.
+ */
+export async function readBatch<Row extends Value>(
+  range: AsyncIterable<Row>,
+  handle?: (row: Row) => Promise<number>,
+) {
+  const rows: Row[] = [];
+  let bytes = 0;
+  for await (const row of range) {
+    rows.push(row);
+    bytes += getConvexSize(row) + ((await handle?.(row)) ?? 0);
+    if (rows.length === CASCADE_BATCH_SIZE || bytes >= CASCADE_BATCH_BYTES) {
+      return { rows, more: true };
+    }
+  }
+  return { rows, more: false };
+}
 
 /** Deletes the given rows; returns `true` if there were any. */
 export async function deleteRows<T extends TableNames>(
@@ -61,6 +88,10 @@ async function isStorageReferenced(
     ctx.db
       .query("showcaseProjects")
       .withIndex("by_previewImageId", (q) => q.eq("previewImageId", storageId))
+      .first(),
+    ctx.db
+      .query("feedbackReports")
+      .withIndex("by_pictureId", (q) => q.eq("pictureId", storageId))
       .first(),
   ]);
   return refs.some((ref) => ref !== null);
@@ -165,25 +196,22 @@ export async function deleteProjectBatch(
 ): Promise<boolean> {
   const project = await ctx.db.get("projects", projectId);
   if (project?.publicPreview && project.publicPreview.until > Date.now()) return false;
-  const contents = await ctx.db
+  const { rows: contents } = await readBatch(ctx.db
     .query("fileContents")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "fileContents", contents)) return false;
 
-  const files = await ctx.db
+  const { rows: files } = await readBatch(ctx.db
     .query("files")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "files", files)) {
     await releaseBlobs(ctx, files.map((file) => file.storageId));
     return false;
   }
 
-  const checkpointFiles = await ctx.db
+  const { rows: checkpointFiles } = await readBatch(ctx.db
     .query("checkpointFiles")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "checkpointFiles", checkpointFiles)) {
     await releaseBlobs(ctx, checkpointFiles.map((row) => row.storageId));
     return false;
@@ -195,17 +223,49 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "checkpoints", checkpoints)) return false;
 
-  const agentTasks = await ctx.db
+  const { rows: agentTasks } = await readBatch(ctx.db
     .query("agentTasks")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(CASCADE_BATCH_SIZE);
+    .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "agentTasks", agentTasks)) return false;
 
-  const messages = await ctx.db
-    .query("messages")
-    .withIndex("by_project_status", (q) => q.eq("projectId", projectId))
+  const botRuns = await ctx.db
+    .query("botRuns")
+    .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
     .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botRuns", botRuns)) return false;
+
+  const bots = await ctx.db
+    .query("bots")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "bots", bots)) return false;
+
+  const { rows: queued } = await readBatch(ctx.db
+    .query("queuedMessages")
+    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "queuedMessages", queued)) return false;
+
+  const { rows: messages } = await readBatch(ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "messages", messages)) return false;
+
+  // After the messages: a run still going adds a row only while its message exists.
+  const { rows: liveRuns } = await readBatch(ctx.db
+    .query("runLive")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runLive", liveRuns)) return false;
+
+  const { rows: liveTexts } = await readBatch(ctx.db
+    .query("runText")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runText", liveTexts)) return false;
+
+  const openCalls = await ctx.db
+    .query("openModelCalls")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "openModelCalls", openCalls)) return false;
 
   const chatImages = await ctx.db
     .query("chatImages")

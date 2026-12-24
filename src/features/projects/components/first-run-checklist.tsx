@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { useUser } from "@clerk/nextjs";
-import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, CircleIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 
-import { Progress } from "@/components/ui/progress";
+import { Glyph } from "@/components/glyph/glyph";
 import { ACCOUNT_SETTINGS_URL, AI_PROVIDERS_SETTINGS_URL } from "@/features/settings/nav";
+import { cn } from "@/lib/utils";
 
 import { api } from "../../../../convex/_generated/api";
 import { Doc } from "../../../../convex/_generated/dataModel";
@@ -28,15 +29,14 @@ const subscribe = (listener: () => void) => {
 
 interface FirstRunChecklistProps {
   projects: Doc<"projects">[] | undefined;
-  onNewProject: () => void;
 }
 
 /**
- * "Get started" card on the dashboard: five steps whose state comes from the
- * user's real data. Hidden once every step is done or the user dismisses it.
- * Once the user has a project it starts as a one-line pill that expands.
+ * "Get started" on the dashboard: five steps whose state comes from the
+ * user's real data. Shown from the first project until every step is done or
+ * the user dismisses it. It starts as one line that expands.
  */
-export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistProps) => {
+export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
   const { user } = useUser();
   const userId = user?.id;
   // Null on the server and until Clerk loads, so nothing flashes.
@@ -59,7 +59,7 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
   const skills = useQuery(api.skills.listLibrary, active ? {} : "skip");
   const published = useQuery(api.showcase.getMyPublished, active ? {} : "skip");
 
-  if (!active || !user || !projects || !aiKeys || !skills || !published) return null;
+  if (!active || !user || !projects?.length || !aiKeys || !skills || !published) return null;
 
   const progress = getFirstRunProgress({
     projects,
@@ -72,128 +72,91 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
   const doneCount = Object.values(progress).filter(Boolean).length;
   if (doneCount === Object.keys(progress).length) return null;
 
-  const latestProject = projects[0] ? `/projects/${projects[0]._id}` : null;
-  const steps: { id: FirstRunStep; label: string; href?: string | null; onClick?: () => void }[] = [
-    { id: "createProject", label: "Create your first app", onClick: onNewProject },
-    {
-      id: "openPreview",
-      label: "Open the preview",
-      href: latestProject && `${latestProject}?view=preview`,
-    },
+  const latestProject = `/projects/${projects[0]._id}`;
+  const steps: { id: FirstRunStep; label: string; href: string }[] = [
+    { id: "createProject", label: "Create your first app", href: latestProject },
+    { id: "openPreview", label: "Open the preview", href: `${latestProject}?view=preview` },
     { id: "connectGithub", label: "Connect GitHub", href: ACCOUNT_SETTINGS_URL },
     { id: "addKeyOrSkill", label: "Add an AI key or a skill", href: AI_PROVIDERS_SETTINGS_URL },
     { id: "ship", label: "Publish or export to GitHub", href: latestProject },
   ];
 
-  if (projects.length > 0 && !expanded) {
-    return (
-      <button
-        onClick={() => setExpanded(true)}
-        className="group mx-6 my-4 flex h-8 w-fit items-center gap-2 rounded-md border border-border/60 bg-card px-3 md:mx-8 text-xs text-muted-foreground transition-colors hover:border-brand/40 hover:text-foreground"
-      >
-        <Progress
-          aria-hidden
-          value={(doneCount / steps.length) * 100}
-          className="h-1 w-10 bg-muted [&>[data-slot=progress-indicator]]:bg-brand"
-        />
-        <span className="sr-only">Getting started:</span>
-        <span className="font-medium tabular-nums text-foreground">
-          {doneCount} of {steps.length}
-        </span>
-        <span aria-hidden>·</span>
-        Continue setup
-        <ChevronDownIcon aria-hidden className="size-3.5" />
-      </button>
-    );
-  }
+  const line = (
+    <button
+      onClick={() => setExpanded(true)}
+      className="group flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      Get started, {doneCount} of {steps.length} done
+      <ChevronDownIcon aria-hidden className="size-3.5" />
+    </button>
+  );
 
   const handleDismiss = () => {
     dismissFirstRun(user.id);
     listeners.forEach((listener) => listener());
   };
 
-  return (
-    <section aria-labelledby="first-run-heading" className="border-b border-border">
-      <div className="flex items-start justify-between gap-3 px-6 pt-8 md:px-8">
-        <div className="min-w-0">
-          <h2
-            id="first-run-heading"
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-base font-semibold tracking-tight outline-none"
-          >
-            Get started with Codenaya
-          </h2>
-          <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-            [ <span className="text-brand-text">{doneCount}</span> / {steps.length} ] done
-          </p>
-        </div>
+  const list = (
+    <section aria-labelledby="first-run-heading">
+      <div className="flex items-center gap-3">
+        <h2 id="first-run-heading" ref={headingRef} tabIndex={-1} className="text-xl font-semibold tracking-[-0.02em] outline-none">
+          Get started
+        </h2>
+        <p className="shrink-0 text-sm text-muted-foreground">
+          {doneCount} of {steps.length} done
+        </p>
         <button
           onClick={handleDismiss}
           aria-label="Dismiss getting started checklist"
-          className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="ml-auto grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <XIcon className="size-4" />
         </button>
       </div>
 
-      <Progress
-        value={(doneCount / steps.length) * 100}
-        aria-label="Getting started progress"
-        className="mx-6 mt-4 mb-6 h-1 w-auto bg-muted md:mx-8 [&>[data-slot=progress-indicator]]:bg-brand"
-      />
+      <ol className={cn("mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col", projects.length === 1 && "lg:flex-col")}>
+        {steps.map((step) => {
+          const done = progress[step.id];
+          const content = (
+            <>
+              <Glyph name={done ? "done" : "open"} size={15} className={cn("shrink-0", done ? "text-success" : "text-muted-foreground")} />
+              <span className={done ? "text-muted-foreground" : "text-foreground"}>{step.label}</span>
+              {!done && (
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                />
+              )}
+            </>
+          );
+          const className = "group flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors";
 
-      {/* Cells on shared borders: the list runs 1px past its frame, so the outer edges fall on the page's lines. */}
-      <div className="overflow-hidden border-t border-border">
-        <ol className="-mr-px -mb-px grid sm:grid-cols-2 lg:grid-cols-5">
-          {steps.map((step) => {
-            const done = progress[step.id];
-            const actionable = !done && Boolean(step.onClick || step.href);
-            const content = (
-              <>
-                {done ? (
-                  <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-brand" />
-                ) : (
-                  <CircleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/50" />
-                )}
-                <span className={done ? "text-muted-foreground line-through" : "text-foreground"}>
-                  {step.label}
-                </span>
-                {actionable && (
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="ml-auto size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5"
-                  />
-                )}
-              </>
-            );
-            const className =
-              "group flex h-full w-full items-center gap-2.5 px-5 py-4 text-left text-xs font-medium transition-colors";
-            const interactive = `${className} hover:bg-brand/[0.04]`;
-
-            return (
-              <li key={step.id} data-done={done} className="spotlight border-r border-b border-border">
-                {done ? (
-                  <div className={`${className} bg-muted/30`}>
-                    {content}
-                    <span className="sr-only">(done)</span>
-                  </div>
-                ) : step.onClick ? (
-                  <button onClick={step.onClick} className={interactive}>
-                    {content}
-                  </button>
-                ) : step.href ? (
-                  <Link href={step.href} className={interactive}>
-                    {content}
-                  </Link>
-                ) : (
-                  <div className={className}>{content}</div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </div>
+          return (
+            <li key={step.id} data-done={done}>
+              {done ? (
+                <div className={className}>
+                  {content}
+                  <span className="sr-only">(done)</span>
+                </div>
+              ) : (
+                <Link href={step.href} className={cn(className, "hover:bg-muted")}>
+                  {content}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </section>
+  );
+
+  if (expanded) return list;
+  // Beside a lone project on wide screens the steps stand open; otherwise they are one line.
+  if (projects.length > 1) return line;
+  return (
+    <>
+      <div className="lg:hidden">{line}</div>
+      <div className="max-lg:hidden">{list}</div>
+    </>
   );
 };

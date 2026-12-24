@@ -7,3 +7,20 @@ export const GITHUB_SYNC_BRANCH = "codenaya-sync";
 
 /** Error code of a pull when both GitHub and the project changed since the last sync (#343). */
 export const GITHUB_SYNC_CONFLICT = "GITHUB_SYNC_CONFLICT";
+
+/** How many of the files an import leaves out are stored by path. */
+export const MAX_SKIPPED_FILES_LISTED = 50;
+
+/** Longest skipped path stored on the project. GitHub paths are well under this. */
+export const MAX_SKIPPED_FILE_PATH_LENGTH = 512;
+
+/** Longest import-failure text stored on the project. */
+export const MAX_IMPORT_ERROR_LENGTH = 500;
+
+/** Stored when Inngest never accepted the import event. The job matches this exact text. */
+export const IMPORT_DISPATCH_FAILED =
+  "The import service is unavailable, so nothing was imported. Please import the repository again.";
+
+// Only runs when neither the route nor the job confirmed the dispatch. Inngest may still have
+// the event queued, and a queued import has no files, so leave it time to start.
+export const IMPORT_STUCK_CHECK_MS = 60 * 60 * 1000;

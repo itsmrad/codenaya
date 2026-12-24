@@ -1,5 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
-import { ConvexHttpClient } from "convex/browser";
+import { expect, test as base, type Page } from "@playwright/test";
 
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -9,12 +8,39 @@ import { userConvexClient } from "./convex-client";
 
 const PENDING_REMIX_KEY = "codenaya:pendingIntent";
 
-/** A published showcase project to open, or null when the showcase is empty. */
-const findPublishedProject = async () => {
-  const client = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
-  const [project] = await client.query(api.showcase.getTrending, { limit: 1 });
-  return project ?? null;
-};
+/**
+ * `project`: the test's own published entry, deleted afterwards. Any other
+ * entry may belong to a spec that is about to delete it. Published from a
+ * separate signed-in page, so `page` stays signed out.
+ */
+const test = base.extend<{ project: { _id: Id<"showcaseProjects">; title: string } }>({
+  project: async ({ browser }, provide, testInfo) => {
+    testInfo.skip(
+      !hasClerkCredentials() || !process.env.NEXT_PUBLIC_CONVEX_URL,
+      "Needs CLERK_SECRET_KEY, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY and NEXT_PUBLIC_CONVEX_URL",
+    );
+    const ownerPage = await browser.newPage();
+    await signIn(ownerPage);
+    const user = await userConvexClient(ownerPage);
+    const title = `e2e public ${Date.now().toString(36)}`;
+    const projectId = await user.mutation(api.projects.create, { name: title });
+    try {
+      const _id = await user.mutation(api.showcase.publish, {
+        projectId,
+        title,
+        description: "e2e public showcase seed",
+        techStack: [],
+        designStyle: [],
+        category: "tool",
+      });
+      await provide({ _id, title });
+    } finally {
+      // A new client: the first one's token can expire while the test runs.
+      await (await userConvexClient(ownerPage)).mutation(api.projects.remove, { id: projectId });
+      await ownerPage.close();
+    }
+  },
+});
 
 /** Deletes the project a Remix just opened, so runs don't pile up copies. */
 const removeRemixedProject = async (page: Page) => {
@@ -24,22 +50,19 @@ const removeRemixedProject = async (page: Page) => {
 
 test.describe("public showcase (signed out)", () => {
   for (const width of [375, 768, 1440]) {
-    test(`feed opens a shareable detail page at ${width}px`, async ({ page }) => {
-      const project = await findPublishedProject();
-      test.skip(!project, "no published showcase projects to show");
-
+    test(`feed opens a shareable detail page at ${width}px`, async ({ page, project }) => {
       await page.setViewportSize({ width, height: 900 });
       const errors = collectConsoleErrors(page);
       await page.goto("/showcase");
 
       await expect(page.getByRole("heading", { name: "Community showcase" })).toBeVisible();
-      // The feed pages newest first; "Top" lists the trending project first.
-      await page.getByRole("button", { name: "Top", exact: true }).click();
-      const card = page.locator(`a[href="/showcase/${project!._id}"]`);
+      // showcase-feed's newer seeds can push the entry off the first page.
+      await page.getByRole("textbox", { name: "Search showcase" }).fill(project.title);
+      const card = page.locator(`a[href="/showcase/${project._id}"]`);
       await card.click();
 
-      await expect(page).toHaveURL(new RegExp(`/showcase/${project!._id}$`));
-      await expect(page.getByRole("heading", { name: project!.title })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/showcase/${project._id}$`));
+      await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
       const header = page.locator("header").first();
       if (width < 768) await header.getByRole("button", { name: "Toggle menu" }).click();
       const navigation = width < 768 ? page.getByRole("dialog") : header;
@@ -58,16 +81,13 @@ test.describe("public showcase (signed out)", () => {
     });
   }
 
-  test("Remix sends the visitor to sign-up and keeps the intent", async ({ page }) => {
-    const project = await findPublishedProject();
-    test.skip(!project, "no published showcase projects to show");
-
-    await page.goto(`/showcase/${project!._id}`);
+  test("Remix sends the visitor to sign-up and keeps the intent", async ({ page, project }) => {
+    await page.goto(`/showcase/${project._id}`);
     await page.getByRole("button", { name: "Remix" }).click();
 
     await expect(page).toHaveURL(/\/sign-up\?redirect_url=/);
     const intent = await page.evaluate((key) => localStorage.getItem(key), PENDING_REMIX_KEY);
-    expect(JSON.parse(intent!)).toEqual({ kind: "remix", source: `/showcase/${project!._id}` });
+    expect(JSON.parse(intent!)).toEqual({ kind: "remix", source: `/showcase/${project._id}` });
   });
 
   test("an unknown id shows the not-found page", async ({ page }) => {
@@ -107,11 +127,8 @@ test.describe("showcase Remix (signed in)", () => {
     }
   });
 
-  test("a Remix started signed out finishes after sign-in", async ({ page }) => {
-    const project = await findPublishedProject();
-    test.skip(!project, "no published showcase projects to show");
-
-    await page.goto(`/showcase/${project!._id}`);
+  test("a Remix started signed out finishes after sign-in", async ({ page, project }) => {
+    await page.goto(`/showcase/${project._id}`);
     await page.getByRole("button", { name: "Remix" }).click();
     await expect(page).toHaveURL(/\/sign-up\?redirect_url=/);
     const returnTo = new URL(page.url()).searchParams.get("redirect_url")!;
@@ -123,18 +140,15 @@ test.describe("showcase Remix (signed in)", () => {
     await removeRemixedProject(page);
   });
 
-  test("Copy link copies the page URL and Remix opens the copy", async ({ page, context }) => {
-    const project = await findPublishedProject();
-    test.skip(!project, "no published showcase projects to show");
-
+  test("Copy link copies the page URL and Remix opens the copy", async ({ page, context, project }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await signIn(page);
-    await page.goto(`/showcase/${project!._id}`);
+    await page.goto(`/showcase/${project._id}`);
 
     await page.getByRole("button", { name: "Copy link" }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-      .toBe(new URL(`/showcase/${project!._id}`, page.url()).toString());
+      .toBe(new URL(`/showcase/${project._id}`, page.url()).toString());
 
     await page.getByRole("button", { name: "Remix" }).click();
     await expect(page).toHaveURL(/\/projects\/[a-z0-9]+$/, { timeout: 30_000 });

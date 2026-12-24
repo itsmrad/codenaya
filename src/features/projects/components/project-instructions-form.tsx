@@ -14,7 +14,7 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
 import { useProject, useUpdateProjectInstructions } from "../hooks/use-projects";
-import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../instructions";
+import { MAX_PROJECT_INSTRUCTIONS_LENGTH, MAX_REPOSITORY_INSTRUCTIONS_LENGTH } from "../instructions";
 import { Id } from "../../../../convex/_generated/dataModel";
 
 const formatCount = (count: number) =>
@@ -94,7 +94,7 @@ const InstructionsEditor = ({
         >
           {tooLong
             ? `Keep it under ${MAX_PROJECT_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`
-            : "The agent follows these on every run in this project."}
+            : `The agent follows these on every run in this project. It also reads a root AGENTS.md, or CLAUDE.md if AGENTS.md has no text, up to ${MAX_REPOSITORY_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`}
         </FieldDescription>
         <Button
           size="sm"

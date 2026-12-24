@@ -97,8 +97,8 @@ describe("processMessage with skills", () => {
       if (getFunctionName(ref) === "system:getProjectMcpConnections") throw new Error("MCP offline");
       return QUERIES[getFunctionName(ref)]?.();
     });
-    const plain = await drive(PLATFORM_MODEL, [{ data: text("Title") }, { data: text("Done.") }]);
-    const forced = await drive(PLATFORM_MODEL, [{ data: text("Title") }, { data: text("Done.") }],
+    const plain = await drive(PLATFORM_MODEL, [{ data: text("Done.") }]);
+    const forced = await drive(PLATFORM_MODEL, [{ data: text("Done.") }],
       "/seo-metadata /nope add a sitemap", { mode: "plan" });
     const prefix = systemPrompt(codingRequests(plain.inferenceBodies)[0]);
     const prompt = systemPrompt(codingRequests(forced.inferenceBodies)[0]);
@@ -114,7 +114,6 @@ describe("processMessage with skills", () => {
 
   it("indexes enabled skills and loads a body on demand", async () => {
     const outcome = await drive(PLATFORM_MODEL, [
-      { data: text("SEO") },
       { data: loadSkillCall("seo-metadata") },
       { data: text("Added SEO metadata.") },
     ]);
@@ -149,7 +148,7 @@ describe("processMessage with skills", () => {
   it("preloads skills forced with /name and records them as used", async () => {
     const outcome = await drive(
       PLATFORM_MODEL,
-      [{ data: text("SEO") }, { data: text("Added SEO metadata.") }],
+      [{ data: text("Added SEO metadata.") }],
       "/seo-metadata /stripe /nope add a sitemap",
     );
 
@@ -177,7 +176,6 @@ describe("processMessage with skills", () => {
     projectSkills = () => [skill("stripe", false)];
 
     const outcome = await drive(PLATFORM_MODEL, [
-      { data: text("Title") },
       { data: text("Done.") },
     ]);
 
@@ -192,7 +190,6 @@ describe("processMessage with skills", () => {
     };
 
     const outcome = await drive(PLATFORM_MODEL, [
-      { data: text("Title") },
       { data: text("Done.") },
     ]);
 

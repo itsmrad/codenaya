@@ -1,11 +1,14 @@
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 
 import { verifyAuth } from "./auth";
 import { withImageUrls } from "./chatImages";
+import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
+import { readRun } from "./messageSteps";
 import { getOwnedProject } from "./projects";
+import { messageStepValidator } from "./schema";
 
 /** Newest conversations listed per project (#53). */
 const MAX_CONVERSATIONS_LISTED = 200;
@@ -58,6 +61,7 @@ export const getById = query({
   },
 });
 
+/** The user's own chats, newest first. A bot's conversations are left out: the newest one opens by default. */
 export const getByProject = query({
   args: {
     projectId: v.id("projects"),
@@ -69,11 +73,22 @@ export const getByProject = query({
 
     return await ctx.db
       .query("conversations")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
+      .withIndex("by_projectId_and_botId", (q) => q.eq("projectId", args.projectId).eq("botId", undefined))
       .order("desc")
       .take(MAX_CONVERSATIONS_LISTED);
   },
 });
+
+/**
+ * Requests before their reply, also those sent while it was written (ADR 0020),
+ * so a client that doesn't know them still finds the reply last.
+ */
+const inReadingOrder = (messages: Doc<"messages">[]) => {
+  const steers = messages.filter(({ steeredInto }) => steeredInto);
+  if (steers.length === 0) return messages;
+  return messages.flatMap((message) =>
+    message.steeredInto ? [] : [...steers.filter(({ steeredInto }) => steeredInto === message._id), message]);
+};
 
 export const getMessages = query({
   args: {
@@ -92,20 +107,28 @@ export const getMessages = query({
       .order("desc")
       .take(MAX_MESSAGES_LISTED);
 
-    return await withImageUrls(ctx, messages.reverse());
+    return await withImageUrls(ctx, inReadingOrder(messages.reverse()));
   },
 });
 
 /**
- * The project's in-flight agent run, or null when none is running. The preview
- * reads it to hold off booting a sandbox while the first build is still being
- * written. `firstBuild`: the project was seeded at creation and no run has
- * written files yet (#338), which package.json can't tell.
+ * The project's in-flight agent run with its live steps, or null when none is
+ * running. Re-sent on every step, so a reader that only needs to know whether a
+ * run is going uses `getRunState`. `firstBuild`: the project was seeded at
+ * creation and no run has written files yet (#338), which package.json can't tell.
  */
 export const getActiveRun = query({
   args: {
     projectId: v.id("projects"),
   },
+  returns: v.union(
+    v.object({
+      messageId: v.id("messages"),
+      steps: v.array(messageStepValidator),
+      firstBuild: v.boolean(),
+    }),
+    v.null(),
+  ),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
 
@@ -118,9 +141,25 @@ export const getActiveRun = query({
       )
       .order("desc")
       .first();
+    if (!message) return null;
 
-    return message
-      ? { steps: message.steps ?? [], firstBuild: project.firstBuildPending === true }
-      : null;
+    const { steps = [] } = await readRun(ctx, message);
+    return { messageId: message._id, steps, firstBuild: project.firstBuildPending === true };
+  },
+});
+
+/** Whether a run is going, and whether the first build is pending, for the IDE shell. Steps don't change it. */
+export const getRunState = query({
+  args: {
+    projectId: v.id("projects"),
+  },
+  returns: v.object({ isRunning: v.boolean(), firstBuild: v.boolean() }),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
+    return {
+      isRunning: (await runningAgent(ctx, project._id)) !== null,
+      firstBuild: project.firstBuildPending === true,
+    };
   },
 });

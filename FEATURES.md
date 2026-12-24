@@ -30,15 +30,18 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 **F1. Sign in / sign out**: Works
 - Steps: signed-out `/` → landing page → Log in / Sign up (Clerk `<SignIn/>`, `<SignUp/>`) →
   land on the dashboard (or on `redirect_url`). Sign out from the user menu.
-- Code: `src/app/page.tsx`, `src/app/(auth)/*`, `src/components/landing/*`,
+- Code: `src/app/page.tsx`, `src/app/landing/page.tsx` (what `src/proxy.ts` serves at `/` when signed
+  out), `src/app/(auth)/*`, `src/components/landing/*`,
   `src/components/user-menu.tsx`, `features/auth/*` (`ConvexAuthBoundary`,
   `useEnsureCurrentUser` → `users.ensureCurrent`), `convex/auth.ts` (`verifyAuth`),
   `convex/http.ts` (`/clerk-users-webhook`).
+- Public and sign-in pages follow the visitor's device clock: dark from 20:00 to 05:00, light otherwise,
+  until they use the sun/moon button (`landing-theme.tsx`). The landing picture also has dawn and dusk.
 - E2E: `auth-routes.spec.ts`, `landing.spec.ts`, `marketing-navbar.spec.ts`.
 
 **F2. Projects dashboard and command palette**: Works
 - Steps: signed-in `/` → "What will you build?" composer → projects grid (search, sort by
-  Last edited / Newest / Name) → starter templates → trending showcase rail. Cmd+K opens the
+  Last edited / Newest / Name); Templates and Community are tabs (`/?tab=`). Cmd+K opens the
   project palette, Cmd+I opens GitHub import, Cmd+J opens New project.
 - Code: `projects-view.tsx` (shortcuts), `prompt-composer.tsx`, `projects-grid.tsx`,
   `project-card.tsx`, `projects-command-dialog.tsx`, `showcase/components/community-rail.tsx`;
@@ -51,8 +54,9 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   project and conversation are created → redirect to the IDE while the agent starts
   generating. A signed-out landing prompt is saved and submitted after sign-up (#108).
 - Code: `prompt-composer.tsx`, `new-project-dialog.tsx`, `use-create-project-from-prompt.ts`
-  → `POST /api/projects/create-with-prompt` → `system.createProjectWithConversation`,
-  `system.createMessage` → `dispatchProcessMessageOrFail` (`src/lib/message-processor.ts`).
+  → `POST /api/projects/create-with-prompt` → `projectCreate.createSeededProject` (project,
+  conversation, starter files and messages in one transaction) →
+  `dispatchProcessMessageOrFail` (`src/lib/message-processor.ts`).
   Landing: `landing/landing-prompt-composer.tsx` (`savePendingPrompt` /
   `takePendingPrompt`). Prompts containing credentials are rejected (422). Dispatch failure
   returns 502 and the project still opens.
@@ -72,7 +76,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - Steps: type a message in the chat sidebar (Enter sends, Shift+Enter new line, Esc stops) →
   the assistant message streams run steps → files are created, updated, renamed or deleted
   in real time. Users can cancel a run, retry a failed reply, reopen past conversations and
-  pick the model. A new message cancels any run in progress. Before finishing, the agent must
+  pick the model. On the web a new message during a run is queued; an old client or another
+  conversation can still cancel it. Before finishing, the agent must
   pass `checkBuild` after its last write.
 - Code: `conversation-sidebar.tsx`, `past-conversations-dialog.tsx`, `agent-model-select.tsx`
   → `POST /api/messages`, `POST /api/messages/cancel` → Inngest `process-message`
@@ -86,7 +91,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   send gets 503 `ai_not_configured`.
 - Env: the active platform provider's key (`NEXT_PUBLIC_AI_PROVIDER`, default `openrouter`; ADR 0005), Inngest; optional `E2B_API_KEY` (build check), `FIRECRAWL_API_KEY` (URL
   scraping).
-- E2E: `chat-panel.spec.ts`, `chat-run-block.spec.ts`, `chat-stalled-run.spec.ts`,
+- E2E: `chat-panel.spec.ts`, `chat-run-block.spec.ts`, `chat-quiet-run.spec.ts`,
   `chat-dispatch-failure.spec.ts`, `chat-overflow.spec.ts`, `agent-model-select.spec.ts`,
   `agent-check-build.spec.ts`, `agent-vite-scaffold.spec.ts`.
 
@@ -176,15 +181,17 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   an API key or an OAuth popup → link it to the project with a scope → the agent gets the MCP
   tools. Settings → Integrations lists and manages connections but can't link them to a
   project (#261). Tools in a provider's destructive list pause for approval in the chat
-  (approve or deny).
+  (approve or deny). While one of your projects waits, the app and project headers
+  also show a "Needs you" list to answer from, and a hidden tab notifies if browser
+  notifications are on.
 - Code: `features/integrations/components/*`, `catalog.ts`, `server/{oauth,mcp,crypto}/*`;
   `/api/integrations/connect`, `/api/integrations/oauth/{start,callback}`;
   `convex/integrations.ts`, `convex/crons.ts` and `maintenance.ts` (pruning).
 - Env: `CODENAYA_LOCAL_KEK` (or `CODENAYA_KEK_PROVIDER=gcp-kms` + `CODENAYA_GCP_KMS_KEY`),
   `INTEGRATIONS_REDIRECT_URI`. Unit-tested (crypto, OAuth, URL guards, approval); live
   providers not verified.
-- Gap: custom MCP servers have no destructive-tool list, so none of their tools ask for
-  approval (`server/mcp/resolve-servers.ts`).
+- Custom MCP servers are untrusted, so every one of their tools asks for approval
+  (`requiresApproval` in `server/mcp/discover-tools.ts`).
 - E2E: none for connect or approval (#236).
 
 **F13. Project environment variables**: Works
@@ -214,7 +221,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   template's prompt, seeded with the shared Vite starter, and the agent builds it. Signed-out
   picks go through sign-up first.
 - Code: `features/templates/templates.ts`, `components/starter-templates.tsx`,
-  `server/seed-template.ts`, `seed-files.ts` → `POST /api/projects/create-with-prompt`
+  `seed-files.ts`, `convex/projectCreate.ts` → `POST /api/projects/create-with-prompt`
   (`templateId`).
 - E2E: `starter-templates.spec.ts`.
 
@@ -303,9 +310,10 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 
 **F25. Marketing, docs, pricing and legal pages**: Works
 - Steps: shared marketing navbar (Showcase, Pricing, Docs) on public pages → `/docs`
-  (getting started through BYOK, Skills and shortcuts), `/pricing`, `/privacy`, `/terms`,
+  (a docs site with a page per topic, a sidebar and search; `/docs#old-section` links still work), `/pricing`, `/privacy`, `/terms`,
   `/refunds`, and a themed 404.
-- Code: `src/components/marketing-navbar.tsx`, `src/app/{docs,pricing,privacy,refunds,terms}/page.tsx`,
+- Code: `src/components/marketing-navbar.tsx`, `src/app/{pricing,privacy,refunds,terms}/page.tsx`,
+  `src/app/docs/_pages/<slug>.mdx` (page list: `src/app/docs/_shell/pages.ts`), `src/mdx-components.tsx`,
   `src/app/not-found.tsx`, `features/billing/plans.ts` (display only).
 - E2E: `docs-help.spec.ts`, `pricing.spec.ts`, `footer-legal.spec.ts`,
   `marketing-navbar.spec.ts`, `not-found.spec.ts`, `branding.spec.ts`.
@@ -318,7 +326,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - E2E: `shortcuts-dialog.spec.ts`, `docs-help.spec.ts`.
 
 **F27. First-run checklist**: Works
-- Steps: dashboard "Get started with Codenaya" card with five steps (create an app, open the
+- Steps: from the first project on, a dashboard "Get started" line that opens to five steps (create an app, open the
   preview, connect GitHub, add an AI key or a skill, publish or export) → hides when done or
   dismissed.
 - Code: `first-run-checklist.tsx`, `utils/first-run.ts`.

@@ -24,14 +24,16 @@ interface DelegateTasksToolOptions {
   model: AgentModelChoice;
   /** The user's request (`swarmRequest`), handed to each worker; capped by `capOriginalPrompt`. */
   originalPrompt?: string;
+  /** The project's instruction sections, handed to each worker as built (`processMessage`). */
+  projectGuidance?: string;
   /** A sub-orchestrator's call (depth 1): its task, whose owned paths its workers split. */
   parent?: { taskId: string; agentTaskId: Id<"agentTasks">; ownedPaths: string[]; depth: number };
   /** Collects the paths its workers wrote, for the sub-orchestrator's own report. */
   writtenPaths?: string[];
   /** How deep this run's swarm may go (see `validatePlan`); Convex enforces it too. */
   maxDepth?: number;
-  /** Shared with the swarm gate (`swarmRun`), which reads `delegated`. */
-  state?: { delegated: boolean };
+  /** Shared with `swarmRun`: `delegated` opens its write gate, `workersWrote` lowers its step limit. */
+  state?: { delegated: boolean; workersWrote?: boolean };
   /** Set when the request must be split: a solo call is refused with this reason. */
   soloRefusal?: string;
 }
@@ -61,7 +63,7 @@ const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>
  * gets it too (`parent`), for 2-3 workers inside its own paths (depth 2).
  */
 export const createDelegateTasksTool = ({
-  internalKey, projectId, messageId, ownerId, model, originalPrompt, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
+  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
   // Rebuilt on every replay: handlers re-run in order, so the first valid call sets it again.
   state = { delegated: false }, soloRefusal,
 }: DelegateTasksToolOptions) => {
@@ -161,6 +163,7 @@ export const createDelegateTasksTool = ({
               planOverview,
               siblingOwnedPaths: plan.tasks.filter((other) => other.id !== task.id).flatMap((other) => other.ownedPaths),
               ...(originalPrompt ? { originalPrompt: capOriginalPrompt(originalPrompt) } : {}),
+              ...(projectGuidance ? { projectGuidance } : {}),
               depth: depth + 1,
             } satisfies SwarmWorkerEvent,
             timeout: parent ? CHILD_WORKER_TIMEOUT_MS : task.role === "sub-orchestrator" ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
@@ -193,6 +196,7 @@ export const createDelegateTasksTool = ({
       // An error result is not a write, so a swarm that wrote nothing can't complete a first build (#338).
       // shortcut: a timed-out worker's partial writes are unknown here; the integrator rewrites its task.
       const wrote = settled.some((result) => result.status === "fulfilled" && result.value.writtenPaths.length > 0);
+      state.workersWrote = wrote;
       return wrote ? reports : `Error: No worker wrote any files; build these tasks yourself.\n\n${reports}`;
     },
   });
