@@ -14,6 +14,7 @@ import { LOST_RUN_MESSAGE } from "./agent-steps";
 import {
   AGENT_FAILURE_MESSAGE,
   AI_NOT_CONFIGURED_MESSAGE,
+  AI_UNAVAILABLE_UNCHANGED_MESSAGE,
   BUILD_FAILED_NOTE,
   BUILD_NOT_BUILT_NOTE,
   BUILD_UNVERIFIED_NOTE,
@@ -51,7 +52,9 @@ describe("refusalEnding", () => {
     ["a second swarm", "Another swarm is already underway. Let it finish or stop it before starting a new one.", "error"],
     ["a stopped bot", "This run was stopped.", "error"],
     ["a project that is gone", "Project not found", "error"],
-    ["platform AI without a key", AI_NOT_CONFIGURED_MESSAGE, "error"],
+    ["platform AI without a key", AI_NOT_CONFIGURED_MESSAGE, "key"],
+    ["the same before anything was changed", AI_UNAVAILABLE_UNCHANGED_MESSAGE, "key"],
+    ["the same, as stored before", "Codenaya AI isn't available right now. Try again later, or add your own key in Settings → AI providers.", "key"],
   ])("%s", (_, reason, ending) => {
     expect(refusalEnding(reason)).toBe(ending);
     // The stored reply tells the same, for a row without `ending`.

@@ -826,6 +826,23 @@ describe("starting a bot on an event", () => {
     expect(await runs()).toMatchObject([{ status: "completed" }]);
   });
 
+  it("waits while the project is imported, then starts", async () => {
+    const hook = await newHook();
+    const importStatus = (status: "importing" | "completed") =>
+      t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: status }));
+    await importStatus("importing");
+    await call(hook.hookId, "Build failed", bearer(hook));
+    let sleeps = 0;
+    await work({
+      onSleep: () => {
+        sleeps += 1;
+        if (sleeps === 2) void importStatus("completed");
+      },
+    });
+    expect(sleeps).toBe(2);
+    expect(await runs()).toHaveLength(1);
+  });
+
   it("waits while the project is busy, then starts", async () => {
     const hook = await newHook();
     await message();

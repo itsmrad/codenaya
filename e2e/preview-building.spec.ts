@@ -56,9 +56,9 @@ test.describe("first build preview", () => {
       });
 
       await page.goto(`/projects/${projectId}?view=preview`);
-      const building = page.getByRole("status", { name: "Building your app" });
+      const building = page.getByRole("status", { name: "Agents at work" });
       await expect(building).toBeVisible({ timeout: 60_000 });
-      await expect(building).toContainText("The preview appears as soon as your app starts");
+      await expect(building).toContainText("The preview appears with your first page");
       await expect(building).toContainText("Creating App.tsx");
       // #478: the list is what the run wrote, not the seeded files.
       const written = building.getByRole("list", { name: "Files written so far" });

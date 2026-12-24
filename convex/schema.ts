@@ -648,6 +648,8 @@ export default defineSchema({
     })),
   })
     .index("by_owner", ["ownerId"])
+    // For the dashboard's recent chats.
+    .index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"])
     .index("by_ownerId_and_publicPreview_until", ["ownerId", "publicPreview.until"])
     .index("by_shareToken", ["shareToken"]),
 
@@ -742,7 +744,9 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
-    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"]),
+    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
+    // For the dashboard's recent chats.
+    .index("by_projectId_and_botId_and_archivedAt_and_updatedAt", ["projectId", "botId", "archivedAt", "updatedAt"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),

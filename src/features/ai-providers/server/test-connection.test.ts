@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { isOutOfCredit, testConnection, testFailureResponse } from "./test-connection";
+import { isOutOfCredit, keyRefusalStatus, testConnection, testFailureResponse } from "./test-connection";
 
 const respond = (status: number) => vi.fn().mockResolvedValue(new Response("{}", { status }));
 
@@ -177,6 +177,44 @@ describe("isOutOfCredit", () => {
       "https://openrouter.ai/api/v1/chat/completions",
       expect.objectContaining({ method: "POST" }),
     );
+  });
+});
+
+describe("keyRefusalStatus", () => {
+  const reply = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
+  const key = { provider: "openrouter", apiKey: "k" } as const;
+
+  it.each([401, 402, 403])("reads HTTP %i from the free endpoint", async (status) => {
+    const fetchFn = vi.fn().mockResolvedValue(reply(status));
+    expect(await keyRefusalStatus({ ...key, model: "m" }, { fetchFn })).toBe(status);
+    expect(fetchFn).toHaveBeenCalledOnce();
+  });
+
+  it("reads a used-up spending limit as the 403 a call would get", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(reply(200, { data: { limit_remaining: 0 } }));
+    expect(await keyRefusalStatus(key, { fetchFn })).toBe(403);
+  });
+
+  it("makes a paid probe only with a model", async () => {
+    const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => reply(init?.method === "POST" ? 402 : 200));
+    expect(await keyRefusalStatus(key, { fetchFn })).toBeNull();
+    expect(fetchFn).toHaveBeenCalledOnce();
+    expect(await keyRefusalStatus({ ...key, model: "m" }, { fetchFn })).toBe(402);
+  });
+
+  it("goes by the completion alone where a restricted key may not list models", async () => {
+    const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => reply(init?.method === "POST" ? 200 : 403));
+    expect(await keyRefusalStatus({ provider: "openai", apiKey: "k" }, { fetchFn })).toBeNull();
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(await keyRefusalStatus({ provider: "openai", apiKey: "k", model: "m" }, { fetchFn })).toBeNull();
+  });
+
+  it.each([429, 500, 503])("leaves HTTP %i to the retries", async (status) => {
+    expect(await keyRefusalStatus({ ...key, model: "m" }, { fetchFn: vi.fn(async () => reply(status)) })).toBeNull();
+  });
+
+  it("leaves an unreachable provider to the retries", async () => {
+    expect(await keyRefusalStatus(key, { fetchFn: vi.fn().mockRejectedValue(new TypeError("fetch failed")) })).toBeNull();
   });
 });
 
