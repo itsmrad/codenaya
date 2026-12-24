@@ -20,7 +20,8 @@ import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
 import { stopGoal } from "./chatGoals";
-import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
+import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -190,7 +191,7 @@ export const updateMessageContent = mutation({
     const botRun = await runOfMessage(ctx, message._id);
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
-    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
+    if (message.status !== "processing") return await queueGoesOn(ctx, message.projectId);
 
     if (args.stoppedByLimit) {
       // The bot's run first, so it records this reason and not its message's outcome.
@@ -208,7 +209,7 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
     }, { buildUnchecked: args.buildUnchecked, stoppedByLimit: args.stoppedByLimit, goalRound: args.goalRound });
-    return !botRun && (await queueGoesOn(ctx, message.projectId));
+    return await queueGoesOn(ctx, message.projectId);
   },
 });
 
