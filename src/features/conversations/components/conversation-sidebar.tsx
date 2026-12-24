@@ -39,6 +39,7 @@ import {
   useRunState,
 } from "../hooks/use-conversations";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
+import type { Delivery } from "../message-queue";
 
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";

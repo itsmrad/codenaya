@@ -15,6 +15,7 @@ const shape = (steps: AgentStep[], live = false, failed = false) =>
   rows({ steps, failed }, live).map((row) =>
     row.kind === "words" ? row.text
       : row.kind === "work" ? [row.summary, ...row.lines.map((line) => line.key)]
+      : row.kind === "added" ? `added ${row.key}`
       : row.line && `now ${row.line.key}`);
 
 describe("rows", () => {
