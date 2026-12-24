@@ -47,6 +47,19 @@ export const useCreateConversation = () => {
   return useMutation(api.conversations.create);
 };
 
+/** The user's own chats that are put away, the last one first. */
+export const useArchivedConversations = (projectId: Id<"projects">) => {
+  return useQuery(api.conversations.listArchived, { projectId });
+};
+
+/** Renames, pins, puts away and deletes chats. Each throws the server's reason when it refuses. */
+export const useManageConversations = () => ({
+  rename: useMutation(api.conversations.rename),
+  setPinned: useMutation(api.conversations.setPinned),
+  setArchived: useMutation(api.conversations.setArchived),
+  removeMany: useMutation(api.conversations.removeMany),
+});
+
 /** The project's run with its live steps: re-renders on every step. */
 export const useActiveRun = (projectId: Id<"projects"> | null) => {
   return useQuery(api.conversations.getActiveRun, projectId ? { projectId } : "skip");
