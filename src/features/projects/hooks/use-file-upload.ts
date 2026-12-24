@@ -17,13 +17,17 @@ import type { DroppedUpload } from "../components/file-explorer/upload-drop";
 
 export type UploadRow = {
   path: string;
-  state: "waiting" | "uploading" | "saved" | "failed" | "cancelled";
+  state: "waiting" | "uploading" | "saved" | "skipped" | "failed" | "cancelled";
   detail?: string;
 };
 
+export type ConflictChoice = "replace" | "keepBoth" | "skip";
+
 type ConflictAsk = {
   name: string;
-  resolve: (choice: "replace" | "keepBoth" | "cancel") => void;
+  /** False when the project is too large for a checkpoint, so a replace has no undo. */
+  canUndo: boolean;
+  resolve: (choice: ConflictChoice) => void;
 };
 
 export const useFileUpload = (projectId: Id<"projects">) => {
@@ -35,27 +39,19 @@ export const useFileUpload = (projectId: Id<"projects">) => {
 
   const [rows, setRows] = useState<UploadRow[] | null>(null);
   const [conflict, setConflict] = useState<ConflictAsk | null>(null);
-  const cancelRef = useRef(false);
-  const applyAll = useRef<"replace" | "keepBoth" | null>(null);
+  /** The upload that is running; one at a time, since its rows and answers are shared. */
+  const running = useRef<AbortController | null>(null);
+  const applyAll = useRef<ConflictChoice | null>(null);
 
-  const askConflict = (name: string) =>
-    new Promise<"replace" | "keepBoth" | "cancel">((resolve) => {
-      if (applyAll.current) {
-        resolve(applyAll.current);
-        return;
-      }
-      setConflict({ name, resolve });
-    });
-
-  const answerConflict = (choice: "replace" | "keepBoth" | "cancel", all: boolean) => {
-    if (all && choice !== "cancel") applyAll.current = choice;
+  const answerConflict = (choice: ConflictChoice, all: boolean) => {
+    if (all) applyAll.current = choice;
     conflict?.resolve(choice);
     setConflict(null);
   };
 
   const cancel = () => {
-    cancelRef.current = true;
-    conflict?.resolve("cancel");
+    running.current?.abort();
+    conflict?.resolve("skip");
     setConflict(null);
   };
 
@@ -67,14 +63,33 @@ export const useFileUpload = (projectId: Id<"projects">) => {
         return;
       }
 
-      cancelRef.current = false;
+      if (running.current) {
+        toast.error("Files are still uploading. Wait for them to finish, or cancel them first.");
+        return;
+      }
+
+      const controller = new AbortController();
+      const { signal } = controller;
+      running.current = controller;
       applyAll.current = null;
       setRows(dropped.map(({ path }) => ({ path, state: "waiting" })));
 
       const folderIds = new Map<string, Id<"files"> | undefined>([["", parentId]]);
       const failed: { path: string; reason: string }[] = [];
       let saved = 0;
-      let lastUndo: Id<"checkpoints"> | null = null;
+      /** From before the first replacement; every later one shares it. */
+      let undoCheckpointId: Id<"checkpoints"> | null = null;
+      let toldNoUndo = false;
+
+      const setRow = (i: number, row: Omit<UploadRow, "path">) =>
+        setRows((prev) => prev?.map((old, index) => (index === i ? { path: old.path, ...row } : old)) ?? null);
+
+      const askConflict = (name: string, canUndo: boolean) => {
+        const choice = applyAll.current;
+        if (choice && (choice !== "replace" || canUndo || toldNoUndo)) return choice;
+        if (!canUndo) toldNoUndo = true;
+        return new Promise<ConflictChoice>((resolve) => setConflict({ name, canUndo, resolve }));
+      };
 
       const folderFor = async (dir: string) => {
         if (folderIds.has(dir)) return folderIds.get(dir);
@@ -97,7 +112,7 @@ export const useFileUpload = (projectId: Id<"projects">) => {
 
       for (let i = 0; i < dropped.length; i++) {
         const { path, file } = dropped[i];
-        if (cancelRef.current) {
+        if (signal.aborted) {
           setRows((prev) =>
             prev?.map((row, index) =>
               index >= i ? { ...row, state: "cancelled" } : row,
@@ -106,9 +121,7 @@ export const useFileUpload = (projectId: Id<"projects">) => {
           break;
         }
 
-        setRows((prev) =>
-          prev?.map((row, index) => (index === i ? { ...row, state: "uploading" } : row)) ?? null,
-        );
+        setRow(i, { state: "uploading" });
 
         let storageId: Id<"_storage"> | undefined;
         try {
@@ -122,73 +135,68 @@ export const useFileUpload = (projectId: Id<"projects">) => {
             method: "POST",
             headers: { "Content-Type": file.type || "application/octet-stream" },
             body: file,
+            signal,
           });
           if (!posted.ok) throw new Error("The file could not be stored.");
           storageId = ((await posted.json()) as { storageId: Id<"_storage"> }).storageId;
 
-          let result = await saveUploadedFile({
-            projectId,
-            parentId: parent,
-            name,
-            storageId,
-          });
-          if (result.status === "conflict") {
-            const choice = await askConflict(result.name);
-            if (choice === "cancel") {
-              await releaseUpload({ projectId, storageId });
-              setRows((prev) =>
-                prev?.map((row, index) =>
-                  index === i ? { ...row, state: "cancelled" } : row,
-                ) ?? null,
-              );
-              continue;
-            }
+          signal.throwIfAborted();
+          const args = { projectId, parentId: parent, name, storageId };
+          let result = await saveUploadedFile(args);
+          while (result.status === "conflict") {
+            const choice = await askConflict(result.name, result.canUndo || undoCheckpointId !== null);
+            signal.throwIfAborted();
+            if (choice === "skip") break;
             result = await saveUploadedFile({
-              projectId,
-              parentId: parent,
-              name,
-              storageId,
+              ...args,
               onConflict: choice,
+              undoCheckpointId: undoCheckpointId ?? undefined,
+              withoutUndo: toldNoUndo,
             });
           }
+          if (result.status === "conflict") {
+            await releaseUpload({ projectId, storageId });
+            setRow(i, { state: "skipped" });
+            continue;
+          }
           if (result.status === "error") throw new Error(result.message);
-          if (result.status !== "saved") throw new Error("The file could not be saved.");
           saved++;
-          if (result.undoCheckpointId) lastUndo = result.undoCheckpointId;
-          setRows((prev) =>
-            prev?.map((row, index) => (index === i ? { ...row, state: "saved" } : row)) ?? null,
-          );
+          undoCheckpointId ??= result.undoCheckpointId;
+          setRow(i, { state: "saved" });
         } catch (error) {
           if (storageId) {
             await releaseUpload({ projectId, storageId }).catch(() => {});
           }
+          if (signal.aborted) {
+            setRow(i, { state: "cancelled" });
+            continue;
+          }
           const reason = convexErrorMessage(error, error instanceof Error ? error.message : "Upload failed");
           failed.push({ path, reason });
-          setRows((prev) =>
-            prev?.map((row, index) =>
-              index === i ? { ...row, state: "failed", detail: reason } : row,
-            ) ?? null,
-          );
+          setRow(i, { state: "failed", detail: reason });
         }
       }
 
-      if (failed.length === 0 && !cancelRef.current) {
-        toast.success(saved === 1 ? "Uploaded 1 file" : `Uploaded ${saved} files`, {
-          action: lastUndo
-            ? undoAction(() =>
-                restore({ checkpointId: lastUndo! }).then(
-                  () => toast.success("Restored the files from before the upload"),
-                  (error) => toast.error(convexErrorMessage(error, "Couldn't undo the upload")),
-                ),
-              )
-            : undefined,
-        });
+      running.current = null;
+      const checkpointId = undoCheckpointId;
+      const action = checkpointId
+        ? undoAction(() =>
+            restore({ checkpointId }).then(
+              () => toast.success("Restored the files from before the first replacement"),
+              (error) => toast.error(convexErrorMessage(error, "Couldn't undo the upload")),
+            ),
+          )
+        : undefined;
+      if (failed.length === 0 && !signal.aborted) {
+        if (saved === 0) toast("No files uploaded");
+        else toast.success(saved === 1 ? "Uploaded 1 file" : `Uploaded ${saved} files`, { action });
       } else {
         const lines = failed.map(({ path, reason }) => `${path}: ${reason}`).join("\n");
         toast.error(
-          cancelRef.current
+          signal.aborted
             ? `Upload stopped. ${saved} saved.`
             : `${saved} uploaded, ${failed.length} failed.\n${lines}`,
+          { action },
         );
       }
     },

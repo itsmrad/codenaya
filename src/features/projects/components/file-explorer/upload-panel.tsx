@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 
-import type { UploadRow } from "../../hooks/use-file-upload";
+import type { ConflictChoice, UploadRow } from "../../hooks/use-file-upload";
 
 export const UploadProgressPanel = ({
   rows,
@@ -25,8 +25,8 @@ export const UploadProgressPanel = ({
   onCancel: () => void;
   onDismiss: () => void;
 }) => {
-  const done = rows.filter((row) => row.state === "saved" || row.state === "failed" || row.state === "cancelled").length;
-  const running = rows.some((row) => row.state === "waiting" || row.state === "uploading");
+  const done = rows.filter((row) => row.state !== "waiting" && row.state !== "uploading").length;
+  const running = done < rows.length;
   return (
     <div className="shrink-0 border-t border-border/40 p-2" role="status" aria-live="polite">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -58,19 +58,22 @@ export const UploadProgressPanel = ({
 
 export const UploadConflictDialog = ({
   name,
+  canUndo,
   onChoose,
 }: {
   name: string;
-  onChoose: (choice: "replace" | "keepBoth" | "cancel", all: boolean) => void;
+  canUndo: boolean;
+  onChoose: (choice: ConflictChoice, all: boolean) => void;
 }) => {
   const [all, setAll] = useState(false);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onChoose("cancel", false); }}>
+    <Dialog open onOpenChange={(open) => { if (!open) onChoose("skip", false); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>A file named {name} already exists</DialogTitle>
           <DialogDescription>
-            Replace it, or keep both files.
+            Replace it, keep both files, or skip this one.
+            {!canUndo && " This project is too large to undo a replace."}
           </DialogDescription>
         </DialogHeader>
         <label className="flex items-center gap-2 text-sm">
@@ -78,8 +81,8 @@ export const UploadConflictDialog = ({
           Do the same for all
         </label>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onChoose("cancel", false)}>
-            Cancel
+          <Button type="button" variant="outline" onClick={() => onChoose("skip", all)}>
+            Skip
           </Button>
           <Button type="button" variant="outline" onClick={() => onChoose("keepBoth", all)}>
             Keep both

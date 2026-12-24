@@ -54,9 +54,13 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
   };
 
   const dropFiles = async (data: DataTransfer, parentId?: Id<"files">) => {
-    const { files, foldersSkipped } = await filesFromDrop(data);
-    if (foldersSkipped) toast.error("Only files can be uploaded. Open the folder and drop the files inside.");
-    await uploads.upload(files, parentId);
+    try {
+      const { files, foldersSkipped } = await filesFromDrop(data);
+      if (foldersSkipped) toast.error("Only files can be uploaded. Open the folder and drop the files inside.");
+      await uploads.upload(files, parentId);
+    } catch {
+      toast.error("Couldn't read the dropped files. Try again, or use Upload files.");
+    }
   };
 
   const { openFile } = useEditor(projectId);
@@ -115,7 +119,11 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
     <UploadTargetContext.Provider value={{ pickFiles, dropFiles }}>
     <div
       data-testid="file-explorer"
-      className={`h-full bg-background flex flex-col ${dropActive ? "ring-2 ring-inset ring-ring bg-accent/20" : ""}`}
+      // Over a folder only that folder is marked: it is where the files go.
+      className={cn(
+        "h-full bg-background flex flex-col",
+        dropActive && "not-has-[[data-drop-target]]:ring-2 ring-inset ring-ring not-has-[[data-drop-target]]:bg-accent/20",
+      )}
       onDragEnter={(event) => {
         if (![...event.dataTransfer.types].includes("Files")) return;
         event.preventDefault();
@@ -130,10 +138,11 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
         if (event.currentTarget.contains(event.relatedTarget as Node)) return;
         setDropActive(false);
       }}
+      // Capture: a folder row handles its own drop and stops it there.
+      onDropCapture={() => setDropActive(false)}
       onDrop={(event) => {
         if (![...event.dataTransfer.types].includes("Files")) return;
         event.preventDefault();
-        setDropActive(false);
         void dropFiles(event.dataTransfer, undefined);
       }}
     >
@@ -141,8 +150,7 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
         ref={pickerRef}
         type="file"
         multiple
-        className="sr-only"
-        aria-label="Upload files"
+        className="hidden"
         onChange={(event) => {
           const list = event.target.files;
           if (list?.length) void uploads.upload(filesFromPicker(list), pickParent.current);
@@ -270,6 +278,7 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
       {uploads.conflict && (
         <UploadConflictDialog
           name={uploads.conflict.name}
+          canUndo={uploads.conflict.canUndo}
           onChoose={uploads.answerConflict}
         />
       )}

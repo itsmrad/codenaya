@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation } from "convex/react";
 import { LockIcon, MoreHorizontalIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -58,6 +59,7 @@ export const TreeItemWrapper = ({
 }) => {
   const rowRef = useExplorerFocusTarget(item._id);
   const upload = useUploadTarget();
+  const [dropTarget, setDropTarget] = useState(false);
   const setLocked = useMutation(api.files.setLocked);
   // #307: locks stop AI edits only; the user can still edit by hand.
   const toggleLock = () =>
@@ -85,16 +87,23 @@ export const TreeItemWrapper = ({
               e.preventDefault();
               e.stopPropagation();
               e.dataTransfer.dropEffect = "copy";
+              setDropTarget(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropTarget(false);
             }}
             onDrop={(e) => {
               if (item.type !== "folder" || ![...e.dataTransfer.types].includes("Files")) return;
               e.preventDefault();
               e.stopPropagation();
+              setDropTarget(false);
               upload?.dropFiles(e.dataTransfer, item._id);
             }}
+            data-drop-target={dropTarget || undefined}
             className={cn(
               "group flex min-w-0 flex-1 items-center gap-1 w-full h-5.5 hover:bg-accent/30 outline-none focus:ring-1 focus:ring-inset focus:ring-ring pointer-coarse:h-11",
               isActive && "bg-accent/30",
+              dropTarget && "bg-accent ring-2 ring-inset ring-ring",
             )}
             style={{ paddingLeft: getItemPadding(level, item.type === "file") }}
           >

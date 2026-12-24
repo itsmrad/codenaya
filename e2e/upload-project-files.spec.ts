@@ -20,8 +20,9 @@ test.describe("upload project files", () => {
 
     try {
       await page.goto(`/projects/${projectId}?engine=webcontainer`);
+      const chooser = page.waitForEvent("filechooser");
       await page.getByRole("button", { name: "Upload files", exact: true }).click();
-      await page.locator('input[aria-label="Upload files"]').setInputFiles({
+      await (await chooser).setFiles({
         name: "notes.txt",
         mimeType: "text/plain",
         buffer: Buffer.from("hello from disk"),
