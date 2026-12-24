@@ -79,6 +79,14 @@ export const useUpdateProjectTheme = () => {
   return useMutation(api.projects.updateTheme);
 };
 
+/** What the agent asks about first; shown right away. */
+export const useSetAskBefore = () => {
+  return useMutation(api.projects.setAskBefore).withOptimisticUpdate((localStore, { id, askBefore }) => {
+    const project = localStore.getQuery(api.projects.getById, { id });
+    if (project) localStore.setQuery(api.projects.getById, { id }, { ...project, askBefore });
+  });
+};
+
 export const useDuplicateProject = () => {
   return useMutation(api.projects.duplicate);
 };

@@ -112,6 +112,7 @@ vi.mock("../hooks/use-checkpoints", () => ({
   undoAction: vi.fn(),
 }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
+vi.mock("./supervision-picker", () => ({ SupervisionPicker: () => null }));
 vi.mock("./past-conversations-dialog", () => ({
   PastConversationsDialog: ({
     open,
