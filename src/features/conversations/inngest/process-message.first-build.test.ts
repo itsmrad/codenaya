@@ -228,6 +228,9 @@ describe("processMessage first build (#338)", () => {
     expect(await kits("professional clinic app", { mode: "plan" })).toBeNull();
     expect(await kits("minimalist clinic app")).toBeNull();
 
+    const { user } = codingRequest((await drive(MODEL, [{ data: text("Built it.") }], "professional clinic app")).inferenceBodies);
+    expect(user).toContain("The design is decided:");
+
     projectFiles = [...projectFiles, { _id: "page", name: "clinic.tsx", type: "file" }];
     expect(await kits("professional clinic app")).toBeNull();
   });

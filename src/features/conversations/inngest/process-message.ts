@@ -21,7 +21,7 @@ import {
   envVarsPromptSection,
 } from "./constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { designKitSection, pickDesignKit } from "../design-kits";
+import { designKitNote, designKitSection, pickDesignKit } from "../design-kits";
 import { createSearchFilesTool } from './tools/search-files';
 import { createReadFilesTool } from './tools/read-files';
 import { createListFilesTool } from './tools/list-files';
@@ -840,7 +840,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { contrastRatio as contrast } from "@/features/projects/theme";
 
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
-import { DESIGN_KITS, designKitSection, kitTokens, pickDesignKit, type DesignKitName } from "./index";
+import { DESIGN_KITS, designKitNote, designKitSection, kitTokens, pickDesignKit, type DesignKitName } from "./index";
 import type { DesignKit } from "./kit";
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
@@ -66,6 +66,7 @@ describe("the kit a new app gets", () => {
 
   it("puts the user first in its text, and is empty without a kit", () => {
     expect(designKitSection(null)).toBe("");
-    expect(designKitSection("arcade")).toContain("The user's own words, colours, references and bans, the project's instructions and a Style section in the request win");
+    expect(designKitNote(null)).toBe("");
+    expect(designKitSection("arcade")).toContain("Only the user can change it: where their own words, references or bans");
   });
 });
