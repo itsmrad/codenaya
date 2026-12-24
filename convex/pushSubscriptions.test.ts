@@ -168,6 +168,30 @@ describe("a run's alert", () => {
   });
 
   test.each([
+    { name: "a bot with nothing to report", bot: true, content: "Nothing to report.", kinds: [] },
+    { name: "a bot that found something", bot: true, content: "The build is slow.", kinds: ["finished"] },
+    { name: "a bot that failed", bot: true, content: "Nothing to report.", outcome: "error" as const, kinds: ["failed"] },
+    { name: "a person's run with the same words", bot: false, content: "Nothing to report.", kinds: ["finished"] },
+  ])("for $name: $kinds", async ({ bot, content, outcome, kinds }) => {
+    const t = setup();
+    const { projectId, messageId } = await seedRun(t);
+    if (bot) {
+      await t.run(async (ctx) => {
+        const botId = await ctx.db.insert("bots", {
+          projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" }, toolNames: [],
+          skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 50, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+        });
+        await ctx.db.insert("botRuns", {
+          botId, botName: "Tidy", projectId, ownerId: ALICE, dedupeKey: "k", depth: 0, status: "running", reservedCredits: 5, messageId,
+        });
+      });
+    }
+    await as(t, ALICE).mutation(api.pushSubscriptions.save, device());
+    await t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content, outcome });
+    expect((await scheduled(t)).map(({ args }) => args[0].kind)).toEqual(kinds);
+  });
+
+  test.each([
     { name: "the kind is off", user: ALICE, alerts: { ...ALL, finished: false }, key: PRIVATE_KEY },
     { name: "only another user has a device", user: BOB, alerts: ALL, key: PRIVATE_KEY },
     { name: "the keys are missing", user: ALICE, alerts: ALL, key: "" },

@@ -17,7 +17,7 @@ encrypted message to an address the browser gave us, and a service worker shows 
   flag per kind: needs you, finished, failed. Off until a click in Settings.
 - `scheduleAlert` runs in the transaction that ends a run (`endRun`) or stores a
   question (`createMcpApproval`), so an alert goes out once or not at all. A
-  cancelled run sends none. A build nobody could check counts as finished.
+  cancelled run sends none, nor does a bot's run with nothing to report. A build nobody could check counts as finished.
 - `pushSend.ts` encrypts (RFC 8291) and signs (RFC 8292) with `node:crypto`, in
   a `"use node"` action: this needs ECDH, which we don't count on in Convex's own runtime.
 - The address comes from a browser, so it must belong to one of the four known
