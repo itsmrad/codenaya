@@ -760,7 +760,13 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     // The agent reads only messages created from here on. Absent: the whole chat.
     contextStartsAt: v.optional(v.number()),
+    // A lead chat, which may start `maxChats` others in all and has started `started`.
+    lead: v.optional(v.object({ maxChats: v.number(), started: v.number() })),
+    // The lead chat that started this one, and the reply it did so in.
+    startedBy: v.optional(v.id("conversations")),
+    startedByReply: v.optional(v.id("messages")),
   })
+    .index("by_startedBy", ["startedBy"])
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
     .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
