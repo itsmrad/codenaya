@@ -14,10 +14,11 @@ export default defineConfig({
   outputDir: "./results",
   fullyParallel: true,
   forbidOnly: true,
+  workers: 4,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [["list"], ["github"]],
-  use: { baseURL, trace: "retain-on-failure" },
+  use: { baseURL, screenshot: "only-on-failure" },
   projects: Object.entries(browsers).flatMap(([browser, device]) =>
     Object.entries(sizes).flatMap(([size, viewport]) =>
       (["light", "dark"] as const).map((colorScheme) => ({
