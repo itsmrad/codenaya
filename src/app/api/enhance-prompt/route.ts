@@ -3,6 +3,7 @@ import { generateObject } from "ai";
 import { NextResponse } from "next/server";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 
+import { fileMention, parseFileMentions } from "@/features/conversations/file-mentions";
 import { detectCredential } from "@/features/integrations/credential-guard";
 import {
   ENHANCE_PROMPT_RATE_LIMIT,
@@ -43,6 +44,7 @@ const ENHANCE_PROMPT = `You turn a short web app idea into a clear, specific bui
 Keep the user's intent; do not change what they asked for, only make it concrete.
 Fill gaps with sensible, modest defaults for a first version. Avoid scope creep.
 Write pages and features as short plain-language items. No code, no markdown.
+Text like @src/App.tsx points at a file of the project: keep it exactly as written.
 If the idea is already detailed, tighten it rather than inventing more.
 </instructions>`;
 
@@ -99,7 +101,12 @@ export async function POST(request: Request) {
         abortSignal: AbortSignal.timeout(30_000),
       });
 
-      return NextResponse.json({ prompt: formatSpec(object) });
+      const spec = formatSpec(object);
+      const kept = parseFileMentions(spec);
+      const lost = parseFileMentions(prompt).filter((path) => !kept.includes(path));
+      return NextResponse.json({
+        prompt: lost.length > 0 ? `${spec}\n\nFiles: ${lost.map(fileMention).join(" ")}` : spec,
+      });
     });
   } catch (error) {
     console.error("Enhance prompt error:", error);

@@ -1,0 +1,150 @@
+// @vitest-environment happy-dom
+import { type ComponentProps, act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { EMPTY_DRAFT, chatDraftKey, updateChatDraft } from "../store/chat-drafts";
+import { ChatComposer } from "./chat-composer";
+
+const FILES = ["Header.tsx", "Hero.tsx", "Dockerfile", ".env"].map((name, index) => ({
+  _id: name, name, type: "file", updatedAt: 10 - index,
+}));
+vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => FILES }));
+vi.mock("@/features/skills/hooks/use-skills", () => ({
+  useProjectSkills: () => [{ key: "k1", name: "review", description: "Reviews", enabled: true }],
+}));
+vi.mock("@/components/file-type-icon", () => ({ FileTypeIcon: () => null }));
+vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
+
+const DRAFT = chatDraftKey("p1", "c1");
+const onSubmit = vi.fn(async () => {});
+const props: ComponentProps<typeof ChatComposer> = {
+  projectId: "p1" as Id<"projects">,
+  conversationId: "c1" as Id<"conversations">,
+  onSubmit,
+  sending: false,
+  running: false,
+  delivery: "queue",
+  onDeliveryChange: () => {},
+  mode: "build",
+  onModeChange: () => {},
+  swarmEnabled: false,
+  model: { modelId: "m" },
+  onModelChange: () => {},
+  acceptsImages: true,
+  notices: null,
+  children: null,
+};
+/** Where the chat panel listens for the Esc that stops a run. */
+const onDocumentKey = vi.fn();
+let root: Root;
+let host: HTMLElement;
+
+const textarea = () => host.querySelector("textarea")!;
+const options = () => [...host.querySelectorAll<HTMLElement>("[role=option]")];
+const names = () => options().map((option) => option.textContent);
+const announced = () => host.querySelector(".chat-composer .sr-only[aria-live]")!.textContent;
+const type = (text: string, cursor = text.length) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea(), text);
+    textarea().setSelectionRange(cursor, cursor);
+    textarea().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const press = (key: string) =>
+  act(async () => void textarea().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  onSubmit.mockClear();
+  onDocumentKey.mockClear();
+  updateChatDraft(DRAFT, EMPTY_DRAFT);
+  document.addEventListener("keydown", onDocumentKey);
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () =>
+    root.render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ChatComposer, props),
+      ),
+    ),
+  );
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  document.removeEventListener("keydown", onDocumentKey);
+  vi.unstubAllGlobals();
+});
+
+describe("the @ files menu", () => {
+  it("lists the project's files, without secret ones, and says which one is picked", async () => {
+    await type("Fix @");
+    expect(names()).toEqual(["Header.tsx", "Hero.tsx", "Dockerfile"]);
+    expect(host.querySelector("[role=listbox]")!.getAttribute("aria-label")).toBe("Files");
+    expect(announced()).toBe("Header.tsx, 1 of 3");
+    await press("ArrowDown");
+    expect(announced()).toBe("Hero.tsx, 2 of 3");
+  });
+
+  it("picks with Enter instead of sending; the next Enter sends", async () => {
+    await type("Fix @he");
+    await press("ArrowDown");
+    await press("Enter");
+    expect(textarea().value).toBe("Fix @Hero.tsx ");
+    expect(options()).toEqual([]);
+    expect(announced()).toBe("");
+    expect(onSubmit).not.toHaveBeenCalled();
+    await press("Enter");
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("picks with a tap, in the middle of the text, and leaves the cursor after it", async () => {
+    await type("Make @dock smaller", 10);
+    await act(async () => options()[0].click());
+    expect(textarea().value).toBe('Make @"Dockerfile" smaller');
+    expect(textarea().selectionStart).toBe('Make @"Dockerfile" '.length);
+    expect(options()).toEqual([]);
+  });
+
+  it("closes with Esc, which never reaches the panel that stops a run", async () => {
+    await type("Fix @he");
+    await press("Escape");
+    expect(options()).toEqual([]);
+    expect(textarea().value).toBe("Fix @he");
+    expect(onDocumentKey).not.toHaveBeenCalled();
+    await press("Escape");
+    expect(onDocumentKey).toHaveBeenCalledOnce();
+  });
+
+  it("closes when the cursor moves away, so Enter sends", async () => {
+    await type("Fix @he");
+    await act(async () => {
+      textarea().focus();
+      textarea().setSelectionRange(1, 1);
+      textarea().dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowLeft", bubbles: true }));
+    });
+    expect(options()).toEqual([]);
+  });
+
+  it("stays closed for packages and emails, so Enter sends", async () => {
+    for (const text of ["install @types/node", "mail he@hero"]) {
+      await type(text);
+      expect(options()).toEqual([]);
+    }
+    await press("Enter");
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+});
+
+it("still picks a skill with /", async () => {
+  await type("/rev");
+  expect(names()).toEqual(["/reviewReviews"]);
+  await press("Enter");
+  expect(textarea().value).toBe("/review ");
+  expect(onSubmit).not.toHaveBeenCalled();
+});

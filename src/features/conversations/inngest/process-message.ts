@@ -118,6 +118,7 @@ import { detectFramework } from '@/features/sandbox-preview/utils/framework';
 import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
+import { withMentionNote } from '../file-mentions';
 import { withSelectedElements } from '../selected-elements';
 import { type HistoryMessage, trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
@@ -965,7 +966,7 @@ export const processMessage = inngest.createFunction(
           const turns = history ?? [];
           // Null in a run whose turn started before there were any.
           for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
-            const text = withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements);
+            const text = withMentionNote(withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements), content);
             const [message] = withImageParts([{ type: "text", role: "user", content: `${STEER_NOTE}\n\n${text}` }], imageUrls);
             steers.push({ before: turns.length, sentAt, message: message as TextMessage });
           }
@@ -1146,7 +1147,9 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      const runNetwork = () => network.run(starterNote ? `${request}\n\n${starterNote}` : request);
+      // Only here: in `request` the note would count toward splitting a swarm request.
+      const asking = withMentionNote(request, message);
+      const runNetwork = () => network.run(starterNote ? `${asking}\n\n${starterNote}` : asking);
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
