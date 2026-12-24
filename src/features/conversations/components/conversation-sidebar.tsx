@@ -81,10 +81,6 @@ import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
 import { type Checkpoint, undoAction, useRestoreCheckpoint, useCheckpoints } from "../hooks/use-checkpoints";
-import {
-  CheckpointHistoryDialog,
-  RestoreCheckpointDialog,
-} from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
 import { CONTINUE_MESSAGE } from "../run-progress";
@@ -98,6 +94,14 @@ const PastConversationsDialog = dynamic(
 );
 const GithubIssuesDialog = dynamic(
   () => import("@/features/projects/components/github-issues-dialog").then((mod) => mod.GithubIssuesDialog),
+  { ssr: false },
+);
+const CheckpointHistoryDialog = dynamic(
+  () => import("./checkpoint-dialogs").then((mod) => mod.CheckpointHistoryDialog),
+  { ssr: false },
+);
+const RestoreCheckpointDialog = dynamic(
+  () => import("./checkpoint-dialogs").then((mod) => mod.RestoreCheckpointDialog),
   { ssr: false },
 );
 const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });

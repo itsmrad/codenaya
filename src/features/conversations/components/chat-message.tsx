@@ -37,7 +37,7 @@ import { isFailedRunReply } from "../failed-run-reply";
 import { splitKeptText } from "../run-rows";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
 import { type AddedMessage, AgentRun, MARGIN } from "./agent-run";
-import { ForkCheckpointButton } from "./checkpoint-dialogs";
+import { ForkCheckpointButton } from "./fork-checkpoint-button";
 import { PlanEditor } from "./plan-editor";
 import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
