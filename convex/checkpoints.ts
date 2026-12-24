@@ -82,6 +82,15 @@ async function projectFiles(ctx: MutationCtx, projectId: Id<"projects">) {
   return files;
 }
 
+/** `projectFiles` with each one's text. A caller that needs it twice in a transaction passes it on: the text can fill the read limit. */
+async function projectTree(ctx: MutationCtx, projectId: Id<"projects">) {
+  const files = await projectFiles(ctx, projectId);
+  const text = new Map(
+    (await withContents(ctx, projectId, files)).map((file) => [file._id, file.content]),
+  );
+  return { files, text };
+}
+
 const checkpointRows = (ctx: QueryCtx, checkpointId: Id<"checkpoints">) =>
   ctx.db
     .query("checkpointFiles")
@@ -139,6 +148,7 @@ export async function createCheckpoint(
     keep?: Id<"checkpoints">;
     byBot?: boolean;
   },
+  current?: Awaited<ReturnType<typeof projectTree>>,
 ) {
   const existing =
     args.messageId &&
@@ -148,9 +158,8 @@ export async function createCheckpoint(
       .first());
   if (existing) return existing._id;
 
-  const files = withPaths(
-    await withContents(ctx, args.projectId, await projectFiles(ctx, args.projectId)),
-  );
+  const { files: rows, text } = current ?? (await projectTree(ctx, args.projectId));
+  const files = withPaths(rows);
   const checkpointId = await ctx.db.insert("checkpoints", {
     projectId: args.projectId,
     messageId: args.messageId,
@@ -164,7 +173,7 @@ export async function createCheckpoint(
       projectId: args.projectId,
       path,
       type: file.type,
-      content: file.content,
+      content: text.get(file._id),
       storageId: file.storageId,
       locked: file.locked,
     });
@@ -211,11 +220,9 @@ export async function applyTree(
   projectId: Id<"projects">,
   entries: TreeEntry[],
   keep?: Map<string, TreeEntry["type"]>,
+  current?: Awaited<ReturnType<typeof projectTree>>,
 ) {
-  const files = await projectFiles(ctx, projectId);
-  const text = new Map(
-    (await withContents(ctx, projectId, files)).map((file) => [file._id, file.content]),
-  );
+  const { files, text } = current ?? (await projectTree(ctx, projectId));
   const live = withPaths(files);
   const types = new Map(keep ?? live.map(({ file, path }) => [path, file.type]));
   for (const entry of entries) types.set(entry.path, entry.type);
@@ -281,6 +288,7 @@ export async function applyTree(
 async function restoreCheckpoint(
   ctx: MutationCtx,
   checkpoint: Doc<"checkpoints">,
+  current: Awaited<ReturnType<typeof projectTree>>,
 ) {
   // A pre-#212 snapshot can be over the cap. Restoring part of it would delete
   // every file outside that part, so refuse it whole.
@@ -288,7 +296,7 @@ async function restoreCheckpoint(
   if (rows.length > MAX_CHECKPOINT_FILES) {
     throw appError("LIMIT_EXCEEDED", "This checkpoint is too large to restore");
   }
-  await applyTree(ctx, checkpoint.projectId, rows, new Map(rows.map((row) => [row.path, row.type])));
+  await applyTree(ctx, checkpoint.projectId, rows, new Map(rows.map((row) => [row.path, row.type])), current);
 }
 
 /** Tools that may have changed files, whatever their step says: a stopped write can have saved some. */
@@ -324,8 +332,9 @@ async function markUndoneRuns(ctx: MutationCtx, restored: Doc<"checkpoints">, un
 
 /** Restores a checkpoint after a snapshot of the current files, whose id it returns: restoring that undoes it (#259). */
 export async function restoreWithUndo(ctx: MutationCtx, checkpoint: Doc<"checkpoints">, label = "Before restore") {
-  const undoCheckpointId = await createCheckpoint(ctx, { projectId: checkpoint.projectId, label, keep: checkpoint._id });
-  await restoreCheckpoint(ctx, checkpoint);
+  const current = await projectTree(ctx, checkpoint.projectId);
+  const undoCheckpointId = await createCheckpoint(ctx, { projectId: checkpoint.projectId, label, keep: checkpoint._id }, current);
+  await restoreCheckpoint(ctx, checkpoint, current);
   await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
   return undoCheckpointId;
 }
