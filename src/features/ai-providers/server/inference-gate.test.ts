@@ -67,13 +67,31 @@ describe("inference gate", () => {
     expect(mocks.requireRunAllowed).toHaveBeenCalledOnce();
   });
 
+  const call = {
+    source: "platform" as const, inputTokens: 1, cacheReadTokens: 0, inputUsd: 0.1, outputUsdPerMTok: 1,
+    before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+  };
+
   it("stores the price of the inference about to be made", async () => {
-    const call = { source: "platform" as const, inputTokens: 1, cacheReadTokens: 0, inputUsd: 0.1, outputUsdPerMTok: 1 };
     await createInferenceGate({ ...RUN, agentTaskId: "t1" as never }).run(start, () => call);
     expect(mocks.startModelCall).toHaveBeenCalledWith(expect.anything(), { internalKey: "ik", messageId: "m1", agentTaskId: "t1", call });
   });
 
-  it("asks a run's own check last, so its yes is always followed by the inference", async () => {
+  it("stores nothing for an inference that is refused or can't be confirmed", async () => {
+    mocks.requireRunAllowed.mockRejectedValueOnce(new ModelChoiceError("On hold.", 402));
+    await expect(createInferenceGate(RUN).run(start, () => call)).rejects.toThrow("On hold.");
+    await expect(createInferenceGate({ ...RUN, refusalOf: async () => "Stopped." }).run(start, () => call)).rejects.toThrow("Stopped.");
+    // They only ask whether the reply still runs.
+    expect(mocks.startModelCall.mock.calls.map(([, args]) => args.call)).toEqual([undefined, undefined]);
+
+    mocks.requireRunAllowed.mockRejectedValue(new Error("Convex down"));
+    const failed = Promise.allSettled([createInferenceGate(RUN).run(start, () => call)]);
+    await vi.runAllTimersAsync();
+    expect(await failed).toMatchObject([{ reason: expect.any(AccessUnconfirmedError) }]);
+    expect(mocks.startModelCall).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks a run's own check only once the account may run", async () => {
     const refusalOf = vi.fn(async (): Promise<string | null> => null);
     mocks.requireRunAllowed.mockRejectedValueOnce(new ModelChoiceError("On hold.", 402));
     await expect(createInferenceGate({ ...RUN, refusalOf }).run(start)).rejects.toThrow("On hold.");

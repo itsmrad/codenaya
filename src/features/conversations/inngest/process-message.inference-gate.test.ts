@@ -144,7 +144,7 @@ describe("access before each new inference", () => {
 });
 
 describe("what a call costs if the user stops it", () => {
-  type Started = { call?: { source: string; inputTokens: number; inputUsd: number } };
+  type Started = { call?: { source: string; inputTokens: number; inputUsd: number; before: { costUsd: number } } };
   const started = () => mocks.reply.mock.calls.map(([args]) => args as Started);
 
   it("is stored before each coding call, and closed by its usage but not by the title's", async () => {
@@ -161,6 +161,9 @@ describe("what a call costs if the user stops it", () => {
       expect(call.inputTokens).toBeGreaterThan(1_000);
       expect(call.inputUsd).toBeCloseTo((call.inputTokens * 10) / 1e6, 10);
     }
+    // The totals before each call: nothing, then the first call's and the title's $0.02 each.
+    expect(coding[0].before.costUsd).toBeLessThan(0.03);
+    expect(coding.at(-1)!.before.costUsd).toBeCloseTo(0.04, 10);
     const ends = mutationArgs("credits:recordRunUsage").map(({ endsCall }) => endsCall);
     expect(ends.filter((ended) => !ended)).toHaveLength(1);
     expect(ends.at(-1)).toBe(true);

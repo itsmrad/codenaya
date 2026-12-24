@@ -146,12 +146,6 @@ async function chargePaidCredits(
   };
 }
 
-const ledgerRow = (ctx: QueryCtx, messageId: Id<"messages">, agentTaskId: Id<"agentTasks"> | undefined) =>
-  ctx.db
-    .query("creditLedger")
-    .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", messageId).eq("agentTaskId", agentTaskId))
-    .unique();
-
 const openCall = (ctx: QueryCtx, messageId: Id<"messages">, agentTaskId: Id<"agentTasks"> | undefined) =>
   ctx.db
     .query("openModelCalls")
@@ -223,7 +217,10 @@ async function addRunUsage(
 ) {
   const modelId = ranId ?? (task ? task.modelId : message.runModel?.modelId);
   const model = ranLabel ?? (task ? task.model : message.runModel?.label ?? "");
-  const row = await ledgerRow(ctx, message._id, task?._id);
+  const row = await ctx.db
+    .query("creditLedger")
+    .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", message._id).eq("agentTaskId", task?._id))
+    .unique();
   if (
     row &&
     totals.inputTokens <= row.inputTokens &&
@@ -312,8 +309,9 @@ const openCallsOf = (ctx: QueryCtx, messageId: Id<"messages">) =>
 
 /**
  * Charges the calls a Stop lands on: their input, and the reply text written so
- * far. The run never sees their answer, so nobody else can. Totals only grow, so
- * usage that still arrives replaces the estimate instead of adding to it.
+ * far. The run never sees their answer, so nobody else can. The estimate goes on
+ * top of the run's totals before the call, and the ledger only grows: a call it
+ * already holds, or whose usage still arrives, is not charged twice.
  * shortcut: without the relay no text is known, so only the input is charged.
  */
 export const chargeStoppedCalls = internalMutation({
@@ -324,20 +322,19 @@ export const chargeStoppedCalls = internalMutation({
     const project = message && (await ctx.db.get("projects", message.projectId));
     if (!message || !project) return null;
     const text = await readLiveText(ctx, messageId);
-    for (const { agentTaskId, startedAt, source, modelId, model, ...call } of await openCallsOf(ctx, messageId)) {
+    for (const { agentTaskId, startedAt, source, modelId, model, before, ...call } of await openCallsOf(ctx, messageId)) {
       const task = agentTaskId ? await ctx.db.get("agentTasks", agentTaskId) : null;
       // A worker that ended by itself has no call running.
       if (agentTaskId && task?.status !== "running") continue;
       // Text from before the call belongs to an earlier turn or attempt.
       const written = !agentTaskId && text && text.updatedAt >= startedAt ? text.start + text.text.length : 0;
       const outputTokens = Math.floor(written / CHARS_PER_TOKEN);
-      const row = await ledgerRow(ctx, messageId, agentTaskId);
       await addRunUsage(ctx, { message, project, task, source, modelId, model }, {
-        inputTokens: (row?.inputTokens ?? 0) + call.inputTokens,
-        outputTokens: (row?.outputTokens ?? 0) + outputTokens,
-        cacheReadTokens: (row?.cacheReadTokens ?? 0) + call.cacheReadTokens,
-        cacheWriteTokens: row?.cacheWriteTokens,
-        costUsd: (row?.costUsd ?? 0) + call.inputUsd + (outputTokens * call.outputUsdPerMTok) / 1e6,
+        inputTokens: before.inputTokens + call.inputTokens,
+        outputTokens: before.outputTokens + outputTokens,
+        cacheReadTokens: before.cacheReadTokens + call.cacheReadTokens,
+        cacheWriteTokens: before.cacheWriteTokens,
+        costUsd: before.costUsd + call.inputUsd + (outputTokens * call.outputUsdPerMTok) / 1e6,
       });
     }
     return null;

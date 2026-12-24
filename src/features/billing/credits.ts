@@ -105,13 +105,16 @@ const textLength = (value: unknown): number => {
   return Object.values(value).reduce<number>((sum, item) => sum + textLength(item), 0);
 };
 
+/** Tokens in the text of a request, or of a part of it. */
+export const textTokens = (value: unknown) => Math.floor(textLength(value) / CHARS_PER_TOKEN);
+
 /**
  * What a model call will cost before its answer, for a call the owner stops
  * (`openModelCalls`). `cachedTokens` of it, already in the prompt cache, count
  * at the read price.
  */
 export function estimateCall(body: unknown, pricing: ModelPricing, cachedTokens = 0) {
-  const inputTokens = Math.floor(textLength(body) / CHARS_PER_TOKEN);
+  const inputTokens = textTokens(body);
   const cacheReadTokens = Math.min(inputTokens, cachedTokens);
   return {
     inputTokens,

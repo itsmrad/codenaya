@@ -82,34 +82,32 @@ export function createInferenceGate({ messageId, agentTaskId, refusalOf, ...args
   let ended = false;
   let approval: { at: number; check: Promise<unknown> } | undefined;
   const check = async (call?: OpenModelCall) => {
-    if (!stop.signal.aborted) {
-      const { running } = await confirmed(() =>
-        convex.mutation(api.credits.startModelCall, { internalKey: args.internalKey, messageId, agentTaskId, call }));
-      if (!running) {
-        ended = true;
-        stop.abort("The reply has already ended.");
-      }
+    if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
+    if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
+      approval = { at: Date.now(), check: confirmed(() => requireRunAllowed(args)) };
     }
-    if (!stop.signal.aborted) {
-      if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
-        approval = { at: Date.now(), check: confirmed(() => requireRunAllowed(args)) };
+    const current = approval;
+    try {
+      await current.check;
+    } catch (error) {
+      if (!(error instanceof InferenceRefusedError)) {
+        // Never reused: the next inference reads again.
+        if (approval === current) approval = undefined;
+        throw error;
       }
-      const current = approval;
-      try {
-        await current.check;
-      } catch (error) {
-        if (!(error instanceof InferenceRefusedError)) {
-          // Never reused: the next inference reads again.
-          if (approval === current) approval = undefined;
-          throw error;
-        }
-        stop.abort(error.message);
-      }
+      stop.abort(error.message);
     }
-    // Last, so its yes means the inference is made.
     if (refusalOf && !stop.signal.aborted) {
       const reason = await confirmed(refusalOf);
       if (reason) stop.abort(reason);
+    }
+    // Last, so a stored call is one that is made. A refused one still asks whether the reply runs.
+    const { running } = await confirmed(() => convex.mutation(api.credits.startModelCall, {
+      internalKey: args.internalKey, messageId, agentTaskId, call: stop.signal.aborted ? undefined : call,
+    }));
+    if (!running) {
+      ended = true;
+      stop.abort("The reply has already ended.");
     }
     if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
   };

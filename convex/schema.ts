@@ -213,6 +213,14 @@ export const openModelCallValidator = v.object({
   cacheReadTokens: v.number(),
   inputUsd: v.number(),
   outputUsdPerMTok: v.number(),
+  // The run's totals before this call: the ledger can already hold the call itself.
+  before: v.object({
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    cacheReadTokens: v.number(),
+    cacheWriteTokens: v.number(),
+    costUsd: v.number(),
+  }),
 });
 
 /** Workspace layouts (#524); "board" is the agent board (#525), shown only while swarm is on. */

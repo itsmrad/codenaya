@@ -26,7 +26,12 @@ const seedReply = (t: T, fields: Partial<Doc<"messages">> = {}) =>
   });
 
 /** 10,000 input tokens for $0.10 (15 credits), output at $50 per million. */
-const CALL = { source: "platform" as "platform" | "promo", inputTokens: 10_000, cacheReadTokens: 2_000, inputUsd: 0.1, outputUsdPerMTok: 50 };
+const NOTHING = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
+const CALL = {
+  source: "platform" as "platform" | "promo", inputTokens: 10_000, cacheReadTokens: 2_000, inputUsd: 0.1, outputUsdPerMTok: 50, before: NOTHING,
+};
+/** The run's totals as `record` sends them for `costUsd`. */
+const totals = (costUsd: number) => ({ ...NOTHING, inputTokens: costUsd * 100_000, outputTokens: 100, costUsd });
 const start = (t: T, messageId: Id<"messages">, call: object | null = CALL, agentTaskId?: Id<"agentTasks">) =>
   t.mutation(api.credits.startModelCall, { internalKey: INTERNAL_KEY, messageId, agentTaskId, call: (call ?? undefined) as typeof CALL | undefined });
 const record = (t: T, messageId: Id<"messages">, costUsd: number, fields: { endsCall?: boolean } = { endsCall: true }) =>
@@ -59,7 +64,7 @@ describe("a model call that is running at a Stop", () => {
     const messageId = await seedReply(t);
     await start(t, messageId);
     await record(t, messageId, 0.2); // 30 credits
-    await start(t, messageId);
+    await start(t, messageId, { ...CALL, before: totals(0.2) });
     await stop(t, messageId);
     await stop(t, messageId);
 
@@ -103,6 +108,52 @@ describe("a model call that is running at a Stop", () => {
 
     expect(await used(t)).toBe(60);
     expect(await ledger(t)).toMatchObject([{ credits: 60, costUsd: 0.4 }]);
+  });
+
+  test("is not charged again when the ledger already holds it", async () => {
+    // The title's totals can include the coding call that ended beside it, before that call's own record.
+    const t = setup();
+    const messageId = await seedReply(t);
+    await start(t, messageId);
+    await record(t, messageId, 0.4, { endsCall: false });
+    await stop(t, messageId);
+    expect(await used(t)).toBe(60);
+
+    // A slow request can store the call after its record removed it.
+    const next = await seedReply(t);
+    await record(t, next, 0.4);
+    await start(t, next);
+    await stop(t, next);
+    expect(await used(t)).toBe(120);
+  });
+
+  test("includes the calls before it whose record failed", async () => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    await start(t, messageId, { ...CALL, before: totals(0.2) });
+    await stop(t, messageId);
+    expect(await used(t)).toBe(45);
+  });
+
+  test("is charged to the owner of a bot whose run is stopped", async () => {
+    vi.stubEnv("BOTS_ENABLED", "true");
+    const t = setup();
+    const projectId = await t.run((ctx) => ctx.db.insert("projects", { name: "App", ownerId: ALICE, updatedAt: 1 }));
+    const botId = await t.withIdentity({ subject: ALICE }).mutation(api.bots.create, {
+      projectId, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" }, toolNames: ["readFiles"],
+      skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 1_000, enabled: true,
+    });
+    const owned = { internalKey: INTERNAL_KEY, ownerId: ALICE };
+    const run = await t.mutation(api.botRuns.admitBotRun, { ...owned, botId, dedupeKey: "k" });
+    if (!run.admitted) throw new Error(run.reason);
+    const { messageId } = (await t.mutation(api.botRuns.openRun, {
+      internalKey: INTERNAL_KEY, runId: run.runId, runModel: { modelId: "big", label: "Big" },
+    }))!;
+    await start(t, messageId);
+    await t.mutation(api.botRuns.stopRun, { ...owned, runId: run.runId });
+
+    expect(await used(t)).toBe(15);
+    expect(await openCalls(t)).toEqual([]);
   });
 
   test("costs a promo run no credits, and is recorded as our cost", async () => {
@@ -184,12 +235,12 @@ describe("nothing is charged", () => {
   });
 });
 
-test("the title's usage leaves the coding call open", async () => {
+test("the title's usage leaves the coding call open, and its small share is absorbed", async () => {
   const t = setup();
   const messageId = await seedReply(t);
   await start(t, messageId);
   expect(await start(t, messageId, null)).toEqual({ running: true });
   await record(t, messageId, 0.02, {});
   await stop(t, messageId);
-  expect(await used(t)).toBe(18);
+  expect(await used(t)).toBe(15);
 });

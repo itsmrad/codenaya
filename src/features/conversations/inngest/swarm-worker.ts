@@ -9,7 +9,7 @@ import { getAppError } from "@/lib/convex-error";
 import { ModelChoiceError, ProviderKeyError, resolveRunModel } from "@/features/ai-providers/server/resolve-run-model";
 import { InferenceGateMiddleware, createInferenceGate } from "@/features/ai-providers/server/inference-gate";
 import { withoutToolCalls, withPromptCache, withRequestSeen } from "@/features/ai-providers/server/agentkit-model";
-import { CHARS_PER_TOKEN, costUsd, creditLimitsEnforced, creditsForCost, estimateCall, usageOfResponse } from "@/features/billing/credits";
+import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from "@/features/billing/credits";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
@@ -193,13 +193,16 @@ export const swarmWorker = inngest.createFunction(
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);
-    let requestBody: unknown;
-    const codingModel = withRequestSeen(cachedModel, (body) => { requestBody = body; });
     // As in processMessage: what a call costs if the user stops it.
-    let cachedTokens = cachedModel === uncachedModel ? 0 : Math.floor(sharedSystem.length / CHARS_PER_TOKEN);
+    let requestBody: unknown;
+    let cachedTokens = 0;
+    const codingModel = withRequestSeen(cachedModel, (body) => {
+      if (cachedModel !== uncachedModel && usage.inputTokens === 0) cachedTokens = textTokens([body.tools, sharedSystem]);
+      requestBody = body;
+    });
     const callOf = () => runModel.metering.coding && {
       source: runModel.metering.source, modelId: runModel.codingModel.id, model: runModel.codingModel.label,
-      ...estimateCall(requestBody, runModel.metering.coding, cachedTokens),
+      before: { ...usage }, ...estimateCall(requestBody, runModel.metering.coding, cachedTokens),
     };
     const maxSteps = subOrchestrator ? SUBORCH_MAX_STEPS : WORKER_MAX_STEPS;
     const maxUsd = subOrchestrator ? MAX_SUBORCH_USD : MAX_WORKER_USD;
