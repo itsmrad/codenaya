@@ -19,13 +19,3 @@ export const keepBothName = (name: string, taken: Iterable<string>) => {
   }
   return `${stem} (${Date.now()})${ext}`;
 };
-
-/** Decode a blob as text the editor can open, or null when it is binary. */
-export const textFromUploadBytes = (bytes: Uint8Array): string | null => {
-  if (bytes.includes(0)) return null;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-};

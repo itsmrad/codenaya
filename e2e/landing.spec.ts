@@ -262,7 +262,7 @@ test.describe("landing hero picture", () => {
   const drawings = (page: Page) => {
     const files = new Set<string>();
     page.on("request", (request) => {
-      const file = request.url().match(/\/landing\/([\w-]+\.)(webp|webm|mp4)$/);
+      const file = request.url().match(/\/landing\/v2\/([\w-]+\.)(webp|webm|mp4)$/);
       // The browser picks one of the loop's two formats.
       if (file) files.add(file[1] + (file[2] === "webp" ? "webp" : "loop"));
     });
@@ -279,7 +279,7 @@ test.describe("landing hero picture", () => {
       await expect(page.locator(".land-scene video[data-live]")).toBeVisible();
       const hour = theme === "dark" ? "night" : "day";
       const heroFiles = [...files].filter((file) => file.startsWith("hero-")).sort();
-      expect(heroFiles).toEqual([`hero-phone-${hour}.loop`, `hero-phone-${hour}.webp`, `hero-phone-front-${hour}.webp`].sort());
+      expect(heroFiles).toEqual([`hero-phone-${hour}.loop`, `hero-phone-${hour}.webp`]);
     });
   }
 

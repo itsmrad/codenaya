@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { UserMenu } from "@/components/user-menu";
@@ -172,4 +173,16 @@ test("a picture that cannot be redrawn is not sent at all", async () => {
 
   expect(request).not.toHaveBeenCalled();
   expect(dialog()?.textContent).toContain("Could not prepare this picture");
+});
+
+test("the menu's button waits for hydration", async () => {
+  await act(async () => root.unmount());
+  const menu = createElement(UserMenu, { avatarClassName: "size-7" });
+  host.innerHTML = renderToString(menu);
+  expect(host.textContent).not.toContain("Avatar");
+
+  const recovered = vi.fn();
+  await act(async () => void (root = hydrateRoot(host, menu, { onRecoverableError: recovered })));
+  expect(button("Avatar")).toBeTruthy();
+  expect(recovered).not.toHaveBeenCalled();
 });
