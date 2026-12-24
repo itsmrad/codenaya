@@ -72,6 +72,7 @@ export const stuckRunValidator = v.object({
     v.literal("repeated-error"),
     v.literal("repeated-write"),
     v.literal("repeated-syntax-error"),
+    v.literal("repeated-calls"),
   ),
   fileId: v.optional(v.string()),
   path: v.optional(v.string()),

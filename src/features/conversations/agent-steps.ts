@@ -15,6 +15,8 @@ export type StuckRun = Infer<typeof stuckRunValidator>;
 export const MAX_SAME_ERROR = 3;
 export const MAX_SAME_FILE_WRITES = 4;
 export const MAX_SAME_SYNTAX_ERROR = 3;
+/** Replies in a row with the same calls and the same results. The agent is told halfway. */
+export const MAX_SAME_CALLS = 10;
 
 /** The path of the file a stuck run looped on: recorded by path, or by id before #292. */
 export const stuckFilePath = (
@@ -27,6 +29,7 @@ export const STUCK_REASONS: Record<StuckRun["reason"], string> = {
   "repeated-error": `the same error came back ${MAX_SAME_ERROR} times`,
   "repeated-write": `the same file was rewritten ${MAX_SAME_FILE_WRITES} times without fixing it`,
   "repeated-syntax-error": `the same file failed to parse ${MAX_SAME_SYNTAX_ERROR} times`,
+  "repeated-calls": `the same tool calls gave the same results ${MAX_SAME_CALLS} times in a row`,
 };
 
 /** The slice of an AgentKit tool call this module reads. */
