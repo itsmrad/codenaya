@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const e2b = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), connect: vi.fn() }));
-const mocks = vi.hoisted(() => ({ query: vi.fn(), resolveEnv: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), upload: vi.fn(), resolveEnv: vi.fn() }));
 /** Set by a test to answer the fan-out list itself; the real listAll otherwise. */
 const fanout = vi.hoisted(() => ({ listAll: undefined as undefined | ((...args: unknown[]) => Promise<unknown>) }));
 
@@ -13,7 +13,8 @@ vi.mock("@/features/sandbox-preview/server/provider/fanout", async (importOrigin
   const actual = await importOriginal<typeof import("@/features/sandbox-preview/server/provider/fanout")>();
   return { ...actual, listAll: ((...args: Parameters<typeof actual.listAll>) => (fanout.listAll ?? actual.listAll)(...args)) as typeof actual.listAll };
 });
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query } }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+vi.mock("@/lib/upload-blob", () => ({ uploadBlob: mocks.upload }));
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/integrations/server/env/resolve-env")>()),
   resolveProjectEnv: mocks.resolveEnv,
@@ -1533,6 +1534,27 @@ describe("checkBuild tool (#465)", () => {
     expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
     // Only the check without steps looked for the preview.
     expect(e2b.list).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["shows the picture of the tried app under the reply", true, ["system:addRunPicture"]],
+    ["releases a picture the reply does not take", false, ["system:addRunPicture", "system:releaseUpload"]],
+  ])("%s", async (_case, taken, expected) => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    mocks.upload.mockResolvedValue("blob_1");
+    mocks.mutation.mockResolvedValue(taken);
+    const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const probe = { status: 200, page: { exceptions: [], failedAssets: [], visible: true }, tried: [{}], pictured: true };
+    const sandbox = sandboxWith((command) => (isOpening(command) ? opening(probe) : undefined));
+    e2b.create.mockResolvedValue({ ...sandbox, files: { ...sandbox.files, read: async () => picture } });
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", messageId: "reply_1" as never });
+    const step = { run: async (_name: string, fn: () => Promise<string>) => fn() };
+    const result = await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1]);
+    expect(result).toContain("1 of 1 steps tried in the app worked");
+    expect(mocks.upload).toHaveBeenCalledWith("internal", Buffer.from(picture), 10_000, "image/jpeg");
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(expected);
+    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", messageId: "reply_1", storageId: "blob_1" });
   });
 
   const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };

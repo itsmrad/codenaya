@@ -771,7 +771,7 @@ export const createCheckBuildTool = ({
         const checked = await toolStep?.run("check-build", async () => {
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
-          let picture: Uint8Array | undefined;
+          const pictures: Uint8Array[] = [];
           const result = await checkProjectBuild({
             files: input.files,
             paths: input.paths,
@@ -784,9 +784,9 @@ export const createCheckBuildTool = ({
             preview: ownerId && input.hasNoVariables ? { projectId, ownerId } : undefined,
             hasEnvVars: !input.hasNoVariables,
             steps,
-            onPicture: (taken) => { picture = taken; },
+            onPicture: (picture) => pictures.push(picture),
           });
-          if (picture && messageId) await savePicture(internalKey, messageId, picture);
+          if (pictures[0] && messageId) await savePicture(internalKey, messageId, pictures[0]);
           // A failed check has errors to fix first; its next passing one brings the warning.
           const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
           const banned = words === null ? [] : bannedStyles(input.files, words);
