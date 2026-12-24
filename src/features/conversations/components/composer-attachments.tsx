@@ -1,5 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
-import { ImageOffIcon, ImagePlusIcon, Loader2Icon, SquareMousePointerIcon, XIcon } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { ImageOffIcon, ImagePlusIcon, Loader2Icon, PencilIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -16,9 +16,11 @@ import {
 } from "@/components/ui/tooltip";
 
 import type { AgentModelChoice } from "../agent-models";
+import { nextNoteNumber } from "../picture-notes";
 import { elementLabel } from "../selected-elements";
-import { type ChatDraft, updateChatDraft } from "../store/chat-drafts";
+import { type ChatDraft, appendChatDraftText, updateChatDraft } from "../store/chat-drafts";
 import type { VisionSwitch } from "../vision-switch";
+import { PictureMarkup } from "./picture-markup";
 
 /**
  * What goes with the message, shown above its text: images, code selections and
@@ -55,12 +57,15 @@ const Chip = ({
   name,
   detail,
   title,
+  action,
   onRemove,
 }: {
   icon: ReactNode;
   name: string;
   detail?: string;
   title?: string;
+  /** One more button, before Remove. */
+  action?: ReactNode;
   onRemove: () => void;
 }) => (
   <li className="flex h-9 min-w-0 max-w-full items-center gap-2 rounded-lg bg-secondary pl-2 text-[13px] text-secondary-foreground max-md:h-11 pointer-coarse:h-11">
@@ -69,6 +74,7 @@ const Chip = ({
       {name}
     </span>
     {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
+    {action}
     <button
       type="button"
       aria-label={`Remove ${name}${detail ? `, ${detail}` : ""}`}
@@ -86,11 +92,14 @@ const Chip = ({
 
 /** The code selections and preview elements of a draft, and its images. */
 export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: ChatDraft }) => {
-  const { files, remove } = usePromptInputAttachments();
+  const { files, add, remove } = usePromptInputAttachments();
   const { contexts, elements } = draft;
+  const [markingId, setMarkingId] = useState<string | null>(null);
+  const marking = files.find((file) => file.id === markingId);
   if (!files.length && !contexts.length && !elements.length) return null;
 
   return (
+    <>
     <ul
       aria-label="Attached to this message"
       data-testid="composer-attachments"
@@ -109,6 +118,19 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
           }
           name={file.filename || "Image"}
           detail={file.prepare && "Preparing…"}
+          action={
+            !file.prepare && (
+              <button
+                type="button"
+                aria-label={`Mark up ${file.filename || "Image"}`}
+                title="Draw on this picture"
+                onClick={() => setMarkingId(file.id)}
+                className="grid h-full w-8 shrink-0 place-items-center text-muted-foreground outline-hidden transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset max-md:w-11 pointer-coarse:w-11"
+              >
+                <PencilIcon className="size-4" aria-hidden />
+              </button>
+            )
+          }
           onRemove={() => remove(file.id)}
         />
       ))}
@@ -136,6 +158,22 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
         />
       ))}
     </ul>
+    {marking && (
+      <PictureMarkup
+        url={marking.url}
+        name={marking.filename || "Image"}
+        type={marking.mediaType}
+        firstNumber={nextNoteNumber(draft.text)}
+        onClose={() => setMarkingId(null)}
+        onDone={(picture, notes) => {
+          setMarkingId(null);
+          remove(marking.id);
+          add([picture]);
+          appendChatDraftText(draftKey, notes);
+        }}
+      />
+    )}
+    </>
   );
 };
 
