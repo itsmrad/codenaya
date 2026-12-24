@@ -50,15 +50,15 @@ export const open = internalMutation({
     v.object({ slotId: v.id("relaySlots") }),
     v.object({ refusal: v.union(v.literal("ended"), v.literal("full")) }),
   ),
-  handler: async (ctx, { messageId }) => {
+  handler: async (ctx, { messageId }): Promise<{ slotId: Id<"relaySlots"> } | { refusal: "ended" | "full" }> => {
     const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return { refusal: "ended" as const };
+    if (message?.status !== "processing") return { refusal: "ended" };
     const now = Date.now();
     const taken = await ctx.db
       .query("relaySlots")
       .withIndex("by_expiresAt", (q) => q.gt("expiresAt", now))
       .take(MAX_OPEN_RELAYS);
-    if (taken.length === MAX_OPEN_RELAYS) return { refusal: "full" as const };
+    if (taken.length === MAX_OPEN_RELAYS) return { refusal: "full" };
     const dead = await ctx.db
       .query("relaySlots")
       .withIndex("by_expiresAt", (q) => q.lte("expiresAt", now))

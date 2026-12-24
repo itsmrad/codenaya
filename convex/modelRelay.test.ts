@@ -177,7 +177,7 @@ describe("what the relay refuses, before any provider call or slot", () => {
       { body: "{" }, { body: "[]" }, { body: "null" },
       { body: JSON.stringify({ text: "x".repeat(MAX_REQUEST_BYTES) }) },
       { headers: { "content-length": String(MAX_REQUEST_BYTES + 1) } },
-    ]) {
+    ] as Parameters<typeof s.post>[0][]) {
       await refused(s, await s.post(options), "relay_request");
     }
     expect(await s.slots()).toEqual([]);
