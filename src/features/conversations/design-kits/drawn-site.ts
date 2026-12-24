@@ -21,7 +21,7 @@ export const drawnSite: DesignKit = {
     "Below: ruled rows (2px lines, serif names, 25px padding), wide margins, py-24 between sections, no cards.",
     "Vary: time of day, what the scene shows and where the action sits (a sign, a counter, a ticket). For a daytime subject use the light ground in the first screen.",
   ],
-  sample: { about: "a traveller's site", topic: /travel|train|trip/i, names: [] },
+  sample: { about: "a traveller's site", topic: /\b(?:travel|train|trip)/i, names: [] },
   code: `// src/components/hero.tsx
 export function Hero({ first, second, text, children }: { first: string; second: string; text: string; children: ReactNode }) {
   return (

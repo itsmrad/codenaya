@@ -18,7 +18,7 @@ export const loudPoster: DesignKit = {
     "Blocks differ in width and colour, so the headliner is seen first. Black bands divide the page.",
     "Vary: the ground colour, the word, one rough shape (star, ticket, arrow) and the grid's widths. For a tool in this style use the lines and shadows with a 40-60px headline.",
   ],
-  sample: { about: "a music weekend", topic: /music|festival|concert|band|line-?up/i, names: ["Who plays when", "On my list"] },
+  sample: { about: "a music weekend", topic: /\b(?:music|festival|concert|band|line-?up)/i, names: ["Who plays when", "On my list"] },
   code: `// src/components/poster-hero.tsx
 export const PRESS = "border-4 border-foreground shadow-[8px_8px_0_var(--foreground)] transition duration-100 hover:translate-1 hover:shadow-[4px_4px_0_var(--foreground)] active:translate-2 active:shadow-none";
 export function PosterHero({ word, line, action, links, date }: { word: string; line: string; action: string; links: { href: string; label: string }[]; date: string }) {

@@ -19,7 +19,7 @@ export const smallDrawings: DesignKit = {
     "Drawings: seen from above or straight on, a 200 by 200 box, 3-5 flat colours, circles, ellipses and short paths, repeated around a centre with ring(). At least five different ones, one per kind of item, in one file.",
     "Vary: the panel's colour and side, tiles as a row, a grid or a week strip.",
   ],
-  sample: { about: "a week of things to do", topic: /week/i, names: [] },
+  sample: { about: "a week of things to do", topic: /\b(?:week)/i, names: [] },
   code: `// src/components/drawings.tsx: one drawing per kind of item
 export const ring = (count: number, radius: number, draw: (x: number, y: number, angle: number, key: number) => ReactNode) =>
   Array.from({ length: count }, (_, key) => { const turn = (key / count) * Math.PI * 2; return draw(100 + radius * Math.cos(turn), 100 + radius * Math.sin(turn), (turn * 180) / Math.PI, key); });

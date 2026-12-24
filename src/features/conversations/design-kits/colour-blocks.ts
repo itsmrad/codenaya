@@ -17,7 +17,7 @@ export const colourBlocks: DesignKit = {
     "Main button is an ink pill, h-11. Beside the wall: rows with hairlines and a small bar in the block's colour. Clicking a block filters the list and dims the others.",
     "Vary: change what the wall is (a week as seven columns, a shelf, a street of houses with height as amount), its proportions and which two field colours lead.",
   ],
-  sample: { about: "a month of spending", topic: /money|budget|spend|expens|financ/i, names: [] },
+  sample: { about: "a month of spending", topic: /\b(?:money|budget|spend|expens|financ)/i, names: [] },
   code: `// src/components/block-wall.tsx: area is the amount; the largest block takes its own column
 const FIELDS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4", "bg-field-5"];
 type Group = { id: string; name: string; amount: number };

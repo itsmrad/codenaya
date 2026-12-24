@@ -19,7 +19,7 @@ export const nightLime: DesignKit = {
     "Below: two columns, 1.5 to 1, gap-14, as rows with hairlines on the ground. At most one coloured field (coral) for the single thing that is wrong.",
     "Vary: redraw the picture from the subject (plates on a barbell, a sound wave, a lap track, a rack of servers) and keep its logic: past solid, now in the accent, later quiet.",
   ],
-  sample: { about: "sessions at a gym", topic: /gym|fitness|training|class/i, names: ["Left today", "Add a session"] },
+  sample: { about: "sessions at a gym", topic: /\b(?:gym|fitness|training|class)/i, names: ["Left today", "Add a session"] },
   code: `// src/components/day-picture.tsx: one shape per hour, height is the amount
 export function DayPicture({ hours, now }: { hours: { label: string; value: number }[]; now: number }) {
   const top = Math.max(1, ...hours.map(({ value }) => value));
