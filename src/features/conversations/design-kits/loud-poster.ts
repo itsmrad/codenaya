@@ -4,6 +4,7 @@ export const loudPoster: DesignKit = {
   look: "loud poster: one loud flat ground, one enormous black word, thick black lines, hard offset shadows, blocks in red, pink and green",
   asked: /\b(?:(?:neo-?)?brutalis[tm]|poster|loud|punk|edgy|crazy)\b/gi,
   subject: /\b(?:festivals?|concerts?|gigs?|bands?|dj|club nights?|party|parties|events?|line-?up|skate(?:board(?:ing)?)?|street ?wear|zine|hackathon|conference)\b/gi,
+  site: true,
   themes: [
     { light: ["#FFE51F", "#FFFBEA", "#0D0D0B", "#3D3A12", "#0D0D0B", "#FFE51F"], fields: ["#FF5A3C", "#FF9ECF", "#7BE05A", "#FFFBEA"] },
     { light: ["#FF9ECF", "#FFF7FB", "#120A0E", "#4A2438", "#120A0E", "#FFE51F"], fields: ["#FFE51F", "#FF6A45", "#8FE3B0", "#FFF7FB"] },

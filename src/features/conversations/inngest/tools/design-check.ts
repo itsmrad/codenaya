@@ -103,7 +103,7 @@ const kitLeftovers = (files: ProjectFile[], userWords: string, kit: DesignKit) =
   const drawings = [...kit.code.matchAll(/\bd="([^"]{16,})"/g)].map(([, path]) => path);
   const sameSubject = kit.sample.topic.test(userWords);
   return files.flatMap(({ path, content }) => [
-    ...(content.includes("DRAW HERE") ? [`${path}: a DRAW HERE comment is still there. Draw this app's own things at that place with 3 to 5 flat shapes each, then remove the comment.`] : []),
+    ...(content.includes("DRAW HERE") ? [`${path}: a DRAW HERE comment is still there. Put this app's own things there, each as one clear outline with at most 3 details inside, or as a real photo, or as large type on a flat field. Then remove the comment.`] : []),
     ...(!sameSubject && drawings.some((drawing) => content.includes(drawing)) ? [`${path}: this drawing is from the example (${kit.sample.about}). Draw this app's own things instead.`] : []),
     ...(sameSubject ? [] : kit.sample.names.filter((name) => content.includes(name)).map((name) => `${path}: "${name}" is from the example (${kit.sample.about}). Write what fits this app.`)),
   ]);

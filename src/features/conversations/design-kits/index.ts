@@ -10,11 +10,16 @@ import { colourBlocks } from "./colour-blocks";
 import { drawnSite } from "./drawn-site";
 import { frontPage } from "./front-page";
 import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
+import { livingScene } from "./living-scene";
 import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
 import { photoMarket } from "./photo-market";
+import { photoNames } from "./photo-names";
+import { plainNumbers } from "./plain-numbers";
 import { quietLuxury } from "./quiet-luxury";
+import { ribbonRows } from "./ribbon-rows";
 import { smallDrawings } from "./small-drawings";
+import { stepList } from "./step-list";
 import { warmDashboard } from "./warm-dashboard";
 
 /** A new kit is one file and its line here. */
@@ -32,6 +37,11 @@ export const DESIGN_KITS = {
   "clean-table": cleanTable,
   "loud-poster": loudPoster,
   "front-page": frontPage,
+  "step-list": stepList,
+  "ribbon-rows": ribbonRows,
+  "living-scene": livingScene,
+  "photo-names": photoNames,
+  "plain-numbers": plainNumbers,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
@@ -40,6 +50,12 @@ const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 const ANY_APP: DesignKitName[] = ["warm-dashboard", "night-lime", "colour-blocks", "small-drawings"];
 /** Looks a user can name that no kit has: the recipes in STYLE_GUIDE cover those. A new kit for one takes its word out here. */
 const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk)\b/i;
+
+/** A public page, not a tool: "website to track my habits" is one of those. */
+const LANDING = /\b(?:landing|home) ?page\b/i;
+const WEBSITE = /\bweb ?(?:site|page)\b/i;
+const TOOL = /\b(?:dashboard|track(?:er|ing)?|admin|manag(?:e|er|ing)|crm)\b/i;
+const isSite = (words: string) => asks(words, LANDING) || (asks(words, WEBSITE) && !TOOL.test(words));
 
 const hits = (words: string, pattern: RegExp | undefined) => (pattern ? words.match(pattern)?.length ?? 0 : 0);
 const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
@@ -52,8 +68,10 @@ const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + let
  */
 export const pickDesignKit = (words: string, seed: string): DesignKitName | null => {
   if (asks(words, OTHER_LOOK)) return null;
+  const site = isSite(words);
+  const fitting = site ? KITS.filter(([, { site: fits }]) => fits) : KITS;
   const best = (score: (kit: DesignKit) => number) => {
-    const scores = KITS.map(([name, kit]) => ({ name, score: score(kit) }));
+    const scores = fitting.map(([name, kit]) => ({ name, score: score(kit) }));
     const top = Math.max(...scores.map(({ score: value }) => value));
     return top === 0 ? [] : scores.filter(({ score: value }) => value >= top / 2).map(({ name }) => name);
   };
@@ -61,7 +79,7 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
   const asked = best(({ asked: pattern }) => (pattern && asks(words, new RegExp(pattern.source, "i")) ? 1 : 0));
   const suited = best(({ subject }) => hits(words, subject));
   const both = asked.filter((name) => suited.includes(name));
-  const choice = [both, asked, suited, ANY_APP].find((names) => names.length > 0)!;
+  const choice = [both, asked, suited, site ? (["drawn-site"] as const) : ANY_APP].find((names) => names.length > 0)!;
   return choice[hash(seed) % choice.length];
 };
 
@@ -110,7 +128,7 @@ export const designKitNote = (name: DesignKitName | null, seed: string) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const theme = kitTheme(kit, seed);
-  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. The kit has no drawings; at each DRAW HERE comment draw those things yourself and remove the comment. Change the look only where my own words ask for it.`;
+  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field. Change the look only where my own words ask for it.`;
 };
 
 /** The prompt section with one kit, "" for none. */
@@ -127,7 +145,9 @@ export const designKitSection = (name: DesignKitName | null, seed: string) => {
 The design direction of this new app is decided: ${kit.look}. Do not write or name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
 Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
-2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words. Every DRAW HERE comment is a place you fill with flat shapes of this app's own things; none may stay empty. Keep the sizes, spacing, field colours and few boxes. Add the imports. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
+2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words. Every DRAW HERE comment is a place you fill with this app's own things; none may stay empty.
+   How to draw: first the outline, one closed dark shape that people name without colour or label (a loaf: long, domed, flat below); then at most 3 details, all inside that outline. Never a blob with a stroke on it.
+   Food, people and animals are hard to draw. Use a real photo of that very thing in the same place and size, if you have one that works: from the user, a page you read, or createImage. A random stock photo is none. Without one, set its name in large type on a flat field. Never leave a bad drawing in. Keep the sizes, spacing, field colours and few boxes. Add the imports. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
 3. Build the rest of the app in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):

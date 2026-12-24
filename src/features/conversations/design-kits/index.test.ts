@@ -75,10 +75,31 @@ describe("the kit a new app gets", () => {
     expect(picks("a clinic dashboard, never minimalist")).not.toContain(null);
   });
 
+  it("does not send people to a tool for a word with two meanings", () => {
+    for (const [words, wrong] of [
+      ["website for my business", "plain-numbers"], ["landing page for my saas", "plain-numbers"], ["job board", "step-list"], ["music releases", "step-list"],
+      ["5 stars reviews", "living-scene"], ["daily news", "ribbon-rows"], ["booking app for a yoga studio", "photo-names"], ["my stock portfolio", "photo-names"],
+    ]) expect(picks(words), words).not.toContain(wrong);
+    expect(picks("daily news")).toEqual(new Set(["front-page"]));
+  });
+
+  it("gives a website or landing page a kit for sites, and a tool one for tools", () => {
+    const sites = KITS.filter(([, { site }]) => site).map(([name]) => name);
+    for (const words of ["website for my business", "landing page for my saas", "landing page for my habit tracker", "a professional website", "web page for my dentist, clean and compact"]) {
+      for (const name of picks(words)) expect(sites, words).toContain(name);
+    }
+    expect(picks("website to track my habits")).toContain("ribbon-rows");
+    expect(picks("revenue and churn dashboard")).not.toContain("drawn-site");
+  });
+
   it("suits the subject and varies between projects", () => {
     expect(picks("website for a bakery")).toEqual(new Set(["drawn-site", "bright-shop"]));
     expect(picks("dashboard for a small gym")).toEqual(new Set(["warm-dashboard", "night-lime"]));
-    expect(picks("habit tracker")).toEqual(new Set(["colour-blocks", "small-drawings"]));
+    expect(picks("habit tracker")).toEqual(new Set(["colour-blocks", "small-drawings", "ribbon-rows"]));
+    expect(picks("weather app for my city")).toEqual(new Set(["living-scene"]));
+    expect(picks("see my deployments and releases")).toEqual(new Set(["step-list"]));
+    expect(picks("revenue and churn of my saas")).toEqual(new Set(["plain-numbers"]));
+    expect(picks("portfolio for a photographer")).toContain("photo-names");
     expect(picks("something for my uncle").size).toBe(4);
     expect(pickDesignKit("habit tracker", "a")).toBe(pickDesignKit("habit tracker", "a"));
   });
@@ -96,6 +117,13 @@ describe("the kit a new app gets", () => {
       const section = designKitSection(name, "a");
       expect(section.includes("function ThemeSwitch")).toBe(modes === undefined || modes === "dark first");
       if (modes === "one") expect(section).toContain("No theme switch");
+    }
+  });
+
+  it("asks for an outline first, and for a photo or type where a drawing would be bad", () => {
+    for (const [name] of KITS) {
+      expect(designKitSection(name, "a")).toContain("first the outline");
+      expect(designKitSection(name, "a")).toContain("large type on a flat field");
     }
   });
 

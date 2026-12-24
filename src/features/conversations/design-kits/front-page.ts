@@ -4,6 +4,7 @@ export const frontPage: DesignKit = {
   look: "front page: light paper, a wide serif masthead over a thick rule, one lead story with a photo, columns divided by hairlines, one red for sections",
   asked: /\b(?:editorial|newspaper|magazine(?: style)?|broadsheet|print-?like)\b/gi,
   subject: /\b(?:news|newsletters?|blogs?|articles?|stories|journalis[mt]|magazine|essays?|writers?|reading list|press|publication|recipes blog|local paper)\b/gi,
+  site: true,
   themes: [
     { light: ["#FFFDF8", "#FFFFFF", "#161411", "#615B52", "#B3261E", "#FFFFFF"], fields: ["#FFD84A", "#F1E9DA"] },
     { light: ["#FFF9F0", "#FFFFFF", "#17130F", "#655B50", "#9A3412", "#FFFFFF"], fields: ["#FFC7A8", "#F0E4D2"] },

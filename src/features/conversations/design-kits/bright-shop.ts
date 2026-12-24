@@ -3,6 +3,7 @@ import { SITE_HEADER, type DesignKit } from "./kit";
 export const brightShop: DesignKit = {
   look: "bright shop: pale ground, a huge heavy headline beside one large drawing of the product, then a full-width field in the accent where people build their order",
   subject: /\b(?:(?:web|online )?shops?|store|e-?commerce|sell(?:ing)?|products?|cart|checkout|flowers?|florist|coffee|tea|candles?|jewel(?:le)?ry|clothes|clothing|fashion|shoes?|gifts?|subscriptions?|ice cream|chocolate|bakery|merch|landing page)\b/gi,
+  site: true,
   themes: [
     { light: ["#FFF6F6", "#FFFFFF", "#2A0F18", "#77505C", "#C4124F", "#FFFFFF"], fields: ["#FFD9CC", "#FFE9A8", "#FFC9D6", "#FFDFAE", "#D8EBC4"] },
     { light: ["#FFF8EC", "#FFFFFF", "#2A1406", "#73573F", "#B8400B", "#FFFFFF"], fields: ["#FFE0B8", "#FFD0BF", "#F6E79A", "#DDE8BF", "#FFC7CF"] },
@@ -23,7 +24,8 @@ export const brightShop: DesignKit = {
 
 // src/components/product-art.tsx: one drawing per product this shop sells
 // Each stands on y 0 and goes up to y -100, x from -50 to 50: a loaf is a wide shape whose lowest edge is y 0.
-// DRAW HERE: 3 to 6 entries, each 3 to 5 flat shapes in strong colours that stand out on the pale fields.
+// DRAW HERE: 3 to 6 entries: one strong outline each, then at most 3 details inside it, in colours that stand out on the pale fields.
+// With real photos of the products: show those in ShopHero and Picker instead. With neither: the product's name in large type there.
 // around(8, (angle) => <ellipse key={angle} cx="0" cy="-78" rx="9" ry="20" fill="#C4124F" transform={"rotate(" + angle + " 0 -50)"} />) repeats a shape around 0,-50.
 export const around = (count: number, draw: (angle: number) => ReactNode, start = 0) => Array.from({ length: count }, (_, index) => draw((index * 360) / count + start));
 export const ART: Record<string, ReactNode> = {};

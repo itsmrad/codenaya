@@ -5,6 +5,7 @@ export const drawnSite: DesignKit = {
   look: "drawn site: one flat scene from the subject fills the first screen edge to edge, a large serif line above it, the main action sits on the scene",
   asked: /\b(?:illustrat(?:ed|ions?)|drawn|storybook|whimsical|charming)\b/gi,
   subject: /\b(?:website|landing page|home ?page|restaurant|cafe|café|bakery|hotel|travel|trips?|tours?|trains?|camping|festival|events?|wedding|museum|farm|garden|portfolio|agency|non-?profit|charity)\b/gi,
+  site: true,
   themes: [
     // Ink buttons: no green accent on cream.
     { ...STYLE_THEMES["night pine"], light: ["#FBF1D9", "#FFFAEC", "#12261E", "#4C5B50", "#1B1D1A", "#F7CF5E"] },
