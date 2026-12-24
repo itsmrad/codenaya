@@ -361,6 +361,12 @@ async function purgeUserDataBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "userWorkspacePreferences", workspacePreferences)) return false;
 
+  const pushSubscriptions = await ctx.db
+    .query("pushSubscriptions")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "pushSubscriptions", pushSubscriptions)) return false;
+
   const aiProviderKeys = await ctx.db
     .query("aiProviderKeys")
     .withIndex("by_user", (q) => q.eq("userId", userId))

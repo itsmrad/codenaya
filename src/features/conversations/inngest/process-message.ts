@@ -40,6 +40,7 @@ import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
+import { createTrySetupTool } from './tools/try-setup';
 import {
   BUILD_CHECK_RESERVE_STEPS,
   BUILD_FAILED_NOTE,
@@ -939,6 +940,7 @@ export const processMessage = inngest.createFunction(
           ...steers.map(({ message: { content } }) => typeof content === "string" ? content : content.map((part) => part.text).join("\n")),
         ].join("\n"),
       }),
+      createTrySetupTool({ projectId, internalKey }),
       createScrapeUrlsTool(),
       ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.

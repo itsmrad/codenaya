@@ -7,9 +7,9 @@ describe("buildCheckScope", () => {
   it("reads back every scope a check states", () => {
     for (const scope of [
       FILES_ONLY_SCOPE,
-      builtScope({ types: true, opened: "browser", hasEnvVars: false }),
-      builtScope({ types: false, opened: "answer", hasEnvVars: true }),
-      builtScope({ types: true, opened: null, hasEnvVars: false }),
+      builtScope({ installs: true, types: true, opened: "browser", hasEnvVars: false }),
+      builtScope({ installs: false, types: false, opened: "answer", hasEnvVars: true }),
+      builtScope({ installs: true, types: true, opened: null, hasEnvVars: false }),
     ]) {
       expect(buildCheckScope(`${BUILD_VERIFIED}\n${scopeLines(scope)}\nNote: more`)).toEqual(scope);
     }

@@ -3,6 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { READ_TOOLS } from "../src/features/bots/limits";
 import { BOT_REFUSALS } from "../src/features/bots/refusals";
 import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -68,6 +69,24 @@ describe("getForRun", () => {
     const kept = await memoryOf({ notes: "Seen a.ts", toolNames: ["saveNotes"] });
     expect(kept.memory).toEqual({ messageId: kept.messageId, notes: "Seen a.ts" });
     expect((await memoryOf({ toolNames: ["saveNotes"] })).memory).toMatchObject({ notes: "" });
+  });
+
+  test("a look around gets every tool that reads and nothing else, with what the bot suggested before", async () => {
+    const { t, read, botId, messageId } = await seed({
+      bot: { toolNames: ["editFile", "saveNotes"], notes: "Seen a.ts", suggestions: [{ text: "Open" }, { text: "Closed", closed: true }] },
+      run: { suggests: true, trigger: "schedule" },
+    });
+    await t.run((ctx) => ctx.db.patch("bots", botId, { handoffBotIds: [botId] }));
+    expect(await read()).toEqual({
+      allowed: true,
+      policy: {
+        name: "Tidy", instructions: "Tidy up", toolNames: [...READ_TOOLS], skillKeys: ["builtin:x"], connectionIds: [],
+        reservedCredits: 5, suggest: { messageId, open: ["Open"], closed: ["Closed"] },
+      },
+    });
+    const call = { internalKey: KEY, messageId };
+    expect(await t.mutation(api.bots.saveNotes, { ...call, notes: "New" })).toContain("looks around");
+    expect(await t.mutation(api.botHandoffs.request, { ...call, botId, brief: "Go on" })).toContain("isn't one of the bots");
   });
 
   test("a trial only gets the picked tools that read, and can't save or hand on by itself", async () => {

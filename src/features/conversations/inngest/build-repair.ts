@@ -25,6 +25,7 @@ import { runOrThrow } from "@/features/sandbox-preview/server/provider/helpers";
 import { findProvider, parsePublicSandboxIdOrNull, toPublicSandboxId } from "@/features/sandbox-preview/server/provider/ids";
 import { type SandboxPool, getSandboxPool } from "@/features/sandbox-preview/server/provider/registry";
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
+import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
@@ -100,6 +101,9 @@ const provision = async (
   const uploads = withoutSecretFiles(allUploads);
   // Any other project could never verify, so a repair would only spend.
   if (!projectFramework(files, [...files, ...uploads].map(({ path }) => path))) return null;
+  // The repair checks with our commands: a pass would say nothing about a project that has its own.
+  const setup = activeSetup((await convex.query(api.system.getProjectById, { internalKey, projectId }))?.settings);
+  if (setup?.installCommand || setup?.buildCommand) return null;
   const sandbox = await pool.create({
     timeoutMs: REPAIR_SANDBOX_TIMEOUT_MS,
     metadata: { projectId, runId, purpose: REPAIR_PURPOSE },
