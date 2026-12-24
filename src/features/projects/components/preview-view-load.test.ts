@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { getFunctionName } from "convex/server";
+import { MotionGlobalConfig } from "motion/react";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,6 +47,7 @@ const loadFrame = () => act(async () => { document.querySelector("iframe")!.disp
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  MotionGlobalConfig.skipAnimations = true;
   // The DOM logs that it loads no frame.
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.useFakeTimers();
@@ -60,6 +62,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.replaceChildren();
+  MotionGlobalConfig.skipAnimations = false;
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
