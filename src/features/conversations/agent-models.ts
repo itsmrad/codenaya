@@ -1,3 +1,5 @@
+import type { ThinkingEffort } from "../ai-providers/thinking-effort";
+
 /**
  * The curated OpenRouter catalog: the models users can pick when the platform
  * runs on OpenRouter (`ai-providers/platform.ts`), and the models of an
@@ -49,6 +51,8 @@ export const DEFAULT_AGENT_MODEL_ID: AgentModelId = "openai/gpt-5.6-luna";
 export interface AgentModelChoice {
   keyId?: string;
   modelId: string;
+  /** Set by the run itself, from its project: the browser never sends it. */
+  effort?: ThinkingEffort;
 }
 
 const SONNET: AgentModelId = "anthropic/claude-sonnet-5.5";

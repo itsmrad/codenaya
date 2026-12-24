@@ -214,6 +214,24 @@ describe("processMessage credit limit", () => {
   });
 });
 
+describe("the project's thinking effort", () => {
+  it.each(["platform", "enforced"])("goes with every coding call (%s)", async (kind) => {
+    if (kind === "enforced") vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+    mocks.mutation.mockImplementation(async (ref) => getFunctionName(ref) === "credits:claimExecution"
+      ? { allowed: true, limit: 50, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } } : null);
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
+      ? { ownerId: "user_1", thinkingEffort: "deep" } : getFunctionName(ref) === "system:getConversationById"
+        ? { title: "Existing chat" } : QUERIES[getFunctionName(ref)]?.());
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }, { data: text("Done.") }]);
+    expect(outcome.inferenceBodies.map((body) => (body as { reasoning?: unknown }).reasoning)).toEqual([{ effort: "xhigh" }, { effort: "xhigh" }]);
+  });
+
+  it("sends nothing without one", async () => {
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: text("Done.") }]);
+    expect(outcome.inferenceBodies.at(-1)).not.toHaveProperty("reasoning");
+  });
+});
+
 describe("execution admission", () => {
   it("refuses the project owner's hold at run start, before inference, with enforcement off", async () => {
     mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"

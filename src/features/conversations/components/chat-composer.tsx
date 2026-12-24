@@ -57,6 +57,8 @@ const SupervisionPicker = dynamic(() => import("./supervision-picker").then((mod
   loading: () => <span aria-hidden="true" className={cn(TOOL_BUTTON, "shrink-0")} />,
 });
 
+const EffortPicker = dynamic(() => import("./effort-picker").then((mod) => mod.EffortPicker), { ssr: false });
+
 interface ChatComposerProps {
   projectId: Id<"projects">;
   /** Null until the project has a conversation; its draft then moves there. */
@@ -262,6 +264,7 @@ const ComposerBox = ({
             value={model}
             onValueChange={onModelChange}
           />
+          <EffortPicker projectId={projectId} model={model} />
           <SupervisionPicker projectId={projectId} />
           <PromptInputTools className="ml-auto shrink-0 gap-0">
             <ComposerAttachButton />

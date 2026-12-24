@@ -113,6 +113,7 @@ vi.mock("../hooks/use-checkpoints", () => ({
 }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
 vi.mock("./supervision-picker", () => ({ SupervisionPicker: () => null }));
+vi.mock("./effort-picker", () => ({ EffortPicker: () => null }));
 vi.mock("./past-conversations-dialog", () => ({
   PastConversationsDialog: ({
     open,

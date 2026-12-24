@@ -87,6 +87,14 @@ export const useSetAskBefore = () => {
   });
 };
 
+/** How hard the agent thinks; shown right away. */
+export const useSetThinkingEffort = () => {
+  return useMutation(api.projects.setThinkingEffort).withOptimisticUpdate((localStore, { id, effort }) => {
+    const project = localStore.getQuery(api.projects.getById, { id });
+    if (project) localStore.setQuery(api.projects.getById, { id }, { ...project, thinkingEffort: effort });
+  });
+};
+
 export const useDuplicateProject = () => {
   return useMutation(api.projects.duplicate);
 };

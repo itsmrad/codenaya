@@ -128,6 +128,11 @@ describe("swarmWorker", () => {
     }
   });
 
+  it("thinks as hard as its run does", async () => {
+    const outcome = await run([{ data: text("Built it.") }], { model: { modelId: "x-ai/grok-4.7", effort: "quick" } });
+    expect(outcome.inferenceBodies[0]).toMatchObject({ reasoning: { effort: "low" } });
+  });
+
   it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
     const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
 

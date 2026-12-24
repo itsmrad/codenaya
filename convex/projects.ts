@@ -30,7 +30,7 @@ import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
 import { validSetup } from "./projectSetup";
-import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator } from "./schema";
+import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator, thinkingEffortValidator } from "./schema";
 import {
   assertCanRemixShared,
   assertShareChecked,
@@ -174,6 +174,22 @@ export const setAskBefore = mutation({
     await getOwnedProject(ctx, args.id, identity.subject);
 
     await ctx.db.patch("projects", args.id, { askBefore: args.askBefore, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Sets how hard the agent thinks; absent means the model's own default. A run under way keeps its own. */
+export const setThinkingEffort = mutation({
+  args: {
+    id: v.id("projects"),
+    effort: v.optional(thinkingEffortValidator),
+  },
+  returns: v.null(),
+  handler: async (ctx, { id, effort }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, id, identity.subject);
+
+    await ctx.db.patch("projects", id, { thinkingEffort: effort, updatedAt: Date.now() });
     return null;
   },
 });
@@ -369,6 +385,7 @@ export const duplicate = mutation({
       instructions: source.instructions,
       theme: source.theme,
       askBefore: source.askBefore,
+      thinkingEffort: source.thinkingEffort,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -444,6 +461,7 @@ export const forkFromCheckpoint = mutation({
       instructions: source.instructions,
       theme: source.theme,
       askBefore: source.askBefore,
+      thinkingEffort: source.thinkingEffort,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
