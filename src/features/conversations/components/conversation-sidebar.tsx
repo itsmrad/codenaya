@@ -50,6 +50,7 @@ import {
   updateChatDraft,
   useUnconfirmed,
 } from "../store/chat-drafts";
+import { forgetDraftImages, leavingDraftImages } from "../store/draft-images";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
@@ -523,11 +524,12 @@ export const ConversationSidebar = ({
     // A starter prompt sends its own text and leaves a typed one in the box.
     // Words typed while images were read stay; the sent prefix does not.
     const leftover = draft.text.startsWith(message.text) ? draft.text.slice(message.text.length) : draft.text;
+    const imageIds = leavingDraftImages(draftKey, message.files);
     updateChatDraft(draftKey, {
       text: leftover,
       contexts: [],
       elements: [],
-      imageCount: 0,
+      imageIds: draft.imageIds.filter((id) => !imageIds.includes(id)),
       unconfirmed: undefined,
     });
     let result: SendResult = "blocked";
@@ -546,15 +548,15 @@ export const ConversationSidebar = ({
         true,
         isProcessing ? delivery : undefined,
       );
-      // PromptInput keeps its attachments when submit throws, to send again.
-      if (result !== "sent" && images) throw new Error("Message not sent");
+      // PromptInput removes what it sent unless this throws. A "failed" message is in the chat, pictures too.
+      if ((result === "blocked" || result === "unknown") && images) throw new Error("Message not sent");
     } finally {
       sending.current = false;
       setPending(null);
       // A message that wasn't saved, or may not be, goes back to the composer, before anything typed since.
       if ((result === "blocked" || result === "unknown") && chatDraftEpoch() === epoch) {
-        restoreChatDraft(draftKey, { ...draft, text: message.text });
-      }
+        restoreChatDraft(draftKey, { ...draft, text: message.text, imageIds });
+      } else forgetDraftImages(imageIds);
     }
   }
 

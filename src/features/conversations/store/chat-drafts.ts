@@ -3,12 +3,13 @@ import { z } from "zod";
 
 import { detectCredential } from "@/features/integrations/credential-guard";
 
+import { MAX_CHAT_IMAGES } from "../chat-images";
 import {
   MAX_SELECTED_ELEMENTS,
   type SelectedElement,
   selectedElementSchema,
 } from "../selected-elements";
-import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts } from "./clear-chat-drafts";
+import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts, storedChatDraftKeys } from "./clear-chat-drafts";
 
 /**
  * What the chat composer holds before it is sent, one draft per project and
@@ -31,17 +32,17 @@ export interface ChatDraft {
   contexts: ChatContext[];
   /** Preview elements picked for the message (#227), at most MAX_SELECTED_ELEMENTS. */
   elements: (SelectedElement & { key: string })[];
-  /** Images attached to it. The images themselves are never saved, so a restored draft only knows how many it lost. */
-  imageCount: number;
+  /** The pictures attached to it, in order. The files are in draft-images.ts, which may have lost some. */
+  imageIds: string[];
   /** The last send got no answer, so this text may already be in the chat. */
   unconfirmed?: true;
 }
 
-export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], imageCount: 0 };
+export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], imageIds: [] };
 
 export { CHAT_DRAFT_KEY_PREFIX };
 const KEY_PREFIX = CHAT_DRAFT_KEY_PREFIX;
-const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** `null`: the project has no conversation yet (or its list is still loading). */
 export const chatDraftKey = (projectId: string, conversationId: string | null) =>
@@ -65,7 +66,10 @@ const storedDraftSchema = z.object({
     .array(selectedElementSchema.extend({ key: z.string() }))
     .max(MAX_SELECTED_ELEMENTS)
     .catch([]),
-  imageCount: z.number().int().nonnegative().catch(0),
+  imageIds: z.array(z.string()).catch([]),
+  // Before pictures were saved, a draft only knew how many it had. They are gone, which the composer still says.
+  // shortcut: drop it with `followUp` below.
+  imageCount: z.number().int().min(0).max(MAX_CHAT_IMAGES).catch(0),
   // A message queued in the browser, before the queue moved to the server (ADR 0020). Its text goes back in the box.
   // shortcut: drop it once no draft from then is left (DRAFT_MAX_AGE_MS).
   followUp: z.object({ text: z.string() }).optional().catch(undefined),
@@ -80,16 +84,17 @@ const parseStored = (raw: string | null): ChatDraft => {
   try {
     const parsed = storedDraftSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return EMPTY_DRAFT;
-    const { savedAt, followUp, ...draft } = parsed.data;
+    const { savedAt, followUp, imageCount, ...draft } = parsed.data;
     if (savedAt !== undefined && Date.now() - savedAt > DRAFT_MAX_AGE_MS) return EMPTY_DRAFT;
-    return { ...draft, text: joinText(draft.text, followUp?.text ?? "") } as ChatDraft;
+    const lost = Array.from({ length: imageCount }, (_, index) => `lost-${index}`);
+    return { ...draft, imageIds: [...draft.imageIds, ...lost], text: joinText(draft.text, followUp?.text ?? "") } as ChatDraft;
   } catch {
     return EMPTY_DRAFT;
   }
 };
 
-const hasContent = ({ text, contexts, elements, imageCount, unconfirmed }: ChatDraft) =>
-  Boolean(text || contexts.length || elements.length || imageCount || unconfirmed);
+const hasContent = ({ text, contexts, elements, imageIds, unconfirmed }: ChatDraft) =>
+  Boolean(text || contexts.length || elements.length || imageIds.length || unconfirmed);
 
 /** The draft without what the credential guard would refuse to send, so no secret is written to disk. */
 const storable = (draft: ChatDraft): ChatDraft => {
@@ -120,6 +125,10 @@ export const readChatDraft = (key: string): ChatDraft => {
   return draft;
 };
 
+/** The pictures of every saved draft, also of chats that are not open. */
+export const savedDraftImageIds = () =>
+  new Set(storedChatDraftKeys().flatMap((key) => parseStored(localStorage.getItem(key)).imageIds));
+
 // shortcut: written on every change, with no debounce to lose or flush; debounce it if
 // very large code selections ever make typing lag.
 export const updateChatDraft = (key: string, patch: Partial<ChatDraft>) => {
@@ -149,7 +158,7 @@ const merge = (first: ChatDraft, second: ChatDraft): ChatDraft => ({
   text: joinText(first.text, second.text),
   contexts: [...first.contexts, ...second.contexts],
   elements: [...first.elements, ...second.elements].slice(0, MAX_SELECTED_ELEMENTS),
-  imageCount: Math.max(first.imageCount, second.imageCount),
+  imageIds: [...new Set([...first.imageIds, ...second.imageIds])],
   unconfirmed: first.unconfirmed ?? second.unconfirmed,
 });
 
