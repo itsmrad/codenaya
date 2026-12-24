@@ -125,6 +125,25 @@ test("a lead chat, its limits and the way back", async ({ app }) => {
   await expect(list).toBeVisible();
 });
 
+test("a chat at its end follows a new message after its box got taller", async ({ app }) => {
+  const { page } = app;
+  const { width, height } = page.viewportSize()!;
+  // As with a phone's keyboard open.
+  await page.setViewportSize({ width, height: height - 300 });
+  for (let i = 0; i < 6; i++) await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
+  await app.open();
+  const last = page.locator("[data-message-id]").last();
+  const under = () => last.evaluate((node) => node.getBoundingClientRect().bottom - node.closest("[role=log]")!.getBoundingClientRect().bottom);
+  await expect.poll(under, "opens at its end").toBeLessThan(0);
+  await page.setViewportSize({ width, height });
+  // Two frames and more: the box has its new size and the scroll that follows.
+  await page.waitForTimeout(500);
+  await app.message("assistant", `The newest. ${"More words about it. ".repeat(40)}`);
+  await app.refresh();
+  await expect(last).toContainText("The newest.");
+  await expect.poll(under, "follows to the new end").toBeLessThan(0);
+});
+
 test("find in the chat, typed right after the shortcut", async ({ app, browserName }) => {
   const { page } = app;
   for (let i = 0; i < 20; i++) {
