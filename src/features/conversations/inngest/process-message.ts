@@ -893,9 +893,9 @@ export const processMessage = inngest.createFunction(
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
-      supervision.promptNote,
-      // Last: the runs without it share everything before it.
       todosOn ? TODO_PROMPT : "",
+      // Stays last: a supervised run's prompt is the plain one with this appended.
+      supervision.promptNote,
     ].join("");
 
     // A project seeded with the starter says so in the request, not the
