@@ -486,6 +486,8 @@ describe("a crash never starts a second build", () => {
   const EMPTY: [string, () => Response][] = [
     ["an empty body", () => new Response(null, { status: 200, headers: { "Content-Length": "0" } })],
     ["{}", () => answer(200, {})],
+    ["JSON null", () => answer(200, null)],
+    ["a status we don't know", () => answer(200, { status: "paused" })],
   ];
   it.each(EMPTY)("and asking again keeps the running build when its status is a 200 with %s", async (_what, empty) => {
     const ids = await failedWhileBuilding();
