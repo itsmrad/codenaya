@@ -38,9 +38,11 @@ const requestSchema = z.object({
   delivery: z.enum(DELIVERIES).optional(),
   // Work until a goal is reached: `message` is the goal, and these are the user's limits.
   goal: z.object({ maxRounds: z.number(), maxCredits: z.number() }).refine(areGoalLimits).optional(),
-}).refine(({ goal, message, mode, images, elements, delivery }) =>
+  // An earlier request run again: this one takes its place, and that of everything after it. See convex/rerun.ts.
+  replace: z.object({ messageId: z.string(), checkpointId: z.string().nullable(), lastSeenId: z.string() }).optional(),
+}).refine(({ goal, message, mode, images, elements, delivery, replace }) =>
   // Build only, and nothing the next rounds wouldn't have.
-  !goal || (message.trim() !== "" && message.length <= MAX_GOAL_LENGTH && !mode && !images?.length && !elements?.length && delivery !== "steer"),
+  !goal || (message.trim() !== "" && message.length <= MAX_GOAL_LENGTH && !mode && !images?.length && !elements?.length && delivery !== "steer" && !replace),
   { path: ["goal"] });
 
 export async function POST(request: Request) {

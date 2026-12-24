@@ -17,6 +17,7 @@ import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
+import { findReplaced, replaceMessages, replaceValidator } from "./rerun";
 import { runModelValidator, selectedElementValidator } from "./schema";
 import { MAX_QUEUED_PER_PROJECT, goingOn, waitingInProject } from "./waitingMessages";
 
@@ -219,6 +220,8 @@ export const send = mutation({
     steer: v.optional(v.boolean()),
     /** Starts a goal with these limits, whose first round is this message. */
     goal: v.optional(v.object({ maxRounds: v.number(), maxCredits: v.number() })),
+    /** Takes the place of an earlier request and everything after it. Never waits. */
+    replace: v.optional(replaceValidator),
     runModel: v.optional(runModelValidator),
   },
   returns: v.union(
@@ -227,8 +230,10 @@ export const send = mutation({
     // idle: nothing runs. full: too many wait. gone: the waiting message was edited, paused, removed or started.
     // goal: the project already has a goal that goes on.
     v.object({ state: v.union(v.literal("idle"), v.literal("full"), v.literal("gone"), v.literal("goal")) }),
+    // Only with `replace`, which then changed nothing. See RERUN_REFUSALS.
+    v.object({ state: v.union(v.literal("busy"), v.literal("changed"), v.literal("tooFar")) }),
   ),
-  handler: async (ctx, { internalKey, ownerId, queued, steer, goal: limits, runModel, ...message }) => {
+  handler: async (ctx, { internalKey, ownerId, queued, steer, goal: limits, replace, runModel, ...message }) => {
     validateInternalKey(internalKey);
     const { conversationId, content, images, elements, mode, model, source } = message;
     const conversation = await ctx.db.get("conversations", conversationId);
@@ -260,6 +265,7 @@ export const send = mutation({
     };
     // An import starts by deleting every file, so a run beside it would lose its work.
     if (running || isImporting(project)) {
+      if (replace) return { state: "busy" as const };
       if (row) {
         await unarchive();
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
@@ -288,9 +294,12 @@ export const send = mutation({
       await unarchive();
       return { state: "queued" as const, queuedId };
     }
+    const replaced = replace && (await findReplaced(ctx, conversation, replace));
+    if (typeof replaced === "string") return { state: replaced };
     if (!runModel) return { state: "idle" as const };
 
     const goalId = row?.goalId ?? (await newGoal());
+    if (replaced) await replaceMessages(ctx, conversation, replaced);
     if (row) await ctx.db.delete("queuedMessages", row._id);
     await ctx.db.insert("messages", {
       conversationId, projectId, role: "user", content,
