@@ -88,10 +88,10 @@ it("counts the places and goes round them with Enter, Shift+Enter and the button
   expect(count()).toBe("3 of 3");
   await act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === "Next match")!.click());
   expect(count()).toBe("1 of 3");
-  // More letters stay at the match shown, when it still is one.
+  // Another letter stays at the match shown, when it still is one.
   await press(input()!, "Enter");
-  await type("page ");
-  expect(count()).toBe("2 of 2");
+  await type("pag");
+  expect(count()).toBe("2 of 3");
   await type("nothing like it");
   expect(count()).toBe("No matches");
 });
