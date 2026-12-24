@@ -20,8 +20,19 @@ Once a project is linked, **Export** shows **Sync with GitHub**.
 | **Push changes** | Sends what changed since the last sync to the linked branch. If that branch moved on GitHub, your changes go to a branch named `codenaya-sync`. |
 | **Open pull request** | Puts your changes on a new branch and opens a pull request. Nothing is merged for you. |
 | **Pull from GitHub** | Brings changes made on GitHub into the project. |
+| **Review pull request** | Opens the pull request here, so you can look at it and merge it. |
 
 Wait until the agent has finished. You can't push or pull during a run.
+
+## Review and merge a pull request
+
+Press **Review pull request** in **Export** or in **Source control**. If your project has none open, the button reads **Pull requests** and shows the open ones of the linked repository.
+
+You see the state, the checks, the comments and the changed files. You can answer a comment, approve someone else's pull request, and merge. **Merge** asks first and names the branch your changes go into. You can't undo a merge in Codenaya.
+
+**Merge when checks pass** appears if the repository allows auto-merge and something is still missing. GitHub then merges by itself when it is ready. You can turn it off until then.
+
+Codenaya does all of this as your GitHub account, so the rules of the repository apply.
 
 ## If both sides changed
 
