@@ -39,7 +39,7 @@ const MessageLine = ({ content }: { content: string }) => {
   return (
     <>
       {files && (
-        <span className="flex max-w-1/2 shrink-0 items-center gap-1 text-muted-foreground">
+        <span className={cn("flex min-w-0 items-center gap-1 text-muted-foreground", text && "max-w-1/2 shrink-0")}>
           <FileTextIcon className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate" title={files}>{files}</span>
         </span>
