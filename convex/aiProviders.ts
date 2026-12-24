@@ -213,7 +213,8 @@ export const getImagesPerRun = query({
 type ImageClaim =
   | { refused: null; key: Doc<"aiProviderKeys">; left: number }
   | { refused: "limit"; limit: number }
-  | { refused: "off" | "repeated" };
+  | { refused: "off" }
+  | { refused: "repeated" };
 
 /**
  * Counts one picture against the run's limit and hands back the sealed key to

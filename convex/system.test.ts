@@ -160,6 +160,24 @@ describe("system file functions are scoped to the run's project", () => {
     expect(await t.run((ctx) => ctx.db.system.get(claimed))).not.toBeNull();
   });
 
+  test("createBinaryFile refuses a run that was stopped", async () => {
+    const t = convexTest(schema, modules);
+    const { a } = await seedProjects(t);
+    const { messageId, storageId } = await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", { projectId: a.projectId, title: "Chat", updatedAt: 0 });
+      const messageId = await ctx.db.insert("messages", {
+        projectId: a.projectId, conversationId, role: "assistant", content: "", status: "cancelled",
+      });
+      return { messageId, storageId: await ctx.storage.store(new Blob(["png"])) };
+    });
+
+    await expect(
+      t.mutation(api.system.createBinaryFile, {
+        internalKey: INTERNAL_KEY, projectId: a.projectId, messageId, name: "hero.png", storageId,
+      })
+    ).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+  });
+
   test("createBinaryFile refuses an unknown blob or one another project holds (#211)", async () => {
     const t = convexTest(schema, modules);
     const { a, b } = await seedProjects(t);

@@ -66,6 +66,13 @@ describe("rows", () => {
     },
   ])("$name", ({ steps, live, failed, expected }) => expect(shape(steps, live, failed)).toEqual(expected));
 
+  it("counts a picture the agent made as a written file", () => {
+    const made = tool("img", "createImage", ["public/hero.png"]);
+    expect(shape([made])).toEqual([["Wrote 1 file", "img"]]);
+    expect(changedFiles([made])).toEqual(["public/hero.png"]);
+    expect(lineLabel({ key: "img", step: made, targets: made.targets! }, false)).toBe("Created picture");
+  });
+
   it("says how long a stretch of work took", () => {
     expect(rows({ steps: [read, { ...edit, startedAt: 4_000, endedAt: 31_000 }] }, false)).toMatchObject([{ kind: "work", duration: "31s" }]);
   });
