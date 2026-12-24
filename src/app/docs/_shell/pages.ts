@@ -2,7 +2,7 @@ export type DocsPage = { slug: string; title: string; description: string };
 
 /**
  * Every docs page in reading order. It feeds the sidebar, previous and next, search, the page
- * headers and the metadata. `slug` is the folder under src/app/docs that holds its page.mdx.
+ * headers and the metadata. `slug` is the name of its file in ../_pages ("" is overview.mdx).
  */
 export const DOCS_GROUPS: { title: string; pages: DocsPage[] }[] = [
   {

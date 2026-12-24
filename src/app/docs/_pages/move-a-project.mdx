@@ -1,0 +1,29 @@
+You can bring an app that you started in another AI builder. Its code moves. Its hosting, database and accounts stay where they are.
+
+## Move the code
+
+1. In the other tool, sync or export the project to a GitHub repository.
+2. In Codenaya, [import that repository](/docs/import-from-github).
+3. Read the notice at the top of the new project. It says if Codenaya recognised a project from another builder.
+
+## Bring the settings
+
+Values of environment variables are never copied, because real `.env` files are left out of an import.
+
+1. Press **Add variables** in the notice. The names that the code expects are filled in.
+2. Copy each value from the service it belongs to, such as your database provider.
+3. Save, then restart the preview.
+
+<Warning>
+Names that start with `VITE_`, `NEXT_PUBLIC_` or another public prefix end up in the browser, where every visitor can read them. Put only publishable keys there.
+</Warning>
+
+## Keep the backend
+
+Your database and its data stay with their provider, and the app goes on using them as soon as the variables are set. For Supabase, connect the [integration](/docs/integrations) if you want the agent to read or change the database.
+
+Codenaya does not move a database, uploaded files, user accounts or a domain.
+
+## Check that it works
+
+Open the **Preview**, then click through the main screens. If something fails, send the error to the agent. Projects that need a special server, or a language other than JavaScript or TypeScript, may not run in the preview. You can still edit and export them.

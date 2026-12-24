@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT } from "../../../convex/checkpoints";
-import { docsHeadings, docsSearchIndex, readDocsSource } from "./_shell/content";
+import { docsFile, docsHeadings, docsSearchIndex, readDocsSource } from "./_shell/content";
 import { OLD_DOCS_HASHES } from "./_shell/old-hashes";
 import { DOCS_PAGES, docsHref } from "./_shell/pages";
 import { searchDocs } from "./_shell/search";
@@ -19,18 +19,19 @@ const resolves = (href: string) => {
 };
 
 describe("docs page list", () => {
-  it("names every page file once, and no other", () => {
-    const folders = readdirSync(__dirname, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(join(__dirname, entry.name, "page.mdx")))
-      .map(({ name }) => name);
-    expect([...slugs].sort()).toEqual(["", ...folders].sort());
+  it("shows each page's own text", () => {
+    const texts = readFileSync(join(__dirname, "_shell/texts.ts"), "utf8");
+    const files = new Map([...texts.matchAll(/^import (\w+) from "\.\.\/_pages\/(.+)";$/gm)].map(([, name, file]) => [name, file]));
+    const shown = [...texts.matchAll(/^ {2}"?([\w-]*)"?: (\w+),$/gm)].map(([, slug, name]) => [slug, files.get(name)]);
+    expect(shown).toEqual(slugs.map((slug) => [slug, docsFile(slug)]));
   });
 
-  it.each(slugs)("%s: uses its own title, unique headings and links that lead somewhere", (slug) => {
-    const source = readDocsSource(slug);
-    expect(source).toContain(`docsMetadata("${slug}")`);
-    expect(source).toContain(`docsLayout("${slug}")`);
+  it("names every page file once, and no other", () => {
+    expect(slugs.map(docsFile).sort()).toEqual(readdirSync(join(__dirname, "_pages")).sort());
+  });
 
+  it.each(slugs)("%s: has unique headings and links that lead somewhere", (slug) => {
+    const source = readDocsSource(slug);
     const ids = docsHeadings(source).map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
     // A value or a tag in a heading would not reach the contents list.
@@ -93,6 +94,6 @@ describe("docs search", () => {
   });
 
   it("indexes text, not markup", () => {
-    expect(entries.filter(({ text }) => /\*\*|<\/?\w|docsLayout|=>|from "/.test(text))).toEqual([]);
+    expect(entries.filter(({ text }) => /\*\*|<\/?\w|=>|from "/.test(text))).toEqual([]);
   });
 });

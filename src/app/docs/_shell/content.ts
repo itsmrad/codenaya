@@ -8,8 +8,10 @@ export type DocsHeading = { id: string; title: string; level: 2 | 3 };
 export const slugify = (text: string) =>
   text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+export const docsFile = (slug: string) => `${slug || "overview"}.mdx`;
+
 export const readDocsSource = (slug: string) =>
-  readFileSync(join(process.cwd(), "src/app/docs", slug, "page.mdx"), "utf8").replace(/\r\n/g, "\n");
+  readFileSync(join(process.cwd(), "src/app/docs/_pages", docsFile(slug)), "utf8").replace(/\r\n/g, "\n");
 
 const FENCE = /^```[^\n]*\n([\s\S]*?)^```$/gm;
 

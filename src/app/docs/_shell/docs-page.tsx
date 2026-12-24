@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
 import {
@@ -12,9 +11,10 @@ import {
 } from "@/components/ui/breadcrumb";
 import { GITHUB_REPO_URL } from "@/lib/site";
 
-import { docsHeadings, readDocsSource } from "./content";
+import { docsFile, docsHeadings, readDocsSource } from "./content";
 import { OldLinks } from "./old-links";
 import { docsHref, docsPage } from "./pages";
+import { DOCS_TEXTS } from "./texts";
 import { Toc, TocFolded } from "./toc";
 
 export const docsMetadata = (slug: string): Metadata => {
@@ -37,12 +37,13 @@ const OverviewHeader = ({ description }: { description: string }) => (
   </header>
 );
 
-/** What an MDX page exports as its default: the header, its own text, and what comes before and after. */
-export const docsLayout = (slug: string) => {
+/** One page: the header, its text from `_pages`, and what comes before and after. */
+export const DocsPage = ({ slug }: { slug: string }) => {
   const page = docsPage(slug);
   const headings = docsHeadings(readDocsSource(slug));
+  const Text = DOCS_TEXTS[slug];
 
-  const DocsPage = ({ children }: { children: ReactNode }) => (
+  return (
     <>
       <article className="docs-article">
         {slug ? (
@@ -68,7 +69,9 @@ export const docsLayout = (slug: string) => {
           </>
         )}
         <TocFolded headings={headings} />
-        <div className="docs-prose">{children}</div>
+        <div className="docs-prose">
+          <Text />
+        </div>
         <footer className="docs-footer">
           <nav aria-label="Previous and next page">
             {page.previous && (
@@ -88,7 +91,7 @@ export const docsLayout = (slug: string) => {
               </Link>
             )}
           </nav>
-          <a href={`${GITHUB_REPO_URL}/edit/main/src/app${docsHref(slug)}/page.mdx`} target="_blank" rel="noopener noreferrer">
+          <a href={`${GITHUB_REPO_URL}/edit/main/src/app/docs/_pages/${docsFile(slug)}`} target="_blank" rel="noopener noreferrer">
             Edit this page on GitHub
           </a>
         </footer>
@@ -96,5 +99,4 @@ export const docsLayout = (slug: string) => {
       <Toc headings={headings} />
     </>
   );
-  return DocsPage;
 };

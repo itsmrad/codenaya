@@ -313,7 +313,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   (a docs site with a page per topic, a sidebar and search; `/docs#old-section` links still work), `/pricing`, `/privacy`, `/terms`,
   `/refunds`, and a themed 404.
 - Code: `src/components/marketing-navbar.tsx`, `src/app/{pricing,privacy,refunds,terms}/page.tsx`,
-  `src/app/docs/<slug>/page.mdx` (page list: `src/app/docs/_shell/pages.ts`), `src/mdx-components.tsx`,
+  `src/app/docs/_pages/<slug>.mdx` (page list: `src/app/docs/_shell/pages.ts`), `src/mdx-components.tsx`,
   `src/app/not-found.tsx`, `features/billing/plans.ts` (display only).
 - E2E: `docs-help.spec.ts`, `pricing.spec.ts`, `footer-legal.spec.ts`,
   `marketing-navbar.spec.ts`, `not-found.spec.ts`, `branding.spec.ts`.

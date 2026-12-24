@@ -9,8 +9,6 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   allowedDevOrigins: ['10.5.0.2', '192.168.1.34'],
   poweredByHeader: false,
-  // The docs pages are MDX files (src/app/docs/*/page.mdx).
-  pageExtensions: ["ts", "tsx", "mdx"],
   // Provider ids only (never credentials), so the UI can hide OAuth for a
   // provider whose pre-registered client is not configured (#539).
   env: { CODENAYA_PREREGISTERED_OAUTH_PROVIDERS: preRegisteredOAuthProviderIds(process.env) },
@@ -20,7 +18,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/projects/create-with-prompt": ["./templates/**/*"],
     // Each docs page reads its own headings, and search reads them all.
-    "/docs/**": ["./src/app/docs/**/*.mdx"],
+    "/docs/**": ["./src/app/docs/_pages/*.mdx"],
   },
   async headers() {
     return [
