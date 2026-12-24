@@ -38,7 +38,7 @@ If you use [integrations](/docs/integrations), the agent can work in services su
 - **Approve this run** allows this one action.
 - **Deny** refuses it. The agent is told and goes on without it.
 
-You have {APPROVAL_TIMEOUT_MS / 60_000} minutes. After that the request expires and nothing is run.
+You have {APPROVAL_TIMEOUT_MS / 60_000} minutes. After that the request expires and nothing is run. If you stop the agent, or its run ends another way, a request that is still waiting closes at once.
 
 <Warning>
 These actions touch your real data. Restoring a checkpoint does not undo them.
