@@ -157,14 +157,19 @@ export const designKitNote = (name: DesignKitName | null, seed: string) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const theme = kitTheme(kit, seed);
-  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field. Change the look only where my own words ask for it.`;
+  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${kit.fonts.heading[0]}, then build the main screen from its components. List for yourself the things my app is about: every name, text and drawing comes from that list. ${kit.drawings ? "The kit brings the finished drawing: copy its file as it is, places included." : "The kit has no drawings; at each DRAW HERE comment draw those things yourself, outline first, and remove the comment. What you cannot draw well (food, people, animals) becomes a real photo of it or large type on a flat field."} Change the look only where my own words ask for it.`;
 };
 
-/** The prompt section with one kit, "" for none. */
-export const designKitSection = (name: DesignKitName | null, seed: string) => {
+const HOW_TO_DRAW = ` Every DRAW HERE comment is a place you fill with this app's own things; none may stay empty.
+   How to draw: first the outline, one closed dark shape that people name without colour or label (a loaf: long, domed, flat below); then at most 3 details, all inside that outline. Never a blob with a stroke on it.
+   Food, people and animals are hard to draw. Use a real photo of that very thing in the same place and size, if you have one that works: from the user, a page you read, or createImage. A random stock photo is none. Without one, set its name in large type on a flat field. `;
+
+/** The prompt section with one kit, "" for none. `request` picks the kit's drawing: pass the project's first one, so that later messages keep it. */
+export const designKitSection = (name: DesignKitName | null, seed: string, request = "") => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const { fonts } = kit;
+  const drawing = kit.drawings?.find(({ feast }) => !feast || asks(request, feast));
   const theme = kitTheme(kit, seed);
   const dark = theme.dark ? `${block(".dark", kitTokens(theme, "dark"))}\n` : "";
   const names = [...theme.fields.map((_, index) => `field-${index + 1}`), "field-foreground"];
@@ -174,9 +179,7 @@ export const designKitSection = (name: DesignKitName | null, seed: string) => {
 The design direction of this new app is decided: ${kit.look}. Do not name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
 Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
-2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words. Every DRAW HERE comment is a place you fill with this app's own things; none may stay empty.
-   How to draw: first the outline, one closed dark shape that people name without colour or label (a loaf: long, domed, flat below); then at most 3 details, all inside that outline. Never a blob with a stroke on it.
-   Food, people and animals are hard to draw. Use a real photo of that very thing in the same place and size, if you have one that works: from the user, a page you read, or createImage. A random stock photo is none. Without one, set its name in large type on a flat field. Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
+2. Build the main screen from the components below, with the app's real names, data and drawings. They were cut from ${kit.sample.about}: use this app's own words.${drawing ? " " : HOW_TO_DRAW}Keep the sizes, spacing, field colours, few boxes and the one corner style: with round buttons, every frame, table and picture is round too. Add the imports; in Next.js a file with state or handlers starts with "use client"${kit.code.includes("<NavLink") ? ", and without react-router NavLink becomes the Link of the project's own router, active by the current path" : ""}. Every grid starts with grid-cols-1. A button with an icon is inline-flex items-center gap-2. At 390px the header holds the name, one icon button and one short button, the h1 stands under it at full width, and a row puts its button under the text.
 3. Build the rest in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):
@@ -189,7 +192,7 @@ ${MODES[kit.modes ?? "both"]}
 ${kit.rules.map((rule) => `- ${rule}`).join("\n")}
 
 \`\`\`tsx
-${kit.code}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${THEME_SWITCH}` : ""}
+${kit.code}${drawing ? `\n\n${drawing.code}` : ""}${kit.modes === undefined || kit.modes === "dark first" ? `\n\n${THEME_SWITCH}` : ""}
 \`\`\`
 ${STYLE_BAN}
 </design_kit>`;
