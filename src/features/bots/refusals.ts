@@ -10,6 +10,7 @@ export const BOT_REFUSALS = {
   bots_off: "Bots are turned off.",
   bot_disabled: "This bot is switched off.",
   schedule_off: "This bot's schedule is switched off.",
+  handoff_not_allowed: "The first bot may no longer hand work to this bot.",
   other_project: "Bots can only hand work to bots in the same project.",
   depth_limit: `Bots can hand work on at most ${MAX_BOT_DEPTH} times in a row.`,
   chain_limit: `A chain of bots can have at most ${MAX_RUNS_PER_CHAIN} runs.`,
@@ -18,6 +19,14 @@ export const BOT_REFUSALS = {
   project_busy: "This project already has a run in progress.",
   daily_runs: `This bot has already run ${MAX_RUNS_PER_BOT_PER_DAY} times today.`,
   daily_credits: "Another run could take this bot over its daily credit limit.",
+} as const;
+
+/** Why a hand-off started nothing, when `admitBotRun` wasn't what refused it. */
+export const HANDOFF_ENDS = {
+  incomplete: "Nothing was handed over, because this run didn't complete.",
+  stopped: "This hand-off was stopped before the next bot started.",
+  deleted: "The next bot was deleted.",
+  unstarted: "Codenaya couldn't start the next bot.",
 } as const;
 
 export type BotRefusal = keyof typeof BOT_REFUSALS;

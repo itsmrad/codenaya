@@ -43,13 +43,15 @@ export const SCHEDULE_READ_SIZE = 200;
 
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
+export const HANDOFF_BRIEF_MAX_LENGTH = 2_000;
 export const DEDUPE_KEY_MAX_LENGTH = 200;
 export const RUN_ERROR_MAX_LENGTH = 500;
 
 /**
  * The agent tools a bot may be given, by name: reading, searching and editing
  * the project's files. Anything else is refused, so a new agent tool stays
- * out of bots until it is added here. Skills and connections are picked separately.
+ * out of bots until it is added here. Skills, connections and the bots it may
+ * hand work to are picked separately.
  */
 export const BOT_TOOLS: ReadonlySet<string> = new Set([
   "listFiles",
