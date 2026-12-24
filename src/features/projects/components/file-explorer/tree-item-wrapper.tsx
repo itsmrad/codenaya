@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { useMutation } from "convex/react";
 import { LockIcon, MoreHorizontalIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -17,7 +16,6 @@ import {
 
 import { entryFocusKey, useExplorerFocusTarget } from "./focus";
 import { getItemPadding } from "./constants";
-import { isTouchPointer, LONG_PRESS_MS, movedPastSlop } from "./long-press";
 import { api } from "../../../../../convex/_generated/api";
 import { Doc } from "../../../../../convex/_generated/dataModel";
 
@@ -58,24 +56,12 @@ export const TreeItemWrapper = ({
   onCreateFolder?: () => void;
 }) => {
   const rowRef = useExplorerFocusTarget(item._id);
-  const press = useRef<{
-    timer: ReturnType<typeof setTimeout>;
-    x: number;
-    y: number;
-  } | null>(null);
-  const skipClick = useRef(false);
   const setLocked = useMutation(api.files.setLocked);
   // #307: locks stop AI edits only; the user can still edit by hand.
   const toggleLock = () =>
     setLocked({ id: item._id, locked: !item.locked }).catch((error) =>
       toast.error(convexErrorMessage(error, "Couldn't change the lock")),
     );
-
-  const clearPress = () => {
-    if (!press.current) return;
-    clearTimeout(press.current.timer);
-    press.current = null;
-  };
 
   return (
     <ContextMenu>
@@ -84,13 +70,7 @@ export const TreeItemWrapper = ({
           <button
             ref={rowRef}
             data-explorer-entry={isOptimisticFileId(item._id) ? undefined : entryFocusKey(item.parentId, item.name)}
-            onClick={() => {
-              if (skipClick.current) {
-                skipClick.current = false;
-                return;
-              }
-              onClick?.();
-            }}
+            onClick={onClick}
             onDoubleClick={onDoubleClick}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -98,26 +78,6 @@ export const TreeItemWrapper = ({
                 onRename?.();
               }
             }}
-            onPointerDown={(e) => {
-              if (!isTouchPointer(e.pointerType) || e.button !== 0) return;
-              clearPress();
-              const { clientX: x, clientY: y, currentTarget } = e;
-              press.current = {
-                x,
-                y,
-                timer: setTimeout(() => {
-                  press.current = null;
-                  skipClick.current = true;
-                  openMenuAt(currentTarget, x, y);
-                }, LONG_PRESS_MS),
-              };
-            }}
-            onPointerMove={(e) => {
-              if (!press.current) return;
-              if (movedPastSlop(press.current, { x: e.clientX, y: e.clientY })) clearPress();
-            }}
-            onPointerUp={clearPress}
-            onPointerCancel={clearPress}
             className={cn(
               "group flex min-w-0 flex-1 items-center gap-1 w-full h-5.5 hover:bg-accent/30 outline-none focus:ring-1 focus:ring-inset focus:ring-ring pointer-coarse:h-11",
               isActive && "bg-accent/30",
@@ -160,13 +120,13 @@ export const TreeItemWrapper = ({
               onClick={onCreateFile}
               className="text-sm pointer-coarse:min-h-11"
             >
-              New file...
+              New File...
             </ContextMenuItem>
             <ContextMenuItem
               onClick={onCreateFolder}
               className="text-sm pointer-coarse:min-h-11"
             >
-              New folder...
+              New Folder...
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>
