@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { writeProjectFiles, type WrittenFiles } from "./sync-files";
+import { createContainerSync, type WrittenFiles } from "./sync-files";
 
 const disk = new Map<string, string>();
 const fs = {
@@ -10,14 +10,16 @@ const fs = {
   writeFile: vi.fn(async (path: string, content: string) => void disk.set(path, content)),
 };
 let written: WrittenFiles;
+let container: ReturnType<typeof createContainerSync>;
 const sync = (files: Record<string, string>) =>
-  writeProjectFiles(fs as never, Object.entries(files).map(([path, content]) => ({ path, content })), written);
+  container.writeText(fs as never, Object.entries(files).map(([path, content]) => ({ path, content })));
 
 beforeEach(async () => {
   vi.clearAllMocks();
   disk.clear();
   disk.set("node_modules/x/index.js", "dependency");
   written = new Map();
+  container = createContainerSync(written);
   await sync({ "App.tsx": "app", "lib/old.ts": "old" });
 });
 
@@ -56,8 +58,10 @@ describe("WebContainer file sync", () => {
 
 describe("WebContainer binaries", () => {
   const download = vi.fn(async () => new Response("png"));
-  const syncWith = (content: string, ...binaries: { path: string; url: string }[]) =>
-    writeProjectFiles(fs as never, [{ path: "App.tsx", content }], written, binaries);
+  const syncWith = async (content: string, ...binaries: { path: string; url: string }[]) => {
+    await container.writeText(fs as never, [{ path: "App.tsx", content }], binaries);
+    await container.copyPictures(fs as never);
+  };
   const logo = { path: "logo.png", url: "https://blob/1" };
 
   beforeEach(() => {
@@ -90,5 +94,33 @@ describe("WebContainer binaries", () => {
     expect(disk.has("logo.png")).toBe(false);
     await syncWith("one", logo);
     expect(disk.has("logo.png")).toBe(true);
+  });
+
+  it("writes text while a picture downloads, and drops a picture that text replaced meanwhile", async () => {
+    let finish!: (response: Response) => void;
+    download.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const copying = syncWith("one", logo);
+    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+
+    await sync({ "App.tsx": "two", "logo.png": "text now" });
+    expect(disk.get("App.tsx")).toBe("two");
+    finish(new Response("png"));
+    await copying;
+    expect(disk.get("logo.png")).toBe("text now");
+  });
+
+  it("copies one set at a time, then what later syncs added, in one more round", async () => {
+    let finish!: (response: Response) => void;
+    download.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const first = syncWith("one", logo);
+    await vi.waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    const photo = { path: "photo.png", url: "https://blob/3" };
+    const later = [syncWith("two", logo, photo), syncWith("three", logo, photo)];
+    await vi.waitFor(() => expect(disk.get("App.tsx")).toBe("three"));
+    expect(download).toHaveBeenCalledTimes(1);
+    finish(new Response("png"));
+    await Promise.all([first, ...later]);
+    expect(disk.has("logo.png") && disk.has("photo.png")).toBe(true);
+    expect(download).toHaveBeenCalledTimes(2);
   });
 });

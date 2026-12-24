@@ -10,7 +10,7 @@ export const COPY_BINARIES_MS = 60_000;
  */
 export const copyBinaries = async (
   files: { path: string; url: string }[],
-  write: (path: string, data: ArrayBuffer) => Promise<unknown>,
+  write: (path: string, data: ArrayBuffer, url: string) => Promise<unknown>,
 ): Promise<string[]> => {
   const signal = AbortSignal.timeout(COPY_BINARIES_MS);
   const written: string[] = [];
@@ -19,7 +19,7 @@ export const copyBinaries = async (
       try {
         const response = await fetch(url, { signal });
         if (!response.ok) return;
-        await write(path, await response.arrayBuffer());
+        await write(path, await response.arrayBuffer(), url);
         written.push(path);
       } catch {
         // Not in the result, so the caller tries it again.
