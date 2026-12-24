@@ -87,7 +87,7 @@ import {
   readPreviewMessage,
 } from "@/features/sandbox-preview/utils/preview-bridge";
 import { hookReloadDelay, isHookError } from "@/features/sandbox-preview/utils/hook-reload";
-import { needsRunEndReload } from "@/features/sandbox-preview/utils/run-end-reload";
+import { RUN_END_RELOAD_LIMIT_MS, needsRunEndReload } from "@/features/sandbox-preview/utils/run-end-reload";
 import {
   TRANSIENT_ERROR_IDLE_MS,
   transientErrorCover,
@@ -391,6 +391,25 @@ export const PreviewView = ({
   // A compile error is usually why the app also throws, so it goes first.
   const buildError = activeEngine === "sandbox" ? sandbox.appError : null;
   const appError = buildError ?? runtimeError;
+
+  // A run's half-written files break the app, so its errors wait: when the run ends, however it
+  // ends, the page loads once more against the finished files, and only what is reported then counts.
+  // Set while rendering, so no error shows between the run's end and that reload.
+  const runActive = Boolean(activeRun);
+  const [seenRun, setSeenRun] = useState<{ run: NonNullable<typeof activeRun>; files: typeof files } | null>(null);
+  const [pendingRunReload, setPendingRunReload] = useState(false);
+  if (activeRun && (seenRun?.run !== activeRun || (!seenRun.files && files))) {
+    // The files as the run found them.
+    setSeenRun({ run: activeRun, files: seenRun?.files ?? files });
+  }
+  if (activeRun === null && seenRun) {
+    setSeenRun(null);
+    // Still booting: the startup refresh covers it.
+    if (status === "running" && previewUrl && needsRunEndReload(seenRun.files !== files, seenRun.run.steps)) setPendingRunReload(true);
+  }
+  if (pendingRunReload && (runActive || status === "error")) setPendingRunReload(false);
+  // Still loading counts as running, so a run's errors never flash.
+  const settling = activeRun !== null || pendingRunReload;
   const { serviceFailed, recovering: recoveringEsbuild } = useEsbuildRecovery({
     sandboxId: activeEngine === "sandbox" && status === "running" ? sandbox.sandboxId : null,
     framework,
@@ -445,19 +464,17 @@ export const PreviewView = ({
   const canFix = appErrorId !== null && !serviceFailed && attempts < MAX_FIX_ATTEMPTS;
   usePublishPreviewErrors(
     // One: the banner and its fix carry only the error shown (build first).
-    previewUrl && appError ? 1 : 0,
-    canFix ? fixAppError : null,
+    previewUrl && appError && !settling ? 1 : 0,
+    canFix && !settling ? fixAppError : null,
   );
   // A failed npm install stops the boot, so its error shows over the start error.
   const appStartFailed = status === "error" && isAppStartFailure(errorKind, error);
   const shownError = bannerError(appError, {
     dismissedId: dismissedErrorId,
     previewReady: Boolean(previewUrl) || appStartFailed,
-    // Still loading counts as running, so a first build's errors never flash.
-    firstBuildRunning: firstBuild && activeRun !== null,
+    settling,
   });
 
-  const runActive = Boolean(activeRun);
   const coverRunActive = activeEngine === "sandbox" && runActive;
   const hasAppError = appError !== null;
   const [transientCover, setTransientCover] = useState<TransientErrorCover>(null);
@@ -517,8 +534,6 @@ export const PreviewView = ({
         error={shownError}
         attempts={attempts}
         autoFixed={autoFixedIds.includes(appErrorId)}
-        // Still loading counts as working: a fix can't start mid-run.
-        agentWorking={activeRun !== null}
         chatBlock={chatBlock}
         onFix={fixAppError}
         onShowLogs={() => {
@@ -534,26 +549,17 @@ export const PreviewView = ({
   // may have fixed a failed install: the stopped sandbox can't take the edit.
   const wasFirstBuild = useRef(firstBuild);
   const wasRunActive = useRef(runActive);
-  const previousRun = useRef(activeRun);
-  const [pendingRunReload, setPendingRunReload] = useState(false);
-  if (pendingRunReload && (runActive || status === "error")) setPendingRunReload(false);
   useEffect(() => {
     const firstBuildEnded = wasFirstBuild.current && !firstBuild;
-    const endedRun = activeRun === null ? previousRun.current : null;
     const fixRunEnded = wasRunActive.current && !runActive && appStartFailed && buildError;
     if (status === "error" && (firstBuildEnded || fixRunEnded)) restart();
     // Reload once against the finished files: HMR may have missed a write (#561), and a
     // runtime error may be from mid-build HMR (#486), reported again if real, before the auto-fix.
     // Still booting: the startup refresh covers it.
-    else if (
-      (firstBuildEnded || endedRun) &&
-      needsRunEndReload(firstBuildEnded, endedRun?.steps ?? []) &&
-      status === "running" && previewUrl
-    ) setPendingRunReload(true);
-    if (activeRun !== undefined) previousRun.current = activeRun;
+    else if (firstBuildEnded && status === "running" && previewUrl) setPendingRunReload(true);
     wasFirstBuild.current = firstBuild;
     wasRunActive.current = runActive;
-  }, [firstBuild, runActive, activeRun, appStartFailed, buildError, previewUrl, status, restart]);
+  }, [firstBuild, runActive, appStartFailed, buildError, previewUrl, status, restart]);
 
   useEffect(() => {
     if (!pendingRunReload || runActive || status === "error") return;
@@ -567,6 +573,12 @@ export const PreviewView = ({
     }, 1000);
     return () => clearTimeout(timer);
   }, [pendingRunReload, runActive, status, previewUrl, activeEngine, sandbox.syncedFiles, files]);
+  // Files that never arrive must not hide the app's errors for good.
+  useEffect(() => {
+    if (!pendingRunReload) return;
+    const timer = setTimeout(() => setPendingRunReload(false), RUN_END_RELOAD_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [pendingRunReload]);
 
   // A frame that loads again may be showing the provider's own page for a sandbox that is gone.
   const loadedUrlRef = useRef<typeof previewUrl>(null);
@@ -647,7 +659,9 @@ export const PreviewView = ({
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
   // The app stays mounted underneath, so its bridge still reports errors.
-  const cover = autoFixing && !ended ? <PreviewBuilding projectId={projectId} steps={activeRun?.steps ?? []} fixing /> : building;
+  const cover = autoFixing && !ended ? <PreviewBuilding projectId={projectId} steps={activeRun?.steps ?? []} fixing />
+    // The app the run broke stays out of sight until it has loaded again.
+    : building ?? (pendingRunReload && hasAppError && !ended ? <PreviewBuilding projectId={projectId} steps={[]} /> : null);
   // Config, limit and account failures already say what to do under their own titles.
   const failure =
     error && (errorKind ?? "transient") === "transient"
@@ -961,7 +975,7 @@ export const PreviewView = ({
                   canRestart={activeEngine === "sandbox"}
                   appOrigin={previewTargetOrigin(previewUrl)}
                   // Still loading counts as working, as for the banner's fix.
-                  onAsk={activeRun === null && chatBlock === null ? askAgent : null}
+                  onAsk={!settling && chatBlock === null ? askAgent : null}
                 />
               )}
             </Allotment.Pane>

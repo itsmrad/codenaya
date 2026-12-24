@@ -123,7 +123,7 @@ describe("a run without a policy", () => {
 
     expect(toolNames(body)).toEqual([
       "listFiles", "readFiles", "searchFiles", "writeFiles", "updateFile", "editFile", "createFiles", "createFolder",
-      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "trySetup", "scrapeUrls", "setEnvVarFromRef", "loadSkill",
+      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "trySetup", "scrapeUrls", "setEnvVarFromRef", "requestEnvVar", "loadSkill",
       "supabase__list_tables",
     ]);
     const skills = [skill("seo"), skill("ads")];
@@ -133,7 +133,7 @@ describe("a run without a policy", () => {
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(["Supabase (read-only): supabase__list_tables"], []),
-      envVarsPromptSection(["API_URL"]),
+      envVarsPromptSection(["API_URL"], true),
       buildProjectTreePromptSection(FILES as never),
     ].join(""));
     expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);

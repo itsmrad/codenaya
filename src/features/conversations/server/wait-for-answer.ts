@@ -19,6 +19,8 @@ export interface RunQuestion {
   options: { id: string; label: string }[];
   /** The owner may answer in their own words instead. */
   allowText?: boolean;
+  /** Asks for this environment variable: the owner saves its value with the project's others, and only which option they chose comes back. */
+  envVarName?: string;
 }
 
 /**
@@ -45,11 +47,20 @@ const clip = (text: string, max: number) =>
  *
  * `step` is the workflow's step tooling, as AgentKit passes it to a tool handler.
  */
-export function createWaitForAnswer({ internalKey, messageId }: { internalKey: string; messageId: Id<"messages"> }) {
+export function createWaitForAnswer({ internalKey, messageId, agentTaskId }: {
+  internalKey: string;
+  messageId: Id<"messages">;
+  /** The swarm helper that asks. Its question ends with its task, and is its own even when another asks the same words. */
+  agentTaskId?: Id<"agentTasks">;
+}) {
   const tracker = createInvocationTracker();
 
-  return async (step: unknown, { question, detail, options, allowText }: RunQuestion): Promise<QuestionOutcome> => {
-    const { invocationId } = tracker.next("question", { question, detail, options, allowText });
+  return async (
+    step: unknown,
+    { question, detail, options, allowText, envVarName }: RunQuestion,
+    timeoutMs = ANSWER_TIMEOUT_MS,
+  ): Promise<QuestionOutcome> => {
+    const { invocationId } = tracker.next("question", { question, detail, options, allowText, agentTaskId });
     const runner = toStepRunner(step);
     // Without durable steps the wait would hold one request open for minutes.
     if (!runner) return { state: "unavailable", skippedSleeps: 0 };
@@ -71,10 +82,12 @@ export function createWaitForAnswer({ internalKey, messageId }: { internalKey: s
       create: async ({ expiresAt }) => {
         await convex.mutation(api.runQuestions.create, {
           ...ref,
+          agentTaskId,
           question: clip(question, MAX_QUESTION_LENGTH),
           detail: detail && clip(detail, MAX_QUESTION_DETAIL_LENGTH),
           options,
           allowText,
+          ...(envVarName === undefined ? {} : { envVarName }),
           expiresAt,
         });
         return invocationId;
@@ -96,7 +109,7 @@ export function createWaitForAnswer({ internalKey, messageId }: { internalKey: s
         transport,
         runner: scoped,
         invocationId,
-        timeoutMs: ANSWER_TIMEOUT_MS,
+        timeoutMs,
         providerId: "",
         projectConnectionId: "",
         toolName: "question",

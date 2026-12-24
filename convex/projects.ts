@@ -27,10 +27,11 @@ import {
   validateProjectName,
 } from "../src/features/projects/utils/project-name";
 import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
+import { CREDIT_CAP_ERROR, isCreditCap } from "../src/features/billing/credits";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
 import { validSetup } from "./projectSetup";
-import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator } from "./schema";
+import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator, thinkingEffortValidator } from "./schema";
 import {
   assertCanRemixShared,
   assertShareChecked,
@@ -174,6 +175,41 @@ export const setAskBefore = mutation({
     await getOwnedProject(ctx, args.id, identity.subject);
 
     await ctx.db.patch("projects", args.id, { askBefore: args.askBefore, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Sets the most credits one run may use; absent means no limit. A run under way keeps its own. */
+export const setRunCreditLimit = mutation({
+  args: {
+    id: v.id("projects"),
+    credits: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { id, credits }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, id, identity.subject);
+    if (credits !== undefined && !isCreditCap(credits)) {
+      throw appError("INVALID_ARGUMENT", CREDIT_CAP_ERROR);
+    }
+
+    await ctx.db.patch("projects", id, { runCreditLimit: credits, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Sets how hard the agent thinks; absent means the model's own default. A run under way keeps its own. */
+export const setThinkingEffort = mutation({
+  args: {
+    id: v.id("projects"),
+    effort: v.optional(thinkingEffortValidator),
+  },
+  returns: v.null(),
+  handler: async (ctx, { id, effort }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, id, identity.subject);
+
+    await ctx.db.patch("projects", id, { thinkingEffort: effort, updatedAt: Date.now() });
     return null;
   },
 });
@@ -369,6 +405,8 @@ export const duplicate = mutation({
       instructions: source.instructions,
       theme: source.theme,
       askBefore: source.askBefore,
+      runCreditLimit: source.runCreditLimit,
+      thinkingEffort: source.thinkingEffort,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -444,6 +482,8 @@ export const forkFromCheckpoint = mutation({
       instructions: source.instructions,
       theme: source.theme,
       askBefore: source.askBefore,
+      runCreditLimit: source.runCreditLimit,
+      thinkingEffort: source.thinkingEffort,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });

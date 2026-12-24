@@ -1,6 +1,6 @@
 import { APPROVAL_TIMEOUT_MS } from "@/features/integrations/server/mcp/approval";
 
-The agent changes your files without asking, because every run can be undone. It asks before it changes anything outside the project.
+Unless you [choose otherwise](/docs/modes#decide-how-much-it-asks), the agent changes your files without asking, because every run can be undone. It always asks before a risky action in a connected service.
 
 ## Look at the changes of a run
 
@@ -50,7 +50,13 @@ Comments that you did not send stay in this browser until you sign out. If the l
 
 Before it says that it is done, the agent installs your packages, checks the types, makes the production build and, when it can, opens the first page of the built app. It does not open the app while your preview is running in the same sandbox, or when your project has its own build command. If the page answers with a server error, it repairs that. Where the check has a browser, it does the same for a page that throws an error or stays blank. If the repairs it may make are used up, the reply says so.
 
-Under the reply, **Checked** and **Not checked** say how far the check got this time. It never clicks, fills in a form or opens other pages, so try those yourself.
+Under the reply, **Checked** and **Not checked** say how far the check got this time. It does not cover every form, button and page, so try the rest yourself.
+
+### The agent tries your app
+
+When the agent has built something people use, such as a form, it can try it before it says that it is done. It clicks, types made-up values and looks for a text, starting on the first page. **Checked** then says how many steps worked, and the reply says what it tried. Under the reply is a picture of the app after each try. Click it to see it in full.
+
+One try has at most 8 steps and about 20 seconds, and one run has at most 3 tries. It uses a separate copy of the built app, not your open preview. It needs a browser in that sandbox, and stops when the app goes to another site. The copy can still send data to services that are written into your code.
 
 The check does not get your environment variables. If your project has any, a page that breaks without them is not counted as an error. In that case **Not checked** says that nobody has seen the app open.
 

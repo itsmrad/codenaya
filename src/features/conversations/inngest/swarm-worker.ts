@@ -20,11 +20,12 @@ import {
   SUBORCH_MAX_STEPS, SUBORCH_TIMEOUT_MS, WORKER_MAX_STEPS, WORKER_TIMEOUT_MS,
 } from "../swarm";
 import { selfCheckStep, selfCheckWorker } from "../swarm-sandbox";
-import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
+import { CODING_AGENT_PROMPT_NO_SCAFFOLD, OUT_OF_CREDITS_NOTE, OUT_OF_CREDITS_REPLY, STEP_BUDGET_NOTE, SWARM_ASK_NOTE, SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE } from "./constants";
 import { directionSection } from "../design-style";
 import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { splitSuggestions } from "../suggestions";
-import { runCreditLimit } from "./lib/run-credit-limit";
+import { createRunCap } from "./lib/run-cap";
+import { runCreditLimit as readCreditLimit } from "./lib/run-credit-limit";
 import { createEmptyReplies } from "./lib/empty-reply";
 import { decodeJsonArgs, decodeToolCalls } from "./lib/json-args";
 import { guardOwnedPaths } from "./lib/ownership-guard";
@@ -32,6 +33,7 @@ import { hitOutputLimit, markCutOffCalls, refuseCutOffCalls } from "./lib/output
 import { SUPERVISED_WORKER_NOTE } from "./lib/supervise";
 import { trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
+import { createAskUserTool, WORK_AFTER_ANSWER_MS } from "./tools/ask-user-helper";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 import { createDeleteFilesTool } from "./tools/delete-files";
 import { createEditFileTool } from "./tools/edit-file";
@@ -61,6 +63,8 @@ export interface SwarmWorkerEvent {
   projectGuidance?: string;
   /** The owner is asked before files are deleted, which only the orchestrator can do: this task can't delete. */
   supervised?: boolean;
+  /** The most credits the whole run may use, this task and its siblings included; absent without a limit. */
+  runCreditLimit?: number;
   /** 1 for the orchestrator's tasks (the default), 2 for a sub-orchestrator's. */
   depth?: number;
 }
@@ -116,7 +120,7 @@ export const swarmWorker = inngest.createFunction(
     },
   },
   async ({ event, step, runId, attempt }): Promise<SwarmWorkerResult> => {
-    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, design, siblingOwnedPaths, originalPrompt, projectGuidance = "", supervised, depth = 1 } = event.data as SwarmWorkerEvent;
+    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, design, siblingOwnedPaths, originalPrompt, projectGuidance = "", supervised, runCreditLimit, depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
@@ -152,7 +156,7 @@ export const swarmWorker = inngest.createFunction(
     }
     // Model closures can hold decrypted BYOK keys: resolve in the body, never in a step.
     // The task's own model, picked when it was created: a later plan or default change can't swap it.
-    const runModel = await resolveRunModel({ internalKey, projectId, choice: admission?.runModel ?? model }, [task.modelId])
+    const runModel = await resolveRunModel({ internalKey, projectId, choice: { ...(admission?.runModel ?? model), effort: model.effort } }, [task.modelId])
       .catch((error: unknown) => {
         // A refused model or key is final: a retry would get the same answer.
         if (error instanceof ModelChoiceError || error instanceof ProviderKeyError) {
@@ -164,8 +168,17 @@ export const swarmWorker = inngest.createFunction(
       keyRefused: attempt > 0 ? runModel.keyRefused : undefined });
     // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
-      runCreditLimit(internalKey, projectId, runModel.metering.source));
-    const outOfCredits = () => !admission?.continuation && creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit;
+      readCreditLimit(internalKey, projectId, runModel.metering.source));
+    const runCap = createRunCap({ internalKey, messageId: parentMessageId, source: runModel.metering.source, limit: runCreditLimit });
+    if (runCap.limit) runCap.note(await step.run("read-run-credits", runCap.read));
+    if (runCap.reached()) {
+      const summary = `Unfinished: ${runCap.texts.reply}`;
+      await step.run("finish-worker", () => convex.mutation(api.agentTasks.finishTask, { internalKey, agentTaskId, status: "done", summary }));
+      return { status: "unfinished", summary, writtenPaths: [] };
+    }
+    const capReached = () => runCap.reached(creditsForCost(usage.costUsd));
+    const outOfCredits = () => capReached() ||
+      (!admission?.continuation && creditLimit !== null && creditsForCost(usage.costUsd) >= creditLimit);
     let creditStopped = false;
     if (runModel.checkKey) {
       const { rejected } = await step.run("check-worker-key", runModel.checkKey);
@@ -201,7 +214,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + (supervised ? SUPERVISED_WORKER_NOTE : "") + projectGuidance, tree, planOverview, directionSection(design),
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + SWARM_ASK_NOTE + (supervised ? SUPERVISED_WORKER_NOTE : "") + projectGuidance, tree, planOverview, directionSection(design),
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);
@@ -227,7 +240,7 @@ export const swarmWorker = inngest.createFunction(
       usage.costUsd += runModel.metering.coding ? costUsd(runModel.metering.coding, tokens) : 0;
       if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
       const totals = { ...usage };
-      await step.run(id, async () => {
+      runCap.note(await step.run(id, async () => {
         try {
           await convex.mutation(api.credits.recordRunUsage, {
             internalKey, messageId: parentMessageId, agentTaskId, source: runModel.metering.source,
@@ -236,10 +249,19 @@ export const swarmWorker = inngest.createFunction(
         } catch (error) {
           console.error("[credits] failed to record worker usage", error);
         }
-      });
+        return await runCap.read();
+      }));
     };
     // Rebuilt on replay with the memoized invoke results, like `recorded`.
     const childWrites: string[] = [];
+    // step.invoke's timeout runs from this event; read only inside a memoized step.
+    const invokedAt = event.ts ?? Date.now();
+    const timeoutMs = depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS;
+    const askUser = createAskUserTool({
+      internalKey, messageId: parentMessageId, agentTaskId, title: task.title, invokedAt, timeoutMs, addSteps: gate.addSteps,
+      // A lead still has its own workers to run.
+      ...(subOrchestrator ? { keepMs: CHILD_WORKER_TIMEOUT_MS + WORK_AFTER_ANSWER_MS } : {}),
+    });
     const agentOptions: Parameters<typeof createAgent>[0] = {
       name: "swarm-worker",
       system: `${sharedSystem}## Your task: ${task.title}\nOwned paths: ${task.ownedPaths.join(", ")}`,
@@ -250,13 +272,14 @@ export const swarmWorker = inngest.createFunction(
           .map(guardOwnedPaths(task.ownedPaths)),
         ...(subOrchestrator ? [createDelegateTasksTool({
           internalKey, projectId, messageId: parentMessageId, ownerId, model, originalPrompt, projectGuidance, supervised,
-          parent: { taskId: task.taskId, agentTaskId, ownedPaths: task.ownedPaths, depth }, writtenPaths: childWrites,
+          parent: { taskId: task.taskId, agentTaskId, ownedPaths: task.ownedPaths, depth }, writtenPaths: childWrites, runCap,
         })] : []),
+        askUser.tool,
       ].map(refuseCutOffCalls).map(decodeJsonArgs),
       lifecycle: {
         onStart: async ({ agent, prompt, history }) => {
           await recordSteps("worker-turn-start", []);
-          const note = agent.name === SUMMARY_AGENT_NAME ? [{ type: "text" as const, role: "user" as const, content: creditStopped ? OUT_OF_CREDITS_NOTE : STEP_BUDGET_NOTE }] : [];
+          const note = agent.name === SUMMARY_AGENT_NAME ? [{ type: "text" as const, role: "user" as const, content: creditStopped ? (capReached() ? runCap.texts.note : OUT_OF_CREDITS_NOTE) : STEP_BUDGET_NOTE }] : [];
           const fix = staticFixNote ? [{ type: "text" as const, role: "user" as const, content: staticFixNote }] : [];
           staticFixNote = "";
           return { prompt, history: [...trimFileHistory(history ?? []), ...note, ...fix], stop: false };
@@ -381,14 +404,13 @@ export const swarmWorker = inngest.createFunction(
     const noAnswer = emptyReplies.gaveUp && !creditStopped;
     let reply = splitSuggestions(raw).content || (noAnswer ? NO_ANSWER_MESSAGE : "The worker finished without a summary.");
     if (repairNeeds && !/^NEEDS:/m.test(reply)) reply += `\n${repairNeeds}`;
+    if (askUser.report()) reply += `\n\n${askUser.report()}`;
     const repairBudget = new AbortController();
     if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
     let repairTurn = 0;
     const check = refused ? null : await gate.run(() => selfCheckWorker({
       step, internalKey, projectId, messageId: parentMessageId, agentTaskId, ownedPaths: task.ownedPaths,
-      // step.invoke's timeout runs from this event; read only inside a memoized step.
-      invokedAt: event.ts ?? Date.now(),
-      timeoutMs: depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
+      invokedAt, timeoutMs,
       model: codingModel, supervised, onEvent: (event) => recordSteps("worker-self-check", [selfCheckStep(event, Date.now())]),
       signal: AbortSignal.any([repairBudget.signal, gate.signal]),
       onResponse: async (raw) => {
@@ -403,7 +425,7 @@ export const swarmWorker = inngest.createFunction(
     refused = gate.refusal();
     if (refused) unfinished = true;
     // Stored as done: what it wrote is real; the orchestrator reads the prefix.
-    const summary = refused ? `Unfinished: ${refused}` : noAnswer ? `Unfinished: ${reply}` : creditStopped ? `${OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
+    const summary = refused ? `Unfinished: ${refused}` : noAnswer ? `Unfinished: ${reply}` : creditStopped ? `${capReached() ? runCap.texts.reply : OUT_OF_CREDITS_REPLY}\n\n${reply}` : unfinished ? `Unfinished (step or cost cap): ${reply}` : reply;
     lastHeartbeat.delete(agentTaskId);
     await step.run("finish-worker", () => convex.mutation(api.agentTasks.finishTask, {
       internalKey, agentTaskId, status: "done", summary, selfCheck: check?.selfCheck,

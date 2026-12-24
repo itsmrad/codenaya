@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
+import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { judgeOpenedApp, openApp, parseProbe } from "./open-app";
-import { BROWSER_SOURCE } from "./open-app-script";
+import { type TryStep, judgeOpenedApp, openApp, parseProbe, reportTriedSteps } from "./open-app";
+import { BROWSER_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import type { Sandbox } from "./provider/types";
 
 const page = (extra: object = {}) => ({ exceptions: [], failedAssets: [], visible: true, ...extra });
@@ -166,6 +167,114 @@ describe("the browser script", () => {
   });
 });
 
+const ADD: TryStep[] = [
+  { action: "type", target: "New task", text: "Buy milk" },
+  { action: "click", target: "Add" },
+  { action: "look", target: "Buy milk" },
+];
+
+describe("reportTriedSteps", () => {
+  it("says for each step what came of it, and what the page threw", () => {
+    const report = reportTriedSteps(ADD, {
+      status: 200, tried: [{}, { problem: "missing", saw: "Create | Cancel" }],
+      thrown: [
+        { text: "TypeError: x is not a function", url: `${ORIGIN}/a.js` },
+        { text: "tag broke", url: "https://tags.example/tag.js" },
+      ],
+    });
+    expect(report).toEqual({
+      worked: 1, total: 3,
+      report: [
+        '1. type "New task": worked',
+        '2. click "Add": DID NOT WORK, not found on the page (on the page: Create | Cancel)',
+        '3. look "Buy milk": not tried',
+        "The page threw an error during the steps: TypeError: x is not a function",
+      ].join("\n"),
+    });
+  });
+
+  it("says nothing when no step was tried", () => expect(reportTriedSteps(ADD, { status: 200 })).toBeUndefined());
+});
+
+describe("the steps script", () => {
+  type Ready = { problem?: string; saw?: string; x?: number; y?: number };
+  const source = (name: string, ...globals: string[]) => new Function(...globals, `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}; return ${name};`);
+
+  /** `prepareStep` on a page of ours. Nothing is laid out here, so every element not marked `hidden` gets a box. */
+  const prepare = (html: string, step: TryStep, { origin = ORIGIN, onTop }: { origin?: string; onTop?: string } = {}) => {
+    const window = new Window({ url: `${ORIGIN}/` });
+    window.document.body.innerHTML = html;
+    window.Element.prototype.getBoundingClientRect = function (this: { hasAttribute: (name: string) => boolean }) {
+      const size = this.hasAttribute("hidden") ? 0 : 20;
+      return { left: 10, top: 10, width: size, height: size } as never;
+    };
+    window.Element.prototype.scrollIntoView = () => {};
+    Object.assign(window.document, { elementFromPoint: () => (onTop ? window.document.querySelector(onTop) : null) });
+    const run = source("prepareStep", "location", "document", "getComputedStyle")(
+      window.location, window.document, window.getComputedStyle.bind(window),
+    ) as (origin: string, step: TryStep) => Ready;
+    return { ready: run(origin, step), focused: window.document.activeElement?.id };
+  };
+
+  it("finds a control by the words a visitor reads, the exact ones first", () => {
+    for (const html of [
+      "<button>Add  to list</button>", '<button aria-label="Add to list"><svg></svg></button>', '<input type="submit" value="Add to list">',
+      '<a href="/x"><img alt="Add to list"></a>', "<button>Please add to list now</button>",
+    ]) {
+      expect(prepare(html, { action: "click", target: "add to list" }).ready).toEqual({ x: 20, y: 20 });
+    }
+    const exact = '<button id="a">Add all</button><button id="b">Add</button>';
+    expect(prepare(exact, { action: "click", target: "Add" }, { onTop: "#b" }).ready).toEqual({ x: 20, y: 20 });
+  });
+
+  it("focuses the field to type in, by its label or placeholder", () => {
+    const html = '<label for="n">Name</label><input id="n"><textarea id="m" placeholder="Your message"></textarea>';
+    expect(prepare(html, { action: "type", target: "Name" })).toEqual({ ready: {}, focused: "n" });
+    expect(prepare(html, { action: "type", target: "Your message" })).toEqual({ ready: {}, focused: "m" });
+  });
+
+  it("says why a step can't be done", () => {
+    const click: TryStep = { action: "click", target: "Save" };
+    expect(prepare("<button>Send</button><button hidden>Save</button>", click).ready).toEqual({ problem: "missing", saw: "Send" });
+    expect(prepare("<button disabled>Save</button>", click).ready).toEqual({ problem: "disabled" });
+    expect(prepare('<button>Save</button><div id="dialog"></div>', click, { onTop: "#dialog" }).ready).toEqual({ problem: "covered" });
+    expect(prepare("<button>Save</button>", click, { origin: "https://other.example" }).ready).toEqual({ problem: "left" });
+  });
+
+  it("looks for a text on the page", () => {
+    expect(prepare("<p>Saved 2 tasks</p>", { action: "look", target: "saved" }).ready).toEqual({ saw: "Saved 2 tasks" });
+    expect(prepare("<p>Nothing yet</p>", { action: "look", target: "saved" }).ready).toEqual({ problem: "missing", saw: "Nothing yet" });
+  });
+
+  /** `trySteps` against a page that gives these answers, the last one again and again. */
+  const tryThem = async (steps: TryStep[], answers: unknown[]) => {
+    const calls: Array<[method: string, params: Record<string, unknown>]> = [];
+    const send = async (method: string, params: Record<string, unknown>) => {
+      if (method !== "Runtime.evaluate") calls.push([method, params]);
+      return { result: { value: answers.length > 1 ? answers.shift() : answers[0] } };
+    };
+    const tried: object[] = [];
+    await source("trySteps")()(send, ORIGIN, steps, tried, { waitMs: 300, settleMs: 0 });
+    return { tried, calls };
+  };
+
+  it("types and clicks with real input events, and waits for what is not there yet", async () => {
+    const { tried, calls } = await tryThem(ADD, [{}, true, { problem: "disabled" }, { x: 5, y: 6 }, { saw: "x".repeat(900) }]);
+    expect(tried).toEqual([{}, {}, { saw: "x".repeat(400) }]);
+    expect(calls.map(([method, params]) => [method, params.type ?? params.text])).toEqual([
+      ["Input.insertText", "Buy milk"],
+      ["Input.dispatchMouseEvent", "mouseMoved"], ["Input.dispatchMouseEvent", "mousePressed"], ["Input.dispatchMouseEvent", "mouseReleased"],
+    ]);
+    expect(calls[2][1]).toMatchObject({ x: 5, y: 6, button: "left", clickCount: 1 });
+  });
+
+  it("stops at the first step that does not work", async () => {
+    expect((await tryThem(ADD, [{}, false])).tried).toEqual([{ problem: "refused" }]);
+    expect((await tryThem(ADD, [{ problem: "missing", saw: "Send" }])).tried).toEqual([{ problem: "missing", saw: "Send" }]);
+    expect((await tryThem(ADD, [undefined])).tried).toEqual([{ problem: "unanswered" }]);
+  });
+});
+
 /** Runs the real script in this machine's Node, with stand-ins for npx and the browser. */
 describe("openApp", () => {
   let dir: string;
@@ -179,14 +288,15 @@ describe("openApp", () => {
     console.error("server says hello");
     require("node:http").createServer((request, response) => { response.statusCode = ${status}; response.end("hi"); })
       .listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1");`);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
   /** A browser whose page shows `visible` and throws `error`. */
-  const browser = (visible: boolean, error?: string) => executable("chromium", `
+  const browser = (visible: boolean, error?: string, picture = JPEG) => executable("chromium", `
     const fs = require("node:fs");
     fs.writeFileSync("browser.pid", String(process.pid));
     const say = (message) => fs.writeSync(4, JSON.stringify(message) + "\\0");
     require("node:fs").createReadStream(null, { fd: 3 }).on("data", (chunk) => {
       for (const { id, method } of chunk.toString().split("\\0").filter(Boolean).map((text) => JSON.parse(text))) {
-        say({ id, result: { targetId: "t", sessionId: "s", result: { value: ${visible} } } });
+        say({ id, result: { targetId: "t", sessionId: "s", result: { value: ${visible} }, data: ${JSON.stringify(picture.toString("base64"))} } });
         if (method !== "Page.navigate") continue;
         const text = ${JSON.stringify(error ?? "")};
         if (text) say({ method: "Runtime.exceptionThrown", sessionId: "s", params: { exceptionDetails: { exceptionId: 1, text, exception: { description: text } } } });
@@ -194,8 +304,9 @@ describe("openApp", () => {
       }
     });`);
   const run = vi.fn();
-  const open = (timeLeftMs = 60_000) =>
-    openApp({ id: "sbx", run } as unknown as Sandbox, dir, { framework: "vite", hasEnvVars: false, timeLeftMs });
+  const readFile = vi.fn(async (path: string) => new Uint8Array(readFileSync(path)));
+  const open = (timeLeftMs = 60_000, steps?: TryStep[]) =>
+    openApp({ id: "sbx", run, readFile } as unknown as Sandbox, dir, { framework: "vite", hasEnvVars: false, timeLeftMs, steps });
   const isAlive = (name: string) => {
     try {
       process.kill(Number(readFileSync(join(dir, name), "utf8")), 0);
@@ -236,6 +347,33 @@ describe("openApp", () => {
     expect(await open()).toEqual({
       opened: null, failed: true, reason: "The first page throws an error while it loads.", details: "TypeError: items.map is not a function",
     });
+  });
+
+  it("tries the steps on a page that opened, and only there", { timeout: 30_000 }, async () => {
+    serves(200);
+    // This stand-in answers every question about the page with `true`: no problem, nowhere to click.
+    browser(true);
+    expect(await open(60_000, ADD.slice(0, 1))).toMatchObject({
+      opened: "browser", failed: false, tried: { worked: 1, total: 1, report: '1. type "New task": worked' },
+    });
+    browser(false);
+    expect((await open(60_000, ADD)).tried).toBeUndefined();
+  });
+
+  it("brings back a picture of the page after the steps, if it is one", { timeout: 30_000 }, async () => {
+    serves(200);
+    browser(true);
+    expect((await open(60_000, ADD.slice(0, 1))).tried?.picture).toEqual(new Uint8Array(JPEG));
+    browser(true, undefined, Buffer.from("<svg>"));
+    const { tried } = await open(60_000, ADD.slice(0, 1));
+    expect(tried).toMatchObject({ worked: 1 });
+    expect(tried).not.toHaveProperty("picture");
+  });
+
+  it("gives the steps time of their own", async () => {
+    run.mockResolvedValue({ exitCode: 0, stdout: '{"status":200}', stderr: "" });
+    await open(120_000, ADD);
+    expect(run).toHaveBeenCalledWith(expect.stringContaining('"budgetMs":50000'), expect.objectContaining({ timeoutMs: 55_000 }));
   });
 
   it("fails on a server error with the server's own output", { timeout: 30_000 }, async () => {

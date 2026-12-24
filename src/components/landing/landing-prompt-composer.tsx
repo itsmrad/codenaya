@@ -7,6 +7,8 @@ import type { ProjectFramework } from "@/features/projects/utils/project-framewo
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
 import type { DesignKitName } from "@/features/conversations/design-kits";
 import { PromptComposer } from "@/features/projects/components/prompt-composer";
+import { useLinkedPrompt } from "@/features/projects/hooks/use-linked-prompt";
+import { takePendingLinkedPrompt } from "@/features/projects/utils/linked-prompt";
 import { savePendingPrompt } from "@/features/projects/utils/pending-prompt";
 import { HideOnError } from "./community-strip";
 import { LandingModelPicker } from "./landing-model-picker";
@@ -28,8 +30,11 @@ export const LandingPromptComposer = ({
   restrictFree?: boolean;
 }) => {
   const router = useRouter();
+  const [linkedPrompt] = useLinkedPrompt(false);
 
   const handleSubmit = async (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => {
+    // Started here, so the dashboard must not fill it in as well.
+    takePendingLinkedPrompt();
     savePendingPrompt(prompt, mode === "build" ? undefined : mode, framework, designKit);
     router.push(SIGN_IN_URL);
     return true;
@@ -37,6 +42,8 @@ export const LandingPromptComposer = ({
 
   return (
     <PromptComposer
+      key={linkedPrompt}
+      initialPrompt={linkedPrompt}
       onSubmit={handleSubmit}
       showModelSelect={false}
       signedIn={false}

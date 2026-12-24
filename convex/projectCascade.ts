@@ -245,6 +245,12 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "botRuns", botRuns)) return false;
 
+  const chatWaits = await ctx.db
+    .query("chatWaits")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatWaits", chatWaits)) return false;
+
   const { rows: botEvents } = await readBatch(ctx.db
     .query("botEvents")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
@@ -271,6 +277,13 @@ export async function deleteProjectBatch(
     .query("messages")
     .withIndex("by_project_status", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "messages", messages)) return false;
+
+  // After the messages, whose runs read their goal.
+  const goals = await ctx.db
+    .query("chatGoals")
+    .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "chatGoals", goals)) return false;
 
   // After the messages: a run still going adds a row only while its message exists.
   const { rows: questions } = await readBatch(ctx.db

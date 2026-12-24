@@ -1,3 +1,4 @@
+import { MAX_DOCUMENTS, MAX_DOCUMENT_CHARS } from "@/features/conversations/attached-documents";
 import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
 import { MAX_SELECTED_ELEMENTS } from "@/features/conversations/selected-elements";
 import { DICTATION_MAX_MS } from "@/lib/dictation-recorder";
@@ -6,7 +7,7 @@ Show the agent what you mean instead of describing it, or speak instead of typin
 
 ## Attach images
 
-Press **Attach images** in the chat, drop pictures on the message box or paste them from the clipboard.
+Press **Attach files** in the chat, drop pictures on the message box or paste them from the clipboard.
 
 - Up to {MAX_CHAT_IMAGES} images per message
 - PNG, JPEG, WebP, GIF, HEIC or AVIF
@@ -22,7 +23,27 @@ A picture shows how something should look. Add one sentence about what to do wit
 Make the pricing section look like this picture. Keep our colours and our text.
 ```
 
-Images work in the chat of a project, not in the box on the dashboard. Create the project first. To use a picture in the app itself, such as a logo, [upload it](/docs/editor#upload-files) to the project's files and name the file in your message.
+Pictures and text files work in the chat of a project, not in the box on the dashboard. Create the project first. To use a picture in the app itself, such as a logo, [upload it](/docs/editor#upload-files) to the project's files and name the file in your message.
+
+### Draw on a picture
+
+1. Press the pencil on an attached picture.
+2. Click a spot or drag a box, then write a note such as "make this bigger". Add as many as you need.
+3. Press **Done**.
+
+The numbered marks are now part of the picture, and your notes are in the message box, where you can still change them. Send when you are ready.
+
+## Attach a text file
+
+Press **Attach files**, or drop the file on the message box, to give the agent a brief, a price list or other text. TXT, Markdown, CSV and JSON files work.
+
+- Up to {MAX_DOCUMENTS} files per message, {MAX_DOCUMENT_CHARS.toLocaleString("en-US")} characters in total
+- Files that hold a key or password are refused, like in the message itself
+- The agent reads the text with your message. The file is not added to the project; ask for that if you want it.
+
+```prompt
+Fill the pricing page with the products from the attached price list.
+```
 
 ## Attach a part of the app
 

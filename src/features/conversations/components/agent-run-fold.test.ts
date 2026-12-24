@@ -7,6 +7,8 @@ import type { AgentStep } from "../agent-steps";
 import { AgentRun } from "./agent-run";
 
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+const chat = vi.hoisted(() => ({ quiet: false }));
+vi.mock("../hooks/use-quiet-chat", () => ({ useQuietChat: () => chat }));
 vi.mock("../hooks/use-reconnecting", () => ({ useReconnecting: () => false }));
 vi.mock("../hooks/use-conversations", async (original) => ({ ...(await original<object>()), useLiveText: () => undefined }));
 
@@ -33,6 +35,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(async () => {
+  chat.quiet = false;
   await act(async () => root.unmount());
   host.remove();
   vi.useRealTimers();
@@ -87,4 +90,23 @@ it("keeps work the user unfolded open when a long run drops its first steps", as
   await click(/^Wrote 1 file/);
   await show("processing", [...steps.slice(1), tool("d", "updateFile", "d.ts")]);
   expect(button(/^Wrote 2 files/).getAttribute("aria-expanded")).toBe("true");
+});
+
+it("leaves finished steps out of a quiet chat, but not what failed or what the user added", async () => {
+  const quiet = (status: "processing" | "completed", shown: AgentStep[]) =>
+    act(async () => root.render(createElement(AgentRun, {
+      steps: shown, status, startedAt: 0, completedAt: 1_000, added: [{ id: "m", at: 2_000, node: "Also this" }],
+    })));
+  chat.quiet = true;
+  await quiet("processing", steps);
+  expect(host.textContent).toContain("Patch failed");
+  expect(host.textContent).not.toMatch(/Wrote 1 file|Read/);
+  expect(button(/^Thinking/)).toBeTruthy();
+
+  await quiet("completed", [steps[0], steps[2]]);
+  expect(host.textContent).toBe("Also this");
+
+  await quiet("completed", steps);
+  expect(button(/^Worked for.*1 error/)).toBeTruthy();
+  expect(host.textContent).not.toContain("c.ts");
 });

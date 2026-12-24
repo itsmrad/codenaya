@@ -87,6 +87,18 @@ export const getRunCredits = query({
   },
 });
 
+/** What a run was charged so far, its helpers included, for the project's limit per run. */
+export const runCreditsForServer = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.number(),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    const project = message && (await ctx.db.get("projects", message.projectId));
+    return project ? ((await creditsOfRun(ctx, messageId, project.ownerId)) ?? 0) : 0;
+  },
+});
+
 /** `userId`'s account, for the send routes' credit check. */
 export const getForServer = query({
   args: { internalKey: v.string(), userId: v.string() },
@@ -279,6 +291,9 @@ async function addRunUsage(
   }
   if (added > 0) {
     await chargeAccount(ctx, project.ownerId, added, now);
+    // A goal's round is counted as it ends (`endGoalRound`). This came later, e.g. the chat's title.
+    const goal = message.goalId && message.status !== "processing" && (await ctx.db.get("chatGoals", message.goalId));
+    if (goal) await ctx.db.patch("chatGoals", goal._id, { creditsUsed: goal.creditsUsed + added });
   }
   // Promo runs cost us too; the user's own key doesn't. shortcut: the run's
   // total includes its title on the utility model, a small overcount.
@@ -443,7 +458,10 @@ export const claimExecution = mutation({
       otherLiveSwarm = active?.status === "processing";
       if (otherLiveSwarm && !grandfathered) return refused("Another swarm is already underway. Let it finish or stop it before starting a new one.");
     }
-    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left);
+    // A goal's round gets at most what is left of the goal's own limit.
+    const goal = message.goalId ? await ctx.db.get("chatGoals", message.goalId) : null;
+    const goalLeft = goal ? Math.max(0, goal.maxCredits - goal.creditsUsed) : left;
+    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left, goalLeft);
     await ctx.db.patch("messages", message._id, { creditAdmission: { runId: args.runId, limit, swarm } });
     if (swarm && !otherLiveSwarm) {
       if (account) await ctx.db.patch("creditAccounts", account._id, { activeSwarmMessageId: message._id });

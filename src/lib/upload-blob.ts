@@ -13,11 +13,12 @@ export async function uploadBlob(
   internalKey: string,
   body: Buffer<ArrayBuffer>,
   timeout = UPLOAD_TIMEOUT_MS,
+  contentType = "application/octet-stream",
 ) {
   const uploadUrl = await convex.mutation(api.system.generateUploadUrl, { internalKey });
   const { storageId } = await ky
     .post(uploadUrl, {
-      headers: { "Content-Type": "application/octet-stream" },
+      headers: { "Content-Type": contentType },
       body,
       timeout,
     })

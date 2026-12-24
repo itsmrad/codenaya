@@ -304,14 +304,14 @@ describe("codeBlock", () => {
 
 describe("bannerError", () => {
   const error = { kind: "build" as const, message: "boom", file: "src/App.tsx" };
-  const shown = { dismissedId: null, previewReady: true, firstBuildRunning: false };
+  const shown = { dismissedId: null, previewReady: true, settling: false };
 
   it("shows an error over a running preview", () => {
     expect(bannerError(error, shown)).toBe(error);
   });
 
-  it("hides it while a new project's first build is still running (#337)", () => {
-    expect(bannerError(error, { ...shown, firstBuildRunning: true })).toBeNull();
+  it("hides it while a run writes files, until the preview loaded again (#337)", () => {
+    expect(bannerError(error, { ...shown, settling: true })).toBeNull();
   });
 
   it("hides it once dismissed, without a preview, or with no error", () => {

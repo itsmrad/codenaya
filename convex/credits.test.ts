@@ -253,6 +253,8 @@ describe("credits.getRunCredits", () => {
     });
 
     expect(await getRunCredits(ALICE)).toBe(9);
+    expect(await t.query(api.credits.runCreditsForServer, { internalKey: INTERNAL_KEY, messageId })).toBe(9);
+    await expect(t.query(api.credits.runCreditsForServer, { internalKey: "wrong", messageId })).rejects.toThrow();
     expect(await getRunCredits(BOB)).toBeNull();
     await expect(t.query(api.credits.getRunCredits, { messageId })).rejects.toThrow();
   });

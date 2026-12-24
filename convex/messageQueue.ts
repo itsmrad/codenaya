@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { detectCredential } from "../src/features/integrations/credential-guard";
 import { MAX_CHAT_IMAGES } from "../src/features/conversations/chat-images";
+import { GOAL_STOPS } from "../src/features/conversations/goal";
 import { MAX_QUEUED_MESSAGES, combineTexts } from "../src/features/conversations/message-queue";
 import { MAX_SELECTED_ELEMENTS } from "../src/features/conversations/selected-elements";
 import { isImporting } from "../src/features/projects/utils/import-going";
@@ -10,20 +11,25 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordRunStarted } from "./activationEvents";
 import { verifyAuth } from "./auth";
+import { activeGoal, queueGoalRound, startGoal, stopGoal } from "./chatGoals";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
+import { findReplaced, replaceMessages, replaceValidator } from "./rerun";
 import { runModelValidator, selectedElementValidator } from "./schema";
 import { MAX_QUEUED_PER_PROJECT, goingOn, waitingInProject } from "./waitingMessages";
 
 /**
  * Messages sent while a run is going, a person's or a bot's, or while the project
  * is being imported, wait here and start one after another (ADR 0020). `send` is the one place a person's run begins, so a
- * project never has two, and a waiting message starts at most once.
+ * project never has two, and a waiting message starts at most once. A question
+ * asked beside the run is answered at once, by a run that can't write (ADR 0024).
  */
 
+/** Newest messages `readSteers` looks through for those added to its run. */
+const MAX_READ_BACK = 50;
 
 /** Why the queue waits for the user, as shown. */
 export const QUEUE_PAUSES = {
@@ -45,13 +51,17 @@ const waitingIn = (ctx: QueryCtx, conversationId: Id<"conversations">) =>
   ctx.db
     .query("queuedMessages")
     .withIndex("by_conversationId_and_position", (q) => q.eq("conversationId", conversationId))
-    .take(MAX_QUEUED_MESSAGES);
+    // And a goal's next round, which is always the last.
+    .take(MAX_QUEUED_MESSAGES + 1);
 
-/** Keeps every waiting message, but none starts by itself any more. One added later does. */
+/** A goal's round doesn't wait for the user: its goal stops, so nothing more is spent. */
+const pauseRow = (ctx: MutationCtx, { _id, goalId }: Doc<"queuedMessages">, reason: string) =>
+  goalId ? stopGoal(ctx, goalId, reason) : ctx.db.patch("queuedMessages", _id, { paused: reason });
+
+/** Keeps every waiting message, but none starts by itself any more. One added later does. A waiting goal stops. */
 export async function pauseQueue(ctx: MutationCtx, projectId: Id<"projects">, reason: string) {
-  for (const { _id } of await goingOn(ctx, projectId).take(MAX_QUEUED_PER_PROJECT)) {
-    await ctx.db.patch("queuedMessages", _id, { paused: reason });
-  }
+  // One more than the user's own: a goal's round comes after them.
+  for (const row of await goingOn(ctx, projectId).take(MAX_QUEUED_PER_PROJECT + 1)) await pauseRow(ctx, row, reason);
 }
 
 
@@ -82,6 +92,15 @@ export async function releaseSteers(ctx: MutationCtx, { _id, projectId, conversa
   for (const [index, row] of steers.entries()) {
     await ctx.db.patch("queuedMessages", row._id, { steer: undefined, position: before + index });
   }
+}
+
+/** Whether a question asked beside the project's run is being answered. */
+async function answering(ctx: QueryCtx, projectId: Id<"projects">) {
+  const processing = ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "processing"));
+  for await (const { aside } of processing) if (aside) return true;
+  return false;
 }
 
 /** The run going in the project, with its reply. A bot's has none between its admission and its start. */
@@ -137,7 +156,10 @@ export const pause = mutation({
   handler: async (ctx, { internalKey, projectId, queuedId, reason = QUEUE_PAUSES.cancelled }) => {
     validateInternalKey(internalKey);
     if (!queuedId) await pauseQueue(ctx, projectId, reason);
-    else if (await ctx.db.get("queuedMessages", queuedId)) await ctx.db.patch("queuedMessages", queuedId, { paused: reason });
+    else {
+      const row = await ctx.db.get("queuedMessages", queuedId);
+      if (row) await pauseRow(ctx, row, reason);
+    }
     return null;
   },
 });
@@ -176,12 +198,13 @@ export const readSteers = mutation({
       });
       await ctx.db.delete("queuedMessages", _id);
     }
-    // Nothing else is added to a chat while its run goes.
-    const read = await ctx.db
+    // From the newest back: only questions asked beside the run (ADR 0024) can lie between them.
+    const read = (await ctx.db
       .query("messages")
       .withIndex("by_conversation", (q) =>
         q.eq("conversationId", conversationId).gt("_creationTime", after ?? reply._creationTime))
-      .take(MAX_QUEUED_MESSAGES);
+      .order("desc")
+      .take(MAX_READ_BACK)).reverse();
     return (await withImageUrls(ctx, read.filter(({ steeredInto }) => steeredInto === messageId)))
       .map(({ content, imageUrls, elements, _creationTime }) => ({ content, imageUrls, elements, sentAt: _creationTime }));
   },
@@ -208,15 +231,24 @@ export const send = mutation({
     queued: v.optional(v.object({ id: v.id("queuedMessages"), version: v.number(), asked: v.boolean() })),
     /** Goes into the work of this chat's run, if one is going. Otherwise it is sent as usual. */
     steer: v.optional(v.boolean()),
+    /** Asks beside this chat's run, if one is going: answered at once and read-only (ADR 0024). Otherwise it is sent as usual. */
+    aside: v.optional(v.boolean()),
+    /** Starts a goal with these limits, whose first round is this message. */
+    goal: v.optional(v.object({ maxRounds: v.number(), maxCredits: v.number() })),
+    /** Takes the place of an earlier request and everything after it. Never waits. */
+    replace: v.optional(replaceValidator),
     runModel: v.optional(runModelValidator),
   },
   returns: v.union(
-    v.object({ state: v.literal("started"), messageId: v.id("messages") }),
+    v.object({ state: v.literal("started"), messageId: v.id("messages"), goalId: v.optional(v.id("chatGoals")) }),
     v.object({ state: v.literal("queued"), queuedId: v.id("queuedMessages") }),
     // idle: nothing runs. full: too many wait. gone: the waiting message was edited, paused, removed or started.
-    v.object({ state: v.union(v.literal("idle"), v.literal("full"), v.literal("gone")) }),
+    // goal: the project already has a goal that goes on. answering: another question asked beside the run is still being answered.
+    v.object({ state: v.union(v.literal("idle"), v.literal("full"), v.literal("gone"), v.literal("goal"), v.literal("answering")) }),
+    // Only with `replace`, which then changed nothing. See RERUN_REFUSALS.
+    v.object({ state: v.union(v.literal("busy"), v.literal("changed"), v.literal("tooFar")) }),
   ),
-  handler: async (ctx, { internalKey, ownerId, queued, steer, runModel, ...message }) => {
+  handler: async (ctx, { internalKey, ownerId, queued, steer, aside, goal: limits, replace, runModel, ...message }) => {
     validateInternalKey(internalKey);
     const { conversationId, content, images, elements, mode, model, source } = message;
     const conversation = await ctx.db.get("conversations", conversationId);
@@ -233,21 +265,41 @@ export const send = mutation({
       return { state: "gone" as const };
     }
 
+    if (aside && (limits || replace || queued)) throw appError("INVALID_ARGUMENT", "A question beside a run can't start a goal, replace a request or wait.");
+    if (limits) {
+      if (mode || steer || queued || images?.length || elements?.length) throw appError("INVALID_ARGUMENT", "A goal starts with a new Build message.");
+      if (await activeGoal(ctx, projectId)) return { state: "goal" as const };
+    }
+    // In the transaction that stores its first message, so a refused send leaves no goal behind.
+    const newGoal = async () =>
+      limits && (await startGoal(ctx, { conversation, ownerId, text: content, model, limits }));
+
     const running = await runGoing(ctx, projectId);
+    const beside = aside === true && running?.reply?.conversationId === conversationId;
+    if (beside && (await answering(ctx, projectId))) return { state: "answering" as const };
     // A chat that is written to is no longer put away, also when the message only waits.
     const unarchive = async () => {
       if (conversation.archivedAt !== undefined) await ctx.db.patch("conversations", conversationId, { archivedAt: undefined });
     };
+    // An answer that is still being written would stay behind when its request is replaced.
+    if (replace && (await answering(ctx, projectId))) return { state: "busy" as const };
     // An import starts by deleting every file, so a run beside it would lose its work.
-    if (running || isImporting(project)) {
+    if ((running && !beside) || isImporting(project)) {
+      if (replace) return { state: "busy" as const };
       if (row) {
         await unarchive();
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
         return { state: "queued" as const, queuedId: row._id };
       }
-      const waiting = await waitingIn(ctx, conversationId);
-      if (waiting.length >= MAX_QUEUED_MESSAGES || (await waitingInProject(ctx, projectId)).length >= MAX_QUEUED_PER_PROJECT) {
+      const waiting = (await waitingIn(ctx, conversationId)).filter(({ goalId }) => !goalId);
+      const inProject = (await waitingInProject(ctx, projectId)).filter(({ goalId }) => !goalId);
+      if (waiting.length >= MAX_QUEUED_MESSAGES || inProject.length >= MAX_QUEUED_PER_PROJECT) {
         return { state: "full" as const };
+      }
+      const waitingGoal = await newGoal();
+      if (waitingGoal) {
+        await unarchive();
+        return { state: "queued" as const, queuedId: await queueGoalRound(ctx, { _id: waitingGoal, projectId, conversationId, model }, content) };
       }
       const queuedId = await ctx.db.insert("queuedMessages", {
         projectId, conversationId, content,
@@ -263,20 +315,28 @@ export const send = mutation({
       await unarchive();
       return { state: "queued" as const, queuedId };
     }
+    const replaced = replace && (await findReplaced(ctx, conversation, replace));
+    if (typeof replaced === "string") return { state: replaced };
     if (!runModel) return { state: "idle" as const };
 
+    const goalId = row?.goalId ?? (await newGoal());
+    if (replaced) await replaceMessages(ctx, conversation, replaced);
     if (row) await ctx.db.delete("queuedMessages", row._id);
     await ctx.db.insert("messages", {
       conversationId, projectId, role: "user", content,
       ...(images?.length ? { images } : {}),
       ...(elements?.length ? { elements } : {}),
+      ...(beside ? { aside: true as const } : {}),
     });
     const messageId = await ctx.db.insert("messages", {
       conversationId, projectId, role: "assistant", content: "", status: "processing", runModel, ...(mode ? { mode } : {}),
+      // Read-only whatever the caller says: two runs never write the same files.
+      ...(beside ? { aside: true, mode: "plan" } as const : {}),
+      ...(goalId ? { goalId } : {}),
     });
-    await recordRunStarted(ctx, projectId);
+    if (!beside) await recordRunStarted(ctx, projectId);
     await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now(), archivedAt: undefined });
-    return { state: "started" as const, messageId };
+    return { state: "started" as const, messageId, ...(goalId ? { goalId } : {}) };
   },
 });
 
@@ -310,10 +370,13 @@ export const list = query({
     mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
     paused: v.optional(v.string()),
     steer: v.boolean(),
+    /** A goal's next round: it can only be removed, which stops the goal. */
+    goal: v.optional(v.boolean()),
   })),
   handler: async (ctx, { conversationId }) =>
-    (await ownedWaiting(ctx, conversationId)).map(({ _id, content, images, elements, mode, paused, steer }) => ({
+    (await ownedWaiting(ctx, conversationId)).map(({ _id, content, images, elements, mode, paused, steer, goalId }) => ({
       _id, content, imageCount: images?.length ?? 0, elementCount: elements?.length ?? 0, mode, paused, steer: steer !== undefined,
+      ...(goalId ? { goal: true } : {}),
     })).sort((a, b) => Number(b.steer) - Number(a.steer)),
 });
 
@@ -329,11 +392,16 @@ const assertContent = (content: string, { images, elements }: Pick<Doc<"queuedMe
   }
 };
 
+const assertOwnMessage = ({ goalId }: Doc<"queuedMessages">) => {
+  if (goalId) throw appError("INVALID_ARGUMENT", "This is the next round of your goal. You can only remove it.");
+};
+
 export const update = mutation({
   args: { id: v.id("queuedMessages"), content: v.string() },
   returns: v.null(),
   handler: async (ctx, { id, content }) => {
     const queued = await requireOwnedQueued(ctx, id);
+    assertOwnMessage(queued);
     assertContent(content, queued);
     await ctx.db.patch("queuedMessages", id, { content, version: queued.version + 1 });
     return null;
@@ -346,8 +414,9 @@ export const move = mutation({
   returns: v.null(),
   handler: async (ctx, { id, direction }) => {
     const queued = await requireOwnedQueued(ctx, id);
+    assertOwnMessage(queued);
     if (queued.steer) return null;
-    const waiting = (await waitingIn(ctx, queued.conversationId)).filter(({ steer }) => !steer);
+    const waiting = (await waitingIn(ctx, queued.conversationId)).filter(({ steer, goalId }) => !steer && !goalId);
     const other = waiting[waiting.findIndex((row) => row._id === id) + (direction === "up" ? -1 : 1)];
     if (!other) return null;
     await ctx.db.patch("queuedMessages", id, { position: other.position });
@@ -360,8 +429,10 @@ export const remove = mutation({
   args: { id: v.id("queuedMessages") },
   returns: v.null(),
   handler: async (ctx, { id }) => {
-    await requireOwnedQueued(ctx, id);
-    await ctx.db.delete("queuedMessages", id);
+    const { goalId } = await requireOwnedQueued(ctx, id);
+    // Takes its waiting round along.
+    if (goalId) await stopGoal(ctx, goalId, GOAL_STOPS.removed);
+    else await ctx.db.delete("queuedMessages", id);
     return null;
   },
 });
@@ -371,7 +442,7 @@ export const combine = mutation({
   args: { conversationId: v.id("conversations") },
   returns: v.null(),
   handler: async (ctx, { conversationId }) => {
-    const waiting = (await ownedWaiting(ctx, conversationId)).filter(({ steer }) => !steer);
+    const waiting = (await ownedWaiting(ctx, conversationId)).filter(({ steer, goalId }) => !steer && !goalId);
     if (waiting.length < 2) return null;
     const [first, ...rest] = waiting;
     const { model, mode } = waiting[waiting.length - 1];

@@ -4,7 +4,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -412,6 +412,69 @@ describe("tidying chats", () => {
   });
 });
 
+describe("searching messages", () => {
+  const setupSearch = async () => {
+    const { t, alice, bob } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const say = (content: string, fields: Partial<Doc<"messages">> = {}) =>
+      t.run((ctx) => ctx.db.insert("messages", { projectId, conversationId, role: "user", content, ...fields }));
+    const addChat = (fields: Partial<Doc<"conversations">>) =>
+      t.run((ctx) => ctx.db.insert("conversations", { projectId, title: "Other", updatedAt: 1, ...fields }));
+    const search = (text: string) => alice.query(api.conversations.searchMessages, { projectId, text });
+    return { t, alice, bob, projectId, conversationId, say, addChat, search };
+  };
+
+  test("finds a word in every own chat, archived ones too, and says where it is shown", async () => {
+    const { conversationId, say, addChat, search } = await setupSearch();
+    const reply = await say("Done", { role: "assistant" });
+    const steer = await say("Make the header green", { steeredInto: reply });
+    const archivedChat = await addChat({ title: "Old", archivedAt: 1 });
+    const old = await say("The header is blue", { conversationId: archivedChat, role: "assistant" });
+    await say("Something else");
+
+    const hits = await search(" header ");
+    expect(hits).toHaveLength(2);
+    expect(hits).toContainEqual(expect.objectContaining({
+      messageId: steer, shownIn: reply, conversationId, archived: false, role: "user", snippet: "Make the header green",
+    }));
+    expect(hits).toContainEqual(expect.objectContaining({
+      messageId: old, shownIn: old, conversationId: archivedChat, title: "Old", archived: true, role: "assistant",
+    }));
+    expect(await search("  ")).toEqual([]);
+  });
+
+  test("leaves out bots' chats, deleted chats, replaced messages and other projects", async () => {
+    const { t, projectId, say, addChat, search } = await setupSearch();
+    const botId = await t.run((ctx) => ctx.db.insert("bots", {
+      projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy", model: { modelId: "auto" }, toolNames: [],
+      skillKeys: [], connectionIds: [], creditsPerRun: 1, creditsPerDay: 1, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+    }));
+    await say("header", { conversationId: await addChat({ botId }) });
+    const deleted = await addChat({});
+    await say("header", { conversationId: deleted });
+    await t.run((ctx) => ctx.db.delete("conversations", deleted));
+    await say("header", { replacedAt: 1 });
+    const other = await seedProject(t);
+    await say("header", { projectId: other.projectId, conversationId: other.conversationId });
+
+    expect(await search("header")).toEqual([]);
+  });
+
+  test("gives at most 20 results", async () => {
+    const { say, search } = await setupSearch();
+    for (let index = 0; index < 25; index += 1) await say(`header ${index}`);
+    expect(await search("header")).toHaveLength(20);
+  });
+
+  test("another user, and nobody, is refused", async () => {
+    const { t, bob, projectId, say } = await setupSearch();
+    await say("header");
+    const args = { projectId, text: "header" };
+    await expect(bob.query(api.conversations.searchMessages, args)).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.query(api.conversations.searchMessages, args)).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+  });
+});
+
 describe("explicit message modes", () => {
   test("plan and swarm replies keep their mode for the chat", async () => {
     const { t, alice } = setup();
@@ -570,5 +633,36 @@ describe("conversations.listRecent", () => {
     const oldest = await addProject(t, "Oldest", 0);
     await addApproval(t, oldest, await addRun(t, oldest, await addChat(t, oldest, "Asks", 0)));
     expect((await alice.query(api.conversations.listRecent, {}))[0]).toMatchObject({ title: "Asks", projectName: "Oldest" });
+  });
+});
+
+describe("conversations.setFreshStart", () => {
+  const add = (t: T, ids: { projectId: Id<"projects">; conversationId: Id<"conversations"> }, status: "completed" | "processing") =>
+    t.run((ctx) => ctx.db.insert("messages", { ...ids, role: "assistant", content: "Done", status }));
+  const startsAt = async (t: T, id: Id<"conversations">) => (await t.run((ctx) => ctx.db.get("conversations", id)))!.contextStartsAt;
+
+  test("cuts right after the last message, and gives the whole chat back", async () => {
+    const { t, alice } = setup();
+    const ids = await seedProject(t);
+    await alice.mutation(api.conversations.setFreshStart, { id: ids.conversationId, fresh: true });
+    expect(await startsAt(t, ids.conversationId)).toBeUndefined();
+
+    const last = await add(t, ids, "completed");
+    await alice.mutation(api.conversations.setFreshStart, { id: ids.conversationId, fresh: true });
+    const cut = (await startsAt(t, ids.conversationId))!;
+    expect(cut).toBeGreaterThan((await t.run((ctx) => ctx.db.get("messages", last)))!._creationTime);
+
+    await alice.mutation(api.conversations.setFreshStart, { id: ids.conversationId, fresh: false });
+    expect(await startsAt(t, ids.conversationId)).toBeUndefined();
+  });
+
+  test("refuses another user, and a chat with a run going", async () => {
+    const { t, alice, bob } = setup();
+    const ids = await seedProject(t);
+    await add(t, ids, "processing");
+    const args = { id: ids.conversationId, fresh: true };
+    await expect(bob.mutation(api.conversations.setFreshStart, args)).rejects.toThrow("Unauthorized");
+    await expect(alice.mutation(api.conversations.setFreshStart, args)).rejects.toThrow("Stop the running agent");
+    expect(await startsAt(t, ids.conversationId)).toBeUndefined();
   });
 });

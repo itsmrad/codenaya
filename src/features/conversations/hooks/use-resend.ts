@@ -2,30 +2,87 @@ import {
   useAiProviderKeys,
   usePlatformModelsOrCatalog,
 } from "@/features/ai-providers/hooks/use-ai-providers";
+import { AUTO_MODEL_ID } from "@/features/ai-providers/auto-route";
 import { modelIdsFor } from "@/features/ai-providers/registry";
 
 import { type AgentModelChoice, nextTier } from "../agent-models";
-import type { MessageMode } from "../plan-mode";
+import { type MessageMode, SWARM_MODE } from "../plan-mode";
+import { CONTINUE_MESSAGE, progressOfReply } from "../run-progress";
 import type { ChatMessage } from "./use-conversations";
+import { useStartCredits } from "./use-start-credits";
+
+export interface RunCredits {
+  back: boolean;
+  resetsAt?: number;
+}
 
 interface ResendOptions {
   messages: ChatMessage[] | undefined;
+  /** What the model picker shows. */
+  agentModel: AgentModelChoice;
   /** Sends the prompt again, unless another send is going: the panel holds that lock for every send. False when it was not sent. */
   resendPrompt: (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => Promise<boolean>;
   onModelChange: (model: AgentModelChoice) => void;
 }
 
-/** A reply's own ways to run its prompt again: Retry, and a stuck run's retry. */
-export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptions) => {
+/** A reply's own ways to go on: Retry, Continue, and a stuck run's retry. */
+export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }: ResendOptions) => {
   const modelKeys = useAiProviderKeys();
   const platform = usePlatformModelsOrCatalog();
+  const { usage, neededFor } = useStartCredits();
+
+  /** `forgotten`: the agent no longer knows what it would continue, so the request before that. */
+  const promptOf = (reply: ChatMessage, forgotten = false) =>
+    messages?.slice(0, messages.indexOf(reply))
+      .findLast((m) => m.role === "user" && !(forgotten && m.content === CONTINUE_MESSAGE));
 
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = async (reply: ChatMessage, model?: AgentModelChoice) => {
-    const prompt = messages
-      ?.slice(0, messages.indexOf(reply))
-      .findLast((m) => m.role === "user");
+  const resend = async (reply: ChatMessage, model?: AgentModelChoice, forgotten?: boolean) => {
+    const prompt = promptOf(reply, forgotten);
     return prompt ? await resendPrompt(prompt, reply.mode, model) : false;
+  };
+
+  /**
+   * The model a reply's run had, for a "Continue" on Auto, which goes by the words:
+   * these say nothing about the work. Undefined leaves it to the picker.
+   */
+  const keptModel = (reply: Pick<ChatMessage, "runModel">): AgentModelChoice | undefined => {
+    const { modelId, keyId } = reply.runModel ?? {};
+    const keep =
+      agentModel.modelId === AUTO_MODEL_ID &&
+      !keyId &&
+      platform.models.some((m) => m.id === modelId) &&
+      // With too little left for it, Auto may still find a cheaper one.
+      (!usage || usage.left >= neededFor(modelId));
+    return keep && modelId ? { modelId } : undefined;
+  };
+
+  /**
+   * Starts a new run that goes on where a reply's run ended: the history tells it
+   * what is done. The request's pictures and elements go along again, and a swarm
+   * goes on as a normal build.
+   */
+  const onContinue = async (reply: ChatMessage) => {
+    const prompt = promptOf(reply);
+    if (!prompt) return false;
+    return await resendPrompt(
+      { ...prompt, content: CONTINUE_MESSAGE },
+      reply.mode === SWARM_MODE ? undefined : reply.mode,
+      keptModel(reply),
+    );
+  };
+
+  /** For a run that ended without credits: whether it can go on now, and otherwise when credits come back by themselves. */
+  const creditsFor = (reply: ChatMessage): RunCredits => {
+    // Runs on the user's own key use none.
+    if (agentModel.keyId) return { back: true };
+    if (!usage || usage.blocked) return { back: false };
+    const { left, period, dayResetsAt, monthResetsAt } = usage;
+    const swarm = reply.mode === SWARM_MODE && !progressOfReply(reply);
+    return {
+      back: left >= neededFor(agentModel.modelId, swarm),
+      resetsAt: period === "today" ? dayResetsAt : period === "this month" ? monthResetsAt : undefined,
+    };
   };
 
   /**
@@ -51,5 +108,5 @@ export const useResend = ({ messages, resendPrompt, onModelChange }: ResendOptio
     };
   };
 
-  return { onRetry: (reply: ChatMessage) => resend(reply), stuckRetry };
+  return { onRetry: (reply: ChatMessage, forgotten?: boolean) => resend(reply, undefined, forgotten), onContinue, keptModel, creditsFor, stuckRetry };
 };

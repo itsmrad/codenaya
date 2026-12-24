@@ -20,6 +20,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
+import { stopGoal } from "./chatGoals";
 import { QUEUE_PAUSES, pauseForFailedImport, pauseQueue } from "./messageQueue";
 import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
@@ -34,6 +35,7 @@ import {
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
+import { reportsOf } from "./chatWaits";
 import {
   MAX_PROJECT_FILES,
   assertProjectFolder,
@@ -70,6 +72,7 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
+import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/features/conversations/chat-images";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
@@ -180,6 +183,8 @@ export const updateMessageContent = mutation({
     stoppedByLimit: v.optional(v.literal(true)),
     /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
     buildUnchecked: v.optional(v.literal(true)),
+    /** What a goal's round did, when the run got to its end. */
+    goalRound: v.optional(v.object({ wroteFiles: v.boolean(), verified: v.boolean(), buildFailed: v.boolean() })),
     /** Why the run ended early or badly. Only "step_limit" does more than say so: what waits then waits for the person. */
     ending: v.optional(messageEndingValidator),
   },
@@ -190,16 +195,18 @@ export const updateMessageContent = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     const botRun = await runOfMessage(ctx, message._id);
+    // Nothing waits for an answer beside a run (ADR 0024).
+    const queueWaits = !message.aside;
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
-    if (message.status !== "processing") return await queueGoesOn(ctx, message.projectId);
+    if (message.status !== "processing") return queueWaits && (await queueGoesOn(ctx, message.projectId));
 
     if (args.stoppedByLimit) {
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
-      else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
-    } else if (args.ending === "step_limit" && !botRun) {
-      // Not `stoppedByLimit`: a bot's run that used up its steps still completed.
+      else if (queueWaits) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    } else if (args.ending === "step_limit" && !botRun && queueWaits && !message.goalId) {
+      // Not `stoppedByLimit`: a bot's run that used up its steps still completed. A goal's next round goes on with the work.
       await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
@@ -213,8 +220,8 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
       ...(args.ending ? { ending: args.ending } : {}),
-    }, args.buildUnchecked);
-    return await queueGoesOn(ctx, message.projectId);
+    }, { buildUnchecked: args.buildUnchecked, stoppedByLimit: args.stoppedByLimit, goalRound: args.goalRound });
+    return queueWaits && (await queueGoesOn(ctx, message.projectId));
   },
 });
 
@@ -267,7 +274,11 @@ export const updateMessageStatus = mutation({
         // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
-        else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        else if (!message.aside) {
+          // Its next round may have left the queue already.
+          if (message.goalId) await stopGoal(ctx, message.goalId, QUEUE_PAUSES.cancelled);
+          await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        }
       }
       return;
     }
@@ -328,7 +339,9 @@ export const getRecentMessages = query({
       .order("desc")
       .take(limit);
 
-    return await withImageUrls(ctx, messages.reverse());
+    const reports = await reportsOf(ctx, args.conversationId);
+    return await withImageUrls(ctx, messages.reverse().map((message) =>
+      reports.has(message._id) ? { ...message, content: message.content + reports.get(message._id) } : message));
   },
 });
 
@@ -701,6 +714,27 @@ export const releaseUpload = mutation({
     validateInternalKey(args.internalKey);
     await releaseStorageIfUnreferenced(ctx, args.storageId);
     return null;
+  },
+});
+
+/**
+ * Shows a picture the agent took of the app under its running reply. False when
+ * the reply can't take one; the caller then releases the upload.
+ */
+export const addRunPicture = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages"), storageId: v.id("_storage") },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, messageId, storageId }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    const project = message && (await ctx.db.get("projects", message.projectId));
+    const images = message?.images ?? [];
+    if (!project || message.role !== "assistant" || message.status !== "processing" || images.length >= MAX_CHAT_IMAGES) return false;
+    const file = await getUnclaimedStorage(ctx, storageId);
+    if (!isChatImageType(file.contentType) || file.size > MAX_CHAT_IMAGE_BYTES) return false;
+    await ctx.db.insert("chatImages", { storageId, projectId: project._id, ownerId: project.ownerId });
+    await ctx.db.patch("messages", messageId, { images: [...images, storageId] });
+    return true;
   },
 });
 

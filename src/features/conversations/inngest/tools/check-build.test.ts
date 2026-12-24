@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const e2b = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), connect: vi.fn() }));
-const mocks = vi.hoisted(() => ({ query: vi.fn(), resolveEnv: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), upload: vi.fn(), resolveEnv: vi.fn() }));
 /** Set by a test to answer the fan-out list itself; the real listAll otherwise. */
 const fanout = vi.hoisted(() => ({ listAll: undefined as undefined | ((...args: unknown[]) => Promise<unknown>) }));
 
@@ -13,7 +13,8 @@ vi.mock("@/features/sandbox-preview/server/provider/fanout", async (importOrigin
   const actual = await importOriginal<typeof import("@/features/sandbox-preview/server/provider/fanout")>();
   return { ...actual, listAll: ((...args: Parameters<typeof actual.listAll>) => (fanout.listAll ?? actual.listAll)(...args)) as typeof actual.listAll };
 });
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query } }));
+vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+vi.mock("@/lib/upload-blob", () => ({ uploadBlob: mocks.upload }));
 vi.mock("@/features/integrations/server/env/resolve-env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/integrations/server/env/resolve-env")>()),
   resolveProjectEnv: mocks.resolveEnv,
@@ -630,6 +631,20 @@ describe("opening the built app", () => {
     expect(result).toBe(
       "Error: The app does not open correctly. Fix this, then call checkBuild again:\nThe first page stays blank.\nTypeError: [redacted] is not a function",
     );
+  });
+
+  it("reports the steps the agent wanted tried, redacted, without failing the check", async () => {
+    const steps = [{ action: "click" as const, target: "Add" }, { action: "look" as const, target: "Milk" }];
+    const tried = { ...works, tried: [{}, { problem: "missing", saw: "token abc123def" }] };
+    const { result, commands } = await checkOpening(opening(tried), { steps, secrets: ["abc123def"] });
+    expect(commands.find(isOpening)).toContain('"steps":[{"action":"click","target":"Add"}');
+    expect(result.split("\n").slice(0, 3)).toEqual([
+      BUILD_VERIFIED, "Checked: packages install, types, production build, first page opens, 1 of 2 steps tried in the app worked.",
+      "Not checked: other forms and clicks, other pages.",
+    ]);
+    expect(result).toContain('1. click "Add": worked\n2. look "Milk": DID NOT WORK, not found on the page (page text: token [redacted])');
+    // Without a browser.
+    expect((await checkOpening(opening(), { steps })).result).toContain("were not tried, because the app was not seen in a browser");
   });
 
   it("only notes a broken page when the project has variables, which the check does not get", async () => {
@@ -1504,6 +1519,43 @@ describe("checkBuild tool (#465)", () => {
     const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
     return tool.handler({}, { step } as unknown as Parameters<typeof tool.handler>[1]);
   };
+
+  it("tries steps in three checks of a run, never in the preview's sandbox", async () => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1" });
+    const step = { run: vi.fn(async (_name: string, fn: () => Promise<string>) => fn()) };
+    const results: string[] = [];
+    for (let check = 0; check < 4; check++) {
+      fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+      results.push(String(await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1])));
+    }
+    expect(results.map((result) => result.includes("this run used its 3"))).toEqual([false, false, false, true]);
+    expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
+    // Only the check without steps looked for the preview.
+    expect(e2b.list).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["shows the picture of the tried app under the reply", true, ["system:addRunPicture"]],
+    ["releases a picture the reply does not take", false, ["system:addRunPicture", "system:releaseUpload"]],
+  ])("%s", async (_case, taken, expected) => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    mocks.upload.mockResolvedValue("blob_1");
+    mocks.mutation.mockResolvedValue(taken);
+    const picture = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const probe = { status: 200, page: { exceptions: [], failedAssets: [], visible: true }, tried: [{}], pictured: true };
+    const sandbox = sandboxWith((command) => (isOpening(command) ? opening(probe) : undefined));
+    e2b.create.mockResolvedValue({ ...sandbox, files: { ...sandbox.files, read: async () => picture } });
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", messageId: "reply_1" as never });
+    const step = { run: async (_name: string, fn: () => Promise<string>) => fn() };
+    const result = await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1]);
+    expect(result).toContain("1 of 1 steps tried in the app worked");
+    expect(mocks.upload).toHaveBeenCalledWith("internal", Buffer.from(picture), 10_000, "image/jpeg");
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).toEqual(expected);
+    expect(mocks.mutation.mock.calls[0][1]).toEqual({ internalKey: "internal", messageId: "reply_1", storageId: "blob_1" });
+  });
 
   const VIOLET = { path: "src/pages/home.tsx", content: 'export default () => <main className="bg-violet-600" />;' };
   const withViolet = () => mocks.query.mockImplementation(async (ref) =>

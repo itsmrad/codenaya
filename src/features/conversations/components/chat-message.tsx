@@ -9,6 +9,7 @@ import {
   CopyIcon,
   HammerIcon,
   PencilIcon,
+  Repeat2Icon,
   ListChecksIcon,
   RotateCcwIcon,
   Undo2Icon,
@@ -42,6 +43,7 @@ import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
 import { parseSuggestion } from "../suggestions";
 import { SwarmBoard } from "./swarm-board";
+import type { RunCredits } from "../hooks/use-resend";
 import { RunEndingCard, endingCard } from "./run-ending-card";
 import { type StuckRetry, StuckRunCard } from "./stuck-run-card";
 import { ElementChips } from "./element-chips";
@@ -56,7 +58,28 @@ const MESSAGE_ACTION = "h-7 w-7.5 rounded-sm text-muted-foreground hover:text-fo
 const GAP_ACTIONS =
   "gap-0 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:none)]:-mb-4 [@media(hover:hover)]:absolute [@media(hover:hover)]:top-full [@media(hover:hover)]:mt-0 [@media(hover:hover)]:*:h-5.5 [@media(hover:hover)]:group-[:not(:hover)]/msg:not-focus-within:opacity-0";
 
+/** Pictures on a message; each opens in full in a new tab. */
+const MessagePictures = ({ urls, label, className, imageClassName }: { urls: string[]; label: string; className?: string; imageClassName?: string }) => (
+  <div className={cn("flex flex-wrap gap-1.5", className)}>
+    {urls.map((url, index) => (
+      <a key={url} href={url} target="_blank" rel="noreferrer">
+        {/* eslint-disable-next-line @next/next/no-img-element -- Convex storage URL */}
+        <img
+          src={url}
+          // A CORS request: the WebContainer engine's COEP (require-corp)
+          // blocks plain cross-origin images, and Convex storage sends CORS.
+          crossOrigin="anonymous"
+          alt={`${label} ${index + 1}`}
+          className={cn("size-20 rounded-lg border object-cover", imageClassName)}
+        />
+      </a>
+    ))}
+  </div>
+);
+
 interface UserMessageProps {
+  /** Unset for one still being sent, or sent into a run: the chat doesn't stop at those. */
+  messageId?: Id<"messages">;
   content: string;
   /** Attached images, shown as thumbnails above the text. */
   imageUrls?: string[];
@@ -68,17 +91,21 @@ interface UserMessageProps {
   animate?: boolean;
   /** Opens "Remember for this project" with this text (#630); hidden when unset. */
   onRemember?: () => void;
+  /** Opens this request to change it and run it again. */
+  onEdit?: () => void;
   /** Proposes saving this message as a note; set only when it reads like a lasting preference. */
   onDismissProposal?: () => void;
 }
 
 export const UserMessage = ({
+  messageId,
   content,
   imageUrls = [],
   elements = [],
   skillNames,
   animate = false,
   onRemember,
+  onEdit,
   onDismissProposal,
 }: UserMessageProps) => {
   const textRef = useRef<HTMLDivElement>(null);
@@ -105,6 +132,7 @@ export const UserMessage = ({
     // min-w-0 + overflow-wrap:anywhere: a long unbroken token (URL, path) must
     // wrap instead of widening the bubble past the panel.
     <div
+      data-message-id={messageId}
       className={cn(
         "group/msg relative ml-auto flex min-w-0 max-w-[85%] flex-col items-end",
         fadeUp && "animate-fade-up motion-reduce:animate-none",
@@ -112,25 +140,12 @@ export const UserMessage = ({
     >
       <ElementChips elements={elements} className="mb-1.5 justify-end" />
       {imageUrls.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
-          {imageUrls.map((url, index) => (
-            <a key={url} href={url} target="_blank" rel="noreferrer">
-              {/* eslint-disable-next-line @next/next/no-img-element -- Convex storage URL */}
-              <img
-                src={url}
-                // A CORS request: the WebContainer engine's COEP (require-corp)
-                // blocks plain cross-origin images, and Convex storage sends CORS.
-                crossOrigin="anonymous"
-                alt={`Attached image ${index + 1}`}
-                className="size-20 rounded-lg border object-cover"
-              />
-            </a>
-          ))}
-        </div>
+        <MessagePictures urls={imageUrls} label="Attached image" className="mb-1.5 justify-end" />
       )}
       {(content.trim() || skills.length > 0) && (
         <div
           ref={textRef}
+          data-message-text
           className={cn(
             "min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl rounded-br-[6px] bg-accent px-3.5 py-2.25 text-sm/[22px] [overflow-wrap:anywhere]",
             // 8 lines and the padding.
@@ -159,6 +174,10 @@ export const UserMessage = ({
               >
                 {block.text}
               </pre>
+            ) : block.kind === "quote" ? (
+              <blockquote key={index} className="border-l-2 border-muted-foreground/40 pl-2.5 whitespace-pre-wrap text-muted-foreground">
+                {block.text}
+              </blockquote>
             ) : (
               <p key={index} className="whitespace-pre-wrap">
                 {block.text}
@@ -170,6 +189,7 @@ export const UserMessage = ({
       {clamped && (
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
           className="mt-1 mr-1 text-xs text-muted-foreground hover:text-foreground"
         >
@@ -187,16 +207,23 @@ export const UserMessage = ({
           </Button>
         </div>
       )}
-      {onRemember && !onDismissProposal && (
+      {(onEdit || (onRemember && !onDismissProposal)) && (
         <MessageActions className={GAP_ACTIONS}>
-          <MessageAction
-            label="Remember for this project"
-            tooltip="Remember for this project"
-            onClick={onRemember}
-            className={MESSAGE_ACTION}
-          >
-            <BookmarkPlusIcon className="size-4" />
-          </MessageAction>
+          {onEdit && (
+            <MessageAction label="Edit and run again" tooltip="Edit and run again" onClick={onEdit} className={MESSAGE_ACTION}>
+              <PencilIcon className="size-4" />
+            </MessageAction>
+          )}
+          {onRemember && !onDismissProposal && (
+            <MessageAction
+              label="Remember for this project"
+              tooltip="Remember for this project"
+              onClick={onRemember}
+              className={MESSAGE_ACTION}
+            >
+              <BookmarkPlusIcon className="size-4" />
+            </MessageAction>
+          )}
         </MessageActions>
       )}
     </div>
@@ -204,7 +231,8 @@ export const UserMessage = ({
 };
 
 interface AssistantMessageProps {
-  message: Doc<"messages">;
+  /** `imageUrls`: the pictures the agent took of the app it tried. */
+  message: Doc<"messages"> & { imageUrls?: string[] };
   /** What the user added while this reply's run was going. */
   added?: AddedMessage[];
   /** Last message in the conversation: gets the retry action. */
@@ -213,6 +241,15 @@ interface AssistantMessageProps {
   onOpenFile?: (path: string) => void;
   /** Unset in a chat that can't be written in. False when it was not sent. */
   onRetry?: () => Promise<boolean>;
+  /** Goes on where a run that ended early stopped. False when it was not sent. */
+  onContinue?: () => Promise<boolean>;
+  continueDisabled?: boolean;
+  /** Whether a run that ended without credits can go on now. */
+  credits?: RunCredits;
+  /** The agent's memory was cleared after this reply. */
+  forgotten?: boolean;
+  /** Opens the last request to run it again in place, on another model. */
+  onRerun?: () => void;
   /** Opens the model picker, for a run whose model was refused. */
   onPickModel?: () => void;
   /** Set when a checkpoint was taken before this run (#43). */
@@ -238,6 +275,11 @@ export const AssistantMessage = ({
   pathOf,
   onOpenFile,
   onRetry,
+  onContinue,
+  continueDisabled,
+  credits,
+  forgotten,
+  onRerun,
   onPickModel,
   onRestore,
   onBuildPlan,
@@ -261,7 +303,7 @@ export const AssistantMessage = ({
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
   // It takes what it says out of the reply's text.
-  const ending = isLast && onRetry ? endingCard(message, content) : null;
+  const ending = isLast && onRetry ? endingCard(message, content, credits, forgotten) : null;
   const replyText = ending?.rest ?? content;
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
@@ -298,6 +340,17 @@ export const AssistantMessage = ({
   );
   const forkAction = checkpointId && <ForkCheckpointButton checkpointId={checkpointId} iconClassName={MESSAGE_ACTION} />;
 
+  const rerunAction = isLast && onRerun && (
+    <MessageAction
+      label="Try again with another model"
+      tooltip="Try again with another model"
+      onClick={onRerun}
+      className={MESSAGE_ACTION}
+    >
+      <Repeat2Icon className="size-4" />
+    </MessageAction>
+  );
+
   const outcome = verdict && (
     <span role="status" aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`} className="text-[13px]/[19px] text-muted-foreground">
       {RUN_VERDICT_LABELS[verdict]}
@@ -314,8 +367,11 @@ export const AssistantMessage = ({
     <RunEndingCard
       projectId={message.projectId}
       text={ending.text}
+      done={ending.done}
       action={ending.action}
       onRetry={onRetry}
+      onContinue={onContinue}
+      continueDisabled={continueDisabled}
       onPickModel={onPickModel}
     />
   );
@@ -330,7 +386,7 @@ export const AssistantMessage = ({
       model={message.runModel?.label}
       failed={Boolean(message.stuck) || isFailedRunReply(message.content)}
       onOpenFile={onOpenFile}
-      previewErrors={isLast ? { ...previewErrors, sending: fixSending } : undefined}
+      previewErrors={isLast && !message.aside ? { ...previewErrors, sending: fixSending } : undefined}
       outcome={outcome}
       checkpointId={checkpointId}
       revertDisabled={revertDisabled}
@@ -340,7 +396,7 @@ export const AssistantMessage = ({
   );
 
   return (
-    <div className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
+    <div data-message-id={message._id} className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
       {message.mode === "swarm" ? (
         <SwarmBoard message={message} tasks={tasks} onOpenFile={onOpenFile}>
           {run ? <div className={MARGIN}>{run}</div> : undefined}
@@ -350,8 +406,9 @@ export const AssistantMessage = ({
         <p className="text-sm text-muted-foreground">Request cancelled</p>
       )}
       {/* A stopped run may still have changed files. */}
-      {status === "cancelled" && (restoreAction || checkpointId) && (
+      {status === "cancelled" && (restoreAction || checkpointId || rerunAction) && (
         <MessageActions className="-mt-1.5 -ml-2 gap-0">
+          {rerunAction}
           {restoreAction}
           {forkAction}
         </MessageActions>
@@ -390,6 +447,9 @@ export const AssistantMessage = ({
       {/* Apart from the text the run left: code or bold text left open there must not run on into this. */}
       {status === "completed" && keptText && replyText && (
         <ReplyText projectId={message.projectId} messageId={message._id} running={false} text={replyText} />
+      )}
+      {status !== "processing" && saved.imageUrls && saved.imageUrls.length > 0 && (
+        <MessagePictures urls={saved.imageUrls} label="The app when the agent tried it, picture" imageClassName="h-32 w-auto max-w-full" />
       )}
       {status === "completed" && content && (
         <>
@@ -460,6 +520,7 @@ export const AssistantMessage = ({
                 <RotateCcwIcon className="size-4" />
               </MessageAction>
             )}
+            {rerunAction}
             {/* The stuck card offers it already. */}
             {!message.stuck && restoreAction}
             {forkAction}

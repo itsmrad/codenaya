@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 
 import { verifyAuth } from "./auth";
+import { activeGoal } from "./chatGoals";
 import { withImageUrls } from "./chatImages";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
@@ -13,7 +14,9 @@ import { CASCADE_BATCH_BYTES, CASCADE_BATCH_SIZE, deleteRows, readBatch, release
 import { getOwnedProject } from "./projects";
 import schema, { messageStepValidator } from "./schema";
 import { waitingInProject } from "./waitingMessages";
+import { MAX_OLDER_REQUESTS } from "../src/features/conversations/agent-memory";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
+import { messageSnippet } from "../src/features/conversations/message-snippet";
 import { MAX_RECENT_CHATS, orderRecentChats, recentChatStatus } from "../src/features/conversations/recent-chats";
 
 /** Newest conversations listed per project (#53). */
@@ -21,9 +24,6 @@ const MAX_CONVERSATIONS_LISTED = 200;
 
 /** Newest messages shown in one conversation (#53). */
 const MAX_MESSAGES_LISTED = 500;
-
-/** Most requests `olderRequests` returns as agent context. */
-const MAX_OLDER_REQUESTS = 50;
 
 /** Last edited projects `listRecent` reads, and those of them it takes chats from. */
 const MAX_RECENT_PROJECTS_READ = 30;
@@ -39,6 +39,12 @@ const MAX_PAUSED_READ = 10;
 const MAX_CONVERSATIONS_REMOVED = MAX_CONVERSATIONS_LISTED;
 
 const MAX_TITLE_LENGTH = 100;
+
+/** Results of one message search, and the messages it reads for them: a bot's are read and left out. */
+const MAX_SEARCH_HITS = 20;
+const MAX_SEARCH_READ = 60;
+/** Longer search text is cut. */
+const MAX_SEARCH_LENGTH = 100;
 
 /** What the version history calls the checkpoint of a run whose chat was deleted. Its own label is the request. */
 export const DELETED_CHAT_LABEL = "Before a run in a deleted chat";
@@ -137,6 +143,25 @@ export const setArchived = mutation({
 });
 
 /**
+ * `fresh`: the agent reads nothing sent so far, though it stays in the chat.
+ * Otherwise it reads the whole chat again.
+ */
+export const setFreshStart = mutation({
+  args: { id: v.id("conversations"), fresh: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, fresh }) => {
+    const { projectId } = await requireOwnChat(ctx, id);
+    await assertNoRunIn(ctx, projectId, new Set([id]), "changing its memory");
+    const last = fresh
+      ? await ctx.db.query("messages").withIndex("by_conversation", (q) => q.eq("conversationId", id)).order("desc").first()
+      : null;
+    // Just after the last message: a run reads what was created from here on.
+    await ctx.db.patch("conversations", id, { contextStartsAt: last ? last._creationTime + 0.001 : undefined });
+    return null;
+  },
+});
+
+/**
  * Deletes chats for good, all of them or none, and returns how many; one already
  * gone is skipped. The chats and what waits in them go at once, the rest in
  * batches (`deleteBatch`). Files, checkpoints and the credit ledger stay.
@@ -167,6 +192,9 @@ export const removeMany = mutation({
 
     const waiting = (await waitingInProject(ctx, projectId)).filter(({ conversationId }) => found.has(conversationId));
     await deleteRows(ctx, "queuedMessages", waiting);
+    // With its waiting round gone it would never end, and the project could have no other goal.
+    const goal = await activeGoal(ctx, projectId);
+    if (goal && found.has(goal.conversationId)) await ctx.db.delete("chatGoals", goal._id);
     for (const id of found) await ctx.db.delete("conversations", id);
     const images = imagesOf(waiting);
     if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
@@ -177,7 +205,7 @@ export const removeMany = mutation({
 
 const imagesOf = (rows: Pick<Doc<"messages">, "images">[]) => [...new Set(rows.flatMap(({ images }) => images ?? []))];
 
-/** One batch of the messages of deleted chats, with what hangs off them. Reschedules itself until all are gone. */
+/** One batch of the messages and waits of deleted chats, with what hangs off them. Reschedules itself until all are gone. */
 export const deleteBatch = internalMutation({
   args: { projectId: v.id("projects"), ids: v.array(v.id("conversations")) },
   returns: v.null(),
@@ -214,10 +242,20 @@ export const deleteBatch = internalMutation({
       }
     }
     await deleteRows(ctx, "messages", messages);
+    // One that still goes on ends with its row: `watch-for-chat` stops when it finds none.
+    const waits = await readBatch(ctx.db
+      .query("chatWaits")
+      .withIndex("by_conversationId_and_closed", (q) => q.eq("conversationId", conversationId)));
+    await deleteRows(ctx, "chatWaits", waits.rows);
+    const goals = await ctx.db
+      .query("chatGoals")
+      .withIndex("by_conversationId", (q) => q.eq("conversationId", conversationId))
+      .take(CASCADE_BATCH_SIZE);
+    await deleteRows(ctx, "chatGoals", goals);
 
     const images = imagesOf(messages);
     if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
-    const ids = more || unfinished.size > 0 ? [conversationId, ...others] : others;
+    const ids = more || unfinished.size > 0 || waits.more || goals.length === CASCADE_BATCH_SIZE ? [conversationId, ...others] : others;
     if (ids.length) await ctx.scheduler.runAfter(0, internal.conversations.deleteBatch, { projectId, ids });
     return null;
   },
@@ -442,6 +480,64 @@ export const getMessages = query({
 });
 
 /**
+ * Messages of the user's own chats in a project that hold the searched words,
+ * best match first, archived chats included. Left out: a bot's chats, deleted
+ * chats and replaced messages.
+ */
+export const searchMessages = query({
+  args: { projectId: v.id("projects"), text: v.string() },
+  returns: v.array(v.object({
+    messageId: v.id("messages"),
+    /** Where the chat shows it: the reply it was sent into, or itself. */
+    shownIn: v.id("messages"),
+    conversationId: v.id("conversations"),
+    title: v.string(),
+    archived: v.boolean(),
+    role: v.union(v.literal("user"), v.literal("assistant")),
+    createdAt: v.number(),
+    snippet: v.string(),
+  })),
+  handler: async (ctx, { projectId, text }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    const search = text.trim().slice(0, MAX_SEARCH_LENGTH);
+    if (!search) return [];
+
+    const chats = new Map<Id<"conversations">, Doc<"conversations"> | null>();
+    const hits = [];
+    let read = 0;
+    let bytes = 0;
+    const found = ctx.db.query("messages").withSearchIndex("search_content", (q) =>
+      q.search("content", search).eq("projectId", projectId).eq("replacedAt", undefined));
+    for await (const message of found) {
+      const { conversationId } = message;
+      let chat = chats.get(conversationId);
+      if (chat === undefined) {
+        chat = await ctx.db.get("conversations", conversationId);
+        chats.set(conversationId, chat);
+      }
+      if (chat && !chat.botId) {
+        hits.push({
+          messageId: message._id,
+          shownIn: message.steeredInto ?? message._id,
+          conversationId,
+          title: chat.title,
+          archived: chat.archivedAt !== undefined,
+          role: message.role,
+          createdAt: message._creationTime,
+          snippet: messageSnippet(message.content, search),
+        });
+      }
+      read += 1;
+      // A message carries its run's steps, so a count alone could pass the read limit.
+      bytes += getConvexSize(message);
+      if (hits.length === MAX_SEARCH_HITS || read === MAX_SEARCH_READ || bytes >= CASCADE_BATCH_BYTES) break;
+    }
+    return hits;
+  },
+});
+
+/**
  * The user's newest requests created before `before`, oldest first, for the
  * agent's memory of what its recent messages no longer hold. Replaced ones are left out.
  */
@@ -486,6 +582,8 @@ export const olderRequests = query({
 export const getActiveRun = query({
   args: {
     projectId: v.id("projects"),
+    /** An answer beside the run, for its own steps (ADR 0024). */
+    messageId: v.optional(v.id("messages")),
   },
   returns: v.union(
     v.object({
@@ -500,14 +598,11 @@ export const getActiveRun = query({
 
     const project = await getOwnedProject(ctx, args.projectId, identity.subject);
 
-    const message = await ctx.db
-      .query("messages")
-      .withIndex("by_project_status", (q) =>
-        q.eq("projectId", args.projectId).eq("status", "processing")
-      )
-      .order("desc")
-      .first();
-    if (!message) return null;
+    const message = args.messageId
+      ? await ctx.db.get("messages", args.messageId)
+      : await runningAgent(ctx, project._id);
+    // The caller owns this project, not every reply it can name.
+    if (message?.status !== "processing" || message.projectId !== project._id) return null;
 
     const { steps = [] } = await readRun(ctx, message);
     return { messageId: message._id, steps, firstBuild: project.firstBuildPending === true };

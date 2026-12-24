@@ -1,3 +1,5 @@
+import { visibleText } from "@/lib/visible-text";
+
 /** The answer of POST /api/github/issues. Titles, labels and the text in `request` are third-party text. */
 export interface GithubIssueList {
   repo: string;
@@ -35,21 +37,17 @@ const MAX_LABEL_LENGTH = 50;
 
 const ISSUE_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/;
 
-/** Unix line ends, and no characters the user can't see when they check the text. */
-const visible = (text: string) =>
-  text.replace(/\r\n?|[\v\f\u0085\u2028\u2029]/g, "\n").replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "").trim();
-
 /** Cut to `max`, without half an emoji at the end, which is not valid text to send. */
 const cutTo = (text: string, max: number) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
-const oneLine = (text: string, max: number) => cutTo(visible(text).replace(/\s+/g, " "), max);
+const oneLine = (text: string, max: number) => cutTo(visibleText(text).replace(/\s+/g, " "), max);
 
 /**
  * The chat message for an issue. Other people wrote the issue, so it is
  * untrusted: every line of it is quoted, and no text in it can end the quote.
  */
 export function issueRequest({ title, labels, body, url }: Pick<GithubIssue, "title" | "labels" | "url"> & { body: string }) {
-  const text = visible(body);
+  const text = visibleText(body);
   const shown = cutTo(text, MAX_ISSUE_BODY_LENGTH);
   const issue = [title, ...(labels.length ? [`Labels: ${labels.join(", ")}`] : []), ...(shown ? ["", shown] : [])].join("\n");
   return [

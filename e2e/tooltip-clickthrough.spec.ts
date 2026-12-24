@@ -31,7 +31,7 @@ test.describe("composer tooltips", () => {
 
     // `click()` retries until the tooltip closes, which would pass either way. So hit the point
     // the tooltip covers directly, with no retry: first assert what is under it, then click it.
-    const attach = page.getByRole("button", { name: "Attach images" });
+    const attach = page.getByRole("button", { name: "Attach files" });
     const box = (await attach.boundingBox())!;
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     const tooltip = (await page.locator('[data-slot="tooltip-content"]').boundingBox())!;

@@ -322,6 +322,14 @@ async function markUndoneRuns(ctx: MutationCtx, restored: Doc<"checkpoints">, un
   if (replacedEndings.length > 0) await ctx.db.patch("checkpoints", undoId, { replacedEndings });
 }
 
+/** Restores a checkpoint after a snapshot of the current files, whose id it returns: restoring that undoes it (#259). */
+export async function restoreWithUndo(ctx: MutationCtx, checkpoint: Doc<"checkpoints">, label = "Before restore") {
+  const undoCheckpointId = await createCheckpoint(ctx, { projectId: checkpoint.projectId, label, keep: checkpoint._id });
+  await restoreCheckpoint(ctx, checkpoint);
+  await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
+  return undoCheckpointId;
+}
+
 /** Refuse large snapshots whole, leaving room for configuration reads and writes. */
 const MAX_FORK_BYTES = 4 * 1024 * 1024;
 
@@ -383,14 +391,17 @@ async function getOwnedCheckpoint(ctx: QueryCtx, checkpointId: Id<"checkpoints">
   return checkpoint;
 }
 
-/** The project's agent run in progress, if any. */
-export const runningAgent = (ctx: QueryCtx, projectId: Id<"projects">) =>
-  ctx.db
+/** The project's newest agent run in progress, if any. An answer beside it changes nothing, so it isn't one (ADR 0024). */
+export async function runningAgent(ctx: QueryCtx, projectId: Id<"projects">) {
+  const processing = ctx.db
     .query("messages")
     .withIndex("by_project_status", (q) =>
       q.eq("projectId", projectId).eq("status", "processing"),
     )
-    .first();
+    .order("desc");
+  for await (const message of processing) if (!message.aside) return message;
+  return null;
+}
 
 /** A running agent would keep writing over the restored files. */
 export async function assertNoRunningAgent(
@@ -416,14 +427,7 @@ export const restore = mutation({
   handler: async (ctx, args) => {
     const checkpoint = await getOwnedCheckpoint(ctx, args.checkpointId);
     await assertNoRunningAgent(ctx, checkpoint.projectId, "restoring");
-    const undoCheckpointId = await createCheckpoint(ctx, {
-      projectId: checkpoint.projectId,
-      label: "Before restore",
-      keep: checkpoint._id,
-    });
-    await restoreCheckpoint(ctx, checkpoint);
-    await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
-    return undoCheckpointId;
+    return await restoreWithUndo(ctx, checkpoint);
   },
 });
 
@@ -446,14 +450,7 @@ export const restoreStoppedRun = mutation({
       .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
       .first();
     if (!checkpoint) return null;
-    const undoCheckpointId = await createCheckpoint(ctx, {
-      projectId: checkpoint.projectId,
-      label: "Before restore",
-      keep: checkpoint._id,
-    });
-    await restoreCheckpoint(ctx, checkpoint);
-    await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
-    return undoCheckpointId;
+    return await restoreWithUndo(ctx, checkpoint);
   },
 });
 

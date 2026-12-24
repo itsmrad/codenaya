@@ -1,9 +1,9 @@
-import { type ReactNode, type RefObject, useState } from "react";
+import dynamic from "next/dynamic";
+import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 
 import {
   Conversation,
   ConversationContent,
-  ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { useCommandPalette } from "@/lib/command-palette";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
@@ -19,14 +19,20 @@ import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-m
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { stuckFilePath } from "../agent-steps";
 import type { Checkpoint } from "../hooks/use-checkpoints";
-import { type ChatMessage, useMessages } from "../hooks/use-conversations";
+import { type ChatMessage, useConversation, useMessages } from "../hooks/use-conversations";
 import type { useResend } from "../hooks/use-resend";
 import { diagnoseStuckMessage } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
 import { appendChatDraftText } from "../store/chat-drafts";
+import { MAX_REPLACED_MESSAGES } from "../rerun";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { openModelPicker } from "./agent-model-select";
+import { MemoryDivider } from "./chat-memory";
 import { AssistantMessage, UserMessage } from "./chat-message";
+import { TranscriptTools } from "./transcript-tools";
+
+// Its own chunk, for the first load budget: it shows nothing until text is selected.
+const QuoteSelection = dynamic(() => import("./quote-selection").then((mod) => mod.QuoteSelection), { ssr: false });
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -52,6 +58,8 @@ interface ChatTranscriptProps {
   /** Shown instead of the messages while the chat has none. */
   emptyState: ReactNode;
   running: boolean;
+  /** Something runs in the project or is about to, so an ended run can't be continued now. */
+  busy: boolean;
   /** A bot's chat: read-only, so nothing here may send, fill the composer or save a note. */
   botChat: boolean;
   /** By message; undefined while they load. */
@@ -60,6 +68,8 @@ interface ChatTranscriptProps {
   pathOf: (fileId: string) => string | undefined;
   onOpenFile: (path: string) => void;
   resend: ReturnType<typeof useResend>;
+  /** Opens a request to run it again in place. Unset while nothing can be put back. */
+  onRerun?: (requestId: Id<"messages">) => void;
   onBuildPlan: (message: string) => Promise<boolean>;
   onPlanMode: () => void;
 }
@@ -76,12 +86,14 @@ export const ChatTranscript = ({
   userCount,
   emptyState,
   running,
+  busy,
   botChat,
   checkpoints,
   onRestore,
   pathOf,
   onOpenFile,
   resend,
+  onRerun,
   onBuildPlan,
   onPlanMode,
 }: ChatTranscriptProps) => {
@@ -110,6 +122,9 @@ export const ChatTranscript = ({
     setDismissedProposalId(messageId);
   };
 
+  // Questions asked beside a run stand under its reply, which stays the latest one of the work (ADR 0024).
+  const lastReplyId = messages?.findLast(({ role, aside }) => role === "assistant" && !aside)?._id;
+
   const allMessages = useMessages(conversationId);
   const addedTo = (replyId: Id<"messages">) => {
     const added = allMessages?.filter(({ steeredInto }) => steeredInto === replyId);
@@ -122,15 +137,38 @@ export const ChatTranscript = ({
       : undefined;
   };
 
+  /** Opens the request at `index`, unless too much came after it. */
+  const rerunAt = (index: number) => {
+    const request = messages?.[index];
+    return onRerun && request?.role === "user" && !request.aside && messages!.length - index <= MAX_REPLACED_MESSAGES
+      ? () => onRerun(request._id)
+      : undefined;
+  };
+
+  const contextStartsAt = useConversation(conversationId)?.contextStartsAt;
+  const isForgotten = ({ _creationTime }: ChatMessage) => contextStartsAt !== undefined && _creationTime < contextStartsAt;
+  /** Puts the line where the agent's memory was cleared between the messages, or after all of them. */
+  const withMemoryLine = (nodes: ReactElement[] | undefined) => {
+    if (!nodes || !messages || !conversationId || contextStartsAt === undefined) return nodes;
+    const after = messages.findIndex(({ _creationTime }) => _creationTime >= contextStartsAt);
+    const at = after === -1 ? nodes.length : after;
+    return [
+      ...nodes.slice(0, at),
+      <MemoryDivider key="memory-cleared" conversationId={conversationId} disabled={running} />,
+      ...nodes.slice(at),
+    ];
+  };
+
   return (
     <>
       {emptyState || (
         <Conversation className="flex-1">
           <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
-            {messages?.map((message, messageIndex) =>
+            {withMemoryLine(messages?.map((message, messageIndex) =>
               message.role === "user" ? (
                 <UserMessage
                   key={message._id}
+                  messageId={message._id}
                   content={message.content}
                   imageUrls={message.imageUrls}
                   elements={message.elements}
@@ -145,6 +183,7 @@ export const ChatTranscript = ({
                         }
                       : undefined
                   }
+                  onEdit={rerunAt(messageIndex)}
                   onDismissProposal={
                     notes &&
                     messageIndex === messages.length - 2 &&
@@ -162,11 +201,16 @@ export const ChatTranscript = ({
                   key={message._id}
                   message={message}
                   added={addedTo(message._id)}
-                  isLast={messageIndex === messages.length - 1}
+                  isLast={messageIndex === messages.length - 1 || message._id === lastReplyId}
                   pathOf={pathOf}
                   onOpenFile={onOpenFile}
                   {...(botChat ? {} : {
-                    onRetry: () => resend.onRetry(message),
+                    onRetry: () => resend.onRetry(message, isForgotten(message)),
+                    onContinue: () => resend.onContinue(message),
+                    continueDisabled: busy,
+                    credits: resend.creditsFor(message),
+                    forgotten: isForgotten(message),
+                    onRerun: rerunAt(messageIndex - 1),
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
                     stuckRetry: message.stuck && resend.stuckRetry(message),
@@ -195,7 +239,7 @@ export const ChatTranscript = ({
                   }
                 />
               ),
-            )}
+            ))}
             {pending && !pending.waits && userCount <= pending.userCount && (
               <UserMessage
                 content={pending.text}
@@ -206,12 +250,10 @@ export const ChatTranscript = ({
               />
             )}
           </ConversationContent>
-          <ConversationScrollButton
-            aria-label="Scroll to bottom"
-            className="bottom-3 size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90"
-          />
+          <TranscriptTools key={conversationId} conversationId={conversationId} messages={messages} panelRef={panelRef} />
         </Conversation>
       )}
+      {!botChat && <QuoteSelection panelRef={panelRef} draftKey={draftKey} />}
       <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
     </>
   );

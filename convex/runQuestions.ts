@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { turnHeartbeat } from "../src/features/conversations/agent-steps";
 import {
+  ENV_VAR_SAVED,
   MAX_ANSWER_LENGTH,
   MAX_OPTION_LENGTH,
   MAX_QUESTION_DETAIL_LENGTH,
@@ -9,6 +10,7 @@ import {
   MAX_QUESTION_OPTIONS,
 } from "../src/features/conversations/run-questions";
 import { detectCredential } from "../src/features/integrations/credential-guard";
+import { isValidEnvKey } from "../src/features/integrations/env-keys";
 import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
@@ -25,7 +27,7 @@ import schema from "./schema";
  * answer: `endRun` deletes these rows.
  */
 
-/** Most waiting questions listed. A run waits for one at a time. */
+/** Most waiting questions listed. A run waits for one at a time, and each of its helpers for one. */
 const MAX_LISTED = 50;
 
 const rowValidator = schema.tables.runQuestions.validator;
@@ -38,6 +40,13 @@ const findQuestion = (ctx: QueryCtx, { messageId, invocationId }: Ref) =>
     .withIndex("by_messageId_and_invocationId", (q) => q.eq("messageId", messageId).eq("invocationId", invocationId))
     .unique();
 
+/** Whether the helper that asked is done, failed or was stopped, so nobody waits for the answer. */
+const askerEnded = async (ctx: QueryCtx, { agentTaskId }: Doc<"runQuestions">) => {
+  if (!agentTaskId) return false;
+  const task = await ctx.db.get("agentTasks", agentTaskId);
+  return !task || task.status === "done" || task.status === "error";
+};
+
 /** Asking and answering show that the run is alive: it writes nothing while it waits, and two waits outlast the lost-run limit. */
 const recordAlive = (ctx: MutationCtx, message: Doc<"messages">) =>
   recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
@@ -47,7 +56,7 @@ export const create = mutation({
   args: {
     internalKey: v.string(),
     ...ref,
-    ...rowValidator.pick("question", "detail", "options", "allowText", "expiresAt").fields,
+    ...rowValidator.pick("agentTaskId", "question", "detail", "options", "allowText", "envVarName", "expiresAt").fields,
   },
   returns: v.null(),
   handler: async (ctx, { internalKey, ...asked }) => {
@@ -67,15 +76,21 @@ export const create = mutation({
       ownerId: project.ownerId,
       status: "pending",
     });
+    // A goal's next round is a new run, and this row is gone by then.
+    const goal = asked.envVarName && message.goalId ? await ctx.db.get("chatGoals", message.goalId) : null;
+    if (goal && asked.envVarName) {
+      const askedEnvVars = [...new Set([...(goal.askedEnvVars ?? []), asked.envVarName])];
+      await ctx.db.patch("chatGoals", goal._id, { askedEnvVars });
+    }
     await recordAlive(ctx, message);
     await scheduleAlert(ctx, message.projectId, "needsYou", asked.expiresAt);
     return null;
   },
 });
 
-const assertQuestion = ({ question, detail = "", options, allowText }: Pick<
+const assertQuestion = ({ question, detail = "", options, allowText, envVarName }: Pick<
   Doc<"runQuestions">,
-  "question" | "detail" | "options" | "allowText"
+  "question" | "detail" | "options" | "allowText" | "envVarName"
 >) => {
   if (
     !question.trim() ||
@@ -83,6 +98,8 @@ const assertQuestion = ({ question, detail = "", options, allowText }: Pick<
     detail.length > MAX_QUESTION_DETAIL_LENGTH ||
     options.length > MAX_QUESTION_OPTIONS ||
     (options.length === 0 && !allowText) ||
+    // Words are kept and reach the model, so a card that asks for a value takes none.
+    (envVarName !== undefined && (allowText || !isValidEnvKey(envVarName))) ||
     options.some(({ label }) => !label.trim() || label.length > MAX_OPTION_LENGTH) ||
     new Set(options.map(({ id }) => id)).size !== options.length
   ) {
@@ -97,7 +114,9 @@ export const get = query({
   handler: async (ctx, { internalKey, ...asked }) => {
     validateInternalKey(internalKey);
     const row = await findQuestion(ctx, asked);
-    return row && { status: row.status, expiresAt: row.expiresAt };
+    if (!row) return null;
+    const ended = row.status === "pending" && (await askerEnded(ctx, row));
+    return { status: ended ? "expired" as const : row.status, expiresAt: row.expiresAt };
   },
 });
 
@@ -125,7 +144,7 @@ export const listOwnPending = query({
   args: {},
   returns: v.array(
     rowValidator
-      .pick("projectId", "conversationId", "messageId", "question", "detail", "options", "allowText", "expiresAt")
+      .pick("projectId", "conversationId", "messageId", "question", "detail", "options", "allowText", "envVarName", "expiresAt")
       .extend({ _id: v.id("runQuestions"), projectName: v.string() }),
   ),
   handler: async (ctx) => {
@@ -136,12 +155,15 @@ export const listOwnPending = query({
       .take(MAX_LISTED);
 
     const listed = await Promise.all(
-      pending.map(async ({ _id, projectId, conversationId, messageId, question, detail, options, allowText, expiresAt }) => {
+      pending.map(async (row) => {
+        const { _id, projectId, conversationId, messageId, question, detail, options, allowText, envVarName, expiresAt } = row;
         const project = await ctx.db.get("projects", projectId);
         if (!project || project.deletingAt !== undefined || project.ownerId !== subject) return null;
+        if (await askerEnded(ctx, row)) return null;
         return {
           _id, projectId, projectName: project.name, conversationId, messageId,
           question, detail, options, allowText, expiresAt,
+          ...(envVarName === undefined ? {} : { envVarName }),
         };
       }),
     );
@@ -153,7 +175,7 @@ export const listOwnPending = query({
  * The owner's answer: one of the options, or their own words where the question
  * allows them. One that comes too late returns why instead of throwing, because
  * a throw would roll back the expiry: "expired" when the agent stopped waiting
- * or its run ended, "answered" when an earlier answer stands.
+ * or its run or task ended, "answered" when an earlier answer stands.
  */
 export const answer = mutation({
   args: { id: v.id("runQuestions"), optionId: v.optional(v.string()), text: v.optional(v.string()) },
@@ -167,9 +189,18 @@ export const answer = mutation({
     if (row.status !== "pending") return row.status;
 
     const message = await ctx.db.get("messages", row.messageId);
-    if (message?.status !== "processing" || row.expiresAt <= Date.now()) {
+    if (message?.status !== "processing" || row.expiresAt <= Date.now() || (await askerEnded(ctx, row))) {
       await ctx.db.patch("runQuestions", id, { status: "expired" });
       return "expired";
+    }
+
+    const { envVarName } = row;
+    if (envVarName !== undefined && optionId === ENV_VAR_SAVED) {
+      const saved = await ctx.db
+        .query("projectEnvVars")
+        .withIndex("by_project_and_key", (q) => q.eq("projectId", row.projectId).eq("key", envVarName))
+        .first();
+      if (!saved) throw appError("INVALID_ARGUMENT", `${envVarName} is not saved in this project yet.`);
     }
 
     await ctx.db.patch("runQuestions", id, { status: "answered", answer: checkedAnswer(row, optionId, text) });

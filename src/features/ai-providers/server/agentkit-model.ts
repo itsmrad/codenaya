@@ -1,6 +1,7 @@
 import { anthropic, openai } from "@inngest/agent-kit";
 
 import { AI_PROVIDERS, baseUrlFor, type AiProviderId } from "../registry";
+import { type ThinkingEffort, effortLevel } from "../thinking-effort";
 
 /**
  * AgentKit model for any supported provider.
@@ -93,6 +94,24 @@ function withToolChoice(model: AgentKitModel, anthropicChoice: unknown, openaiCh
       if (!body.tools) return;
       body.tool_choice = model.format === "anthropic" ? anthropicChoice : openaiChoice;
       Object.assign(body, extra);
+    },
+  } as AgentKitModel;
+}
+
+/** The same model asked to think less or more than its default, where its provider takes that; otherwise unchanged. */
+export function withEffort(model: AgentKitModel, { provider, model: modelId, effort }: {
+  provider: AiProviderId;
+  model: string;
+  effort: ThinkingEffort | undefined;
+}): AgentKitModel {
+  const level = effort && effortLevel(provider, modelId, effort);
+  if (!level) return model;
+  const onCall = model.onCall as ((adapter: unknown, body: RequestBody) => void) | undefined;
+  return {
+    ...model,
+    onCall(adapter: unknown, body: RequestBody) {
+      onCall?.(adapter, body);
+      Object.assign(body, provider === "anthropic" ? { output_config: { effort: level } } : { reasoning: { effort: level } });
     },
   } as AgentKitModel;
 }

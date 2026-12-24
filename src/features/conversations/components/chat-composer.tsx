@@ -1,6 +1,6 @@
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
+import { ArrowUpIcon, ListEndIcon, ListPlusIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -25,13 +25,16 @@ import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
+import { DOCUMENT_ACCEPT, documentContext, documentLimit, isDocument, readDocument } from "../attached-documents";
 import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
 import type { Delivery } from "../message-queue";
 import { CHAT_IMAGE_ACCEPT, prepareChatImage, refusedImagesMessage } from "../prepare-chat-image";
 import {
   adoptNewChatDraft,
+  chatDraftEpoch,
   chatDraftKey,
+  readChatDraft,
   setActiveChatDraft,
   updateChatDraft,
   useChatDraft,
@@ -39,12 +42,14 @@ import {
 import { useDraftImages } from "../store/draft-images";
 import type { VisionSwitch } from "../vision-switch";
 import { AgentModelSelect } from "./agent-model-select";
+import { GoalButton } from "./chat-goal";
 import {
   ComposerAttachButton,
   ComposerChips,
   ComposerImageNotes,
   TOOL_BUTTON,
 } from "./composer-attachments";
+import { ComposerSecretNote } from "./composer-secret-note";
 import { ComposerTray } from "./composer-tray";
 import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
@@ -57,6 +62,8 @@ const SupervisionPicker = dynamic(() => import("./supervision-picker").then((mod
   loading: () => <span aria-hidden="true" className={cn(TOOL_BUTTON, "shrink-0")} />,
 });
 
+const EffortPicker = dynamic(() => import("./effort-picker").then((mod) => mod.EffortPicker), { ssr: false });
+
 interface ChatComposerProps {
   projectId: Id<"projects">;
   /** Null until the project has a conversation; its draft then moves there. */
@@ -67,7 +74,7 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
+  /** A run is going: a submit waits for its end, goes into it, or is answered beside it, as `delivery` says (ADR 0020, 0024). */
   running: boolean;
   /** The project's files are still being imported: a submit waits for that. */
   importing: boolean;
@@ -82,11 +89,27 @@ interface ChatComposerProps {
   onModelChange: (model: AgentModelChoice) => void;
   acceptsImages: boolean;
   visionSwitch?: VisionSwitch;
+  /** Opens the goal's dialog; left out while a goal can't start here. */
+  onSetGoal?: () => void;
   /** Notices above the box: approvals and credits. */
   notices: ReactNode;
   /** What is happening now, joined to the top of the box: the run, the waiting messages, a failed send. */
   children: ReactNode;
 }
+
+/** Puts text files in the draft they were given to, also when another chat is open by the time they are read. */
+const attachDocuments = async (draftKey: string, files: File[]) => {
+  const epoch = chatDraftEpoch();
+  for (const file of files) {
+    const read = await readDocument(file);
+    // Signed out meanwhile: nothing may be written back.
+    if (chatDraftEpoch() !== epoch) return;
+    const { contexts } = readChatDraft(draftKey);
+    const refused = "refused" in read ? read.refused : documentLimit(contexts, file.name, read.text);
+    if (refused) toast.error(refused);
+    else if ("text" in read) updateChatDraft(draftKey, { contexts: [...contexts, documentContext(file.name, read.text)] });
+  }
+};
 
 /**
  * The chat's message box. It alone reads the draft, so typing re-renders this
@@ -102,6 +125,13 @@ export const ChatComposer = (props: ChatComposerProps) => {
   const slashMenu = useSkillSlashMenu(projectId, draft.text, setText);
   const fileMenu = useFileMentionMenu(projectId, draft.text, setText, textareaRef);
   const keyboardInset = useKeyboardInset();
+  const takeDocuments = useCallback(
+    (files: File[]) => {
+      void attachDocuments(draftKey, files.filter(isDocument));
+      return files.filter((file) => !isDocument(file));
+    },
+    [draftKey],
+  );
 
   // Whatever was written before the first conversation existed belongs to it. That covers the
   // first send and "New conversation", and a failed first send that comes back here.
@@ -128,7 +158,8 @@ export const ChatComposer = (props: ChatComposerProps) => {
         <span aria-live="polite" className="sr-only">{slashMenu.announcement || fileMenu.announcement}</span>
         <PromptInput
           onSubmit={props.onSubmit}
-          accept={CHAT_IMAGE_ACCEPT}
+          accept={`${CHAT_IMAGE_ACCEPT},${DOCUMENT_ACCEPT}`}
+          takeFiles={takeDocuments}
           multiple
           maxFiles={MAX_CHAT_IMAGES}
           maxFileSize={MAX_CHAT_IMAGE_BYTES}
@@ -151,6 +182,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
 
 /** The box itself: attachments, text, and the row of actions. Inside PromptInput, which shows the images. */
 const ComposerBox = ({
+  projectId,
   sending,
   running,
   importing,
@@ -164,6 +196,7 @@ const ComposerBox = ({
   onModelChange,
   acceptsImages,
   visionSwitch,
+  onSetGoal,
   draftKey,
   draft,
   images,
@@ -193,6 +226,7 @@ const ComposerBox = ({
   }, [text, textareaRef]);
 
   const steers = running && delivery === "steer";
+  const asks = running && delivery === "aside";
   const queues = running || importing;
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
   const preparing = images.files.some((file) => file.prepare);
@@ -215,6 +249,7 @@ const ComposerBox = ({
             textareaRef.current?.focus();
           }}
         />
+        <ComposerSecretNote projectId={projectId} draftKey={draftKey} text={text} textareaRef={textareaRef} />
         <PromptInputTextarea
           ref={textareaRef}
           placeholder="Describe a change or ask a question…"
@@ -262,9 +297,11 @@ const ComposerBox = ({
             value={model}
             onValueChange={onModelChange}
           />
+          <EffortPicker projectId={projectId} model={model} />
           <SupervisionPicker projectId={projectId} />
           <PromptInputTools className="ml-auto shrink-0 gap-0">
             <ComposerAttachButton />
+            {onSetGoal && <GoalButton onClick={onSetGoal} />}
             {/* Keyed, so moving to another conversation drops words still being heard. */}
             <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
             <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />
@@ -278,24 +315,26 @@ const ComposerBox = ({
                   disabled={
                     enhancer.isEnhancing || sending || preparing || images.loading || waitingForMessages || isEmpty || imageCount > MAX_CHAT_IMAGES || (imageCount > 0 && !acceptsImages)
                   }
-                  aria-label={steers ? "Add to this work" : queues ? "Queue message" : "Send"}
+                  aria-label={asks ? "Ask now" : steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
                     running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
                   )}
                 >
-                  {steers ? "Add" : queues ? "Queue" : "Send"}
+                  {asks ? "Ask" : steers ? "Add" : queues ? "Queue" : "Send"}
                   {/* On a phone the model's name needs the room. */}
-                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                  {asks ? <MessageCircleQuestionMarkIcon className="size-4 max-md:hidden" /> : steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
               <TooltipContent>
-                {steers
-                  ? "Add to this work (Enter)"
-                  : running
-                    ? "Queue (Enter). It waits until this run ends."
-                    : importing
-                      ? "Queue (Enter). It starts when the import is done."
+                {asks
+                  ? "Ask now (Enter). The run goes on."
+                  : steers
+                    ? "Add to this work (Enter)"
+                    : running
+                      ? "Queue (Enter). It waits until this run ends."
+                      : importing
+                        ? "Queue (Enter). It starts when the import is done."
                       : "Send (Enter). Shift+Enter starts a new line."}
               </TooltipContent>
             </Tooltip>

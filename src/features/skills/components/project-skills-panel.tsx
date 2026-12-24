@@ -41,6 +41,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { SKILLS_SETTINGS_URL } from "@/features/settings/nav";
+import { RunLimitForm } from "@/features/projects/components/run-limit-form";
 import { ProjectInstructionsForm } from "@/features/projects/components/project-instructions-form";
 import { ProjectNotesList } from "@/features/projects/components/project-notes";
 import { ProjectThemeForm } from "@/features/projects/components/project-theme-form";
@@ -362,6 +363,7 @@ export const ProjectSkillsDialog = ({
           <ProjectInstructionsForm projectId={projectId} />
           <ProjectNotesList projectId={projectId} />
           <ProjectThemeForm projectId={projectId} />
+          <RunLimitForm projectId={projectId} />
           <ProjectSkillsPanel projectId={projectId} />
         </>
       )}

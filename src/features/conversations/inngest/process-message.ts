@@ -37,10 +37,13 @@ import { createWriteFilesTool } from './tools/write-files';
 import { getFileByAgentId } from './tools/get-file';
 import { buildProjectTreePromptSection, getProjectFiles, indexProjectFiles } from './tools/paths';
 import { createScrapeUrlsTool } from './tools/scrape-urls';
+import { createRequestEnvVarTool } from './tools/request-env-var';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
+import { createTellMeWhenTool } from './tools/tell-me-when';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
+import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
   BUILD_CHECK_RESERVE_STEPS,
@@ -146,10 +149,13 @@ import {
   type MessageMode,
   PLAN_MODE,
   SWARM_MODE,
+  ASIDE_PROMPT,
   PLAN_MODE_PROMPT,
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
+import { GOAL_LIMIT_NOTE, GOAL_LIMIT_REPLY, goalNote } from '../goal';
 import { splitSuggestions } from '../suggestions';
+import { createRunCap } from './lib/run-cap';
 import { createSupervision } from './lib/supervise';
 import { SWARM_DELEGATE_AGENT_NAME, swarmRequest, swarmRun } from './lib/swarm-run';
 
@@ -167,6 +173,8 @@ interface MessageEvent {
   model?: string | AgentModelChoice;
   /** Plan mode (#120): read-only tools, and the reply is a plan. */
   mode?: MessageMode;
+  /** This run is a round of that goal. */
+  goalId?: Id<"chatGoals">;
 };
 
 /** The reply of a run that is refused before its model answered once. */
@@ -182,6 +190,7 @@ export const processMessage = inngest.createFunction(
     middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a message sent during a run waits for its end (ADR 0020).
+    // Only a question asked beside it runs too (ADR 0024), and waits here while two others go.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -218,6 +227,7 @@ export const processMessage = inngest.createFunction(
       message: sentMessage,
       model: requestedModel,
       mode: requestedMode,
+      goalId,
     } = event.data as MessageEvent;
     let model = requestedModel;
 
@@ -261,12 +271,15 @@ export const processMessage = inngest.createFunction(
     const message = policyRequest(policy, sentMessage);
     let mode = policyMode(policy, requestedMode);
 
+    // Read by the message, so an event can't claim another goal.
+    const goal = goalId ? await step.run("load-goal", () => convex.query(api.chatGoals.getForRun, { internalKey, messageId })) : null;
+
     // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
     const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
       internalKey, messageId, projectId, conversationId, runId, legacyStarted,
     });
-    // A bot's run keeps to its own limit where credits aren't enforced, too.
-    const limited = creditLimitsEnforced() || policy !== undefined;
+    // A bot's run and a goal's round keep to their own limit where credits aren't enforced, too.
+    const limited = creditLimitsEnforced() || policy !== undefined || goal !== null;
     const choiceOf = (picked: typeof model): AgentModelChoice =>
       picked && typeof picked === "object" ? picked : { modelId: picked ?? "" };
     const budget: unknown = await step.run("get-run-credit-limit", async () => {
@@ -287,7 +300,9 @@ export const processMessage = inngest.createFunction(
       }
       // A failed read throws: a supervised run must never start unsupervised.
       const project = policy ? null : await convex.query(api.system.getProjectById, { internalKey, projectId });
-      return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}) };
+      return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}),
+        ...(project?.runCreditLimit ? { runCreditLimit: project.runCreditLimit } : {}),
+        ...(project?.thinkingEffort ? { effort: project.thinkingEffort } : {}) };
     });
     let admittedLimit: number | null = null;
     if (limited) {
@@ -305,6 +320,10 @@ export const processMessage = inngest.createFunction(
       mode = policyMode(policy, admission.mode);
       admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
+
+    // On the choice, so a swarm's helpers get it with the model.
+    const effort = (budget as { effort?: AgentModelChoice['effort'] } | null)?.effort;
+    if (effort) model = { ...choiceOf(model), effort };
 
     const planMode = mode === PLAN_MODE;
 
@@ -354,9 +373,22 @@ export const processMessage = inngest.createFunction(
     let codingCostUsd = 0;
     let codingTokens = 0;
     const tokenLimit = policyTokenLimit(policy, runModel.metering.source);
-    const outOfCredits = () =>
-      (creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit) || codingTokens >= tokenLimit;
-    const limitTexts = policyLimitTexts(policy, creditLimit) ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
+    // Fixed at the start, so a change of the setting doesn't reach a run under way.
+    const runCap = createRunCap({
+      internalKey, messageId, source: runModel.metering.source,
+      limit: (budget as { runCreditLimit?: number } | null)?.runCreditLimit,
+    });
+    const balanceUsed = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;
+    const capReached = () => runCap.reached(creditsForCost(codingCostUsd));
+    const outOfCredits = () => balanceUsed() || capReached() || codingTokens >= tokenLimit;
+    // Without credits a new run can't start, so that is the one to tell.
+    const stoppedByCap = () => capReached() && !balanceUsed();
+    // The goal's own limit: the account may still have credits.
+    const goalLimited = goal ? creditLimit !== null && creditLimit >= goal.creditsLeft : false;
+    const limitTexts = () => stoppedByCap() ? runCap.texts
+      : policyLimitTexts(policy, creditLimit)
+        ?? (goalLimited ? { note: GOAL_LIMIT_NOTE, reply: GOAL_LIMIT_REPLY } : undefined)
+        ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
     const runKey = runModel.key;
@@ -423,9 +455,9 @@ export const processMessage = inngest.createFunction(
     const callOf = () => modelRequest?.pricing && {
       source: runModel.metering.source, before: { ...usage }, ...estimateCall(modelRequest.body, modelRequest.pricing, cachedTokens),
     };
-    const sendUsage = (id: string) => {
+    const sendUsage = async (id: string) => {
       const totals = { ...usage };
-      return step.run(id, async () => {
+      runCap.note(await step.run(id, async () => {
         try {
           await convex.mutation(api.credits.recordRunUsage, {
             internalKey,
@@ -437,7 +469,8 @@ export const processMessage = inngest.createFunction(
         } catch (error) {
           console.error("[credits] failed to record run usage", error);
         }
-      });
+        return await runCap.read();
+      }));
     };
     const recordUsage = async (raw: string | undefined, pricing: ModelPricing | undefined) => {
       const tokens = usageOfResponse(raw);
@@ -455,13 +488,13 @@ export const processMessage = inngest.createFunction(
 
     // Fetch recent messages for conversation context
     const memory = await step.run("get-recent-messages", async () => {
-      const recent = await convex.query(api.system.getRecentMessages, {
-        internalKey,
-        conversationId,
-        limit: RECENT_MESSAGES,
-      });
+      const read = (limit: number) => convex.query(api.system.getRecentMessages, { internalKey, conversationId, limit });
+      const last = await read(RECENT_MESSAGES);
+      // Questions asked before this one must not push out the request that is being worked on.
+      const limit = last.find((msg) => msg._id === messageId)?.aside ? 2 * RECENT_MESSAGES : RECENT_MESSAGES;
+      const recent = limit === RECENT_MESSAGES ? last : await read(limit);
       // A shorter chat is all there.
-      const first = recent.length < RECENT_MESSAGES ? undefined : firstRecentRequest(recent);
+      const first = recent.length < limit ? undefined : firstRecentRequest(recent);
       const requests = first ? await convex
         .query(api.conversations.olderRequests, { internalKey, conversationId, before: first._creationTime })
         .catch((error) => {
@@ -473,6 +506,8 @@ export const processMessage = inngest.createFunction(
     });
     // A run that started before there were older requests saved only the recent messages.
     const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
+    // A question asked beside this chat's run (ADR 0024). It is in plan mode, so it has only that mode's tools.
+    const aside = recentMessages.find((msg) => msg._id === messageId)?.aside === true;
 
     // Images and picked elements on the user message this run answers: the last one before it.
     const asked = recentMessages
@@ -550,7 +585,7 @@ export const processMessage = inngest.createFunction(
         projectId,
       }));
 
-      if (!hasMcpConnections) entries = [];
+      if (!hasMcpConnections || aside) entries = [];
       const hasExpiringOAuthConnection = entries.some(
         ({ connection }) => oauthConnectionNeedsRefresh(connection),
       );
@@ -791,7 +826,7 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -832,10 +867,10 @@ export const processMessage = inngest.createFunction(
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),
-      envVarsPromptSection(envVarNames),
+      envVarsPromptSection(envVarNames, !policy),
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
-      planMode ? PLAN_MODE_PROMPT : "",
+      aside ? ASIDE_PROMPT : planMode ? PLAN_MODE_PROMPT : "",
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
@@ -844,7 +879,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("\n\n");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
@@ -946,6 +981,16 @@ export const processMessage = inngest.createFunction(
       }
     });
 
+    // What the user can be told about later. Nobody asks a bot for that, and a plan does nothing.
+    const waitKinds = policy || planMode ? null : await step.run("load-wait-kinds", async () => {
+      try {
+        return await convex.query(api.chatWaits.kinds, { internalKey, projectId }) ?? null;
+      } catch (error) {
+        console.error("[waits] could not read what can be waited for", error);
+        return null;
+      }
+    });
+
     const registry = createRegistryCheck();
     const tools: Tool.Any[] = policyTools<Tool.Any>(policy, [
       createListFilesTool({ internalKey, projectId }),
@@ -960,7 +1005,7 @@ export const processMessage = inngest.createFunction(
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({
-        projectId, internalKey, ownerId: mcpOwnerId, designKit,
+        projectId, internalKey, messageId, ownerId: mcpOwnerId, designKit,
         // Only an app this run starts: an older one may hold a look asked for long ago. A picture or a
         // saved theme can ask for a colour without a word, so those runs are left alone.
         userWords: () => (starter === null && framework !== null) || imageUrls.length > 0 || projectTheme ? null : [
@@ -975,10 +1020,16 @@ export const processMessage = inngest.createFunction(
       ...(mcpOwnerId && mcpTools.length > 0
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
+      // A bot has nobody at the screen, and plan mode writes no code that would read it.
+      ...(policy || planMode ? [] : [createRequestEnvVarTool({ projectId, messageId, internalKey, gate, askedBefore: goal?.askedEnvVars })]),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
+      ...(waitKinds && (waitKinds.publish || waitKinds.githubChecks || waitKinds.bots.length > 0)
+        ? [createTellMeWhenTool({ internalKey, messageId, kinds: waitKinds })]
+        : []),
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
+      ...(goal ? [createReportGoalTool({ internalKey, messageId })] : []),
     ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
@@ -988,7 +1039,7 @@ export const processMessage = inngest.createFunction(
     const loopGuard = createLoopGuard(
       recentMessages
         .slice(0, recentMessages.findIndex((msg) => msg._id === messageId))
-        .findLast((msg) => msg.role === "assistant")?.stuck?.signature,
+        .findLast((msg) => msg.role === "assistant" && !msg.aside)?.stuck?.signature,
     );
 
     const emptyReplies = createEmptyReplies();
@@ -1050,7 +1101,7 @@ export const processMessage = inngest.createFunction(
               hasWords ? turn - 1 : undefined,
             );
             // Nobody writes in a bot's chat. The last turn has no tools to act on it: what comes then starts the next run.
-            return policy || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
+            return policy || aside || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
           });
           const turns = history ?? [];
           // Null in a run whose turn started before there were any.
@@ -1061,7 +1112,7 @@ export const processMessage = inngest.createFunction(
           }
           const trimmed = trimFileHistory([...earlierTurns, ...withSteers(turns)]);
           const { stuck } = loopGuard;
-          const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
+          const summaryNote = creditStopped ? limitTexts().note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
           const nudge =
             agent.name === SUMMARY_AGENT_NAME
               ? summaryNote
@@ -1228,7 +1279,7 @@ export const processMessage = inngest.createFunction(
     });
 
     // Its own function, so that no turn waits for it (#338).
-    if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
+    if (conversation.title === DEFAULT_CONVERSATION_TITLE && !aside) {
       await step.run("request-title", () => requestTitle({ messageId, conversationId, projectId, model: choiceOf(model), request }));
     }
     // Every way out of the run flushes usage once: a failed last record has no
@@ -1245,7 +1296,7 @@ export const processMessage = inngest.createFunction(
     try {
       // Only here: in `request` the note would count toward splitting a swarm request.
       const asking = withMentionNote(request, message);
-      const runNetwork = () => network.run(starterNote ? `${asking}\n\n${starterNote}` : asking);
+      const runNetwork = () => network.run([asking, starterNote, goal && goalNote(goal)].filter(Boolean).join("\n\n"));
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
@@ -1347,14 +1398,14 @@ export const processMessage = inngest.createFunction(
     // A refused repair leaves the build unverified; the reply says why.
     const limitReached = creditStopped || outOfCredits();
     const refusal = limitReached || verified ? undefined : gate.refusal();
-    const stopNote = limitReached ? limitTexts.reply : refusal;
+    const stopNote = limitReached ? limitTexts().reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
     // Only says why, what most needs doing first. A stuck run has its own card.
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined
       : noAnswer ? "error"
-      : limitReached ? "credits"
+      : limitReached ? (stoppedByCap() || goalLimited ? "run_limit" : "credits")
       : refusal ? refusalEnding(refusal)
       : lastResult?.agentName === SUMMARY_AGENT_NAME ? "step_limit"
       : hitOutputLimit(lastResult?.raw) ? "cut_off"
@@ -1372,6 +1423,8 @@ export const processMessage = inngest.createFunction(
         ...(firstBuild ? { firstBuild: true } : {}),
         // A loop ended the run before its summary reached the limit, so that stays a failure.
         ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        // Without it the goal stops: the next round would meet a silent model or a refused repair again, or ask again after a no.
+        ...(goal && !noAnswer && !supervision.stopped() && (limitReached || !stopNote) ? { goalRound: { wroteFiles: wroteFiles(result.state.results), verified, buildFailed: !verified && buildNote === BUILD_FAILED_NOTE } } : {}),
         // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
         ...(!verified && !stuck && !noAnswer && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
         ...(ending ? { ending } : {}),

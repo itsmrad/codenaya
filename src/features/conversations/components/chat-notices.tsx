@@ -6,6 +6,8 @@ import { useWaitingQuestions } from "@/features/integrations/hooks/use-run-quest
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
+import { ChatWaits } from "./chat-waits";
+import { ChatMemory } from "./chat-memory";
 import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
 
@@ -23,10 +25,11 @@ interface ChatNoticesProps {
 }
 
 /** What the user must know or answer, above the composer. */
-export const ChatNotices = ({ projectId, model, mode, continuingSwarm }: ChatNoticesProps) => {
+export const ChatNotices = ({ projectId, conversationId, model, mode, continuingSwarm }: ChatNoticesProps) => {
   const isAsked = useWaitingQuestions().some((question) => question.projectId === projectId);
   return (
     <>
+      {conversationId && <ChatWaits conversationId={conversationId} />}
       {/* Sits directly above the composer rather than inside the
           transcript: the agent is blocked waiting on this answer, and the
           message list can be scrolled away from the bottom, which would
@@ -38,6 +41,7 @@ export const ChatNotices = ({ projectId, model, mode, continuingSwarm }: ChatNot
         <LowCreditsNotice modelId={model.modelId} swarmMode={mode === "swarm"} continuingSwarm={continuingSwarm} />
       )}
       <FreeLimitsNote />
+      {conversationId && <ChatMemory conversationId={conversationId} />}
     </>
   );
 };

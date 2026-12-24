@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { areaInFrame, areaOf, pickArea } from "./preview-area";
+import { areaOf } from "@/lib/drawn-area";
+
+import { areaInFrame, pickArea } from "./preview-area";
 
 const element = {
   tag: "button", id: "", classes: [], text: "Save", outerHTML: "<button>Save</button>", domPath: "button",

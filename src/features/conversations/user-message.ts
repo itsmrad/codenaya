@@ -1,6 +1,8 @@
-/** A run of a user message: prose, or a pasted log / code to show verbatim. */
+import { splitQuotes } from "./quote";
+
+/** A run of a user message: prose, a quoted part of an answer, or a pasted log / code to show verbatim. */
 export interface UserMessageBlock {
-  kind: "text" | "code";
+  kind: "text" | "code" | "quote";
   text: string;
 }
 
@@ -16,7 +18,8 @@ const isCodeParagraph = (lines: string[]) =>
 
 /**
  * Splits a user message so pasted logs and code render as monospace blocks:
- * fenced (```) blocks, and paragraphs that are mostly code-like lines.
+ * fenced (```) blocks, and paragraphs that are mostly code-like lines. Lines
+ * with `> ` before them are a quote, also when they quote code.
  */
 export const userMessageBlocks = (content: string): UserMessageBlock[] => {
   const blocks: UserMessageBlock[] = [];
@@ -37,10 +40,16 @@ export const userMessageBlocks = (content: string): UserMessageBlock[] => {
       if (code) push("code", code);
       return;
     }
-    for (const paragraph of part.split(/\n\s*\n/)) {
-      const text = paragraph.replace(/^\n+|\s+$/g, "");
-      if (!text) continue;
-      push(isCodeParagraph(text.split("\n")) ? "code" : "text", text);
+    for (const run of splitQuotes(part)) {
+      if (run.quoted) {
+        if (run.text.trim()) push("quote", run.text);
+        continue;
+      }
+      for (const paragraph of run.text.split(/\n\s*\n/)) {
+        const text = paragraph.replace(/^\n+|\s+$/g, "");
+        if (!text) continue;
+        push(isCodeParagraph(text.split("\n")) ? "code" : "text", text);
+      }
     }
   });
   return blocks;
