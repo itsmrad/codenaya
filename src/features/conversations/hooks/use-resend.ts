@@ -7,8 +7,14 @@ import { modelIdsFor } from "@/features/ai-providers/registry";
 
 import { type AgentModelChoice, nextTier } from "../agent-models";
 import { type MessageMode, SWARM_MODE } from "../plan-mode";
-import { CONTINUE_MESSAGE } from "../run-progress";
+import { CONTINUE_MESSAGE, progressOfReply } from "../run-progress";
 import type { ChatMessage } from "./use-conversations";
+import { useStartCredits } from "./use-start-credits";
+
+export interface RunCredits {
+  back: boolean;
+  resetsAt?: number;
+}
 
 interface ResendOptions {
   messages: ChatMessage[] | undefined;
@@ -23,6 +29,7 @@ interface ResendOptions {
 export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }: ResendOptions) => {
   const modelKeys = useAiProviderKeys();
   const platform = usePlatformModelsOrCatalog();
+  const { usage, neededFor } = useStartCredits();
 
   const promptOf = (reply: ChatMessage) =>
     messages?.slice(0, messages.indexOf(reply)).findLast((m) => m.role === "user");
@@ -43,12 +50,30 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
     if (!prompt) return false;
     // Auto goes by the words, and these say nothing about the work: keep the model it picked before.
     const { modelId, keyId } = reply.runModel ?? {};
-    const keep = agentModel.modelId === AUTO_MODEL_ID && !keyId && platform.models.some((m) => m.id === modelId);
+    const keep =
+      agentModel.modelId === AUTO_MODEL_ID &&
+      !keyId &&
+      platform.models.some((m) => m.id === modelId) &&
+      // With too little left for it, Auto may still find a cheaper one.
+      (!usage || usage.left >= neededFor(modelId));
     return await resendPrompt(
       { ...prompt, content: CONTINUE_MESSAGE },
       reply.mode === SWARM_MODE ? undefined : reply.mode,
       keep && modelId ? { modelId } : undefined,
     );
+  };
+
+  /** For a run that ended without credits: whether it can go on now, and otherwise when credits come back by themselves. */
+  const creditsFor = (reply: ChatMessage): RunCredits => {
+    // Runs on the user's own key use none.
+    if (agentModel.keyId) return { back: true };
+    if (!usage || usage.blocked) return { back: false };
+    const { left, period, dayResetsAt, monthResetsAt } = usage;
+    const swarm = reply.mode === SWARM_MODE && !progressOfReply(reply);
+    return {
+      back: left >= neededFor(agentModel.modelId, swarm),
+      resetsAt: period === "today" ? dayResetsAt : period === "this month" ? monthResetsAt : undefined,
+    };
   };
 
   /**
@@ -74,5 +99,5 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
     };
   };
 
-  return { onRetry: (reply: ChatMessage) => resend(reply), onContinue, stuckRetry };
+  return { onRetry: (reply: ChatMessage) => resend(reply), onContinue, creditsFor, stuckRetry };
 };

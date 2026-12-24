@@ -42,6 +42,7 @@ import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
 import { parseSuggestion } from "../suggestions";
 import { SwarmBoard } from "./swarm-board";
+import type { RunCredits } from "../hooks/use-resend";
 import { RunEndingCard, endingCard } from "./run-ending-card";
 import { type StuckRetry, StuckRunCard } from "./stuck-run-card";
 import { ElementChips } from "./element-chips";
@@ -222,6 +223,8 @@ interface AssistantMessageProps {
   /** Goes on where a run that ended early stopped. False when it was not sent. */
   onContinue?: () => Promise<boolean>;
   continueDisabled?: boolean;
+  /** Whether a run that ended without credits can go on now. */
+  credits?: RunCredits;
   /** Opens the model picker, for a run whose model was refused. */
   onPickModel?: () => void;
   /** Set when a checkpoint was taken before this run (#43). */
@@ -249,6 +252,7 @@ export const AssistantMessage = ({
   onRetry,
   onContinue,
   continueDisabled,
+  credits,
   onPickModel,
   onRestore,
   onBuildPlan,
@@ -272,7 +276,7 @@ export const AssistantMessage = ({
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
   // It takes what it says out of the reply's text.
-  const ending = isLast && onRetry ? endingCard(message, content) : null;
+  const ending = isLast && onRetry ? endingCard(message, content, credits) : null;
   const replyText = ending?.rest ?? content;
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
