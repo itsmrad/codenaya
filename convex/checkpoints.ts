@@ -568,27 +568,39 @@ const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
  * are too many files to diff.
  */
 async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
+  if (only === undefined) return await changesOfRuns(ctx, [checkpoint]);
   const written = await runTargets(ctx, checkpoint);
-  const targets =
-    only === undefined
-      ? // A file inside a folder the run also wrote is read with the folder.
-        written.filter((target) => !written.some((other) => target.startsWith(`${other}/`)))
-      : isUnder(only, written)
-        ? [only]
-        : [];
+  return await changesBetween(ctx, checkpoint, checkpoint, isUnder(only, written) ? [only] : []);
+}
+
+/** What several runs of a project changed together, given their checkpoints oldest first; see `runChanges`. */
+export async function changesOfRuns(ctx: QueryCtx, runs: Doc<"checkpoints">[]) {
+  const written = [...new Set((await Promise.all(runs.map((run) => runTargets(ctx, run)))).flat())];
+  // A file inside a folder the runs also wrote is read with the folder.
+  const targets = written.filter((target) => !written.some((other) => target.startsWith(`${other}/`)));
+  return await changesBetween(ctx, runs[0], runs[runs.length - 1], targets);
+}
+
+/** What differs at `targets` between `first` and the state after `last`'s run. */
+async function changesBetween(
+  ctx: QueryCtx,
+  first: Doc<"checkpoints">,
+  last: Doc<"checkpoints">,
+  targets: string[],
+) {
   if (targets.length === 0) return [];
 
   const next = await ctx.db
     .query("checkpoints")
     .withIndex("by_project", (q) =>
-      q.eq("projectId", checkpoint.projectId).gt("_creationTime", checkpoint._creationTime),
+      q.eq("projectId", last.projectId).gt("_creationTime", last._creationTime),
     )
     .first();
-  const before = await checkpointState(ctx, checkpoint._id, targets);
+  const before = await checkpointState(ctx, first._id, targets);
   if (!before) return null;
   const after = next
     ? await checkpointState(ctx, next._id, targets)
-    : await liveState(ctx, checkpoint.projectId, targets);
+    : await liveState(ctx, last.projectId, targets);
   if (!after) return null;
 
   return [...new Set([...before.keys(), ...after.keys()])]

@@ -35,6 +35,8 @@ export const MessageQueueList = ({
   adding,
   running,
   elsewhere,
+  byBot,
+  onStopBot,
   onLostEdit,
   onDone,
 }: {
@@ -46,6 +48,9 @@ export const MessageQueueList = ({
   running: boolean;
   /** That run is in another chat, so nothing here shows it. */
   elsewhere: boolean;
+  /** That run is a bot's. */
+  byBot: boolean;
+  onStopBot: () => Promise<void>;
   /** The text of an unsaved edit that closed by itself: its message left the queue, or (`waiting`) only the list closed. */
   onLostEdit: (text: string, waiting: boolean) => void;
   /** Focus goes back to the message box: the button pressed is gone. */
@@ -54,6 +59,7 @@ export const MessageQueueList = ({
   const actions = useQueueActions();
   const [editing, setEditing] = useState<Id<"queuedMessages"> | null>(null);
   const [starting, setStarting] = useState<Id<"queuedMessages"> | null>(null);
+  const [stoppingBot, setStoppingBot] = useState(false);
   // A layout effect, so it is up to date when a removed row's cleanup reads it.
   const latest = useRef(queue);
   useLayoutEffect(() => {
@@ -72,6 +78,12 @@ export const MessageQueueList = ({
     else onDone();
   };
 
+  const stopBot = async () => {
+    setStoppingBot(true);
+    await onStopBot();
+    setStoppingBot(false);
+  };
+
   if (queue.length === 0 && !adding) return null;
 
   return (
@@ -84,9 +96,23 @@ export const MessageQueueList = ({
               : [steers && `${steers} added to this work`, (after || !steers) && `${after} queued`].filter(Boolean).join(", ") + (elsewhere ? "." : "")}
           </span>
           {(paused ?? elsewhere) && (
-            <span className="text-muted-foreground"> {paused ?? "Waiting for the run in another chat."}</span>
+            <span className="text-muted-foreground">
+              {" "}{paused ?? (byBot ? "Waiting for a bot to finish." : "Waiting for the run in another chat.")}
+            </span>
           )}
         </p>
+        {elsewhere && byBot && !paused && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={ROW_BUTTON}
+            disabled={stoppingBot}
+            onClick={() => void stopBot()}
+          >
+            {stoppingBot ? "Stopping…" : "Stop bot"}
+          </Button>
+        )}
         {after > 1 && conversationId && (
           <Button
             type="button"

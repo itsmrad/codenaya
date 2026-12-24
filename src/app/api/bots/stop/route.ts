@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       : await convex.mutation(data.scope === "run" ? api.botRuns.stopRun : api.botRuns.stopChain, {
           ...owner, runId: data.runId,
         });
-    await cancelStoppedRuns(stopped);
+    await cancelStoppedRuns(internalKey, stopped);
     return NextResponse.json({ success: true, runIds: stopped.map(({ runId }) => runId) });
   } catch (error) {
     return botNotFound(error);

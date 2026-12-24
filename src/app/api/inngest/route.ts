@@ -2,6 +2,7 @@ import { serve } from "inngest/next";
 
 import { inngest } from "@/inngest/client";
 import { swarmWorker } from "@/features/conversations/inngest/swarm-worker";
+import { startBotOnEvent } from "@/features/bots/inngest/start-bot-on-event";
 import { startDueBots } from "@/features/bots/inngest/start-due-bots";
 import { generateTitle } from "@/features/conversations/inngest/generate-title";
 import { processMessage } from "@/features/conversations/inngest/process-message";
@@ -9,6 +10,7 @@ import { stopRepairSandboxes } from "@/features/conversations/inngest/stop-repai
 import { importGithubRepo } from "@/features/projects/inngest/import-github-repo";
 import { exportToGithub } from "@/features/projects/inngest/export-to-github";
 import { pushToGithub } from "@/features/projects/inngest/push-to-github";
+import { fixFailedChecks } from "@/features/projects/inngest/fix-failed-checks";
 import { pullFromGithub } from "@/features/projects/inngest/pull-from-github";
 import { buildSandboxTemplate } from "@/features/sandbox-preview/inngest/build-sandbox-template";
 import { sweepRevokedRuntimes } from "@/features/sandbox-preview/inngest/sweep-revoked-runtimes";
@@ -26,9 +28,11 @@ export const { GET, POST, PUT } = serve({
     exportToGithub,
     pushToGithub,
     pullFromGithub,
+    fixFailedChecks,
     sweepRevokedRuntimes,
     buildSandboxTemplate,
     rewrapEnvKeys,
     startDueBots,
+    startBotOnEvent,
   ],
 });

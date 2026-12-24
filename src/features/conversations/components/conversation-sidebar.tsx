@@ -78,6 +78,7 @@ import {
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
+import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
 
@@ -138,6 +139,7 @@ export const ConversationSidebar = ({
     setPastConversationsOpen
   ] = useState(false);
 
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [checkpointHistoryOpen, setCheckpointHistoryOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
   const checkpoints = useCheckpoints(projectId);
@@ -160,7 +162,8 @@ export const ConversationSidebar = ({
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
-  const projectRunning = useRunState(projectId)?.isRunning ?? false;
+  const runState = useRunState(projectId);
+  const projectRunning = runState?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
   const allMessages = useMessages(activeConversationId);
   // Those sent into a run show inside its reply, so everything else here sees requests and replies in turn.
@@ -271,6 +274,16 @@ export const ConversationSidebar = ({
     }
   };
 
+  /** The bot whose run a message here waits for: nothing else in this chat stops it. */
+  const handleStopBot = async () => {
+    try {
+      await cancelRun(projectId, "button");
+      panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus();
+    } catch {
+      toast.error("Couldn't stop the bot. Try again in a moment.");
+    }
+  };
+
   const handleStopAndUndo = async () => {
     if (!processingMessage || stopUndoPending.current) return;
     stopUndoPending.current = true;
@@ -331,10 +344,23 @@ export const ConversationSidebar = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isProcessing, stopping, processingMessage?._id, projectId]);
 
+  /** Puts a picked task in the message box of a new chat, to read and edit before it is sent. */
+  const startFromTask = async (request: string) => {
+    // An empty chat is a new one already.
+    const conversationId = isEmpty && activeConversationId ? activeConversationId : await handleCreateConversation();
+    if (!conversationId) return;
+    appendChatDraftText(chatDraftKey(projectId, conversationId), request);
+    if (detectCredential(request).detected) {
+      toast.warning("This task seems to hold a password or key. Take it out before you send the message.");
+    }
+    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
+  };
+
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
     },
+    "start-from-task": () => setTasksOpen(true),
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
   });
@@ -606,6 +632,13 @@ export const ConversationSidebar = ({
         onOpenChange={setPastConversationsOpen}
         onSelect={(id) => selectConversation(projectId, id)}
       />
+      <GithubIssuesDialog
+        key={projectId}
+        projectId={projectId}
+        open={tasksOpen}
+        onOpenChange={setTasksOpen}
+        onPick={(request) => void startFromTask(request)}
+      />
       <CheckpointHistoryDialog
         checkpoints={checkpoints}
         open={checkpointHistoryOpen}
@@ -681,6 +714,7 @@ export const ConversationSidebar = ({
               <ChatEmptyState
                 starters={starters}
                 onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
+                onStartFromTask={files?.length ? () => setTasksOpen(true) : undefined}
               >
                 {idOfPath.has(BRAND_FILE) && (
                   <MakeItMineCard
@@ -752,6 +786,8 @@ export const ConversationSidebar = ({
             adding={pending?.waits ? pending.text : undefined}
             running={projectRunning}
             elsewhere={projectRunning && !isProcessing}
+            byBot={runState?.byBot ?? false}
+            onStopBot={handleStopBot}
             onLostEdit={(text, waiting) => {
               // In the box it could be sent a second time.
               if (waiting) {

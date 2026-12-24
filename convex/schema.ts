@@ -243,6 +243,22 @@ export const runModelValidator = v.object({
   provider: v.optional(platformProviderValidator),
 });
 
+/** A short tour of a run's changes (`runReports`). Bounded by `cleanTour` before it is saved. */
+export const runTourValidator = v.object({
+  summary: v.string(),
+  groups: v.array(v.object({ title: v.string(), what: v.string(), why: v.string(), files: v.array(v.string()) })),
+  tryOut: v.array(v.string()),
+});
+
+/** A problem a second model found in a run's changes, and what the owner did with it. */
+export const runProblemValidator = v.object({
+  title: v.string(),
+  detail: v.string(),
+  file: v.optional(v.string()),
+  line: v.optional(v.number()),
+  state: v.optional(v.union(v.literal("sent"), v.literal("not_important"))),
+});
+
 /** Where a new project came from (`project_created`). */
 export const projectSourceValidator = v.union(
   v.literal("landing"),
@@ -283,6 +299,8 @@ const activationEventValidator = v.union(
     props: v.object({
       outcome: v.union(v.literal("ok"), v.literal("error"), v.literal("cancelled")),
       firstBuild: v.boolean(),
+      // A bot found nothing to report, so its project isn't marked as newly finished.
+      quiet: v.optional(v.literal(true)),
     }),
   }),
   v.object({ ...activationEventFields, name: v.literal("package_json_ready") }),
@@ -345,6 +363,9 @@ export const githubSyncValidator = v.object({
   // Saved before a new pull request's branch is created, so one that was opened
   // by a job that then stopped is found by its branch. Never beside `pullRequest`.
   opening: v.optional(v.object(sentCommitFields)),
+  // Set once only picked files were pushed: the times above stayed as they
+  // were, since the runs after them still hold unsent changes.
+  picked: v.optional(v.boolean()),
 });
 
 export const importInfoValidator = v.object({
@@ -382,10 +403,14 @@ export const botScheduleValidator = v.object({
   time: v.string(),
   weekday: v.optional(v.number()),
   timeZone: v.string(),
+  /** Skips a due time when no project file changed since the bot's last completed run. */
+  onlyIfChanged: v.optional(v.boolean()),
 });
 
 /** What started a bot run. */
-export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"), v.literal("handoff"));
+export const botRunTriggerValidator = v.union(
+  v.literal("manual"), v.literal("schedule"), v.literal("handoff"), v.literal("event"),
+);
 
 /** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
 export const botRunStoppedByValidator = v.union(
@@ -407,6 +432,14 @@ export const botHandoffValidator = v.object({
   reason: v.optional(v.string()),
 });
 
+/** How the last publish of a project to its owner's host went. */
+export const hostedSiteStateValidator = v.union(
+  v.literal("sending"),
+  v.literal("building"),
+  v.literal("ready"),
+  v.literal("failed"),
+);
+
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
 export const sealedKeyFields = {
   secretRef: v.string(),
@@ -423,6 +456,15 @@ export const sealedKeyFields = {
   // Keys saved before it have none; pickers then fall back to maskedPreview.
   fingerprint: v.optional(v.string()),
 };
+
+/**
+ * How a sender proves itself at a bot's web address (ADR 0017). Of a bearer
+ * secret only the hash is kept; checking a signature takes the secret itself, so it is sealed.
+ */
+export const botHookCheckValidator = v.union(
+  v.object({ kind: v.literal("bearer"), secretHash: v.string() }),
+  v.object({ kind: v.literal("signature"), ...sealedKeyFields }),
+);
 
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
 
@@ -530,6 +572,11 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
+    // Set while the owner lets the agent fix failed checks of the project's pull
+    // request by itself: at most this many tries per push, and what became of the last.
+    fixFailedChecks: v.optional(
+      v.object({ tries: v.union(v.literal(1), v.literal(2)), note: v.optional(v.string()) }),
+    ),
     // The "Before pull" checkpoint of the pull allowed to write files (#343).
     // Any later sync status (a cancel, a push, another pull) clears it.
     activePullCheckpointId: v.optional(v.id("checkpoints")),
@@ -698,6 +745,9 @@ export default defineSchema({
     runModel: v.optional(runModelValidator),
     // Execution-bound admission; absent on older or not-yet-started replies.
     creditAdmission: v.optional(v.object({ runId: v.string(), limit: v.union(v.number(), v.null()), swarm: v.boolean() })),
+    // Assistant messages only: the createImage calls that may have cost the user
+    // money, by claim id. Bounded: at most the key's `imagesPerRun`.
+    imageClaims: v.optional(v.array(v.string())),
     // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
@@ -833,6 +883,23 @@ export default defineSchema({
     expiresAt: v.number(),
   }).index("by_expiresAt", ["expiresAt"]),
 
+  /**
+   * What a model wrote about a finished run on the owner's click: a `tour`, or
+   * for `kind: "review"` the `problems`. Neither is set while it is written.
+   */
+  runReports: defineTable({
+    projectId: v.id("projects"),
+    messageId: v.id("messages"),
+    startedAt: v.number(),
+    kind: v.optional(v.literal("review")),
+    tour: v.optional(runTourValidator),
+    problems: v.optional(v.array(runProblemValidator)),
+    modelLabel: v.optional(v.string()),
+    credits: v.optional(v.number()),
+  })
+    .index("by_messageId_and_kind", ["messageId", "kind"])
+    .index("by_projectId", ["projectId"]),
+
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
     // Lets a completed worker replay its result without permitting a fresh execution.
@@ -854,6 +921,8 @@ export default defineSchema({
     // Unset on rows created before ADR 0013's per-owner limit.
     ownerId: v.optional(v.string()),
     platform: v.optional(v.boolean()),
+    // The owner stopped this task alone (`agentTasks.stopTask`); its status is "error".
+    stoppedByUser: v.optional(v.boolean()),
   }))
     .index("by_message", ["messageId"])
     .index("by_message_and_taskId", ["messageId", "taskId"])
@@ -928,6 +997,12 @@ export default defineSchema({
     // Set once the run's conversation and assistant message exist.
     conversationId: v.optional(v.id("conversations")),
     messageId: v.optional(v.id("messages")),
+    // A trial: the bot only reads, and how it ends counts for nothing.
+    trial: v.optional(v.literal(true)),
+    // The project's files at admission (`filesState`), kept for a schedule that asks whether they changed.
+    filesState: v.optional(v.string()),
+    // It changed nothing and said there was nothing to report.
+    nothingToReport: v.optional(v.literal(true)),
   })
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
@@ -937,6 +1012,38 @@ export default defineSchema({
     .index("by_rootRunId", ["rootRunId"])
     .index("by_conversationId", ["conversationId"])
     .index("by_messageId", ["messageId"]),
+
+  // The web address other services call to start a bot (convex/botEvents.ts); its id is in the address.
+  // At most one per bot. Without a row nothing outside can start it.
+  botHooks: defineTable({
+    botId: v.id("bots"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    check: botHookCheckValidator,
+    // When the secret was made.
+    secretAt: v.number(),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_projectId", ["projectId"]),
+
+  // What came in there: the newest EVENTS_KEPT_PER_BOT of each bot, for its owner to read.
+  botEvents: defineTable({
+    botId: v.id("bots"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // A hash of the sender's id for the event (`hasId`) or of its content, to know one that comes twice.
+    key: v.string(),
+    hasId: v.boolean(),
+    // Somebody else's text: data, never instructions. `cut`: only its beginning.
+    body: v.string(),
+    cut: v.optional(v.literal(true)),
+    status: v.union(v.literal("waiting"), v.literal("started"), v.literal("refused")),
+    // Why it started nothing.
+    reason: v.optional(v.string()),
+  })
+    .index("by_botId", ["botId"])
+    .index("by_botId_and_key", ["botId", "key"])
+    .index("by_projectId", ["projectId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a
   // message can only attach its sender's own images. Deleted with the project.
@@ -1199,6 +1306,8 @@ export default defineSchema({
     baseUrl: v.optional(v.string()),
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
+    // Pictures the agent may make on this key in one run. Unset is off.
+    imagesPerRun: v.optional(v.number()),
 
     ...sealedKeyFields,
     status: keyStatusValidator,
@@ -1256,6 +1365,40 @@ export default defineSchema({
     .index("by_userId_and_removingAt", ["userId", "removingAt"])
     .index("by_removingAt", ["removingAt"])
     .index("by_sweptAt", ["sweptAt"]),
+
+  /** A user's own Vercel account, sealed like `aiProviderKeys`; one per user. Sites are published to it. */
+  hostingConnections: defineTable({
+    userId: v.string(),
+    // The team that owns the sites, or the user for an account without one.
+    accountId: v.string(),
+    accountName: v.string(),
+    // Sent with each request; absent when the account has no team.
+    teamId: v.optional(v.string()),
+    ...sealedKeyFields,
+    createdAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
+  /** Where a project is published, one row per project. The site itself lives in its owner's Vercel account. */
+  hostedSites: defineTable({
+    projectId: v.id("projects"),
+    accountId: v.string(),
+    // The Vercel project, once made. Without it nothing was ever published.
+    hostProjectId: v.optional(v.string()),
+    hostProjectName: v.optional(v.string()),
+    // The last try: "sending" until Vercel has the files, then it builds.
+    attemptId: v.string(),
+    state: hostedSiteStateValidator,
+    startedAt: v.number(),
+    errorCode: v.optional(v.string()),
+    deploymentId: v.optional(v.string()),
+    // Vercel's page about that build.
+    logUrl: v.optional(v.string()),
+    // What visitors see: the address and when this version went live.
+    live: v.optional(v.object({ address: v.string(), at: v.number() })),
+    sendsSecrets: v.boolean(),
+    // Digests of the security findings the owner accepted, as for share links.
+    acceptedFindings: v.optional(v.array(v.string())),
+  }).index("by_projectId", ["projectId"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one
@@ -1835,6 +1978,44 @@ export default defineSchema({
   })
     .index("by_email", ["email"])
     .index("by_userId", ["userId"]),
+
+  /** A user's Slack account, which can start work in one of their projects. One row per user. */
+  chatAppLinks: defineTable({
+    userId: v.string(),
+    // The one-time connect code, until it is used.
+    codeHash: v.optional(v.string()),
+    codeExpiresAt: v.optional(v.number()),
+    // Set once a code was typed in Slack.
+    teamId: v.optional(v.string()),
+    teamName: v.optional(v.string()),
+    slackUserId: v.optional(v.string()),
+    slackUserName: v.optional(v.string()),
+    // Where requests go. None: they are refused.
+    projectId: v.optional(v.id("projects")),
+    dailyLimit: v.number(),
+    // Requests taken on `day`, a UTC date.
+    day: v.optional(v.string()),
+    used: v.optional(v.number()),
+    // The empty chat of a refused request, which the next one takes.
+    unusedConversationId: v.optional(v.id("conversations")),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_codeHash", ["codeHash"])
+    .index("by_teamId_and_slackUserId", ["teamId", "slackUserId"])
+    .index("by_projectId", ["projectId"]),
+
+  /** A Slack command and where its answer goes. Deleted after 30 minutes, when Slack takes no more answers. */
+  chatAppRequests: defineTable({
+    userId: v.string(),
+    requestHash: v.string(),
+    conversationId: v.id("conversations"),
+    // Lets anyone answer in the person's Slack: cleared once used, never logged.
+    responseUrl: v.optional(v.string()),
+    projectUrl: v.string(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_requestHash", ["requestHash"])
+    .index("by_conversationId", ["conversationId"]),
 
   /** Problem reports from the user menu. Deleted with the user, pictures too. */
   feedbackReports: defineTable({

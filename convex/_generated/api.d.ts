@@ -30,6 +30,7 @@ import type * as billingRetention from "../billingRetention.js";
 import type * as billingReversals from "../billingReversals.js";
 import type * as billingSummary from "../billingSummary.js";
 import type * as billingWebhook from "../billingWebhook.js";
+import type * as botEvents from "../botEvents.js";
 import type * as botHandoffs from "../botHandoffs.js";
 import type * as botPolicy from "../botPolicy.js";
 import type * as botRunEnd from "../botRunEnd.js";
@@ -37,6 +38,7 @@ import type * as botRuns from "../botRuns.js";
 import type * as botSchedules from "../botSchedules.js";
 import type * as botViews from "../botViews.js";
 import type * as bots from "../bots.js";
+import type * as chatApps from "../chatApps.js";
 import type * as chatImages from "../chatImages.js";
 import type * as checkpointComparison from "../checkpointComparison.js";
 import type * as checkpoints from "../checkpoints.js";
@@ -52,6 +54,7 @@ import type * as fileContents from "../fileContents.js";
 import type * as fileUploads from "../fileUploads.js";
 import type * as files from "../files.js";
 import type * as githubSync from "../githubSync.js";
+import type * as hosting from "../hosting.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
 import type * as internalKey from "../internalKey.js";
@@ -69,6 +72,7 @@ import type * as projectNotes from "../projectNotes.js";
 import type * as publicPreviews from "../publicPreviews.js";
 import type * as projects from "../projects.js";
 import type * as promoClaims from "../promoClaims.js";
+import type * as runReports from "../runReports.js";
 import type * as runtimeHandles from "../runtimeHandles.js";
 import type * as sandboxConnections from "../sandboxConnections.js";
 import type * as secretScan from "../secretScan.js";
@@ -80,6 +84,7 @@ import type * as swarm from "../swarm.js";
 import type * as system from "../system.js";
 import type * as userPreferences from "../userPreferences.js";
 import type * as users from "../users.js";
+import type * as waitingMessages from "../waitingMessages.js";
 import type * as waitlist from "../waitlist.js";
 
 import type {
@@ -111,6 +116,7 @@ declare const fullApi: ApiFromModules<{
   billingReversals: typeof billingReversals;
   billingSummary: typeof billingSummary;
   billingWebhook: typeof billingWebhook;
+  botEvents: typeof botEvents;
   botHandoffs: typeof botHandoffs;
   botPolicy: typeof botPolicy;
   botRunEnd: typeof botRunEnd;
@@ -118,6 +124,7 @@ declare const fullApi: ApiFromModules<{
   botSchedules: typeof botSchedules;
   botViews: typeof botViews;
   bots: typeof bots;
+  chatApps: typeof chatApps;
   chatImages: typeof chatImages;
   checkpointComparison: typeof checkpointComparison;
   checkpoints: typeof checkpoints;
@@ -133,6 +140,7 @@ declare const fullApi: ApiFromModules<{
   fileUploads: typeof fileUploads;
   files: typeof files;
   githubSync: typeof githubSync;
+  hosting: typeof hosting;
   http: typeof http;
   integrations: typeof integrations;
   internalKey: typeof internalKey;
@@ -150,6 +158,7 @@ declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   publicPreviews: typeof publicPreviews;
   promoClaims: typeof promoClaims;
+  runReports: typeof runReports;
   runtimeHandles: typeof runtimeHandles;
   sandboxConnections: typeof sandboxConnections;
   secretScan: typeof secretScan;
@@ -161,6 +170,7 @@ declare const fullApi: ApiFromModules<{
   system: typeof system;
   userPreferences: typeof userPreferences;
   users: typeof users;
+  waitingMessages: typeof waitingMessages;
   waitlist: typeof waitlist;
 }>;
 

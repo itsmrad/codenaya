@@ -98,7 +98,7 @@ export const getForServer = query({
 });
 
 /** Adds `credits` to the user's month and day, resetting a period that has ended. */
-async function chargeAccount(ctx: MutationCtx, userId: string, credits: number, now: number) {
+export async function chargeAccount(ctx: MutationCtx, userId: string, credits: number, now: number) {
   const account = await accountFor(ctx, userId);
   const usage = currentUsage(account, now);
   const next = { ...usage, periodUsed: usage.periodUsed + credits, dayUsed: usage.dayUsed + credits };
@@ -308,6 +308,9 @@ export const startModelCall = mutation({
     validateInternalKey(internalKey);
     const message = await ctx.db.get("messages", messageId);
     if (message?.status !== "processing" && !(part === "title" && message?.status === "completed")) return { running: false };
+    // A worker whose task has ended, e.g. one the user stopped, makes no more calls.
+    const task = agentTaskId ? await ctx.db.get("agentTasks", agentTaskId) : null;
+    if (task?.status === "done" || task?.status === "error") return { running: false };
     if (call) {
       const before = await openCall(ctx, messageId, agentTaskId);
       if (before) await ctx.db.delete("openModelCalls", before._id);
@@ -342,8 +345,8 @@ export const chargeStoppedCalls = internalMutation({
     const text = await readLiveText(ctx, messageId);
     for (const { agentTaskId, startedAt, source, modelId, model, before, ...call } of await openCallsOf(ctx, messageId)) {
       const task = agentTaskId ? await ctx.db.get("agentTasks", agentTaskId) : null;
-      // A worker that ended by itself has no call running.
-      if (agentTaskId && task?.status !== "running") continue;
+      // A worker that ended by itself has no call running; one the user stopped can still be on its last.
+      if (agentTaskId && task?.status !== "running" && !task?.stoppedByUser) continue;
       // Text from before the call belongs to an earlier turn or attempt.
       const written = !agentTaskId && text && text.updatedAt >= startedAt ? text.start + text.text.length : 0;
       const outputTokens = Math.floor(written / CHARS_PER_TOKEN);
@@ -476,7 +479,7 @@ export const workerAdmission = mutation({
     const allowed = Boolean(project && project.deletingAt === undefined && message?.projectId === args.projectId &&
       message.role === "assistant" && message.status === "processing" && message.mode === "swarm" &&
       task?.messageId === args.messageId && task.projectId === args.projectId && (task.workerRunId === undefined || task.workerRunId === args.runId) &&
-      (task.status === "queued" || task.status === "running" || (task.status === "done" && task.workerRunId === args.runId)));
+      (task.status === "queued" || task.status === "running" || ((task.status === "done" || task.stoppedByUser) && task.workerRunId === args.runId)));
     if (allowed && task && !task.workerRunId) await ctx.db.patch("agentTasks", task._id, { workerRunId: args.runId });
     return { allowed, continuation: allowed && (message?.creditAdmission?.swarm === true || !message?.creditAdmission), runModel: allowed ? message?.runModel : undefined, legacyResult: undefined };
   },

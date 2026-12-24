@@ -101,6 +101,9 @@ export const isUnsavedLockedDefault = (
 
 export const useRemoveAiProviderKey = () => useMutation(api.aiProviders.remove);
 
+/** How many pictures the agent may make on a key in one run; 0 is off. */
+export const useSetImagesPerRun = () => useMutation(api.aiProviders.setImagesPerRun);
+
 /** The default model; no `defaultKeyId` means the Codenaya platform key. */
 export const useAiPreferences = () => useQuery(api.aiProviders.getPreferences);
 
