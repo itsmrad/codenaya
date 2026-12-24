@@ -10,14 +10,13 @@ import type { AppError } from "../utils/app-error";
 export const MAX_FIX_ATTEMPTS = 2;
 
 /**
- * The app's build or runtime error, laid over the preview with a one-click fix.
+ * The app's build or runtime error, laid over the preview with a one-click fix. Never during a run.
  * Error text is the app's own output: it renders as text, never as HTML.
  */
 export const PreviewErrorBanner = ({
   error,
   attempts,
   autoFixed,
-  agentWorking,
   chatBlock,
   onFix,
   onShowLogs,
@@ -28,23 +27,19 @@ export const PreviewErrorBanner = ({
   attempts: number;
   /** A fix for this error was sent without a click (#491). */
   autoFixed: boolean;
-  agentWorking: boolean;
   /** Why the chat can't take a fix yet; see `chatSendBlock`. */
   chatBlock: "sending" | "other-project" | null;
   onFix: () => void;
   onShowLogs: () => void;
   onDismiss: () => void;
 }) => {
-  // Judged once the last fix run is over, not while it is still working.
-  const stillFailing = attempts >= MAX_FIX_ATTEMPTS && !agentWorking;
+  const stillFailing = attempts >= MAX_FIX_ATTEMPTS;
   const fixBlockedReason =
     chatBlock === "sending"
       ? "Waiting for the chat to send…"
       : chatBlock === "other-project"
         ? "Another project has a message waiting to send"
-        : agentWorking
-          ? "Available when the agent finishes"
-          : null;
+        : null;
   const reasonId = useId();
   const where = error.file ? `${error.file}${error.line ? `:${error.line}` : ""}` : null;
 

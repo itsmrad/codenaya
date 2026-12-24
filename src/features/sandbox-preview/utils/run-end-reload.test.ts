@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { needsRunEndReload } from "./run-end-reload";
 
 describe("needsRunEndReload (#774)", () => {
-  it("folds a checked first build into its existing end reload", () => {
+  it("reloads after a run that changed files, checked or not", () => {
     expect(needsRunEndReload(true, [{ tool: "checkBuild", status: "done" }])).toBe(true);
     expect(needsRunEndReload(true, [])).toBe(true);
   });
@@ -16,9 +16,9 @@ describe("needsRunEndReload (#774)", () => {
     expect(needsRunEndReload(false, [{ tool: "checkBuild", status: "done" }])).toBe(true);
   });
 
-  it("does not reload chat-only follow-ups or ordinary edits without a build check", () => {
+  it("does not reload after a run that changed nothing and checked no build", () => {
     expect(needsRunEndReload(false, [])).toBe(false);
-    expect(needsRunEndReload(false, [{ tool: "editFile", status: "done" }])).toBe(false);
+    expect(needsRunEndReload(false, [{ tool: "readFiles", status: "done" }])).toBe(false);
   });
 
   it("also covers failed checks and a final check update lost when activeRun becomes null", () => {

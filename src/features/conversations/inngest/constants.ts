@@ -204,6 +204,7 @@ TYPOGRAPHY:
 COLOR:
 - Never use raw Tailwind color names (e.g. bg-blue-500) or loose hex values: only CSS variable-backed tokens (bg-primary, bg-muted, text-foreground), as oklch() in :root and .dark, mapped in @theme inline
 - Minimum 4.5:1 contrast for all text (WCAG AA), in light and dark, also on accents
+- When the user asks for cute, soft or pastel, use soft tones in light and dark, never saturated ones
 - Apps people work in support light AND dark mode from day one with the dark: variant and tokens, never hardcoded. A news, hotel, shop or event site keeps one look.
 
 SPACING & LAYOUT:
@@ -266,6 +267,7 @@ FORMS & VALIDATION:
 - Destructive actions (delete, clear, reset) must use a <Button variant="destructive"> and require a confirmation Dialog
 
 EMPTY AND LOADING STATES:
+- Every list the user can fill needs all three: add, change and delete
 - Every list, table, or data grid must have an empty state: an icon + heading + description + optional CTA
 - Use <Skeleton> for all loading states of lists, cards, and data tables — never a bare spinner alone for content loading areas
 - Auto-dismiss toasts in 4000ms; destructive toasts stay until manually dismissed
