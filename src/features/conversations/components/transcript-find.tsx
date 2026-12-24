@@ -14,8 +14,8 @@ const BELOW_BAR_PX = 72;
 /** A run writes many times a second. */
 const SEARCH_AGAIN_MS = 250;
 
-/** Named in globals.css. A browser without them still moves to each match. */
-const paint = (name: string, ranges: Range[]) => {
+/** Named in globals.css. A browser without them shows none, and find still moves to each match. */
+export const paint = (name: string, ranges: Range[]) => {
   if (typeof Highlight === "undefined") return;
   if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges));
   else CSS.highlights.delete(name);

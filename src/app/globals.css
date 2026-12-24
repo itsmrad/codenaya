@@ -305,6 +305,14 @@ html.lenis, html.lenis body {
   color: var(--background);
 }
 
+/* The marks behind the chat's text box (composer-text-marks.tsx): the layer's text is unseen until one colours it. */
+::highlight(composer-code) {
+  background-color: var(--muted);
+}
+::highlight(composer-bold) {
+  color: var(--foreground);
+}
+
 /* Assistant replies in the chat panel: compact prose sized for a side panel.
    Unlayered so it overrides Streamdown's utility classes. */
 .chat-prose {

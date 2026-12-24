@@ -301,10 +301,12 @@ test("version history and a restore", async ({ app }) => {
   }
   await app.open();
   await app.press("Version history");
-  await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(2);
+  // The chat behind it has buttons called "Restore to before this run".
+  const history = page.getByRole("dialog", { name: "Version history" });
+  await expect(history.getByRole("button", { name: "Restore" })).toHaveCount(2);
   await app.look("history");
   expect((await page.getByText("Add a map").last().boundingBox())!.width, "room for a checkpoint's name").toBeGreaterThan(100);
-  await page.getByRole("button", { name: "Restore" }).first().click();
+  await history.getByRole("button", { name: "Restore" }).first().click();
   await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
   await app.look("restore");
   await page.keyboard.press("Escape");
