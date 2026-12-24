@@ -258,6 +258,11 @@ test("version history and a restore", async ({ app }) => {
     await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
   }
   await app.open();
+  // As on a cold server: what a window needs comes two seconds later.
+  await page.route("**/_next/static/chunks/**", async (route) => {
+    await new Promise((done) => setTimeout(done, 2_000));
+    await route.continue();
+  });
   await app.press("Version history");
   // The chat behind it has buttons called "Restore to before this run".
   const history = page.getByRole("dialog", { name: "Version history" });
@@ -314,6 +319,11 @@ test("OLD version history", async ({ app }) => {
     await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
   }
   await app.open();
+  // As on a cold server: what a window needs comes two seconds later.
+  await page.route("**/_next/static/chunks/**", async (route) => {
+    await new Promise((done) => setTimeout(done, 2_000));
+    await route.continue();
+  });
   await app.press("Version history");
   await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(2);
   await app.look("history");
