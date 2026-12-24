@@ -49,7 +49,7 @@ test("another user is refused by every function and changes nothing", async () =
     () => begin("b", "team_1", BOB),
     () => advance("a", { state: "failed" }, BOB),
     () => t.mutation(api.hosting.forget, { ...asBob, attemptId: "a" }),
-  ]) await expect(refused()).rejects.toMatchObject(code("NOT_FOUND"));
+  ]) await expect(refused()).rejects.toMatchObject(code("FORBIDDEN"));
   await bob.mutation(api.hosting.disconnect, {});
   expect(await get()).toEqual(before);
 });
