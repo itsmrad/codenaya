@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import {
   useState,
   useSyncExternalStore,
@@ -12,9 +11,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Allotment } from "allotment";
-import { motion, useReducedMotion } from "motion/react";
 import {
   ChevronDownIcon,
   TerminalSquareIcon,
@@ -27,6 +26,8 @@ import {
   KeyRoundIcon,
   PowerOffIcon,
   EraserIcon,
+  PencilIcon,
+  WrenchIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -36,13 +37,14 @@ import { PreviewAddress, previewAddressUrl } from "./preview-address";
 import { PreviewSelectToggle } from "./preview-select-toggle";
 import { OpenOnPhonePopover } from "@/features/sandbox-preview/components/open-on-phone-popover";
 import { logsAfterClear } from "@/features/sandbox-preview/utils/cleared-logs";
+import { PreviewPane, type PreviewPaneTab } from "@/features/sandbox-preview/components/preview-pane";
+import { useAppActivity } from "@/features/sandbox-preview/hooks/use-app-activity";
 import { PreviewBuilding } from "@/features/sandbox-preview/components/preview-building";
 import { liveStepLabel } from "@/features/conversations/components/agent-run";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { PreviewBootSteps } from "@/features/sandbox-preview/components/preview-boot-steps";
 import {
-  PreviewStatusBadge,
   PreviewTerminalStrip,
   usePreviewTerminal,
 } from "@/features/sandbox-preview/components/preview-terminal-strip";
@@ -56,13 +58,15 @@ import {
 import { PreviewFrame, PreviewZoomItems } from "@/features/sandbox-preview/components/preview-zoom";
 import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
-import { buildFlatFileList, hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
+import { buildFlatFileList, hasRootPackageJson, hasStarterPage } from "@/features/sandbox-preview/utils/file-tree";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
+import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
+  MAX_ERROR_TEXT,
   appErrorKey,
   bannerError,
   buildFixPrompt,
@@ -73,7 +77,7 @@ import {
   type AppError,
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
-import { selectedElementSchema } from "@/features/conversations/selected-elements";
+import { MAX_SELECTED_ELEMENTS, selectedElementSchema } from "@/features/conversations/selected-elements";
 import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
@@ -111,8 +115,9 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
-import { useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
+import { useRestartOnSetup } from "../hooks/use-restart-on-setup";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
 import { previewEngineUrl } from "../utils/preview-engine";
 import { useActiveRun, useRunState } from "@/features/conversations/hooks/use-conversations";
@@ -129,6 +134,16 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
+
+const PreviewNotes = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
+  { ssr: false },
+);
+
+const ProjectSetupDialog = dynamic(
+  () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
+  { ssr: false },
+);
 
 const subscribeOrigin = () => () => {};
 
@@ -152,21 +167,6 @@ const FIRST_BOOT_QUIET_MS = 2000;
 /** How long the preview has to say it cleared its saved data. */
 const CLEAR_DATA_TIMEOUT_MS = 5000;
 
-/** What the collapsed terminal shows until the engine writes its first line. */
-const stripPlaceholder = (building: boolean, isLoading: boolean) => {
-  if (building) return WAITING_FOR_BUILD;
-  if (isLoading) return "Starting...";
-  return "No output yet";
-};
-
-const PreviewTerminal = dynamic(
-  () => import("@/features/sandbox-preview/components/preview-terminal").then((mod) => mod.PreviewTerminal),
-  {
-    ssr: false,
-    loading: () => <div className="relative flex-1 min-h-0" />,
-  },
-);
-
 export const PreviewView = ({
   projectId,
   firstBuild,
@@ -189,6 +189,8 @@ export const PreviewView = ({
   
   const files = useFilesWithContent(projectId);
   const [terminalChoice, setTerminalChoice] = usePreviewTerminal();
+  // "Show logs" means the logs, so each opening starts there.
+  const [paneTab, setPaneTab] = useState<PreviewPaneTab>("logs");
   // The output when Clear was pressed; kept here so it outlives Hide logs (#480).
   const [clearedLogs, setClearedLogs] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -223,9 +225,10 @@ export const PreviewView = ({
   // Both latched, and only once there is something to boot: a project without a
   // package.json reads as a first build on every run, and holding a booted
   // engine again would kill it.
+  const savedStart = activeSetup(useProject(projectId)?.settings)?.devCommand;
   const canBoot = useMemo(
-    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : []) !== "none",
-    [files],
+    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : [], savedStart) !== "none",
+    [files, savedStart],
   );
   const [bootReleased, setBootReleased] = useState(false);
   if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
@@ -244,6 +247,8 @@ export const PreviewView = ({
     enabled: activeEngine === "sandbox" && !holdSandbox && !needsSandboxReload,
     projectId,
   });
+  useRestartOnSetup(projectId, sandbox.restart);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   // WebContainer runs in this page, so it receives only variables already destined
   // for the client bundle. Secrets go to the E2B sandbox, which runs server-side.
@@ -263,6 +268,13 @@ export const PreviewView = ({
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
   const selecting = selectChosen && status === "running" && visible;
+  // One at a time: a click selects, draws, or uses the app.
+  const [notesOpen, setNotesOpen] = useState(false);
+  if (notesOpen && (status !== "running" || !visible || selecting)) setNotesOpen(false);
+  const toggleNotes = () => {
+    setSelectChosen(false);
+    setNotesOpen(!notesOpen);
+  };
   // A restart empties the output; forget the clear so the new run shows in
   // full even when it repeats the cleared lines (#480).
   if (clearedLogs && !terminalOutput.startsWith(clearedLogs)) setClearedLogs("");
@@ -276,13 +288,12 @@ export const PreviewView = ({
       : webcontainer.status === "installing"
         ? "install"
         : "create";
-  const reduceMotion = useReducedMotion();
 
   // The app's own errors (#223): compile errors from the sandbox's dev server,
   // and runtime errors and Vite overlay errors (#497) posted by the bridge
   // script injected into the preview.
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const postToPreview = useCallback((kind: "select:on" | "select:off" | "data:clear") => {
+  const postToPreview = useCallback((kind: "select:on" | "select:off" | "data:clear" | "inspect:on" | "inspect:off") => {
     const origin = previewTargetOrigin(previewUrl);
     if (!origin) return;
     iframeRef.current?.contentWindow?.postMessage({
@@ -317,17 +328,38 @@ export const PreviewView = ({
     }, CLEAR_DATA_TIMEOUT_MS);
     postToPreview("data:clear");
   };
+  // A failed start opens the terminal even when the user keeps it closed, but
+  // that isn't saved as their choice: closing it again only lasts for this error.
+  const [errorDismissed, setErrorDismissed] = useState(false);
+  if (errorDismissed && status !== "error") setErrorDismissed(false);
+  const showTerminal =
+    terminalChoice === "open" || (status === "error" && !errorDismissed);
+  const toggleTerminal = () => {
+    setPaneTab("logs");
+    if (!showTerminal) return setTerminalChoice("open");
+    setTerminalChoice("closed");
+    if (status === "error") setErrorDismissed(true);
+  };
+  // The iframe's latest load, so first_preview_shown waits until it is visible.
+  const [loadedPreview, setLoadedPreview] = useState<string | null>(null);
+  const previewKey = `${projectId}:${previewUrl}:${refreshKey}`;
+  const { activity, silent, receive: receiveActivity, clear: clearActivity } = useAppActivity({
+    asking: showTerminal && paneTab !== "logs" && status === "running",
+    loaded: loadedPreview === previewKey,
+    post: postToPreview,
+  });
   const [runtimeError, setRuntimeError] = useState<AppError | null>(null);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const reported = readPreviewMessage(event, iframeRef.current?.contentWindow, previewUrl);
+      receiveActivity(reported);
       routePreviewMessage(
         reported,
         (error) => setRuntimeError((prev) => error ? mergeAppError(prev, error) : null),
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
           if (!addChatElement(selectedElementSchema.parse(element))) {
-            toast.error("You can attach up to 3 elements");
+            toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
           }
           setSelectChosen(false);
           onElementPicked();
@@ -345,7 +377,7 @@ export const PreviewView = ({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [previewUrl, onElementPicked, stopWaitingForClear]);
+  }, [previewUrl, onElementPicked, stopWaitingForClear, receiveActivity]);
   // An edit or a reload may have fixed it; the bridge reports it again if not.
   const [runtimeErrorScope, setRuntimeErrorScope] = useState({ files, previewUrl, refreshKey });
   if (
@@ -400,6 +432,15 @@ export const PreviewView = ({
     queuedFixRef.current = message;
     queueChatMessage(message);
   }, [appError, appErrorId, projectId, queueChatMessage, setFixAttempts, serviceFailed]);
+  // An error from the Console or Network tab, sent only on a click.
+  const askAgent = useCallback((message: string) => {
+    const queued: QueuedMessage = {
+      projectId,
+      text: buildFixPrompt({ kind: "runtime", message: message.slice(0, MAX_ERROR_TEXT) }, terminalOutputRef.current),
+    };
+    queuedFixRef.current = queued;
+    queueChatMessage(queued);
+  }, [projectId, queueChatMessage]);
   // The chat's run block says when a finished run left the preview broken.
   const canFix = appErrorId !== null && !serviceFailed && attempts < MAX_FIX_ATTEMPTS;
   usePublishPreviewErrors(
@@ -480,22 +521,13 @@ export const PreviewView = ({
         agentWorking={activeRun !== null}
         chatBlock={chatBlock}
         onFix={fixAppError}
-        onShowLogs={() => setTerminalChoice("open")}
+        onShowLogs={() => {
+          setPaneTab("logs");
+          setTerminalChoice("open");
+        }}
         onDismiss={() => setDismissedErrorId(appErrorId)}
       />
     ) : null;
-
-  // A failed start opens the terminal even when the user keeps it closed, but
-  // that isn't saved as their choice: closing it again only lasts for this error.
-  const [errorDismissed, setErrorDismissed] = useState(false);
-  if (errorDismissed && status !== "error") setErrorDismissed(false);
-  const showTerminal =
-    terminalChoice === "open" || (status === "error" && !errorDismissed);
-  const toggleTerminal = () => {
-    if (!showTerminal) return setTerminalChoice("open");
-    setTerminalChoice("closed");
-    if (status === "error") setErrorDismissed(true);
-  };
 
   // A boot that started mid-build can fail on files the agent hadn't written
   // yet; boot once more against the finished build. Likewise after a run that
@@ -536,9 +568,6 @@ export const PreviewView = ({
     return () => clearTimeout(timer);
   }, [pendingRunReload, runActive, status, previewUrl, activeEngine, sandbox.syncedFiles, files]);
 
-  // The iframe's latest load, so first_preview_shown waits until it is visible.
-  const [loadedPreview, setLoadedPreview] = useState<string | null>(null);
-  const previewKey = `${projectId}:${previewUrl}:${refreshKey}`;
   // A frame that loads again may be showing the provider's own page for a sandbox that is gone.
   const loadedUrlRef = useRef<typeof previewUrl>(null);
   const { checkRunning } = sandbox;
@@ -593,12 +622,14 @@ export const PreviewView = ({
   }, [needsSandboxReload, requestedEngine, pathname, searchParams]);
 
   const isLoading = status === "booting" || status === "installing";
-  // The build card covers the preview until the pre-warmed sandbox is running;
-  // then the app shows and fills in through HMR under a slim bar (#337). Once
+  // The build card covers the preview until the pre-warmed sandbox is running
+  // and the agent has replaced the starter's empty page; then the app shows and
+  // fills in through HMR under a slim bar (#337). Once
   // the half-written app breaks, the card covers it again until the run ends,
   // so its errors neither show nor flicker as files land (#486). A failed boot
   // shows its error under the bar instead of hiding behind the card.
   const firstBuildRun = firstBuild && activeRun ? activeRun : null;
+  const starterPage = useMemo(() => hasStarterPage(files ?? []), [files]);
   const [brokenDuringBuild, setBrokenDuringBuild] = useState(false);
   if (brokenDuringBuild && !firstBuildRun) setBrokenDuringBuild(false);
   if (!brokenDuringBuild && firstBuildRun && appError) setBrokenDuringBuild(true);
@@ -607,9 +638,11 @@ export const PreviewView = ({
     buildingRun &&
     status !== "error" &&
     !ended &&
-    (coveringTransientError || status !== "running" || !previewUrl || brokenDuringBuild) ? (
+    (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
       <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
+  // The preview waits for the agent's first files; the user sees a build, not an idle app.
+  const shownStatus = building && status === "idle" ? "building" : status;
   const stillBuilding =
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
@@ -639,12 +672,24 @@ export const PreviewView = ({
       zoom={zoom}
       restart={restart}
       errorKind={errorKind}
+      onOpenSetup={() => setSetupOpen(true)}
       onUseWebContainer={() => switchEngine("webcontainer")}
       canUseWebContainer={!sandboxOnly}
       agentWorking={Boolean(activeRun)}
       building={cover}
       stillBuilding={stillBuilding}
       failure={failure}
+      notes={notesOpen && previewUrl && !cover ? (
+        <PreviewNotes
+          key={previewKey}
+          frameRef={iframeRef}
+          previewUrl={previewUrl}
+          onClose={(added) => {
+            setNotesOpen(false);
+            if (added > 0) onElementPicked();
+          }}
+        />
+      ) : null}
     />
   );
 
@@ -694,6 +739,7 @@ export const PreviewView = ({
 
   return (
     <div className="h-full flex flex-col bg-background">
+      {setupOpen && <ProjectSetupDialog projectId={projectId} files={files} open onOpenChange={setSetupOpen} />}
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
@@ -764,6 +810,10 @@ export const PreviewView = ({
                   <RefreshCwIcon />
                   Restart {activeEngine}
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSetupOpen(true)}>
+                  <WrenchIcon />
+                  Install and start commands
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={status !== "running" || !previewUrl}
                   onSelect={clearDataAndReload}
@@ -798,6 +848,10 @@ export const PreviewView = ({
               {isMobile && (
                 <>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled={status !== "running"} onSelect={toggleNotes}>
+                    <PencilIcon />
+                    Add notes
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={toggleTerminal}>
                     <TerminalSquareIcon />
                     {showTerminal ? "Hide logs" : "Show logs"}
@@ -823,6 +877,20 @@ export const PreviewView = ({
           disabled={status !== "running"}
           onActiveChange={setSelectChosen}
         />
+        {!isMobile && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className={cn(PREVIEW_BAR_ICON, notesOpen && "bg-accent text-foreground dark:bg-accent")}
+            disabled={status !== "running"}
+            title={status === "running" ? "Draw on the app and add notes" : "Available once the preview is running"}
+            aria-label="Add notes"
+            aria-pressed={notesOpen}
+            onClick={toggleNotes}
+          >
+            <PencilIcon className="size-4" />
+          </Button>
+        )}
         {/* A phone-width panel is already a phone-sized frame. */}
         <div className="ml-3.5 hidden items-center gap-px @lg/ide:flex max-md:hidden">
           <PreviewDeviceToggle device={device} onChange={setDevice} />
@@ -880,46 +948,30 @@ export const PreviewView = ({
 
             <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
               {showTerminal && (
-                <div className="size-full">
-                  <motion.div
-                    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.15, ease: "easeOut" }}
-                    className={cn(
-                      "size-full bg-background border-t overflow-hidden flex flex-col",
-                      status === "error" && "border-destructive/40",
-                    )}
-                  >
-                    <div className="h-9 flex items-center pl-3.5 pr-1.5 text-[12.5px] gap-2 text-muted-foreground border-b shrink-0">
-                      {/* Read-only output, so it isn't called a terminal (#480). */}
-                      Logs
-                      <PreviewStatusBadge status={status} />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="ml-auto h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                        aria-expanded={true}
-                        onClick={toggleTerminal}
-                      >
-                        Hide logs
-                        <ChevronDownIcon className="size-3.5" />
-                      </Button>
-                    </div>
-                    <PreviewTerminal
-                      output={logsAfterClear(terminalOutput, clearedLogs)}
-                      onClear={() => setClearedLogs(terminalOutput)}
-                    />
-                  </motion.div>
-                </div>
+                <PreviewPane
+                  status={shownStatus}
+                  tab={paneTab}
+                  onTabChange={setPaneTab}
+                  onHide={toggleTerminal}
+                  logs={logsAfterClear(terminalOutput, clearedLogs)}
+                  onClearLogs={() => setClearedLogs(terminalOutput)}
+                  activity={activity}
+                  onClearActivity={clearActivity}
+                  silent={silent}
+                  canRestart={activeEngine === "sandbox"}
+                  appOrigin={previewTargetOrigin(previewUrl)}
+                  // Still loading counts as working, as for the banner's fix.
+                  onAsk={activeRun === null && chatBlock === null ? askAgent : null}
+                />
               )}
             </Allotment.Pane>
           </Allotment>
         </div>
         {!showTerminal && (
           <PreviewTerminalStrip
-            status={status}
+            status={shownStatus}
             output={terminalOutput}
-            placeholder={stripPlaceholder(Boolean(building), isLoading)}
+            placeholder={isLoading ? "Starting..." : "No output yet"}
             onExpand={toggleTerminal}
           />
         )}
@@ -953,12 +1005,14 @@ const PreviewContent = ({
   zoom,
   restart,
   errorKind,
+  onOpenSetup,
   onUseWebContainer,
   canUseWebContainer,
   agentWorking,
   building,
   stillBuilding,
   failure,
+  notes,
 }: {
   projectId: string;
   onPreviewLoad: () => void;
@@ -979,6 +1033,7 @@ const PreviewContent = ({
   zoom: PreviewZoom;
   restart: () => void;
   errorKind: SandboxErrorKind | null;
+  onOpenSetup: () => void;
   onUseWebContainer: () => void;
   canUseWebContainer: boolean;
   /** Any message is processing: planning, chatting or writing code. */
@@ -989,6 +1044,8 @@ const PreviewContent = ({
   stillBuilding: string | null;
   /** `error` in plain words; null when its own title already says what to do. */
   failure: ReturnType<typeof startFailure> | null;
+  /** Laid over the running app while the user adds notes to it. */
+  notes: ReactNode;
 }) => (
   <div className="size-full overflow-hidden relative isolate">
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
@@ -1038,6 +1095,12 @@ const PreviewContent = ({
               <RefreshCwIcon className="size-4" />
               Retry
             </Button>
+            {failure && activeEngine === "sandbox" && (
+              <Button size="sm" variant="outline" onClick={onOpenSetup}>
+                <WrenchIcon className="size-4" />
+                Install and start commands
+              </Button>
+            )}
             {/* The in-browser engine would fail the same way. */}
             {canUseWebContainer && activeEngine === "sandbox" && error !== NOTHING_TO_PREVIEW && (
               <Button size="sm" onClick={onUseWebContainer}>
@@ -1108,6 +1171,8 @@ const PreviewContent = ({
         )}
       </PreviewFrame>
     )}
+
+    {notes}
 
     {errorBanner}
   </div>

@@ -16,6 +16,7 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { recordProgress } from "./messageSteps";
 import { getOwnedProject } from "./projects";
+import { scheduleAlert } from "./pushSubscriptions";
 import schema from "./schema";
 
 /**
@@ -74,6 +75,7 @@ export const create = mutation({
       status: "pending",
     });
     await recordAlive(ctx, message);
+    await scheduleAlert(ctx, message.projectId, "needsYou", asked.expiresAt);
     return null;
   },
 });

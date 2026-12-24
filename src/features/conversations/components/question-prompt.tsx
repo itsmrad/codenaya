@@ -56,6 +56,7 @@ const QuestionCard = ({ question, now }: { question: WaitingQuestion; now: numbe
   return (
     <PromptCard
       id={question._id}
+      kind="question"
       label={`The agent asks: ${question.question}`}
       title={question.question}
       detail={question.detail ? { label: "Details", text: question.detail } : undefined}
@@ -73,7 +74,7 @@ const QuestionCard = ({ question, now }: { question: WaitingQuestion; now: numbe
               type="button"
               size="sm"
               variant="outline"
-              className="h-auto min-h-8 max-w-full whitespace-normal text-left break-words"
+              className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left wrap-anywhere"
               disabled={isBusy}
               onClick={() => void send({ optionId: id })}
             >
@@ -99,7 +100,7 @@ const QuestionCard = ({ question, now }: { question: WaitingQuestion; now: numbe
             value={text}
             onChange={(event) => setText(event.target.value)}
             maxLength={MAX_ANSWER_LENGTH}
-            placeholder={question.options.length > 0 ? "Or answer in your own words" : "Your answer"}
+            placeholder={question.options.length > 0 ? "Or type your answer" : "Your answer"}
             className="h-8 min-w-0 flex-1 bg-background"
           />
           <Button type="submit" size="sm" variant="outline" disabled={isBusy || !text.trim()}>

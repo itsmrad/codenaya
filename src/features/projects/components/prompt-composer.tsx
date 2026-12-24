@@ -21,6 +21,8 @@ import { EnhancePromptButton } from "@/features/conversations/components/enhance
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { LowCreditsNotice } from "@/features/conversations/components/low-credits-notice";
 import { type ComposerMode, PlanModeToggle } from "@/features/conversations/components/plan-mode-toggle";
+import { StyleButton } from "@/features/conversations/components/style-button";
+import type { DesignKitName } from "@/features/conversations/design-kits";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import { useSwarmEnabled } from "@/features/conversations/hooks/use-agent-tasks";
 import { useEnhancePrompt } from "@/features/conversations/hooks/use-enhance-prompt";
@@ -31,11 +33,10 @@ import { isComposerPlanKey } from "@/lib/shortcuts";
 /**
  * Types the examples out one after another, the first one already written. Callers pause it while
  * the box is focused or has text, and when the user prefers reduced motion.
- * It also rests while the box is off screen: every letter renders the composer.
+ * It also rests while the box is off screen or the tab is hidden. The letters go straight into the
+ * box, whose `placeholder` prop stays the first example: as state, each would render the composer.
  */
 const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElement | null>) => {
-  const [text, setText] = useState(PROMPT_EXAMPLES[0]);
-
   useEffect(() => {
     if (!enabled) return;
     let idea = 0;
@@ -45,26 +46,25 @@ const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElemen
     const watch = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
     if (box.current) watch.observe(box.current);
     const id = window.setInterval(() => {
-      if (!onScreen) return;
+      if (!onScreen || document.hidden || !box.current) return;
       const target = PROMPT_EXAMPLES[idea];
       if (length < target.length) {
         length += 1;
       } else if (pause < 25) {
         pause += 1;
+        return;
       } else {
         idea = (idea + 1) % PROMPT_EXAMPLES.length;
         length = 0;
         pause = 0;
       }
-      setText(PROMPT_EXAMPLES[idea].slice(0, length));
+      box.current.placeholder = PROMPT_EXAMPLES[idea].slice(0, length);
     }, 60);
     return () => {
       window.clearInterval(id);
       watch.disconnect();
     };
   }, [enabled, box]);
-
-  return text;
 };
 
 /** Signed-in credit notice under the dashboard composer; skipped when logged out or on BYOK (#643). */
@@ -114,8 +114,9 @@ interface PromptComposerProps {
   initialMode?: ComposerMode;
   /** Preserve landing/template choices; otherwise let the prompt decide. */
   initialFramework?: ProjectFramework;
+  initialDesignKit?: DesignKitName;
   /** Resolves to true when the prompt was accepted; the box is then cleared. */
-  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework) => Promise<boolean>;
+  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => Promise<boolean>;
   isSubmitting?: boolean;
   /** Show the agent model chip (shares the chat's saved choice). */
   showModelSelect?: boolean;
@@ -138,6 +139,7 @@ export const PromptComposer = ({
   initialPrompt = "",
   initialMode = "build",
   initialFramework,
+  initialDesignKit,
   onSubmit,
   isSubmitting = false,
   showModelSelect = true,
@@ -153,15 +155,22 @@ export const PromptComposer = ({
   const enhancer = useEnhancePrompt(input, setInput);
   const isBusy = isSubmitting || enhancer.isEnhancing;
   const reduceMotion = useReducedMotion();
-  const typed = useTypedPlaceholder(!placeholder && !reduceMotion && !input && !isFocused, textareaRef);
+  useTypedPlaceholder(!placeholder && !reduceMotion && !input && !isFocused, textareaRef);
   const [chosenMode, setMode] = useState<ComposerMode>(initialMode);
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build, as in the chat.
   const mode = chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
 
+  const [designKit, setDesignKit] = useState(initialDesignKit);
+  // A plan is not built from a kit, so the button is hidden there.
+  const stylable = mode !== "plan";
+
   const handleSubmit = async (message: PromptInputMessage) => {
     if (!message.text.trim() || isBusy) return;
-    if (await onSubmit(message.text, mode, initialFramework)) setInput("");
+    if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined)) {
+      setInput("");
+      setDesignKit(undefined);
+    }
   };
 
   const fill = (prompt: string) => {
@@ -180,7 +189,7 @@ export const PromptComposer = ({
             <PromptInputTextarea
               ref={textareaRef}
               aria-label="Describe what you want to build"
-              placeholder={placeholder ?? typed}
+              placeholder={placeholder ?? PROMPT_EXAMPLES[0]}
               className="min-h-18 py-2 pr-10 pl-2.5 text-base/6 placeholder:text-muted-foreground md:text-base/6 @[600px]:min-h-36"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(event) => {
@@ -203,7 +212,7 @@ export const PromptComposer = ({
               className={cn("min-w-0 flex-1", signedIn && "@max-[600px]:contents")}
             >
               {/* The chat's mode radios; Swarm only while the kill switch is on. */}
-              <div className={cn("shrink-0", signedIn && "@max-[600px]:w-full")}>
+              <div className={cn("flex min-w-0 shrink-9 items-center gap-1", signedIn && "@max-[600px]:w-full @max-[600px]:*:data-[slot=radio-group]:grow")}>
                 <PlanModeToggle
                   mode={mode}
                   onModeChange={setMode}
@@ -211,6 +220,21 @@ export const PromptComposer = ({
                   disabled={isSubmitting}
                   size="sm"
                 />
+                {stylable && (
+                  <StyleButton
+                    value={designKit}
+                    onValueChange={setDesignKit}
+                    words={input}
+                    disabled={isSubmitting}
+                    className={cn(
+                      TOOL,
+                      // Its name gives way first; a finger gets 44px.
+                      "relative min-w-0 text-sm text-foreground pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
+                      // One row for everything there: the picture alone until there is room.
+                      !signedIn && "@max-[560px]:[&>span]:hidden",
+                    )}
+                  />
+                )}
               </div>
               {tools}
               {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}

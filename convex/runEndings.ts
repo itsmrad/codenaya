@@ -9,6 +9,7 @@ import { answerChatApp } from "./chatApps";
 import { settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
+import { scheduleAlert } from "./pushSubscriptions";
 
 /**
  * Longest reply `partialTextStep` cleans. Unclosed markup repeated by a looping
@@ -65,7 +66,7 @@ export async function endRun(
   ctx: MutationCtx,
   message: Doc<"messages">,
   outcome: "ok" | "error" | "cancelled",
-  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt">> = {},
+  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt" | "ending">> = {},
   /** This "error" is only a build nobody could check, so what waits still starts. */
   buildUnchecked = false,
 ) {
@@ -113,4 +114,8 @@ export async function endRun(
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
   await answerChatApp(ctx, message, outcome);
+  // Not for a cancelled run, whose owner knows it ended, or a bot's run that found nothing.
+  if (outcome !== "cancelled" && !quiet) {
+    await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
+  }
 }

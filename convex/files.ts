@@ -24,7 +24,7 @@ import { readBatch, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject, touchProject } from "./projects";
 import { isSecretPath, withoutSecretFiles } from "./secretFiles";
 import schema from "./schema";
-import { isPrivatePath, transferableTree } from "./projectTransfer";
+import { isPrivatePath, splitFolderRepo, transferableTree } from "./projectTransfer";
 import { recordPackageJsonReady } from "./activationEvents";
 import { Doc, Id } from "./_generated/dataModel";
 
@@ -213,12 +213,18 @@ const transferFileValidator = v.object({
   storageUrl: v.union(v.string(), v.null()),
 });
 
+/** Sent nowhere until the owner decides: its files could be anywhere in the project. */
+export const FOLDER_REPO_GONE =
+  "The folder of your second repository is gone. Restore a checkpoint that has it, or remove the second repository in Source control.";
+
 /** Content and binary URLs for transfers, after the server file gate. */
-async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, forBuild = false, allowPartial = false) {
-  const files = await ctx.db.query("files")
+async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, forBuild = false, allowPartial = false, without?: Doc<"projects">["folderRepo"]) {
+  const all = await ctx.db.query("files")
     .withIndex("by_project", q => q.eq("projectId", projectId))
     .take(MAX_PROJECT_FILES + (allowPartial ? 0 : 1));
-  if (files.length > MAX_PROJECT_FILES) throw appError("LIMIT_EXCEEDED", `Too many files and folders to export (maximum ${MAX_PROJECT_FILES}). Remove generated or unused files, or split this project before retrying.`);
+  if (all.length > MAX_PROJECT_FILES) throw appError("LIMIT_EXCEEDED", `Too many files and folders to export (maximum ${MAX_PROJECT_FILES}). Remove generated or unused files, or split this project before retrying.`);
+  const files = without ? splitFolderRepo(all, without)?.outside : all;
+  if (!files) throw appError("CONFLICT", FOLDER_REPO_GONE);
   // Only file basenames are secret-policy inputs; empty paths leave folders intact.
   const selected = forBuild
     ? withoutSecretFiles(files.map(file => ({ file, path: file.type === "file" ? file.name : "" }))).map(({ file }) => file)
@@ -228,13 +234,18 @@ async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, forBuild 
   })));
 }
 
-/** Server exports use this gate; raw project reads are for credential scanning. */
+/**
+ * Server exports use this gate; raw project reads are for credential scanning.
+ * The files of a second repository are left out, so they never reach the
+ * project's own one, unless the caller doesn't write to GitHub and asks for them.
+ */
 export const getTransferFiles = query({
-  args: { internalKey: v.string(), projectId: v.id("projects") },
+  args: { internalKey: v.string(), projectId: v.id("projects"), withFolderRepo: v.optional(v.boolean()) },
   returns: v.array(transferFileValidator),
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
-    return await transferFiles(ctx, args.projectId);
+    const project = args.withFolderRepo ? null : await ctx.db.get("projects", args.projectId);
+    return await transferFiles(ctx, args.projectId, false, false, project?.folderRepo);
   },
 });
 

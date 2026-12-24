@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { format } from "date-fns";
-import { ClockIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleHelpIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,8 @@ const formatRemaining = (ms: number): string => {
 
 interface PromptCardProps {
   id: string;
+  /** A question looks neutral: only an approval warns. */
+  kind: "approval" | "question";
   /** Names the card for a screen reader. */
   label: string;
   title: ReactNode;
@@ -33,6 +35,7 @@ interface PromptCardProps {
 /** Something the agent waits for, above the message box: an approval or a question. */
 export const PromptCard = ({
   id,
+  kind,
   label,
   title,
   note,
@@ -50,13 +53,19 @@ export const PromptCard = ({
     role="region"
     aria-label={label}
     className={cn(
-      "rounded-lg border border-warning/30 bg-warning-surface p-3 text-left",
+      "rounded-lg border p-4 text-left",
+      kind === "question" ? "border-border bg-card" : "border-warning/30 bg-warning-surface",
       isExpired && "border-border/60 bg-muted/30"
     )}
   >
     <div className="flex items-start gap-2">
       {isExpired ? (
         <ClockIcon
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+        />
+      ) : kind === "question" ? (
+        <CircleHelpIcon
           aria-hidden="true"
           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
         />
@@ -72,14 +81,14 @@ export const PromptCard = ({
             instead of re-announcing as the countdown ticks. */}
         <div role="alert" className="space-y-1">
           <p className="text-xs font-medium break-words text-foreground">{title}</p>
-          {note && <p className="text-[11px] leading-relaxed text-muted-foreground">{note}</p>}
+          {note && <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>}
         </div>
 
         {detail && (
           <pre
             aria-label={detail.label}
             tabIndex={0}
-            className="max-h-40 overflow-auto rounded-md border border-border/60 bg-background/80 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="max-h-40 overflow-auto rounded-md border border-border/60 bg-background/80 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {detail.text}
           </pre>
@@ -87,10 +96,10 @@ export const PromptCard = ({
 
         {isExpired ? (
           // Announced once when it flips, unlike the per-second countdown.
-          <p role="status" className="text-[11px] text-muted-foreground">{lapsed}</p>
+          <p role="status" className="text-xs text-muted-foreground">{lapsed}</p>
         ) : (
           <>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {/* Text state, not colour, carries the status. The ticking
                   figure is visual-only; the absolute deadline below is the
                   stable cue screen readers get, so the countdown is never

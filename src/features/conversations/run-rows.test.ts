@@ -87,6 +87,7 @@ describe("rows", () => {
   it("names a failed build, but not a check that could not run", () => {
     const label = (error: string) => lineLabel({ key: "check", step: { ...badCheck, error }, targets: [] }, false);
     expect(label("Error: Build failed.")).toBe("The build failed");
+    expect(label("Error: The app does not open correctly. Fix this")).toBe("The app does not open");
     expect(label(`${BUILD_CHECK_UNFINISHED}: no sandbox`)).toBe("Checked build");
   });
 
@@ -117,6 +118,7 @@ it("labels what a live run is doing", () => {
   expect(liveStepLabel([tool("a", "readFiles", ["a.ts", "b.ts"], running)])).toBe("Reading 2 files…");
   expect(liveStepLabel([tool("a", "handOff", [], running)])).toBe("Handing work to another bot…");
   expect(liveStepLabel([tool("a", "saveNotes", [], running)])).toBe("Saving notes…");
+  expect(liveStepLabel([tool("a", "suggestWork", [], running)])).toBe("Saving suggestions…");
 });
 
 it("splits off only a marked text its run left unfinished", () => {

@@ -51,6 +51,7 @@ import { POST as exportResetPOST } from "./github/export/reset/route";
 import { POST as branchesPOST } from "./github/branches/route";
 import { POST as changesPOST } from "./github/changes/route";
 import { POST as fixChecksPOST } from "./github/checks/fix/route";
+import { POST as folderPOST } from "./github/folder/route";
 import { POST as commitsPOST } from "./github/commits/route";
 import { POST as pullRequestActionPOST } from "./github/pull-request/action/route";
 import { POST as pullRequestPOST } from "./github/pull-request/route";
@@ -114,6 +115,10 @@ const routes = [
   {
     name: "POST /api/github/changes",
     call: () => changesPOST(request({ projectId: VICTIM_PROJECT, discard: "index.html" })),
+  },
+  {
+    name: "POST /api/github/folder",
+    call: () => folderPOST(request({ projectId: VICTIM_PROJECT })),
   },
   {
     name: "POST /api/github/commits",

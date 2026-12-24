@@ -141,7 +141,7 @@ export default defineConfig({
       style: "new-york",
       rsc: false,
       tsx: true,
-      tailwind: { config: "", css: "src/styles/app.css", baseColor: "slate", cssVariables: true, prefix: "" },
+      tailwind: { config: "", css: "src/styles/app.css", baseColor: "neutral", cssVariables: true, prefix: "" },
       iconLibrary: "lucide",
       aliases: { components: "@/components", utils: "@/lib/utils", ui: "@/components/ui", lib: "@/lib", hooks: "@/hooks" },
     }),

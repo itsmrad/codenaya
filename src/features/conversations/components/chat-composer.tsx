@@ -11,6 +11,7 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
+  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import {
   Tooltip,
@@ -24,9 +25,10 @@ import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
-import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
+import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
 import type { Delivery } from "../message-queue";
+import { CHAT_IMAGE_ACCEPT, prepareChatImage, refusedImagesMessage } from "../prepare-chat-image";
 import {
   adoptNewChatDraft,
   chatDraftKey,
@@ -61,6 +63,8 @@ interface ChatComposerProps {
   sending: boolean;
   /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
   running: boolean;
+  /** The project's files are still being imported: a submit waits for that. */
+  importing: boolean;
   delivery: Delivery;
   onDeliveryChange: (delivery: Delivery) => void;
   /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
@@ -117,15 +121,16 @@ export const ChatComposer = (props: ChatComposerProps) => {
         <span aria-live="polite" className="sr-only">{slashMenu.announcement || fileMenu.announcement}</span>
         <PromptInput
           onSubmit={props.onSubmit}
-          accept={CHAT_IMAGE_TYPES.join(",")}
+          accept={CHAT_IMAGE_ACCEPT}
           multiple
           maxFiles={MAX_CHAT_IMAGES}
           maxFileSize={MAX_CHAT_IMAGE_BYTES}
-          onError={({ code }) =>
+          prepareFile={prepareChatImage}
+          onError={({ code, files }) =>
             toast.error(
               code === "max_files"
                 ? `Attach up to ${MAX_CHAT_IMAGES} images per message.`
-                : `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB.`,
+                : refusedImagesMessage(code, files),
             )
           }
         >
@@ -141,6 +146,7 @@ const ComposerBox = ({
   projectId,
   sending,
   running,
+  importing,
   delivery,
   onDeliveryChange,
   waitingForMessages,
@@ -181,11 +187,16 @@ const ComposerBox = ({
   }, [text, textareaRef]);
 
   const steers = running && delivery === "steer";
+  const queues = running || importing;
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
+  const preparing = usePromptInputAttachments().files.some((file) => file.prepare);
 
   return (
     <>
       <PromptInputBody>
+        <span role="status" className="sr-only">
+          {imageCount > 0 && (preparing ? "Preparing pictures" : `${imageCount} ${imageCount === 1 ? "picture" : "pictures"} attached`)}
+        </span>
         <ComposerChips draftKey={draftKey} draft={draft} />
         <ComposerImageNotes
           draftKey={draftKey}
@@ -258,17 +269,17 @@ const ComposerBox = ({
                   size="sm"
                   variant={running ? "ghost" : "default"}
                   disabled={
-                    enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                    enhancer.isEnhancing || sending || preparing || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                   }
-                  aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
+                  aria-label={steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
                     running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
                   )}
                 >
-                  {steers ? "Add" : running ? "Queue" : "Send"}
+                  {steers ? "Add" : queues ? "Queue" : "Send"}
                   {/* On a phone the model's name needs the room. */}
-                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
               <TooltipContent>
@@ -276,7 +287,9 @@ const ComposerBox = ({
                   ? "Add to this work (Enter)"
                   : running
                     ? "Queue (Enter). It waits until this run ends."
-                    : "Send (Enter). Shift+Enter starts a new line."}
+                    : importing
+                      ? "Queue (Enter). It starts when the import is done."
+                      : "Send (Enter). Shift+Enter starts a new line."}
               </TooltipContent>
             </Tooltip>
             {running && <DeliveryMenu delivery={delivery} onDeliveryChange={onDeliveryChange} />}

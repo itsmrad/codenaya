@@ -51,10 +51,11 @@ export interface PendingStart {
   savedAt: number;
   framework?: string;
   mode?: string;
+  designKit?: string;
 }
 
 export const savePendingStart = (
-  key: string, value: string, choices: { framework?: string; mode?: string } = {},
+  key: string, value: string, choices: { framework?: string; mode?: string; designKit?: string } = {},
 ) => {
   localStorage.setItem(key, JSON.stringify({ value, savedAt: Date.now(), ...choices }));
 };
@@ -89,6 +90,7 @@ export const readPendingStart = (
       value: saved.value, savedAt: saved.savedAt,
       ...("framework" in saved && typeof saved.framework === "string" ? { framework: saved.framework } : {}),
       ...("mode" in saved && typeof saved.mode === "string" ? { mode: saved.mode } : {}),
+      ...("designKit" in saved && typeof saved.designKit === "string" ? { designKit: saved.designKit } : {}),
     };
   }
   const { value, ...choices } = migrate(raw);
