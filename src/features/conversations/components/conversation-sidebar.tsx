@@ -31,6 +31,7 @@ import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-m
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
+  useActiveRun,
   useConversation,
   useConversations,
   useCreateConversation,
@@ -104,6 +105,16 @@ const ESC_TOAST_ID = "esc-to-stop";
 interface ConversationSidebarProps {
   projectId: Id<"projects">;
   actionsInSheet?: boolean;
+};
+
+/**
+ * Loads the run's live steps along with the messages, and renders nothing, so
+ * steps recorded before the page opened don't animate in as new ones. Apart
+ * from the chat panel, so a step doesn't re-render every message.
+ */
+const LiveStepsPreload = ({ projectId }: { projectId: Id<"projects"> }) => {
+  useActiveRun(projectId);
+  return null;
 };
 
 export const ConversationSidebar = ({
@@ -732,6 +743,7 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
+      <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
         <div className="h-8.75 flex items-center justify-between border-b">
           <div className="text-sm font-medium truncate pl-3">

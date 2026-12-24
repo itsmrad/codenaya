@@ -37,6 +37,7 @@ const chat = vi.hoisted(() => {
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
+    activeRun: vi.fn<(projectId: string | null) => null>(() => null),
   };
 });
 
@@ -60,7 +61,7 @@ vi.mock("../hooks/use-conversations", () => ({
     if (id && chat.messagesFailed) throw new Error("messages query failed");
     return id && chat.messagesReady ? chat.messages : undefined;
   },
-  useActiveRun: () => null,
+  useActiveRun: chat.activeRun,
   useLiveReply: (message: unknown) => message,
 }));
 vi.mock("convex/react", async (original) => ({
@@ -287,6 +288,14 @@ describe("sending", () => {
     expect(post).not.toHaveBeenCalled();
     expect(textarea().value).toBe("make it blue");
     expect(button("Stop")).toBeNull();
+  });
+
+  it("loads a run's live steps without waiting for the messages, so old steps don't animate in", async () => {
+    chat.messagesReady = false;
+    chat.activeRun.mockClear();
+    await act(async () => root.render(null));
+    await render();
+    expect(chat.activeRun).toHaveBeenCalledWith("p1");
   });
 
   it("sends once those messages arrive and no run is going", async () => {
