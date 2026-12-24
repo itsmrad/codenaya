@@ -277,7 +277,8 @@ remove its keys (runbook in docs/DEPLOYMENT.md).
 
 Users will be able to connect their own provider account, so one provider can have several
 accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
-`ListedSandbox` says which; absent means ours. Nothing creates or opens a connection yet.
+`ListedSandbox` says which; absent means ours. Nothing creates a sandbox on one yet. Finding
+and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up after one never does.
 - **Ids.** A connected account's sandbox is `e2b~<connectionId>:<nativeId>`, and its snapshot
   ids take the same prefix. Ids on our accounts are unchanged. The connection id is a
   pointer, never proof of ownership: whoever opens a connection must check whose it is.
@@ -297,9 +298,26 @@ accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
   account, without the vendor error as `cause`, which could echo their key.
 - **Failures that look like success.** The E2B SDK drops an error response without a body. On a
   user's account its logger tells us the status, and a kill counts only once a second read no
-  longer finds the sandbox. An error inside the sandbox never says that it is gone. Our own
-  account still has the empty-body gap.
+  longer finds the sandbox, also when the kill itself got a 404. A 404 without E2B's own code
+  proves nothing. An error inside the sandbox never says that it is gone. Our own account
+  still has the empty-body gap.
+- **Lookup.** `connected-accounts.ts` is the only place that opens a stored connection. A user's
+  request reaches one only when `connection.userId` is that user: the account's owner can write any
+  metadata. Someone else's, unknown and malformed ids get the same 404. A connection that can't be
+  opened is an error, never a reason to look on our account. Handles are kept for 5 minutes.
+- **Lifetime.** `forAccount` stores when a sandbox ends (`codenayaExpiresAt`, an hour after its
+  create) and `connect` never extends past it. So 70 minutes after its create nothing of ours
+  still runs there, unless the user paused it or extended it with their own key.
 - **Runtime fence.** An id that can't be read or opened is a failed kill, not a finished one.
   It leaves the handle `revoke_failed`, which denies the project's secret previews until a
-  kill succeeds. The one expiry, for a Blaxel sandbox once our keys are removed, never
-  applies to a connected account's.
+  kill succeeds. On a connected account that ends after those 70 minutes, but only when the
+  key is refused, can't be opened or its connection is gone. No answer means retry. Failed
+  kills take turns, so 25 that can't succeed don't stop the rest.
+- **Failed stops.** A connected sandbox that a DELETE could not kill gets a handle of its own,
+  without a project, for the sweep to retry.
+- **Removal.** The 5-minute sweep also stops everything tagged on connections being removed,
+  paused sandboxes included, then deletes the row and its key. It waits at least 10 minutes, for
+  a start that was under way, and at most 70, whether or not the kills worked.
+- **Replacing a key.** `replaceConnectionKey` first stops everything with the old key, or refuses:
+  the new key may open another account, where "not found" proves nothing. For the same reason a
+  runtime registered up to 10 minutes after the change is not killed by a "not found".

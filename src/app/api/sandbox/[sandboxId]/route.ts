@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
+import { errorLabel } from "@/lib/convex-error";
 import { checkRateLimit, rateLimitedResponse } from "@/lib/rate-limit";
 import { recoverEsbuild } from "@/features/sandbox-preview/server/recover-esbuild";
 import {
@@ -10,9 +11,9 @@ import {
   removeProjectFiles,
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { isRemovablePath } from "@/features/sandbox-preview/utils/file-tree";
-import { canonicalSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
+import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
-import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime } from "@/features/sandbox-preview/server/runtime-fence";
+import { REVOKED_RUNTIME_MESSAGE, isRevokedRuntime, killOwnConnected } from "@/features/sandbox-preview/server/runtime-fence";
 import {
   forgetSandbox,
   getOwnedSandbox,
@@ -134,7 +135,21 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
   }
 
   const { sandboxId } = await params;
-  if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
+  const target = parsePublicSandboxIdOrNull(sandboxId);
+  if (!target) return notFound();
+
+  if (target.account !== undefined) {
+    try {
+      if (!(await killOwnConnected({ ...target, account: target.account }, userId))) return notFound();
+      forgetSandbox(sandboxId);
+      return Response.json({ success: true });
+    } catch (error) {
+      forgetSandbox(sandboxId);
+      console.warn("[sandbox] A sandbox on a connected account was not stopped", errorLabel(error));
+      // Unlike on our account, it may run on, and at the user's cost.
+      return Response.json({ success: false, error: "The sandbox could not be stopped" }, { status: 502 });
+    }
+  }
 
   try {
     const sandbox = await getOwnedSandbox(sandboxId, userId);

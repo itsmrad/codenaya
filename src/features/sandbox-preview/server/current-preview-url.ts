@@ -1,7 +1,8 @@
+import { openUserConnections } from "@/features/sandbox-preview/server/connected-accounts";
 import { findPreviewDevServer, PREVIEW_PROXY_PORT, SHORT_CALL_MS } from "@/features/sandbox-preview/server/dev-server";
 import { listAll } from "@/features/sandbox-preview/server/provider/fanout";
-import { accountKey } from "@/features/sandbox-preview/server/provider/ids";
-import { fanoutHealth, getConfiguredProviders, getProvider } from "@/features/sandbox-preview/server/provider/registry";
+import { accountKey, findProvider } from "@/features/sandbox-preview/server/provider/ids";
+import { fanoutHealth, getConfiguredProviders } from "@/features/sandbox-preview/server/provider/registry";
 import { SandboxNotFoundError } from "@/features/sandbox-preview/server/provider/types";
 import { checkRateLimit, type RateLimitResult } from "@/lib/rate-limit";
 
@@ -15,15 +16,16 @@ export async function currentPreviewUrl(projectId: string, userId: string) {
   const limit = checkRateLimit(userId, { scope: "owner-preview-lookup", limit: 30, windowMs: 60_000 });
   if (!limit.allowed) throw new PreviewLookupRateLimitError(limit);
   const health = fanoutHealth();
-  const running = await listAll(getConfiguredProviders(), {
+  const providers = [...getConfiguredProviders(), ...(await openUserConnections(userId))];
+  const running = await listAll(providers, {
     metadata: { userId, projectId },
     limit: 2,
     requestTimeoutMs: SHORT_CALL_MS,
   }, { ...health, skip: "failing" });
   for (const entry of running) {
     try {
-      const provider = getProvider(entry.provider, entry.account);
-      if (!provider.inspect) continue;
+      const provider = findProvider(providers, entry);
+      if (!provider?.inspect) continue;
       const sandbox = await provider.inspect(entry.id, { requestTimeoutMs: SHORT_CALL_MS });
       if (await findPreviewDevServer(sandbox, SHORT_CALL_MS)) {
         return await sandbox.previewUrl(PREVIEW_PROXY_PORT);

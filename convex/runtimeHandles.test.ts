@@ -166,6 +166,49 @@ describe("runtime admission fence", () => {
     expect(await admit(await register((await read())!.generation, "e2b:sbx_new"))).toBe("admitted");
   });
 
+  test("25 handles that can't be killed don't keep the sweep from the next one", async () => {
+    vi.useFakeTimers();
+    const { t, projectId, revoked, recordKill } = await setup();
+    const ids = await t.run((ctx) => Promise.all(Array.from({ length: 26 }, (_, i) =>
+      ctx.db.insert("runtimeHandles", { projectId, sandboxId: `e2b~conn1:sbx_${i}`, generation: 0, state: "revoke_failed", triedAt: i }))));
+    const first = await revoked();
+    expect(first.map(({ _id }) => _id)).toEqual(ids.slice(0, 25));
+    vi.advanceTimersByTime(1_000);
+    for (const { _id } of first) await recordKill(_id, false);
+    expect((await revoked())[0]._id).toBe(ids[25]);
+    vi.useRealTimers();
+  });
+
+  test("a failed kill on a user's account revokes the sandbox's handle, or records one that blocks nobody", async () => {
+    const { t, register, admit, state, revoked } = await setup();
+    const record = (sandboxId: string, internalKey = INTERNAL_KEY) =>
+      t.mutation(api.runtimeHandles.recordUnkilled, { internalKey, sandboxId });
+    await expect(record("e2b~conn1:a", "wrong")).rejects.toThrow("Invalid internal key");
+
+    const handleId = await register(0, "e2b~conn1:a");
+    await admit(handleId);
+    await record("e2b~conn1:a");
+    expect(await state(handleId)).toBe("stale");
+
+    await record("e2b~conn1:b");
+    await record("e2b~conn1:b");
+    const waiting = await revoked();
+    expect(waiting.map(({ sandboxId }) => sandboxId)).toEqual(["e2b~conn1:a", "e2b~conn1:b"]);
+    await t.mutation(api.runtimeHandles.recordKill, { internalKey: INTERNAL_KEY, handleId, killed: true });
+    await t.mutation(api.runtimeHandles.recordKill, { internalKey: INTERNAL_KEY, handleId: waiting[1]._id, killed: false });
+    expect(await admit(await register(0, "e2b:sbx_new"))).toBe("admitted");
+    expect(await admit(waiting[1]._id)).toBe("outdated");
+  });
+
+  test("one connection can't fill the queue with failed kills", async () => {
+    const { t, revoked } = await setup();
+    const record = (sandboxId: string) => t.mutation(api.runtimeHandles.recordUnkilled, { internalKey: INTERNAL_KEY, sandboxId });
+    for (let i = 0; i < 22; i++) await record(`e2b~conn1:sbx_${i}`);
+    expect(await revoked()).toHaveLength(20);
+    await record("e2b~conn2:sbx_0");
+    expect(await revoked()).toHaveLength(21);
+  });
+
   test("recordKill leaves a live handle alone", async () => {
     const { register, admit, state, recordKill } = await setup();
     const handleId = await register(0);

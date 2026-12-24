@@ -18,6 +18,9 @@ import schema, { keyStatusValidator, sandboxChoiceValidator, sealedKeyFields } f
 /** Connections a user can have; ones being removed don't count. */
 export const MAX_SANDBOX_CONNECTIONS = 5;
 
+/** Connections being removed that one sweep takes. */
+const REMOVAL_BATCH = 10;
+
 /** `errorCode` reaches the browser, so provider error text (which may quote a key) is refused. */
 const ERROR_CODE = /^[a-z_]{1,40}$/;
 
@@ -67,9 +70,13 @@ function assertFound<T>(row: T | null): T {
 /** Account deletion: the user's connections stop working now, their rows go once cleaned up. */
 export async function markConnectionsRemoving(ctx: MutationCtx, userId: string, now: number) {
   for (const row of await getLiveConnections(ctx, userId)) {
-    await ctx.db.patch("sandboxConnections", row._id, { removingAt: now, isDefault: false, updatedAt: now });
+    await markRemoving(ctx, row, now);
   }
 }
+
+/** The connection stops working now. The sweep stops its sandboxes, then deletes it. */
+const markRemoving = (ctx: MutationCtx, row: Doc<"sandboxConnections">, now: number) =>
+  ctx.db.patch("sandboxConnections", row._id, { removingAt: now, sweptAt: 0, isDefault: false, updatedAt: now });
 
 // ─── Browser ───
 
@@ -158,29 +165,38 @@ export const create = mutation({
   },
 });
 
-/** Renames a connection, or replaces its key (and workspace) with one that was just tested. */
+/**
+ * Renames a connection, or replaces its key (and workspace) with one that was just tested.
+ * Go through `replaceConnectionKey` on our server for a key: it first stops what the old one started.
+ */
 export const update = mutation({
   args: {
     ...connectionArgs,
     label: v.optional(v.string()),
     // All or nothing: fields of two sealed bundles never open together.
-    key: v.optional(v.object({ ...sealedKeyFields, workspace: v.optional(v.string()) })),
+    // `replaces` is the `secretRef` of the key whose sandboxes were just stopped.
+    key: v.optional(v.object({ ...sealedKeyFields, workspace: v.optional(v.string()), replaces: v.string() })),
   },
   returns: v.null(),
   handler: async (ctx, { internalKey, connectionId, userId, label, key }) => {
     validateInternalKey(internalKey);
     const row = assertFound(await getLiveConnectionOrNull(ctx, connectionId, userId));
+    const { replaces, ...sealed } = key ?? { replaces: undefined };
+    if (key && replaces !== row.secretRef) throw appError("CONFLICT", "The key was replaced meanwhile");
+    // `markTested` tells keys apart by it.
+    if (key?.secretRef === row.secretRef) throw appError("INVALID_ARGUMENT", "A new key needs a new secretRef");
 
     const now = Date.now();
     await ctx.db.patch("sandboxConnections", row._id, {
       ...(label === undefined ? {} : { label }),
       ...(key && {
-        ...key,
+        ...sealed,
         // Named, so values the new key doesn't have are cleared.
         workspace: key.workspace,
         fingerprint: key.fingerprint,
         status: "active" as const,
         errorCode: undefined,
+        keyChangedAt: now,
         lastTestedAt: now,
       }),
       updatedAt: now,
@@ -189,16 +205,39 @@ export const update = mutation({
   },
 });
 
+const sealedRow = validator.extend({ _id: v.id("sandboxConnections"), _creationTime: v.number() });
+
 /** The sealed row for starting or reaching a sandbox. Null when missing, being removed or not the user's. */
 export const getSealed = query({
   args: connectionArgs,
-  returns: v.union(
-    validator.extend({ _id: v.id("sandboxConnections"), _creationTime: v.number() }),
-    v.null(),
-  ),
+  returns: v.union(sealedRow, v.null()),
   handler: async (ctx, { internalKey, connectionId, userId }) => {
     validateInternalKey(internalKey);
     return await getLiveConnectionOrNull(ctx, connectionId, userId);
+  },
+});
+
+/** Every connection the user can use, sealed, to look for a sandbox on each. */
+export const listSealed = query({
+  args: serverArgs,
+  returns: v.array(sealedRow),
+  handler: async (ctx, { internalKey, userId }) => {
+    validateInternalKey(internalKey);
+    return await getLiveConnections(ctx, userId);
+  },
+});
+
+/**
+ * The sealed row for killing a sandbox named in one of our own rows, also while the
+ * connection is being removed. It checks no user, so never pass an id a client sent.
+ */
+export const getForCleanup = query({
+  args: { internalKey: v.string(), connectionId: v.string() },
+  returns: v.union(sealedRow, v.null()),
+  handler: async (ctx, { internalKey, connectionId }) => {
+    validateInternalKey(internalKey);
+    const id = ctx.db.normalizeId("sandboxConnections", connectionId);
+    return id && (await ctx.db.get("sandboxConnections", id));
   },
 });
 
@@ -285,9 +324,27 @@ export const beginRemoval = mutation({
     const row = assertFound(await getOwnedConnectionOrNull(ctx, connectionId, userId));
     if (row.removingAt === undefined) {
       const now = Date.now();
-      await ctx.db.patch("sandboxConnections", row._id, { removingAt: now, isDefault: false, updatedAt: now });
+      await markRemoving(ctx, row, now);
     }
     return { wasDefault: row.isDefault };
+  },
+});
+
+/**
+ * The next connections to clean up, any user's, longest untried first: those whose
+ * sandboxes can't be stopped must not hold up the others.
+ */
+export const claimRemovals = mutation({
+  args: { internalKey: v.string() },
+  returns: v.array(sealedRow),
+  handler: async (ctx, { internalKey }) => {
+    validateInternalKey(internalKey);
+    const rows = await ctx.db
+      .query("sandboxConnections")
+      .withIndex("by_sweptAt", (q) => q.gte("sweptAt", 0))
+      .take(REMOVAL_BATCH);
+    for (const row of rows) await ctx.db.patch("sandboxConnections", row._id, { sweptAt: Date.now() });
+    return rows;
   },
 });
 

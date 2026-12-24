@@ -12,10 +12,10 @@ import { type CreateOptions, PROVIDER_IDS, type ProviderId, type Sandbox, Sandbo
  * module load, so `next build` works without it.
  *
  * `account` is the one a parsed id names. These are our accounts only, so naming
- * any other is refused rather than opened with our key.
+ * any other is refused rather than opened with our key (`connected-accounts.ts` opens those).
  */
 export const getProvider = (id: ProviderId, account?: string): SandboxProvider => {
-  if (account !== undefined) throw new SandboxConfigError("This sandbox runs on a connected account, which can't be opened yet");
+  if (account !== undefined) throw new SandboxConfigError("This sandbox runs on a connected account, not on ours");
   switch (id) {
     case "e2b": {
       if (!isProviderConfigured("e2b")) throw new SandboxConfigError("E2B_API_KEY is not set");

@@ -73,7 +73,7 @@ describe("who may call", () => {
     const refused = [
       () => bob.mutation(api.sandboxConnections.setDefault, { connectionId }),
       () => bob.mutation(api.sandboxConnections.setProjectChoice, { projectId: bobsProject, choice: connectionId }),
-      () => t.mutation(api.sandboxConnections.update, { ...asBob, label: "x", key: KEY }),
+      () => t.mutation(api.sandboxConnections.update, { ...asBob, label: "x", key: { ...KEY, replaces: KEY.secretRef } }),
       () => t.mutation(api.sandboxConnections.markTested, { ...asBob, secretRef: KEY.secretRef, status: "invalid" }),
       () => t.mutation(api.sandboxConnections.markUsed, asBob),
       () => t.mutation(api.sandboxConnections.beginRemoval, asBob),
@@ -114,6 +114,9 @@ describe("who may call", () => {
       () => alice.mutation(api.sandboxConnections.markUsed, args),
       () => alice.mutation(api.sandboxConnections.beginRemoval, args),
       () => alice.mutation(api.sandboxConnections.finishRemoval, args),
+      () => alice.query(api.sandboxConnections.listSealed, { internalKey: wrong, userId }),
+      () => alice.query(api.sandboxConnections.getForCleanup, { internalKey: wrong, connectionId: args.connectionId }),
+      () => alice.mutation(api.sandboxConnections.claimRemovals, { internalKey: wrong }),
     ]) {
       await expect(call()).rejects.toMatchObject(code("UNAUTHENTICATED"));
     }
@@ -155,13 +158,15 @@ describe("connections", () => {
     const { t, connect, row } = setup();
     const connectionId = await connect();
     const args = { internalKey, userId: ALICE, connectionId };
-    await t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, workspace: "old-team" } });
+    await t.mutation(api.sandboxConnections.update, {
+      ...args, key: { ...KEY, secretRef: "ref-1", workspace: "old-team", replaces: KEY.secretRef },
+    });
     expect((await row(connectionId))?.workspace).toBe("old-team");
     await t.mutation(api.sandboxConnections.markTested, {
-      ...args, secretRef: KEY.secretRef, status: "invalid", errorCode: "key_rejected",
+      ...args, secretRef: "ref-1", status: "invalid", errorCode: "key_rejected",
     });
 
-    const key = { ...KEY, secretRef: "ref-2", ciphertext: "ct-2", fingerprint: undefined };
+    const key = { ...KEY, secretRef: "ref-2", ciphertext: "ct-2", fingerprint: undefined, replaces: "ref-1" };
     await t.mutation(api.sandboxConnections.update, { ...args, key });
 
     const updated = await t.query(api.sandboxConnections.getSealed, args);
@@ -172,12 +177,28 @@ describe("connections", () => {
     expect(updated?.errorCode).toBeUndefined();
   });
 
+  test("a new key needs its own secretRef, and to replace the key whose sandboxes were stopped", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    const before = await row(connectionId);
+    const update = (key: { secretRef: string; replaces: string }) =>
+      t.mutation(api.sandboxConnections.update, { internalKey, userId: ALICE, connectionId, key: { ...KEY, ...key } });
+
+    await expect(update({ secretRef: KEY.secretRef, replaces: KEY.secretRef })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    await expect(update({ secretRef: "ref-2", replaces: "ref-0" })).rejects.toMatchObject(code("CONFLICT"));
+    expect(await row(connectionId)).toEqual(before);
+
+    await update({ secretRef: "ref-2", replaces: KEY.secretRef });
+    expect(await row(connectionId)).toMatchObject({ secretRef: "ref-2", keyChangedAt: expect.any(Number) });
+    expect(await row(connectionId)).not.toHaveProperty("replaces");
+  });
+
   test("a late test result for a replaced key changes nothing", async () => {
     const { t, connect, row } = setup();
     const connectionId = await connect();
     const args = { internalKey, userId: ALICE, connectionId };
     const tested = (await t.query(api.sandboxConnections.getSealed, args))!.secretRef;
-    await t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, secretRef: "ref-2" } });
+    await t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, secretRef: "ref-2", replaces: tested } });
 
     const active = await row(connectionId);
     await t.mutation(api.sandboxConnections.markTested, {
@@ -308,7 +329,7 @@ describe("removal", () => {
     for (const call of [
       () => alice.mutation(api.sandboxConnections.setDefault, { connectionId }),
       () => alice.mutation(api.sandboxConnections.setProjectChoice, { projectId, choice: connectionId }),
-      () => t.mutation(api.sandboxConnections.update, { ...args, key: KEY }),
+      () => t.mutation(api.sandboxConnections.update, { ...args, key: { ...KEY, secretRef: "ref-2", replaces: KEY.secretRef } }),
       () => t.mutation(api.sandboxConnections.markTested, { ...args, secretRef: KEY.secretRef, status: "active" }),
       () => t.mutation(api.sandboxConnections.markUsed, args),
     ]) {
@@ -317,6 +338,24 @@ describe("removal", () => {
 
     await t.mutation(api.sandboxConnections.finishRemoval, args);
     expect(await row(connectionId)).toBeNull();
+  });
+
+  test("removals take turns, so a batch that can't be finished doesn't hold up the next", async () => {
+    vi.useFakeTimers({ now: 1_000 });
+    const { t, connect } = setup();
+    const ids: Connection[] = [];
+    for (let i = 0; i < 12; i++) {
+      const connectionId = await connect(`user_${i}`);
+      await t.mutation(api.sandboxConnections.beginRemoval, { internalKey, userId: `user_${i}`, connectionId });
+      ids.push(connectionId);
+    }
+    await connect();
+    const claim = async () => {
+      vi.advanceTimersByTime(1_000);
+      return (await t.mutation(api.sandboxConnections.claimRemovals, { internalKey })).map(({ _id }) => _id);
+    };
+    expect(await claim()).toEqual(ids.slice(0, 10));
+    expect(await claim()).toEqual([...ids.slice(10), ...ids.slice(0, 8)]);
   });
 
   test("account deletion marks the user's connections and the purge keeps the rows", async () => {
@@ -330,7 +369,7 @@ describe("removal", () => {
     await t.run((ctx) => ctx.db.patch("sandboxConnections", early, { removingAt: 1 }));
 
     await t.mutation(internal.users.markDeleted, { clerkUserId: ALICE });
-    expect(await row(live)).toMatchObject({ removingAt: Date.now(), isDefault: false });
+    expect(await row(live)).toMatchObject({ removingAt: Date.now(), sweptAt: 0, isDefault: false });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(await t.run((ctx) => ctx.db.query("projects").collect())).toEqual([]);
