@@ -146,7 +146,7 @@ describe("a running reply's text", () => {
   it.each([
     { name: "stopped", saved: { status: "cancelled" as const, content: "" }, ending: "" },
     { name: "failed", saved: { status: "completed" as const, content: "It went wrong." }, ending: "It went wrong." },
-  ])("keeps the text in place once when the run is $name", async ({ saved, ending }) => {
+  ])("keeps the text in place once when the run is $name", async ({ name, saved, ending }) => {
     await write("I will read");
     await pass(500);
     await change({ "liveText:get": null }, { ...saved, steps: [words("partial-1", "I will read")] });
@@ -154,6 +154,8 @@ describe("a running reply's text", () => {
     await pass(1_000);
     expect(times("I will read")).toBe(1);
     expect(text()).toContain(ending);
+    // The card that says so can be far above a long text.
+    expect(times("The run was stopped here.")).toBe(name === "stopped" ? 1 : 0);
   });
 
   it("keeps a failure's message out of code the run left open", async () => {
