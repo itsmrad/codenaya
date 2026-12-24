@@ -425,6 +425,37 @@ describe("access", () => {
   });
 });
 
+describe("a run with nothing to report", () => {
+  const ending = async (reply: string) => {
+    await start();
+    await engine([text(reply)]);
+    const [row] = await runs();
+    const [card] = await t.withIdentity({ subject: ALICE }).query(api.projects.get, {});
+    return { status: row.status, nothingToReport: row.nothingToReport, news: card.runFinishedAt !== undefined };
+  };
+
+  it("completes without marking its project as newly finished", async () => {
+    expect(await ending("Nothing to report.")).toEqual({ status: "completed", nothingToReport: true, news: false });
+  });
+
+  it("is only one whose whole reply says so", async () => {
+    expect(await ending("Nothing to report. But the build is slow.")).toEqual({ status: "completed", nothingToReport: undefined, news: true });
+  });
+});
+
+describe("trying a bot", () => {
+  it("runs with the tools that read and leaves the bot as it was", async () => {
+    await patchBot({ toolNames: ["listFiles", "editFile", "deleteFiles"], consecutiveFailures: 1 });
+    expect((await runBot(post({ requestId: "try-1", trial: true }), params())).status).toBe(200);
+    const { inferenceBodies } = await engine();
+    const tools = (inferenceBodies as { tools?: { function: { name: string } }[] }[])[0].tools ?? [];
+    expect(tools.map(({ function: { name } }) => name)).toEqual(["listFiles"]);
+    expect(await runs()).toMatchObject([{ status: "completed", trial: true, trigger: "manual" }]);
+    expect(await bot()).toMatchObject({ consecutiveFailures: 1, enabled: true });
+    expect(await t.run((ctx) => ctx.db.query("checkpoints").collect())).toEqual([]);
+  });
+});
+
 describe("ending a run while it works", () => {
   it.each<[string, () => Promise<unknown>]>([
     ["stopping the run", async () => stopBots(post({ scope: "run", runId: (await runs())[0]._id }))],
@@ -459,29 +490,45 @@ describe("ending a run while it works", () => {
 });
 
 describe("a user's message and a bot in one project", () => {
-  const stoppedByMessage = { status: "stopped", stoppedBy: "user_message" };
+  /** The message's own runs, as sent to the agent. */
+  const sentFromChat = () => events("message/sent").filter(({ conversationId }) => conversationId === chatId);
+  const waits = async () => {
+    expect(await (await message()).json()).toMatchObject({ success: true, queued: true });
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+    expect(events("message/cancel")).toEqual([]);
+    expect(sentFromChat()).toEqual([]);
+  };
 
-  it("stops a bot that is already running", async () => {
-    const { messageId } = await start();
-    expect((await message()).status).toBe(200);
-    expect(await runs()).toMatchObject([stoppedByMessage]);
-    expect(events("message/cancel")).toContainEqual({ messageId });
+  it.each<[string, () => unknown, object]>([
+    ["finishes", () => undefined, { status: "completed" }],
+    ["is refused", () => vi.stubEnv("BOTS_ENABLED", ""), { status: "failed" }],
+    ["reaches its limit", () => patchBot({ creditsPerRun: 5 }), { status: "stopped", stoppedBy: "limit" }],
+  ])("the message waits, the bot %s, then the message starts", async (name, change, ended) => {
+    await start();
+    await waits();
+    await change();
+    await engine(name === "reaches its limit" ? [using(40_000), text("Done.")] : undefined);
+    expect(await runs()).toMatchObject([ended]);
+    expect(sentFromChat()).toMatchObject([{ message: "hi" }]);
   });
 
-  it.each([
-    // Found by the first read, though the project had no run a moment before.
-    ["after the route found the project idle", "messageQueue:send"],
-    // Not found by the first read: only the second one sees it.
-    ["after the route looked for running bots", "botPolicy:listRunning"],
-  ])("stops a bot that starts %s", async (_name, read) => {
-    after[read] = start;
-    const res = await message();
-    expect(res.status).toBe(200);
-    const [row] = await runs();
-    expect(row).toMatchObject(stoppedByMessage);
-    expect(events("message/cancel")).toContainEqual({ messageId: row.messageId });
-    const { messageId } = (await res.json()) as { messageId: string };
-    expect((await rows("messages")).filter(({ status }) => status === "processing").map(({ _id }) => _id)).toEqual([messageId]);
+  it("waits for a bot that starts after the route found the project idle", async () => {
+    after["messageQueue:send"] = start;
+    await waits();
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ["stopping the run", async () => stopBots(post({ scope: "run", runId: (await runs())[0]._id }))],
+    ["stopping everything", () => stopBots(post({ scope: "all" }))],
+    ["the chat's Stop", () => cancelMessages(post({ projectId }))],
+    ["deleting the bot", () => deleteBot(new Request("http://localhost/api"), params())],
+  ])("%s stops the bot and starts the message", async (_name, stop) => {
+    const { messageId } = await start();
+    await waits();
+    expect((await stop()).status).toBe(200);
+    expect(await runs()).toMatchObject([{ status: "stopped", stoppedBy: "owner" }]);
+    expect(events("message/cancel")).toEqual([{ messageId }]);
+    expect(sentFromChat()).toMatchObject([{ message: "hi" }]);
   });
 
   it("refuses a bot that comes after the user's message", async () => {
@@ -491,16 +538,6 @@ describe("a user's message and a bot in one project", () => {
     expect(await runs()).toEqual([]);
   });
 
-  it("starts no run beside a bot it couldn't stop", async () => {
-    after["botPolicy:listRunning"] = async () => {
-      await start();
-      after["botPolicy:listRunning"] = async () => { throw new Error("connection lost"); };
-    };
-    send.mockClear();
-    await expect(message()).rejects.toThrow("connection lost");
-    expect(events("message/sent").filter(({ conversationId }) => conversationId === chatId)).toEqual([]);
-    expect((await rows("messages")).filter(({ conversationId, status }) => conversationId === chatId && status === "processing")).toEqual([]);
-  });
 
   it("refuses a reply into a bot's conversation before writing anything", async () => {
     await start();

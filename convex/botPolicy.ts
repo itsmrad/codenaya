@@ -6,7 +6,7 @@ import { runOfMessage } from "./botRunEnd";
 import { botsEnabled, runningInProject } from "./botRuns";
 import { validateInternalKey } from "./internalKey";
 import schema, { botFieldsValidator } from "./schema";
-import { SAVE_NOTES_TOOL } from "../src/features/bots/limits";
+import { READ_TOOLS, SAVE_NOTES_TOOL } from "../src/features/bots/limits";
 import { BOT_REFUSALS } from "../src/features/bots/refusals";
 
 /** What the agent engine reads about bots (ADR 0017). The run rows are written in `botRuns.ts`. */
@@ -36,6 +36,8 @@ export const getForRun = query({
         handoffBots: v.optional(v.array(v.object({ botId: v.id("bots"), name }))),
         /** For a bot that keeps notes: those of its earlier runs, and the message its save goes by. */
         memory: v.optional(v.object({ messageId: v.id("messages"), notes: v.string() })),
+        /** A trial: it only has the picked tools that read files. */
+        trial: v.optional(v.literal(true)),
       }),
     }),
     v.object({ allowed: v.literal(false), reason: v.optional(v.string()) }),
@@ -62,17 +64,20 @@ export const getForRun = query({
     if (message.mode === "swarm") return refused("Bots can't run as a swarm.");
 
     const targets = await handoffTargets(ctx, run, bot);
+    const { trial } = run;
     return {
       allowed: true as const,
       policy: {
         name: bot.name,
         instructions: bot.instructions,
-        toolNames: bot.toolNames,
+        toolNames: trial ? bot.toolNames.filter((tool) => READ_TOOLS.includes(tool)) : bot.toolNames,
         skillKeys: bot.skillKeys,
-        connectionIds: bot.connectionIds,
+        // Nobody can say of a connected service's tool that it only reads.
+        connectionIds: trial ? [] : bot.connectionIds,
         reservedCredits: run.reservedCredits,
         ...(targets.length ? { handoffBots: targets.map((target) => ({ botId: target._id, name: target.name })) } : {}),
-        ...(bot.toolNames.includes(SAVE_NOTES_TOOL) ? { memory: { messageId, notes: bot.notes ?? "" } } : {}),
+        ...(!trial && bot.toolNames.includes(SAVE_NOTES_TOOL) ? { memory: { messageId, notes: bot.notes ?? "" } } : {}),
+        ...(trial ? { trial } : {}),
       },
     };
   },

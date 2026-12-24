@@ -76,6 +76,6 @@ export async function POST(request: Request) {
     if (!sha) return refuse(`${repo} has no branch named ${branch}.`, 404);
     return await start({ add: { folder, sync: { repo, branch, lastSyncedSha: sha, lastSyncedAt: Date.now() } } });
   } catch (error) {
-    return refusalResponse(error, { repo: slug, branch: named ?? "default branch" });
+    return refusalResponse(error, { repo: slug, branch: named });
   }
 }

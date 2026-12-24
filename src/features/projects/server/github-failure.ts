@@ -6,10 +6,10 @@ import { githubNotLinkedResponse } from "./github-token";
 import { userMessage } from "./user-error";
 
 /** What a message names. */
-type Linked = { repo: string; branch: string };
+type Linked = { repo: string; branch?: string };
 
 /** A GitHub API failure as a message for the user, or null for anything else. */
-export function githubFailure(error: unknown, sync: Linked) {
+export function githubFailure(error: unknown, { repo, branch }: Linked) {
   if (!(error instanceof RequestError)) return null;
   const rateLimited =
     error.status === 429 ||
@@ -29,7 +29,7 @@ export function githubFailure(error: unknown, sync: Linked) {
   if (error.status === 403 || error.status === 404) {
     return NextResponse.json(
       {
-        error: `Couldn't read ${sync.repo} (${sync.branch}) on GitHub. It may have been renamed or deleted, or your account lost access.`,
+        error: `Couldn't read ${repo}${branch ? ` (${branch})` : ""} on GitHub. It may have been renamed or deleted, or your account lost access.`,
       },
       { status: error.status }
     );

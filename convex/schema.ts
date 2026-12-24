@@ -299,6 +299,8 @@ const activationEventValidator = v.union(
     props: v.object({
       outcome: v.union(v.literal("ok"), v.literal("error"), v.literal("cancelled")),
       firstBuild: v.boolean(),
+      // A bot found nothing to report, so its project isn't marked as newly finished.
+      quiet: v.optional(v.literal(true)),
     }),
   }),
   v.object({ ...activationEventFields, name: v.literal("package_json_ready") }),
@@ -401,6 +403,8 @@ export const botScheduleValidator = v.object({
   time: v.string(),
   weekday: v.optional(v.number()),
   timeZone: v.string(),
+  /** Skips a due time when no project file changed since the bot's last completed run. */
+  onlyIfChanged: v.optional(v.boolean()),
 });
 
 /** What started a bot run. */
@@ -988,6 +992,12 @@ export default defineSchema({
     // Set once the run's conversation and assistant message exist.
     conversationId: v.optional(v.id("conversations")),
     messageId: v.optional(v.id("messages")),
+    // A trial: the bot only reads, and how it ends counts for nothing.
+    trial: v.optional(v.literal(true)),
+    // The project's files at admission (`filesState`), kept for a schedule that asks whether they changed.
+    filesState: v.optional(v.string()),
+    // It changed nothing and said there was nothing to report.
+    nothingToReport: v.optional(v.literal(true)),
   })
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
