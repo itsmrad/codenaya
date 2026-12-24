@@ -224,7 +224,7 @@ export function AssistantMessage({
   running?: boolean;
   /** Does what the ending card's button says. True once it sent a message. */
   onEnding?: (action: EndingAction) => Promise<boolean>;
-  stuckRetry?: { label: string; costUsd: readonly [number, number]; onRetry: () => void };
+  stuckRetry?: { label: string; costUsd: readonly [number, number]; onRetry: () => Promise<boolean> };
   onDiagnose?: () => void;
   /** Set when a checkpoint was taken before this run. */
   onRestore?: () => void;

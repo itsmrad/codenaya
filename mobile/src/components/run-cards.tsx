@@ -82,12 +82,15 @@ export function StuckCard({
 }: {
   stuck: { reason: keyof typeof STUCK_REASONS; error?: string };
   filePath?: string;
-  retry?: { label: string; costUsd: readonly [number, number]; disabled: boolean; onRetry: () => void };
+  /** `onRetry`: true once it sent the request again. */
+  retry?: { label: string; costUsd: readonly [number, number]; disabled: boolean; onRetry: () => Promise<boolean> };
   onDiagnose?: () => void;
   onRestore?: () => void;
   onOpenFile?: (path: string) => void;
 }) {
   const c = useColors();
+  // Locked from the tap, as EndingCard: a second one before the new run shows would send, and charge, twice.
+  const [retrying, setRetrying] = useState(false);
   return (
     <Card label="The agent got stuck">
       <Text style={[styles.title, { color: c.foreground }]}>The agent got stuck</Text>
@@ -100,8 +103,11 @@ export function StuckCard({
       {retry && (
         <CardButton
           label={`Retry on ${retry.label} · ~${usd(retry.costUsd[0])}–${usd(retry.costUsd[1])}`}
-          disabled={retry.disabled}
-          onPress={retry.onRetry}
+          disabled={retry.disabled || retrying}
+          onPress={async () => {
+            setRetrying(true);
+            if (!(await retry.onRetry().catch(() => false))) setRetrying(false);
+          }}
         />
       )}
       {onDiagnose && <CardButton label="Diagnose in Ask / Plan mode" onPress={onDiagnose} />}

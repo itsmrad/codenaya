@@ -32,3 +32,12 @@ export const LEAD_CHAT_STATES = {
   stopped: "Stopped",
 } as const;
 export type LeadChatState = keyof typeof LEAD_CHAT_STATES;
+
+/** What a lead chat used of what its owner allowed, above its messages. */
+export const leadUsageLine = ({ started, maxChats, creditsUsed, maxCredits }: {
+  started: number;
+  maxChats: number;
+  creditsUsed: number;
+  maxCredits: number;
+}) =>
+  `Lead chat: ${started} of ${maxChats} ${maxChats === 1 ? "chat" : "chats"} started, ${creditsUsed.toLocaleString("en-US")} of ${maxCredits.toLocaleString("en-US")} ${maxCredits === 1 ? "credit" : "credits"} used`;

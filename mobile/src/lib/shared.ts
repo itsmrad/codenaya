@@ -29,9 +29,10 @@ export {
   diagnoseStuckMessage,
   isPlanReply,
 } from "../../../src/features/conversations/plan-mode";
-export { creditsFor, endingCard, stuckStepUp, withoutBilling } from "../../../src/features/conversations/ending-card";
+export { creditsFor, endingCard, keptModel, stuckStepUp, withoutBilling } from "../../../src/features/conversations/ending-card";
 export type { EndingAction, RunCredits } from "../../../src/features/conversations/ending-card";
 export { CONTINUE_MESSAGE } from "../../../src/features/conversations/run-progress";
+export { AUTO_MODEL_ID } from "../../../src/features/ai-providers/auto-route";
 export type { AgentModelChoice } from "../../../src/features/conversations/agent-models";
 export { envCatalog, platformProviderId, resolveCatalogModel } from "../../../src/features/ai-providers/platform";
 export { type CatalogModel, type PublicCatalogModel, pickableModels } from "../../../src/features/ai-providers/catalog";
@@ -69,6 +70,7 @@ export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-previ
 export { SANDBOX_GONE } from "../../../src/features/sandbox-preview/utils/sandbox-error";
 export { BOOT_OUT_OF_TIME, afterBootStream } from "../../../src/features/sandbox-preview/utils/boot-stream-end";
 export { PLATFORM_UNAVAILABLE_MESSAGE } from "../../../src/features/billing/credits";
+export { leadUsageLine } from "../../../src/features/conversations/lead-chat";
 export { goalCreditsLine, goalShown, goalStatusLine } from "../../../src/features/conversations/goal";
 export { formatCredits } from "../../../src/features/billing/plans";
 export { formatResetTime, usageView } from "../../../src/features/billing/usage";

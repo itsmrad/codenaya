@@ -1,10 +1,13 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
 import {
+  AUTO_MODEL_ID,
+  type AgentModelChoice,
   CONTINUE_MESSAGE,
   type RunCredits,
   SWARM_MODE,
   endingCard,
   isPlanReply,
+  keptModel,
   splitKeptText,
   withoutBilling,
 } from "./shared";
@@ -61,3 +64,14 @@ export const replyEnding = (message: ChatReply, content: string, credits?: RunCr
   const ending = endingCard(message, content, credits, forgotten);
   return ending && { ...ending, action: withoutBilling(ending.action) };
 };
+
+/**
+ * The model for a "Continue": as on the web, on Auto the one the reply's run had,
+ * since these words say nothing about the work. Undefined leaves it to the picker.
+ */
+export const continueModel = (
+  reply: Parameters<typeof keptModel>[0],
+  agent: { model: AgentModelChoice; wantsAuto: boolean },
+  usage: Parameters<typeof keptModel>[2],
+  platform: Parameters<typeof keptModel>[3],
+) => keptModel(reply, agent.wantsAuto ? { modelId: AUTO_MODEL_ID } : agent.model, usage, platform);

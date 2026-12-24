@@ -23,7 +23,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { useConversation } from "../hooks/use-conversations";
-import { DEFAULT_LEAD_CHATS, DEFAULT_LEAD_CREDITS, LEAD_CHAT_STATES, MAX_LEAD_CHATS, areLeadLimits } from "../lead-chat";
+import { DEFAULT_LEAD_CHATS, DEFAULT_LEAD_CREDITS, LEAD_CHAT_STATES, MAX_LEAD_CHATS, areLeadLimits, leadUsageLine } from "../lead-chat";
 
 interface LeadChatDialogProps {
   projectId: Id<"projects">;
@@ -218,12 +218,12 @@ export const LeadChatList = ({ conversationId, onSelect }: {
 }) => {
   const overview = useQuery(api.leadChats.overview, { conversationId });
   if (!overview) return null;
-  const { chats, started, maxChats, creditsUsed, maxCredits } = overview;
+  const { chats } = overview;
   return (
     <section aria-label="Chats of this lead" className="shrink-0 border-b px-4 py-3 text-sm">
       <div className="flex items-center justify-between gap-3">
         <p className="min-w-0 text-[13px] text-muted-foreground">
-          {`Lead chat: ${started} of ${maxChats} ${maxChats === 1 ? "chat" : "chats"} started, ${creditsUsed.toLocaleString("en-US")} of ${maxCredits.toLocaleString("en-US")} ${maxCredits === 1 ? "credit" : "credits"} used`}
+          {leadUsageLine(overview)}
         </p>
         <ChangeLimits conversationId={conversationId} lead={overview} />
       </div>

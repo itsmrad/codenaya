@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type ChatReply, canBuildPlan, continueRequest, replyEnding, replyParts, lastReplyId, retryRequest } from "./chat-reply";
+import { type ChatReply, canBuildPlan, continueModel, continueRequest, replyEnding, replyParts, lastReplyId, retryRequest } from "./chat-reply";
 
 const message = (_id: string, role: "user" | "assistant", more: Partial<ChatReply> = {}) =>
   ({ _id, role, content: _id, ...more }) as ChatReply;
@@ -77,5 +77,16 @@ describe("a run that ended early", () => {
 
   it("has nothing to say under a finished reply", () => {
     expect(replyEnding(message("fine", "assistant", { status: "completed" }), "Done.")).toBeNull();
+  });
+});
+
+describe("the model of a Continue", () => {
+  const reply = { runModel: { modelId: "big", label: "Big" } } as ChatReply;
+  const platform = { models: [{ id: "big" }, { id: "small" }], defaultModelId: "small" } as Parameters<typeof continueModel>[3];
+
+  it("keeps the run's model for a user on Auto, and else leaves it to the picker", () => {
+    const agent = { model: { modelId: "small" }, wantsAuto: true };
+    expect(continueModel(reply, agent, undefined, platform)).toEqual({ modelId: "big" });
+    expect(continueModel(reply, { ...agent, wantsAuto: false }, undefined, platform)).toBeUndefined();
   });
 });

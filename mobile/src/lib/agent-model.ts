@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { api } from "@/lib/api";
 import {
+  AUTO_MODEL_ID,
   type AgentModelChoice,
   PLATFORM_PROVIDER,
   type ProviderModel,
@@ -114,5 +115,8 @@ export const useAgentModel = () => {
     ...pickerKeys(keys ?? [], model.keyId).map((k) => ({ title: keyGroupLabel(k), keyId: k._id, models: keyModels(k) })),
   ];
 
-  return { model, setModel, label, acceptsImages, groups, keys, catalog };
+  // The phone has no Auto in its picker, so a saved Auto default runs the platform's. Kept for "Continue".
+  const wantsAuto = (picked ?? preferred)?.modelId === AUTO_MODEL_ID;
+
+  return { model, setModel, label, acceptsImages, groups, keys, catalog, wantsAuto };
 };
