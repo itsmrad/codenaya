@@ -15,6 +15,7 @@ import {
 import { clearAllChatDrafts } from "../store/clear-chat-drafts";
 import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
+import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { ConversationSidebar } from "./conversation-sidebar";
 
 /** The real chat panel and composer over fixture data: 200 messages, no backend. */
@@ -32,6 +33,8 @@ const chat = vi.hoisted(() => {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
     conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
     renders: 0,
+    /** What the last reply was given. */
+    reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -52,8 +55,9 @@ vi.mock("./chat-message", () => {
     chat.renders += 1;
     return null;
   };
-  const AssistantMessage = ({ added }: { added?: { id: string; node: unknown }[] }) => {
+  const AssistantMessage = ({ added, isLast, ...reply }: { added?: { id: string; node: unknown }[]; isLast: boolean } & NonNullable<typeof chat.reply>) => {
     chat.renders += 1;
+    if (isLast) chat.reply = reply;
     return added ? createElement("div", { "data-added": added.map(({ id }) => id).join() }) : null;
   };
   return { UserMessage: Message, AssistantMessage };
@@ -89,7 +93,6 @@ vi.mock("../hooks/use-checkpoints", () => ({
   useRestoreCheckpoint: () => vi.fn(),
   undoAction: vi.fn(),
 }));
-vi.mock("@/features/editor/hooks/use-editor", () => ({ useEditor: () => ({ openFile: vi.fn() }) }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
 vi.mock("./past-conversations-dialog", () => ({
   PastConversationsDialog: ({
@@ -157,7 +160,7 @@ beforeEach(async () => {
   toast.error.mockClear();
   toast.warning.mockClear();
   toast.info.mockClear();
-  useChatStore.setState({ queuedMessage: null, sendPending: false });
+  useChatStore.setState({ queuedMessage: null, sendPending: false, selectedConversations: {} });
   for (const key of [DRAFT, NEW_DRAFT, chatDraftKey("p1", "c2")]) updateChatDraft(key, { ...EMPTY_DRAFT, unconfirmed: undefined });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -986,6 +989,45 @@ describe("during a run", () => {
     await act(async () => button("Dismiss")!.click());
     expect(document.activeElement).toBe(textarea());
   });
+});
+
+describe("a reply's own buttons", () => {
+  it("sends a retried prompt once, however often it is clicked", async () => {
+    let answer: (response: Response) => void = () => {};
+    post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await act(async () => { chat.reply!.onRetry(); chat.reply!.onRetry(); });
+    await act(async () => chat.reply!.onRetry());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("message 198");
+    await act(async () => answer(json({ success: true })));
+    await settle();
+    await act(async () => chat.reply!.onRetry());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds a next step after typed text, not over it", async () => {
+    await type("make it blue");
+    await act(async () => chat.reply!.onSuggestion("Add a footer"));
+    expect(textarea().value).toBe("make it blue\nAdd a footer");
+  });
+});
+
+it("stays in the chosen chat when the window's width mounts the panel elsewhere", async () => {
+  chat.conversations = [{ _id: "c1", title: "Chat" }, { _id: "c2", title: "Older" }];
+  await render();
+  await openConversation("Older");
+  await act(async () => root.render(null));
+  await render();
+  await type("for the older chat");
+  expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+});
+
+it("does not draw the messages again when a file is opened", async () => {
+  const before = chat.renders;
+  await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));
+  expect(chat.renders).toBe(before);
 });
 
 describe("the waiting messages", () => {
