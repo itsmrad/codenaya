@@ -1,7 +1,7 @@
 /* "Watch it work" and "Your model, your key". Unlayered, like hero.css, so it wins over utility classes.
    A glyph always stands on the thing it names; its sizes are multiples of its five cells, so they stay sharp. */
 
-/* These two run edge to edge; the shell's framed column starts again below them. */
+/* The landing's sections run edge to edge, not in the shell's framed column. */
 main > div:has(> .watch) {
   max-width: none;
   border: 0;

@@ -1,0 +1,233 @@
+/* The end of the page: "Built with Codenaya", the questions and "Say the word". Unlayered, like sections.css,
+   which holds .section-title. The questions start where the hero's prompt box does: 600 of 1440. */
+
+.built,
+.faq {
+  padding: clamp(64px, 7.6vw, 128px) clamp(18px, 3.6vw, 62px);
+}
+.built + .faq {
+  padding-top: 0;
+}
+.built a:focus-visible,
+.faq a:focus-visible,
+.faq summary:focus-visible,
+.close-start:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+/* ---- Built with Codenaya ---- */
+
+/* One large picture and two beside it. The extra 41px is what a caption and the row gap add to the two,
+   so all three keep a screen's shape and end on one line. */
+.built ul {
+  --gap: clamp(20px, 2.4vw, 40px);
+  display: grid;
+  grid-template-columns: calc((100% - var(--gap)) * 2 / 3 + 41px) minmax(0, 1fr);
+  gap: 40px var(--gap);
+  margin-top: clamp(36px, 4.4vw, 76px);
+}
+.built li:first-child {
+  grid-row: span 2;
+}
+.built li a {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+.built img {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 14px;
+  background: var(--secondary);
+}
+.built li p {
+  overflow: hidden;
+  margin-top: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 16px;
+  line-height: 24px;
+}
+.built li b {
+  margin-right: 0.4em;
+  color: var(--foreground);
+  font-weight: 600;
+}
+.built li a:hover b {
+  text-decoration: underline 0.08em;
+  text-underline-offset: 0.2em;
+}
+.built-more {
+  margin-top: 32px;
+}
+.built-more,
+.faq-more {
+  font-size: clamp(17px, 1.4vw, 22px);
+  line-height: 1.45;
+}
+.built-more a,
+.faq-more a {
+  text-decoration: underline 1px;
+  text-underline-offset: 0.2em;
+}
+.built-more a:hover,
+.faq-more a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ---- Before you start ---- */
+
+.faq {
+  display: grid;
+  grid-template-columns: calc(600 / 1440 * 100vw - clamp(18px, 3.6vw, 62px)) minmax(0, 1fr);
+}
+.faq-more {
+  max-width: 19em;
+  margin-top: 1.6em;
+  text-wrap: pretty;
+}
+.faq details {
+  max-width: 800px;
+}
+.faq summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0.42em 0;
+  cursor: pointer;
+  font-size: clamp(23px, 2.35vw, 40px);
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  list-style: none;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary:hover {
+  text-decoration: underline 0.06em;
+  text-underline-offset: 0.18em;
+}
+.faq summary svg {
+  flex: none;
+  align-self: center;
+  width: 22px;
+  color: var(--muted-foreground);
+  transition: rotate 0.16s ease-out;
+}
+.faq [open] summary svg {
+  rotate: 180deg;
+}
+.faq details p {
+  max-width: 34em;
+  padding: 2px 0 1.5em;
+  font-size: clamp(17px, 1.3vw, 21px);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.faq code {
+  font-family: var(--font-plex-mono);
+  font-size: 0.9em;
+}
+
+/* ---- Say the word ---- */
+
+/* The hero's meadow at night, twice as close: its drawing at two pixels a dot, from its lower left corner.
+   Each screen shape has its own drawing (cta-section.tsx). All end in the ink the footer is set in. */
+.close {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  height: clamp(620px, 52vw, 860px);
+  background: #143c4c;
+  color: #ffffff;
+}
+.close img {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: 0;
+  width: 2880px;
+  max-width: none;
+  height: 1800px;
+  image-rendering: pixelated;
+}
+.close-words {
+  position: absolute;
+  top: clamp(72px, 9vw, 150px);
+  /* On the dark side of the hill: clear of the river, and of the lavender on wide screens. */
+  right: calc(clamp(18px, 3.6vw, 62px) + max(0px, (100vw - 1440px) * 0.4));
+}
+.close-words > p {
+  margin-top: 1.1em;
+  font-size: clamp(17px, 1.4vw, 24px);
+  line-height: 1.4;
+}
+.close-start {
+  display: inline-block;
+  margin-top: 30px;
+  padding: 15px 24px;
+  border-radius: 9px;
+  background: #ffd23f;
+  color: #0e1526;
+  font-size: 18px;
+  font-weight: 600;
+  transition: background-color 0.15s ease-out;
+}
+.close-start:hover {
+  background: #ffdf78;
+}
+.close-start:active {
+  translate: 0 1px;
+}
+.close-start:focus-visible {
+  outline-color: #ffffff;
+}
+
+@media (max-width: 1300px) {
+  .close img {
+    width: 2048px;
+    height: 1536px;
+  }
+}
+@media (max-width: 960px) {
+  .close-words {
+    top: 150px;
+  }
+}
+@media (max-width: 860px) {
+  .faq {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+@media (max-width: 780px) {
+  .close {
+    height: max(700px, 480px + 40vw);
+  }
+  /* The phone's own drawing has two pixels to a dot already. */
+  .close img {
+    width: 780px;
+    height: 1688px;
+  }
+  .close-words {
+    top: 72px;
+    left: clamp(18px, 3.6vw, 62px);
+    right: auto;
+  }
+}
+@media (max-width: 700px) {
+  .built ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+}
