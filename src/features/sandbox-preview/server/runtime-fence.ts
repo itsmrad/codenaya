@@ -126,7 +126,9 @@ export async function killRevokedRuntimes(
           const killed = await killSandbox(internalKey, sandboxId, _creationTime).then(
             () => true,
             (error: unknown) => {
-              console.error("[runtime-fence] could not kill a revoked runtime", sandboxId, error);
+              // On a user's account the text is E2B's own, which could echo their key.
+              const isOnConnection = parsePublicSandboxIdOrNull(sandboxId)?.account !== undefined;
+              console.error("[runtime-fence] could not kill a revoked runtime", sandboxId, isOnConnection ? errorLabel(error) : error);
               return false;
             },
           );

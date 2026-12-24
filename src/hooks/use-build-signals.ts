@@ -188,6 +188,27 @@ export const updateFaviconBadge = (status: BuildSignalStatus) => {
   img.src = originalFaviconHref;
 };
 
+// ─── Browser Notification ──────────────────────────────────────────────
+
+/** Sends only if permission is already granted. A click focuses the tab first. */
+export const showBrowserNotification = (
+  title: string,
+  options: NotificationOptions,
+  onClick?: () => void,
+) => {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    const notif = new Notification(title, { icon: "/icon.svg", ...options });
+    notif.onclick = () => {
+      window.focus();
+      onClick?.();
+      notif.close();
+    };
+  } catch {
+    // Some browsers refuse a page-made notification.
+  }
+};
+
 // ─── Preferences Hook with Single Subscription & Snapshot Cache ────────
 
 interface PreferencesSnapshot {
@@ -406,25 +427,12 @@ export const useBuildSignals = ({
       playBuildDoneChime();
     }
 
-    if (
-      notifEnabled &&
-      "Notification" in window &&
-      Notification.permission === "granted"
-    ) {
-      try {
-        const notif = new Notification("Your app is ready", {
-          body: "Open preview to see your changes",
-          icon: "/icon.svg",
-        });
-
-        notif.onclick = () => {
-          window.focus();
-          onOpenPreview?.();
-          notif.close();
-        };
-      } catch {
-        // Gracefully ignore notification dispatch errors
-      }
+    if (notifEnabled) {
+      showBrowserNotification(
+        "Your app is ready",
+        { body: "Open preview to see your changes" },
+        onOpenPreview,
+      );
     }
   }, [finishes, soundEnabled, notifEnabled, onOpenPreview]);
 

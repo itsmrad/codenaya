@@ -38,6 +38,7 @@ import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { HelpMenu } from "@/components/help-menu";
 import { UserMenu } from "@/components/user-menu";
+import { NeedsYouSlot } from "@/features/integrations/components/needs-you-slot";
 import { useIsCompact, useIsMobile } from "@/hooks/use-mobile";
 import { ConversationSidebar } from "@/features/conversations/components/conversation-sidebar";
 import { ProjectSwarmBoard } from "@/features/conversations/components/project-swarm-board";
@@ -378,7 +379,8 @@ export const ProjectIdView = ({
               size={18}
               className="transition-transform duration-200 group-hover:rotate-12"
             />
-            <span className="text-xs font-semibold tracking-tight text-foreground hidden @2xl:inline">
+            {/* Gives its room to the "Needs you" entry: the row has none to spare. */}
+            <span className="text-xs font-semibold tracking-tight text-foreground hidden @2xl:inline [nav:has([data-needs-you])_&]:@max-6xl:hidden">
               codenaya
             </span>
           </Link>
@@ -512,6 +514,7 @@ export const ProjectIdView = ({
           </button>
           <ExportPopover projectId={projectId} fallbackAnchorRef={actionsTrigger} />
           <SharePopover projectId={projectId} />
+          <NeedsYouSlot bar="project" />
           {themeToggle}
           <HelpMenu className="size-8" />
           <div className="w-px h-4 bg-border/40" />
@@ -523,6 +526,7 @@ export const ProjectIdView = ({
               Publish
             </Button>
           )}
+          <NeedsYouSlot bar="project" />
           {themeToggle}
           <Sheet open={actionsOpen} onOpenChange={setActionsOpen}>
             <SheetTrigger asChild>

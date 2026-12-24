@@ -58,6 +58,8 @@ const FAILURES = {
   template_missing: { isFinal: false, isBuildOver: true },
   build_failed: { isFinal: true, isBuildOver: true },
   test_failed: { isFinal: true, isBuildOver: true },
+  // The user made it public; the next attempt builds a private one.
+  template_public: { isFinal: true, isBuildOver: true },
   not_started: { isFinal: true, isBuildOver: false },
   internal: { isFinal: false, isBuildOver: false },
 };
@@ -206,12 +208,20 @@ export const checkTemplate = (job: TemplateBuildJob) =>
     return status === "ready" ? "ready" : "building";
   });
 
-/** Runs Node in one sandbox from the build and kills it; only then is the connection ready. */
+/**
+ * Checks that the template is private, then runs Node in one sandbox from the build and kills it; only
+ * then is the connection ready. E2B makes templates private, so each build asks once, not every start.
+ */
 export const testTemplate = (job: TemplateBuildJob) =>
-  runStep<StepResult>(job, async ({ row, build, save }) => {
+  runStep<StepResult>(job, async ({ account: { templates }, row, build, save }) => {
     await save({ to: "testing" });
+    const found = await templates.find(build.name);
+    if (!found) throw new TemplateBuildError("template_missing");
+    if (found.isPublic === undefined) throw new TemplateBuildError("provider_unreachable");
+    if (found.isPublic) throw new TemplateBuildError("template_public");
     const account = await openConnection(row, idsOf(build));
-    const sandbox = await account.create({ timeoutMs: TEST_LIFETIME_MS, metadata: { userId: job.userId, purpose: "template-test" } });
+    // Without a `userId`, by which previews are counted: a test is not one of the user's three.
+    const sandbox = await account.create({ timeoutMs: TEST_LIFETIME_MS, metadata: { purpose: "template-test" } });
     let version: string;
     try {
       const { exitCode, stdout } = await sandbox.run("node --version", { timeoutMs: TEST_TIMEOUT_MS, requestTimeoutMs: TEST_TIMEOUT_MS });

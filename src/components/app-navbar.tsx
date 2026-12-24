@@ -10,6 +10,7 @@ import { revealTheme } from "@/lib/reveal-theme";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { CodenayaLogo } from "@/components/codenaya-logo";
+import { NeedsYouSlot } from "@/features/integrations/components/needs-you-slot";
 import { SIGN_IN_URL, SIGN_UP_URL } from "@/features/auth/constants";
 
 import { HelpMenu } from "./help-menu";
@@ -54,6 +55,7 @@ export const AppNavbar = ({ framed = false, plain = false }: { framed?: boolean;
 
           {/* Right — Theme + Help + User */}
           <div className="ml-auto flex items-stretch">
+            <NeedsYouSlot />
             {/* Icons swap in CSS, so the server render matches before the theme is known. */}
             <button
               type="button"

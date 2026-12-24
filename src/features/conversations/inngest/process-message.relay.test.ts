@@ -20,7 +20,6 @@ vi.mock("@/features/ai-providers/server/test-connection", async (importOriginal)
 }));
 
 import { MAX_REQUEST_BYTES, RELAY_CLAIM_HEADER, RELAY_FAILED, readRelayClaim } from "@/features/ai-providers/server/relay-claim";
-import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { AGENT_FAILURE_MESSAGE } from "../failed-run-reply";
 import { processMessage } from "./process-message";
 import { type Inference, drive, text, toolCall } from "./process-message.driver";
@@ -116,13 +115,6 @@ describe("which calls go through the relay", () => {
 
   it("a promo run's: it uses the platform's key", async () => {
     expect((await drive({ modelId: "promo" }, TURNS)).inferenceUrls).toEqual([RELAY, RELAY]);
-  });
-
-  it("not the title's", async () => {
-    title = DEFAULT_CONVERSATION_TITLE;
-    const outcome = await drive({ modelId: "big" }, [withUsage(text("Hello."))]);
-    const used = Object.fromEntries(outcome.inferenceBodies.map((body, i) => [(body as { model: string }).model, outcome.inferenceUrls[i]]));
-    expect(used).toEqual({ big: RELAY, mini: DIRECT });
   });
 
   it("not a run's on the user's key", async () => {

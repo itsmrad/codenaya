@@ -171,6 +171,8 @@ export const recordRunUsage = mutation({
     source: runSourceValidator,
     // Whether these totals hold the open call's usage; the title's record doesn't.
     endsCall: v.optional(v.boolean()),
+    /** These are the chat title's totals, made beside the run. Counted once, on the run's row. */
+    part: v.optional(v.literal("title")),
     inputTokens: v.number(),
     outputTokens: v.number(),
     // Parts of inputTokens; optional so an older caller still validates.
@@ -179,7 +181,7 @@ export const recordRunUsage = mutation({
     costUsd: v.number(),
   },
   returns: v.null(),
-  handler: async (ctx, { internalKey, messageId, agentTaskId, modelId: ranId, model: ranLabel, source, endsCall, ...totals }) => {
+  handler: async (ctx, { internalKey, messageId, agentTaskId, modelId: ranId, model: ranLabel, source, endsCall, part, ...totals }) => {
     validateInternalKey(internalKey);
     if (!Object.values(totals).every((n) => n === undefined || (Number.isFinite(n) && n >= 0))) {
       throw appError("INVALID_ARGUMENT", "Usage totals must be finite and not negative");
@@ -197,23 +199,33 @@ export const recordRunUsage = mutation({
       const call = await openCall(ctx, messageId, agentTaskId);
       if (call) await ctx.db.delete("openModelCalls", call._id);
     }
-    await addRunUsage(ctx, { message, project, task, source, modelId: ranId, model: ranLabel }, totals);
+    await addRunUsage(ctx, { message, project, task, source, modelId: ranId, model: ranLabel, part }, totals);
     return null;
   },
 });
 
-/** Raises a run's ledger row to `totals` and charges what that adds. */
+type Totals = TokenUsage & { costUsd: number };
+const sumTotals = (a: Totals, b: Totals): Totals => ({
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+  cacheReadTokens: (a.cacheReadTokens ?? 0) + (b.cacheReadTokens ?? 0),
+  cacheWriteTokens: (a.cacheWriteTokens ?? 0) + (b.cacheWriteTokens ?? 0),
+  costUsd: a.costUsd + b.costUsd,
+});
+
+/** Raises a run's ledger row to `sent`, plus its title's usage, and charges what that adds. */
 async function addRunUsage(
   ctx: MutationCtx,
-  { message, project, task, source, modelId: ranId, model: ranLabel }: {
+  { message, project, task, source, modelId: ranId, model: ranLabel, part }: {
     message: Doc<"messages">;
     project: Doc<"projects">;
     task: Doc<"agentTasks"> | null;
     source: Doc<"creditLedger">["source"];
     modelId?: string;
     model?: string;
+    part?: "title";
   },
-  totals: TokenUsage & { costUsd: number },
+  sent: Totals,
 ) {
   const modelId = ranId ?? (task ? task.modelId : message.runModel?.modelId);
   const model = ranLabel ?? (task ? task.model : message.runModel?.label ?? "");
@@ -221,6 +233,10 @@ async function addRunUsage(
     .query("creditLedger")
     .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", message._id).eq("agentTaskId", task?._id))
     .unique();
+  if (part === "title" && row?.title) return;
+  const title = part === "title" ? sent : row?.title;
+  const other = part === "title" ? row : title;
+  const totals = other ? sumTotals(sent, other) : sent;
   if (
     row &&
     totals.inputTokens <= row.inputTokens &&
@@ -248,7 +264,7 @@ async function addRunUsage(
     if (availability.plan === "free") added = Math.min(added, availability.creditsLeft);
   }
   const credits = (row?.credits ?? 0) + added;
-  const fields = { ...grown, credits, updatedAt: now };
+  const fields = { ...grown, ...(title ? { title } : {}), credits, updatedAt: now };
   if (row) {
     await ctx.db.patch("creditLedger", row._id, fields);
   } else {

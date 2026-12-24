@@ -91,6 +91,33 @@ describe("credits.recordRunUsage", () => {
     expect(rows).toMatchObject([{ inputTokens: 2000, cacheReadTokens: 900, cacheWriteTokens: 950, credits: 8 }]);
   });
 
+  test.each(["before", "between", "after"])("charges the title once, on top of the run's totals (it arrives %s them)", async (when) => {
+    const t = setup();
+    const messageId = await seedMessage(t);
+    const title = { inputTokens: 100, outputTokens: 10, costUsd: 0.02 };
+    const named = async (at: string) => {
+      if (at !== when) return;
+      // The second one is a retried step.
+      for (let i = 0; i < 2; i++) {
+        await t.mutation(api.credits.recordRunUsage, { internalKey: INTERNAL_KEY, messageId, source: "platform", part: "title", ...title });
+      }
+    };
+    await named("before");
+    await record(t, messageId, { inputTokens: 1000, outputTokens: 100, costUsd: 0.04 });
+    await named("between");
+    await record(t, messageId, { inputTokens: 3000, outputTokens: 400, costUsd: 0.1 });
+    // A Stop: the title's call can end after it.
+    await t.mutation(api.system.updateMessageStatus, { internalKey: INTERNAL_KEY, messageId, status: "cancelled" });
+    await named("after");
+    // A replayed earlier step changes nothing.
+    await record(t, messageId, { inputTokens: 1000, outputTokens: 100, costUsd: 0.04 });
+
+    const rows = await t.run((ctx) => ctx.db.query("creditLedger").collect());
+    expect(rows).toMatchObject([{ inputTokens: 3100, outputTokens: 410, credits: 18, title }]);
+    expect(rows[0].costUsd).toBeCloseTo(0.12, 10);
+    expect((await account(t))?.periodUsed).toBe(18);
+  });
+
   test("records BYOK and promo runs at 0 credits", async () => {
     const t = setup();
     await record(t, await seedMessage(t), { inputTokens: 500, outputTokens: 50, costUsd: 0 }, "byok");

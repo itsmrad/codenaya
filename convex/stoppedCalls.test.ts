@@ -149,7 +149,7 @@ describe("a model call that is running at a Stop", () => {
   });
 
   test("is not charged again when the ledger already holds it", async () => {
-    // The title's totals can include the coding call that ended beside it, before that call's own record.
+    // A record that doesn't say it ends the call.
     const t = setup();
     const messageId = await seedReply(t);
     await start(t, messageId);

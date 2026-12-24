@@ -835,6 +835,7 @@ export const PreviewView = ({
 const ERROR_TITLES: Record<SandboxErrorKind, string> = {
   config: "Cloud sandbox isn't available",
   rate_limit: "Cloud sandbox limit reached",
+  account: "Your sandbox account couldn't start this preview",
   transient: "Preview failed to start",
 };
 

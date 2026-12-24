@@ -110,7 +110,7 @@ import { buildProjectInstructionsSection } from '@/features/projects/instruction
 import type { ProjectTheme } from '@/features/projects/theme';
 import { promptFramework, starterFramework } from './starter-only';
 import { detectFramework } from '@/features/sandbox-preview/utils/framework';
-import { generateConversationTitle } from './generate-title';
+import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
 import { withSelectedElements } from '../selected-elements';
@@ -153,9 +153,6 @@ interface MessageEvent {
 
 /** The agent that runs the last step, with tools off. */
 const SUMMARY_AGENT_NAME = "codenaya-summary";
-
-/** The title's usage record: it runs alongside the coding agent, so it never ends that agent's call. */
-const TITLE_USAGE_ID = "record-usage-title";
 
 export const processMessage = inngest.createFunction(
   {
@@ -313,7 +310,6 @@ export const processMessage = inngest.createFunction(
     });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
-    // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
     let codingCostUsd = 0;
     let codingTokens = 0;
     const tokenLimit = policyTokenLimit(policy, runModel.metering.source);
@@ -379,7 +375,7 @@ export const processMessage = inngest.createFunction(
     let usageRecords = 0;
     // Input the prompt cache holds, 0 when the coding model has none.
     let cachedTokens = 0;
-    // The coding or repair request being made and its model's price, never the title's.
+    // The coding or repair request being made and its model's price.
     let modelRequest: { body: unknown; pricing: ModelPricing | undefined } | undefined;
     /** For the gate: what a call costs if the user stops it. The user's own key has no price. */
     const callOf = () => modelRequest?.pricing && {
@@ -393,7 +389,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             messageId,
             source: runModel.metering.source,
-            endsCall: id !== TITLE_USAGE_ID,
+            endsCall: true,
             ...totals,
           });
         } catch (error) {
@@ -401,12 +397,7 @@ export const processMessage = inngest.createFunction(
         }
       });
     };
-    const recordUsage = async (
-      raw: string | undefined,
-      pricing: ModelPricing | undefined,
-      // The title runs alongside the coding agent, so it gets a fixed id.
-      id = `record-usage-${++usageRecords}`,
-    ) => {
+    const recordUsage = async (raw: string | undefined, pricing: ModelPricing | undefined) => {
       const tokens = usageOfResponse(raw);
       usage.inputTokens += tokens.inputTokens;
       usage.outputTokens += tokens.outputTokens;
@@ -414,12 +405,10 @@ export const processMessage = inngest.createFunction(
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
-      if (id !== TITLE_USAGE_ID) {
-        if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
-        codingCostUsd += cost;
-        codingTokens += tokensToward(tokens);
-      }
-      await sendUsage(id);
+      if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
+      codingCostUsd += cost;
+      codingTokens += tokensToward(tokens);
+      await sendUsage(`record-usage-${++usageRecords}`);
     };
 
     // Fetch recent messages for conversation context
@@ -1060,30 +1049,15 @@ export const processMessage = inngest.createFunction(
       }
     });
 
-    // The title runs alongside the coding agent, never before it (#338).
-    // Started here: earlier, Inngest would plan every step in between as a
-    // parallel step, one extra round trip each. It never throws.
-    let titleUsageRecorded = false;
-    const titleDone =
-      conversation.title === DEFAULT_CONVERSATION_TITLE
-        ? gate.run(() => generateConversationTitle({
-            step,
-            runModel,
-            request,
-            recordUsage: (raw) => {
-              titleUsageRecorded = true;
-              return recordUsage(raw, runModel.metering.title, TITLE_USAGE_ID);
-            },
-            internalKey,
-            conversationId,
-          }))
-        : undefined;
-    // Every way out of the run waits for the title and flushes usage once: a
-    // failed last record has no later one to catch it up. A cancelled run
-    // stops between steps; its per-inference records are its flush.
+    // Its own function, so that no turn waits for it (#338).
+    if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
+      await step.run("request-title", () => requestTitle({ messageId, conversationId, projectId, model: choiceOf(model), request }));
+    }
+    // Every way out of the run flushes usage once: a failed last record has no
+    // later one to catch it up. A cancelled run stops between steps; its
+    // per-inference records are its flush.
     const settleRun = async (id: string) => {
-      await titleDone;
-      if (usageRecords > 0 || titleUsageRecorded) {
+      if (usageRecords > 0) {
         await sendUsage(id);
       }
     };
@@ -1095,10 +1069,7 @@ export const processMessage = inngest.createFunction(
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
-      if (error instanceof AccessUnconfirmedError) {
-        await titleDone;
-        throw error;
-      }
+      if (error instanceof AccessUnconfirmedError) throw error;
       await settleRun("record-usage-on-error");
       if (gate.replyEnded()) return { success: false, messageId, conversationId };
       const content = gate.refusal();

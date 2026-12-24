@@ -184,6 +184,59 @@ describe("integrations.listPendingApprovals", () => {
   });
 });
 
+describe("integrations.listOwnPendingApprovals", () => {
+  test("lists the caller's waiting questions across projects, with only what is shown", async () => {
+    const { alice, id } = await setup({ argsPreview: '{"title":"Bug"}' });
+    const first = (await alice.run((ctx) => ctx.db.get("mcpApprovals", id)))!;
+    const { projectId, ownerId, projectConnectionId, providerId, toolName, argsPreview, createdAt, expiresAt } = first;
+    const row = { projectId, ownerId, projectConnectionId, providerId, toolName, argsPreview, createdAt, expiresAt, status: "pending" as const };
+    const secondId = await alice.run(async (ctx) => {
+      const shopId = await ctx.db.insert("projects", { name: "Shop", ownerId: ALICE, updatedAt: 1 });
+      await ctx.db.insert("mcpApprovals", { ...row, status: "approved" });
+      return await ctx.db.insert("mcpApprovals", { ...row, projectId: shopId });
+    });
+
+    const listed = await alice.query(api.integrations.listOwnPendingApprovals, {});
+    expect(listed.map((item) => [item._id, item.projectName])).toEqual([[id, "App"], [secondId, "Shop"]]);
+    expect(listed[0]).toEqual({
+      _id: id,
+      projectId,
+      projectName: "App",
+      providerId: "github",
+      toolName: "create_issue",
+      argsPreview: '{"title":"Bug"}',
+      expiresAt,
+    });
+  });
+
+  test("another user sees none of them and can answer none", async () => {
+    const { alice, bob, id } = await setup();
+
+    await expect(bob.query(api.integrations.listOwnPendingApprovals, {})).resolves.toEqual([]);
+    await expect(
+      bob.mutation(api.integrations.resolveApproval, { id, decision: "approved" }),
+    ).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect(await alice.run((ctx) => ctx.db.get("mcpApprovals", id))).toMatchObject({ status: "pending" });
+  });
+
+  test("leaves out a project being deleted or handed to someone else", async () => {
+    const { alice, id } = await setup();
+    const { projectId } = (await alice.run((ctx) => ctx.db.get("mcpApprovals", id)))!;
+
+    await alice.run((ctx) => ctx.db.patch("projects", projectId, { ownerId: "user_bob" }));
+    await expect(alice.query(api.integrations.listOwnPendingApprovals, {})).resolves.toEqual([]);
+
+    await alice.run((ctx) => ctx.db.patch("projects", projectId, { ownerId: ALICE, deletingAt: 1 }));
+    await expect(alice.query(api.integrations.listOwnPendingApprovals, {})).resolves.toEqual([]);
+  });
+
+  test("a signed-out caller is refused", async () => {
+    await expect(
+      convexTest(schema, modules).query(api.integrations.listOwnPendingApprovals, {}),
+    ).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+  });
+});
+
 // The duplicate check reads at most MAX_PROJECT_CONNECTIONS links, so a full
 // project refuses new ones rather than risk a duplicate (#212).
 test("linkConnectionToProject refuses a project at the link cap", async () => {
