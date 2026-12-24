@@ -19,7 +19,7 @@ interface Panes {
 }
 
 /** The real layout around a stand-in for the split panes, which need a browser's sizes. */
-const page = vi.hoisted(() => ({ panes: null as unknown, chatVisible: true, mounts: 0, search: "" }));
+const page = vi.hoisted(() => ({ panes: null as unknown, chatVisible: true, mounts: 0, search: "", chats: undefined as undefined | { _id: string }[] }));
 vi.mock("allotment", async () => {
   const react = await import("react");
   const Allotment = ({ children, ...panes }: { children: ReactNode }) => {
@@ -34,6 +34,7 @@ vi.mock("allotment", async () => {
   return { Allotment: Object.assign(Allotment, { Pane }) };
 });
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(page.search) }));
+vi.mock("@/features/conversations/hooks/use-conversations", () => ({ useConversations: () => page.chats }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsCompact: () => false }));
 vi.mock("@/lib/command-palette", () => ({ useProjectCommands: () => {} }));
 vi.mock("@/features/conversations/components/conversation-sidebar", () => ({ ConversationSidebar: () => null }));
@@ -70,6 +71,7 @@ beforeEach(() => {
   });
   page.mounts = 0;
   page.search = "";
+  page.chats = [{ _id: "c1" }, { _id: "c2" }];
   showChat.mockClear();
   useChatStore.setState({ selectedConversations: {} });
   useChatPanelStore.setState({ isHidden: false });
@@ -142,4 +144,19 @@ it("a link to a chat picks it, shows a closed panel and leaves the address", asy
   expect(page.chatVisible).toBe(true);
   expect(showChat).toHaveBeenCalled();
   expect(window.location.search).toBe("?engine=x");
+});
+
+it("a link waits for the project's chats, and one that isn't among them changes nothing", async () => {
+  saveIdeLayout("a", { chatHidden: true, chatId: "c1" });
+  window.history.replaceState(null, "", "/projects/a?chat=elsewhere");
+  page.search = "chat=elsewhere";
+  page.chats = undefined;
+  await open("a");
+  expect(window.location.search).toBe("?chat=elsewhere");
+  page.chats = [{ _id: "c1" }];
+  await open("a");
+  expect(window.location.search).toBe("");
+  expect(useChatStore.getState().selectedConversations).toEqual({});
+  expect(loadIdeLayout("a")).toEqual({ chatHidden: true, chatId: "c1" });
+  expect(showChat).not.toHaveBeenCalled();
 });

@@ -29,6 +29,7 @@ import { createUpdateFileTool } from './tools/update-file';
 import { createEditFileTool } from './tools/edit-file';
 import { createCreateFilesTool } from './tools/create-files';
 import { createCreateFolderTool } from './tools/create-folder';
+import { createCreateImageTool } from './tools/create-image';
 import { createRenameFileTool } from './tools/rename-file';
 import { createDeleteFilesTool } from './tools/delete-files';
 import { createWriteFilesTool } from './tools/write-files';
@@ -99,6 +100,7 @@ import { createHandOffTool, startHandoff } from '@/features/bots/server/hand-off
 import {
   buildBotSection,
   mayRepairBuild,
+  mayWriteFiles,
   policyApprovalGate,
   policyConnections,
   policyLimitTexts,
@@ -853,8 +855,9 @@ export const processMessage = inngest.createFunction(
 
     // Checkpoint (#43): the files as they are before the agent touches them,
     // so the run can be restored from the chat. Best effort: a failed snapshot
-    // must not fail the run. A plan-mode run changes nothing to restore.
-    if (!planMode) {
+    // must not fail the run. A plan-mode run changes nothing to restore, and
+    // neither does a bot that can only read.
+    if (!planMode && mayWriteFiles(policy)) {
       await step.run("create-checkpoint", async () => {
         try {
           await convex.mutation(api.system.createProjectCheckpoint, {
@@ -868,6 +871,17 @@ export const processMessage = inngest.createFunction(
         }
       });
     }
+
+    // Pictures are made on the user's own key, up to the limit they set there. Read once: a
+    // run keeps its tools. Nonfatal, and nothing to make in a bot's or a plan-mode run.
+    const imagesPerRun = policy || planMode ? 0 : await step.run("get-images-per-run", async () => {
+      try {
+        return await convex.query(api.aiProviders.getImagesPerRun, { internalKey, projectId });
+      } catch (error) {
+        console.error("[create-image] could not read the picture limit", error);
+        return 0;
+      }
+    });
 
     const registry = createRegistryCheck();
     const tools: Tool.Any[] = policyTools<Tool.Any>(policy, [
@@ -884,6 +898,7 @@ export const processMessage = inngest.createFunction(
       createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
       createScrapeUrlsTool(),
+      ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.
       ...(mcpOwnerId && mcpTools.length > 0
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
