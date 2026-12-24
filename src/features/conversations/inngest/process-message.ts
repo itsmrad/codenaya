@@ -31,7 +31,8 @@ import { createCreateFolderTool } from './tools/create-folder';
 import { createRenameFileTool } from './tools/rename-file';
 import { createDeleteFilesTool } from './tools/delete-files';
 import { createWriteFilesTool } from './tools/write-files';
-import { buildProjectTreePromptSection, getProjectFiles } from './tools/paths';
+import { getFileByAgentId } from './tools/get-file';
+import { buildProjectTreePromptSection, getProjectFiles, indexProjectFiles } from './tools/paths';
 import { createScrapeUrlsTool } from './tools/scrape-urls';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
@@ -109,7 +110,7 @@ import {
   policyTools,
   tokensToward,
 } from '@/features/bots/server/run-policy';
-import { buildProjectInstructionsSection } from '@/features/projects/instructions';
+import { buildProjectInstructionsSection, buildRepositoryInstructionsSection, REPOSITORY_INSTRUCTION_PATHS } from '@/features/projects/instructions';
 import type { ProjectTheme } from '@/features/projects/theme';
 import { promptFramework, starterFramework } from './starter-only';
 import { detectFramework } from '@/features/sandbox-preview/utils/framework';
@@ -697,8 +698,25 @@ export const processMessage = inngest.createFunction(
       }
     });
 
+    // The project's own AGENTS.md or CLAUDE.md, read each run so an edit counts on
+    // the next one. Non-fatal: the agent can still read the file itself.
+    const repositoryInstructions = await step.run("get-repository-instructions", async () => {
+      try {
+        const { byPath } = indexProjectFiles(await getProjectFiles(internalKey, projectId));
+        for (const path of REPOSITORY_INSTRUCTION_PATHS) {
+          const entry = byPath.get(path)?.file;
+          const file = entry && await getFileByAgentId(internalKey, projectId, entry._id);
+          const section = buildRepositoryInstructionsSection(path, file?.content ?? "");
+          if (section) return section;
+        }
+      } catch (error) {
+        console.error("[process-message] repository instructions failed", error);
+      }
+      return "";
+    });
+
     // Most stable first, so the cacheable prefix is shared across runs (#295):
-    // base, project instructions, skill index and integrations, then the project tree, forced
+    // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
     const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), internalKey, step });
@@ -739,6 +757,7 @@ export const processMessage = inngest.createFunction(
       basePrompt,
       startApp ? TANSTACK_START_NOTE : "",
       buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme),
+      repositoryInstructions,
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(mcpSummaries, mcpWarnings),

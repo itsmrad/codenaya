@@ -22,14 +22,23 @@ import { drive, text } from "./process-message.driver";
 
 let project: { ownerId: string; instructions?: string };
 let envVars: () => unknown = () => [];
+/** The project's text files by path; "docs/AGENTS.md" sits in a folder. */
+let files: Record<string, string> = {};
+const fileRows = () => [
+  { _id: "docs", name: "docs", type: "folder" },
+  ...Object.keys(files).map((path) => ({
+    _id: path, name: path.split("/").at(-1), type: "file", ...(path.startsWith("docs/") ? { parentId: "docs" } : {}),
+  })),
+];
 
-const QUERIES: Record<string, () => unknown> = {
+const QUERIES: Record<string, (args: { fileId: string }) => unknown> = {
   "system:getConversationById": () => ({ title: "Existing chat" }),
   "system:getRecentMessages": () => [],
   "system:getProjectById": () => project,
   "system:getProjectMcpConnections": () => [],
   "system:getEnvVarsForSandbox": () => envVars(),
-  "system:getProjectFiles": () => [],
+  "system:getProjectFiles": () => (Object.keys(files).length > 0 ? fileRows() : []),
+  "system:getFileById": ({ fileId }) => ({ _id: fileId, type: "file", content: files[fileId] }),
   "system:getProjectSkills": () => [
     {
       key: "user:seo",
@@ -60,9 +69,10 @@ beforeEach(() => {
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
+  mocks.query.mockImplementation(async (ref, args) => QUERIES[getFunctionName(ref)]?.(args));
   mocks.mutation.mockResolvedValue(null);
   envVars = () => [];
+  files = {};
 });
 
 describe("processMessage project instructions", () => {
@@ -89,6 +99,48 @@ describe("processMessage project instructions", () => {
 
     expect(prompt).not.toContain("## Project instructions");
     expect(prompt).toContain(`${CODING_AGENT_SYSTEM_PROMPT}\n\n## Available skills`);
+  });
+});
+
+describe("processMessage repository instructions", () => {
+  beforeEach(() => {
+    project = { ownerId: "user_1", instructions: "Keep the green brand colour." };
+  });
+
+  it("puts AGENTS.md after the owner's instructions and before what changes more often", async () => {
+    files = { "AGENTS.md": "Use tabs.", "CLAUDE.md": "Use spaces." };
+
+    const prompt = await systemPrompt();
+
+    expect(prompt).toContain("<repository_instructions>\n> Use tabs.\n</repository_instructions>");
+    expect(prompt).not.toContain("Use spaces.");
+    const order = ["</project_instructions>", "\n<repository_instructions>", "## Available skills", "## Project files"]
+      .map((marker) => prompt.indexOf(marker));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(-1);
+  });
+
+  it("reads the file again on the next run", async () => {
+    files = { "AGENTS.md": "Use tabs." };
+    await systemPrompt();
+    files = { "AGENTS.md": "Use two spaces." };
+
+    expect(await systemPrompt()).toContain("> Use two spaces.");
+  });
+
+  it("falls back to CLAUDE.md, and ignores files in folders", async () => {
+    files = { "CLAUDE.md": "Use spaces.", "docs/AGENTS.md": "Folder rule." };
+
+    const prompt = await systemPrompt();
+
+    expect(prompt).toContain("> Use spaces.");
+    expect(prompt).not.toContain("Folder rule.");
+  });
+
+  it("adds nothing without either file", async () => {
+    files = { "docs/AGENTS.md": "Folder rule." };
+
+    expect(await systemPrompt()).not.toContain("<repository_instructions>");
   });
 });
 
