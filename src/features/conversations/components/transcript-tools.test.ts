@@ -46,7 +46,7 @@ const render = (conversationId = "c1") =>
           null,
           messages.map(({ _id }) => createElement("div", { key: _id, "data-message-id": _id })),
         ),
-        createElement(TranscriptTools, { key: conversationId, messages }),
+        createElement(TranscriptTools, { key: conversationId, messages, panelRef: { current: host } }),
       ),
     );
   });
