@@ -250,6 +250,15 @@ export const runTourValidator = v.object({
   tryOut: v.array(v.string()),
 });
 
+/** A problem a second model found in a run's changes, and what the owner did with it. */
+export const runProblemValidator = v.object({
+  title: v.string(),
+  detail: v.string(),
+  file: v.optional(v.string()),
+  line: v.optional(v.number()),
+  state: v.optional(v.union(v.literal("sent"), v.literal("not_important"))),
+});
+
 /** Where a new project came from (`project_created`). */
 export const projectSourceValidator = v.union(
   v.literal("landing"),
@@ -856,16 +865,21 @@ export default defineSchema({
     expiresAt: v.number(),
   }).index("by_expiresAt", ["expiresAt"]),
 
-  /** What a model wrote about a finished run on the owner's click; no `tour` yet while it is written. */
+  /**
+   * What a model wrote about a finished run on the owner's click: a `tour`, or
+   * for `kind: "review"` the `problems`. Neither is set while it is written.
+   */
   runReports: defineTable({
     projectId: v.id("projects"),
     messageId: v.id("messages"),
     startedAt: v.number(),
+    kind: v.optional(v.literal("review")),
     tour: v.optional(runTourValidator),
+    problems: v.optional(v.array(runProblemValidator)),
     modelLabel: v.optional(v.string()),
     credits: v.optional(v.number()),
   })
-    .index("by_messageId", ["messageId"])
+    .index("by_messageId_and_kind", ["messageId", "kind"])
     .index("by_projectId", ["projectId"]),
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
