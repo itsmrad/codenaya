@@ -16,7 +16,7 @@ import {
  * `secretRef`, so a ciphertext copied onto another row will not open.
  */
 
-type KeyTable = "aiProviderKeys" | "sandboxConnections";
+type KeyTable = "aiProviderKeys" | "sandboxConnections" | "hostingConnections";
 
 const aadFor = (secretRef: string, table: KeyTable) => secretContext(table, secretRef, "apiKey");
 

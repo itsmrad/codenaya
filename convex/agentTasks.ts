@@ -204,7 +204,24 @@ export const finishTask = mutation({
   },
 });
 
-/** Stores the swarm's foundation snapshot on its task rows, for the workers' self-checks. */
+/** The swarm's foundation snapshot, for the cleanup of a run that ended without its own. */
+export const getSeedSnapshot = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    // Every row of a message gets the same id (setSeedSnapshot, createTasks).
+    const task = await ctx.db.query("agentTasks")
+      .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
+      .first();
+    return task?.seedSnapshotId ?? null;
+  },
+});
+
+/**
+ * Stores the swarm's foundation snapshot on its task rows, for the workers' self-checks.
+ * Refused (`CONFLICT`) once the run has ended: its cleanup is over, so the caller deletes the snapshot.
+ */
 export const setSeedSnapshot = mutation({
   args: { internalKey: v.string(), messageId: v.id("messages"), snapshotId: v.string() },
   returns: v.null(),
@@ -213,6 +230,9 @@ export const setSeedSnapshot = mutation({
     const tasks = await ctx.db.query("agentTasks")
       .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
       .take(MAX_SWARM_AGENTS);
+    if (!tasks.length || (await ctx.db.get("messages", args.messageId))?.status !== "processing") {
+      throw appError("CONFLICT", "The run has ended");
+    }
     for (const task of tasks) await ctx.db.patch("agentTasks", task._id, { seedSnapshotId: args.snapshotId });
     return null;
   },
@@ -221,7 +241,7 @@ export const setSeedSnapshot = mutation({
 /**
  * Takes one of the swarm's `max` self-check slots for this task. A slot is any
  * task's self-check that was not skipped, across both depths (at most two).
- * Retries keep a slot already taken.
+ * Retries keep a slot already taken. An ended run gets none.
  */
 export const claimSelfCheck = mutation({
   args: { internalKey: v.string(), agentTaskId: v.id("agentTasks"), max: v.number() },
@@ -230,14 +250,16 @@ export const claimSelfCheck = mutation({
     validateInternalKey(args.internalKey);
     const task = await ctx.db.get("agentTasks", args.agentTaskId);
     if (!task || task.status === "done" || task.status === "error") return { skipped: "task finished" };
+    if ((await ctx.db.get("messages", task.messageId))?.status !== "processing") return { skipped: "run stopped" };
     const { seedSnapshotId } = task;
-    if (!seedSnapshotId) return { skipped: "no snapshot yet" };
+    if (!seedSnapshotId) return { skipped: "its test sandbox was not ready in time" };
     if (task.selfCheck === "running") return { seedSnapshotId };
     const siblings = await ctx.db.query("agentTasks")
       .withIndex("by_message", (q) => q.eq("messageId", task.messageId))
       .take(MAX_SWARM_AGENTS);
     const taken = siblings.filter((row) => row.selfCheck !== undefined && !row.selfCheck.startsWith("skipped")).length;
-    if (!(taken < Math.min(args.max, 2))) return { skipped: "swarm sandbox cap reached" };
+    const max = Math.min(args.max, 2);
+    if (!(taken < max)) return { skipped: `limit of ${max} per run reached` };
     await ctx.db.patch("agentTasks", task._id, { selfCheck: "running", updatedAt: Date.now() });
     return { seedSnapshotId };
   },

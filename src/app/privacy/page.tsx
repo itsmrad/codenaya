@@ -105,7 +105,8 @@ const PrivacyPage = () => {
           </li>
           <li>
             Vercel, to host the web app and measure its traffic. Requests to the web app, including your
-            messages, pass through it, and Vercel Analytics records which pages are viewed.
+            messages, pass through it, and Vercel Analytics records which pages are viewed. If you connect your
+            own Vercel account to publish an app, we send the app&apos;s files and the variables you choose to that account.
           </li>
           <li>GitHub, only when you import from or export to a repository.</li>
         </ul>

@@ -48,6 +48,8 @@ import { POST as messagesCancelPOST } from "./messages/cancel/route";
 import { POST as exportPOST } from "./github/export/route";
 import { POST as exportCancelPOST } from "./github/export/cancel/route";
 import { POST as exportResetPOST } from "./github/export/reset/route";
+import { POST as pullRequestActionPOST } from "./github/pull-request/action/route";
+import { POST as pullRequestPOST } from "./github/pull-request/route";
 import { POST as draftPOST } from "./github/push/draft/route";
 import { POST as envVarsPOST } from "./env-vars/route";
 import { POST as connectPOST } from "./integrations/connect/route";
@@ -100,6 +102,15 @@ const routes = [
   {
     name: "POST /api/github/push/draft",
     call: () => draftPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/pull-request",
+    call: () => pullRequestPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/pull-request/action",
+    call: () =>
+      pullRequestActionPOST(request({ projectId: VICTIM_PROJECT, number: 1, action: { type: "comment", body: "Hi" } })),
   },
   {
     name: "POST /api/env-vars",
