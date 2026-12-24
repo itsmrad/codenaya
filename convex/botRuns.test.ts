@@ -77,6 +77,19 @@ const start = async (t: T, botId: Id<"bots">, rest: Parameters<typeof admit>[2] 
   return result.runId;
 };
 
+/** The run asks to hand work to `botId`, as its owner allows. */
+const offer = (t: T, runId: Id<"botRuns">, botId: Id<"bots">) =>
+  t.run(async (ctx) => {
+    const run = (await ctx.db.get("botRuns", runId))!;
+    await ctx.db.patch("bots", run.botId, { handoffBotIds: [botId] });
+    await ctx.db.patch("botRuns", runId, { handoff: { botId, botName: "Next", brief: "Go on", status: "waiting" } });
+  });
+/** Starts the run that `parentRunId`, which is over, handed work to. */
+const startNext = async (t: T, botId: Id<"bots">, parentRunId: Id<"botRuns">) => {
+  await offer(t, parentRunId, botId);
+  return await start(t, botId, { parentRunId });
+};
+
 type End = { status: "completed" } | { status: "failed"; error: string } | { status: "stopped"; stoppedBy: "owner" | "user_message" | "limit" };
 const end = (t: T, runId: Id<"botRuns">, how: End = { status: "completed" }) =>
   t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId, end: how });
@@ -349,10 +362,11 @@ describe("admitBotRun", () => {
     const runs = [await start(t, botId)];
     for (const depth of [1, 2]) {
       await end(t, runs[depth - 1]);
-      runs.push(await start(t, botId, { parentRunId: runs[depth - 1] }));
+      runs.push(await startNext(t, botId, runs[depth - 1]));
       expect(await getRun(t, runs[depth])).toMatchObject({ depth, parentRunId: runs[depth - 1], rootRunId: runs[0] });
     }
     await end(t, runs[2]);
+    await offer(t, runs[2], botId);
     expect(await admit(t, botId, { parentRunId: runs[2] })).toMatchObject({ reason: "depth_limit" });
   });
 
@@ -361,11 +375,13 @@ describe("admitBotRun", () => {
     const { botId } = await addBot(t);
     const root = await start(t, botId);
     await end(t, root);
-    for (let i = 1; i < MAX_RUNS_PER_CHAIN; i++) await end(t, await start(t, botId, { parentRunId: root }));
+    for (let i = 1; i < MAX_RUNS_PER_CHAIN; i++) await end(t, await startNext(t, botId, root));
+    await offer(t, root, botId);
     expect(await admit(t, botId, { parentRunId: root })).toMatchObject({ reason: "chain_limit" });
 
     const other = await start(t, botId);
     await stopRun(t, other);
+    await offer(t, other, botId);
     expect(await admit(t, botId, { parentRunId: other })).toMatchObject({ reason: "chain_stopped" });
   });
 
@@ -376,9 +392,10 @@ describe("admitBotRun", () => {
     const elsewhere = await addBot(t);
     const parentRunId = await start(t, botId);
     await end(t, parentRunId);
+    await offer(t, parentRunId, elsewhere.botId);
     expect(await admit(t, elsewhere.botId, { parentRunId })).toMatchObject({ admitted: false, reason: "other_project" });
     expect(await allRuns(t)).toHaveLength(1);
-    await start(t, neighbour, { parentRunId });
+    await startNext(t, neighbour, parentRunId);
   });
 });
 
@@ -484,7 +501,7 @@ describe("stopping", () => {
     const second = await alice.mutation(api.bots.create, { projectId, ...FIELDS });
     const root = await start(t, botId);
     await end(t, root);
-    const child = await start(t, second, { parentRunId: root });
+    const child = await startNext(t, second, root);
     const unrelated = await start(t, (await addBot(t)).botId);
     expect(await stopChain(t, root)).toEqual([child]);
     expect(await getRun(t, root)).toMatchObject({ status: "completed" });

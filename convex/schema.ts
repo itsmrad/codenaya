@@ -345,6 +345,8 @@ export const botFieldsValidator = v.object({
   toolNames: v.array(v.string()),
   skillKeys: v.array(v.string()),
   connectionIds: v.array(v.id("projectConnections")),
+  /** The bots of the same project it may hand work to; unset means none. */
+  handoffBotIds: v.optional(v.array(v.id("bots"))),
   creditsPerRun: v.number(),
   creditsPerDay: v.number(),
   enabled: v.boolean(),
@@ -359,7 +361,7 @@ export const botScheduleValidator = v.object({
 });
 
 /** What started a bot run. */
-export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"));
+export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"), v.literal("handoff"));
 
 /** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
 export const botRunStoppedByValidator = v.union(
@@ -367,6 +369,19 @@ export const botRunStoppedByValidator = v.union(
   v.literal("user_message"),
   v.literal("limit"),
 );
+
+/** Work a bot run asked to hand to another bot. "waiting" until that bot's run is admitted or the hand-off is over. */
+export const botHandoffValidator = v.object({
+  botId: v.id("bots"),
+  botName: v.string(),
+  // The first bot's words: data for the next one, never its owner's request.
+  brief: v.string(),
+  status: v.union(v.literal("waiting"), v.literal("started"), v.literal("refused")),
+  // The run it started.
+  runId: v.optional(v.id("botRuns")),
+  // Why it started nothing, for the owner to read.
+  reason: v.optional(v.string()),
+});
 
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
 export const sealedKeyFields = {
@@ -732,6 +747,8 @@ export default defineSchema({
     // The run that handed work to this one, and the first run of the chain; both unset on that first run.
     parentRunId: v.optional(v.id("botRuns")),
     rootRunId: v.optional(v.id("botRuns")),
+    // What this run hands on; at most one.
+    handoff: v.optional(botHandoffValidator),
     depth: v.number(),
     // "running" from admission on; the other three are final.
     status: v.union(
@@ -755,6 +772,7 @@ export default defineSchema({
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
     .index("by_ownerId_and_status", ["ownerId", "status"])
+    .index("by_ownerId_and_handoff_status", ["ownerId", "handoff.status"])
     .index("by_projectId_and_status", ["projectId", "status"])
     .index("by_rootRunId", ["rootRunId"])
     .index("by_conversationId", ["conversationId"])

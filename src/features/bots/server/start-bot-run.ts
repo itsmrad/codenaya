@@ -31,7 +31,8 @@ type BotModelCheck =
  * spend its owner's credits, and one whose platform model is gone must not run
  * on the catalog's default, which may cost more. Promo runs are for people.
  * A `creditsPerRun` below one average step would only be overrun. An account on
- * hold may still use its own key by hand, but nothing starts there by itself.
+ * hold may still use its own key by hand, but nothing starts there by itself,
+ * on a schedule or from another bot.
  */
 async function checkBotModel({ creditsPerRun, trigger, ...args }: {
   internalKey: string; userId: string; model: BotModel; creditsPerRun: number; trigger: Trigger;
@@ -50,7 +51,7 @@ async function checkBotModel({ creditsPerRun, trigger, ...args }: {
       if (key?.status === "invalid") {
         return { refusal: refused("bot_key_invalid", "The provider rejected the API key this bot runs on. Update the key, or pick another model for this bot.") };
       }
-      if (trigger === "schedule" && (await readPlatformPermission({ internalKey, userId })).reason === "on_hold") {
+      if (trigger !== "manual" && (await readPlatformPermission({ internalKey, userId })).reason === "on_hold") {
         return { refusal: refused("account_on_hold", "This account is on hold, so its bots don't start by themselves.", 402) };
       }
       return { runModel };
@@ -87,21 +88,24 @@ async function checkBotModel({ creditsPerRun, trigger, ...args }: {
  * `ownerId` is the signed-in user or the bot row's owner, never from a body or
  * an event. A bot that isn't theirs throws `NOT_FOUND`.
  */
-export async function startBotRun({ internalKey, ...args }: {
+export async function startBotRun({ internalKey, message = "", ...args }: {
   internalKey: string;
   botId: string;
   ownerId: string;
   dedupeKey: string;
   trigger: Trigger;
+  /** The run handing work to this one, and its brief: the engine quotes that as data. */
+  parentRunId?: Id<"botRuns">;
+  message?: string;
 }): Promise<BotStart> {
-  const { trigger, ...keys } = args;
+  const { trigger, botId, ownerId, dedupeKey } = args;
   const checkModel = async (model: BotModel, creditsPerRun: number): Promise<BotModelCheck> => {
-    const check = await checkBotModel({ internalKey, userId: args.ownerId, model, creditsPerRun, trigger });
+    const check = await checkBotModel({ internalKey, userId: ownerId, model, creditsPerRun, trigger });
     return check.refusal ? { refusal: { ...check.refusal, auto: isAutoChoice(model) } } : check;
   };
 
   // Before a new run is written, so a refusal leaves nothing behind.
-  const planned = await convex.query(api.botRuns.modelForStart, { internalKey, ...keys });
+  const planned = await convex.query(api.botRuns.modelForStart, { internalKey, botId, ownerId, dedupeKey });
   if (planned) {
     const { creditsPerRun, ...model } = planned;
     const { refusal } = await checkModel(model, creditsPerRun);
@@ -126,7 +130,7 @@ export async function startBotRun({ internalKey, ...args }: {
         internalKey, runId, error: refusal.error, reply: refusal.error,
       });
       // Another start of this run got it going meanwhile: answer with that one.
-      return ended ? refusal : startBotRun({ internalKey, ...args });
+      return ended ? refusal : startBotRun({ internalKey, message, ...args });
     }
     opened = await convex.mutation(api.botRuns.openRun, { internalKey, runId, runModel });
     if (!opened) return refused("run_ended", "This run ended before it could start.");
@@ -137,9 +141,9 @@ export async function startBotRun({ internalKey, ...args }: {
   if (done) return started;
   try {
     // Sent by every start, because the one that opened the run may have died before its send.
-    // No text: the bot's instructions are the request. No mode: bots never swarm.
+    // The bot's instructions are the request, whatever the text. No mode: bots never swarm.
     await dispatchProcessMessage({
-      internalKey, ...ids, ownerId: args.ownerId, message: "", model: runModel, eventId: `bot-run-${runId}`,
+      internalKey, ...ids, ownerId, message, model: runModel, eventId: `bot-run-${runId}`,
     });
   } catch (error) {
     console.error("[bots] failed to send a bot's run", { runId }, error);

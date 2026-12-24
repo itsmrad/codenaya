@@ -79,6 +79,12 @@ describe("policyTools", () => {
     (name) => expect(names({ toolNames: [name] })).toContain("checkBuild"),
   );
 
+  it("keeps the hand-off only for a bot with a bot to hand work to", () => {
+    const tools = [tool("readFiles"), tool("handOff")];
+    expect(policyTools(policy(), tools, [])).toEqual([tool("readFiles")]);
+    expect(policyTools(policy({ handoffBots: [{ botId: "b" as never, name: "B" }] }), tools, [])).toEqual(tools);
+  });
+
   it("keeps a connection's tool by identity, not by its name", () => {
     expect(policyTools(policy(), [tool("scrapeUrls"), connectionTool], [])).toEqual([]);
   });

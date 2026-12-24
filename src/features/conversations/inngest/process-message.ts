@@ -92,6 +92,7 @@ import {
   resolveSkills,
 } from '@/features/skills/server/resolve-skills';
 import { buildSkillsPromptSection, buildSupabaseHintSection } from '@/features/skills/server/prompt';
+import { createHandOffTool, startHandoff } from '@/features/bots/server/hand-off';
 import {
   buildBotSection,
   mayRepairBuild,
@@ -843,6 +844,7 @@ export const processMessage = inngest.createFunction(
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
+      ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
     ], mcpTools).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
@@ -1236,6 +1238,7 @@ export const processMessage = inngest.createFunction(
         ...(policy && limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
       })
     });
+    if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
 
     return { success: true, messageId, conversationId };
   }

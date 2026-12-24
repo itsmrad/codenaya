@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { query } from "./_generated/server";
+import { handoffTargets } from "./botHandoffs";
 import { runOfMessage } from "./botRunEnd";
 import { botsEnabled, runningInProject } from "./botRuns";
 import { validateInternalKey } from "./internalKey";
@@ -28,7 +29,11 @@ export const getForRun = query({
   returns: v.union(
     v.object({
       allowed: v.literal(true),
-      policy: v.object({ name, instructions, toolNames, skillKeys, connectionIds, reservedCredits }),
+      policy: v.object({
+        name, instructions, toolNames, skillKeys, connectionIds, reservedCredits,
+        /** The bots it may hand work to; unset when there are none. */
+        handoffBots: v.optional(v.array(v.object({ botId: v.id("bots"), name }))),
+      }),
     }),
     v.object({ allowed: v.literal(false), reason: v.optional(v.string()) }),
   ),
@@ -53,6 +58,7 @@ export const getForRun = query({
     if (!bot.enabled) return refused(BOT_REFUSALS.bot_disabled);
     if (message.mode === "swarm") return refused("Bots can't run as a swarm.");
 
+    const targets = await handoffTargets(ctx, run, bot);
     return {
       allowed: true as const,
       policy: {
@@ -62,6 +68,7 @@ export const getForRun = query({
         skillKeys: bot.skillKeys,
         connectionIds: bot.connectionIds,
         reservedCredits: run.reservedCredits,
+        ...(targets.length ? { handoffBots: targets.map((target) => ({ botId: target._id, name: target.name })) } : {}),
       },
     };
   },

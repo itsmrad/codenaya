@@ -1,9 +1,13 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { botRunStoppedByValidator } from "./schema";
-import { FAILURES_TO_DISABLE, MISSES_TO_STOP_SCHEDULE, RUN_ERROR_MAX_LENGTH } from "../src/features/bots/limits";
+import {
+  FAILURES_TO_DISABLE, MISSES_TO_STOP_SCHEDULE, RUN_ERROR_MAX_LENGTH, RUN_START_TIMEOUT_MS,
+} from "../src/features/bots/limits";
+import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 
 /** How a bot run ends (ADR 0017): on its own, or with its message. */
 
@@ -17,10 +21,23 @@ export type RunEnd =
 export const stoppedRunValidator = v.object({ runId: v.id("botRuns"), messageId: v.optional(v.id("messages")) });
 export const stoppedRunsValidator = v.array(stoppedRunValidator);
 
-/** The one place a run leaves "running". False when it had already ended: the first end wins. */
+/** Ends the run's hand-off if it is still waiting, so nothing starts from it any more. */
+export async function refuseHandoff(ctx: MutationCtx, { _id, handoff }: Doc<"botRuns">, reason: string) {
+  if (handoff?.status !== "waiting") return;
+  await ctx.db.patch("botRuns", _id, {
+    handoff: { ...handoff, status: "refused", reason: reason.slice(0, RUN_ERROR_MAX_LENGTH) },
+  });
+}
+
+/**
+ * The one place a run leaves "running". False when it had already ended: the first end wins.
+ * Only a completed run hands work on, and only for as long as a start may take.
+ */
 export async function closeRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd) {
   if (run.status !== "running") return false;
   await ctx.db.patch("botRuns", run._id, { ...end, endedAt: Date.now() });
+  if (end.status !== "completed") await refuseHandoff(ctx, run, HANDOFF_ENDS.incomplete);
+  else if (run.handoff) await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botHandoffs.expire, { runId: run._id });
   return true;
 }
 
