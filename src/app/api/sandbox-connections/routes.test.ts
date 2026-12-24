@@ -66,6 +66,7 @@ const serve = (route: string, key: string | null) => {
 
 const logged = vi.fn();
 const answers: string[] = [];
+let lastHeaders: Headers;
 
 /** One request, signed in as `userId`. */
 const send = async (
@@ -81,6 +82,9 @@ const send = async (
   const response = await route(request, { params: Promise.resolve({ id }) });
   const text = await response.text();
   answers.push(text, inspect([...response.headers]));
+  lastHeaders = response.headers;
+  // All but the shared 401, which says nothing about the user.
+  if (userId) expect(lastHeaders.get("Cache-Control")).toBe("no-store");
   return { status: response.status, body: JSON.parse(text) as Record<string, unknown> };
 };
 const connect = (apiKey: string, userId = ALICE, more = {}) => send(connectRoute, { userId, body: { provider: "e2b", apiKey, ...more } });
@@ -198,6 +202,8 @@ describe("every route", () => {
   ] as const)("%s has a limit of its own, per user", async (_name, route, limit) => {
     for (let i = 0; i < limit; i++) expect((await send(route, { id: "nope" })).status).not.toBe(429);
     expect(await send(route, { id: "nope" })).toEqual(failure(429, "too_many_requests"));
+    // In seconds: at most the longest window, an hour.
+    expect(lastHeaders.get("Retry-After")).toMatch(/^[1-9]\d{0,3}$/);
     expect((await send(route, { id: "nope", userId: BOB })).status).not.toBe(429);
     for (const [, other] of ROUTES) {
       if (other !== route) expect((await send(other, { id: "nope" })).status).not.toBe(429);
@@ -235,6 +241,16 @@ describe("connecting an account", () => {
     expect(await openProviderKey(row, "sandboxConnections")).toBe(KEY_A);
     // No build without a press.
     expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("waits 15 seconds for E2B to test a key, new or saved", async () => {
+    const limits = vi.spyOn(AbortSignal, "timeout");
+    const id = await connected(KEY_A);
+    expect(limits.mock.calls).toEqual([[15_000]]);
+    await send(testRoute, { id });
+    expect(limits.mock.calls).toEqual([[15_000], [15_000]]);
+    await replace(id, KEY_C);
+    expect(limits.mock.calls[2]).toEqual([15_000]);
   });
 
   it("gives each connection a secretRef of its own, also for the same key", async () => {
