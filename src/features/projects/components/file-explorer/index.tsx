@@ -182,6 +182,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
           </p>
         </button>
         <div data-explorer-actions className="flex h-full shrink-0 items-center gap-1 bg-background md:group-focus-within/project:absolute md:group-focus-within/project:right-1.5 md:group-hover/project:absolute md:group-hover/project:right-1.5 md:[@media(hover:none)]:absolute md:[@media(hover:none)]:right-1.5">
+          {/* At rest it is one see-through pixel, not hidden: screen readers still find it. */}
           <Button
             onClick={() => {
               setIsOpen(true);
@@ -189,7 +190,7 @@ const FileExplorerContents = ({ projectId, upload }: FileExplorerProps) => {
             }}
             variant="ghost"
             size="icon"
-            className={cn(HEADER_ICON, "md:hidden md:group-focus-within/project:inline-flex md:group-hover/project:inline-flex md:[@media(hover:none)]:inline-flex")}
+            className={cn(HEADER_ICON, "md:not-group-hover/project:not-group-focus-within/project:[@media(hover:hover)]:-mr-[5px] md:not-group-hover/project:not-group-focus-within/project:[@media(hover:hover)]:w-px md:not-group-hover/project:not-group-focus-within/project:[@media(hover:hover)]:opacity-0")}
             aria-label="Upload files"
           >
             <UploadIcon className="size-[15px]" />
