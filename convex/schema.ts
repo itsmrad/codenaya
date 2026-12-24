@@ -713,6 +713,9 @@ export default defineSchema({
     runModel: v.optional(runModelValidator),
     // Execution-bound admission; absent on older or not-yet-started replies.
     creditAdmission: v.optional(v.object({ runId: v.string(), limit: v.union(v.number(), v.null()), swarm: v.boolean() })),
+    // Assistant messages only: the createImage calls that may have cost the user
+    // money, by claim id. Bounded: at most the key's `imagesPerRun`.
+    imageClaims: v.optional(v.array(v.string())),
     // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
@@ -1226,6 +1229,8 @@ export default defineSchema({
     baseUrl: v.optional(v.string()),
     // Custom only: user-entered model ids, at most MAX_CUSTOM_MODEL_IDS.
     modelIds: v.optional(v.array(v.string())),
+    // Pictures the agent may make on this key in one run. Unset is off.
+    imagesPerRun: v.optional(v.number()),
 
     ...sealedKeyFields,
     status: keyStatusValidator,
