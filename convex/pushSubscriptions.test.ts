@@ -241,7 +241,7 @@ describe("a run's alert", () => {
   });
 });
 
-test("a question for the owner is one alert, that ends with the question", async () => {
+test.each(["approval", "question"])("one %s for the owner is one alert, which ends with it", async (kind) => {
   const t = setup();
   await as(t, ALICE).mutation(api.pushSubscriptions.save, device());
   const args = await t.run(async (ctx) => {
@@ -262,9 +262,13 @@ test("a question for the owner is one alert, that ends with the question", async
     });
     return { projectId, messageId, projectConnectionId, expiresAt: now + 60_000 };
   });
-  const ask = () =>
-    t.mutation(api.system.createMcpApproval, {
+  const ask = () => kind === "approval"
+    ? t.mutation(api.system.createMcpApproval, {
       internalKey: INTERNAL_KEY, providerId: "github", toolName: "delete_repo", argsPreview: "{}", mcpInvocationId: "one", ...args,
+    })
+    : t.mutation(api.runQuestions.create, {
+      internalKey: INTERNAL_KEY, messageId: args.messageId, invocationId: "one", expiresAt: args.expiresAt,
+      question: "Delete a.ts?", options: [{ id: "yes", label: "Delete" }],
     });
   await ask();
   await ask(); // a replayed step
