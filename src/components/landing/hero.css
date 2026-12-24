@@ -147,7 +147,7 @@
   background: var(--card-on);
 }
 
-/* One dot of the grass is one of the drawing's; on phones the box is narrower and the grass smaller with it. */
+/* One dot of the grass is one of the drawing's; it shrinks with a narrow box, and phones show its left part. */
 .box-grass {
   --g: calc(var(--cw) * var(--k) / 1148);
   position: absolute;
@@ -414,6 +414,9 @@
 }
 /* Phones: the modes and the style share one row; the model, readable in full, and Start the next. */
 @media (max-width: 480px) {
+  .box-grass {
+    --g: calc(0.9 * var(--k));
+  }
   .land-composer [data-slot="input-group-addon"] {
     display: grid;
     grid-template-columns: 1fr auto;
