@@ -19,7 +19,7 @@ pages, with a green build. So compare the CSS the site serves with the released 
 ```sh
 SITE=https://<your-domain>
 grep -m1 -- '--background:' src/app/globals.css   # what was released
-for css in $(curl -s "$SITE/" | grep -o '/_next/static/[^"\]*\.css' | sort -u); do
+for css in $(curl -s "$SITE/" | grep -o '/_next/static/[^"]*\.css' | sort -u); do
   curl -s "$SITE$css" | grep -o -- '--background:[^;}]*'
 done
 ```
@@ -28,8 +28,8 @@ The value must be among those served. If this release changed other tokens or fo
 (`git diff <previous release> -- src/app/globals.css`), look for one of those the same
 way: a token that did not change proves nothing. Then look at the landing page once in a
 browser. If the CSS is old, build the same commit again without the cache:
-`vercel redeploy <deployment-url>` (in the dashboard: Redeploy, with "Use existing Build
-Cache" off), and check again.
+`vercel redeploy <deployment-url> --environment production` did that when it happened (in
+the dashboard: Redeploy, without the existing Build Cache). Then check again.
 
 ## Rolling back
 
@@ -42,7 +42,7 @@ that did pass would delete the indexes added since.
 
 1. In Vercel, use Instant Rollback on the last good production deployment
    (`vercel rollback <deployment-url>`). It serves the finished build again, without
-   building or touching Convex. This works because Convex changes are additive: the older
+   building or touching Convex. On the Hobby plan only the previous one can be chosen. This works because Convex changes are additive: the older
    web app keeps working with the newer functions and schema.
 2. Sync `https://<your-domain>/api/inngest` again in Inngest, so it runs the functions the
    older build has.
