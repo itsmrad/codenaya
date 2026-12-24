@@ -34,6 +34,18 @@ Wait until the agent has finished. You can't push or pull during a run.
 
 In the **Code** tab, open **Source control** beside **Files**. It shows the linked branch, the last sync, the changes since a checkpoint and, after a push, whether the checks on GitHub passed. It is a view of the sync, not a full Git client: it has no local branches or single commits.
 
+## Start a chat from an issue
+
+In a new chat, press **Start from a GitHub issue**. In any chat, press `Ctrl K` (`⌘ K` on a Mac) and choose **Start from a task**.
+
+You see the newest open issues of the linked repository. Search finds the others, and **Use another repository** shows those of any repository that your GitHub account can read. That is what you need for a project that you imported, because it has no linked repository.
+
+Pick an issue, and its title, labels and text go into the message box of a new chat. Comments and pictures stay on GitHub. Read the text, change what you like, then press **Send**. It costs the same as any other message. Nothing changes on GitHub.
+
+Issues are often written by other people. The message tells the agent to use the text as a description only, but read it before you send it.
+
+Tasks in Linear and Jira are not in this list. [Connect the service](/docs/integrations#connect-a-service), then name the task in your message.
+
 ## What is left out
 
 Exports and pushes leave out `.env` files and other files that hold secrets, `node_modules`, `.git` and build output such as `dist` and `.next`. If you saved instructions for the project, they are added as `AGENTS.md`, unless the project already has such a file.

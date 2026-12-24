@@ -16,6 +16,7 @@ import { clearAllChatDrafts } from "../store/clear-chat-drafts";
 import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
+import { useCommandPalette } from "@/lib/command-palette";
 import { ConversationSidebar } from "./conversation-sidebar";
 
 /** The real chat panel and composer over fixture data: 200 messages, no backend. */
@@ -33,6 +34,7 @@ const chat = vi.hoisted(() => {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
     conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
     renders: 0,
+    task: "",
     /** What the last reply was given. */
     reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
@@ -111,6 +113,10 @@ vi.mock("./past-conversations-dialog", () => ({
           ),
         )
       : null,
+}));
+vi.mock("@/features/projects/components/github-issues-dialog", () => ({
+  GithubIssuesDialog: ({ open, onPick }: { open: boolean; onPick: (request: string) => void }) =>
+    open ? createElement("button", { "aria-label": "Pick", onClick: () => onPick(chat.task) }) : null,
 }));
 vi.mock("./checkpoint-dialogs", () => ({ CheckpointHistoryDialog: () => null, RestoreCheckpointDialog: () => null }));
 vi.mock("@/features/skills/hooks/use-skills", () => ({
@@ -1131,5 +1137,45 @@ describe("the waiting messages", () => {
     await act(async () => root.render(null));
     expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
     expect(readChatDraft(DRAFT).text).toBe("");
+  });
+});
+
+describe("starting from a task", () => {
+  const pick = async (task: string) => {
+    chat.task = task;
+    await act(async () => useCommandPalette.getState().commands["start-from-task"]!());
+    await act(async () => button("Pick")!.click());
+    await act(async () => void (await new Promise((resolve) => requestAnimationFrame(resolve))));
+  };
+
+  it("puts the task in the box of a new chat, and sends nothing", async () => {
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c2", title: "New conversation" }, { _id: "c1", title: "Chat" }];
+      return "c2";
+    });
+    await type("for this chat");
+    await pick("Work on this GitHub issue");
+    expect(textarea().value).toBe("Work on this GitHub issue");
+    expect(document.activeElement).toBe(textarea());
+    expect(readChatDraft(DRAFT).text).toBe("for this chat");
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("uses the open chat when that is still empty, after what is typed", async () => {
+    chat.messages = [];
+    await render();
+    chat.create.mockClear();
+    await type("Do this first");
+    await pick("Work on this GitHub issue");
+    expect(chat.create).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("Do this first\nWork on this GitHub issue");
+  });
+
+  it("says when the task holds a key, which the chat refuses to send", async () => {
+    chat.messages = [];
+    await render();
+    await pick(`Use ghp_${"a1".repeat(18)}`);
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("password or key"));
   });
 });

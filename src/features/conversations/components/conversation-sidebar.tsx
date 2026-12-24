@@ -91,6 +91,7 @@ import {
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { useProjectNotes } from "@/features/projects/hooks/use-project-notes";
+import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
 import { type NoteDraft, ProjectNoteDialog } from "@/features/projects/components/project-notes";
 import {
   dismissNoteProposal,
@@ -167,6 +168,7 @@ export const ConversationSidebar = ({
     setPastConversationsOpen
   ] = useState(false);
 
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [checkpointHistoryOpen, setCheckpointHistoryOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
   const checkpoints = useCheckpoints(projectId);
@@ -402,10 +404,23 @@ export const ConversationSidebar = ({
     return creating.current;
   };
 
+  /** Puts a picked task in the message box of a new chat, to read and edit before it is sent. */
+  const startFromTask = async (request: string) => {
+    // An empty chat is a new one already.
+    const conversationId = isEmpty && activeConversationId ? activeConversationId : await handleCreateConversation();
+    if (!conversationId) return;
+    appendChatDraftText(chatDraftKey(projectId, conversationId), request);
+    if (detectCredential(request).detected) {
+      toast.warning("This task seems to hold a password or key. Take it out before you send the message.");
+    }
+    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
+  };
+
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
     },
+    "start-from-task": () => setTasksOpen(true),
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
   });
@@ -697,6 +712,13 @@ export const ConversationSidebar = ({
         onOpenChange={setPastConversationsOpen}
         onSelect={(id) => selectConversation(projectId, id)}
       />
+      <GithubIssuesDialog
+        key={projectId}
+        projectId={projectId}
+        open={tasksOpen}
+        onOpenChange={setTasksOpen}
+        onPick={(request) => void startFromTask(request)}
+      />
       <CheckpointHistoryDialog
         checkpoints={checkpoints}
         open={checkpointHistoryOpen}
@@ -762,6 +784,7 @@ export const ConversationSidebar = ({
           <ChatEmptyState
             starters={starters}
             onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
+            onStartFromTask={files?.length ? () => setTasksOpen(true) : undefined}
           >
             {idOfPath.has(BRAND_FILE) && (
               <MakeItMineCard
