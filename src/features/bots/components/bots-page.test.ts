@@ -24,6 +24,7 @@ const harness = vi.hoisted(() => ({
   create: vi.fn<(args: unknown) => Promise<string>>(async () => "new-bot"),
   update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
+  clearNotes: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   stop: vi.fn(async () => {}),
   stopChain: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
@@ -40,6 +41,7 @@ vi.mock("../hooks/use-bots", () => ({
   useCreateBot: () => harness.create,
   useUpdateBot: () => harness.update,
   useSetBotSchedule: () => harness.setSchedule,
+  useClearBotNotes: () => harness.clearNotes,
 }));
 vi.mock("../requests", () => ({
   createRunPress: () => harness.press,
@@ -885,4 +887,38 @@ test("the next start after a pick counts from the pick, not from when the dialog
   await choose("Build check"); // 08:00 has passed today
   const next = document.querySelector('[role="dialog"] time')?.getAttribute("datetime") ?? "";
   expect(Date.parse(next)).toBeGreaterThan(pickedAt.getTime());
+});
+
+test("the owner reads a bot's notes as plain text and clears them", async () => {
+  await draw();
+  expect(() => button("Notes of Tidy")).toThrow();
+
+  // Unticked since, so the button goes with the notes.
+  harness.bots = [bot({ notes: "Reported <b>a.ts</b>" })];
+  await draw();
+  await press("Notes of Tidy");
+  expect(text()).toContain("Reported <b>a.ts</b>");
+  harness.clearNotes.mockImplementationOnce(async () => {
+    harness.bots = [bot()];
+    await draw();
+    return null;
+  });
+  await press("Clear notes");
+  expect(harness.clearNotes).toHaveBeenCalledWith({ botId: "b1" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement?.id).toBe("bots-heading");
+
+  harness.bots = [bot({ toolNames: ["saveNotes"] })];
+  await draw();
+  await press("Notes of Tidy");
+  expect(text()).toContain("No notes yet.");
+});
+
+test("keeping notes is a tick in the editor", async () => {
+  await draw();
+  await press("Edit Tidy");
+  const label = [...document.querySelectorAll("label")].find((element) => element.textContent?.startsWith("Keep notes between runs"))!;
+  await act(async () => label.querySelector("button")!.click());
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", toolNames: ["saveNotes"] });
 });

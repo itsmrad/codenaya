@@ -42,6 +42,7 @@ import {
   BOT_TOOLS,
   MAX_OWN_KEY_TOKENS_PER_RUN,
   MAX_RUNS_PER_BOT_PER_DAY,
+  SAVE_NOTES_TOOL,
   validateBot,
 } from "../limits";
 import { validateSchedule } from "../schedule";
@@ -415,7 +416,17 @@ export const BotEditorForm = ({
         />
         <CheckList
           heading="Change files (includes the build check)"
-          options={toolOptions([...BOT_TOOLS].filter((name) => !READ_TOOLS.includes(name)))}
+          options={toolOptions([...BOT_TOOLS].filter((name) => !READ_TOOLS.includes(name) && name !== SAVE_NOTES_TOOL))}
+          picked={form.toolNames}
+          onChange={(toolNames) => patch({ toolNames })}
+        />
+        <CheckList
+          heading="Remember"
+          options={[{
+            value: SAVE_NOTES_TOOL,
+            label: "Keep notes between runs",
+            note: "For example, what it already reported. You can read and clear them.",
+          }]}
           picked={form.toolNames}
           onChange={(toolNames) => patch({ toolNames })}
         />

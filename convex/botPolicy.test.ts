@@ -58,6 +58,18 @@ describe("getForRun", () => {
     });
   });
 
+  test("gives a bot's notes only to a bot that keeps them", async () => {
+    const memoryOf = async (bot: Partial<Doc<"bots">>) => {
+      const { read, messageId } = await seed({ bot });
+      const answer = await read();
+      return { messageId, memory: answer.allowed ? answer.policy.memory : "refused" };
+    };
+    expect((await memoryOf({ notes: "Seen a.ts" })).memory).toBeUndefined();
+    const kept = await memoryOf({ notes: "Seen a.ts", toolNames: ["saveNotes"] });
+    expect(kept.memory).toEqual({ messageId: kept.messageId, notes: "Seen a.ts" });
+    expect((await memoryOf({ toolNames: ["saveNotes"] })).memory).toMatchObject({ notes: "" });
+  });
+
   test("refuses when bots are off, the bot is off, or the message asks for a swarm", async () => {
     expect(await (await seed({ bot: { enabled: false } })).read()).toEqual({ allowed: false, reason: BOT_REFUSALS.bot_disabled });
     expect(await (await seed({ message: { mode: "swarm" } })).read()).toMatchObject({ allowed: false, reason: expect.any(String) });

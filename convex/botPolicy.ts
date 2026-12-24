@@ -6,6 +6,7 @@ import { runOfMessage } from "./botRunEnd";
 import { botsEnabled, runningInProject } from "./botRuns";
 import { validateInternalKey } from "./internalKey";
 import schema, { botFieldsValidator } from "./schema";
+import { SAVE_NOTES_TOOL } from "../src/features/bots/limits";
 import { BOT_REFUSALS } from "../src/features/bots/refusals";
 
 /** What the agent engine reads about bots (ADR 0017). The run rows are written in `botRuns.ts`. */
@@ -33,6 +34,8 @@ export const getForRun = query({
         name, instructions, toolNames, skillKeys, connectionIds, reservedCredits,
         /** The bots it may hand work to; unset when there are none. */
         handoffBots: v.optional(v.array(v.object({ botId: v.id("bots"), name }))),
+        /** For a bot that keeps notes: those of its earlier runs, and the message its save goes by. */
+        memory: v.optional(v.object({ messageId: v.id("messages"), notes: v.string() })),
       }),
     }),
     v.object({ allowed: v.literal(false), reason: v.optional(v.string()) }),
@@ -69,6 +72,7 @@ export const getForRun = query({
         connectionIds: bot.connectionIds,
         reservedCredits: run.reservedCredits,
         ...(targets.length ? { handoffBots: targets.map((target) => ({ botId: target._id, name: target.name })) } : {}),
+        ...(bot.toolNames.includes(SAVE_NOTES_TOOL) ? { memory: { messageId, notes: bot.notes ?? "" } } : {}),
       },
     };
   },

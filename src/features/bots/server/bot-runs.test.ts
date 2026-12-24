@@ -965,3 +965,29 @@ describe("handing work to another bot", () => {
     expect(await handoff()).toMatchObject({ status: "refused", reason: "Codenaya couldn't start the next bot." });
   });
 });
+
+describe("notes from run to run", () => {
+  const engine = (answers: unknown[]) => {
+    const { model, message: sent, ...ids } = events("message/sent").at(-1)!;
+    return drive(model as never, answers.map((data) => ({ data })), sent as string, ids);
+  };
+
+  it("gives the next run what the last one saved, as data", async () => {
+    await patchBot({ toolNames: ["listFiles", "saveNotes"] });
+    await start();
+    const first = await engine([toolCall("saveNotes", {}), toolCall("saveNotes", { notes: "Reported <a.ts>" }), text("Done.")]);
+    expect(first.finalType).toBe("function-resolved");
+    const body = first.inferenceBodies[0] as { messages: { content: string }[]; tools: { function: { name: string } }[] };
+    expect(body.tools.map((tool) => tool.function.name)).toEqual(["listFiles", "saveNotes"]);
+    expect(body.messages[0].content).toContain("There are no notes yet.");
+    const last = JSON.stringify(first.inferenceBodies.at(-1));
+    expect(last).toContain("Error: notes: ");
+    expect(last).toContain("Saved for the next run.");
+    expect(await bot()).toMatchObject({ notes: "Reported <a.ts>" });
+    expect(await runs()).toMatchObject([{ status: "completed" }]);
+
+    await run("click-2");
+    const second = (await engine([text("Done.")])).inferenceBodies[0] as typeof body;
+    expect(second.messages[0].content).toContain("<outside_data>\nReported &lt;a.ts>\n</outside_data>");
+  });
+});
