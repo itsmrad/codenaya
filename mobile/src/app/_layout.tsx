@@ -130,9 +130,12 @@ function Screens() {
           <Stack.Screen name="projects/index" options={{ title: "All projects" }} />
         <Stack.Screen name="projects/[id]/index" options={{ title: "" }} />
           <Stack.Screen name="projects/[id]/file" options={{ title: "" }} />
+        <Stack.Screen name="projects/[id]/changes" options={{ title: "What changed" }} />
         <Stack.Screen name="projects/[id]/integrations" options={{ title: "Integrations & env" }} />
         <Stack.Screen name="settings/index" options={{ title: "Settings" }} />
         <Stack.Screen name="settings/account" options={{ title: "Account" }} />
+        <Stack.Screen name="settings/credits" options={{ title: "Your credits" }} />
+        <Stack.Screen name="settings/bots" options={{ title: "Your bots" }} />
         <Stack.Screen name="settings/appearance" options={{ title: "Appearance" }} />
         <Stack.Screen name="settings/ai-providers" options={{ title: "AI providers" }} />
         <Stack.Screen name="settings/skills" options={{ title: "Skills" }} />

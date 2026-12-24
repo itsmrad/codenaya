@@ -423,6 +423,7 @@ export default function ProjectChat() {
           icon={<Sparkles size={16} color={c.foreground} />}
           onPress={() => setSheet("skills")}
         />
+        <SheetRow label="What changed" detail="Files from a run" icon={<History size={16} color={c.foreground} />} onPress={() => { setSheet(undefined); router.push({ pathname: "/projects/[id]/changes", params: { id } }); }} />
         <SheetRow
           label="Integrations & env"
           detail="Connections and environment variables"
