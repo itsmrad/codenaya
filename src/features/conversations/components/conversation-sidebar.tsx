@@ -36,11 +36,10 @@ import { splitSlashSkills } from "@/features/skills/parse-slash";
 import {
   useActiveRun,
   useConversation,
-  useConversations,
-  useCreateConversation,
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
+import { useOpenChat } from "../hooks/use-open-chat";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import type { Delivery } from "../message-queue";
 
@@ -160,8 +159,15 @@ export const ConversationSidebar = ({
     ? resolveCatalogModel(platform, agentModel.modelId).vision
     : !modelKey || modelAcceptsImages(agentModel.modelId, modelKey);
   const visionSwitch = acceptsImages ? undefined : visionSwitchTarget(agentModel, platform, modelKey);
-  const selectedConversationId = useChatStore((state) => state.selectedConversations[projectId]) ?? null;
-  const selectConversation = useChatStore((state) => state.selectConversation);
+  const {
+    conversations,
+    activeConversationId,
+    selectConversation,
+    creating,
+    openingConversation,
+    showingPendingNew,
+    handleCreateConversation,
+  } = useOpenChat(projectId);
   const [
     pastConversationsOpen,
     setPastConversationsOpen
@@ -181,24 +187,13 @@ export const ConversationSidebar = ({
       live.current = false;
     };
   }, []);
-  const [openingConversation, setOpeningConversation] = useState(false);
-  const [openingFrom, setOpeningFrom] = useState<Id<"conversations"> | null>(null);
-  const creating = useRef<Promise<Id<"conversations"> | null> | null>(null);
   const checkpointByMessage = useMemo(
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
   );
 
-  const createConversation = useCreateConversation();
-  const conversations = useConversations(projectId);
-
-  const activeConversationId =
-    selectedConversationId ?? conversations?.[0]?._id ?? null;
-
   const activeConversation = useConversation(activeConversationId);
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
-  // The pending "new" draft shows only while the chat that was open at the click is still open.
-  const showingPendingNew = openingConversation && activeConversationId === openingFrom;
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
   const projectRunning = useRunState(projectId)?.isRunning ?? false;
@@ -378,29 +373,6 @@ export const ConversationSidebar = ({
     // handleCancel only depends on projectId and the processing message.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isProcessing, stopping, processingMessage?._id, projectId]);
-
-  const handleCreateConversation = () => {
-    if (creating.current) return creating.current;
-    setOpeningFrom(activeConversationId);
-    setOpeningConversation(true);
-    creating.current = (async () => {
-      try {
-        const newConversationId = await createConversation({
-          projectId,
-          title: DEFAULT_CONVERSATION_TITLE,
-        });
-        selectConversation(projectId, newConversationId);
-        return newConversationId;
-      } catch {
-        toast.error("Unable to create new conversation");
-        return null;
-      } finally {
-        creating.current = null;
-        setOpeningConversation(false);
-      }
-    })();
-    return creating.current;
-  };
 
   useProjectCommands({
     "new-conversation": () => {
