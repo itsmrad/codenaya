@@ -43,8 +43,8 @@ const Status = ({ project }: { project: CardProject }) => {
 };
 
 /**
- * A project in the dashboard grid: its cover, and under it the name, status and
- * last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
+ * A project in the dashboard grid: its cover, and under it (beside it on phones) the name,
+ * status and last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
  */
 export const ProjectCard = ({ project }: { project: CardProject }) => {
   const href = `/projects/${project._id}`;
@@ -65,19 +65,21 @@ export const ProjectCard = ({ project }: { project: CardProject }) => {
 
   return (
     <div className="group relative min-w-0">
-      <Link href={href} className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
+      <Link href={href} className="block rounded-xl outline-none max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:pr-9 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
         {/* The inner line keeps a night cover apart from the night page. */}
-        <div className="relative overflow-hidden rounded-xl shadow-card transition-[translate,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-float after:absolute after:inset-0 after:rounded-xl after:inset-ring after:inset-ring-foreground/10 motion-reduce:transition-none">
+        <div className="relative overflow-hidden rounded-xl shadow-card max-sm:w-24 max-sm:shrink-0 transition-[translate,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-float after:absolute after:inset-0 after:rounded-xl after:inset-ring after:inset-ring-foreground/10 motion-reduce:transition-none">
           <ProjectCover seed={project._id} className="aspect-16/10" />
         </div>
-        <p className="mt-3 truncate font-medium text-foreground" title={project.name}>{project.name}</p>
-        <div className="mt-0.5 flex items-center gap-3 text-[13px] text-muted-foreground">
-          <Status project={project} />
-          {project.published && <Mark glyph="publish">Published</Mark>}
-          {(project.importStatus === "completed" || project.exportStatus === "completed") && (
-            <FaGithub role="img" aria-label="On GitHub" className="size-3.5 shrink-0" />
-          )}
-          <span className="truncate">{formatDistanceToNowStrict(project.updatedAt, { addSuffix: true })}</span>
+        <div className="min-w-0 sm:mt-3">
+          <p className="truncate font-medium text-foreground" title={project.name}>{project.name}</p>
+          <div className="mt-0.5 flex items-center gap-x-3 text-[13px] text-muted-foreground max-sm:flex-wrap">
+            <Status project={project} />
+            {project.published && <Mark glyph="publish">Published</Mark>}
+            {(project.importStatus === "completed" || project.exportStatus === "completed") && (
+              <FaGithub role="img" aria-label="On GitHub" className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">{formatDistanceToNowStrict(project.updatedAt, { addSuffix: true })}</span>
+          </div>
         </div>
       </Link>
 
@@ -91,7 +93,7 @@ export const ProjectCard = ({ project }: { project: CardProject }) => {
         trigger={
           <button
             aria-label={`Actions for ${project.name}`}
-            className="absolute top-2.5 right-2.5 grid size-8 place-items-center rounded-lg bg-card text-foreground opacity-0 shadow-card transition-opacity outline-none group-hover:opacity-100 hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="absolute top-2.5 right-2.5 grid size-8 place-items-center rounded-lg bg-card text-foreground opacity-0 shadow-card transition-opacity outline-none group-hover:opacity-100 hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100 max-sm:top-1/2 max-sm:-right-3 max-sm:size-11 max-sm:-translate-y-1/2 max-sm:bg-transparent max-sm:opacity-100 max-sm:shadow-none [@media(hover:none)]:opacity-100"
           >
             <MoreHorizontalIcon className="size-4" />
           </button>

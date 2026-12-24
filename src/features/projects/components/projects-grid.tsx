@@ -28,8 +28,8 @@ type SortKey = keyof typeof SORTS;
 /** Cards shown before "Show all": two rows at the widest layout. */
 const COLLAPSED_COUNT = 8;
 
-/** The columns of every row of pictures on the dashboard. */
-const PICTURE_GRID = "grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+/** The columns of the pictures; on phones each project is a row. */
+const PICTURE_GRID = "grid gap-x-6 gap-y-4 sm:gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
 
 interface ProjectsGridProps {
   projects: (Doc<"projects"> & ProjectCardStatus)[] | undefined;
@@ -107,10 +107,12 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
           {projects
             ? visible.map((project) => <ProjectCard key={project._id} project={project} />)
             : [...Array(4)].map((_, i) => (
-                <div key={i}>
-                  <div className="aspect-16/10 rounded-xl bg-muted" />
-                  <div className="mt-3 h-4 w-2/3 rounded bg-muted" />
-                  <div className="mt-2 h-3 w-1/3 rounded bg-muted" />
+                <div key={i} className="max-sm:flex max-sm:items-center max-sm:gap-3.5">
+                  <div className="aspect-16/10 rounded-xl bg-muted max-sm:w-24" />
+                  <div className="flex-1 sm:mt-3">
+                    <div className="h-4 w-2/3 rounded bg-muted" />
+                    <div className="mt-2 h-3 w-1/3 rounded bg-muted" />
+                  </div>
                 </div>
               ))}
           {aside}
