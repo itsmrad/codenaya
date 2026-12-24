@@ -4,12 +4,14 @@ import { query } from "./_generated/server";
 import { runOfMessage } from "./botRunEnd";
 import { botsEnabled, runningInProject } from "./botRuns";
 import { validateInternalKey } from "./internalKey";
-import { botFieldsValidator } from "./schema";
+import schema, { botFieldsValidator } from "./schema";
 import { BOT_REFUSALS } from "../src/features/bots/refusals";
 
 /** What the agent engine reads about bots (ADR 0017). The run rows are written in `botRuns.ts`. */
 
 const { name, instructions, toolNames, skillKeys, connectionIds } = botFieldsValidator.fields;
+/** The run's credit limit, as admitted: a later edit of the bot doesn't change it. */
+const { reservedCredits } = schema.tables.botRuns.validator.fields;
 
 /**
  * What the run behind `messageId`, in a bot's conversation, may do, from the
@@ -26,7 +28,7 @@ export const getForRun = query({
   returns: v.union(
     v.object({
       allowed: v.literal(true),
-      policy: v.object({ name, instructions, toolNames, skillKeys, connectionIds }),
+      policy: v.object({ name, instructions, toolNames, skillKeys, connectionIds, reservedCredits }),
     }),
     v.object({ allowed: v.literal(false), reason: v.optional(v.string()) }),
   ),
@@ -59,6 +61,7 @@ export const getForRun = query({
         toolNames: bot.toolNames,
         skillKeys: bot.skillKeys,
         connectionIds: bot.connectionIds,
+        reservedCredits: run.reservedCredits,
       },
     };
   },

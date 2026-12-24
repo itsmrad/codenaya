@@ -10,11 +10,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   mutation: vi.fn(),
+  catalog: vi.fn(),
 }));
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
 // A small budget keeps the replayed run fast; the routing is the same at 40.
@@ -23,6 +24,7 @@ vi.mock("./constants", async (importOriginal) => ({
   MAX_AGENT_STEPS: 4,
 }));
 
+import { BOT_ADMISSION, PRICED_CATALOG } from "@/features/ai-providers/server/active-platform.mock";
 import { BUILD_CHECK_NUDGE, BUILD_NOT_BUILT_NOTE, BUILD_RESERVE_NUDGE, BUILD_UNVERIFIED_NOTE } from "./build-check-gate";
 import { MAX_AGENT_STEPS, STEP_BUDGET_NOTE } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -124,11 +126,13 @@ describe("processMessage step budget", () => {
     const bot: Record<string, () => unknown> = {
       "system:getConversationById": () => ({ title: "Tidy", botId: "bot1" }),
       "botPolicy:getForRun": () => ({
-        allowed: true, policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: [], connectionIds: [] },
+        allowed: true, policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: [], connectionIds: [], reservedCredits: 5 },
       }),
     };
+    mocks.catalog.mockReturnValue(PRICED_CATALOG);
     mocks.mutation.mockImplementation(async (ref) =>
-      getFunctionName(ref) === "botRuns:admitModelCall" ? ++asked < MAX_AGENT_STEPS : null);
+      getFunctionName(ref) === "botRuns:admitModelCall" ? ++asked < MAX_AGENT_STEPS
+        : getFunctionName(ref) === "credits:claimExecution" ? BOT_ADMISSION : null);
     mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: toolCall("listFiles") }]);
 

@@ -30,3 +30,15 @@ export const withEntitlement = (
   }, Date.now());
   return (mutation as (ref: unknown, args: unknown) => unknown)(ref, args);
 };
+
+/** A saved catalog of one priced model, $1 per million tokens. The env catalog has no prices, and a bot can't run without one. */
+export const PRICED_CATALOG = {
+  models: [{
+    id: "x-ai/grok-4.7", name: "Grok", vendor: "x", provider: "openrouter", providerModelId: "x-ai/grok-4.7", vision: false,
+    tools: "reported", access: "everyone", hidden: false, pricing: { mode: "blended", usdPerMTok: 1 },
+  }],
+  defaultModelId: "x-ai/grok-4.7", utilityModelId: "x-ai/grok-4.7",
+};
+
+/** What `claimExecution` answers a bot's run on that model. */
+export const BOT_ADMISSION = { allowed: true, limit: 5, runModel: { modelId: "x-ai/grok-4.7", label: "Grok" } };

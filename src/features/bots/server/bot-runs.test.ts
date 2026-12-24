@@ -62,7 +62,7 @@ beforeEach(async () => {
   vi.spyOn(console, "info").mockImplementation(() => {});
   send = vi.spyOn(inngest, "send").mockResolvedValue({ ids: ["e1"] });
   mocks.auth.mockResolvedValue({ userId: ALICE });
-  mocks.query.mockImplementation(call("query"));
+  serveModels([platformModel(MODEL.modelId)]);
   mocks.mutation.mockImplementation(call("mutation"));
   after = {};
   t = convexTest(schema, modules);
@@ -106,14 +106,16 @@ const failNext = (name: string) => {
 const bot = () => t.run((ctx) => ctx.db.get("bots", botId));
 const patchBot = (change: Partial<Doc<"bots">>) => t.run((ctx) => ctx.db.patch("bots", botId, change));
 
-const deletedKey = () => t.run(async (ctx) => {
-  const id = await ctx.db.insert("aiProviderKeys", {
+const ownKey = (status: "active" | "invalid" = "active") => t.run((ctx) =>
+  ctx.db.insert("aiProviderKeys", {
     userId: ALICE, provider: "openrouter", label: "Mine", secretRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d",
-    ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status: "active", createdAt: 1, updatedAt: 1,
-  });
-  await ctx.db.delete("aiProviderKeys", id);
+    ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status, createdAt: 1, updatedAt: 1,
+  }));
+const deletedKey = async () => {
+  const id = await ownKey();
+  await t.run((ctx) => ctx.db.delete("aiProviderKeys", id));
   return id;
-});
+};
 const platformModel = (id: string, more: Record<string, unknown> = {}) => ({
   id, name: id, vendor: "x", provider: "openrouter", providerModelId: id, vision: false,
   tools: "confirmed", access: "everyone", hidden: false, pricing: { mode: "blended", usdPerMTok: 1 }, ...more,
@@ -133,10 +135,13 @@ const noCredits = async () => {
 };
 
 /** The engine on the event the start sent. */
-const engine = () => {
+const engine = (answers: unknown[] = [toolCall("listFiles"), text("Done.")]) => {
   const [{ model, message: sent, ...ids }] = events("message/sent");
-  return drive(model as never, [{ data: toolCall("listFiles") }, { data: text("Done.") }], sent as string, ids);
+  return drive(model as never, answers.map((data) => ({ data })), sent as string, ids);
 };
+/** An answer that used this many tokens, at `platformModel`'s $1 per million: 40,000 are 6 credits. */
+const using = (tokens: number, answer: object = toolCall("listFiles")) =>
+  ({ ...answer, usage: { prompt_tokens: tokens, completion_tokens: 0 } });
 
 describe("starting a bot by hand", () => {
   it("runs the bot in a conversation of its own and completes the run", async () => {
@@ -239,7 +244,10 @@ describe("starting a bot by hand", () => {
     ["the model's spend limit is reached", "model_limit_reached", 402, async () => serveModels([platformModel(MODEL.modelId, { spendLimit: { perUserUsd: 0, resets: "daily" } })])],
     ["the platform has no key", "ai_not_configured", 503, async () => vi.stubEnv("OPENROUTER_API_KEY", "")],
     ["its own key was deleted", "key_not_found", 403, async () => patchBot({ model: { keyId: await deletedKey(), ...MODEL } })],
+    ["its own key was rejected by the provider", "bot_key_invalid", 409, async () => patchBot({ model: { keyId: await ownKey("invalid"), ...MODEL } })],
     ["its platform model is gone", "bot_model_unavailable", 409, () => patchBot({ model: { modelId: "gone" } })],
+    ["its limit is below one step of its model", "bot_limit_too_low", 409, () => patchBot({ creditsPerRun: 4 })],
+    ["its model has no price", "model_pricing_unavailable", 409, async () => serveModels([platformModel(MODEL.modelId, { pricing: undefined })])],
   ])("writes nothing and keeps the bot on when %s", async (_name, refusal, status, change) => {
     await change();
     for (let i = 0; i <= FAILURES_TO_DISABLE; i++) {
@@ -261,6 +269,32 @@ describe("starting a bot by hand", () => {
     expect(await rows("messages")).toEqual([]);
     expect(await runs()).toMatchObject([{ status: "failed", error: expect.stringContaining("API key") }]);
     expect(await bot()).toMatchObject({ enabled: true, consecutiveFailures: 0 });
+  });
+
+  it.each([
+    ["ends the run and its message together when another start opened it meanwhile", false],
+    ["leaves the run alone when another start got it going meanwhile", true],
+  ])("a second start whose model is refused %s", async (_name, started) => {
+    after["botRuns:admitBotRun"] = async () => { throw new Error("connection lost"); };
+    await expect(run()).rejects.toThrow("connection lost");
+    after["botRuns:admitBotRun"] = async () => {
+      const { messageId } = await start();
+      if (started) await t.mutation(api.botRuns.admitModelCall, { internalKey: KEY, messageId });
+      serveModels([platformModel("other")]);
+    };
+    const res = await run();
+    const [row] = await runs();
+    const reply = (await rows("messages")).at(-1);
+    if (started) {
+      expect(await res.json()).toEqual({ success: true, runId: row._id, messageId: row.messageId });
+      expect(row).toMatchObject({ status: "running" });
+      expect(reply).toMatchObject({ status: "processing" });
+    } else {
+      const { error, code } = (await res.json()) as { error: string; code: string };
+      expect(code).toBe("bot_model_unavailable");
+      expect(row).toMatchObject({ status: "failed", error });
+      expect(reply).toMatchObject({ status: "completed", content: error });
+    }
   });
 
   it("lets Auto pick the model", async () => {
@@ -285,6 +319,76 @@ describe("starting a bot by hand", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "Bots are turned off.", code: "bots_off" });
     expect(await runs()).toEqual([]);
+  });
+});
+
+describe("a run's own limit", () => {
+  // The bot's limit is 5 credits and its owner has 20.
+  it.each(["", "true"])("ends the run in its own words, with credit limits enforced: %j", async (enforced) => {
+    vi.stubEnv("CREDIT_LIMITS_ENFORCED", enforced);
+    await start();
+    const outcome = await engine([using(40_000), using(100, text("Half done."))]);
+    expect(outcome.inferenceBodies).toHaveLength(2); // the call that passed the limit, then the summary
+    expect(JSON.stringify(outcome.inferenceBodies.at(-1))).toContain("this bot's limit per run (credits: 5)");
+    const reply = (await rows("messages")).at(-1);
+    expect(reply).toMatchObject({ status: "completed", creditAdmission: { limit: 5 } });
+    expect(reply?.content).toMatch(/^Half done\.\n\nThis run stopped because it reached this bot's limit per run/);
+    expect(reply?.content).not.toContain("ran out of credits");
+    expect(await runs()).toMatchObject([{ status: "completed" }]);
+  });
+
+  it("goes on below it", async () => {
+    await start();
+    expect((await engine([using(10_000), using(10_000), text("Done.")])).inferenceBodies).toHaveLength(3);
+    expect((await rows("messages")).at(-1)).toMatchObject({ content: "Done." });
+  });
+
+  it("blames the balance when that was the lower one", async () => {
+    await t.mutation(api.credits.recordTranscriptionUsage, { internalKey: KEY, userId: ALICE, costUsd: 0.12 }); // 18 of 20
+    await start();
+    await engine([using(40_000), text("Half done.")]);
+    expect((await rows("messages")).at(-1)?.content).toContain("ran out of credits");
+  });
+
+  it("leaves a user's run in the same project as it was: no limit where credits aren't enforced", async () => {
+    await message();
+    const outcome = await engine([using(40_000), using(40_000), text("Done.")]);
+    expect(outcome.inferenceBodies).toHaveLength(3);
+    const reply = (await rows("messages")).at(-1);
+    expect(reply).toMatchObject({ content: "Done." });
+    expect(reply?.creditAdmission).toBeUndefined();
+  });
+});
+
+describe("a model that changed while the run waited", () => {
+  const other = platformModel("other");
+  it.each<[string, object[]]>([
+    ["became a promo model", [platformModel(MODEL.modelId, { access: "promo_unlimited" }), other]],
+    ["was hidden", [other, platformModel(MODEL.modelId, { hidden: true })]],
+    ["was removed", [other]],
+    ["lost its price", [platformModel(MODEL.modelId, { pricing: undefined })]],
+  ])("ends the run before any model call when it %s", async (_name, models) => {
+    await start();
+    serveModels(models as { id: string }[], { "promoClaims:hasClaimForProjectOwner": true });
+    const outcome = await engine();
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(await runs()).toMatchObject([{ status: "failed" }]);
+    expect((await runs())[0].startedAt).toBeUndefined();
+    expect((await rows("messages")).at(-1)).toMatchObject({ status: "completed", content: expect.stringMatching(/^The model of this run is /) });
+  });
+
+  it("ends a run under way too, instead of going on with the default", async () => {
+    await start();
+    after["credits:recordRunUsage"] = async () => serveModels([other]);
+    const outcome = await engine();
+    expect(outcome.inferenceBodies).toHaveLength(1);
+    expect((await rows("messages")).at(-1)?.content).toContain("no longer available");
+  });
+
+  it("still gives a user's run the default", async () => {
+    await message();
+    serveModels([other]);
+    expect((await engine([text("Done.")])).inferenceBodies).toMatchObject([{ model: "other" }]);
   });
 });
 

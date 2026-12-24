@@ -97,11 +97,15 @@ import {
   mayRepairBuild,
   policyApprovalGate,
   policyConnections,
+  policyLimitTexts,
   policyMode,
+  policyModelRefusal,
   policyRefusal,
   policyRequest,
   policySkills,
+  policyTokenLimit,
   policyTools,
+  tokensToward,
 } from '@/features/bots/server/run-policy';
 import { buildProjectInstructionsSection } from '@/features/projects/instructions';
 import type { ProjectTheme } from '@/features/projects/theme';
@@ -245,10 +249,12 @@ export const processMessage = inngest.createFunction(
     const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
       internalKey, messageId, projectId, conversationId, runId, legacyStarted,
     });
+    // A bot's run keeps to its own limit where credits aren't enforced, too.
+    const limited = creditLimitsEnforced() || policy !== undefined;
     const choiceOf = (picked: typeof model): AgentModelChoice =>
       picked && typeof picked === "object" ? picked : { modelId: picked ?? "" };
     const budget: unknown = await step.run("get-run-credit-limit", async () => {
-      const admission = creditLimitsEnforced() ? await claim() : null;
+      const admission = limited ? await claim() : null;
       // Decided once, here: a replay, or a run from before this check, reads as admitted.
       const refusal = admission?.allowed === false ? null
         : await runStartRefusal({ internalKey, projectId, choice: choiceOf(admission ? admission.runModel : model) });
@@ -266,7 +272,7 @@ export const processMessage = inngest.createFunction(
       return { version: 1, admission, refusal, hasMcpConnections };
     });
     let admittedLimit: number | null = null;
-    if (creditLimitsEnforced()) {
+    if (limited) {
       const current = budget as { version?: number; admission?: Awaited<ReturnType<typeof claim>> } | null;
       const admission = current && typeof current === "object" && current.version === 1 && current.admission
         ? current.admission : await step.run("claim-legacy-credit-admission", () => claim(true));
@@ -295,6 +301,8 @@ export const processMessage = inngest.createFunction(
       const startRefusal = (budget as { refusal?: string | null } | null)?.refusal;
       if (startRefusal) throw new ModelChoiceError(startRefusal, 403);
       runModel = await resolveRunModel({ internalKey, projectId, choice: choiceOf(model) });
+      const botRefusal = policyModelRefusal(policy, choiceOf(model), runModel);
+      if (botRefusal) throw new ModelChoiceError(botRefusal, 403);
     } catch (error) {
       if (!(error instanceof ProviderKeyError) && !(error instanceof ModelChoiceError)) {
         throw error;
@@ -319,7 +327,11 @@ export const processMessage = inngest.createFunction(
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
     // Rebuilt from sequential coding turns only: the parallel title may finish at any router call.
     let codingCostUsd = 0;
-    const outOfCredits = () => creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit;
+    let codingTokens = 0;
+    const tokenLimit = policyTokenLimit(policy, runModel.metering.source);
+    const outOfCredits = () =>
+      (creditLimit !== null && creditsForCost(codingCostUsd) >= creditLimit) || codingTokens >= tokenLimit;
+    const limitTexts = policyLimitTexts(policy, creditLimit) ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
     const runKey = runModel.key;
@@ -405,7 +417,10 @@ export const processMessage = inngest.createFunction(
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
-      if (id !== "record-usage-title") codingCostUsd += cost;
+      if (id !== "record-usage-title") {
+        codingCostUsd += cost;
+        codingTokens += tokensToward(tokens);
+      }
       await sendUsage(id);
     };
 
@@ -874,7 +889,7 @@ export const processMessage = inngest.createFunction(
           await recordSteps("record-turn-start", () => [turnHeartbeat(Date.now())], false);
           const trimmed = trimFileHistory([...earlierTurns, ...(history ?? [])]);
           const { stuck } = loopGuard;
-          const summaryNote = creditStopped ? OUT_OF_CREDITS_NOTE : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
+          const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
           const nudge =
             agent.name === SUMMARY_AGENT_NAME
               ? summaryNote
@@ -1202,7 +1217,7 @@ export const processMessage = inngest.createFunction(
     // unclosed block must not swallow it.
     const { content: modelReply, suggestions } = splitSuggestions(assistantResponse);
     // A refused repair leaves the build unverified; the reply says why.
-    const stopNote = creditStopped || outOfCredits() ? OUT_OF_CREDITS_REPLY : verified ? undefined : gate.refusal();
+    const stopNote = creditStopped || outOfCredits() ? limitTexts.reply : verified ? undefined : gate.refusal();
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
 
