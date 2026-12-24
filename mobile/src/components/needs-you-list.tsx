@@ -267,7 +267,6 @@ function SecretQuestion({ row, name, lapsed, inChat }: { row: WaitingQuestion; n
         );
         if (refused) return void toast.error(refused);
         saved = true;
-        setValue("");
       }
       const result = await answer({ id: row._id, optionId });
       if (result === "expired") setTooLate(true);
