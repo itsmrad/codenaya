@@ -2,6 +2,7 @@ import type { AgentResult } from "@inngest/agent-kit";
 import type { Infer } from "convex/values";
 
 import { recipeIdsIn } from "../sandbox-preview/utils/error-recipes";
+import { TODO_TOOL } from "./run-todos";
 
 import type { messageStepValidator, stuckRunValidator } from "../../../convex/schema";
 
@@ -555,7 +556,8 @@ export const stepsFromResponse = (
   return [
     ...(words ? [{ ...thinking, id: `words-${calls[0].id}`, text: words, words: true as const }] : []),
     ...(thought ? [{ ...thinking, id: `thinking-${calls[0].id}`, text: thought }] : []),
-    ...calls.map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
+    // The checklist is shown as itself, not as a step.
+    ...calls.filter((call) => call.name !== TODO_TOOL).map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
       targets: describeToolCall(call, pathOf), status: "running" as const, startedAt: now })),
   ];
 };

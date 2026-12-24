@@ -23,6 +23,7 @@ vi.mock("./constants", async (importOriginal) => ({
   MAX_AGENT_STEPS: 26,
 }));
 
+import { TODO_PROMPT } from "./tools/update-todos";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { MAX_AGENT_STEPS, STEP_BUDGET_NOTE } from "./constants";
 import { AGENT_FAILURE_MESSAGE, OLDER_REQUESTS_NOTE, OLDER_REQUESTS_REPLY, UNFINISHED_REPLY } from "./lib/conversation-history";
@@ -282,7 +283,7 @@ describe("processMessage conversation history", () => {
     const request = await run();
     projectFiles = OWN_FILES;
 
-    expect(String(request?.messages[0].content)).toMatch(/## Project files\n.*\nsrc\/\nsrc\/App\.tsx$/);
+    expect(String(request?.messages[0].content).replace(TODO_PROMPT, "")).toMatch(/## Project files\n.*\nsrc\/\nsrc\/App\.tsx$/);
   });
 
   it("keeps the system prompt byte-identical across runs with different history", async () => {
