@@ -43,6 +43,9 @@ export async function readRepoArchive(
       `Couldn't find ${owner}/${repo} on GitHub. Check the address, and that your GitHub account can read it.`
     );
   }
+  if (res.status === 401) {
+    throw userError("GitHub rejected your sign-in. Reconnect GitHub in your account settings, then import the repository again.");
+  }
   if (!res.ok || !res.body) {
     throw new Error(`GitHub archive download failed: ${res.status}`);
   }
