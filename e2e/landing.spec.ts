@@ -310,21 +310,30 @@ test.describe("time of day", () => {
         await page.goto("/");
 
         const land = page.locator(".land-scene");
-        await expect(page.locator(`.${theme}:has(.land-scene)`)).toHaveCount(1);
+        await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
         await expect(land.locator(`img[data-land="back"][data-hour="${hour}"]`)).toBeVisible();
 
         const other = theme === "dark" ? "light" : "dark";
         await page.getByRole("button", { name: `Switch to ${other} theme` }).first().click();
-        await expect(page.locator(`.${other}:has(.land-scene)`)).toHaveCount(1);
+        await expect(page.locator(`div.${other}:has(.land-scene)`)).toHaveCount(1);
         await page.reload();
-        await expect(page.locator(`.${other}:has(.land-scene)`)).toHaveCount(1);
+        await expect(page.locator(`div.${other}:has(.land-scene)`)).toHaveCount(1);
 
         // Back to what the clock shows, it follows the clock again.
         await page.getByRole("button", { name: `Switch to ${theme} theme` }).first().click();
-        await expect(page.locator(`.${theme}:has(.land-scene)`)).toHaveCount(1);
+        await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
         expect(await page.evaluate(() => localStorage.getItem("codenaya-landing-theme"))).toBeNull();
         expect(errors).toEqual([]);
       });
     });
   }
+
+  test("shows the day at noon to a visitor who set the app itself to dark", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+    await page.clock.setFixedTime(new Date(2026, 0, 15, 12));
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.locator('.land-scene img[data-land="back"][data-hour="day"]')).toBeVisible();
+    await expect(page.locator('.land-scene img[data-land="back"][data-hour="night"]')).toBeHidden();
+  });
 });

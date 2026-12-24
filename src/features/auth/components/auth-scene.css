@@ -21,7 +21,7 @@
   padding: clamp(104px, 15svh, 176px) var(--pad) clamp(76px, 12svh, 132px);
   background: #3f9aee;
 }
-.dark .auth {
+.dark .auth:not(:where(.dark .light *)) {
   --grass: url("/landing/auth-night-feet.webp");
   background: #0f1b3a;
 }
@@ -36,10 +36,10 @@
   width: var(--card-w);
 }
 .auth-stand picture[data-hour="night"],
-.dark .auth-stand picture[data-hour="day"] {
+.dark .auth-stand picture[data-hour="day"]:not(:where(.dark .light *)) {
   display: none;
 }
-.dark .auth-stand picture[data-hour="night"] {
+.dark .auth-stand picture[data-hour="night"]:not(:where(.dark .light *)) {
   display: inline;
 }
 .auth-stand img {
@@ -82,7 +82,7 @@
   container-type: inline-size;
 }
 /* No star may pass for a full stop between the words. It fades out slowly, or its edge shows in the dots. */
-.dark .auth-words::before {
+.dark .auth-words:not(:where(.dark .light *))::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -150,9 +150,9 @@
   box-shadow: none;
 }
 /* At night the card is nearly as dark as the hill behind it. */
-.dark .auth-card .cl-cardBox,
-.dark .auth-wait,
-.dark .auth-ask {
+.dark .auth-card .cl-cardBox:not(:where(.dark .light *)),
+.dark .auth-wait:not(:where(.dark .light *)),
+.dark .auth-ask:not(:where(.dark .light *)) {
   box-shadow: 0 0 0 1px #4a68a8;
 }
 .auth-card .cl-card {
@@ -319,7 +319,7 @@
     --pw: 1024; --ph: 768; --sun: 808; --ridge: 310;
     --peek: calc(var(--pad) - 30px);
   }
-  .dark .auth-words::before {
+  .dark .auth-words:not(:where(.dark .light *))::before {
     display: none;
   }
 }
@@ -349,14 +349,14 @@
     padding-top: 74px;
     padding-bottom: 60px;
   }
-  .dark .auth {
+  .dark .auth:not(:where(.dark .light *)) {
     --grass: url("/landing/auth-phone-night-feet.webp");
     --meadow: url("/landing/phone-night.webp");
   }
   .auth-stand {
     align-self: start;
   }
-  .dark .auth-words::before {
+  .dark .auth-words:not(:where(.dark .light *))::before {
     inset: -10px 46px 62px -24px; /* off the moon and the ridge */
     -webkit-backdrop-filter: blur(5px);
     backdrop-filter: blur(5px);
@@ -402,7 +402,7 @@
     height: 300px;
     background: linear-gradient(#3f9aee calc(100% - 110px), transparent);
   }
-  .dark .auth-stand::after {
+  .dark .auth-stand:not(:where(.dark .light *))::after {
     display: none;
   }
   .auth-card .cl-card {

@@ -42,7 +42,7 @@ main:has(.land-scene[data-hour="dawn"]) .watch {
 main:has(.land-scene[data-hour="dusk"]) .watch {
   --ink: #1d1a42;
 }
-.dark .watch {
+.dark .watch:not(:where(.dark .light *)) {
   --ink: #050a18;
   color: #dce8ff;
 }
@@ -93,7 +93,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   font-size: 14px;
   word-spacing: 0.8px;
 }
-.dark .run-window {
+.dark .run-window:not(:where(.dark .light *)) {
   background: #14203f;
 }
 .run-bar {
@@ -274,7 +274,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   background: #e9edff;
   color: #1a1c4b;
 }
-.dark .habit {
+.dark .habit:not(:where(.dark .light *)) {
   background: #1c2150;
   color: #e9edff;
 }
@@ -553,7 +553,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   order: var(--lit-order, 0);
   background: var(--card);
   box-shadow: var(--elevation-card);
-  .dark & {
+  .dark &:not(:where(.dark .light *)) {
     background: var(--accent);
   }
   .yours-name,

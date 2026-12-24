@@ -1,6 +1,7 @@
 /* The landing hero: a real headline and the real prompt box standing in one drawn landscape.
    Every screen shape has its own drawing (public/landing), and all positions below are dots of
-   that drawing: --k is the width of one dot. Unlayered, so it wins over utility classes. */
+   that drawing: --k is the width of one dot. Unlayered, so it wins over utility classes.
+   `:not(:where(.dark .light *))`: the nearest theme wins, as in globals.css, so a dark app keeps a light landing page. */
 .land {
   container-type: inline-size;
 }
@@ -31,7 +32,7 @@
   --card: #fffbfc;
   --ring: #6a52a8;
 }
-.dark .land-scene {
+.dark .land-scene:not(:where(.dark .light *)) {
   --ink: #050a18;
   --chip: #2b4a80;
   --edge: #92afe6;
@@ -43,10 +44,10 @@
 
 /* Lazy pictures that are not displayed are never fetched, so only the shown theme's drawing loads. */
 .land-scene picture[data-theme="dark"],
-.dark .land-scene picture[data-theme="light"] {
+.dark .land-scene picture[data-theme="light"]:not(:where(.dark .light *)) {
   display: none;
 }
-.dark .land-scene picture[data-theme="dark"] {
+.dark .land-scene picture[data-theme="dark"]:not(:where(.dark .light *)) {
   display: inline;
 }
 .land-scene canvas,
@@ -122,7 +123,7 @@
   box-shadow: none;
 }
 /* At night the box is nearly as dark as the hill behind it. */
-.dark .land-composer .composer-window {
+.dark .land-composer .composer-window:not(:where(.dark .light *)) {
   box-shadow: 0 0 0 1px var(--edge);
 }
 .land-composer .composer-window:has(textarea:focus) {
