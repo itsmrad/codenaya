@@ -148,17 +148,19 @@ export const getActiveRun = query({
   },
 });
 
-/** Whether a run is going, and whether the first build is pending, for the IDE shell. Steps don't change it. */
+/** Whether a run is going and is a bot's, and whether the first build is pending, for the IDE shell. Steps don't change it. */
 export const getRunState = query({
   args: {
     projectId: v.id("projects"),
   },
-  returns: v.object({ isRunning: v.boolean(), firstBuild: v.boolean() }),
+  returns: v.object({ isRunning: v.boolean(), byBot: v.boolean(), firstBuild: v.boolean() }),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
     const project = await getOwnedProject(ctx, args.projectId, identity.subject);
+    const run = await runningAgent(ctx, project._id);
     return {
-      isRunning: (await runningAgent(ctx, project._id)) !== null,
+      isRunning: run !== null,
+      byBot: run !== null && (await ctx.db.get("conversations", run.conversationId))?.botId !== undefined,
       firstBuild: project.firstBuildPending === true,
     };
   },
