@@ -15,6 +15,7 @@ import {
 import { clearAllChatDrafts } from "../store/clear-chat-drafts";
 import { createFakeIndexedDb } from "../store/fake-indexed-db";
 import { STOP_GRACE_MS } from "../run-cancel";
+import { setModel } from "../hooks/use-agent-model";
 import { useChatStore } from "../store/use-chat-store";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import type { ChatGoal } from "../hooks/use-chat-goal";
@@ -39,8 +40,10 @@ const chat = vi.hoisted(() => {
     botChat: null as null | { _id: string; title: string; botId: string },
     renders: 0,
     task: "",
+    /** The finished replies that were the latest one at some point. */
+    latest: new Set<string>(),
     /** What the last reply was given. */
-    reply: null as { onRetry: () => Promise<boolean>; onSuggestion: (line: string) => void } | null,
+    reply: null as { onRetry: () => Promise<boolean>; onRerun?: () => void; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -65,9 +68,12 @@ vi.mock("./chat-message", () => {
     chat.renders += 1;
     return null;
   };
-  const AssistantMessage = ({ added, isLast, ...reply }: { added?: { id: string; node: unknown }[]; isLast: boolean } & NonNullable<typeof chat.reply>) => {
+  const AssistantMessage = ({ added, isLast, message, ...reply }: {
+    added?: { id: string; node: unknown }[]; isLast: boolean; message: { _id: string; status: string };
+  } & NonNullable<typeof chat.reply>) => {
     chat.renders += 1;
     if (isLast) chat.reply = reply;
+    if (isLast && message.status === "completed") chat.latest.add(message._id);
     return added ? createElement("div", { "data-added": added.map(({ id }) => id).join() }) : null;
   };
   return { UserMessage: Message, AssistantMessage };
@@ -1250,6 +1256,79 @@ describe("during a run", () => {
     expect(host.querySelector("[data-added=s1]")).toBeTruthy();
   });
 
+  describe("with a question asked beside it (ADR 0024)", () => {
+    const question = { ...history[0], _id: "q", content: "Why?", aside: true };
+    const answer = (status: string) => ({ ...history[1], _id: "answer", content: "", mode: "plan", aside: true, status });
+    const stops = () => post.mock.calls.filter(([request]) => String(request.url).includes("/api/messages/cancel"));
+
+    it("sends it as picked and shows it in the chat, not as waiting", async () => {
+      await startRun();
+      const choose = async (name: string) => {
+        await act(async () => { button("When to send during a run")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+        await act(async () => document.querySelector<HTMLElement>(`[role=menuitemradio][aria-label="${name}"]`)!.click());
+      };
+      await choose("Ask now");
+      expect(button("Ask now")!.textContent).toBe("Ask");
+      let release!: () => void;
+      post.mockImplementation(() => new Promise((resolve) => { release = () => resolve(json({ success: true })); }));
+      await type("why is it slow?");
+      await pressEnter();
+      expect((await sentBody()).delivery).toBe("aside");
+      expect(host.querySelector("[aria-label='Waiting messages']")).toBeNull();
+      await act(async () => release());
+      await settle();
+      // The choice is remembered beyond this test.
+      await choose("After this");
+    });
+
+    it("puts the text back with the reason when one is being answered", async () => {
+      await startRun();
+      post.mockImplementation(async () => json({ error: "An answer is already being written.", code: "already_answering" }, { status: 409 }));
+      await type("and why?");
+      await pressEnter();
+      await settle();
+      expect(textarea().value).toBe("and why?");
+      expect(host.querySelector("[role=alert]")!.textContent).toContain("already being written");
+    });
+
+    it("keeps the run's own state while an answer is open or done", async () => {
+      await startRun();
+      const run = chat.messages.at(-1)!;
+      for (const status of ["processing", "completed"]) {
+        chat.messages = [...history, run, question, answer(status)];
+        await render();
+        expect(button("Stop")).toBeTruthy();
+        expect(button("When to send during a run")).toBeTruthy();
+      }
+    });
+
+    it("can stop an answer that outlives the run, while a message is sent as usual", async () => {
+      await startRun();
+      const done = { ...chat.messages.at(-1)!, content: "Built it.", status: "completed" };
+      chat.messages = [...history, done, question, answer("processing")];
+      await render();
+      expect(button("When to send during a run")).toBeNull();
+      expect(button("Send")).toBeTruthy();
+      expect(button("Stop")).toBeTruthy();
+      // Its Retry and next steps stay in reach.
+      expect(chat.latest).toContain("run");
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+      await act(async () => button("Stop")!.click());
+      await settle();
+      expect(stops()).toHaveLength(1);
+      vi.mocked(Date.now).mockRestore();
+    });
+
+    it("asks a failed one again beside the run", async () => {
+      await startRun();
+      chat.messages = [...chat.messages, question, answer("completed")];
+      await render();
+      await act(async () => chat.reply!.onRetry());
+      await settle();
+      expect(await sentBody()).toMatchObject({ message: "Why?", mode: "plan", delivery: "aside" });
+    });
+  });
+
   it("puts a message back in the box when too many wait", async () => {
     await startRun();
     post.mockImplementation(async () => json({ error: "10 messages are already waiting.", code: "queue_full" }, { status: 409 }));
@@ -1349,6 +1428,52 @@ it("does not draw the messages again when a file is opened", async () => {
   const before = chat.renders;
   await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));
   expect(chat.renders).toBe(before);
+});
+
+describe("running the last request again", () => {
+  const runAgain = () => [...document.querySelectorAll("button")].find(({ textContent }) => textContent === "Run again");
+
+  it("sends it with what it replaces, and leaves the draft alone", async () => {
+    await type("not yet");
+    await act(async () => chat.reply!.onRerun!());
+    await act(async () => runAgain()!.click());
+    await settle();
+    expect(await sentBody()).toMatchObject({
+      message: "message 198", replace: { messageId: "m198", checkpointId: null, lastSeenId: "m199" },
+    });
+    expect(runAgain()).toBeUndefined();
+    expect(textarea().value).toBe("not yet");
+  });
+
+  it("keeps the window open and says why when the server refuses", async () => {
+    post.mockImplementation(async () => json({ error: "The chat changed.", code: "rerun_changed" }, { status: 409 }));
+    await act(async () => chat.reply!.onRerun!());
+    await act(async () => runAgain()!.click());
+    await settle();
+    expect(toast.error).toHaveBeenCalledWith("The chat changed.");
+    expect(runAgain()!.disabled).toBe(false);
+  });
+
+  it("keeps the run's own model for a Continue message on Auto", async () => {
+    const modelId = "anthropic/claude-sonnet-5.6";
+    await act(async () => setModel({ modelId: "auto" }));
+    const sent = async (content: string) => {
+      chat.messages = [...history.slice(0, -2), { ...history[198], content }, { ...history[199], runModel: { modelId, label: "Sonnet" } }];
+      await render();
+      post.mockClear();
+      await act(async () => chat.reply!.onRerun!());
+      await act(async () => runAgain()!.click());
+      await settle();
+      return (await sentBody()).model;
+    };
+    expect(await sent("Continue where you stopped.")).toEqual({ modelId });
+    expect(await sent("Make it blue")).toEqual({ modelId: "auto" });
+  });
+
+  it("is not offered during a run", async () => {
+    await startRun();
+    expect(chat.reply?.onRerun).toBeUndefined();
+  });
 });
 
 describe("the waiting messages", () => {

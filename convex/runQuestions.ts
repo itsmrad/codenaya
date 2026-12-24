@@ -76,6 +76,12 @@ export const create = mutation({
       ownerId: project.ownerId,
       status: "pending",
     });
+    // A goal's next round is a new run, and this row is gone by then.
+    const goal = asked.envVarName && message.goalId ? await ctx.db.get("chatGoals", message.goalId) : null;
+    if (goal && asked.envVarName) {
+      const askedEnvVars = [...new Set([...(goal.askedEnvVars ?? []), asked.envVarName])];
+      await ctx.db.patch("chatGoals", goal._id, { askedEnvVars });
+    }
     await recordAlive(ctx, message);
     await scheduleAlert(ctx, message.projectId, "needsYou", asked.expiresAt);
     return null;

@@ -32,11 +32,13 @@ const paramsSchema = z.object({
  * Make one per execution of the function body: what was asked is rebuilt on
  * every replay, as the tool calls run again in order.
  */
-export const createRequestEnvVarTool = ({ projectId, messageId, internalKey, gate }: {
+export const createRequestEnvVarTool = ({ projectId, messageId, internalKey, gate, askedBefore = [] }: {
   projectId: Id<"projects">;
   messageId: Id<"messages">;
   internalKey: string;
   gate: Pick<ReturnType<typeof createInferenceGate>, "steps" | "addSteps">;
+  /** Names that earlier rounds of the run's goal asked for. */
+  askedBefore?: string[];
 }) => {
   const waitForAnswer = createWaitForAnswer({ internalKey, messageId });
   const asked = new Set<string>();
@@ -76,6 +78,7 @@ export const createRequestEnvVarTool = ({ projectId, messageId, internalKey, gat
         return rows.some(({ key }) => key === name);
       });
       if (isSet) return `${name} is already set in this project. If its value is wrong, tell the user to change it in the Environment Variables panel.`;
+      if (askedBefore.includes(name)) return `Not asked: an earlier round of this goal already asked for ${name}. ${TELL_USER}`;
 
       asked.add(name);
       const outcome = await waitForAnswer(step, {

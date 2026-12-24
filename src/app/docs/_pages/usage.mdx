@@ -1,3 +1,4 @@
+import { MAX_QUEUED_MESSAGES } from "@/features/conversations/message-queue";
 import { MAX_PUBLIC_PREVIEWS } from "@/features/share/preview-policy";
 import { MAX_LIVE_SANDBOXES } from "@/features/sandbox-preview/server/project-sandbox";
 
@@ -28,13 +29,13 @@ Your projects stay open. You can edit, preview, export and share them without cr
 | Cloud previews at the same time | {MAX_LIVE_SANDBOXES} |
 | One cloud preview | 1 hour, then restart it |
 | Shared apps running at the same time | {MAX_PUBLIC_PREVIEWS} per owner |
-| Waiting messages in a conversation | 10 |
+| Waiting messages in a conversation | {MAX_QUEUED_MESSAGES} |
 
 If you are too fast, the message says how long to wait. Your own key does not change these limits.
 
 ## Limits of a single run
 
-A run ends by itself when it has done very many steps or used a lot of a model. That protects your credits from an agent that goes in circles. The reply says so, and what was written stays in your files. Write "continue", or split the task into smaller messages.
+A run ends by itself when it has done very many steps or used a lot of a model. That protects your credits from an agent that goes in circles. The card under its reply says so, and what was written stays in your files. Press **Continue**, or split the task into smaller messages.
 
 ## Set your own limit for a run
 

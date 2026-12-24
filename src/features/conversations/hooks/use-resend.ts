@@ -31,13 +31,30 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
   const platform = usePlatformModelsOrCatalog();
   const { usage, neededFor } = useStartCredits();
 
-  const promptOf = (reply: ChatMessage) =>
-    messages?.slice(0, messages.indexOf(reply)).findLast((m) => m.role === "user");
+  /** `forgotten`: the agent no longer knows what it would continue, so the request before that. */
+  const promptOf = (reply: ChatMessage, forgotten = false) =>
+    messages?.slice(0, messages.indexOf(reply))
+      .findLast((m) => m.role === "user" && !(forgotten && m.content === CONTINUE_MESSAGE));
 
   /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = async (reply: ChatMessage, model?: AgentModelChoice) => {
-    const prompt = promptOf(reply);
+  const resend = async (reply: ChatMessage, model?: AgentModelChoice, forgotten?: boolean) => {
+    const prompt = promptOf(reply, forgotten);
     return prompt ? await resendPrompt(prompt, reply.mode, model) : false;
+  };
+
+  /**
+   * The model a reply's run had, for a "Continue" on Auto, which goes by the words:
+   * these say nothing about the work. Undefined leaves it to the picker.
+   */
+  const keptModel = (reply: Pick<ChatMessage, "runModel">): AgentModelChoice | undefined => {
+    const { modelId, keyId } = reply.runModel ?? {};
+    const keep =
+      agentModel.modelId === AUTO_MODEL_ID &&
+      !keyId &&
+      platform.models.some((m) => m.id === modelId) &&
+      // With too little left for it, Auto may still find a cheaper one.
+      (!usage || usage.left >= neededFor(modelId));
+    return keep && modelId ? { modelId } : undefined;
   };
 
   /**
@@ -48,18 +65,10 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
   const onContinue = async (reply: ChatMessage) => {
     const prompt = promptOf(reply);
     if (!prompt) return false;
-    // Auto goes by the words, and these say nothing about the work: keep the model it picked before.
-    const { modelId, keyId } = reply.runModel ?? {};
-    const keep =
-      agentModel.modelId === AUTO_MODEL_ID &&
-      !keyId &&
-      platform.models.some((m) => m.id === modelId) &&
-      // With too little left for it, Auto may still find a cheaper one.
-      (!usage || usage.left >= neededFor(modelId));
     return await resendPrompt(
       { ...prompt, content: CONTINUE_MESSAGE },
       reply.mode === SWARM_MODE ? undefined : reply.mode,
-      keep && modelId ? { modelId } : undefined,
+      keptModel(reply),
     );
   };
 
@@ -99,5 +108,5 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
     };
   };
 
-  return { onRetry: (reply: ChatMessage) => resend(reply), onContinue, creditsFor, stuckRetry };
+  return { onRetry: (reply: ChatMessage, forgotten?: boolean) => resend(reply, undefined, forgotten), onContinue, keptModel, creditsFor, stuckRetry };
 };

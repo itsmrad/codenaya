@@ -55,7 +55,7 @@ const ROWS: Record<RunEnding | "stopped", EndingRow> = {
   cut_off: { text: "The answer got too long for the model and was cut off.", action: CONTINUE },
   credits: { action: { kind: "link", label: "Get credits", href: BILLING_SETTINGS_URL, billing: true } },
   // The reply says which limit, and where to change it.
-  run_limit: { action: { kind: "send", label: "Continue", message: "Continue where you stopped." } },
+  run_limit: { action: CONTINUE },
   account: { action: { kind: "link", label: "Open billing", href: BILLING_SETTINGS_URL, billing: true } },
   key: { action: { kind: "link", label: "Open AI providers", href: AI_PROVIDERS_SETTINGS_URL } },
   refused: { action: { kind: "model", label: "Pick another model" } },
@@ -89,18 +89,21 @@ const KEY_LINK = / Update it in \[[^\]]*\]\([^)]*\) and try again\./;
  * What the card says and does under this reply, and what is left of the reply's
  * `content`, so nothing is said twice. Null for a run that finished, still goes
  * on, went in circles (it has its own card), or that no button can help.
+ * `forgotten`: the agent's memory was cleared after this run, so it can't go on
+ * from it, and gets the request again.
  */
 export const endingCard = (
   message: Pick<Doc<"messages">, "status" | "content" | "stuck" | "ending" | "steps">,
   content = message.content,
   credits?: RunCredits,
+  forgotten = false,
 ) => {
   if (message.status === "processing" || message.stuck) return null;
   const ending = endingOf(message) ?? (message.status === "cancelled" ? "stopped" : undefined);
   if (!ending || (ending === "build_unverified" && message.content.endsWith(BUILD_NOT_BUILT_NOTE))) return null;
   const { text, replacesBuildNote, needsProgress, action: usual } = ROWS[ending];
   const progress = progressOfReply(message);
-  const action = needsProgress && !progress ? TRY_AGAIN : usual;
+  const action = (needsProgress && !progress) || (forgotten && usual.label === CONTINUE.label) ? TRY_AGAIN : usual;
   const done = progress && progressSummary(progress);
   if (text) return { text, done, rest: replacesBuildNote ? content.replace(BUILD_NOTE, "") : content, action };
   const { reason, rest } = splitReason(content);
@@ -111,7 +114,7 @@ export const endingCard = (
         : "You didn't have enough credits for this run. You can start it now.",
       done,
       rest,
-      action: progress ? CONTINUE : TRY_AGAIN,
+      action: progress && !forgotten ? CONTINUE : TRY_AGAIN,
     };
   }
   if (reason === OUT_OF_CREDITS_REPLY && credits?.resetsAt) {

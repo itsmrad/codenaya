@@ -11,12 +11,51 @@ During a run **Send** becomes **Queue**: your message waits for its turn. To cho
 | --- | --- |
 | **After this** | The message waits and starts its own run when this one is done. This is the default. |
 | **Add to this work** | The agent reads it at its next step. Use it to correct something while it happens. |
+| **Ask now** | You get an answer right away while the run goes on. |
 
-Your choice stays for the next messages. With **Add to this work** the button says **Add**.
+Your choice stays for the next messages. With **Add to this work** the button says **Add**, with **Ask now** it says **Ask**.
 
 Waiting messages are listed above the box. You can edit, remove or reorder them, or press **Combine into one**. A conversation holds up to {MAX_QUEUED_MESSAGES}.
 
 If a run is stopped, fails or reaches a limit, the queue pauses, so nothing builds on a broken result. Press **Send now** to go on.
+
+## Ask while the agent works
+
+With **Ask now** a second agent reads your files as they are at that moment and answers below. It can't change anything, so the run is not disturbed. To have something changed, use one of the other two choices.
+
+You can ask one question at a time, and an answer uses credits like any other message. If agents already work in two of your projects, the answer waits until one of them is done. **Stop** ends the run and an open answer together.
+
+## Stop a run
+
+Press **Stop**, or press <Keys combo="esc" /> twice in the chat. Files that were already written stay as they are.
+
+To drop those changes as well, press **Stop & undo**. It stops the run and puts your files back to how they were before it.
+
+## Continue a run that ended early
+
+If a run was stopped, failed on the way or reached its step limit, a card under its reply says why, and what was done so far. Press **Continue** to start a new run that knows which files were changed, which services were called and how the last build check went, so it does only what is missing. Pictures from your request go along again.
+
+Nothing starts until you press it, and the new run uses credits like any other. If the run had not changed anything yet, the button is **Try again**, which sends your request once more.
+
+## Try again
+
+- **Retry** under the latest reply sends the same message once more. **Try again with another model** first puts the files back.
+- **Edit and run again** under one of your messages [replaces it and everything after it](/docs/checkpoints#change-a-request-and-run-it-again).
+- To change direction, write a new message. The agent remembers the conversation.
+
+## When it seems slow
+
+The first step of a new app can take a minute or two. After two quiet minutes the chat says that it is taking longer than usual. You can wait, or stop and try again. If a run makes no progress for 20 minutes, Codenaya ends it.
+
+**Reconnecting…** means that your browser lost the connection. The run goes on without you, and also when you close the tab.
+
+## When the agent gets stuck
+
+If the same error comes back again and again, the run ends with **The agent got stuck** and three ways on:
+
+- **Retry on** another model
+- **Diagnose in Ask / Plan mode**, which looks for the cause without changing files
+- **Restore to before this run**
 
 ## Work until a goal is reached
 
@@ -34,63 +73,32 @@ The step that reaches the credit limit still finishes, so the total can be sligh
 
 You can write during a goal: your message goes first, and the goal goes on after it. A project works on one goal at a time, always in Build mode.
 
-## Stop a run
-
-Press **Stop**, or press <Keys combo="esc" /> twice in the chat. Files that were already written stay as they are.
-
-To drop those changes as well, press **Stop & undo**. It stops the run and puts your files back to how they were before it.
-
 ## Be told later
 
 Ask for it in your own words, such as "tell me when the site is online" or "tell me when the checks on GitHub are done". The agent then waits after its run has ended and reports once, above the message box. It can wait for a publish that is under way and for GitHub's checks of the last commit sent there.
 
 Waiting uses no credits and lasts an hour, or as long as you say, up to a day. Press **Stop waiting** to end it.
 
-## Try again
+## Know when it is done
 
-- **Retry** under the latest reply sends the same message once more.
-- To change direction, write a new message. The agent remembers the conversation.
-
-## Continue a run that ended early
-
-If a run was stopped, failed on the way or reached its step limit, a card under its reply says why, and what was done so far. Press **Continue** to start a new run that knows which files were changed, which services were called and how the last build check went, so it does only what is missing. Pictures from your request go along again.
-
-Nothing starts until you press it, and the new run uses credits like any other. If the run had not changed anything yet, the button is **Try again**, which sends your request once more.
+Turn on **Completion sound** or **Browser notification** under **Settings**, **Appearance**. They tell you when a build is finished or when the agent needs your answer, while the tab is in the background. To hear about it when no tab is open, turn on [Alerts on this device](/docs/settings#alerts-when-codenaya-is-closed). All of them are off at first.
 
 ## Go back to an earlier request
 
 In a long chat, use the two arrows at the bottom right of the messages. The upper one goes to the request above, the lower one to the next request. The chat stays where you jumped to while the agent works on. To follow the work again, press the arrow in the middle, or scroll to the end.
 
-## Hide technical steps
-
-Press **Hide technical steps** at the top of the chat to see only your requests, the answers and real problems. On a phone it is in the project menu. Finished steps and file names go away; what the agent does now, errors, questions and approvals always show. Press it again to bring the steps back. This browser remembers your choice for all your projects.
-
 ## Find something in a chat
 
 Press the magnifier at the bottom right of the messages, or <Keys combo="mod+f" /> in the chat, and type a word. **Enter** goes to the next place, **Shift+Enter** to the one before, and **Esc** closes the search. It looks through your messages and the agent's answers, not through folded steps, and only through the messages the chat has loaded.
 
-## Charts in an answer
+## Hide technical steps
 
-Ask a question about numbers, such as "Show the monthly costs as a chart". The agent can answer with a bar chart, a line chart or a pie. Point at a part to read its exact value. Screen readers get the same numbers as a table. The numbers come from the agent, so check them before you rely on them.
+Press **Hide technical steps** at the top of the chat to see only your requests, the answers and real problems. On a phone it is in the project menu. Finished steps and file names go away; what the agent does now, errors, questions and approvals always show. Press it again to bring the steps back. This browser remembers your choice for all your projects.
 
 ## Quote a part of an answer
 
 Select the part with the mouse, or by a long press on a phone, and press **Quote**. It goes into the message box, and you write your question or change below it.
 
-## When it seems slow
+## Charts in an answer
 
-The first step of a new app can take a minute or two. After two quiet minutes the chat says that it is taking longer than usual. You can wait, or stop and try again. If a run makes no progress for 20 minutes, Codenaya ends it.
-
-**Reconnecting…** means that your browser lost the connection. The run goes on without you, and also when you close the tab.
-
-## When the agent gets stuck
-
-If the same error comes back again and again, the run ends with **The agent got stuck** and three ways on:
-
-- **Retry on** another model
-- **Diagnose in Ask / Plan mode**, which looks for the cause without changing files
-- **Restore to before this run**
-
-## Know when it is done
-
-Turn on **Completion sound** or **Browser notification** under **Settings**, **Appearance**. They tell you when a build is finished or when the agent needs your answer, while the tab is in the background. Both are off at first.
+Ask a question about numbers, such as "Show the monthly costs as a chart". The agent can answer with a bar chart, a line chart or a pie. Point at a part to read its exact value. Screen readers get the same numbers as a table. The numbers come from the agent, so check them before you rely on them.
