@@ -23,8 +23,9 @@ export const quietPage: DesignKit = {
   code: `// src/components/page-list.tsx
 type Page = { id: string; title: string; text: string; when: string; notes: { id: string; words: string; note: string }[] };
 export function PageList({ pages, picked, onPick, onNew }: { pages: Page[]; picked: string; onPick: (id: string) => void; onNew: () => void }) {
-  const [open, setOpen] = useState(() => innerWidth >= 768 && localStorage.getItem("pages") !== "closed");
-  useEffect(() => localStorage.setItem("pages", open ? "open" : "closed"), [open]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(innerWidth >= 768 && localStorage.getItem("pages") !== "closed"), []);
+  const toggle = () => { localStorage.setItem("pages", open ? "closed" : "open"); setOpen(!open); };
   const row = "flex h-11 w-full shrink-0 items-center gap-3 rounded-[10px] px-3 font-semibold whitespace-nowrap hover:bg-secondary";
   return (
     <aside className={cn("flex min-h-0 shrink-0 flex-col bg-card max-md:fixed max-md:z-20", open ? "w-[290px] p-3 max-md:inset-y-0 max-md:left-0" : "p-1 max-md:bottom-3 max-md:left-3 max-md:rounded-[14px] md:w-[68px] md:p-3")}>
@@ -32,7 +33,7 @@ export function PageList({ pages, picked, onPick, onNew }: { pages: Page[]; pick
       <nav aria-label="Pages" className={cn("mt-2.5 flex-1 overflow-y-auto", !open && "invisible max-md:hidden")}>
         {pages.map(({ id, title, when }) => <button key={id} aria-current={id === picked} onClick={() => { onPick(id); if (innerWidth < 768) setOpen(false); }} className="mb-0.5 block w-full rounded-[10px] px-3 py-2.5 text-left hover:bg-secondary aria-[current=true]:bg-background"><b className="block truncate font-display text-[19px] leading-tight font-medium">{title || "No title yet"}</b><span className="text-[15px] text-muted-foreground">{when}</span></button>)}
       </nav>
-      <button onClick={() => setOpen(!open)} aria-expanded={open} className={row}><PanelLeft className="size-5 shrink-0" /><span className={open ? "" : "sr-only"}>{open ? "Hide the list" : "Show the list"}</span></button>
+      <button onClick={toggle} aria-expanded={open} className={row}><PanelLeft className="size-5 shrink-0" /><span className={open ? "" : "sr-only"}>{open ? "Hide the list" : "Show the list"}</span></button>
     </aside>
   );
 }

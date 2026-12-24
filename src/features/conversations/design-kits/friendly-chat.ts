@@ -12,7 +12,6 @@ export const friendlyChat: DesignKit = {
   fonts: { heading: ["Onest", [400, 500, 600, 700]] },
   radius: "1.125rem",
   rules: [
-    "Page: h-dvh, the list 348px and foldable to 92px by a full row at its very bottom. On phones either the list or one thread.",
     "Bubbles are rounded-[20px] with one 6px corner at the speaker's side, max 560px. Yours are bg-field-1, the others' bg-secondary.",
     "If someone waits for an answer, one quiet strip on top says who and what.",
     "Faces are photos or initials, never drawn. An assistant answers in plain text without a bubble (plain).",
@@ -33,8 +32,9 @@ export function Face({ name, src, className }: { name: string; src?: string; cla
 // src/components/chat-frame.tsx: open only matters on phones
 type Chat = { id: string; name: string; last: string; when: string; unread: number; src?: string };
 export function ChatFrame({ title, chats, picked, open, onPick, theme, children }: { title: string; chats: Chat[]; picked: string; open: boolean; onPick: (id: string) => void; theme: ReactNode; children: ReactNode }) {
-  const [slim, setSlim] = useState(() => localStorage.getItem("list") === "slim");
-  useEffect(() => localStorage.setItem("list", slim ? "slim" : "wide"), [slim]);
+  const [slim, setSlim] = useState(false);
+  useEffect(() => setSlim(localStorage.getItem("list") === "slim"), []);
+  const fold = () => { localStorage.setItem("list", slim ? "wide" : "slim"); setSlim(!slim); };
   return (
     <div className={cn("grid h-dvh grid-cols-1 overflow-hidden", slim ? "md:grid-cols-[92px_minmax(0,1fr)]" : "md:grid-cols-[348px_minmax(0,1fr)]")}>
       <aside className={cn("flex min-h-0 min-w-0 flex-col bg-card px-3.5 pt-5 pb-3", open && "max-md:hidden")}>
@@ -53,7 +53,7 @@ export function ChatFrame({ title, chats, picked, open, onPick, theme, children 
         </nav>
         <div className="mt-2 border-t border-border pt-2">
           {theme}
-          <button onClick={() => setSlim(!slim)} aria-expanded={!slim} className={cn("flex h-11 w-full items-center gap-3.5 rounded-[14px] px-3 font-medium hover:bg-secondary max-md:hidden", slim && "justify-center")}><PanelLeft className="size-5 shrink-0" /><span className={slim ? "sr-only" : ""}>Fold the list</span></button>
+          <button onClick={fold} aria-expanded={!slim} className={cn("flex h-11 w-full items-center gap-3.5 rounded-[14px] px-3 font-medium hover:bg-secondary max-md:hidden", slim && "justify-center")}><PanelLeft className="size-5 shrink-0" /><span className={slim ? "sr-only" : ""}>Fold the list</span></button>
         </div>
       </aside>
       <main className={cn("flex min-h-0 min-w-0 flex-col", !open && "max-md:hidden")}>{children}</main>

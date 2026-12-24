@@ -14,8 +14,8 @@ export const retroDial: DesignKit = {
   rules: [
     "The dial is the first thing on the screen and at most 860px wide; play and the two jumps sit in its half circle; jumps fit the length, 5 seconds for a short timer.",
     "Chango only for the app's name, title and list headings, from 18px up. All else is Rethink Sans, 18px.",
-    "Sound is real: give usePlayer the file's address. Without a file it runs as a clock: right for a timer; for a show, say on the page that it cannot be heard yet.",
-    "No cards: lists are rows with 2px lines at the right (350px), under the player on phones. A list of what comes next has the same rows, with a 62px rounded-2xl cover, or a flat field square with one letter, in place of the dot.",
+    "Sound is real: give usePlayer the file's address. For a show without one, say on the page that it cannot be heard yet.",
+    "No cards: lists are rows with 2px lines at the right (350px), under the player on phones. A list of what is next: the same rows with a 62px rounded-2xl cover, or a flat square with one letter, for the dot.",
     "Vary: what the dial measures (an episode, a side of a record, minutes of tea), its sections, extra controls such as a sleep timer that works.",
   ],
   sample: { about: "a radio show about far places", topic: /\b(?:radio|podcast)/i, names: [] },

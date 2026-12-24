@@ -1,13 +1,18 @@
 import { existsSync, statSync } from "node:fs";
 
+import { ArrowUp, ChevronRight, Moon, PanelLeft, Plus, Sun } from "lucide-react";
+import { createElement, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
+import * as jsxRuntime from "react/jsx-runtime";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio as contrast } from "@/features/projects/theme";
+import { cn } from "@/lib/utils";
 
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
 import { DESIGN_KITS, designKitNote, designKitSection, isDesignKit, kitTheme, kitTokens, kitsByFit, pickDesignKit, type DesignKitName } from "./index";
-import type { DesignKit } from "./kit";
+import { SIDEBAR, THEME_SWITCH, type DesignKit } from "./kit";
 import { KIT_NAMES, isPickableKit, kitPicture } from "./names";
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
@@ -15,7 +20,35 @@ const SEEDS = Array.from({ length: 40 }, (_, index) => `project${index}`);
 /** Every kit the words can lead to, over many projects. */
 const picks = (words: string) => new Set(SEEDS.map((seed) => pickDesignKit(words, seed)));
 
+/** The kit's components, run as a server would: no window, no document. */
+const load = (code: string) => {
+  const js = ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const NavLink = ({ to, className, children }: { to: string; className: (state: { isActive: boolean }) => string; children: ReactNode }) => createElement("a", { href: to, className: className({ isActive: true }) }, children);
+  const scope = { useEffect, useRef, useState, cn, NavLink, ArrowUp, ChevronRight, Moon, PanelLeft, Plus, Sun };
+  const parts: Record<string, ComponentType<Record<string, unknown>>> = {};
+  new Function("exports", "require", ...Object.keys(scope), js)(parts, () => jsxRuntime, ...Object.values(scope));
+  return parts;
+};
+
+/** Places that read the browser while the page renders: not in an effect, a handler or a function a handler calls. */
+const browserReads = (code: string) => {
+  const source = ts.createSourceFile("kit.tsx", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node, later: boolean): void => {
+    if (ts.isIdentifier(node) && /^(?:localStorage|sessionStorage|innerWidth|matchMedia|window|document)$/.test(node.text) && !later) found.push(node.parent.getText());
+    const { parent } = node;
+    const runsLater = ts.isArrowFunction(node) && (ts.isVariableDeclaration(parent) || ts.isJsxExpression(parent) || (ts.isCallExpression(parent) && parent.expression.getText() === "useEffect"));
+    ts.forEachChild(node, (child) => visit(child, later || runsLater));
+  };
+  visit(source, false);
+  return found;
+};
+
 describe.each(KITS)("%s", (name, kit) => {
+  it("reads the browser only in effects and handlers", () => {
+    expect(browserReads(`${kit.code}\n${THEME_SWITCH}`)).toEqual([]);
+  });
+
   it("is code that parses, with nothing we ban", () => {
     const { diagnostics } = ts.transpileModule(kit.code, { fileName: "kit.tsx", reportDiagnostics: true, compilerOptions: { jsx: ts.JsxEmit.ReactJSX } });
     expect(diagnostics?.map(({ messageText }) => messageText)).toEqual([]);
@@ -171,6 +204,24 @@ describe("the kit a new app gets", () => {
       expect(designKitSection(name, "a")).toBe(designKitSection(name, "a"));
       expect(designKitNote(name, "a")).toContain(kitTheme(kit, "a").light[4]);
     }
+  });
+
+  it("renders on a server, for starters that do that first", () => {
+    expect(typeof window).toBe("undefined");
+    expect(browserReads('const a = useState(() => localStorage.getItem("x"));')).toHaveLength(1);
+    const { ThemeSwitch } = load(THEME_SWITCH);
+    const { Sidebar } = load(SIDEBAR);
+    const { ChatFrame } = load(DESIGN_KITS["friendly-chat"].code);
+    const { PageList } = load(DESIGN_KITS["quiet-page"].code);
+    expect(renderToString(createElement(ThemeSwitch, { first: "system" }))).toContain("Switch to dark");
+    expect(renderToString(createElement(Sidebar, { name: "Orders", items: [{ to: "/", label: "Today", icon: Sun }] }))).toContain("Today");
+    expect(renderToString(createElement(ChatFrame, { title: "Chats", chats: [], picked: "", open: true, onPick: () => {}, theme: null }))).toContain("Chats");
+    expect(renderToString(createElement(PageList, { pages: [], picked: "", onPick: () => {}, onNew: () => {} }))).toContain("New page");
+  });
+
+  it("tells a Next.js project what to change", () => {
+    expect(designKitSection("retro-dial", "a")).toContain('"use client"');
+    for (const [name, { code }] of KITS) expect(designKitSection(name, "a").includes("project's own router")).toBe(code.includes("<NavLink"));
   });
 
   it("has one theme button in apps, and none on sites", () => {

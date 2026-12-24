@@ -32,8 +32,9 @@ export type DesignKit = {
 /** One icon button; a kit with a single look goes without. */
 export const THEME_SWITCH = `// src/components/theme-switch.tsx: in the header, the only switch
 export function ThemeSwitch({ first }: { first: "light" | "dark" | "system" }) {
-  const [dark, setDark] = useState(() => (localStorage.getItem("theme") ?? (first === "system" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : first)) === "dark");
-  useEffect(() => { document.documentElement.classList.toggle("dark", dark); localStorage.setItem("theme", dark ? "dark" : "light"); }, [dark]);
+  const [dark, setDark] = useState<boolean>();
+  useEffect(() => { const mode = localStorage.getItem("theme") ?? first; setDark(mode === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : mode === "dark"); }, [first]);
+  useEffect(() => { if (dark === undefined) return; document.documentElement.classList.toggle("dark", dark); localStorage.setItem("theme", dark ? "dark" : "light"); }, [dark]);
   const Icon = dark ? Sun : Moon;
   return <button aria-label={dark ? "Switch to light" : "Switch to dark"} onClick={() => setDark(!dark)} className="grid size-11 place-items-center rounded-full hover:bg-secondary"><Icon className="size-5" /></button>;
 }`;
@@ -53,7 +54,8 @@ export function SiteHeader({ name, links, action }: { name: string; links: { hre
 /** Sidebar that folds to icons and stays that way; for the kits with one. */
 export const SIDEBAR = `// src/components/sidebar.tsx
 export function Sidebar({ name, items }: { name: string; items: { to: string; label: string; icon: LucideIcon }[] }) {
-  const [open, setOpen] = useState(() => localStorage.getItem("sidebar") !== "closed");
+  const [open, setOpen] = useState(true);
+  useEffect(() => setOpen(localStorage.getItem("sidebar") !== "closed"), []);
   const toggle = () => { localStorage.setItem("sidebar", open ? "closed" : "open"); setOpen(!open); };
   return (
     <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col gap-1 bg-sidebar p-4 text-sidebar-foreground md:flex", open ? "w-60" : "w-20")}>
