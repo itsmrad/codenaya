@@ -8,6 +8,7 @@ import { GOAL_STOPS, MAX_GOAL_LENGTH, MAX_REMAINING_LENGTH } from "../src/featur
 import { MAX_QUEUED_MESSAGES } from "../src/features/conversations/message-queue";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { QUEUE_PAUSES, pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch } from "./projectCascade";
 import schema from "./schema";
 
@@ -521,5 +522,49 @@ test("goes with its project", async () => {
   await end(await startGoal());
   while (!(await t.run((ctx) => deleteProjectBatch(ctx, projectId))));
   expect(await goals()).toEqual([]);
+  expect(await waiting()).toEqual([]);
+});
+
+describe("deleting the chat", () => {
+  const remove = (subject = OWNER) =>
+    t.withIdentity({ subject }).mutation(api.conversations.removeMany, { projectId, ids: [chatId] });
+
+  test("deletes its goals, so the project can have another", async () => {
+    await end(await startGoal(), { outcome: "error" });
+    await end(await startGoal());
+    expect((await goals()).map(({ status }) => status)).toEqual(["stopped", "active"]);
+    await expect(remove("user_stranger")).rejects.toThrow("Unauthorized");
+    expect(await goals()).toHaveLength(2);
+
+    await remove();
+    expect(await waiting()).toEqual([]);
+    expect((await goals()).map(({ status }) => status)).toEqual(["stopped"]);
+    await startGoal({ conversationId: otherChatId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await goals()).toMatchObject([{ conversationId: otherChatId, status: "active" }]);
+  });
+
+  test("leaves another chat's goal alone", async () => {
+    await end(await startGoal({ conversationId: otherChatId }));
+    await remove();
+    expect(await goals()).toMatchObject([{ conversationId: otherChatId, status: "active" }]);
+    expect(await waiting()).toHaveLength(1);
+  });
+});
+
+test("a round that used up its steps goes on, and holds no message of the user back", async () => {
+  const first = await startGoal();
+  await send("Mine");
+  await end(first, { goalRound: wrote, ending: "step_limit" });
+  expect(await waiting()).toMatchObject([{ content: "Mine" }, { goalId: (await goal())._id }]);
+  expect((await waiting()).map(({ paused }) => paused)).toEqual([undefined, undefined]);
+  expect(await goal()).toMatchObject({ status: "active", round: 2 });
+});
+
+test("a goal that waits for an import stops when that import fails", async () => {
+  await t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "importing", updatedAt: Date.now() }));
+  expect(await send(TEXT, { goal: LIMITS })).toMatchObject({ state: "queued" });
+  await t.run((ctx) => pauseForFailedImport(ctx, projectId));
+  expect(await goal()).toMatchObject({ status: "stopped", endReason: QUEUE_PAUSES.importFailed });
   expect(await waiting()).toEqual([]);
 });
