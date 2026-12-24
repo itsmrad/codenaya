@@ -16,7 +16,7 @@ export const bookingBoard: DesignKit = {
     "Page: min-h-dvh, px-5 md:px-12, no cards and no white panels: lines and text stand straight on the colour. Small name on top, then the h1 at the left and seven days at the right.",
     "The h1 is clamp(40px,5.4vw,78px) font-semibold leading-[0.95] tracking-[-0.055em] and counts what is free on the picked day.",
     "A row is 104px in a 3px line with 18px corners: free hours are 30px round marks in the accent, taken ones a darker block with a name, your own the opposite of the ground. A picked mark grows.",
-    "The bar at the bottom is always there: before a choice it says how it works, after it the place, day, hour and price with one pill button, then that it is done and how to undo it.",
+    "The bar at the bottom is always there and runs from edge to edge, outside the page's padding: before a choice it says how it works, after it the place, day, hour and price with one pill button, then that it is done and how to undo it.",
     "On phones one place at a time, its hours in two columns, each with the time written out.",
     "Vary: the lines of the place (a court, a table plan, a chair, a boat), the shape of a free mark, hours or half hours.",
   ],
@@ -50,7 +50,7 @@ export function BookingBoard({ places, hours, taken, picked, onPick }: { places:
             {hours.map((hour) => {
               const who = taken[place + " " + hour], on = picked?.place === place && picked.hour === hour;
               const cell = "relative flex min-h-[58px] min-w-0 items-center justify-between gap-2 border-r-2 border-b-2 border-foreground/40 px-4 text-base max-md:even:border-r-0 md:flex-1 md:justify-center md:border-0 md:px-0 md:text-[15px]";
-              if (who) return <div key={hour} className={cell}><span className="text-[19px] font-semibold md:sr-only">{clock(hour)}</span><span className={cn("truncate font-semibold md:absolute md:inset-x-[5px] md:inset-y-[18px] md:grid md:place-items-center md:rounded-[9px]", who === "You" ? "max-md:underline md:bg-foreground md:text-background" : "md:bg-card")}>{who}</span></div>;
+              if (who) return <div key={hour} className={cell}><span className="text-[19px] font-semibold md:sr-only">{clock(hour)}</span><span className={cn("truncate font-semibold md:absolute md:inset-x-[5px] md:inset-y-[18px] md:grid md:place-items-center md:rounded-[9px] md:px-1 md:text-center md:leading-tight md:whitespace-normal", who === "You" ? "max-md:underline md:bg-foreground md:text-background" : "md:bg-card")}>{who}</span></div>;
               return <button key={hour} aria-pressed={on} aria-label={name + " at " + clock(hour) + ", free"} onClick={() => onPick({ place, hour })} className={cn(cell, "group aria-pressed:max-md:bg-card")}><span className="text-[19px] font-semibold md:hidden">{clock(hour)}</span><i aria-hidden className="size-[30px] rounded-full bg-primary transition duration-150 group-hover:scale-125 group-aria-pressed:scale-125 md:group-aria-pressed:scale-[1.8]" /></button>;
             })}
           </div>
