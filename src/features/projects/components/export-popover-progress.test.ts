@@ -23,7 +23,10 @@ vi.mock("../hooks/use-projects", () => ({
 }));
 vi.mock("@/features/conversations/hooks/use-queue-chat-message", () => ({ useQueueChatMessage: () => () => {} }));
 vi.mock("@/lib/command-palette", () => ({ useProjectCommands: () => {} }));
-vi.mock("./download-zip-button", () => ({ DownloadZipButton: () => null }));
+vi.mock("convex/react", async (original) => ({
+  ...(await original<typeof import("convex/react")>()),
+  useConvex: () => ({ query: async () => [] }),
+}));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 /** How each route answers. One left out never does. */
@@ -216,5 +219,89 @@ test("the dialog's create button keeps the keyboard while it sends, and sends on
   expect(waits(sending)).toBe(true);
   expect(document.activeElement).toBe(sending);
   await press("Sending...");
+  expect(harness.post.mock.calls.filter(([url]) => url === PUSH)).toHaveLength(1);
+});
+
+const posts = () => harness.post.mock.calls.length;
+
+test.each([
+  // Push keeps the check's label until the push is under way.
+  ["Push changes", "Checking for secrets..."],
+  ["Open pull request", "Preparing pull request..."],
+])("a second press on %s sends nothing", async (name, waiting) => {
+  await open();
+  await press(name);
+  const sent = posts();
+  await press(waiting);
+  expect(posts()).toBe(sent);
+});
+
+test("a second press on Try again sends nothing", async () => {
+  const { HTTPError } = await import("ky");
+  replies[DRAFT] = new HTTPError(
+    new Response(JSON.stringify({ error: "GitHub didn't answer" }), { status: 502 }),
+    new Request("https://example.test"),
+    {} as never,
+  );
+  await open();
+  await press("Open pull request");
+  delete replies[SCAN]; // the error, and Try again, stay up while this check runs
+  await press("Try again");
+  const sent = posts();
+  await press("Try again");
+  expect(posts()).toBe(sent);
+});
+
+const STAYS_PUT = "aria-disabled:active:[transform:none]";
+
+test("a waiting button doesn't move when pressed", async () => {
+  await open();
+  await press("Push changes");
+  const waiting = buttons().filter(waits);
+  expect(waiting.map((element) => element.textContent)).toEqual(["Checking for secrets...", "Open pull request", "Pull from GitHub"]);
+  for (const element of waiting) expect(element.className).toContain(STAYS_PUT);
+});
+
+test("nor does the dialog's create button while it sends", async () => {
+  replies[DRAFT] = { title: "Title", body: "Body" };
+  await open();
+  await press("Open pull request");
+  await press("Create pull request");
+  expect(button("Sending...").className).toContain(STAYS_PUT);
+});
+
+const escape = async () => {
+  await act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await settle();
+};
+/** Presses `name`, closes the panel while the secret check runs, then lets the check find something. */
+const findAfterEscape = async (name: string) => {
+  let answer: (reply: unknown) => void = () => {};
+  replies[SCAN] = new Promise((resolve) => (answer = resolve));
+  await open();
+  await press(name);
+  await escape();
+  expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
+  await act(async () => answer({ findings: [{ file: "a.ts", line: 1, rule: "secret" }] }));
+  await settle();
+};
+
+test.each(["Push changes", "Open pull request", "Download ZIP"])(
+  "findings from %s show though Escape closed the panel",
+  async (name) => {
+    await findAfterEscape(name);
+    expect(document.body.textContent).toContain("Possible security issues found");
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await press("Close");
+    expect(document.activeElement).toBe(button("Export (unpushed changes)"));
+  },
+);
+
+test("continuing from there still sends the push", async () => {
+  await findAfterEscape("Push changes");
+  await act(async () => document.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+  await press("Continue anyway");
   expect(harness.post.mock.calls.filter(([url]) => url === PUSH)).toHaveLength(1);
 });
