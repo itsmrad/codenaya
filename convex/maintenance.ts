@@ -49,6 +49,9 @@ import {
  */
 const BATCH_SIZE = 200;
 
+/** Of the 16 MiB each that one transaction may read and write: `failLostMessageRuns` stops here. */
+const MAX_LOST_RUN_BYTES = 8 * 1024 * 1024;
+
 /**
  * How long a resolved approval is kept.
  *
@@ -273,7 +276,7 @@ export const pruneUnusedUploads = internalMutation({
 export const failLostMessageRuns = internalMutation({
   args: {},
   returns: v.object({ scanned: v.number(), failed: v.number() }),
-  handler: async (ctx) => {
+  handler: async (ctx): Promise<{ scanned: number; failed: number }> => {
     const now = Date.now();
 
     const processing = await ctx.db
@@ -285,6 +288,13 @@ export const failLostMessageRuns = internalMutation({
 
     let failed = 0;
     for (const message of processing) {
+      // Long runs and swarms carry large steps: a fixed count of them would fail every time.
+      const { bytesRead, bytesWritten } = await ctx.meta.getTransactionMetrics();
+      if (Math.max(bytesRead.used, bytesWritten.used) > MAX_LOST_RUN_BYTES) {
+        // Only after some were ended, so the next one starts further on.
+        if (failed > 0) await ctx.scheduler.runAfter(0, internal.maintenance.failLostMessageRuns, {});
+        break;
+      }
       const { live, steps = [] } = await readRun(ctx, message);
       const lastActivity = Math.max(
         lastRunActivity(message._creationTime, steps),
