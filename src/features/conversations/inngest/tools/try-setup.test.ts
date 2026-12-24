@@ -116,7 +116,7 @@ describe("trySetup", () => {
     expect(sandbox.commands).toEqual(["start: x"]);
   });
 
-  it.each([
+  it.each<[string, Parameters<typeof sandboxWith>[0], string]>([
     ["the install fails", { answers: { "pnpm install": { exitCode: 1, stderr: "ERR_PNPM_OUTDATED_LOCKFILE" } } }, "ERR_PNPM_OUTDATED_LOCKFILE"],
     ["no port opens", { prints: "Error: boom" }, "Error: boom"],
     ["another port than the given one opens", { openPort: 3000, prints: "http://localhost:3000" }, "did not open port 5000"],
