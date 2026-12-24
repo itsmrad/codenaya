@@ -107,14 +107,15 @@ export const getForRun = query({
   args: { internalKey: v.string(), messageId: v.id("messages") },
   returns: v.union(v.null(), v.object({
     text: v.string(), round: v.number(), maxRounds: v.number(), creditsLeft: v.number(),
+    askedEnvVars: v.optional(v.array(v.string())),
   })),
   handler: async (ctx, { internalKey, messageId }) => {
     validateInternalKey(internalKey);
     const message = await ctx.db.get("messages", messageId);
     const goal = message?.goalId && (await ctx.db.get("chatGoals", message.goalId));
     if (!goal) return null;
-    const { text, round, maxRounds, maxCredits, creditsUsed } = goal;
-    return { text, round, maxRounds, creditsLeft: Math.max(0, maxCredits - creditsUsed) };
+    const { text, round, maxRounds, maxCredits, creditsUsed, askedEnvVars } = goal;
+    return { text, round, maxRounds, creditsLeft: Math.max(0, maxCredits - creditsUsed), ...(askedEnvVars ? { askedEnvVars } : {}) };
   },
 });
 

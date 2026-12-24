@@ -492,6 +492,38 @@ describe("who may do what", () => {
     expect(await waiting()).toHaveLength(1);
   });
 
+  test("alerts a device once the goal ends, not after each round", async () => {
+    vi.stubEnv("WEB_PUSH_PUBLIC_KEY", `BA${"A".repeat(85)}`);
+    vi.stubEnv("WEB_PUSH_PRIVATE_KEY", "A".repeat(43));
+    await t.run((ctx) => ctx.db.insert("pushSubscriptions", {
+      userId: OWNER, endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: "p", auth: "a", updatedAt: 1, needsYou: true, finished: true, failed: true,
+    }));
+    const alerts = async () =>
+      (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
+        .filter(({ name }) => name.startsWith("pushSend")).map(({ args }) => args[0].kind);
+    await end(await startGoal());
+    await end((await startNext())!, broken);
+    expect(await alerts()).toEqual([]);
+    await end((await startNext())!);
+    expect(await goal()).toMatchObject({ status: "stopped", endReason: GOAL_STOPS.rounds });
+    expect(await alerts()).toEqual(["finished"]);
+  });
+
+  test("the next round knows which environment variables were asked for, and other questions don't count", async () => {
+    const ask = (messageId: Id<"messages">, invocationId: string, envVarName?: string) => t.mutation(api.runQuestions.create, {
+      internalKey, messageId, invocationId, question: "Which?", options: [{ id: "skip", label: "Not now" }],
+      expiresAt: Date.now() + 60_000, ...(envVarName ? { envVarName } : {}),
+    });
+    const first = await startGoal();
+    await ask(first, "one", "MAPS_KEY");
+    await ask(first, "one", "MAPS_KEY");
+    await ask(first, "two", "MAPS_KEY");
+    await ask(first, "three");
+    await end(first);
+    const second = (await startNext())!;
+    expect(await t.query(api.chatGoals.getForRun, { internalKey, messageId: second })).toMatchObject({ round: 2, askedEnvVars: ["MAPS_KEY"] });
+  });
+
   test("the agent's functions need the internal key", async () => {
     const messageId = await startGoal();
     await expect(t.query(api.chatGoals.getForRun, { internalKey: "no", messageId })).rejects.toThrow("Invalid internal key");

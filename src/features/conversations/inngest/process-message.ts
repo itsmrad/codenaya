@@ -1021,7 +1021,7 @@ export const processMessage = inngest.createFunction(
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
       // A bot has nobody at the screen, and plan mode writes no code that would read it.
-      ...(policy || planMode ? [] : [createRequestEnvVarTool({ projectId, messageId, internalKey, gate })]),
+      ...(policy || planMode ? [] : [createRequestEnvVarTool({ projectId, messageId, internalKey, gate, askedBefore: goal?.askedEnvVars })]),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
       ...(waitKinds && (waitKinds.publish || waitKinds.githubChecks || waitKinds.bots.length > 0)
         ? [createTellMeWhenTool({ internalKey, messageId, kinds: waitKinds })]
