@@ -54,9 +54,9 @@ test.describe("landing copy", () => {
     // Each of these was read in the code: the import and export dialogs, the
     // approval gate, the variables dialog, the per-project links and publishing.
     const trip = page.getByRole("region", { name: "From GitHub and back" });
-    await expect(trip.getByText("A public repository needs no GitHub connection.")).toBeVisible();
-    await expect(trip.getByText("A new repository first. After that, push and pull.")).toBeVisible();
-    await expect(trip.getByText("Download ZIP")).toBeVisible();
+    await expect(trip.getByText("A public repository needs no GitHub connection.").filter({ visible: true })).toHaveCount(1);
+    await expect(trip.getByText("The first export makes a new repository, private by default. After that, you push and pull.")).toBeVisible();
+    await expect(trip.getByText("Or take it as a ZIP")).toBeVisible();
     await expect(trip.getByText("Both ways out are checked for secrets first.")).toBeVisible();
     const control = page.getByRole("region", { name: "You stay in control" });
     await expect(control.getByText("Before the agent changes or deletes data there, it stops and asks.")).toBeVisible();
@@ -123,6 +123,23 @@ test.describe("landing round trip", () => {
 });
 
 test.describe("landing approval", () => {
+  for (const width of [360, 768, 1440]) {
+    test(`stays labelled an example, and still, through both answers at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const card = page.locator(".control-prompt");
+      const height = async () => (await card.boundingBox())!.height;
+      const before = await height();
+
+      for (const answer of ["Deny", "Approve this run"]) {
+        await card.getByText(answer, { exact: true }).click();
+        await expect(card.getByRole("radio", { name: answer })).toBeChecked();
+        await expect(card.getByText("Example", { exact: true })).toBeVisible();
+        expect(await height()).toBe(before);
+      }
+    });
+  }
+
   test("shows what each answer does, by keyboard, and asks again", async ({ page }) => {
     await page.goto("/");
     const ask = page.getByRole("form", { name: "Example approval" });

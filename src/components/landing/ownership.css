@@ -141,6 +141,22 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   font-size: clamp(17px, 1.4vw, 24px);
   line-height: 1.4;
 }
+.trip-hint {
+  display: none;
+}
+/* The dots are centred on the road's straight part, whose middle lies a little below this row's. */
+.trip-asked {
+  position: relative;
+  margin-top: calc(var(--lane) * 0.35);
+}
+.trip-asked > p {
+  position: absolute;
+  right: calc(var(--lane) * 1.17);
+  bottom: calc(100% + 0.7em);
+  color: var(--muted-foreground);
+  font-size: clamp(16px, 1.25vw, 22px);
+  white-space: nowrap;
+}
 .trip-turn ul {
   display: grid;
   gap: calc(var(--lane) * 0.42);
@@ -174,23 +190,13 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   padding-left: calc(var(--head) + 6px);
 }
 .trip-out p:first-child {
-  display: flex;
-  align-items: center;
-  gap: 0.6em;
   font-size: clamp(20px, 2.5vw, 46px);
   font-weight: 600;
   letter-spacing: -0.03em;
   white-space: nowrap;
 }
-.trip-out span {
-  padding: 0.25em 0.7em;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 0.14);
-  font-size: clamp(14px, 1.15vw, 19px);
-  letter-spacing: 0;
-}
 .trip-out p:last-child {
-  max-width: 17em;
+  max-width: 25em;
   color: #c9d8f5;
   font-size: clamp(14px, 1.15vw, 19px);
   line-height: 1.3;
@@ -204,7 +210,6 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   right: calc(var(--lane) * 2);
   display: flex;
   align-items: center;
-  gap: 0.5em;
   height: calc(var(--lane) * 1.1);
   padding-right: calc(var(--stub) * 1.75);
   color: var(--foreground);
@@ -222,9 +227,6 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   background: var(--road);
   clip-path: polygon(20% 0, 80% 0, 80% 45%, 100% 45%, 50% 100%, 0 45%, 20% 45%);
   transition: background-color 0.9s ease-out;
-}
-.trip-zip svg {
-  width: 1em;
 }
 .trip-note {
   max-width: 31em;
@@ -262,18 +264,18 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   text-wrap: pretty;
 }
 .control-ask {
-  --mark: clamp(300px, 35vw, 640px);
-  display: grid;
-  grid-template-columns: calc(var(--mark) * 0.6) minmax(0, 1fr);
-  align-items: stretch;
-  gap: clamp(32px, 5vw, 96px);
-  margin-top: clamp(48px, 5.5vw, 96px);
-}
-/* The run's state. Paused is the "waiting" glyph's two bars, always as tall as the question. */
-.control-mark {
+  --mark: clamp(180px, 21vw, 384px);
   position: relative;
-  width: calc(var(--mark) * 0.6);
-  min-height: var(--mark);
+  margin-top: clamp(48px, 5.5vw, 96px);
+  padding-left: calc(var(--mark) + clamp(32px, 5vw, 96px));
+}
+/* The run's state: one square box for all three signs. Paused is the "waiting" glyph's two bars. */
+.control-mark {
+  position: absolute;
+  top: calc(50% - var(--mark) / 2);
+  left: 0;
+  width: var(--mark);
+  height: var(--mark);
   color: var(--sun);
 }
 .control-mark::before {
@@ -294,12 +296,24 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   left: -33.33%;
   width: 166.67%;
 }
+/* A flat corner of the card, so it reads as a label and not as a button. */
+.control-tag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0.35em 1em;
+  border-radius: 0 18px 0 12px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: clamp(14px, 1.15vw, 20px);
+  font-weight: 600;
+}
 
 .control-prompt {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 18px;
-  padding: clamp(20px, 2.5vw, 44px);
+  padding: clamp(36px, 3.4vw, 60px) clamp(20px, 2.5vw, 44px) clamp(20px, 2.5vw, 44px);
   border-radius: 18px;
   background: var(--warning-surface);
   color: var(--foreground);
@@ -341,7 +355,6 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 }
 .control-prompt [role="status"] {
   display: grid;
-  margin-top: auto;
 }
 /* All three lines share one cell, so an answer moves nothing. */
 .control-prompt [data-when] {
@@ -364,32 +377,55 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   opacity: 0;
   pointer-events: none;
 }
-.control-answer label span {
+.control-answer span {
   display: flex;
   align-items: center;
   gap: 0.5em;
   height: 2.9em;
   padding: 0 1.4em;
   border-radius: 10px;
-  background: var(--card);
+  background: var(--fill);
+  color: var(--text);
+  box-shadow: inset 0 0 0 var(--line, 1px) var(--foreground);
   font-weight: 600;
   transition: background-color 0.15s ease-out;
 }
-.control-answer input:checked + span {
-  box-shadow: inset 0 0 0 3px var(--foreground);
+.control-answer label {
+  --fill: var(--card);
+  --text: var(--foreground);
 }
-.control-answer label:hover span {
-  background: var(--accent);
+.control-answer label:hover {
+  --fill: var(--accent);
+}
+.control-answer label:nth-child(2) {
+  --fill: var(--destructive);
+  --text: var(--destructive-foreground);
+  --line: 0px;
+}
+.control-answer label:nth-child(2):hover {
+  --fill: color-mix(in srgb, var(--destructive) 88%, var(--foreground));
 }
 .control-answer label:active span {
   translate: 0 1px;
 }
-.control-answer label:nth-child(2) span {
-  background: var(--destructive);
-  color: var(--destructive-foreground);
+/* The given answer stands out; the other one steps back, but can still be tried. */
+.control-ask:has(:checked) .control-answer label:not(:has(:checked)) {
+  --fill: transparent;
+  --text: var(--foreground);
+  --line: 0px;
+  span {
+    font-weight: 400;
+  }
+  &:hover {
+    --fill: color-mix(in srgb, var(--foreground) 8%, transparent);
+  }
 }
-.control-answer label:nth-child(2):hover span {
-  background: color-mix(in srgb, var(--destructive) 88%, var(--foreground));
+.control-answer label:has([value="denied"]:checked) {
+  --fill: var(--foreground);
+  --text: var(--background);
+}
+.control-answer label:has([value="approved"]:checked) {
+  --line: 3px;
 }
 .control-answer svg {
   width: 1.1em;
@@ -417,7 +453,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   visibility: visible;
 }
 
-/* The real controls stand in the sentences like words. */
+/* The secret stands in the sentence like a word. */
 .control-rest {
   max-width: 27em;
   margin-top: clamp(64px, 7.5vw, 136px);
@@ -426,8 +462,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   font-weight: 600;
   letter-spacing: -0.03em;
 }
-.control-secret,
-.control-private {
+.control-secret {
   display: inline-flex;
   align-items: center;
   gap: 0.5em;
@@ -438,8 +473,6 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   line-height: 1.3;
   letter-spacing: 0;
   vertical-align: 0.14em;
-}
-.control-secret {
   font-family: var(--font-plex-mono);
   font-weight: 500;
 }
@@ -450,13 +483,15 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 .control-secret svg {
   width: 1em;
 }
-.control-switch {
-  display: inline-block;
-  width: 1.5em;
-  height: 0.84em;
-  border-radius: 1em;
-  background: radial-gradient(circle at calc(100% - 0.42em) 50%, var(--ink) 0.3em, transparent 0.33em) var(--sun);
-  vertical-align: -0.08em;
+.control-linked {
+  white-space: nowrap;
+}
+.control-linked svg {
+  display: inline;
+  width: 0.95em;
+  height: 0.95em;
+  color: #c9d8f5;
+  vertical-align: -0.16em;
 }
 .control-pay {
   margin-top: clamp(32px, 3.4vw, 60px);
@@ -469,33 +504,43 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
 
 /* ---- Other screens ---- */
 
-/* No room on the road: these words stand beside it. */
+/* No room on the road for the hint: it stands after the paragraph. */
 @media (max-width: 1100px) {
-  .trip-in {
-    position: relative;
-  }
   .trip-in p {
-    position: absolute;
-    top: calc(100% + 14px);
-    left: 0;
-    max-width: none;
-    margin: 0;
-    color: var(--muted-foreground);
+    display: none;
   }
-  .trip-turn {
-    padding-top: calc(var(--lane) * 0.9);
+  .trip-hint {
+    display: block;
+    margin-top: 0.9em;
+    color: var(--muted-foreground);
+    font-size: 15px;
+  }
+  .trip-out p:last-child {
+    max-width: 17em;
   }
   .trip-note {
     margin-top: calc(var(--lane) * 1.3);
+  }
+}
+/* The statement breaks where a person would break it. */
+@media (max-width: 960px) {
+  .control-prompt pre span {
+    display: block;
+    padding-left: 4ch;
+  }
+}
+/* "Ask again" wraps under "Deny". */
+@media (max-width: 767px) {
+  .control-answer button {
+    margin-bottom: -10px;
+    padding: 0;
   }
 }
 @media (max-width: 700px) {
   .trip {
     --lane: 66px;
     --turn: 90px;
-    .section-title {
-      font-size: 12.3vw;
-    }
+    --title: 12.3vw;
   }
   .trip-in {
     gap: 8px;
@@ -507,58 +552,82 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   .trip-in input {
     flex: 1;
     font-family: inherit;
+    padding: 0 10px;
     text-overflow: ellipsis;
   }
   .trip-in button {
-    padding: 0 0.95em;
+    padding: 0 0.8em;
   }
-  .trip-in p {
-    right: calc(var(--lane) + 12px);
+  /* The whole address, at any phone width. What is typed stays 16px: iOS zooms in on less. */
+  .trip-in input::placeholder {
+    font-size: 3.4vw;
   }
   .trip-turn {
     grid-template-columns: minmax(0, 1fr);
-    gap: 40px;
-    padding-top: 74px;
+    gap: 72px;
+    padding-top: 40px;
   }
-  .trip-turn > div {
+  .trip-turn > :first-child {
     padding-right: calc(var(--lane) + 14px);
-  }
-  .trip-out span {
-    padding: 0.25em 0.55em;
   }
   .trip-out p:last-child {
     position: absolute;
-    top: calc(100% + 12px);
-    left: calc(var(--head) + 8px);
-    width: 8.6em;
+    top: calc(100% + var(--lane) * 0.45 + 12px);
+    left: 0;
+    right: calc(var(--lane) * 2.25 + 14px);
+    max-width: none;
     color: var(--muted-foreground);
   }
   .trip-zip {
     right: calc(var(--lane) * 1.3);
     align-items: end;
-    height: calc(var(--lane) * 2.5);
+    height: calc(var(--lane) * 2.9);
     padding-bottom: 6px;
   }
   .trip-zip::after {
     clip-path: polygon(20% 0, 80% 0, 80% 76%, 100% 76%, 50% 100%, 0 76%, 20% 76%);
   }
   .trip-note {
-    margin-top: calc(var(--lane) * 2.5 + 32px);
+    margin-top: calc(var(--lane) * 2.9 + 32px);
   }
+  /* The sign stands where the answer is given: in the card, on a tile of the page's ink. */
   .control-ask {
-    --mark: 170px;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
+    --mark: 36px;
+    padding-left: 0;
+  }
+  .control-state {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 14px;
+  }
+  .control-prompt [data-when] {
+    align-self: center;
+  }
+  .control-mark {
+    position: relative;
+    top: 0;
+    margin: 12px;
+    border-radius: 1px;
+    background: var(--ink);
+    box-shadow: 0 0 0 12px var(--ink);
   }
   .control-prompt,
   .control-prompt > div {
     display: block;
   }
-  .control-ask:not(:has(:checked)) button {
-    display: none;
-  }
   .control-prompt > svg {
     float: left;
     margin: 0 10px 0 0;
+  }
+  .control-prompt pre {
+    padding: 1em;
+    font-size: 14px;
+  }
+  .control-answer {
+    gap: 8px 12px;
+  }
+  .control-answer span {
+    padding: 0 1.25em;
   }
 }

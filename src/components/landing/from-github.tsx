@@ -1,12 +1,13 @@
 import { FaGithub } from "react-icons/fa";
-import { Download } from "lucide-react";
 
 import { GITHUB_REPO_URL } from "@/lib/site";
 
 import "./ownership.css";
 
-/** What an agent was asked to do while the example project was here. */
-const RUNS = ["Add a size filter", "Keep the cart after sign-in", "Show sold-out sizes"];
+/** What the agent was asked to do while the example project was here. */
+const REQUESTS = ["Add a size filter", "Keep the cart after sign-in", "Show sold-out sizes"];
+
+const PUBLIC_HINT = "A public repository needs no GitHub connection.";
 
 /**
  * The round trip as one return arrow: a road comes in from the page's edge,
@@ -24,12 +25,17 @@ export const FromGithub = () => (
             <span>and back</span>
           </h2>
           <p className="trip-say">Bring a repository you already have. The agent works on it, run by run. When you are done, take it home.</p>
+          {/* Where the road is too narrow for it, the hint stands here instead. */}
+          <p className="trip-hint">{PUBLIC_HINT}</p>
         </div>
-        <ul aria-label="Example agent runs">
-          {RUNS.map((run) => (
-            <li key={run}>{run}</li>
-          ))}
-        </ul>
+        <div className="trip-asked">
+          <p id="trip-asked">For example, you ask:</p>
+          <ul aria-labelledby="trip-asked">
+            {REQUESTS.map((request) => (
+              <li key={request}>&ldquo;{request}&rdquo;</li>
+            ))}
+          </ul>
+        </div>
       </div>
       <form className="trip-in" action="/import">
         <FaGithub aria-hidden />
@@ -44,17 +50,13 @@ export const FromGithub = () => (
           spellCheck={false}
         />
         <button type="submit">Import</button>
-        <p id="trip-public">A public repository needs no GitHub connection.</p>
+        <p id="trip-public">{PUBLIC_HINT}</p>
       </form>
       <div className="trip-out">
-        <p>
-          Export to GitHub <span>Private</span>
-        </p>
-        <p>A new repository first. After that, push and pull.</p>
+        <p>Back to GitHub</p>
+        <p>The first export makes a new repository, private by default. After that, you push and pull.</p>
       </div>
-      <p className="trip-zip">
-        <Download aria-hidden /> Download ZIP
-      </p>
+      <p className="trip-zip">Or take it as a ZIP</p>
     </div>
     <p className="trip-note">
       Both ways out are checked for secrets first. The code is yours, and{" "}
