@@ -943,6 +943,12 @@ describe("starting a bot on an event", () => {
     expect(last).toBe(429);
   });
 
+  it("counts only real addresses, so made-up ones can't fill the shared limiter", async () => {
+    let last = 0;
+    for (let calls = 0; calls < 61; calls += 1) last = (await call("made-up", "x", { authorization: "Bearer guess" })).status;
+    expect(last).toBe(401);
+  });
+
   it("gives no address to somebody else's bot", async () => {
     mocks.auth.mockResolvedValue({ userId: BOB });
     expect((await makeHook(post({ kind: "bearer" }), params())).status).toBe(404);

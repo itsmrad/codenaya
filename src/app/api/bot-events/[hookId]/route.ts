@@ -23,18 +23,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ hoo
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
   if (!internalKey) return answer(500, { error: "Internal key not configured" });
 
-  // Before any read, so a wrong secret can't be tried in a loop either.
+  // One answer for no such address, bots switched off and a wrong secret.
+  const unknown = () => answer(401, { error: "Unknown address or wrong secret." });
+  const check = await convex.query(api.botEvents.checkOf, { internalKey, hookId });
+  // Before the limit: made-up addresses would push other users' counts out of it.
+  if (!check) return unknown();
+
+  // Before the check, so a secret can't be guessed in a loop.
   const rateLimit = checkRateLimit(hookId, BOT_EVENT_RATE_LIMIT);
   if (!rateLimit.allowed) return rateLimitedResponse(rateLimit);
 
   const bytes = await readBoundedBody(request, EVENT_MAX_BYTES);
   if (!bytes) return answer(413, { error: `The body can be at most ${EVENT_MAX_BYTES / 1024} KB.` });
 
-  const check = await convex.query(api.botEvents.checkOf, { internalKey, hookId });
-  // One answer for no such address, bots switched off and a wrong secret.
-  if (!check || !(await isFromSender(check, request.headers, bytes))) {
-    return answer(401, { error: "Unknown address or wrong secret." });
-  }
+  if (!(await isFromSender(check, request.headers, bytes))) return unknown();
 
   const type = request.headers.get("x-github-event");
   // GitHub's test of a new webhook.
@@ -62,7 +64,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ hoo
   });
   switch (received.state) {
     case "gone":
-      return answer(401, { error: "Unknown address or wrong secret." });
+      return unknown();
     case "limited":
       return answer(429, { error: "Too many events in a minute." }, { "Retry-After": "60" });
     case "known":
