@@ -153,10 +153,11 @@ async function buildTools(
 
 /** The real Convex gate, answering with a fixed decision. */
 function convexGate(status: "approved" | "denied") {
-  mocks.query.mockResolvedValue({ status, expiresAt: Infinity });
+  mocks.query.mockResolvedValue({ status, expiresAt: Infinity, messageId: "m1" });
   return createConvexApprovalGate({
     internalKey: "key",
     projectId: "p1" as never,
+    messageId: "m1" as never,
   });
 }
 
