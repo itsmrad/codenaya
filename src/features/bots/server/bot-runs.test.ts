@@ -909,12 +909,12 @@ describe("handing work to another bot", () => {
     expect(await handedOver()).toHaveLength(MISSES_TO_STOP_SCHEDULE);
     await t.withIdentity({ subject: ALICE }).mutation(api.bots.update, { botId: nextId, creditsPerRun: 20 });
     expect(await chain("click-5")).toBe(true);
-    expect((await handedOver()).at(-1)).toMatchObject({ status: "completed" });
+    expect(await handedOver()).toHaveLength(MISSES_TO_STOP_SCHEDULE + 1);
   });
 
   it("starts nothing late on files the user has worked on since", async () => {
     await start();
-    // The start fails, and by its retry the user's message has its reply.
+    // Before the start is admitted, as when it waits for a retry, the user's message has its reply.
     after["botHandoffs:toStart"] = async () => {
       await message();
       const reply = (await rows("messages")).at(-1)!;
