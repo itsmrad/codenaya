@@ -1,3 +1,4 @@
+import { MAX_GOAL_ROUNDS } from "@/features/conversations/goal";
 import { MAX_QUEUED_MESSAGES } from "@/features/conversations/message-queue";
 
 You don't have to wait for the agent. While it works you can write the next message, change its direction or stop it.
@@ -16,6 +17,22 @@ Your choice stays for the next messages. With **Add to this work** the button sa
 Waiting messages are listed above the box. You can edit, remove or reorder them, or press **Combine into one**. A conversation holds up to {MAX_QUEUED_MESSAGES}.
 
 If a run is stopped or fails, the queue pauses, so nothing builds on a broken result. Press **Send now** to go on.
+
+## Work until a goal is reached
+
+Press the target button in the message box, write what should be true at the end, and set two limits: rounds (up to {MAX_GOAL_ROUNDS}) and credits for all rounds together. The agent then builds in rounds and starts the next one by itself. Nothing does this unless you start it.
+
+After each round the agent checks the goal against your files and the build. The work ends when:
+
+- the goal is met and the build has no errors
+- two rounds in a row changed no files
+- a limit is reached, or your credits run out
+- a run fails or the agent gets stuck
+- you press **Stop goal**, which lets the current round finish, or **Stop**, which ends it at once
+
+The step that reaches the credit limit still finishes, so the total can be slightly higher. With [your own key](/docs/own-key) credits are not counted, and only the rounds limit applies.
+
+You can write during a goal: your message goes first, and the goal goes on after it. A project works on one goal at a time, always in Build mode.
 
 ## Stop a run
 
