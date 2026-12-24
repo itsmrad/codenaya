@@ -18,7 +18,7 @@ export const MAX_BOTS_PER_PROJECT = 10;
 export const FAILURES_TO_DISABLE = 3;
 /**
  * Input and output tokens of one run on the owner's own key, where credits say
- * nothing: about 36 average steps of the engine's 40, whose size it doesn't limit.
+ * nothing: about 36 average steps. The engine allows 100, whose size it doesn't limit.
  */
 export const MAX_OWN_KEY_TOKENS_PER_RUN = 1_000_000;
 /** An admitted run without a message after this long failed to start. */

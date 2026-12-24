@@ -101,7 +101,7 @@ describe("processMessage conversation history", () => {
       { _id: "a1", role: "assistant", content: "Earlier reply" },
     );
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      ...Array.from({ length: MAX_AGENT_STEPS - 1 }, () => ({ data: toolCall("listFiles") })),
+      ...Array.from({ length: MAX_AGENT_STEPS - 1 }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
       { data: text("Summary.") },
     ], "Now make it dark");
     expect(outcome.finalType).toBe("function-resolved");
@@ -230,7 +230,7 @@ it("bounds file payloads in a long stub run and deterministically replays the re
   recentMessages = conversation();
   const inferences = [
     ...Array.from({ length: 24 }, (_, i) => {
-      const data = toolCall("readFiles", { fileIds: ["f1"] });
+      const data = toolCall("readFiles", { fileIds: ["f1"], turn: i });
       data.choices[0].message.tool_calls[0].id = `read_${i}`;
       return { data };
     }),

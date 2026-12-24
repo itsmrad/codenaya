@@ -71,7 +71,7 @@ Constraints from the code:
   (BYOK is unpriced, so only the step cap applies), and a 12-minute `step.invoke` timeout.
   Worker concurrency per owner is 16, that is 2 runs per owner × `MAX_SWARM_AGENTS`. The timeout counts
   queue time, so a second concurrent swarm's workers must never queue behind the first's.
-  The orchestrator plus integration share the existing `MAX_AGENT_STEPS=40`, to be tuned after
+  The orchestrator plus integration share the existing `MAX_AGENT_STEPS=100`, to be tuned after
   evals. Workers start no sandboxes in v1.
 - **Liveness.** Each worker turn upserts the parent's `turn-heartbeat` step, so the stalled
   and lost-run timers and the reaper work unchanged. Running tasks under a cancelled or

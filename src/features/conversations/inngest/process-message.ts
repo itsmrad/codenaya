@@ -9,7 +9,9 @@ import {
   CODING_AGENT_PROMPT_NO_SCAFFOLD,
   CODING_AGENT_SYSTEM_PROMPT,
   TANSTACK_START_NOTE,
+  BUILD_CHECK_RESERVE_INNGEST_STEPS,
   MAX_AGENT_STEPS,
+  MAX_RUN_INNGEST_STEPS,
   STARTER_NOTES,
   STEP_BUDGET_NOTE,
   OUT_OF_CREDITS_NOTE,
@@ -579,14 +581,22 @@ export const processMessage = inngest.createFunction(
               messageId,
             }
           : undefined;
+        const askApproval = mcpContext && createConvexApprovalGate(mcpContext);
+        // A slow answer takes up to 37 Inngest steps, and one reply can ask for many.
+        const countedApprovalGate: typeof askApproval = askApproval && (async (request) => {
+          if (gate.steps() >= MAX_RUN_INNGEST_STEPS) {
+            return { approved: false, reason: "this run is at its step limit, so the user was not asked." };
+          }
+          const decision = await askApproval(request);
+          gate.addSteps(decision.skippedSleeps ?? 0);
+          return decision;
+        });
 
         const built = await buildMcpAgentTools({
           entries,
           // Without a resolvable owner there is nobody to ask, so no gate is
           // passed and destructive tools refuse rather than run unreviewed.
-          approvalGate: policyApprovalGate(policy, mcpContext
-            ? createConvexApprovalGate(mcpContext)
-            : undefined),
+          approvalGate: policyApprovalGate(policy, countedApprovalGate),
           audit: mcpContext ? createConvexAuditSink(mcpContext) : undefined,
           // Redacted values become refs bound to this run, for setEnvVarFromRef.
           storeEnvRefs: mcpOwnerId
@@ -1031,7 +1041,7 @@ export const processMessage = inngest.createFunction(
         }
 
         // callCount, not results: seeded history would count as steps.
-        const lastStep = callCount >= MAX_AGENT_STEPS - 1;
+        const lastStep = callCount >= MAX_AGENT_STEPS - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
 
         // A stuck run has had its summary turn.
         if (loopGuard.stuck) return undefined;
@@ -1056,7 +1066,10 @@ export const processMessage = inngest.createFunction(
         }
         if (lastStep || loopGuard.check(results)) return summaryAgent;
         // Keep the last turns for checking and fixing the build, not more writes.
-        if (callCount >= MAX_AGENT_STEPS - 1 - BUILD_CHECK_RESERVE_STEPS) buildCheckGate.reserve(results);
+        if (
+          callCount >= MAX_AGENT_STEPS - 1 - BUILD_CHECK_RESERVE_STEPS ||
+          gate.steps() >= MAX_RUN_INNGEST_STEPS - BUILD_CHECK_RESERVE_INNGEST_STEPS
+        ) buildCheckGate.reserve(results);
         return codingAgent;
       }
     });

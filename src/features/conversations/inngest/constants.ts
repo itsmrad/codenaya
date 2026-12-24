@@ -546,7 +546,17 @@ export const TITLE_GENERATOR_SYSTEM_PROMPT =
   "Generate a short, descriptive title (3-6 words) for a conversation based on the user's message. Return ONLY the title, nothing else. No quotes, no punctuation at the end.";
 
 /** Model calls per run. The last one has tools off and writes the summary. */
-export const MAX_AGENT_STEPS = 40;
+export const MAX_AGENT_STEPS = 100;
+
+/**
+ * Inngest steps after which a run writes its summary. Inngest fails a run at its 1,000th step, with no
+ * retry and no reply. A turn takes about 7, and more for each further tool call. The rest is room for
+ * the turn in progress (one MCP approval can take 37), the summary and the build repair.
+ */
+export const MAX_RUN_INNGEST_STEPS = 750;
+
+/** Inngest steps before that limit at which the run is asked for its last build check. */
+export const BUILD_CHECK_RESERVE_INNGEST_STEPS = 50;
 
 export const STEP_BUDGET_NOTE =
   "Step budget reached: no more tool calls. Give the final summary now, with a bullet on what is not done yet.";
