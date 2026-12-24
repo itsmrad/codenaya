@@ -77,7 +77,7 @@ describe("POST /api/messages/review", () => {
     expect(mocks.generateObject.mock.calls[0][0].prompt).toContain("Always use euros.");
     expect(finished()).toEqual([
       expect.objectContaining({
-        modelLabel: "Other",
+        modelLabel: "Codenaya · Other",
         // A file the run didn't change is not named.
         problems: [
           { title: "Crashes", detail: "On an empty list.", file: "a.ts", line: 7 },
