@@ -83,7 +83,7 @@ export const PendingStartNote = () => {
       <h1>{signIn ? "Your apps are where you left them" : "One sentence is enough to start"}</h1>
       {!signIn && (
         <p>
-          Describe an app and watch an agent write it. <span>The code is yours to export or download.</span>
+          Describe an app, and an agent writes it. <span>The code is yours to export or download.</span>
         </p>
       )}
     </div>

@@ -2,11 +2,14 @@ import type { ReactNode } from "react";
 
 import "./auth-scene.css";
 
-/** One hour of the landing page's still land; lazy, so the hidden theme's drawing is never fetched. */
+/** One hour of the landing page's still land, in auth-scene.css's screen shapes; lazy, so the hidden theme's drawing is never fetched. */
 const Land = ({ hour }: { hour: "day" | "night" }) => (
   <picture data-hour={hour}>
     <source media="(max-width: 700px)" srcSet={`/landing/phone-${hour}.webp`} />
-    <source media="(max-width: 1180px)" srcSet={`/landing/t1024-${hour}.webp`} />
+    <source
+      media="(max-width: 900px), (max-width: 2000px) and (max-height: 839px)"
+      srcSet={`/landing/t1024-${hour}.webp`}
+    />
     {/* A plain img: re-encoding would blur the drawing's dots. */}
     <img src={`/landing/d1440-${hour}.webp`} alt="" aria-hidden loading="lazy" fetchPriority="high" />
   </picture>
