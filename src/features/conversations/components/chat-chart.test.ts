@@ -21,7 +21,8 @@ const show = async (data: unknown) => {
     projectId: "p" as Id<"projects">, messageId: "m" as Id<"messages">, running: false, text,
   })));
   // The chart's own code loads with the first one.
-  await vi.waitFor(() => act(async () => expect(host.querySelector("figure, [data-streamdown=code-block]")).toBeTruthy()));
+  await act(async () => void (await import("./chat-chart")));
+  expect(host.querySelector("figure, [data-streamdown=code-block]")).toBeTruthy();
 };
 const cells = () => [...host.querySelectorAll("figure tr")].map((row) => [...row.children].map((cell) => cell.textContent));
 

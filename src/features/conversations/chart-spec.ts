@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-export const MAX_CHART_LABELS = 24;
-export const MAX_CHART_SERIES = 4;
+const MAX_CHART_LABELS = 24;
+const MAX_CHART_SERIES = 4;
 /** More slices than this can't be told apart. */
-export const MAX_PIE_SLICES = 6;
+const MAX_PIE_SLICES = 6;
 const MAX_CHART_CHARS = 10_000;
 
 const name = (max: number) => z.string().trim().min(1).max(max);
