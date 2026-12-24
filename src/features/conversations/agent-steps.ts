@@ -409,8 +409,8 @@ export const PARTIAL_STEP = "partial-";
 export const TURN_HEARTBEAT_ID = "turn-heartbeat";
 
 /**
- * The heartbeat recorded as each model turn starts, so a long turn is not
- * mistaken for a stall. One step per run: the upsert keeps its first
+ * The heartbeat recorded as each model turn starts, so old clients do not
+ * call a quiet run stopped. One step per run: the upsert keeps its first
  * `startedAt`, and `endedAt` carries the latest turn start.
  */
 export const turnHeartbeat = (now: number): AgentStep => ({

@@ -194,6 +194,10 @@ export const ConversationSidebar = ({
   const followUp = useFollowUp(draftKey);
   const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
+  // Existing conversation, query not in yet: a send would cancel a live run.
+  // Skipped (no conversation) stays undefined forever, so sending must still work.
+  // A failed query throws in useQuery rather than staying undefined.
+  const waitingForMessages = Boolean(activeConversationId) && conversationMessages === undefined;
   // For a send in flight, whose closure still holds the messages from when it began.
   const latestMessages = useRef(conversationMessages);
   useEffect(() => {
@@ -420,6 +424,7 @@ export const ConversationSidebar = ({
 
     if (detectCredential(text).detected) return fail(CREDENTIAL_FAILURE);
     if (!navigator.onLine) return fail(OFFLINE_FAILURE);
+    if (waitingForMessages) return "blocked";
 
     if (!conversationId) {
       conversationId = await handleCreateConversation();
@@ -487,6 +492,7 @@ export const ConversationSidebar = ({
       queuedMessage.sending ||
       pending ||
       isProcessing ||
+      waitingForMessages ||
       conversations === undefined
     ) {
       return;
@@ -509,7 +515,7 @@ export const ConversationSidebar = ({
     }).catch(() => toast.error("Message failed to send"));
     // sendMessage is recreated every render; the queued message is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queuedMessage, pending, isProcessing, conversations, projectId]);
+  }, [queuedMessage, pending, isProcessing, waitingForMessages, conversations, projectId]);
 
   // A follow-up typed during a run (#257) goes out once that run completes,
   // after any message queued from outside the chat, leaving the draft alone.
@@ -535,7 +541,7 @@ export const ConversationSidebar = ({
     followUpAction(
       followUp,
       conversationMessages,
-      Boolean(pending || isProcessing || queuedMessage),
+      Boolean(pending || isProcessing || waitingForMessages || queuedMessage),
     );
   useEffect(() => {
     if (!followUpNext || followUpNext === "wait") return;
@@ -558,6 +564,8 @@ export const ConversationSidebar = ({
       toast.info("Wait until the new conversation is ready.");
       throw new Error("New conversation not ready");
     }
+    // Keep the typed text: PromptInput clears the box when submit returns.
+    if (waitingForMessages) throw new Error("Messages not loaded");
     // During a run, a submit only queues one follow-up for when it ends
     // (#257); stopping is the Stop button's or Esc's job.
     const action = composerSubmitAction({
@@ -872,6 +880,7 @@ export const ConversationSidebar = ({
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}
+          waitingForMessages={waitingForMessages}
           mode={mode}
           onModeChange={setMode}
           swarmEnabled={swarmEnabled}
@@ -920,8 +929,15 @@ export const ConversationSidebar = ({
           {followUp && (
             <QueuedRow
               followUp={followUp}
-              confirmLabel={isOwnFollowUp(followUp) ? undefined : isProcessing ? "Keep queued" : "Send now"}
+              confirmLabel={
+                isOwnFollowUp(followUp) || waitingForMessages
+                  ? undefined
+                  : isProcessing
+                    ? "Keep queued"
+                    : "Send now"
+              }
               onConfirm={() => {
+                if (waitingForMessages) return;
                 if (isProcessing && processingMessage) {
                   setFollowUp(draftKey, { ...followUp, afterMessageId: processingMessage._id });
                 } else if (!pending) {

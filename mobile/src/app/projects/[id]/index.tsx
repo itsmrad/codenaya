@@ -163,9 +163,13 @@ export default function ProjectChat() {
 
   // However quiet it is, until the server says it ended: a send would cancel it.
   const running = Boolean(messages?.some((message) => message.status === "processing"));
+  // Existing conversation still loading: do not send, and do not show Stop for a run that may not exist.
+  // No conversation skips the query (`messages` stays undefined); sending there still works.
+  const waitingForMessages = Boolean(conversationId) && messages === undefined;
 
   /** Sends to the active conversation, creating one first if there is none. */
   const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {
+    if (waitingForMessages) return "Wait until this conversation has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
     const { ok, data } = await postApi(
@@ -177,6 +181,7 @@ export default function ProjectChat() {
   };
 
   const send = async (text: string, images: ImagePickerAsset[]) => {
+    if (waitingForMessages) return "Wait until this conversation has loaded.";
     setPending({ text, imageUrls: images.map((image) => image.uri) });
     try {
       const uploaded = images.length ? await uploadImages(images) : { ids: [] };
@@ -194,11 +199,12 @@ export default function ProjectChat() {
 
   // A dashboard prompt with images: sent here, where images upload to the project.
   useEffect(() => {
+    if (waitingForMessages) return;
     const first = takeFirstMessage(projectId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- dispatch the pending prompt once when navigation opens the project
     if (first) send(first.text, first.images).then(report, unreachable);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project opens
-  }, [projectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the conversation's messages are in
+  }, [projectId, waitingForMessages]);
 
   const stop = async () => {
     const failed = () => toast.error("Couldn't stop the run. Try again.");
@@ -348,6 +354,7 @@ export default function ProjectChat() {
           <View style={{ backgroundColor: c.background }}>
             <ChatComposer
               running={running}
+              waiting={waitingForMessages}
               agent={agent}
               planMode={planMode}
               onPlanModeChange={setPlanMode}

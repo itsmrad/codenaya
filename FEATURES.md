@@ -74,7 +74,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - Steps: type a message in the chat sidebar (Enter sends, Shift+Enter new line, Esc stops) →
   the assistant message streams run steps → files are created, updated, renamed or deleted
   in real time. Users can cancel a run, retry a failed reply, reopen past conversations and
-  pick the model. A new message cancels any run in progress. Before finishing, the agent must
+  pick the model. On the web a new message during a run is queued; an old client or another
+  conversation can still cancel it. Before finishing, the agent must
   pass `checkBuild` after its last write.
 - Code: `conversation-sidebar.tsx`, `past-conversations-dialog.tsx`, `agent-model-select.tsx`
   → `POST /api/messages`, `POST /api/messages/cancel` → Inngest `process-message`
