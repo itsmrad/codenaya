@@ -5,7 +5,6 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
 import { userConvexClient } from "./convex-client";
 
-// The Recent row repeats the newest cards, so lookups stay inside the grid.
 const projectsGrid = (page: Page) => page.getByRole("region", { name: "Your projects" });
 
 /** Opens the dashboard with the grid filtered down to `name`. */

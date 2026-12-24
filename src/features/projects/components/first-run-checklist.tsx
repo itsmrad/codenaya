@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { useUser } from "@clerk/nextjs";
-import { CheckCircle2Icon, ChevronDownIcon, ChevronRightIcon, CircleIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 
-import { Progress } from "@/components/ui/progress";
+import { Glyph } from "@/components/glyph/glyph";
 import { ACCOUNT_SETTINGS_URL, AI_PROVIDERS_SETTINGS_URL } from "@/features/settings/nav";
+import { cn } from "@/lib/utils";
 
 import { api } from "../../../../convex/_generated/api";
 import { Doc } from "../../../../convex/_generated/dataModel";
@@ -32,9 +33,9 @@ interface FirstRunChecklistProps {
 }
 
 /**
- * "Get started" card on the dashboard: five steps whose state comes from the
+ * "Get started" on the dashboard: five steps whose state comes from the
  * user's real data. Hidden once every step is done or the user dismisses it.
- * Once the user has a project it starts as a one-line pill that expands.
+ * Once the user has a project it starts as one line that expands.
  */
 export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistProps) => {
   const { user } = useUser();
@@ -89,19 +90,10 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
     return (
       <button
         onClick={() => setExpanded(true)}
-        className="group mx-6 my-4 flex h-8 w-fit items-center gap-2 rounded-md border border-border/60 bg-card px-3 md:mx-8 text-xs text-muted-foreground transition-colors hover:border-brand/40 hover:text-foreground"
+        className="group flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Progress
-          aria-hidden
-          value={(doneCount / steps.length) * 100}
-          className="h-1 w-10 bg-muted [&>[data-slot=progress-indicator]]:bg-brand"
-        />
         <span className="sr-only">Getting started:</span>
-        <span className="font-medium tabular-nums text-foreground">
-          {doneCount} of {steps.length}
-        </span>
-        <span aria-hidden>·</span>
-        Continue setup
+        Setup, {doneCount} of {steps.length} done
         <ChevronDownIcon aria-hidden className="size-3.5" />
       </button>
     );
@@ -113,87 +105,64 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
   };
 
   return (
-    <section aria-labelledby="first-run-heading" className="border-b border-border">
-      <div className="flex items-start justify-between gap-3 px-6 pt-8 md:px-8">
-        <div className="min-w-0">
-          <h2
-            id="first-run-heading"
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-base font-semibold tracking-tight outline-none"
-          >
-            Get started with Codenaya
-          </h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {doneCount} of {steps.length} done
-          </p>
-        </div>
+    <section aria-labelledby="first-run-heading">
+      <div className="flex items-center gap-3">
+        <h2 id="first-run-heading" ref={headingRef} tabIndex={-1} className="text-xl font-semibold tracking-[-0.02em] outline-none">
+          Get started
+        </h2>
+        <p className="shrink-0 text-sm text-muted-foreground">
+          {doneCount} of {steps.length} done
+        </p>
         <button
           onClick={handleDismiss}
           aria-label="Dismiss getting started checklist"
-          className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="ml-auto grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <XIcon className="size-4" />
         </button>
       </div>
 
-      <Progress
-        value={(doneCount / steps.length) * 100}
-        aria-label="Getting started progress"
-        className="mx-6 mt-4 mb-6 h-1 w-auto bg-muted md:mx-8 [&>[data-slot=progress-indicator]]:bg-brand"
-      />
+      <ol className="mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col">
+        {steps.map((step) => {
+          const done = progress[step.id];
+          const actionable = !done && Boolean(step.onClick || step.href);
+          const content = (
+            <>
+              <Glyph name={done ? "done" : "stopped"} size={15} className={cn("shrink-0", done ? "text-success" : "text-muted-foreground")} />
+              <span className={done ? "text-muted-foreground" : "text-foreground"}>{step.label}</span>
+              {actionable && (
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                />
+              )}
+            </>
+          );
+          const className = "group flex h-11 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium transition-colors";
+          const interactive = `${className} hover:bg-muted`;
 
-      {/* Cells on shared borders: the list runs 1px past its frame, so the outer edges fall on the page's lines. */}
-      <div className="overflow-hidden border-t border-border">
-        <ol className="-mr-px -mb-px grid sm:grid-cols-2 lg:grid-cols-5">
-          {steps.map((step) => {
-            const done = progress[step.id];
-            const actionable = !done && Boolean(step.onClick || step.href);
-            const content = (
-              <>
-                {done ? (
-                  <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-brand" />
-                ) : (
-                  <CircleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/50" />
-                )}
-                <span className={done ? "text-muted-foreground line-through" : "text-foreground"}>
-                  {step.label}
-                </span>
-                {actionable && (
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="ml-auto size-3.5 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5"
-                  />
-                )}
-              </>
-            );
-            const className =
-              "group flex h-full w-full items-center gap-2.5 px-5 py-4 text-left text-xs font-medium transition-colors";
-            const interactive = `${className} hover:bg-brand/[0.04]`;
-
-            return (
-              <li key={step.id} data-done={done} className="spotlight border-r border-b border-border">
-                {done ? (
-                  <div className={`${className} bg-muted/30`}>
-                    {content}
-                    <span className="sr-only">(done)</span>
-                  </div>
-                ) : step.onClick ? (
-                  <button onClick={step.onClick} className={interactive}>
-                    {content}
-                  </button>
-                ) : step.href ? (
-                  <Link href={step.href} className={interactive}>
-                    {content}
-                  </Link>
-                ) : (
-                  <div className={className}>{content}</div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </div>
+          return (
+            <li key={step.id} data-done={done}>
+              {done ? (
+                <div className={className}>
+                  {content}
+                  <span className="sr-only">(done)</span>
+                </div>
+              ) : step.onClick ? (
+                <button onClick={step.onClick} className={interactive}>
+                  {content}
+                </button>
+              ) : step.href ? (
+                <Link href={step.href} className={interactive}>
+                  {content}
+                </Link>
+              ) : (
+                <div className={className}>{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 };

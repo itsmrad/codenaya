@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { MotionConfig, motion } from "motion/react";
 import { GitBranch, Search } from "lucide-react";
 
+import { DASHBOARD_COLUMN } from "@/components/app-navbar";
 import { cn } from "@/lib/utils";
 import { useCommandPalette } from "@/lib/command-palette";
 import { useIsMac } from "@/lib/hooks/use-is-mac";
@@ -14,9 +14,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CommunityRail } from "@/features/showcase/components/community-rail";
 import { StarterTemplates } from "@/features/templates/components/starter-templates";
 import { takePendingTemplate } from "@/features/templates/utils/pending-template";
-import { GridPattern } from "@/components/landing/grid-pattern";
-import { Reveal } from "@/components/landing/reveal";
-import { LabelBar, SectionHeader } from "@/components/landing/section-header";
 
 import { useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
@@ -28,21 +25,18 @@ import {
 } from "../utils/project-handoff";
 import { takePendingImport } from "../utils/pending-import";
 import { githubRepoUrl, parseGithubRepo } from "../utils/github-repo";
-import type { DashboardTab } from "../utils/dashboard-tab";
 import { FirstRunChecklist } from "./first-run-checklist";
 import { ImportGithubDialog } from "./import-github-dialog";
 import { NewProjectDialog } from "./new-project-dialog";
 import { PromptComposer } from "./prompt-composer";
 import { ProjectsGrid } from "./projects-grid";
-import { RecentProjects } from "./recent-projects";
 
-// Recent only adds something once the Projects tab below no longer shows them all at a glance.
-const RECENT_MIN = 4;
-const EASE = [0.22, 1, 0.36, 1] as const;
+const LINK =
+  "flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
-/** A dashboard tab as a cell of the grid. */
-const TAB_CELL =
-  "h-full flex-none rounded-none border-0 border-r border-border px-6 text-xs text-muted-foreground data-[state=active]:bg-brand/[0.07] data-[state=active]:text-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-border dark:data-[state=active]:bg-brand/[0.07]";
+/** A tab as a heading: the chosen one is in ink. */
+const TAB =
+  "h-full flex-none rounded-lg border-0 px-0 text-lg font-semibold tracking-[-0.02em] sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
 
 interface ProjectsViewProps {
   /** A validated `owner/repo` from an "Open in Codenaya" link (`/?import=`). */
@@ -57,18 +51,8 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const isMac = useIsMac();
 
   const allProjects = useProjects();
-  // First-run users keep the stacked layout; returning users (and the loading
-  // state, since most visits are returning) get Recent plus tabs.
-  const hasNoProjects = allProjects?.length === 0;
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
-  const enter = (delay: number) => ({
-    initial: { opacity: 0, y: 8 },
-    animate: { opacity: 1, y: 0 },
-    transition: { duration: 0.7, delay, ease: EASE },
-  });
-
   const [tab, setTab] = useDashboardTab();
-  const tabsRef = useRef<HTMLDivElement>(null);
 
   // Start behind a neutral shell even on the server: storage is only readable after mount.
   const handoff = useSyncExternalStore(subscribeProjectHandoff, getProjectHandoff, getServerProjectHandoff);
@@ -166,48 +150,54 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     );
   }
 
-  const checklist = (
-    <FirstRunChecklist
-      projects={allProjects}
-      onNewProject={() => setNewProjectDialogOpen(true)}
+  const composer = (
+    <PromptComposer
+      key={generation}
+      initialPrompt={handoff.draft?.prompt}
+      initialMode={handoff.draft?.mode}
+      initialFramework={handoff.draft?.framework}
+      onSubmit={(prompt, mode, framework) => {
+        // An unedited template prompt still creates from its template.
+        const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
+        const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, templateId };
+        const hadPending = peekPendingPrompt() !== null;
+        return runProjectHandoff(draft, async () => {
+          if (hadPending) {
+            savePendingPrompt(prompt, draft.mode, framework);
+            return await resumePendingPrompt((pending) =>
+              createProject(pending.prompt, undefined, true, pending.mode, pending.framework),
+            ) === true;
+          }
+          return createProject(prompt, templateId, false, mode, framework);
+        }, () => hadPending ? peekPendingPromptDraft() : draft);
+      }}
+      isSubmitting={isSubmitting}
     />
   );
-  const projectsGrid = (
-    <ProjectsGrid
-      projects={allProjects}
-      onNewProject={() => setNewProjectDialogOpen(true)}
-      onImport={() => setImportDialogOpen(true)}
-    />
+  const links = (
+    <>
+      <button onClick={() => setImportDialogOpen(true)} className={LINK}>
+        <GitBranch className="size-4" />
+        Import from GitHub
+        <Kbd className="max-lg:hidden">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
+      </button>
+      <button onClick={() => openCommandPalette(true)} className={LINK}>
+        <Search className="size-4" />
+        Find a project
+        <Kbd className="max-lg:hidden">{isMac ? "⌘K" : "Ctrl+K"}</Kbd>
+      </button>
+    </>
   );
+  const checklist = <FirstRunChecklist projects={allProjects} onNewProject={() => setNewProjectDialogOpen(true)} />;
   const templates = (
-    /* ─── Templates, as cells on the grid (`templates-grid` in globals.css) ─── */
-    <section className="templates-grid max-sm:border-b max-sm:border-border">
-      <SectionHeader
-        label="Templates"
-        title="Start from"
-        accent="a template."
-        description="Official starters that boot in the preview, then the agent builds them out."
-      />
-      <Reveal>
-        <StarterTemplates
-          title="Start from a template"
-          description="Official starters that boot in the preview, then the agent builds them out"
-        />
-      </Reveal>
-    </section>
-  );
-  const community = (
-    /* ─── The community; the whole block hides while the rail has nothing to show ─── */
-    <div className="hidden border-b border-border has-[section]:block">
-      <LabelBar label="Community" />
-      <Reveal>
-        <CommunityRail />
-      </Reveal>
-    </div>
+    <StarterTemplates
+      title="Start from a template"
+      description="Finished starters that open in the preview. Ask for changes from there."
+    />
   );
 
   return (
-    <MotionConfig reducedMotion="user">
+    <>
       <ImportGithubDialog
         // Remount on a new repo so the form takes it as its default value.
         key={importRepo}
@@ -223,130 +213,63 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         onOpenChange={setNewProjectDialogOpen}
       />
 
-      <main className="flex flex-1 flex-col overflow-x-clip bg-background">
-        {/* The landing page's grid: one framed column, sections on shared borders. */}
-        <div className="mx-auto w-full max-w-[1200px] flex-1 border-x border-border">
-          {/* ─── Hero: the prompt composer; tighter on phones for returning users so a Recent card fits at 375x812 (#572) ─── */}
-          <section className="border-b border-border">
-            <div className={`relative isolate overflow-hidden px-6 md:px-12 ${
-                hasNoProjects ? "pt-16 pb-14 md:pt-20 md:pb-16" : "pt-6 pb-6 sm:pt-8 sm:pb-8 md:pt-12 md:pb-10"
-              }`}>
-              {/* The landing hero's backdrop: a grid fading out from the top centre. */}
-              <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-                <div className="absolute inset-0 mask-[radial-gradient(ellipse_70%_60%_at_50%_0%,black,transparent)]">
-                  <GridPattern />
-                </div>
+      <main className={cn(DASHBOARD_COLUMN, "flex-1 pb-20")}>
+        {allProjects?.length === 0 ? (
+          <div className="space-y-12 pt-2 sm:pt-4">
+            {/* The one place in the app with the land: a still piece of the landing page's drawing, dot for dot. */}
+            <section className="relative isolate flex min-h-[480px] flex-col justify-between gap-10 overflow-hidden rounded-2xl p-2 sm:p-6 lg:min-h-[520px]">
+              {(["day", "night"] as const).map((hour) => (
+                // A plain img, lazy, so only the shown theme's drawing is fetched.
+                <img
+                  key={hour}
+                  src={`/landing/d1440-${hour}.webp`}
+                  alt=""
+                  loading="lazy"
+                  className={cn("absolute inset-0 -z-10 size-full object-none object-[100%_12%] [image-rendering:pixelated]", hour === "day" ? "dark:hidden" : "hidden dark:block")}
+                />
+              ))}
+              <h2 className="px-3 pt-4 text-5xl leading-none font-semibold tracking-[-0.045em] sm:px-2 sm:pt-2 sm:text-6xl lg:text-7xl">
+                What will <span className="block">you build?</span>
+              </h2>
+              <div className="max-w-3xl">
+                {composer}
               </div>
-
-              <div className="mx-auto max-w-3xl">
-                <div className="text-center">
-                  <motion.h2
-                    {...enter(0.12)}
-                    className="text-[2.5rem] font-medium leading-[1.04] tracking-[-0.03em] text-foreground sm:text-6xl"
-                  >
-                    What will you <span className="text-brand">build?</span>
-                  </motion.h2>
-                  <motion.p {...enter(0.2)} className={cn("mx-auto mt-5 max-w-md text-[15px] leading-relaxed text-muted-foreground", !hasNoProjects && "max-sm:mt-3")}>
-                    {hasNoProjects
-                      ? "Describe your first app, or start from a template below."
-                      : "Describe an app and Codenaya builds it, with a live preview."}
-                  </motion.p>
-                </div>
-
-                <motion.div {...enter(0.28)} className={cn("mt-9", !hasNoProjects && "max-sm:mt-6")}>
-                  <PromptComposer
-                    key={generation}
-                    initialPrompt={handoff.draft?.prompt}
-                    initialMode={handoff.draft?.mode}
-                    initialFramework={handoff.draft?.framework}
-                    onSubmit={(prompt, mode, framework) => {
-                      // An unedited template prompt still creates from its template.
-                      const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
-                      const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, templateId };
-                      const hadPending = peekPendingPrompt() !== null;
-                      return runProjectHandoff(draft, async () => {
-                        if (hadPending) {
-                          savePendingPrompt(prompt, draft.mode, framework);
-                          return await resumePendingPrompt((pending) =>
-                            createProject(pending.prompt, undefined, true, pending.mode, pending.framework),
-                          ) === true;
-                        }
-                        return createProject(prompt, templateId, false, mode, framework);
-                      }, () => hadPending ? peekPendingPromptDraft() : draft);
-                    }}
-                    isSubmitting={isSubmitting}
-                  />
-                  <div className={cn("mt-5 flex items-center justify-center gap-4 text-xs text-muted-foreground", !hasNoProjects && "max-sm:mt-4")}>
-                    <button
-                      onClick={() => setImportDialogOpen(true)}
-                      className="flex items-center gap-1.5 transition-colors hover:text-foreground"
-                    >
-                      <GitBranch className="size-3.5" />
-                      Import from GitHub
-                      <Kbd className="hidden text-[11px] sm:inline-flex">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
-                    </button>
-                    <span aria-hidden className="h-3 w-px bg-border" />
-                    <button
-                      onClick={() => openCommandPalette(true)}
-                      className="flex items-center gap-1.5 transition-colors hover:text-foreground"
-                    >
-                      <Search className="size-3.5" />
-                      Find a project
-                      <Kbd className="hidden text-[11px] sm:inline-flex">{isMac ? "⌘K" : "Ctrl+K"}</Kbd>
-                    </button>
-                  </div>
-                </motion.div>
-              </div>
+            </section>
+            <div className="flex flex-wrap gap-x-6">{links}</div>
+            {checklist}
+            {templates}
+            <CommunityRail />
+          </div>
+        ) : (
+          <>
+            {/* On the columns of the pictures below: the question over the first, the box over the rest. */}
+            <div className="grid gap-x-6 pt-5 pb-7 sm:pt-8 lg:grid-cols-3 lg:pt-10 lg:pb-12 xl:grid-cols-4">
+              <h2 className="mb-4 text-[1.75rem] leading-none font-semibold tracking-[-0.045em] sm:text-4xl lg:text-[3.25rem]">
+                What will <span className="lg:block">you build?</span>
+              </h2>
+              <div className="lg:col-span-2 lg:row-span-2 xl:col-span-3">{composer}</div>
+              <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">{links}</div>
             </div>
 
-          </section>
+            <Tabs value={tab} onValueChange={setTab} className="relative gap-5">
+              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-4">
+                <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
+                <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
+                <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
+              </TabsList>
+              <TabsContent value="projects"><ProjectsGrid projects={allProjects} /></TabsContent>
+              <TabsContent value="templates">{templates}</TabsContent>
+              <TabsContent value="community" className="group">
+                <CommunityRail />
+                <p className="text-muted-foreground group-has-[section]:hidden">Nothing has been shared yet.</p>
+              </TabsContent>
+            </Tabs>
 
-          {hasNoProjects ? (
-            <>
-              <section className="border-b border-border">
-                <LabelBar label="Workspace" />
-                {checklist}
-                <Reveal>{projectsGrid}</Reveal>
-              </section>
-              {templates}
-              {community}
-            </>
-          ) : (
-            <>
-              {/* The setup pill goes under Recent so it can't push the first card below the fold (#572). */}
-              <section className="hidden border-b border-border has-[>:nth-child(2)]:block [&>[aria-labelledby=recent-heading]:not(:last-child)]:border-b">
-                <LabelBar label="Workspace" />
-                {allProjects && allProjects.length > RECENT_MIN && (
-                  <RecentProjects
-                    projects={allProjects}
-                    onViewAll={() => {
-                      setTab("projects");
-                      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-                      tabsRef.current?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
-                    }}
-                  />
-                )}
-                {checklist}
-              </section>
-              <Tabs
-                ref={tabsRef}
-                value={tab}
-                onValueChange={(value) => setTab(value as DashboardTab)}
-                className="scroll-mt-16 gap-0"
-              >
-                <TabsList className="h-11 w-full justify-start rounded-none border-b border-border bg-transparent p-0">
-                  <TabsTrigger value="projects" className={TAB_CELL}>Projects</TabsTrigger>
-                  <TabsTrigger value="templates" className={TAB_CELL}>Templates</TabsTrigger>
-                  <TabsTrigger value="community" className={TAB_CELL}>Community</TabsTrigger>
-                </TabsList>
-                <TabsContent value="projects" className="border-b border-border">{projectsGrid}</TabsContent>
-                <TabsContent value="templates">{templates}</TabsContent>
-                <TabsContent value="community">{community}</TabsContent>
-              </Tabs>
-            </>
-          )}
-        </div>
+            {/* After the projects, so it never stands before the most recent one (#572). */}
+            <div className="mt-10">{checklist}</div>
+          </>
+        )}
       </main>
-    </MotionConfig>
+    </>
   );
 };

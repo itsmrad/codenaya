@@ -28,7 +28,7 @@ const HomeContent = async ({ searchParams }: HomeProps) => {
     <ConvexAuthBoundary>
       {/* The page itself scrolls, like the public pages, under a sticky navbar. */}
       <div className="flex min-h-screen flex-col">
-        <AppNavbar framed />
+        <AppNavbar plain />
         <PlanLimitsProvider restrictFree={billingRolloutEnabled()}>
           <ProjectsView linkedRepo={typeof repo === "string" ? parseGithubRepo(repo) : null} />
         </PlanLimitsProvider>

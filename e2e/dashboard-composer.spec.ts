@@ -17,7 +17,7 @@ test.describe("dashboard prompt composer", () => {
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   });
 
-  test("the composer toolbar fits the card at 375 to 1700 px", async ({ page }) => {
+  test("the composer toolbar fits the card at 320 to 1700 px", async ({ page }) => {
     await expectToolbarFitsAtWidths(page, page.getByRole("main"), "Enhance prompt");
   });
 

@@ -15,11 +15,10 @@ test.describe("signed-in dashboard layout", () => {
       await signIn(page);
       await page.goto("/");
 
-      const heading = page.getByRole("heading", { name: "What will you build?" });
-      await expect(heading).toBeVisible();
-      // The hero must get most of the viewport, not be squeezed by the sidebar.
-      const box = await heading.boundingBox();
-      expect(box!.width).toBeGreaterThan(Math.min(width, 768) * 0.4);
+      await expect(page.getByRole("heading", { name: "What will you build?" })).toBeVisible();
+      // The composer must get most of the viewport.
+      const box = await page.getByTestId("prompt-composer").boundingBox();
+      expect(box!.width).toBeGreaterThan(width * 0.5);
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -54,10 +53,10 @@ test.describe("signed-in dashboard layout", () => {
           await page.reload();
         }
 
-        const card = page.getByRole("region", { name: "Recent" }).getByRole("link").first();
+        const card = page.getByRole("region", { name: "Your projects" }).getByRole("link").first();
         await expect(card).toBeVisible();
         await expect(pill).toBeVisible({ visible: withPill });
-        // Wait for the entrance animation to settle: two reads in a row agree.
+        // Wait for the page to settle: two reads in a row agree.
         let previous = await card.boundingBox();
         await expect
           .poll(async () => {
@@ -75,7 +74,7 @@ test.describe("signed-in dashboard layout", () => {
     }
   }
 
-  test("the dashboard tabs work from the keyboard and remember the last one", async ({ page }) => {
+  test("the dashboard tabs work from the keyboard and live in the address", async ({ page }) => {
     const errors = collectConsoleErrors(page);
     await signIn(page);
     const client = await userConvexClient(page);
@@ -94,8 +93,8 @@ test.describe("signed-in dashboard layout", () => {
     await page.reload();
     await expect(templatesTab).toHaveAttribute("aria-selected", "true");
 
-    // "View all" in the Recent row goes back to the projects grid.
-    await page.getByRole("button", { name: "View all" }).click();
+    // A plain visit always opens on the projects.
+    await page.goto("/");
     await expect(projectsTab).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("region", { name: "Your projects" })).toBeInViewport();
     expect(errors).toEqual([]);

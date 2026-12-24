@@ -9,7 +9,7 @@ const checklistPill = (page: Page) => page.getByRole("button", { name: /^Getting
 
 /** Users with a project see the checklist as a pill; this opens the full card. */
 const expandChecklist = async (page: Page) => {
-  const checklist = page.getByRole("region", { name: "Get started with Codenaya" });
+  const checklist = page.getByRole("region", { name: "Get started" });
   await expect(checklistPill(page).or(checklist)).toBeVisible();
   if (await checklistPill(page).isVisible()) await checklistPill(page).click();
   return checklist;
@@ -62,7 +62,8 @@ test.describe("first-run checklist", () => {
     await expect(checklist).toBeHidden();
     await page.reload();
     await expect(page.getByRole("heading", { name: "What will you build?" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Your projects" })).toBeVisible();
+    // Present with and without projects, once they have loaded.
+    await expect(page.getByText("Start from a template").or(page.getByRole("region", { name: "Your projects" }))).toBeVisible();
     await expect(checklist).toBeHidden();
     expect(errors).toEqual([]);
   });
@@ -77,8 +78,8 @@ test.describe("first-run checklist", () => {
     const done = (await pill.textContent())!.match(/(\d) of 5/)![1];
 
     await pill.click();
-    const checklist = page.getByRole("region", { name: "Get started with Codenaya" });
-    await expect(checklist.getByRole("heading", { name: "Get started with Codenaya" })).toBeFocused();
+    const checklist = page.getByRole("region", { name: "Get started" });
+    await expect(checklist.getByRole("heading", { name: "Get started" })).toBeFocused();
     // Count only, not the decoration ("3 of 5", "[ 3 / 5 ]"); the data-done count below pins the number.
     await expect(checklist).toContainText(new RegExp(`(?<!\\d)${done}\\s*(?:of|/)\\s*5\\b`));
     await expect(checklist.locator('li[data-done="true"]')).toHaveCount(Number(done));
