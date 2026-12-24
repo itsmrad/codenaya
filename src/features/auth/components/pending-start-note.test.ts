@@ -22,7 +22,7 @@ describe("PendingStartNote (#252)", () => {
       createElement: () => ({ dataset: {}, textContent: "" }),
     });
     // Indirect eval, so the script sees only globals, as it does in the page.
-    (0, eval)(/<script>(.*)<\/script>/s.exec(html)![1]);
+    (0, eval)(/<script>([\s\S]*)<\/script>/.exec(html)![1]);
     vi.unstubAllGlobals();
     return written.map((node) => node.textContent);
   };
