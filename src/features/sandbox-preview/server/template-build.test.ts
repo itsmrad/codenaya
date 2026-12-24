@@ -702,7 +702,7 @@ describe("the test sandbox", () => {
 });
 
 describe("running a project", () => {
-  const start = async (open: typeof openConnection) => (await open((await rowOf(alices))!)).create({ timeoutMs: MINUTE, metadata: {} });
+  const start = async (open: typeof openReadyConnection) => (await open((await rowOf(alices))!)).create({ timeoutMs: MINUTE, metadata: {} });
 
   it("is refused until the template is ready, and uses that build then, never E2B_TEMPLATE", async () => {
     const isRefused = async () => {
