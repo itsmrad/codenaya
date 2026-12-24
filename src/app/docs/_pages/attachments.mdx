@@ -30,6 +30,16 @@ Images work in the chat of a project, not in the box on the dashboard. Create th
 
 You can attach up to {MAX_SELECTED_ELEMENTS} parts. Press <Keys combo="esc" /> to leave without picking.
 
+## Point at a file
+
+Type `@` in the chat and pick a file, so the agent knows exactly which one you mean:
+
+```prompt
+Make the buttons in @src/components/Header.tsx larger.
+```
+
+Type part of the name or folder to search. The files changed last come first. Files that hold secrets are not in the list.
+
 ## Attach code
 
 Select lines in the editor and press **Add to Chat**. The message shows the file name and the lines. Files that hold secrets can't be added.

@@ -5,46 +5,38 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
-import {
-  Conversation,
-  ConversationContent,
-  ConversationScrollButton,
-} from "@/components/ai-elements/conversation";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
 import { cn } from "@/lib/utils";
-import { ApprovalPrompt } from "@/features/integrations/components/approval-prompt";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import {
   useAiProviderKeys,
   usePlatformModelsOrCatalog,
 } from "@/features/ai-providers/hooks/use-ai-providers";
-import { modelAcceptsImages, modelIdsFor } from "@/features/ai-providers/registry";
+import { modelAcceptsImages } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
-import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
 import { BRAND_FILE } from "@/features/templates/make-it-mine";
 import { useProject } from "@/features/projects/hooks/use-projects";
-import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-menu";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
+  type ChatMessage,
   useActiveRun,
-  useConversation,
-  useConversations,
-  useCreateConversation,
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
+import { useOpenChat } from "../hooks/use-open-chat";
+import { useResend } from "../hooks/use-resend";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import type { Delivery } from "../message-queue";
 
-import { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { PastConversationsDialog } from "./past-conversations-dialog";
 import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
@@ -61,15 +53,13 @@ import {
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
-import { RunRow, SendFailureRow } from "./composer-tray";
+import { ChatNotices } from "./chat-notices";
+import { ChatTranscript, type PendingMessage } from "./chat-transcript";
+import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
 import { MessageQueueList } from "./message-queue-list";
-import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
-import {
-  type MessageMode,
-  diagnoseStuckMessage,
-} from "../plan-mode";
-import { type AgentModelChoice, nextTier } from "../agent-models";
+import type { MessageMode } from "../plan-mode";
+import type { AgentModelChoice } from "../agent-models";
 import {
   CREDENTIAL_FAILURE,
   OFFLINE_FAILURE,
@@ -78,9 +68,7 @@ import {
   type SendFailure,
   sendFailure,
 } from "../send-failure";
-import { buildPathIndex, stuckFilePath } from "../agent-steps";
-import { AssistantMessage, UserMessage } from "./chat-message";
-import { parseSuggestion, type SuggestionAction } from "../suggestions";
+import { buildPathIndex } from "../agent-steps";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
@@ -90,13 +78,6 @@ import {
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
-import { useProjectNotes } from "@/features/projects/hooks/use-project-notes";
-import { type NoteDraft, ProjectNoteDialog } from "@/features/projects/components/project-notes";
-import {
-  dismissNoteProposal,
-  isNoteProposalDismissed,
-} from "@/features/projects/utils/note-proposals";
-import { looksLikeLastingPreference } from "@/features/projects/notes";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
 
@@ -123,31 +104,8 @@ export const ConversationSidebar = ({
   actionsInSheet = false,
 }: ConversationSidebarProps) => {
   const { openIntegrations } = useProjectIntegrations();
-  // A next-step chip's IDE action; false when this page doesn't offer it, so
-  // the chip fills the composer instead.
-  const runSuggestionAction = (action: SuggestionAction) => {
-    if (action.kind === "connect") {
-      // shortcut: opens the dialog without the provider picked; use
-      // CONNECTORS' integrationLink once its ?integrations= handling lands,
-      // keeping the other query params (engine).
-      openIntegrations();
-      return true;
-    }
-    const run = useCommandPalette.getState().commands[action.kind];
-    run?.();
-    return Boolean(run);
-  };
   const [agentModel, setAgentModel] = useAgentModel();
-  const skillNames = useEnabledSkillNames(projectId);
   const uploadImages = useUploadChatImages(projectId);
-  // null: an older backend without notes, so the actions stay hidden (#630).
-  const notes = useProjectNotes(projectId);
-  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
-  const [dismissedProposalId, setDismissedProposalId] = useState<string | null>(null);
-  const dismissProposal = (messageId: string) => {
-    dismissNoteProposal(projectId, messageId);
-    setDismissedProposalId(messageId);
-  };
   const [chosenMode, setMode] = useState<ComposerMode>("build");
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build.
@@ -160,8 +118,19 @@ export const ConversationSidebar = ({
     ? resolveCatalogModel(platform, agentModel.modelId).vision
     : !modelKey || modelAcceptsImages(agentModel.modelId, modelKey);
   const visionSwitch = acceptsImages ? undefined : visionSwitchTarget(agentModel, platform, modelKey);
-  const selectedConversationId = useChatStore((state) => state.selectedConversations[projectId]) ?? null;
-  const selectConversation = useChatStore((state) => state.selectConversation);
+  const {
+    conversations,
+    ownConversationId,
+    activeConversationId,
+    activeConversation,
+    botChat,
+    leaveBotChat,
+    selectConversation,
+    creating,
+    openingConversation,
+    showingPendingNew,
+    handleCreateConversation,
+  } = useOpenChat(projectId);
   const [
     pastConversationsOpen,
     setPastConversationsOpen
@@ -181,27 +150,16 @@ export const ConversationSidebar = ({
       live.current = false;
     };
   }, []);
-  const [openingConversation, setOpeningConversation] = useState(false);
-  const [openingFrom, setOpeningFrom] = useState<Id<"conversations"> | null>(null);
-  const creating = useRef<Promise<Id<"conversations"> | null> | null>(null);
   const checkpointByMessage = useMemo(
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
   );
 
-  const createConversation = useCreateConversation();
-  const conversations = useConversations(projectId);
-
-  const activeConversationId =
-    selectedConversationId ?? conversations?.[0]?._id ?? null;
-
-  const activeConversation = useConversation(activeConversationId);
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
-  // The pending "new" draft shows only while the chat that was open at the click is still open.
-  const showingPendingNew = openingConversation && activeConversationId === openingFrom;
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
-  const projectRunning = useRunState(projectId)?.isRunning ?? false;
+  const runState = useRunState(projectId);
+  const projectRunning = runState?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
   const allMessages = useMessages(activeConversationId);
   // Those sent into a run show inside its reply, so everything else here sees requests and replies in turn.
@@ -223,14 +181,7 @@ export const ConversationSidebar = ({
 
   // The message being sent shows at once, until its saved copy arrives; the
   // request saves it only after a few server round-trips.
-  const [pending, setPending] = useState<{
-    text: string;
-    imageUrls: string[];
-    elements?: SelectedElement[];
-    userCount: number;
-    /** Sent during a run: it shows in the queue, not in the chat. */
-    waits?: boolean;
-  } | null>(null);
+  const [pending, setPending] = useState<PendingMessage | null>(null);
   // Why the last message was not sent, shown in the conversation it was for.
   const [failure, setFailure] = useState<
     (SendFailure & { conversationId: Id<"conversations"> | null }) | null
@@ -319,6 +270,16 @@ export const ConversationSidebar = ({
     }
   };
 
+  /** The bot whose run a message here waits for: nothing else in this chat stops it. */
+  const handleStopBot = async () => {
+    try {
+      await cancelRun(projectId, "button");
+      panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus();
+    } catch {
+      toast.error("Couldn't stop the bot. Try again in a moment.");
+    }
+  };
+
   const handleStopAndUndo = async () => {
     if (!processingMessage || stopUndoPending.current) return;
     stopUndoPending.current = true;
@@ -379,29 +340,6 @@ export const ConversationSidebar = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isProcessing, stopping, processingMessage?._id, projectId]);
 
-  const handleCreateConversation = () => {
-    if (creating.current) return creating.current;
-    setOpeningFrom(activeConversationId);
-    setOpeningConversation(true);
-    creating.current = (async () => {
-      try {
-        const newConversationId = await createConversation({
-          projectId,
-          title: DEFAULT_CONVERSATION_TITLE,
-        });
-        selectConversation(projectId, newConversationId);
-        return newConversationId;
-      } catch {
-        toast.error("Unable to create new conversation");
-        return null;
-      } finally {
-        creating.current = null;
-        setOpeningConversation(false);
-      }
-    })();
-    return creating.current;
-  };
-
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
@@ -427,7 +365,9 @@ export const ConversationSidebar = ({
     inComposer = false,
     delivery?: Delivery,
   ): Promise<SendResult> => {
-    let conversationId = activeConversationId;
+    // Nobody can write in a bot's chat, so what comes from outside this panel goes to the user's own.
+    let conversationId = botChat ? ownConversationId : activeConversationId;
+    if (botChat && conversationId) selectConversation(projectId, conversationId);
     const epoch = chatDraftEpoch();
     const fail = (failure: SendFailure) => {
       // The row is enough only while this instance still shows that conversation.
@@ -618,13 +558,9 @@ export const ConversationSidebar = ({
     }
   }
 
-  /** Resends the prompt a reply answered, as-is, leaving the composer draft and contexts alone. */
-  const resend = async (messageIndex: number, mode?: MessageMode, model?: AgentModelChoice) => {
-    const prompt = conversationMessages
-      ?.slice(0, messageIndex)
-      .findLast((m) => m.role === "user");
+  const resendPrompt = async (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => {
     // One send at a time, as in handleSubmit: a double click would start a second paid run.
-    if (!prompt || pending || sending.current) return;
+    if (pending || sending.current) return;
     sending.current = true;
     setPending({
       text: prompt.content,
@@ -641,28 +577,7 @@ export const ConversationSidebar = ({
     }
   };
 
-  /**
-   * A stuck run's retry (#306): one tier up, on the run's key or the platform,
-   * whichever served it, and only when that one offers the model.
-   */
-  const stuckRetry = (message: Doc<"messages">, messageIndex: number) => {
-    const runModel = message.runModel;
-    const next = runModel && nextTier(runModel.modelId);
-    if (!next) return undefined;
-    const key = runModel.keyId && modelKeys?.find((k) => k._id === runModel.keyId);
-    const offered = runModel.keyId
-      ? Boolean(key && modelIdsFor(key).includes(next.id))
-      : platform.models.some((m) => m.id === next.id);
-    if (!offered) return undefined;
-    const choice = { ...(runModel.keyId ? { keyId: runModel.keyId } : {}), modelId: next.id };
-    return {
-      ...next,
-      onRetry: () => {
-        setAgentModel(choice);
-        void resend(messageIndex, message.mode, choice);
-      },
-    };
-  };
+  const resend = useResend({ messages: conversationMessages, resendPrompt, onModelChange: setAgentModel });
 
   /** Throws (keeping the attachments) when the images can't be sent. */
   const uploadMessageImages = async (files: FileUIPart[]) => {
@@ -678,16 +593,19 @@ export const ConversationSidebar = ({
     }
   };
 
-  const addedTo = (replyId: Id<"messages">) => {
-    const added = allMessages?.filter(({ steeredInto }) => steeredInto === replyId);
-    return added?.length
-      ? added.map(({ _id, _creationTime, content, imageUrls, elements }) => ({
-          id: _id,
-          at: _creationTime,
-          node: <UserMessage content={content} imageUrls={imageUrls} elements={elements} skillNames={skillNames} />,
-        }))
-      : undefined;
-  };
+  /** Its own button, not the form's submit, so Enter never stops a run (#257). */
+  const runRow = isProcessing && (
+    <RunRow
+      onStop={() => void handleCancel("button")}
+      onStopAndUndo={
+        processingMessage && checkpointByMessage.has(processingMessage._id)
+          ? () => void handleStopAndUndo()
+          : undefined
+      }
+      stopping={stopping}
+      stoppingAndUndoing={stoppingAndUndoing}
+    />
+  );
 
   return (
     <>
@@ -758,107 +676,46 @@ export const ConversationSidebar = ({
             </Button>
           </div>
         </div>
-        {isEmpty && starters && !pending ? (
-          <ChatEmptyState
-            starters={starters}
-            onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
-          >
-            {idOfPath.has(BRAND_FILE) && (
-              <MakeItMineCard
-                idOfPath={idOfPath}
-                onDescribe={(prompt) => void handleSubmit({ text: prompt, files: [] })}
-              />
-            )}
-          </ChatEmptyState>
+        <ChatTranscript
+          projectId={projectId}
+          conversationId={activeConversationId}
+          panelRef={panelRef}
+          draftKey={draftKey}
+          messages={conversationMessages}
+          history={history?.messageIds}
+          pending={pending}
+          userCount={userCount}
+          emptyState={
+            isEmpty && starters && !pending && (
+              <ChatEmptyState
+                starters={starters}
+                onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
+              >
+                {idOfPath.has(BRAND_FILE) && (
+                  <MakeItMineCard
+                    idOfPath={idOfPath}
+                    onDescribe={(prompt) => void handleSubmit({ text: prompt, files: [] })}
+                  />
+                )}
+              </ChatEmptyState>
+            )
+          }
+          running={isProcessing}
+          botChat={botChat}
+          checkpoints={checkpoints && checkpointByMessage}
+          onRestore={setRestoreTarget}
+          pathOf={pathOf}
+          onOpenFile={handleOpenFile}
+          resend={resend}
+          onBuildPlan={async (build) => {
+            setMode("build");
+            return (await sendMessage(build)) === "sent";
+          }}
+          onPlanMode={() => setMode("plan")}
+        />
+        {botChat ? (
+          <BotChatNote onLeave={leaveBotChat}>{runRow}</BotChatNote>
         ) : (
-        <Conversation className="flex-1">
-          <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
-            {conversationMessages?.map((message, messageIndex) =>
-              message.role === "user" ? (
-                <UserMessage
-                  key={message._id}
-                  content={message.content}
-                  imageUrls={message.imageUrls}
-                  elements={message.elements}
-                  skillNames={skillNames}
-                  // The saved copy of the pending message replaces it in place.
-                  animate={Boolean(history && !history.messageIds.has(message._id)) && !pending}
-                  onRemember={
-                    notes
-                      ? () => {
-                          setNoteDraft({ text: message.content.trim() });
-                          dismissProposal(message._id);
-                        }
-                      : undefined
-                  }
-                  onDismissProposal={
-                    notes &&
-                    messageIndex === conversationMessages.length - 2 &&
-                    (conversationMessages[messageIndex + 1].status ?? "completed") === "completed" &&
-                    dismissedProposalId !== message._id &&
-                    !isNoteProposalDismissed(projectId, message._id) &&
-                    looksLikeLastingPreference(message.content, messageIndex > 0) &&
-                    !notes.some((note) => note.text === message.content.trim())
-                      ? () => dismissProposal(message._id)
-                      : undefined
-                  }
-                />
-              ) : (
-                <AssistantMessage
-                  key={message._id}
-                  message={message}
-                  added={addedTo(message._id)}
-                  isLast={messageIndex === conversationMessages.length - 1}
-                  pathOf={pathOf}
-                  onOpenFile={handleOpenFile}
-                  onRetry={() => void resend(messageIndex, message.mode)}
-                  onBuildPlan={async (build) => {
-                    setMode("build");
-                    return (await sendMessage(build)) === "sent";
-                  }}
-                  stuckRetry={message.stuck && stuckRetry(message, messageIndex)}
-                  onSuggestion={(line) => {
-                    const { label, action } = parseSuggestion(line);
-                    if (action && runSuggestionAction(action)) return;
-                    appendChatDraftText(draftKey, label);
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
-                  onDiagnose={() => {
-                    if (!message.stuck) return;
-                    setMode("plan");
-                    // Added after any draft, not over it, then focused to review and send.
-                    appendChatDraftText(draftKey, diagnoseStuckMessage(message.stuck, stuckFilePath(message.stuck, pathOf)));
-                    requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
-                  }}
-                  checkpointId={
-                    checkpoints && (checkpointByMessage.get(message._id)?._id ?? null)
-                  }
-                  revertDisabled={isProcessing}
-                  onRestore={
-                    checkpointByMessage.has(message._id) && !isProcessing
-                      ? () => setRestoreTarget(checkpointByMessage.get(message._id)!)
-                      : undefined
-                  }
-                />
-              ),
-            )}
-            {pending && !pending.waits && userCount <= pending.userCount && (
-              <UserMessage
-                content={pending.text}
-                imageUrls={pending.imageUrls}
-                elements={pending.elements}
-                skillNames={skillNames}
-                animate
-              />
-            )}
-          </ConversationContent>
-          <ConversationScrollButton
-            aria-label="Scroll to bottom"
-            className="bottom-3 size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90"
-          />
-        </Conversation>
-        )}
-        <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
         <ChatComposer
           projectId={projectId}
           conversationId={showingPendingNew ? null : activeConversationId}
@@ -877,18 +734,13 @@ export const ConversationSidebar = ({
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
           notices={
-            <>
-              {/* Sits directly above the composer rather than inside the
-                  transcript: the agent is blocked waiting on this answer, and the
-                  message list can be scrolled away from the bottom, which would
-                  hide the prompt exactly when it matters. */}
-              <ApprovalPrompt projectId={projectId} />
-              {/* Runs on the user's own key don't use credits. */}
-              {(!agentModel.keyId || processingMessage?.creditAdmission?.swarm) && (
-                <LowCreditsNotice modelId={agentModel.modelId} swarmMode={mode === "swarm"} continuingSwarm={processingMessage?.creditAdmission?.swarm === true} />
-              )}
-              <FreeLimitsNote />
-            </>
+            <ChatNotices
+              projectId={projectId}
+              conversationId={showingPendingNew ? null : activeConversationId}
+              model={agentModel}
+              mode={mode}
+              continuingSwarm={processingMessage?.creditAdmission?.swarm === true}
+            />
           }
         >
           {((failure && failure.conversationId === activeConversationId) || unconfirmed) && (
@@ -901,19 +753,7 @@ export const ConversationSidebar = ({
               }}
             />
           )}
-          {/* Its own button, not the form's submit, so Enter never stops a run (#257). */}
-          {isProcessing && (
-            <RunRow
-              onStop={() => void handleCancel("button")}
-              onStopAndUndo={
-                processingMessage && checkpointByMessage.has(processingMessage._id)
-                  ? () => void handleStopAndUndo()
-                  : undefined
-              }
-              stopping={stopping}
-              stoppingAndUndoing={stoppingAndUndoing}
-            />
-          )}
+          {runRow}
           <MessageQueueList
             key={activeConversationId}
             conversationId={activeConversationId}
@@ -921,6 +761,8 @@ export const ConversationSidebar = ({
             adding={pending?.waits ? pending.text : undefined}
             running={projectRunning}
             elsewhere={projectRunning && !isProcessing}
+            byBot={runState?.byBot ?? false}
+            onStopBot={handleStopBot}
             onLostEdit={(text, waiting) => {
               // In the box it could be sent a second time.
               if (waiting) {
@@ -933,6 +775,7 @@ export const ConversationSidebar = ({
             onDone={() => panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus()}
           />
         </ChatComposer>
+        )}
       </div>
     </>
   );

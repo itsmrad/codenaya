@@ -19,7 +19,8 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
-import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
+import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -69,7 +70,7 @@ import {
 } from "../src/features/projects/constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
-import { lockedPathMessage, turnHeartbeat } from "../src/features/conversations/agent-steps";
+import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -187,7 +188,7 @@ export const updateMessageContent = mutation({
     const botRun = await runOfMessage(ctx, message._id);
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
-    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
+    if (message.status !== "processing") return await queueGoesOn(ctx, message.projectId);
 
     if (args.stoppedByLimit) {
       // The bot's run first, so it records this reason and not its message's outcome.
@@ -205,7 +206,7 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
     }, args.buildUnchecked);
-    return !botRun && (await queueGoesOn(ctx, message.projectId));
+    return await queueGoesOn(ctx, message.projectId);
   },
 });
 
@@ -393,6 +394,7 @@ export const createProjectCheckpoint = mutation({
       projectId: args.projectId,
       messageId: args.messageId,
       label: args.label,
+      byBot: (await ctx.db.get("conversations", message.conversationId))?.botId !== undefined,
     });
   },
 });
@@ -697,6 +699,7 @@ export const releaseUpload = mutation({
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     name: v.string(),
     storageId: v.id("_storage"),
@@ -705,6 +708,7 @@ export const createBinaryFile = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     await assertProjectOpen(ctx, args.projectId);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 
@@ -867,12 +871,15 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
-      runs: await Promise.all(
+      runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
             .query("checkpoints")
             .withIndex("by_message", (q) => q.eq("messageId", run._id))
             .first();
+          // A bot that can only read has no checkpoint and changed nothing: there is nothing to commit.
+          if (!checkpoint && runWrittenPaths(run.steps ?? []).length === 0
+            && (await ctx.db.get("conversations", run.conversationId))?.botId) return [];
           return {
             messageId: run._id,
             createdAt: run._creationTime,
@@ -886,7 +893,7 @@ export const getGithubPushPlan = query({
             checkpointId: checkpoint?._id ?? null,
           };
         }),
-      ),
+      )).flat(),
     };
   },
 });

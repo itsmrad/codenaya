@@ -200,12 +200,12 @@ describe("when the run ends", () => {
   });
 
   test("Stop chain after the next run started stops that one", async () => {
-    const { t, runId, ask, end, next } = await setup();
+    const { t, projectId, runId, ask, end, next } = await setup();
     await ask();
     await end();
     const started = await next();
     if (!started.admitted) throw new Error(started.reason);
-    expect(await t.mutation(api.botRuns.stopChain, { internalKey: KEY, ownerId: ALICE, runId })).toEqual([{ runId: started.runId }]);
+    expect(await t.mutation(api.botRuns.stopChain, { internalKey: KEY, ownerId: ALICE, runId })).toEqual([{ runId: started.runId, projectId }]);
   });
 
   test("nobody starting it, it is given up after the timeout; a started one is left alone", async () => {
@@ -392,6 +392,17 @@ describe("a user between the two runs", () => {
     vi.advanceTimersByTime(1_000);
     await write(s);
     expect(await s.next()).toEqual({ admitted: false, reason: "newer_message", message: BOT_REFUSALS.newer_message });
+  });
+
+  test("so does one that waits for the first run's end", async () => {
+    const s = await setup();
+    await s.ask();
+    await s.t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", { projectId: s.projectId, title: "Chat", updatedAt: 1 });
+      await ctx.db.insert("queuedMessages", { projectId: s.projectId, conversationId, content: "Change it", position: 1, version: 0 });
+    });
+    await s.end();
+    expect(await s.next()).toMatchObject({ admitted: false, reason: "newer_message" });
   });
 
   test("older messages, those of another project and other bots' runs don't", async () => {

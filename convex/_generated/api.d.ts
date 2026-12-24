@@ -37,6 +37,7 @@ import type * as botRuns from "../botRuns.js";
 import type * as botSchedules from "../botSchedules.js";
 import type * as botViews from "../botViews.js";
 import type * as bots from "../bots.js";
+import type * as chatApps from "../chatApps.js";
 import type * as chatImages from "../chatImages.js";
 import type * as checkpointComparison from "../checkpointComparison.js";
 import type * as checkpoints from "../checkpoints.js";
@@ -82,6 +83,7 @@ import type * as swarm from "../swarm.js";
 import type * as system from "../system.js";
 import type * as userPreferences from "../userPreferences.js";
 import type * as users from "../users.js";
+import type * as waitingMessages from "../waitingMessages.js";
 import type * as waitlist from "../waitlist.js";
 
 import type {
@@ -120,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   botSchedules: typeof botSchedules;
   botViews: typeof botViews;
   bots: typeof bots;
+  chatApps: typeof chatApps;
   chatImages: typeof chatImages;
   checkpointComparison: typeof checkpointComparison;
   checkpoints: typeof checkpoints;
@@ -165,6 +168,7 @@ declare const fullApi: ApiFromModules<{
   system: typeof system;
   userPreferences: typeof userPreferences;
   users: typeof users;
+  waitingMessages: typeof waitingMessages;
   waitlist: typeof waitlist;
 }>;
 

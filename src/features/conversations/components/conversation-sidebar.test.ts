@@ -32,6 +32,8 @@ const chat = vi.hoisted(() => {
   return {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
     conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
+    /** A bot's chat, open because the bots page picked it. */
+    botChat: null as null | { _id: string; title: string; botId: string },
     renders: 0,
     /** What the last reply was given. */
     reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
@@ -40,7 +42,7 @@ const chat = vi.hoisted(() => {
     messagesFailed: false,
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
     queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
-    projectRunning: false,
+    projectRunning: false, byBot: false,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
 });
@@ -63,7 +65,7 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: () => chat.conversations?.[0],
+  useConversation: (id: string | null) => (chat.botChat && id === chat.botChat._id ? chat.botChat : chat.conversations?.[0]),
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => {
@@ -72,7 +74,7 @@ vi.mock("../hooks/use-conversations", () => ({
   },
   useActiveRun: chat.activeRun,
   useLiveReply: (message: unknown) => message,
-  useRunState: () => ({ isRunning: chat.projectRunning, firstBuild: false }),
+  useRunState: () => ({ isRunning: chat.projectRunning, byBot: chat.byBot, firstBuild: false }),
 }));
 vi.mock("../hooks/use-message-queue", async (original) => ({
   ...(await original<typeof import("../hooks/use-message-queue")>()),
@@ -151,10 +153,11 @@ beforeEach(async () => {
   post.mockReset().mockImplementation(async () => json({ success: true }));
   chat.messages = history;
   chat.conversations = [{ _id: "c1", title: "Chat" }];
+  chat.botChat = null;
   chat.messagesReady = true;
   chat.messagesFailed = false;
   chat.queue = [];
-  chat.projectRunning = false;
+  chat.projectRunning = chat.byBot = false;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
   toast.error.mockClear();
@@ -197,6 +200,35 @@ const attachImage = async (name = "shot.png") => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
 };
+
+describe("a bot's chat", () => {
+  beforeEach(async () => {
+    chat.botChat = { _id: "b1", title: "Tidy", botId: "bot" };
+    await act(async () => useChatStore.getState().selectConversation("p1", "b1" as Id<"conversations">));
+  });
+
+  it("can be read but not replied to, and leads back to the user's own", async () => {
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.textContent).toContain("You can read it, but not reply.");
+    expect(chat.reply?.onRetry).toBeUndefined();
+    expect(chat.reply?.onSuggestion).toBeUndefined();
+    await act(async () => byText("Back to your chat")[0].click());
+    expect(useChatStore.getState().selectedConversations.p1).toBe("c1");
+    expect(textarea()).toBeTruthy();
+  });
+
+  it("still has Stop while the bot works", async () => {
+    await startRun();
+    expect(button("Stop")).toBeTruthy();
+  });
+
+  it("sends a message from outside the panel to the user's own chat", async () => {
+    await act(async () => useChatStore.getState().queueMessage({ projectId: "p1", text: "fix it" }));
+    await settle();
+    expect(await sentBody()).toMatchObject({ conversationId: "c1", message: "fix it" });
+    expect(useChatStore.getState().selectedConversations.p1).toBe("c1");
+  });
+});
 
 describe("typing in the composer", () => {
   it("re-renders none of the messages above it", async () => {
@@ -1093,6 +1125,19 @@ describe("the waiting messages", () => {
     chat.projectRunning = true;
     await render();
     expect(statuses()).toContain("1 queued. Waiting for the run in another chat.");
+    expect(byText("Stop bot")).toEqual([]);
+  });
+
+  it("say so when they wait for a bot, and can stop it", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    chat.projectRunning = chat.byBot = true;
+    await render();
+    expect(statuses()).toContain("1 queued. Waiting for a bot to finish.");
+    await act(async () => byText("Stop bot")[0].click());
+    await settle();
+    expect(post.mock.calls[0][0].url).toContain("/api/messages/cancel");
+    expect(await sentBody()).toEqual({ projectId: "p1", source: "button" });
+    expect(document.activeElement).toBe(textarea());
   });
 
   it("are edited in place with Enter, left with Esc, removed and combined", async () => {

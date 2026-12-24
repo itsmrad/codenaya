@@ -96,26 +96,32 @@ describe("a running reply's steps (runLive)", () => {
     const thread = () => alice.query(api.conversations.getMessages, { conversationId });
     const state = () => alice.query(api.conversations.getRunState, { projectId });
     const activeRun = () => alice.query(api.conversations.getActiveRun, { projectId });
-    expect(await state()).toEqual({ isRunning: false, firstBuild: false });
+    expect(await state()).toEqual({ isRunning: false, byBot: false, firstBuild: false });
 
     const messageId = await t.mutation(api.system.createMessage, {
       ...key, conversationId, projectId, role: "assistant", content: "", status: "processing",
     });
     const before = await thread();
-    expect(await state()).toEqual({ isRunning: true, firstBuild: false });
+    expect(await state()).toEqual({ isRunning: true, byBot: false, firstBuild: false });
     expect(await activeRun()).toEqual({ messageId, steps: [], firstBuild: false });
 
     const step = { id: "check", kind: "tool" as const, tool: "checkBuild", status: "done" as const, startedAt: 1, endedAt: 2 };
     await t.mutation(api.system.upsertMessageSteps, { ...key, messageId, steps: [step] });
     // Unchanged results are not sent again, so a step costs only the live query.
     expect(await thread()).toEqual(before);
-    expect(await state()).toEqual({ isRunning: true, firstBuild: false });
+    expect(await state()).toEqual({ isRunning: true, byBot: false, firstBuild: false });
+    const botId = await t.run((ctx) => ctx.db.insert("bots", {
+      projectId, ownerId: "user_alice", name: "Tidy", instructions: "Tidy up", model: { modelId: "m" }, toolNames: [], skillKeys: [],
+      connectionIds: [], creditsPerRun: 5, creditsPerDay: 50, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+    }));
+    await t.run((ctx) => ctx.db.patch("conversations", conversationId, { botId }));
+    expect(await state()).toMatchObject({ isRunning: true, byBot: true });
     expect(await activeRun()).toEqual({ messageId, steps: [step], firstBuild: false });
 
     await t.mutation(api.system.updateMessageContent, { ...key, messageId, content: "Built" });
     expect(await thread()).toMatchObject([{ _id: messageId, status: "completed", steps: [step] }]);
     expect(await activeRun()).toBeNull();
-    expect(await state()).toEqual({ isRunning: false, firstBuild: false });
+    expect(await state()).toEqual({ isRunning: false, byBot: false, firstBuild: false });
     vi.unstubAllEnvs();
   });
 
