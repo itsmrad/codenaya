@@ -10,7 +10,7 @@ import { MAX_BOTS_PER_PROJECT, MAX_PARALLEL_RUNS_PER_OWNER } from "../src/featur
 
 /**
  * What the bots page reads (ADR 0017). Read only, the signed-in user's own rows
- * only, and nothing at all while bots are switched off.
+ * only. Switching bots off hides none of them: the owner can still stop, edit and delete.
  */
 
 /** As many projects as the dashboard lists. */
@@ -23,11 +23,20 @@ const RUN_STATUSES = ["running", "completed", "failed", "stopped"] as const;
 
 const statusValidator = schema.tables.botRuns.validator.fields.status;
 
-/** Whether the deployment has bots switched on: the entry point and the page wait for a yes. */
-export const enabled = query({
+/** What the menu link and the page wait for: null is no page. Asked on every page, so one row at most. */
+export const pageState = query({
   args: {},
-  returns: v.boolean(),
-  handler: async (ctx) => botsEnabled() && (await ctx.auth.getUserIdentity()) !== null,
+  returns: v.union(v.null(), v.literal("on"), v.literal("off")),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    if (botsEnabled()) return "on";
+    const own = await ctx.db
+      .query("bots")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", identity.subject))
+      .first();
+    return own ? "off" : null;
+  },
 });
 
 /** A bot's newest run. A run that never started has no `startedAt`, so it sits apart in the index. */
@@ -64,8 +73,6 @@ export const list = query({
   }),
   handler: async (ctx) => {
     const { subject } = await verifyAuth(ctx);
-    if (!botsEnabled()) return { projects: [], bots: [], truncated: false };
-
     const projects = (
       await ctx.db
         .query("projects")
@@ -120,8 +127,6 @@ export const runs = query({
   }),
   handler: async (ctx, { before = Number.MAX_SAFE_INTEGER }) => {
     const { subject } = await verifyAuth(ctx);
-    if (!botsEnabled()) return { runs: [], olderThan: null };
-
     const perStatus = await Promise.all(
       RUN_STATUSES.map((status) =>
         ctx.db
@@ -177,7 +182,6 @@ export const runningCount = query({
   returns: v.number(),
   handler: async (ctx) => {
     const { subject } = await verifyAuth(ctx);
-    if (!botsEnabled()) return 0;
     // Admission never lets an owner have more.
     const running = await ctx.db
       .query("botRuns")

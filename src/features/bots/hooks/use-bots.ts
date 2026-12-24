@@ -4,7 +4,9 @@ import { api } from "../../../../convex/_generated/api";
 
 /** Convex bindings for the bots page. Runs, stops and deletes go through routes: see `../requests.ts`. */
 
-export const useBotsEnabled = () => useQuery(api.botViews.enabled);
+export const useBotsPage = () => useQuery(api.botViews.pageState);
+/** Switched off, on a page the owner still has. The queries are one subscription, however many ask. */
+export const useBotsOff = () => useBotsPage() === "off";
 export const useBots = () => useQuery(api.botViews.list);
 export const useBotRuns = (before?: number) => useQuery(api.botViews.runs, { before });
 export const useRunningBotCount = () => useQuery(api.botViews.runningCount);
