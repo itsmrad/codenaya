@@ -444,7 +444,7 @@ export const ConnectionScopeForm = ({
                     >
                       {option.id}
                       {!option.enabledByDefault && (
-                        <span className="text-[10px] text-muted-foreground/70">
+                        <span className="text-[10px] text-muted-foreground">
                           off by default
                         </span>
                       )}
