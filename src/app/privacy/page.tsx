@@ -96,8 +96,9 @@ const PrivacyPage = () => {
           <li>Sentry, to record errors so we can fix them.</li>
           <li>
             Inngest, to run the agent&apos;s jobs and make its model calls. It receives your prompts, chat
-            history, the project files the agent needs and the replies, with your account ID and the API key
-            for the AI provider being called, including your own key if you added one.
+            history, the project files the agent needs, the results of the tools it runs (including data from
+            services you connected) and the replies, with your account ID and the API key for the AI provider
+            being called, including your own key if you added one.
           </li>
           <li>
             Vercel, to host the web app and measure its traffic. Your requests to the app, including what
