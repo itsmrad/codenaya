@@ -1,3 +1,4 @@
+import { MAX_SELECTED_ELEMENTS } from "@/features/conversations/selected-elements";
 import { MAX_LIVE_SANDBOXES } from "@/features/sandbox-preview/server/project-sandbox";
 import { PREVIEW_ZOOM_STEPS } from "@/features/sandbox-preview/utils/preview-zoom";
 
@@ -8,7 +9,8 @@ The **Preview** tab runs your project and shows it as a visitor would see it. It
 | Control | What it does |
 | --- | --- |
 | **Refresh** | Loads the page again. The arrow beside it, **Refresh options**, opens the zoom, restart, saved data and engine options. |
-| **Select element** | Click a part of the app to attach it to your next chat message. You can attach up to 3. |
+| **Select element** | Click a part of the app to attach it to your next chat message. You can attach up to {MAX_SELECTED_ELEMENTS}. |
+| **Add notes** | Circle an area or click a spot, and write what should change there. See [Draw on the app](#draw-on-the-app). |
 | **Desktop**, **Tablet**, **Mobile** | Shows the app at the full panel width, 768 px or 375 px. |
 | **Open in new tab** | Opens the preview on its own page. Only you can open this address. |
 | **Open on phone** | Shows a QR code for the same address. Sign in on the phone with your account, and keep the project open on your computer. |
@@ -18,6 +20,17 @@ The **Preview** tab runs your project and shows it as a visitor would see it. It
 **Zoom** has the steps {PREVIEW_ZOOM_STEPS.map((step) => `${step * 100}%`).join(", ")} and **Fit to width**.
 
 The device buttons and the QR code are hidden when the preview panel is as narrow as a phone. On a phone, the logs and the environment variables are under **Refresh options** too.
+
+## Draw on the app
+
+1. Scroll to the part you mean, then press **Add notes**. On a phone it is under **Refresh options**.
+2. Circle an area, or click a spot.
+3. Write what should change there, such as "more space here", and press **Add note**.
+4. Add more notes, then press **Done**.
+
+Your notes are now in the message box, where you can still change them, with the parts they are about attached. Send them together when you are ready. The agent gets your words and the code of each part, not a picture of your drawing.
+
+The app can't be scrolled or used while you draw. Press <Keys combo="esc" /> to leave.
 
 ## Choose an engine
 

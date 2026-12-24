@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Allotment } from "allotment";
 import {
@@ -25,6 +26,7 @@ import {
   KeyRoundIcon,
   PowerOffIcon,
   EraserIcon,
+  PencilIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -73,7 +75,7 @@ import {
   type AppError,
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
-import { selectedElementSchema } from "@/features/conversations/selected-elements";
+import { MAX_SELECTED_ELEMENTS, selectedElementSchema } from "@/features/conversations/selected-elements";
 import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
@@ -129,6 +131,11 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
+
+const PreviewNotes = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
+  { ssr: false },
+);
 
 const subscribeOrigin = () => () => {};
 
@@ -257,6 +264,13 @@ export const PreviewView = ({
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
   const selecting = selectChosen && status === "running" && visible;
+  // One at a time: a click selects, draws, or uses the app.
+  const [notesOpen, setNotesOpen] = useState(false);
+  if (notesOpen && (status !== "running" || !visible || selecting)) setNotesOpen(false);
+  const toggleNotes = () => {
+    setSelectChosen(false);
+    setNotesOpen(!notesOpen);
+  };
   // A restart empties the output; forget the clear so the new run shows in
   // full even when it repeats the cleared lines (#480).
   if (clearedLogs && !terminalOutput.startsWith(clearedLogs)) setClearedLogs("");
@@ -341,7 +355,7 @@ export const PreviewView = ({
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
           if (!addChatElement(selectedElementSchema.parse(element))) {
-            toast.error("You can attach up to 3 elements");
+            toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
           }
           setSelectChosen(false);
           onElementPicked();
@@ -658,6 +672,17 @@ export const PreviewView = ({
       building={cover}
       stillBuilding={stillBuilding}
       failure={failure}
+      notes={notesOpen && previewUrl && !cover ? (
+        <PreviewNotes
+          key={previewKey}
+          frameRef={iframeRef}
+          previewUrl={previewUrl}
+          onClose={(added) => {
+            setNotesOpen(false);
+            if (added > 0) onElementPicked();
+          }}
+        />
+      ) : null}
     />
   );
 
@@ -811,6 +836,10 @@ export const PreviewView = ({
               {isMobile && (
                 <>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled={status !== "running"} onSelect={toggleNotes}>
+                    <PencilIcon />
+                    Add notes
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={toggleTerminal}>
                     <TerminalSquareIcon />
                     {showTerminal ? "Hide logs" : "Show logs"}
@@ -836,6 +865,20 @@ export const PreviewView = ({
           disabled={status !== "running"}
           onActiveChange={setSelectChosen}
         />
+        {!isMobile && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className={cn(PREVIEW_BAR_ICON, notesOpen && "bg-accent text-foreground dark:bg-accent")}
+            disabled={status !== "running"}
+            title={status === "running" ? "Draw on the app and add notes" : "Available once the preview is running"}
+            aria-label="Add notes"
+            aria-pressed={notesOpen}
+            onClick={toggleNotes}
+          >
+            <PencilIcon className="size-4" />
+          </Button>
+        )}
         {/* A phone-width panel is already a phone-sized frame. */}
         <div className="ml-3.5 hidden items-center gap-px @lg/ide:flex max-md:hidden">
           <PreviewDeviceToggle device={device} onChange={setDevice} />
@@ -956,6 +999,7 @@ const PreviewContent = ({
   building,
   stillBuilding,
   failure,
+  notes,
 }: {
   projectId: string;
   onPreviewLoad: () => void;
@@ -986,6 +1030,8 @@ const PreviewContent = ({
   stillBuilding: string | null;
   /** `error` in plain words; null when its own title already says what to do. */
   failure: ReturnType<typeof startFailure> | null;
+  /** Laid over the running app while the user adds notes to it. */
+  notes: ReactNode;
 }) => (
   <div className="size-full overflow-hidden relative isolate">
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
@@ -1105,6 +1151,8 @@ const PreviewContent = ({
         )}
       </PreviewFrame>
     )}
+
+    {notes}
 
     {errorBanner}
   </div>
