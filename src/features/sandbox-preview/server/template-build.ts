@@ -71,7 +71,8 @@ class TemplateBuildError extends Error {
   }
 }
 
-const failureCode = (error: unknown): FailureCode => {
+/** What a failure is called wherever it is stored or shown; "internal" when it isn't one we know. */
+export const failureCode = (error: unknown): FailureCode => {
   if (error instanceof TemplateBuildError) return error.code;
   if (error instanceof SandboxKeyRejectedError) return "key_rejected";
   if (error instanceof SandboxConfigError) return "cannot_open";

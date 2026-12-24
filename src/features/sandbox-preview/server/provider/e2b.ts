@@ -350,3 +350,8 @@ export const openUserE2bProvider = (connectionId: string, connection: UserE2bCon
   const { provider, templates } = createUserE2bProvider(connection);
   return { ...forAccount(provider, connectionId), templates };
 };
+
+/** Throws unless E2B takes the key: one free, read-only request, before there is a connection to open. */
+export const testE2bKey = async (apiKey: string, opts: RequestOptions) => {
+  await createUserE2bProvider({ apiKey }).provider.list({ metadata: {}, limit: 1, ...opts });
+};

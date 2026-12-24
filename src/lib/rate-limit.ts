@@ -316,6 +316,41 @@ export const BILLING_CHECKOUT_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Connecting an own sandbox account tests its key with one request to the provider; so does a new key. */
+export const SANDBOX_CONNECT_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-connect",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** A new key also stops every sandbox on the account, up to a minute of requests to the provider. */
+export const SANDBOX_REPLACE_KEY_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-replace-key",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** Testing a saved key is one request to the provider. */
+export const SANDBOX_TEST_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-test",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** Each press after a failed build can start another one, which the user's provider bills. */
+export const SANDBOX_BUILD_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-build",
+  limit: 5,
+  windowMs: 60 * 60_000,
+};
+
+/** Removing stops every sandbox on the account, up to a minute of requests to the provider. */
+export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
+  scope: "sandbox-connections-remove",
+  limit: 10,
+  windowMs: 60_000,
+};
+
 /** Standard 429 response with a `Retry-After` header. */
 export function rateLimitedResponse(result: RateLimitResult): Response {
   return Response.json(

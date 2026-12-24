@@ -401,7 +401,7 @@ export const updateTemplateBuild = mutation({
     if (!current || current.row.secretRef !== secretRef) return false;
 
     const { row, build } = current;
-    const save = (fields: Pick<Partial<Doc<"sandboxConnections">>, "template" | "templateBuild">) =>
+    const save = (fields: Pick<Partial<Doc<"sandboxConnections">>, "template" | "templateBuild" | "status" | "errorCode">) =>
       ctx.db.patch("sandboxConnections", row._id, { ...fields, updatedAt: Date.now() });
     const noIds = { templateId: undefined, buildId: undefined };
     switch (change.to) {
@@ -419,11 +419,15 @@ export const updateTemplateBuild = mutation({
       case "ready": {
         const { name, templateId, buildId, recipeVersion } = build;
         if (!templateId || !buildId) throw appError("CONFLICT", "The template was not created");
-        await save({ template: { name, templateId, buildId, recipeVersion }, templateBuild: undefined });
+        // The key just built and ran it, whatever an earlier answer said about the key.
+        await save({ template: { name, templateId, buildId, recipeVersion }, templateBuild: undefined, status: "active", errorCode: undefined });
         break;
       }
       case "failed":
-        await save({ templateBuild: { ...build, ...(change.isBuildOver && noIds), state: "failed", errorCode: change.errorCode } });
+        await save({
+          templateBuild: { ...build, ...(change.isBuildOver && noIds), state: "failed", errorCode: change.errorCode },
+          ...(change.errorCode === "key_rejected" && { status: "invalid", errorCode: change.errorCode }),
+        });
         break;
     }
     return true;
