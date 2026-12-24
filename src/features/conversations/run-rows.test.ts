@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+
+import { type AgentStep, BUILD_VERIFIED, turnHeartbeat } from "./agent-steps";
+import { changedFiles, liveStepLabel, rows } from "./run-rows";
+
+const tool = (id: string, name: string, targets: string[] = [], extra: Partial<AgentStep> = {}): AgentStep => ({
+  id, kind: "tool", tool: name, targets, status: "done", startedAt: 0, endedAt: 4_000, ...extra,
+});
+const running = { status: "running", endedAt: undefined } as const;
+const words = (id: string, text: string): AgentStep => ({ id, kind: "thinking", words: true, text, status: "done", startedAt: 0 });
+const thought = (id: string, text: string): AgentStep => ({ id, kind: "thinking", text, status: "done", startedAt: 0 });
+
+/** Rows in short: words as their text, work as its summary and the ids of its lines, the current step as its label. */
+const shape = (steps: AgentStep[], live = false, failed = false) =>
+  rows({ steps, failed }, live).map((row) =>
+    row.kind === "words" ? row.text
+      : row.kind === "work" ? [row.summary, ...row.lines.map((line) => line.key)]
+      : row.line && `now ${row.line.key}`);
+
+describe("rows", () => {
+  const read = tool("read", "readFiles", ["a.ts", "b.ts"]);
+  const edit = tool("edit", "updateFile", ["a.ts"]);
+  const badCheck = tool("check", "checkBuild", [], { status: "error", error: "Error: Build failed." });
+
+  it.each<{ name: string; steps: AgentStep[]; live?: boolean; failed?: boolean; expected: unknown[] }>([
+    { name: "no steps", steps: [], expected: [] },
+    { name: "no steps yet", steps: [turnHeartbeat(0)], live: true, expected: [null] },
+    { name: "tools, then the final text", steps: [read, edit], expected: [["Changed 1 file, read 2 files · 4s", "read", "edit"]] },
+    {
+      name: "words between tools",
+      steps: [words("w1", "I will read it."), read, words("w2", "Now the fix."), edit],
+      expected: ["I will read it.", ["Read 2 files · 4s", "read"], "Now the fix.", ["Changed 1 file · 4s", "edit"]],
+    },
+    {
+      name: "a failed tool the agent fixed later",
+      steps: [badCheck, edit, tool("again", "checkBuild", [], { text: BUILD_VERIFIED })],
+      expected: [["Changed 1 file, 1 other step, 1 failed · 4s", "check", "edit", "again"]],
+    },
+    {
+      name: "a run stopped midway: the open step neither finished nor failed",
+      steps: [read, tool("write", "writeFiles", ["c.ts"], running)],
+      expected: [["Read 2 files · 4s", "read", "write"]],
+    },
+    {
+      name: "a failed run",
+      steps: [read, tool("write", "writeFiles", ["c.ts"], running)], failed: true,
+      expected: [["Read 2 files, 1 failed · 4s", "read", "write"]],
+    },
+    { name: "a lost run that only thought", steps: [turnHeartbeat(0), thought("t", "Hm")], failed: true, expected: [["Thought · 1s", "t"]] },
+    { name: "a plan reply", steps: [thought("t", "Hm"), read], expected: [["Read 2 files · 4s", "t", "read"]] },
+    {
+      name: "a swarm",
+      steps: [thought("swarm-solo", "Building solo: small"), tool("d", "delegateTasks", ["Hero", "Footer"])],
+      expected: [["1 step · 4s", "swarm-solo", "d"]],
+    },
+    {
+      name: "an old message: its joined words and reasoning have no mark",
+      steps: [thought("thinking-1", "I will read it.\n\nHm"), read, tool("r2", "readFiles", ["c.ts"])],
+      expected: [["Read 3 files · 4s", "thinking-1", "read"]],
+    },
+    {
+      name: "a live run: finished work, then one current row",
+      steps: [read, tool("w1", "writeFiles", ["c.ts"], running), tool("w2", "writeFiles", ["d.ts"], running)], live: true,
+      expected: [["Read 2 files · 4s", "read"], "now w2"],
+    },
+  ])("$name", ({ steps, live, failed, expected }) => expect(shape(steps, live, failed)).toEqual(expected));
+
+  it("keeps the keys of a live run's rows from step to step, so none mounts again", () => {
+    const keys = (steps: AgentStep[]) => rows({ steps }, true).map((row) => row.key);
+    expect(keys([read])).toEqual(["work-read", "current"]);
+    expect(keys([read, { ...edit, ...running }])).toEqual(["work-read", "current"]);
+    expect(keys([read, edit])).toEqual(["work-read", "current"]);
+  });
+
+  it("says when a step holds only the start of a long text", () => {
+    expect(shape([words("w", "x".repeat(2_000)), read])[0]).toBe(`${"x".repeat(2_000)}…`);
+  });
+});
+
+it("labels what a live run is doing", () => {
+  expect(liveStepLabel([])).toBe("Thinking…");
+  expect(liveStepLabel([tool("a", "createFiles", ["src/page.tsx"], running)])).toBe("Creating page.tsx…");
+  expect(liveStepLabel([tool("a", "writeFiles", ["src/a.ts", "b.ts", "c.ts"], running)])).toBe("Writing a.ts and 2 more…");
+  expect(liveStepLabel([tool("a", "readFiles", ["a.ts", "b.ts"], running)])).toBe("Reading 2 files…");
+  expect(liveStepLabel([tool("a", "handOff", [], running)])).toBe("Handing work to another bot…");
+});
+
+it("lists a run's changed files once, without deleted ones", () => {
+  expect(changedFiles([
+    tool("a", "writeFiles", ["a.ts", "b.ts"]),
+    tool("b", "updateFile", ["a.ts"]),
+    tool("c", "renameFile", ["b.ts", "c.ts"]),
+    tool("d", "deleteFiles", ["d.ts"]),
+    tool("e", "updateFile", ["e.ts"], { status: "error", error: "Error" }),
+    tool("f", "github__create_file", ["f.ts"]),
+  ])).toEqual(["a.ts", "b.ts", "c.ts"]);
+});

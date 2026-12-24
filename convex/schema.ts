@@ -26,6 +26,9 @@ export const messageStepValidator = v.object({
   endedAt: v.optional(v.number()),
   // Known-error recipes matched in the tool's error output (#334).
   recipeIds: v.optional(v.array(v.string())),
+  // A "thinking" step that holds the agent's own words to the user, not its
+  // reasoning. Absent on steps recorded before the two were told apart.
+  words: v.optional(v.literal(true)),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */

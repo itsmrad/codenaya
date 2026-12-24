@@ -211,7 +211,7 @@ describe("clear", () => {
 
 describe("the ending", () => {
   const read = { id: "read", kind: "tool" as const, tool: "readFiles", status: "done" as const, startedAt: START, endedAt: START };
-  const partial = (text: string, turn = 1) => ({ id: `partial-${turn}`, kind: "thinking", text, status: "done" });
+  const partial = (text: string, turn = 1) => ({ id: `partial-${turn}`, kind: "thinking", words: true, text, status: "done" });
   const at = (ms: number) => vi.setSystemTime(START + ms);
 
   test.each([
@@ -348,14 +348,21 @@ describe("the ending", () => {
     expect((await s.message())?.steps?.[0].text).toBe("x".repeat(1_999));
   });
 
+  test("says that the kept text is only the end of a longer one", async () => {
+    const s = await setup();
+    await s.write("the end", { start: 90 });
+    await s.stop();
+    expect((await s.message())?.steps).toMatchObject([partial("…the end")]);
+  });
+
   test("a full step trail stays within its limit", async () => {
     const s = await setup();
-    await s.record(Array.from({ length: 100 }, (_, i) => ({ ...read, id: `read-${i}` })));
+    await s.record(Array.from({ length: 140 }, (_, i) => ({ ...read, id: `read-${i}` })));
     at(400);
     await s.write("Then");
     await s.stop();
     const steps = (await s.message())?.steps;
-    expect(steps).toHaveLength(100);
+    expect(steps).toHaveLength(140);
     expect(steps?.at(-1)).toMatchObject(partial("Then"));
   });
 

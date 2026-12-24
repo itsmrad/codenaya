@@ -4,8 +4,10 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { messageStepValidator } from "./schema";
 
-// Keeps each agent's step trail and document bounded on long runs.
-export const MAX_MESSAGE_STEPS = 100;
+// Keeps each agent's step trail and document bounded on long runs. A run's diff
+// reads the files it wrote from here, so a turn's own words, a step of their
+// own, must not push older tool steps out: 100, and one for each of 40 turns.
+export const MAX_MESSAGE_STEPS = 140;
 type MessageStep = Infer<typeof messageStepValidator>;
 
 /**

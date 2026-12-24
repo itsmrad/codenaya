@@ -31,7 +31,9 @@ describe("the example run", () => {
         startedAt: 0,
       }),
     );
-    expect(words(renderToStaticMarkup(createElement(AgentRunLog, { steps, live: false })))).toBe(
+    // One step at a time: a longer log starts with a summary of its steps.
+    const log = steps.map((step) => renderToStaticMarkup(createElement(AgentRunLog, { steps: [step], live: false })));
+    expect(words(log.join(" "))).toBe(
       rows.map(({ label, files }) => [label, ...files.map((path) => path.replace("src/", ""))].join(" ")).join(" "),
     );
   });

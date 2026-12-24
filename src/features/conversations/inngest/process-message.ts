@@ -66,9 +66,7 @@ import {
   type AgentStep,
   buildCheckLabel,
   buildPathIndex,
-  clampStepText,
-  describeToolCall,
-  sanitizeAgentText,
+  stepsFromResponse,
   toolResultError,
   toolResultRecipeIds,
   turnHeartbeat,
@@ -158,20 +156,6 @@ const SUMMARY_AGENT_NAME = "codenaya-summary";
 
 /** The title's usage record: it runs alongside the coding agent, so it never ends that agent's call. */
 const TITLE_USAGE_ID = "record-usage-title";
-
-/**
- * The model's reasoning, which AgentKit drops when it parses the response.
- * OpenRouter (and OpenAI-compatible endpoints) return it as `message.reasoning`;
- * other providers leave it out, so this is empty for them.
- */
-const modelReasoning = (raw?: string): string => {
-  try {
-    const reasoning: unknown = JSON.parse(raw ?? "{}")?.choices?.[0]?.message?.reasoning;
-    return typeof reasoning === "string" ? reasoning.trim() : "";
-  } catch {
-    return "";
-  }
-};
 
 export const processMessage = inngest.createFunction(
   {
@@ -967,60 +951,15 @@ export const processMessage = inngest.createFunction(
           const cutOff = hitOutputLimit(result.raw);
           // Inngest's logger skips replays, so each cut-off reply logs once.
           if (cutOff) logger.warn("[agent] reply hit the output limit", { messageId, calls: calls.length });
-          // Raw reasoning can echo tool markup, model tokens and document ids.
-          const reasoning = sanitizeAgentText(modelReasoning(result.raw));
+          const stepsOf = (pathOf?: (fileId: string) => string | undefined) =>
+            stepsFromResponse(result, turn, Date.now(), pathOf);
           if (calls.length === 0) {
             if (cutOff) cutOffNote = true;
-            if (reasoning) {
-              // A run routed back by the build-check gate has two final turns.
-              await recordSteps("record-final-thinking", () => [{
-                id: `thinking-final-${turn}`,
-                kind: "thinking" as const,
-                text: clampStepText(reasoning),
-                status: "done" as const,
-                startedAt: Date.now(),
-              }], false);
-            }
+            // A run routed back by the build-check gate has two final turns.
+            if (stepsOf().length > 0) await recordSteps("record-final-thinking", () => stepsOf(), false);
             return result;
           }
-          // Narration first: it is one line, and must survive the clamp when
-          // the reasoning is long.
-          const thought = clampStepText(
-            [
-              ...result.output.map((m) =>
-                m.type === "text" && m.role === "assistant"
-                  ? typeof m.content === "string"
-                    ? m.content
-                    : m.content.map((c) => c.text).join("")
-                  : "",
-              ),
-              reasoning,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-          );
-          await recordSteps("record-agent-steps", (pathOf) => {
-            const startedAt = Date.now();
-            return [
-              ...(thought
-                ? [{
-                    id: `thinking-${calls[0].id}`,
-                    kind: "thinking" as const,
-                    text: thought,
-                    status: "done" as const,
-                    startedAt,
-                  }]
-                : []),
-              ...calls.map((call) => ({
-                id: call.id,
-                kind: "tool" as const,
-                tool: call.name,
-                targets: describeToolCall(call, pathOf),
-                status: "running" as const,
-                startedAt,
-              })),
-            ];
-          }, true, turn);
+          await recordSteps("record-agent-steps", stepsOf, true, turn);
           // After recording, so the run block still names the files it tried.
           if (cutOff) markCutOffCalls(result.output);
           return result;

@@ -1,4 +1,4 @@
-import { type AgentStep, clampStepText, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
+import { type AgentStep, PARTIAL_STEP, clampStepText, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
@@ -26,9 +26,11 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
   // shortcut: a longer reply that holds markup shows this text twice, clean only the part around it if that is ever seen.
   if (content.length <= MAX_CLEANED && sanitizeAgentText(content).includes(shown)) return [];
   return [{
-    id: `partial-${text.turn}`,
+    id: `${PARTIAL_STEP}${text.turn}`,
     kind: "thinking",
-    text: clampStepText(text.text),
+    words: true,
+    // Only the end of a long text is stored, and it says so.
+    text: clampStepText(text.start > 0 ? `…${text.text}` : text.text),
     status: "done",
     startedAt: text._creationTime,
   }];
