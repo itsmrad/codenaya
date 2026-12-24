@@ -30,6 +30,7 @@ import {
   afterBootStream,
 } from "@/features/sandbox-preview/utils/boot-stream-end";
 
+import { bootPlan, type BootPlan } from "@/features/sandbox-preview/utils/boot-plan";
 import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-command";
 
 import { Id, Doc } from "../../../../convex/_generated/dataModel";
@@ -114,6 +115,7 @@ export const useSandbox = ({
    */
   const syncedContentRef = useRef(new Map<string, string | undefined>());
   const bootFrameworkRef = useRef<ReturnType<typeof detectFrameworkFromFiles>>(null);
+  const bootPlanRef = useRef<BootPlan | null>(null);
 
   /**
    * Kill the current sandbox. Uses fetch with keepalive for reliability
@@ -156,6 +158,7 @@ export const useSandbox = ({
 
         const flatFiles = buildFlatFileList(files);
         bootFrameworkRef.current = detectFrameworkFromFiles(flatFiles);
+        bootPlanRef.current = bootPlan(flatFiles.map((file) => file.path));
         syncedContentRef.current = new Map<string, string | undefined>(
           flatFiles.map((file) => [file.path, file.content]),
         );
@@ -415,7 +418,9 @@ export const useSandbox = ({
         const framework = detectFrameworkFromFiles(flatFiles);
         // Reinstall copies the old dev command/env and leaves the proxy on its
         // original port. Reuse Restart so both are recomputed for the new app.
-        if (framework && framework !== bootFrameworkRef.current) {
+        // Likewise a static site that became an npm project.
+        const becameNpm = bootPlanRef.current === "static" && bootPlan(flatFiles.map((file) => file.path)) === "npm";
+        if (becameNpm || (framework && framework !== bootFrameworkRef.current)) {
           restart();
           return;
         }

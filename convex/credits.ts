@@ -18,7 +18,7 @@ import { validateInternalKey } from "./internalKey";
 import { readLiveText } from "./messageSteps";
 import { addModelSpend } from "./modelSpend";
 import { openModelCallValidator, planIdValidator, runSourceValidator, runModelValidator, messageStepValidator } from "./schema";
-import { MAX_SWARM_AGENTS, MAX_SWARM_TASKS } from "./swarm";
+import { MAX_SWARM_AGENTS } from "./swarm";
 
 /**
  * Credit metering (ADR 0011). The send routes read the account to refuse a
@@ -71,7 +71,7 @@ export async function creditsOfRun(ctx: QueryCtx, messageId: Id<"messages">, use
   const rows = await ctx.db
     .query("creditLedger")
     .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", messageId))
-    .take(MAX_SWARM_TASKS + 1);
+    .take(MAX_SWARM_AGENTS + 1);
   // The row's userId is the project owner, so this is the ownership check.
   const owned = rows.filter((row) => row.userId === userId);
   return owned.length === 0 ? null : owned.reduce((sum, row) => sum + row.credits, 0);
