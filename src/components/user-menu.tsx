@@ -2,8 +2,10 @@
 
 import { UserButton } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
-import { BotIcon, SettingsIcon, ShieldIcon } from "lucide-react";
+import { BotIcon, MessageSquareWarningIcon, SettingsIcon, ShieldIcon } from "lucide-react";
+import { useState } from "react";
 
+import { ReportProblemDialog } from "@/features/feedback/components/report-problem-dialog";
 import { ACCOUNT_SETTINGS_URL, SETTINGS_URL } from "@/features/settings/nav";
 
 import { api } from "../../convex/_generated/api";
@@ -23,34 +25,44 @@ export const UserMenu = ({ avatarClassName }: UserMenuProps) => {
   const isAdmin = useQuery(api.admin.isAdmin);
   // No entry point without a page behind it.
   const botsPage = useQuery(api.botViews.pageState);
+  // Outside the button: its popover unmounts when it closes.
+  const [reporting, setReporting] = useState(false);
 
   return (
-    <UserButton
-      userProfileMode="navigation"
-      userProfileUrl={ACCOUNT_SETTINGS_URL}
-      appearance={{
-        elements: {
-          avatarBox: avatarClassName,
-          // An object, not a Tailwind class: Clerk's own styles outrank `hidden`.
-          userButtonPopoverActionButton__manageAccount: { display: "none" },
-        },
-      }}
-    >
-      <UserButton.MenuItems>
-        {botsPage && <UserButton.Link label="Bots" labelIcon={<BotIcon className="size-4" />} href="/bots" />}
-        <UserButton.Link
-          label="Settings"
-          labelIcon={<SettingsIcon className="size-4" />}
-          href={SETTINGS_URL}
-        />
-        {isAdmin && (
+    <>
+      <UserButton
+        userProfileMode="navigation"
+        userProfileUrl={ACCOUNT_SETTINGS_URL}
+        appearance={{
+          elements: {
+            avatarBox: avatarClassName,
+            // An object, not a Tailwind class: Clerk's own styles outrank `hidden`.
+            userButtonPopoverActionButton__manageAccount: { display: "none" },
+          },
+        }}
+      >
+        <UserButton.MenuItems>
+          {botsPage && <UserButton.Link label="Bots" labelIcon={<BotIcon className="size-4" />} href="/bots" />}
           <UserButton.Link
-            label="Admin"
-            labelIcon={<ShieldIcon className="size-4" />}
-            href="/admin"
+            label="Settings"
+            labelIcon={<SettingsIcon className="size-4" />}
+            href={SETTINGS_URL}
           />
-        )}
-      </UserButton.MenuItems>
-    </UserButton>
+          {isAdmin && (
+            <UserButton.Link
+              label="Admin"
+              labelIcon={<ShieldIcon className="size-4" />}
+              href="/admin"
+            />
+          )}
+          <UserButton.Action
+            label="Report a problem"
+            labelIcon={<MessageSquareWarningIcon className="size-4" />}
+            onClick={() => setReporting(true)}
+          />
+        </UserButton.MenuItems>
+      </UserButton>
+      <ReportProblemDialog open={reporting} onOpenChange={setReporting} />
+    </>
   );
 };

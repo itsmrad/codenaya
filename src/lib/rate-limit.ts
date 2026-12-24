@@ -351,6 +351,13 @@ export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** A problem report writes a row and may keep a picture; five covers someone reporting in a row. */
+export const FEEDBACK_RATE_LIMIT: RateLimitConfig = {
+  scope: "feedback",
+  limit: 5,
+  windowMs: 10 * 60_000,
+};
+
 /** Standard 429 response with a `Retry-After` header. */
 export function rateLimitedResponse(result: RateLimitResult): Response {
   return Response.json(
