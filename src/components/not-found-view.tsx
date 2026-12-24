@@ -10,18 +10,14 @@ import "./not-found.css";
 type NotFoundViewProps = {
   title: string;
   description: string;
-  /** Kept for callers; the scene has no small label. */
-  label?: string;
   /** The page header. Defaults to the app bar, as the in-app "Project not found" needs. */
   header?: ReactNode;
-  children?: ReactNode;
 };
 
 export const NotFoundView = ({
   title,
   description,
   header = <AppNavbar />,
-  children,
 }: NotFoundViewProps) => {
   return (
     <div className="not-found-in-app bg-background text-foreground">
@@ -38,7 +34,6 @@ export const NotFoundView = ({
           <Button asChild size="lg" className="w-full">
             <Link href="/">Back to home</Link>
           </Button>
-          {children}
         </div>
       </AuthScene>
     </div>

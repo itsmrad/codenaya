@@ -101,7 +101,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
         <p>The preview can run your app on one of two engines, picked in its toolbar:</p>
         <ul>
           <li>
-            <strong>Cloud sandbox</strong> (default): a cloud sandbox with a full Node environment and
+            <strong>Cloud sandbox</strong> (default): a full Node environment and
             terminal. It gets all your environment variables, including secrets.
           </li>
           <li>

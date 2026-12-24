@@ -21,7 +21,7 @@ const NotFound = () => {
           words={
             <>
               <h1>Page not found</h1>
-              <p>This address is not a page here.</p>
+              <p>There is nothing at this address. The link may be old or mistyped.</p>
               {/* A stale link shouldn't be a dead end (#253): where to go, or start building. */}
               <nav aria-label="Suggested pages" className="not-found-links">
                 {NEXT_STEPS.map(({ href, label }) => (

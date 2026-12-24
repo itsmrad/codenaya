@@ -6,9 +6,9 @@ const Land = ({ hour }: { hour: "day" | "night" }) => (
   <picture data-hour={hour}>
     <source media="(max-width: 555px)" srcSet={`/landing/phone-${hour}.webp`} />
     <source media="(max-width: 1180px)" srcSet={`/landing/t1024-${hour}.webp`} />
-    <source media="(min-aspect-ratio: 5/3)" srcSet={`/landing/d1920-${hour}.webp`} />
-    {/* A plain img: re-encoding would blur the drawing's dots. */}
-    <img src={`/landing/d1440-${hour}.webp`} alt="" aria-hidden />
+    <source media="(max-width: 1440px)" srcSet={`/landing/d1440-${hour}.webp`} />
+    {/* A plain img: re-encoding would blur the drawing's dots. Lazy, so the hidden hour is not fetched. */}
+    <img src={`/landing/d1920-${hour}.webp`} alt="" aria-hidden loading="lazy" fetchPriority="high" />
   </picture>
 );
 

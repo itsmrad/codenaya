@@ -25,7 +25,7 @@ export const ErrorRetryView = ({ retry, description, className }: ErrorRetryView
       <h1 className="text-4xl font-semibold tracking-[-0.04em] text-foreground md:text-5xl">
         Something went wrong
       </h1>
-      <p className="mx-auto max-w-lg text-[17px] leading-relaxed text-foreground">{description}</p>
+      <p className="mx-auto max-w-lg text-balance text-[17px] leading-relaxed text-foreground">{description}</p>
     </div>
     <div className="flex flex-col items-center gap-3">
       <Button onClick={() => retry()} size="lg" className="h-11 px-7">

@@ -1,7 +1,31 @@
 /* Docs reading: own styles, so the legal pages keep PROSE_CLASS_NAME. */
+.docs-quick,
 .docs-body {
-  width: min(1120px, calc(100% - 2 * 3.61vw));
-  margin: 0 auto;
+  --docs-pad: 3.61vw;
+  width: calc(100% - 2 * var(--docs-pad));
+  margin-left: var(--docs-pad);
+  margin-right: var(--docs-pad);
+}
+@media (min-width: 1181px) and (min-aspect-ratio: 5/3) {
+  .docs-quick,
+  .docs-body {
+    --docs-pad: 3.25vw;
+  }
+}
+@media (max-width: 1180px) {
+  .docs-quick,
+  .docs-body {
+    --docs-pad: 3.5vw;
+  }
+}
+@media (max-width: 700px) {
+  .docs-quick,
+  .docs-body {
+    --docs-pad: 18px;
+  }
+}
+
+.docs-body {
   padding: 36px 0 80px;
   display: grid;
   gap: 32px;
@@ -13,10 +37,14 @@
     align-items: start;
   }
 }
+@media (min-width: 1100px) {
+  .docs-body {
+    grid-template-columns: minmax(15rem, 1fr) 470px minmax(0, 1fr);
+  }
+}
 
 .docs-quick {
-  width: min(1120px, calc(100% - 2 * 3.61vw));
-  margin: 28px auto 0;
+  margin-top: 28px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px 24px;
@@ -24,6 +52,13 @@
 @media (min-width: 768px) {
   .docs-quick {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .docs-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
   }
 }
 .docs-quick a {
@@ -47,9 +82,9 @@
 
 .docs-read {
   min-width: 0;
-  max-width: 68ch;
+  max-width: 470px;
   color: var(--foreground);
-  font-size: 16.5px;
+  font-size: 17px;
   line-height: 1.65;
 }
 .docs-read section + section {
@@ -77,7 +112,9 @@
 }
 .docs-read p + p,
 .docs-read ul,
-.docs-read ol {
+.docs-read ol,
+.docs-read ul + p,
+.docs-read ol + p {
   margin-top: 0.75rem;
 }
 .docs-read ul,
@@ -143,11 +180,4 @@
 }
 .docs-toc a[aria-current="location"] .docs-toc-mark {
   opacity: 1;
-}
-
-@media (max-width: 767px) {
-  .docs-body,
-  .docs-quick {
-    width: calc(100% - 24px);
-  }
 }

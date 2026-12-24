@@ -1,9 +1,8 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { useEffect } from "react";
-
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
 
 import { ErrorRetryView } from "@/components/error-retry-view";
 import { getAppError } from "@/lib/convex-error";

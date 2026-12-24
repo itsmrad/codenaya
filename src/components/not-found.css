@@ -27,8 +27,8 @@
   letter-spacing: -0.015em;
 }
 
-/* The app bar is 3.5rem; without this the scene's 100svh makes the page scroll. */
+/* The bar is 3.5rem plus its 1px bottom border; without this the scene's 100svh makes the page scroll. */
 .not-found-in-app .auth {
-  min-height: calc(100svh - 3.5rem);
+  min-height: calc(100svh - 3.5rem - 1px);
 }
 
