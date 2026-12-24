@@ -13,6 +13,7 @@ import { ChatComposer } from "./chat-composer";
 vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => [] }));
 vi.mock("@/features/skills/hooks/use-skills", () => ({ useProjectSkills: () => [] }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
+vi.mock("./supervision-picker", () => ({ SupervisionPicker: () => null }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }) }));
 
 /** Each photo's pending conversion, by file name, in the order they started. */
@@ -26,9 +27,9 @@ vi.mock("../prepare-chat-image", async (original) => ({
 }));
 
 const onSubmit = vi.fn<(message: PromptInputMessage) => Promise<void>>(async () => {});
-const props = (conversationId: string): ComponentProps<typeof ChatComposer> => ({
+const props = (conversationId: string | null): ComponentProps<typeof ChatComposer> => ({
   projectId: "p1" as Id<"projects">,
-  conversationId: conversationId as Id<"conversations">,
+  conversationId: conversationId as Id<"conversations"> | null,
   onSubmit,
   sending: false,
   running: false,
@@ -48,7 +49,7 @@ let root: Root;
 let host: HTMLElement;
 let mounted: boolean;
 
-const show = (conversationId: string) =>
+const show = (conversationId: string | null) =>
   act(async () => root.render(createElement(TooltipProvider, null, createElement(ChatComposer, props(conversationId)))));
 const leave = async () => {
   if (mounted) await act(async () => root.unmount());
@@ -157,4 +158,21 @@ it("says nothing about a photo that fails after another chat was opened", async 
   await show("c2");
   await act(async () => work.get("IMG_1.heic")!.fail());
   expect(toast.error).not.toHaveBeenCalled();
+});
+
+it("goes on preparing a photo in its own chat, also when that chat was only just created", async () => {
+  await attach(heic("IMG_1.heic"));
+  await show("c2");
+  expect(chips()).toEqual([]);
+  await show("c1");
+  expect(chips()[0].textContent).toContain("Preparing…");
+  await finish("IMG_1.heic");
+  expect(chips()[0].querySelector("img")).not.toBeNull();
+
+  await show(null);
+  await attach(heic("IMG_2.heic"));
+  await show("c2");
+  expect(chips()[0].textContent).toContain("Preparing…");
+  await finish("IMG_2.heic");
+  expect(chips()[0].querySelector("img")!.alt).toBe("IMG_2.heic");
 });

@@ -14,6 +14,18 @@ Press <Keys combo="alt+m" /> in the message box to switch between Build and Ask 
 
 One agent works through your request. It reads and writes files, checks its own work and explains the result. A [checkpoint](/docs/checkpoints) is saved first.
 
+## Decide how much it asks
+
+The hand button beside the model sets how free the agent is in this project. It is saved with the project and counts from your next message.
+
+| Choice | What happens |
+| --- | --- |
+| **Unsupervised** | The agent does everything without asking. This is the default. |
+| **Ask before deletes** | It asks each time before it deletes files or folders. |
+| **Ask before any change** | It also asks once per message, before its first change. |
+
+The question appears above the message box, and the agent waits up to 15 minutes for you. If you say no, or don't answer, it changes nothing more in that run. Risky actions in connected services always ask, with every choice.
+
 ## Ask a question
 
 In **Ask / Plan**, the agent can read your project but not change it. Ask how something works or why something fails, and you get an answer in the chat.
