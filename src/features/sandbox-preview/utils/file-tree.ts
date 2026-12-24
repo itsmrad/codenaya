@@ -61,7 +61,10 @@ export const buildBinaryFileList = (
   const result: { path: string; url: string }[] = [];
   for (const file of files) {
     if (file.type !== "file" || !file.storageId || !file.storageUrl) continue;
-    result.push({ path: getFilePath(file, filesMap), url: file.storageUrl });
+    const path = getFilePath(file, filesMap);
+    // The server never writes such a path (`isSafeProjectPath`), so asking on every sync is no use.
+    if (!isRemovablePath(path) || path.includes("\\")) continue;
+    result.push({ path, url: file.storageUrl });
   }
   return result;
 };

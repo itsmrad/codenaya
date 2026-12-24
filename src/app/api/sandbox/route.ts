@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
+import { errorLabel } from "@/lib/convex-error";
 import {
   SANDBOX_CREATE_RATE_LIMIT,
   checkRateLimit,
@@ -596,9 +597,12 @@ export async function POST(request: Request) {
         await sandbox.writeFiles(projectFileEntries(files));
         if (projectId && internalKey) {
           const { writeProjectBinaries } = await import("@/features/sandbox-preview/server/write-binaries");
-          await writeProjectBinaries(sandbox, projectId, internalKey).catch((error) => {
-            console.warn("[sandbox] Could not write binary project files", error);
+          const written = await writeProjectBinaries(sandbox, projectId, internalKey).catch((error) => {
+            console.warn("[sandbox] Could not read binary project files", errorLabel(error));
+            return [];
           });
+          // The client sends the ones that are missing here with its first sync.
+          send({ type: "binaries", written });
         }
 
         send({

@@ -1,8 +1,12 @@
 import type { WebContainer } from "@webcontainer/api";
 
+import { copyBinaries } from "@/features/sandbox-preview/utils/copy-binaries";
 import { getRemovedPaths } from "@/features/sandbox-preview/utils/file-tree";
 
 type ContainerFs = Pick<WebContainer["fs"], "mkdir" | "readdir" | "rm" | "writeFile">;
+
+/** Path of each project file in the container, with the URL a binary was copied from. */
+export type WrittenFiles = Map<string, string | undefined>;
 
 const parentOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
 
@@ -10,7 +14,7 @@ const parentOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"),
  * Removes the files written earlier that the project no longer has. A failed
  * removal stays in `written`, so the next call tries it again.
  */
-export const removeStaleFiles = async (fs: ContainerFs, files: { path: string }[], written: Set<string>) => {
+export const removeStaleFiles = async (fs: ContainerFs, files: { path: string }[], written: WrittenFiles) => {
   for (const path of getRemovedPaths(files, written)) {
     try {
       // Not recursive: a path that is now a directory is left alone.
@@ -33,45 +37,34 @@ const writeOne = async (
   fs: ContainerFs,
   path: string,
   content: string | Uint8Array,
-  written: Set<string>,
+  written: WrittenFiles,
 ) => {
-  written.add(path);
-  try {
-    const dir = parentOf(path);
-    if (dir) await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path, content);
-  } catch {
-    // Best-effort: every sync writes every file again.
-  }
+  written.set(path, undefined);
+  const dir = parentOf(path);
+  if (dir) await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path, content);
 };
 
-/** Fetches each binary from its storage URL and writes it into the container. */
+/** Copies new and changed binaries into the container. One that fails is tried again on the next sync. */
 export const writeBinaryFiles = async (
   fs: ContainerFs,
   files: { path: string; url: string }[],
-  written: Set<string>,
+  written: WrittenFiles,
 ) => {
-  await Promise.all(
-    files.map(async ({ path, url }) => {
-      try {
-        const response = await fetch(url);
-        if (!response.ok) return;
-        await writeOne(fs, path, new Uint8Array(await response.arrayBuffer()), written);
-      } catch {
-        // Best-effort: the next sync tries again.
-      }
-    }),
-  );
+  const changed = files.filter(({ path, url }) => written.get(path) !== url);
+  const copied = new Set(await copyBinaries(changed, (path, data) => writeOne(fs, path, new Uint8Array(data), written)));
+  for (const { path, url } of changed) if (copied.has(path)) written.set(path, url);
 };
 
 /** Brings the container's copy of the project up to date: removals, then writes. */
 export const writeProjectFiles = async (
   fs: ContainerFs,
   files: { path: string; content: string }[],
-  written: Set<string>,
+  written: WrittenFiles,
   binaries: { path: string; url: string }[] = [],
 ) => {
   await removeStaleFiles(fs, [...files, ...binaries], written);
-  await Promise.all(files.map(({ path, content }) => writeOne(fs, path, content, written)));
+  // Best-effort: every sync writes every text file again.
+  await Promise.all(files.map(({ path, content }) => writeOne(fs, path, content, written).catch(() => {})));
   await writeBinaryFiles(fs, binaries, written);
 };

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { writeProjectFiles } from "./sync-files";
+import { writeProjectFiles, type WrittenFiles } from "./sync-files";
 
 const disk = new Map<string, string>();
 const fs = {
@@ -9,7 +9,7 @@ const fs = {
   rm: vi.fn(async (path: string) => void disk.delete(path)),
   writeFile: vi.fn(async (path: string, content: string) => void disk.set(path, content)),
 };
-let written: Set<string>;
+let written: WrittenFiles;
 const sync = (files: Record<string, string>) =>
   writeProjectFiles(fs as never, Object.entries(files).map(([path, content]) => ({ path, content })), written);
 
@@ -17,7 +17,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   disk.clear();
   disk.set("node_modules/x/index.js", "dependency");
-  written = new Set();
+  written = new Map();
   await sync({ "App.tsx": "app", "lib/old.ts": "old" });
 });
 
@@ -51,5 +51,44 @@ describe("WebContainer file sync", () => {
     fs.rm.mockRejectedValueOnce(new Error("ENOENT: no such file or directory, unlink 'lib/old.ts'"));
     await sync({ "App.tsx": "app" });
     expect(written.has("lib/old.ts")).toBe(false);
+  });
+});
+
+describe("WebContainer binaries", () => {
+  const download = vi.fn(async () => new Response("png"));
+  const syncWith = (content: string, ...binaries: { path: string; url: string }[]) =>
+    writeProjectFiles(fs as never, [{ path: "App.tsx", content }], written, binaries);
+  const logo = { path: "logo.png", url: "https://blob/1" };
+
+  beforeEach(() => {
+    download.mockClear();
+    vi.stubGlobal("fetch", download);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("fetches a picture once, not on every text edit, and again when it changes", async () => {
+    await syncWith("one", logo);
+    await syncWith("two", logo);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(disk.has("logo.png")).toBe(true);
+    await syncWith("two", { ...logo, url: "https://blob/2" });
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries a failed picture again on the next sync, and still writes the others", async () => {
+    download.mockResolvedValueOnce(new Response("no", { status: 500 }));
+    await syncWith("one", logo, { path: "photo.png", url: "https://blob/3" });
+    expect([disk.has("logo.png"), disk.has("photo.png")]).toEqual([false, true]);
+    await syncWith("one", logo, { path: "photo.png", url: "https://blob/3" });
+    expect(disk.has("logo.png")).toBe(true);
+    expect(download).toHaveBeenCalledTimes(3);
+  });
+
+  it("forgets a removed picture, so adding it back writes it again", async () => {
+    await syncWith("one", logo);
+    await syncWith("one");
+    expect(disk.has("logo.png")).toBe(false);
+    await syncWith("one", logo);
+    expect(disk.has("logo.png")).toBe(true);
   });
 });
