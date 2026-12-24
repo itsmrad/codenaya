@@ -54,7 +54,7 @@ describe("getForRun", () => {
     await t.run((ctx) => ctx.db.patch("bots", botId, { toolNames: ["listFiles"] }));
     expect(await read()).toEqual({
       allowed: true,
-      policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: ["builtin:x"], connectionIds: [] },
+      policy: { name: "Tidy", instructions: "Tidy up", toolNames: ["listFiles"], skillKeys: ["builtin:x"], connectionIds: [], reservedCredits: 5 },
     });
   });
 

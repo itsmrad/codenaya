@@ -13,10 +13,14 @@ import {
   mayRepairBuild,
   policyApprovalGate,
   policyConnections,
+  policyLimitTexts,
   policyMode,
+  policyModelRefusal,
   policyRequest,
   policySkills,
+  policyTokenLimit,
   policyTools,
+  tokensToward,
 } from "./run-policy";
 
 const policy = (change: Partial<BotRunPolicy> = {}): BotRunPolicy => ({
@@ -25,6 +29,7 @@ const policy = (change: Partial<BotRunPolicy> = {}): BotRunPolicy => ({
   toolNames: ["readFiles"],
   skillKeys: ["user:seo"],
   connectionIds: ["pc1"],
+  reservedCredits: 5,
   ...change,
 });
 
@@ -52,6 +57,9 @@ describe("without a policy", () => {
     expect(policyRequest(undefined, "/seo hi <b>")).toBe("/seo hi <b>");
     expect(buildBotSection(undefined)).toBe("");
     expect(mayRepairBuild(undefined)).toBe(true);
+    expect(policyModelRefusal(undefined, { modelId: "gone" }, { codingModel: { id: "default", label: "" }, metering: { source: "promo" } })).toBeNull();
+    expect(policyTokenLimit(undefined, "byok")).toBe(Infinity);
+    expect(policyLimitTexts(undefined, 5)).toBeUndefined();
   });
 });
 
@@ -111,6 +119,24 @@ describe("policyApprovalGate", () => {
     } as never);
     expect(decision).toMatchObject({ approved: false, reason: expect.stringContaining("nobody can approve it") });
     expect(gate).not.toHaveBeenCalled();
+  });
+});
+
+describe("limits", () => {
+  it("limits tokens on the owner's own key only", () => {
+    expect(policyTokenLimit(policy(), "byok")).toBe(1_000_000);
+    expect(policyTokenLimit(policy(), "platform")).toBe(Infinity);
+  });
+
+  it("counts an answer that reports no usage as an average step", () => {
+    expect(tokensToward({ inputTokens: 10, outputTokens: 5 })).toBe(15);
+    expect(tokensToward({ inputTokens: 0, outputTokens: 0 })).toBe(32_000);
+  });
+
+  it("names the limit that ended the run", () => {
+    expect(policyLimitTexts(policy(), 5)?.reply).toContain("credits: 5");
+    expect(policyLimitTexts(policy(), null)?.reply).toContain("1,000,000 tokens");
+    expect(policyLimitTexts(policy(), 4)).toBeUndefined();
   });
 });
 

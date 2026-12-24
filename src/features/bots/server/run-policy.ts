@@ -1,11 +1,14 @@
 import { refusalMessage } from "@/features/integrations/server/mcp/approval";
 import type { McpApprovalGate } from "@/features/integrations/adapters/agentkit";
 
+import type { AgentModelChoice } from "@/features/conversations/agent-models";
+import type { RunModel } from "@/features/ai-providers/server/resolve-run-model";
+import { MIN_RUN_USAGE, type RunSource, type TokenUsage } from "@/features/billing/credits";
 import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { BOT_TOOLS } from "../limits";
+import { BOT_TOOLS, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
 
 /**
  * What a bot's run may do (ADR 0017). `processMessage` loads the policy once
@@ -19,6 +22,8 @@ export interface BotRunPolicy {
   toolNames: readonly string[];
   skillKeys: readonly string[];
   connectionIds: readonly string[];
+  /** The run's credit limit, as admitted. */
+  reservedCredits: number;
 }
 
 type Policy = BotRunPolicy | undefined;
@@ -90,6 +95,46 @@ export const policyRequest = (policy: Policy, message: string) => {
  */
 export const policyRefusal = (policy: Policy, args: { internalKey: string; messageId: Id<"messages"> }) =>
   policy && (async () => ((await convex.mutation(api.botRuns.admitModelCall, args)) ? null : "This run was stopped."));
+
+/**
+ * Why a bot's run can't use the model it resolved to, read again on every
+ * replay, or null. A user's run gets the catalog's default when its model is
+ * gone; a bot's must not, and it can't keep to its credit limit without a price.
+ */
+export const policyModelRefusal = (
+  policy: Policy, picked: AgentModelChoice, { codingModel, metering }: Pick<RunModel, "codingModel" | "metering">,
+) => {
+  if (!policy || metering.source === "byok") return null;
+  if (codingModel.id !== picked.modelId || !metering.coding) {
+    return "The model of this run is no longer available, so the run was ended. Check this bot's model, then start it again.";
+  }
+  return metering.source === "promo"
+    ? "The model of this run is now a promo model, and bots can't use those. Pick another model for this bot."
+    : null;
+};
+
+/** The most tokens a run may use: only a bot's run on its owner's own key has such a limit. */
+export const policyTokenLimit = (policy: Policy, source: RunSource) =>
+  policy && source === "byok" ? MAX_OWN_KEY_TOKENS_PER_RUN : Infinity;
+
+/** What one answer counts toward that limit. One that reports no usage counts as an average step. */
+export const tokensToward = ({ inputTokens, outputTokens }: TokenUsage) =>
+  inputTokens + outputTokens || MIN_RUN_USAGE.inputTokens + MIN_RUN_USAGE.outputTokens;
+
+/**
+ * What to tell the model and the owner when the bot's own limit ended the run.
+ * Undefined when the owner's balance was lower and so ended it, and for a user's run.
+ */
+export const policyLimitTexts = (policy: Policy, creditLimit: number | null) => {
+  if (!policy || (creditLimit !== null && creditLimit < policy.reservedCredits)) return undefined;
+  const reached = creditLimit === null
+    ? `This run stopped because it used ${MAX_OWN_KEY_TOKENS_PER_RUN.toLocaleString("en-US")} tokens, the most a bot may use in one run on your own key.`
+    : `This run stopped because it reached this bot's limit per run (credits: ${creditLimit}).`;
+  return {
+    note: `${reached} Summarize the work completed and anything left unfinished. Do not call tools.`,
+    reply: creditLimit === null ? reached : `${reached} You can raise the limit in the bot's settings.`,
+  };
+};
 
 /** The system prompt's section for a bot's run; empty for any other. */
 export const buildBotSection = (policy: Policy) =>

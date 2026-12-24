@@ -173,3 +173,71 @@ test("retained paid lots fund a marked Free swarm even when legacy monthly count
     expect(ledger).toMatchObject({ credits: 25, costUsd: 1 });
   });
 });
+
+/** A bot's run (ADR 0017), with `left` credits on its owner's account. */
+async function seedBot(t: ReturnType<typeof setup>, { left = 20, reservedCredits = 5, status = "running" as "running" | "stopped" } = {}) {
+  const { runId, ...args } = await seed(t, 20 - left);
+  const ids = await t.run(async (ctx) => {
+    await ctx.db.patch("messages", args.messageId, { mode: undefined });
+    const botId = await ctx.db.insert("bots", {
+      projectId: args.projectId, ownerId: "owner", name: "Tidy", instructions: "Tidy up", model: { modelId: "model" }, toolNames: [],
+      skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 50, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+    });
+    await ctx.db.patch("conversations", args.conversationId, { botId });
+    const botRunId = await ctx.db.insert("botRuns", {
+      botId, botName: "Tidy", projectId: args.projectId, ownerId: "owner", dedupeKey: "k", depth: 0, status, reservedCredits,
+      conversationId: args.conversationId, messageId: args.messageId,
+    });
+    return { botId, botRunId };
+  });
+  return { args: { ...args, runId }, ...ids };
+}
+const claim = (t: ReturnType<typeof setup>, args: Awaited<ReturnType<typeof seed>> & { legacyStarted?: boolean }) => t.mutation(api.credits.claimExecution, args);
+
+test.each([[20, 5, 5], [3, 5, 3], [5, 5, 5]])("with %i credits left, a bot's run limited to %i gets %i", async (left, reservedCredits, limit) => {
+  const t = setup(); const { args } = await seedBot(t, { left, reservedCredits });
+  expect(await claim(t, args)).toMatchObject({ allowed: true, limit });
+});
+test("a user's run gets the whole balance, as before bots", async () => {
+  const t = setup(); const args = await seed(t, 8);
+  await t.run((ctx) => ctx.db.patch("messages", args.messageId, { mode: undefined }));
+  expect(await claim(t, args)).toEqual({ allowed: true, limit: 12, runModel: { modelId: "model", label: "Model" } });
+  expect((await t.run((ctx) => ctx.db.get("messages", args.messageId)))?.creditAdmission).toEqual({ runId: "run-1", limit: 12, swarm: false });
+});
+test("a bot's limit is the one it was admitted with, and a replay keeps it", async () => {
+  const t = setup(); const { args, botId, botRunId } = await seedBot(t);
+  await t.run((ctx) => ctx.db.patch("bots", botId, { creditsPerRun: 15 }));
+  expect(await claim(t, args)).toMatchObject({ limit: 5 });
+  await t.mutation(api.credits.recordRunUsage, { internalKey: ik, messageId: args.messageId, source: "platform", inputTokens: 1, outputTokens: 1, costUsd: 0.12 });
+  await t.run((ctx) => ctx.db.patch("botRuns", botRunId, { reservedCredits: 9 }));
+  expect(await claim(t, args)).toMatchObject({ allowed: true, limit: 5 });
+  expect(await claim(t, { ...args, runId: "duplicate" })).toMatchObject({ allowed: false });
+});
+test("a message in a bot's conversation is refused without a running run of its own, on a replay too", async () => {
+  const t = setup(); const { args, botRunId } = await seedBot(t);
+  const refusal = { allowed: false, limit: null, reason: expect.stringContaining("running bot") };
+  expect(await claim(t, args)).toMatchObject({ allowed: true });
+  await t.run((ctx) => ctx.db.patch("botRuns", botRunId, { status: "stopped" }));
+  expect(await claim(t, args)).toMatchObject(refusal);
+  await t.run((ctx) => ctx.db.delete("botRuns", botRunId));
+  expect(await claim(t, args)).toMatchObject(refusal);
+  const stopped = await seedBot(t, { status: "stopped" });
+  expect(await claim(t, stopped.args)).toMatchObject(refusal);
+  expect(await claim(t, { ...stopped.args, legacyStarted: true })).toMatchObject(refusal);
+});
+test("a bot's swarm is refused", async () => {
+  const t = setup(); const { args } = await seedBot(t);
+  await t.run((ctx) => ctx.db.patch("messages", args.messageId, { mode: "swarm" }));
+  expect(await claim(t, args)).toMatchObject({ allowed: false });
+});
+test("a bot on its owner's own key gets no credit limit", async () => {
+  const t = setup(); const { args } = await seedBot(t, { left: 0 });
+  await t.run(async (ctx) => {
+    const keyId = await ctx.db.insert("aiProviderKeys", {
+      userId: "owner", provider: "openrouter", label: "Mine", secretRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d",
+      ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…", status: "active", createdAt: 1, updatedAt: 1,
+    });
+    await ctx.db.patch("messages", args.messageId, { runModel: { keyId, modelId: "model", label: "Mine" } });
+  });
+  expect(await claim(t, args)).toMatchObject({ allowed: true, limit: null });
+});

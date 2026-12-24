@@ -7,18 +7,23 @@ import { createTool } from "@inngest/agent-kit";
 import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), buildMcp: vi.fn(), repairBuild: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), buildMcp: vi.fn(), repairBuild: vi.fn(), openProviderKey: vi.fn() }));
 
 vi.mock("@/lib/convex-client", async () => {
-  const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation) } };
+  const { PRICED_CATALOG, withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
+  return { convex: { query: withEnvPlatform(mocks.query, () => PRICED_CATALOG), mutation: withEntitlement(mocks.mutation) } };
 });
 vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (original) => ({
   ...(await original<object>()),
   buildMcpAgentTools: mocks.buildMcp,
 }));
+vi.mock("@/features/ai-providers/server/sealed-key", () => ({ openProviderKey: mocks.openProviderKey }));
+vi.mock("@/features/ai-providers/server/test-connection", async (original) => ({
+  ...(await original<object>()), testConnection: async () => ({ ok: true }), isOutOfCredit: async () => false,
+}));
 vi.mock("./build-repair", async (original) => ({ ...(await original<object>()), repairBuild: mocks.repairBuild }));
 
+import { BOT_ADMISSION } from "@/features/ai-providers/server/active-platform.mock";
 import { buildIntegrationsPromptSection } from "@/features/integrations/server/mcp/build-agent-tools";
 import { buildProjectInstructionsSection } from "@/features/projects/instructions";
 import { buildSkillsPromptSection, buildSupabaseHintSection } from "@/features/skills/server/prompt";
@@ -37,12 +42,18 @@ const FILES = [{ _id: "f1", name: "notes.md", type: "file" }];
 const POLICY = {
   name: "Tidy", instructions: "Tidy up the code",
   toolNames: ["listFiles", "readFiles"], skillKeys: ["user:seo"], connectionIds: ["pc1"],
+  reservedCredits: 5,
 };
+const MODEL = { modelId: "x-ai/grok-4.7" };
+let admission: object;
 let conversation: Record<string, unknown>;
 let bot: unknown;
 let running: boolean;
 const answerMutation = async (ref: Parameters<typeof getFunctionName>[0]): Promise<unknown> =>
-  getFunctionName(ref) === "botRuns:admitModelCall" ? running : null;
+  ({
+    "botRuns:admitModelCall": running,
+    "credits:claimExecution": admission,
+  } as Record<string, unknown>)[getFunctionName(ref)] ?? null;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => conversation,
@@ -65,7 +76,6 @@ const replies = () =>
     .filter(([ref]) => getFunctionName(ref) === "system:updateMessageContent")
     .map(([, args]) => args as { content: string; outcome?: string });
 
-const MODEL = { modelId: "x-ai/grok-4.7" };
 const DONE = { data: text("Done.") };
 
 beforeEach(() => {
@@ -76,6 +86,7 @@ beforeEach(() => {
   conversation = { title: "Existing chat" };
   bot = undefined;
   running = true;
+  admission = BOT_ADMISSION;
   mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
   mocks.mutation.mockImplementation(answerMutation);
   mocks.buildMcp.mockImplementation(async ({ entries }: { entries: unknown[] }) => ({
@@ -111,7 +122,7 @@ describe("a run without a policy", () => {
       buildProjectTreePromptSection(FILES as never),
     ].join(""));
     expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);
-    expect([...called(mocks.query), ...called(mocks.mutation)].filter((name) => name.startsWith("bot"))).toEqual([]);
+    expect([...called(mocks.query), ...called(mocks.mutation)].filter((name) => /^bot|claimExecution/.test(name))).toEqual([]);
     expect(mocks.buildMcp).toHaveBeenCalledWith(expect.objectContaining({ entries: [link("pc1"), link("pc2")] }));
   });
 });
@@ -194,6 +205,31 @@ describe("a bot's run", () => {
     const stopped = await drive(MODEL, [list, DONE], "");
     expect(stopped.inferenceBodies).toHaveLength(1);
     expect(replies()).toEqual([expect.objectContaining({ content: "This run was stopped.", outcome: "error" })]);
+  });
+
+  const ownKey = { keyId: "key_1", modelId: "gpt-6.1-sol" };
+  const onOwnKey = () => {
+    admission = { allowed: true, limit: null, runModel: { ...ownKey, label: "Mine" } };
+    mocks.openProviderKey.mockResolvedValue("sk-user");
+    const answer = mocks.query.getMockImplementation()!;
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getAiProviderKeyForRun"
+      ? { _id: "key_1", userId: "user_1", provider: "openai", label: "Work key", status: "active" } : answer(ref));
+  };
+  const big = { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 600_000, completion_tokens: 0 } } };
+
+  it("on its owner's own key, stops at the token limit in its own words", async () => {
+    startBot();
+    onOwnKey();
+    const outcome = await drive(ownKey, [big, big, { data: text("Half done.") }], "");
+    expect(outcome.inferenceBodies).toHaveLength(3); // 1.2 million tokens, then the summary
+    expect(replies()).toMatchObject([{ content: expect.stringMatching(/^Half done\.\n\nThis run stopped because it used 1,000,000 tokens/) }]);
+  });
+
+  it("leaves a user's run on their own key without a token limit", async () => {
+    onOwnKey();
+    const outcome = await drive(ownKey, [big, big, big, DONE], "hi");
+    expect(outcome.inferenceBodies).toHaveLength(4);
+    expect(replies()).toMatchObject([{ content: "Done." }]);
   });
 
   it("gets no first-build prompt and doesn't end the user's first build", async () => {

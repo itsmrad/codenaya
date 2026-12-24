@@ -6,11 +6,12 @@ import {
 } from "../src/features/billing/credits";
 import { currentFreeAllocation, freeRemaining } from "../src/features/billing/free-allocation";
 import { isInPaidPeriod } from "../src/features/billing/grants";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { readAccountEntitlement } from "./billingEntitlement";
 import { readPeriodLots, spendPaidCredits } from "./billingGrants";
+import { runOfMessage } from "./botRunEnd";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { addModelSpend } from "./modelSpend";
@@ -61,21 +62,26 @@ export const getMine = query({
 });
 
 /**
- * Credits the caller was charged for one run (#526): its own row plus one per
+ * Credits `userId` was charged for one run so far: its own row plus one per
  * swarm worker. Null when nothing was recorded for them, e.g. another user's run.
  */
+export async function creditsOfRun(ctx: QueryCtx, messageId: Id<"messages">, userId: string) {
+  const rows = await ctx.db
+    .query("creditLedger")
+    .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", messageId))
+    .take(MAX_SWARM_TASKS + 1);
+  // The row's userId is the project owner, so this is the ownership check.
+  const owned = rows.filter((row) => row.userId === userId);
+  return owned.length === 0 ? null : owned.reduce((sum, row) => sum + row.credits, 0);
+}
+
+/** `creditsOfRun` for the caller (#526). */
 export const getRunCredits = query({
   args: { messageId: v.id("messages") },
   returns: v.union(v.number(), v.null()),
   handler: async (ctx, { messageId }) => {
     const identity = await verifyAuth(ctx);
-    const rows = await ctx.db
-      .query("creditLedger")
-      .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", messageId))
-      .take(MAX_SWARM_TASKS + 1);
-    // The row's userId is the project owner, so this is the ownership check.
-    const owned = rows.filter((row) => row.userId === identity.subject);
-    return owned.length === 0 ? null : owned.reduce((sum, row) => sum + row.credits, 0);
+    return await creditsOfRun(ctx, messageId, identity.subject);
   },
 });
 
@@ -280,6 +286,11 @@ export const claimExecution = mutation({
     if (!message || !project || project.deletingAt !== undefined || !conversation ||
       message.projectId !== project._id || message.conversationId !== conversation._id ||
       conversation.projectId !== project._id || message.role !== "assistant" || message.status !== "processing") return refused();
+    // A bot's run (ADR 0017) goes by its own row, found through the message, never by what the caller says.
+    const botRun = conversation.botId ? await runOfMessage(ctx, message._id) : null;
+    if (conversation.botId && (botRun?.status !== "running" || message.mode === "swarm")) {
+      return refused("This message doesn't belong to a running bot, so nothing was done.");
+    }
     const saved = message.creditAdmission;
     const view = (limit: number | null) => ({ allowed: true, limit, reason: undefined, mode: message.mode, runModel: message.runModel });
     if (saved) return saved.runId === args.runId ? view(saved.limit) : refused();
@@ -299,7 +310,7 @@ export const claimExecution = mutation({
       otherLiveSwarm = active?.status === "processing";
       if (otherLiveSwarm && !grandfathered) return refused("Another swarm is already underway. Let it finish or stop it before starting a new one.");
     }
-    const limit = byok || swarm ? null : left;
+    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left);
     await ctx.db.patch("messages", message._id, { creditAdmission: { runId: args.runId, limit, swarm } });
     if (swarm && !otherLiveSwarm) {
       if (account) await ctx.db.patch("creditAccounts", account._id, { activeSwarmMessageId: message._id });

@@ -1,9 +1,11 @@
+import { platformCatalog } from "@/features/ai-providers/server/platform-model";
 import {
   ModelChoiceError,
   type RunModelChoice,
   isAutoChoice,
   validateModelChoice,
 } from "@/features/ai-providers/server/resolve-run-model";
+import { minRunCredits } from "@/features/billing/credits";
 import { convex } from "@/lib/convex-client";
 import { DISPATCH_FAILED_ERROR, DISPATCH_FAILED_MESSAGE, dispatchProcessMessage } from "@/lib/message-processor";
 
@@ -25,8 +27,11 @@ type BotModelCheck =
  * bot whose own key was deleted must not run on the platform's, which would
  * spend its owner's credits, and one whose platform model is gone must not run
  * on the catalog's default, which may cost more. Promo runs are for people.
+ * A `creditsPerRun` below one average step would only be overrun.
  */
-async function checkBotModel(args: { internalKey: string; userId: string; model: BotModel }): Promise<BotModelCheck> {
+async function checkBotModel({ creditsPerRun, ...args }: {
+  internalKey: string; userId: string; model: BotModel; creditsPerRun: number;
+}): Promise<BotModelCheck> {
   try {
     const { promoKind, ...runModel } = await validateModelChoice(args);
     if (!isAutoChoice(args.model) && runModel.modelId !== args.model.modelId) {
@@ -34,6 +39,23 @@ async function checkBotModel(args: { internalKey: string; userId: string; model:
     }
     if (promoKind) {
       return { refusal: refused("bot_promo_model", "Bots can't use promo models. Pick another model for this bot.", 403) };
+    }
+    const { internalKey, userId } = args;
+    if (runModel.keyId) {
+      const key = await convex.query(api.system.getAiProviderKeyForUser, { internalKey, userId, keyId: runModel.keyId });
+      if (key?.status === "invalid") {
+        return { refusal: refused("bot_key_invalid", "The provider rejected the API key this bot runs on. Update the key, or pick another model for this bot.") };
+      }
+      return { runModel };
+    }
+    const { pricing } = (await platformCatalog(internalKey)).models.find(({ id }) => id === runModel.modelId) ?? {};
+    // Refused by `validateModelChoice` already where credits are enforced. Without a price no limit can hold.
+    if (!pricing) {
+      return { refusal: refused("model_pricing_unavailable", "This model has no price, so a bot can't keep to its credit limit with it. Pick another model for this bot.") };
+    }
+    const needed = minRunCredits(pricing);
+    if (creditsPerRun < needed) {
+      return { refusal: refused("bot_limit_too_low", `This bot's model needs about ${needed} credits to start, and the bot may use ${creditsPerRun} per run. Raise the limit or pick a cheaper model for this bot.`) };
     }
     return { runModel };
   } catch (error) {
@@ -61,12 +83,14 @@ export async function startBotRun({ internalKey, ...args }: {
   ownerId: string;
   dedupeKey: string;
 }): Promise<BotStart> {
-  const checkModel = (model: BotModel) => checkBotModel({ internalKey, userId: args.ownerId, model });
+  const checkModel = (model: BotModel, creditsPerRun: number) =>
+    checkBotModel({ internalKey, userId: args.ownerId, model, creditsPerRun });
 
   // Before a new run is written, so a refusal leaves nothing behind.
-  const model = await convex.query(api.botRuns.modelForStart, { internalKey, ...args });
-  if (model) {
-    const { refusal } = await checkModel(model);
+  const planned = await convex.query(api.botRuns.modelForStart, { internalKey, ...args });
+  if (planned) {
+    const { creditsPerRun, ...model } = planned;
+    const { refusal } = await checkModel(model, creditsPerRun);
     if (refusal) return refusal;
   }
 
@@ -80,10 +104,13 @@ export async function startBotRun({ internalKey, ...args }: {
   let opened = run.opened ?? null;
   if (!opened) {
     // Again: the bot, its key or the credits may have changed before the run was admitted.
-    const { runModel, refusal } = await checkModel(run.model);
+    const { runModel, refusal } = await checkModel(run.model, run.reservedCredits);
     if (refusal) {
-      await convex.mutation(api.botRuns.endRun, { internalKey, runId, end: { status: "failed", error: refusal.error } });
-      return refusal;
+      const ended = await convex.mutation(api.botRuns.failUnsentRun, {
+        internalKey, runId, error: refusal.error, reply: refusal.error,
+      });
+      // Another start of this run got it going meanwhile: answer with that one.
+      return ended ? refusal : startBotRun({ internalKey, ...args });
     }
     opened = await convex.mutation(api.botRuns.openRun, { internalKey, runId, runModel });
     if (!opened) return refused("run_ended", "This run ended before it could start.");

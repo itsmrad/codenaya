@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   mutation: vi.fn(),
   entitlement: vi.fn(),
   reply: vi.fn(),
+  catalog: vi.fn(),
   createSandbox: vi.fn(),
   connectSandbox: vi.fn(),
   killSandbox: vi.fn(),
@@ -31,7 +32,7 @@ vi.mock("e2b", async (importOriginal) => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, undefined, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
 vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal) => ({
@@ -39,6 +40,7 @@ vi.mock("@/features/conversations/server/sandbox-repair", async (importOriginal)
   verifyAndFix: mocks.verifyAndFix,
 }));
 
+import { BOT_ADMISSION, PRICED_CATALOG } from "@/features/ai-providers/server/active-platform.mock";
 import { createAgent } from "@inngest/agent-kit";
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
@@ -137,13 +139,16 @@ const asBot = (isRunning: () => boolean) => {
       policy: {
         name: "Tidy", instructions: "Tidy up", skillKeys: [], connectionIds: [],
         toolNames: ["readFiles", "writeFiles", "editFile", "deleteFiles", "createFiles"],
+        reservedCredits: 5,
       },
     }),
   };
   mocks.query.mockImplementation(async (ref) => (bot[getFunctionName(ref)] ?? QUERIES[getFunctionName(ref)])?.());
+  mocks.catalog.mockReturnValue(PRICED_CATALOG);
   const write = mocks.mutation.getMockImplementation()!;
   mocks.mutation.mockImplementation(async (ref, args) =>
-    getFunctionName(ref) === "botRuns:admitModelCall" ? isRunning() : write(ref, args));
+    getFunctionName(ref) === "botRuns:admitModelCall" ? isRunning()
+      : getFunctionName(ref) === "credits:claimExecution" ? BOT_ADMISSION : write(ref, args));
 };
 
 beforeEach(() => {

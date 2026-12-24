@@ -204,7 +204,7 @@ describe("admitBotRun", () => {
     const { t, alice } = setup();
     const { projectId, botId } = await addBot(t);
     const runId = await start(t, botId, { dedupeKey: "delivery-1" });
-    const again = { admitted: true, runId, existing: true, model: FIELDS.model };
+    const again = { admitted: true, runId, existing: true, reservedCredits: 5, model: FIELDS.model };
     expect(await admit(t, botId, { dedupeKey: "delivery-1" })).toEqual({ ...again, status: "running" });
     const opened = (await open(t, runId))!;
     expect(opened).toEqual({ projectId, conversationId: expect.any(String), messageId: expect.any(String), runModel: RUN_MODEL });
@@ -320,6 +320,27 @@ describe("admitBotRun", () => {
     await alice.mutation(api.bots.update, { botId, creditsPerRun: 5 });
     await work(t, botId);
     expect(await admit(t, botId)).toMatchObject({ reason: "daily_credits" });
+  });
+
+  test("the day counts the higher of a run's limit and what it was charged, usage that came late included", async () => {
+    const { t, alice } = setup();
+    const { botId } = await addBot(t, ALICE, { creditsPerRun: 5, creditsPerDay: 14 });
+    const { messageId } = await getRun(t, await work(t, botId));
+    const charge = (costUsd: number) => t.mutation(api.credits.recordRunUsage, {
+      internalKey: INTERNAL_KEY, messageId: messageId!, source: "platform", inputTokens: 1, outputTokens: 1, costUsd,
+    });
+    const admits = async () => {
+      const result = await admit(t, botId);
+      if (result.admitted) await end(t, result.runId);
+      return result.admitted || result.reason;
+    };
+    await charge(0.02); // 3 credits: the run still counts as 5
+    await work(t, botId);
+    expect(await admits()).toBe("daily_credits");
+    await alice.mutation(api.bots.update, { botId, creditsPerDay: 15 });
+    expect(await admits()).toBe(true);
+    await charge(0.04); // 6 credits, recorded after the run ended
+    expect(await admits()).toBe("daily_credits");
   });
 
   test("a chain goes two hand-offs deep", async () => {
