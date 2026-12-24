@@ -33,7 +33,7 @@ const REVOKED_STATES = ["stale", "revoke_failed"] as const;
 /** Revoked handles one sweep reads per state; the cron takes the rest a minute later. */
 const SWEEP_BATCH = 25;
 
-/** Sandboxes of one connection that can wait for a kill, so a user's dead key can't fill the sweep's queue. */
+/** Failed kills recorded without a project that one connection can have waiting, so a user's dead key can't fill the sweep's queue. */
 const MAX_UNKILLED_PER_CONNECTION = 20;
 
 async function liveHandles(ctx: QueryCtx, projectId: Id<"projects">) {
@@ -235,11 +235,13 @@ export const recordUnkilled = mutation({
     }
     if (handles.length) return null;
 
-    // Every id of the connection: ";" is the character after ":".
+    // Every id of the connection: ";" is the character after ":". Not its previews, which have a
+    // project: as many live ones would leave this kill unrecorded.
     const connection = sandboxId.slice(0, sandboxId.indexOf(":"));
     const waiting = await ctx.db
       .query("runtimeHandles")
-      .withIndex("by_sandboxId_and_state", (q) => q.gte("sandboxId", `${connection}:`).lt("sandboxId", `${connection};`))
+      .withIndex("by_projectId_and_sandboxId", (q) =>
+        q.eq("projectId", undefined).gte("sandboxId", `${connection}:`).lt("sandboxId", `${connection};`))
       .take(MAX_UNKILLED_PER_CONNECTION);
     if (waiting.length < MAX_UNKILLED_PER_CONNECTION) {
       await ctx.db.insert("runtimeHandles", { sandboxId, generation: 0, state: "stale" });

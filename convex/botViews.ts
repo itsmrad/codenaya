@@ -104,7 +104,7 @@ export const runs = query({
   returns: v.object({
     runs: v.array(
       schema.tables.botRuns.validator
-        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt")
+        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt", "trigger")
         .extend({
           _id: v.id("botRuns"),
           _creationTime: v.number(),
@@ -151,9 +151,9 @@ export const runs = query({
 
     return {
       runs: page.map((run) => {
-        const { _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt } = run;
+        const { _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger } = run;
         return {
-          _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt,
+          _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger,
           projectName: projects.get(projectId) ?? null,
           mark: marks.get(run.botId),
         };

@@ -23,7 +23,7 @@ import { useBots, useBotsEnabled, useRunningBotCount } from "../hooks/use-bots";
 import { MAX_BOTS_PER_PROJECT } from "../limits";
 import { requestError, stopAllBotRuns } from "../requests";
 import { BotEditorDialog, type BotEditorTarget } from "./bot-editor-dialog";
-import { HEADING_ID, focusHeading } from "./bot-look";
+import { HEADING_ID, focusHeading, focusHeadingFrom } from "./bot-look";
 import { BotRow } from "./bot-row";
 import { RunList } from "./run-list";
 
@@ -72,7 +72,7 @@ export const Bots = () => {
             Bots
           </h1>
           <p className="max-w-md text-[15px] text-muted-foreground">
-            Set an agent up once, run it when you like, and see what it did.
+            Set an agent up once, run it when you like or on a schedule, and see what it did.
           </p>
         </div>
         {bots.length > 0 && (
@@ -101,7 +101,7 @@ export const Bots = () => {
               <EmptyTitle>No bots yet</EmptyTitle>
               <EmptyDescription>
                 {projects.length > 0
-                  ? "Give a bot a name, a job and the tools it may use. It does that job each time you press Run."
+                  ? "Give a bot a name, a job and the tools it may use. It does that job when you press Run, or on a schedule you set."
                   : "A bot works inside a project. Create a project first."}
               </EmptyDescription>
             </EmptyHeader>
@@ -161,6 +161,7 @@ export const Bots = () => {
         target={editing}
         onClose={() => setEditing(null)}
         projects={projects}
+        bots={bots}
         defaultModel={defaultModel}
       />
     </>
@@ -170,33 +171,38 @@ export const Bots = () => {
 const runsText = (running: number) => (running === 1 ? "1 bot run" : `${running} bot runs`);
 
 export const StopAll = ({ running }: { running: number }) => {
-  const stopping = useRef(false);
+  const strip = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // A quick answer can come before the dialog has handed focus back.
+  const stopped = useRef(false);
   const stop = async () => {
+    stopped.current = false;
     try {
       await stopAllBotRuns();
+      stopped.current = true;
+      focusHeadingFrom(strip.current);
     } catch (error) {
       toast.error(await requestError(error));
     }
   };
 
   return (
-    <div className="flex items-center justify-between gap-3 border-b bg-brand/[0.06] px-4 py-3 sm:px-6 md:px-8">
+    <div ref={strip} className="flex items-center justify-between gap-3 border-b bg-brand/[0.06] px-4 py-3 sm:px-6 md:px-8">
       <p className="flex items-center gap-2 text-sm font-medium">
         <Glyph name="working" animate className="text-brand-text" />
         {runsText(running)} going
       </p>
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button ref={trigger} variant="outline" size="sm">
             <SquareIcon aria-hidden="true" className="fill-current" />
             Stop all
           </Button>
         </AlertDialogTrigger>
         <AlertDialogContent
-          // This strip, and the button the dialog would focus, are about to go.
+          // The runs can end by themselves while this is open: then there is no button to go back to.
           onCloseAutoFocus={(event) => {
-            if (!stopping.current) return;
-            stopping.current = false;
+            if (!stopped.current && trigger.current?.isConnected) return;
             event.preventDefault();
             focusHeading();
           }}
@@ -210,11 +216,7 @@ export const StopAll = ({ running }: { running: number }) => {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep running</AlertDialogCancel>
-            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => {
-                stopping.current = true;
-                void stop();
-              }}
-            >
+            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => void stop()}>
               Stop all
             </AlertDialogAction>
           </AlertDialogFooter>

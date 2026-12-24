@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
@@ -40,6 +40,64 @@ describe("sandbox registry", () => {
     mocks.getProvider.mockReset().mockReturnValue({ connect: mocks.connect });
     mocks.config.mockReset().mockImplementation((...args: unknown[]) => mocks.realConfig(...args));
     forgetSandbox("sbx_1");
+  });
+
+  describe("a handle to a user's account, which holds their key", () => {
+    const MINUTE = 60_000;
+    const connected = () => ({ ...fakeSandbox("sbx_c", "user_a"), account: "conn1" }) as Sandbox;
+    const kept = () => {
+      const entries = (globalThis as { __codenayaSandboxes?: Map<string, { sandbox?: Sandbox }> }).__codenayaSandboxes!;
+      return entries.get("e2b~conn1:sbx_c");
+    };
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => {
+      forgetSandbox("e2b~conn1:sbx_c");
+      vi.useRealTimers();
+    });
+
+    it("is dropped after 5 minutes without another lookup, by a timer that keeps no process alive", () => {
+      const setTimer = vi.spyOn(globalThis, "setTimeout");
+      rememberSandbox(connected(), "user_a");
+      expect((setTimer.mock.results[0].value as NodeJS.Timeout).hasRef()).toBe(false);
+      vi.advanceTimersByTime(5 * MINUTE - 1);
+      expect(kept()?.sandbox).toBeDefined();
+      vi.advanceTimersByTime(1);
+      expect(kept()).toBeUndefined();
+    });
+
+    it("isn't kept longer when a resumed boot remembers it again", () => {
+      const sandbox = connected();
+      rememberSandbox(sandbox, "user_a");
+      vi.advanceTimersByTime(4 * MINUTE);
+      rememberSandbox(sandbox, "user_a");
+      vi.advanceTimersByTime(MINUTE);
+      expect(kept()).toBeUndefined();
+    });
+
+    it("leaves its reinstall to the boot that is still running", () => {
+      const reinstall = vi.fn();
+      rememberSandbox(connected(), "user_a", reinstall);
+      vi.advanceTimersByTime(5 * MINUTE);
+      expect(kept()?.sandbox).toBeUndefined();
+      expect(requestReinstall("e2b~conn1:sbx_c")).toBe(true);
+    });
+
+    it("doesn't take a newer handle with it", () => {
+      rememberSandbox(connected(), "user_a");
+      vi.advanceTimersByTime(4 * MINUTE);
+      const newer = connected();
+      rememberSandbox(newer, "user_a");
+      vi.advanceTimersByTime(MINUTE);
+      expect(kept()?.sandbox).toBe(newer);
+    });
+
+    it("has no such limit on our own account", async () => {
+      const sandbox = fakeSandbox("sbx_1");
+      rememberSandbox(sandbox, "user_a");
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(24 * 60 * MINUTE);
+      expect(await getOwnedSandbox("sbx_1", "user_a")).toBe(sandbox);
+    });
   });
 
   it("reuses a remembered sandbox without reconnecting", async () => {

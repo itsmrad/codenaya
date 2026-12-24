@@ -19,7 +19,8 @@ import type { api } from "../../../../convex/_generated/api";
 import { useUpdateBot } from "../hooks/use-bots";
 import { FAILURES_TO_DISABLE, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
 import { createRunPress, deleteBot, requestError } from "../requests";
-import { BotMark, RunStatus, focusHeading, markOf } from "./bot-look";
+import { BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
+import { ScheduleStatus } from "./bot-schedule";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
 
@@ -33,7 +34,10 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   // Kept with the bot's version, so editing or switching the bot clears it.
   const [refusal, setRefusal] = useState<{ reason: string; version: number } | null>(null);
   const reason = refusal?.version === bot.updatedAt ? refusal.reason : null;
-  const deleting = useRef(false);
+  const row = useRef<HTMLLIElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  // A quick answer can come before the dialog has handed focus back.
+  const deleted = useRef(false);
   const autoDisabled = !bot.enabled && bot.consecutiveFailures >= FAILURES_TO_DISABLE;
 
   const run = async () => {
@@ -57,6 +61,8 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   const remove = async () => {
     try {
       await deleteBot(bot._id);
+      deleted.current = true;
+      focusHeadingFrom(row.current);
       toast.success(`Deleted ${bot.name}`);
     } catch (error) {
       toast.error(await requestError(error));
@@ -64,7 +70,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   };
 
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 transition-colors duration-150 last:border-b-0 hover:bg-accent/30 motion-reduce:transition-none sm:px-6 md:px-8">
+    <li ref={row} className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 transition-colors duration-150 last:border-b-0 hover:bg-accent/30 motion-reduce:transition-none sm:px-6 md:px-8">
       <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
         <BotMark mark={markOf(bot.mark)} className={bot.enabled ? undefined : "text-muted-foreground"} />
         <div className="min-w-0">
@@ -114,15 +120,14 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Delete ${bot.name}`}>
+              <Button ref={deleteButton} variant="ghost" size="icon-sm" aria-label={`Delete ${bot.name}`}>
                 <Trash2Icon aria-hidden="true" />
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent
-              // The row, and the button the dialog would focus, are about to go.
+              // The bot can be deleted elsewhere while this is open: then there is no button to go back to.
               onCloseAutoFocus={(event) => {
-                if (!deleting.current) return;
-                deleting.current = false;
+                if (!deleted.current && deleteButton.current?.isConnected) return;
                 event.preventDefault();
                 focusHeading();
               }}
@@ -135,11 +140,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => {
-                    deleting.current = true;
-                    void remove();
-                  }}
-                >
+                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => void remove()}>
                   Delete bot
                 </AlertDialogAction>
               </AlertDialogFooter>
@@ -147,6 +148,8 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
           </AlertDialog>
         </div>
       </div>
+
+      <ScheduleStatus bot={bot} />
 
       {reason ? (
         <p role="alert" className="basis-full rounded-md bg-warning-surface px-3 py-2 text-sm text-warning">

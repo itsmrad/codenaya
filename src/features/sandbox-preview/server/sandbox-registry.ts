@@ -5,7 +5,8 @@ import { getProvider } from "./provider/registry";
 import { type Sandbox, SandboxNotFoundError, type SandboxProvider } from "./provider/types";
 
 interface OwnedSandbox {
-  sandbox: Sandbox;
+  /** Dropped from an expired entry that is kept for its reinstall. */
+  sandbox?: Sandbox;
   userId: string;
   /** Re-runs the install through the boot stream; only on the instance that booted it. */
   reinstall?: () => void;
@@ -17,7 +18,14 @@ interface OwnedSandbox {
 /** How long a handle to a user's account, and so its key, is kept. */
 const CONNECTED_HANDLE_MS = 5 * 60_000;
 
-const expiryOf = ({ account }: Sandbox) => (account === undefined ? undefined : Date.now() + CONNECTED_HANDLE_MS);
+/** By handle, so remembering the same one again, as a resumed boot does, doesn't keep it longer. */
+const expiries = new WeakMap<Sandbox, number>();
+const expiryOf = (sandbox: Sandbox) => {
+  if (sandbox.account === undefined) return undefined;
+  const expiresAt = expiries.get(sandbox) ?? Date.now() + CONNECTED_HANDLE_MS;
+  expiries.set(sandbox, expiresAt);
+  return expiresAt;
+};
 const isExpired = ({ expiresAt }: OwnedSandbox) => expiresAt !== undefined && expiresAt <= Date.now();
 
 /**
@@ -33,13 +41,25 @@ const globalForSandboxes = globalThis as typeof globalThis & {
 };
 const sandboxes = (globalForSandboxes.__codenayaSandboxes ??= new Map());
 
+const remember = (key: string, sandbox: Sandbox, owned: Omit<OwnedSandbox, "sandbox" | "expiresAt">) => {
+  const expiresAt = expiryOf(sandbox);
+  const entry: OwnedSandbox = { ...owned, sandbox, expiresAt };
+  sandboxes.set(key, entry);
+  if (expiresAt === undefined) return;
+  setTimeout(() => {
+    // One still booting keeps its entry, which holds its reinstall; its boot drops it.
+    entry.sandbox = undefined;
+    if (!entry.reinstall && sandboxes.get(key) === entry) sandboxes.delete(key);
+  }, expiresAt - Date.now()).unref();
+};
+
 export const rememberSandbox = (
   sandbox: Sandbox,
   userId: string,
   reinstall?: () => void,
   reinstallDone?: () => Promise<void>,
 ) => {
-  sandboxes.set(toPublicSandboxId(sandbox), { sandbox, userId, reinstall, reinstallDone, expiresAt: expiryOf(sandbox) });
+  remember(toPublicSandboxId(sandbox), sandbox, { userId, reinstall, reinstallDone });
 };
 
 /**
@@ -79,10 +99,9 @@ export const getOwnedSandbox = async (
   const parsed = parsePublicSandboxIdOrNull(sandboxId);
   if (!parsed) return null;
   const key = toPublicSandboxId({ ...parsed, id: parsed.nativeId });
-  // One still booting keeps its entry, which holds its reinstall; its boot drops it.
-  for (const [each, entry] of sandboxes) if (isExpired(entry) && !entry.reinstall) sandboxes.delete(each);
   const known = sandboxes.get(key);
-  let owned = known && !isExpired(known) ? known : undefined;
+  // Checked here too: a paused server instance runs its timers late.
+  let owned = known?.sandbox && !isExpired(known) ? { sandbox: known.sandbox, userId: known.userId } : undefined;
 
   if (!owned) {
     let provider: Pick<SandboxProvider, "connect"> | null;
@@ -107,8 +126,8 @@ export const getOwnedSandbox = async (
       return null;
     }
 
-    owned = { ...known, sandbox, userId: ownerId, expiresAt: expiryOf(sandbox) };
-    sandboxes.set(key, owned);
+    owned = { sandbox, userId: ownerId };
+    remember(key, sandbox, { ...known, userId: ownerId });
   }
 
   return owned.userId === userId ? owned.sandbox : null;
