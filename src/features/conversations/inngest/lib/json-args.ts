@@ -9,6 +9,7 @@ const JSON_ARGS: Record<string, readonly string[]> = {
   editFile: ["edits"],
   readFiles: ["paths", "ranges"],
   deleteFiles: ["paths"],
+  checkBuild: ["tryOut"],
 };
 
 // A bigger string is left as it is and fails the tool's validation as usual.

@@ -152,17 +152,107 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
 `;
 
 /**
+ * Uses an opened page as a visitor would: finds a control by the words on it,
+ * clicks or types with real input events, or looks for a text. Stops at the first
+ * step that does not work, as the next ones build on it.
+ */
+export const TRY_STEPS_SOURCE = String.raw`
+/** Runs in the page: whether the step can be done now, and where to click. Focuses and selects a field to type in. */
+const prepareStep = (origin, { action, target }) => {
+  if (location.origin !== origin) return { problem: "left" };
+  const tidy = (value) => String(value || "").replace(/\s+/g, " ").trim();
+  const same = (value) => tidy(value).toLowerCase();
+  const wanted = same(target);
+  if (action === "look") {
+    const text = tidy(document.body && document.body.innerText);
+    return same(text).includes(wanted) ? { saw: text } : { problem: "missing", saw: text };
+  }
+  const isButton = (element) => /^(button|submit|reset)$/.test(element.type || "");
+  const names = (element) => [
+    element.getAttribute("aria-label"),
+    ...(element.getAttribute("aria-labelledby") || "").split(" ").map((id) => (document.getElementById(id) || {}).textContent),
+    ...[...(element.labels || [])].map((label) => label.innerText),
+    element.innerText, element.placeholder, isButton(element) && element.value, element.title, element.name,
+    ...[...element.querySelectorAll("img[alt], svg title")].map((image) => image.alt || image.textContent),
+  ].map(tidy).filter(Boolean);
+  const controls = [...document.querySelectorAll(action === "type"
+    ? "input:not([type=hidden]), textarea, [contenteditable=true], [contenteditable='']"
+    : "a, button, input, select, textarea, summary, label, [onclick], [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [role=radio], [role=option]",
+  )].slice(0, 2000).filter((element) => {
+    const box = element.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== "hidden";
+  });
+  const element = controls.find((control) => names(control).some((name) => same(name) === wanted)) ||
+    controls.find((control) => names(control).some((name) => same(name).includes(wanted)));
+  if (!element) return { problem: "missing", saw: controls.slice(0, 30).map((control) => names(control)[0]).filter(Boolean).join(" | ") };
+  if (element.disabled) return { problem: "disabled" };
+  element.scrollIntoView({ block: "center", behavior: "instant" });
+  if (action === "type") {
+    element.focus();
+    if (element.select) element.select();
+    return {};
+  }
+  const box = element.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const top = document.elementFromPoint(x, y);
+  return top && !element.contains(top) && !top.contains(element) ? { problem: "covered" } : { x, y };
+};
+
+/** Runs in the page: whether the field took anything. */
+const fieldIsFilled = () => {
+  const field = document.activeElement;
+  return Boolean(field && (field.value || field.innerText || "").trim());
+};
+
+/** Adds each step's outcome to the tried list as it goes, so a run cut short keeps what it saw. */
+const trySteps = async (send, origin, steps, tried, { waitMs = 4000, settleMs = 500 } = {}) => {
+  const ask = async (expression) => {
+    try {
+      return (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+    } catch {
+      return undefined; // Between two pages, or a page too busy to answer.
+    }
+  };
+  for (const step of steps) {
+    const until = Date.now() + waitMs;
+    const prepare = async () => (await ask("(" + prepareStep + ")(" + JSON.stringify(origin) + "," + JSON.stringify(step) + ")")) || { problem: "unanswered" };
+    let ready = await prepare();
+    while (ready.problem && ready.problem !== "left" && Date.now() < until) {
+      await sleep(200);
+      ready = await prepare();
+    }
+    let problem = ready.problem;
+    if (!problem && step.action === "click") {
+      const at = { x: ready.x, y: ready.y, button: "left", clickCount: 1 };
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: ready.x, y: ready.y });
+      await send("Input.dispatchMouseEvent", Object.assign({ type: "mousePressed" }, at));
+      await send("Input.dispatchMouseEvent", Object.assign({ type: "mouseReleased" }, at));
+      await sleep(settleMs);
+    }
+    if (!problem && step.action === "type") {
+      await send("Input.insertText", { text: step.text || "" });
+      if (step.text && (await ask("(" + fieldIsFilled + ")()")) === false) problem = "refused";
+    }
+    tried.push({ problem, saw: ready.saw ? clip(ready.saw, 400) : undefined });
+    if (problem) return;
+  }
+};
+`;
+
+/**
  * Serves the build on a free local port, asks for `/`, then opens it when there
- * is a browser. Prints one JSON line (see `probeSchema` in open-app.ts) and kills
+ * is a browser, and tries the given steps on a page that shows something. Prints one JSON line (see `probeSchema` in open-app.ts) and kills
  * everything it started, by its own deadline at the latest.
  */
 export const OPEN_APP_SOURCE = String.raw`
-const openApp = async ({ serve, budgetMs, profile }) => {
+const openApp = async ({ serve, budgetMs, profile, steps }) => {
   const { spawn } = require("node:child_process");
   const { createServer } = require("node:net");
   const result = {};
   const groups = [];
   let log = "";
+  let opened;
   // Each in its own process group, so its children go with it.
   const start = (command, args, options) => {
     const child = spawn(command, args, Object.assign({ detached: true }, options));
@@ -180,6 +270,7 @@ const openApp = async ({ serve, budgetMs, profile }) => {
       } catch { /* Already gone. */ }
     }
     if (!(result.status < 500)) result.log = log;
+    if (result.tried) result.thrown = opened.report().exceptions.slice(result.page.exceptions.length);
     process.stdout.write(JSON.stringify(result) + "\n", () => process.exit(0));
   };
   setTimeout(finish, budgetMs);
@@ -224,7 +315,14 @@ const openApp = async ({ serve, budgetMs, profile }) => {
       result.status = await ask().catch(() => result.status);
     }
     const binary = result.status < 400 && findBrowser();
-    if (binary) result.page = (await openPage(launchBrowser(start, binary, profile), url)).report();
+    if (binary) {
+      opened = await openPage(launchBrowser(start, binary, profile), url);
+      result.page = opened.report();
+      if (steps.length && result.page.visible) {
+        result.tried = [];
+        await trySteps(opened.send, new URL(url).origin, steps, result.tried);
+      }
+    }
   } catch { /* What is missing from the result was not seen. */ }
   finish();
 };

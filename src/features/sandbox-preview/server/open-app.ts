@@ -1,14 +1,15 @@
 import { z } from "zod";
 
 import type { Framework } from "../utils/framework";
-import { BROWSER_SOURCE, OPEN_APP_SOURCE } from "./open-app-script";
+import { BROWSER_SOURCE, OPEN_APP_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import { quote } from "./provider/helpers";
 import type { Sandbox } from "./provider/types";
 
 /**
  * Opens the app an agent just built, as a visitor would: serves the production
  * build in the sandbox, asks for the first page and, when the sandbox's image
- * has a browser, loads it there and collects what goes wrong.
+ * has a browser, loads it there and collects what goes wrong. The agent can also
+ * name a few steps to try there: a click, some typing, a text to look for.
  *
  * A failure costs the user a repair, so only what the code is clearly at fault
  * for is one. Everything the page or the server printed is untrusted.
@@ -16,6 +17,8 @@ import type { Sandbox } from "./provider/types";
 
 /** Serving, asking and looking together; the script stops itself after this. */
 const OPEN_BUDGET_MS = 30_000;
+/** On top of that for the steps to try. */
+const TRY_BUDGET_MS = 20_000;
 /** For the script to start, kill what it started and answer. */
 const OPEN_SLACK_MS = 5_000;
 /** With less time than this the app would hardly have started. */
@@ -32,6 +35,28 @@ const SERVE_COMMANDS: Record<Framework, string> = {
     'else exec npx vite preview --host 127.0.0.1 --port "$PORT" --strictPort; fi',
 };
 
+export const MAX_TRY_STEPS = 8;
+
+export const tryStepSchema = z.object({
+  action: z.enum(["click", "type", "look"]),
+  target: z.string().min(1).max(200).describe(
+    'click: the words on the button, link or checkbox. type: the field\'s label or placeholder. look: a text the page must show now',
+  ),
+  text: z.string().max(500).optional().describe("type only: what to type. It replaces what is in the field"),
+});
+export type TryStep = z.infer<typeof tryStepSchema>;
+
+const exceptionsSchema = z.array(z.object({ text: z.string(), url: z.string() }));
+/** Why a step did not work, in our own words. */
+const STEP_PROBLEMS = {
+  missing: "not found on the page",
+  disabled: "it is disabled",
+  covered: "something else lies on top of it",
+  refused: "the field stayed empty",
+  left: "the app had gone to another site, where nothing is tried",
+  unanswered: "the page did not answer",
+};
+
 const probeSchema = z.object({
   /** Absent when nothing answered. */
   status: z.number().int().optional(),
@@ -39,11 +64,19 @@ const probeSchema = z.object({
   log: z.string().optional(),
   /** Absent without a browser, or when it did not finish. */
   page: z.object({
-    exceptions: z.array(z.object({ text: z.string(), url: z.string() })),
+    exceptions: exceptionsSchema,
     failedAssets: z.array(z.string()),
     /** Null when it could not be told. */
     visible: z.boolean().nullable(),
   }).optional(),
+  /** The steps that were tried, in order. Absent when none was. */
+  tried: z.array(z.object({
+    problem: z.enum(["missing", "disabled", "covered", "refused", "left", "unanswered"]).optional(),
+    /** The page's text, or the names of its controls. */
+    saw: z.string().optional(),
+  })).optional(),
+  /** What the page threw during the steps. */
+  thrown: exceptionsSchema.optional(),
 });
 type Probe = z.infer<typeof probeSchema>;
 
@@ -58,6 +91,15 @@ export interface OpenedApp {
   details?: string;
   /** The script did not end by itself, so what it started may still run. */
   cutShort?: boolean;
+  /** Absent when no step was tried. */
+  tried?: TriedSteps;
+}
+
+export interface TriedSteps {
+  worked: number;
+  total: number;
+  /** One line per step, then what the page threw. Untrusted, not redacted yet. */
+  report: string;
 }
 
 const SETUP = String.raw`(?:\w*url|\w+key|(?:api|publishable|secret|public|anon|access|auth)[ _-]key|(?:access|auth|api)[ _-]?token|credentials?|\w*secret|endpoint|dsn|project ?id)`;
@@ -107,6 +149,23 @@ export const judgeOpenedApp = ({ status, log, page }: Probe, hasEnvVars: boolean
   };
 };
 
+/** What came of each step, for the agent. A step that does not work never fails the check: its words may be the agent's mistake. */
+export const reportTriedSteps = (steps: TryStep[], { tried, thrown = [] }: Probe): TriedSteps | undefined => {
+  if (!tried) return undefined;
+  const lines = steps.map(({ action, target }, index) => {
+    const outcome = tried[index];
+    const result = !outcome ? "not tried" : outcome.problem ? `DID NOT WORK, ${STEP_PROBLEMS[outcome.problem]}` : "worked";
+    const saw = outcome?.saw ? ` (${action === "look" ? "page text" : "on the page"}: ${outcome.saw})` : "";
+    return `${index + 1}. ${action} ${JSON.stringify(target)}: ${result}${saw}`;
+  });
+  const own = thrown.filter(({ text, url }) => !isFromOutside(url) && !RECOVERED.test(text));
+  return {
+    worked: tried.filter(({ problem }) => !problem).length,
+    total: steps.length,
+    report: [...lines, ...own.map(({ text }) => `The page threw an error during the steps: ${text}`)].join("\n"),
+  };
+};
+
 /** The script's one JSON line, or null. The app can't write to that output, but its text is inside. */
 export const parseProbe = (stdout: string): Probe | null => {
   const line = stdout.trim().split("\n").at(-1) ?? "";
@@ -125,15 +184,15 @@ export const parseProbe = (stdout: string): Probe | null => {
 export const openApp = async (
   sandbox: Sandbox,
   dir: string,
-  { framework, hasEnvVars, timeLeftMs }: { framework: Framework; hasEnvVars: boolean; timeLeftMs: number },
+  { framework, hasEnvVars, timeLeftMs, steps = [] }: { framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[] },
 ): Promise<OpenedApp> => {
   if (timeLeftMs < MIN_OPEN_MS) return { opened: null, failed: false, reason: "The check had no time left to open the app." };
-  const budgetMs = Math.min(OPEN_BUDGET_MS, timeLeftMs - OPEN_SLACK_MS);
-  const options = { serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser` };
+  const budgetMs = Math.min(OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0), timeLeftMs - OPEN_SLACK_MS);
+  const options = { serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, steps };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
-    const script = `${BROWSER_SOURCE}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
+    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
     const { stdout } = await sandbox.run(`node -e ${quote(script)}`, { cwd: dir, timeoutMs, requestTimeoutMs: timeoutMs });
     probe = parseProbe(stdout);
   } catch (error) {
@@ -142,5 +201,11 @@ export const openApp = async (
   if (!probe) return { opened: null, failed: false, reason: "The app could not be opened for this check.", cutShort: true };
   const result = judgeOpenedApp(probe, hasEnvVars);
   // The port is new each time: without it the same error reads the same.
-  return { ...result, details: result.details?.replace(/http:\/\/127\.0\.0\.1:\d+/g, "").trim() || undefined };
+  const withoutPort = (text: string) => text.replace(/http:\/\/127\.0\.0\.1:\d+/g, "").trim();
+  const tried = reportTriedSteps(steps, probe);
+  return {
+    ...result,
+    details: (result.details && withoutPort(result.details)) || undefined,
+    ...(tried ? { tried: { ...tried, report: withoutPort(tried.report) } } : {}),
+  };
 };
