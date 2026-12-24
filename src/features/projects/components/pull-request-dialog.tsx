@@ -21,6 +21,13 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import { PR_BODY_MAX, PR_TITLE_MAX } from "../pull-request";
 
+/**
+ * For a button that waits: aria-disabled, not disabled, because a disabled button drops
+ * the keyboard and its reason is never read. It also stays put when pressed.
+ */
+export const WAITS =
+  "aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:active:[transform:none]";
+
 export interface PullRequestDraft {
   title: string;
   body: string;
@@ -178,12 +185,7 @@ const PullRequestForm = ({
           Cancel
         </Button>
         {/* aria-disabled while sending: a disabled button would drop the keyboard, also when the send fails. */}
-        <Button
-          type="submit"
-          disabled={!title.trim()}
-          aria-disabled={sending}
-          className="aria-disabled:cursor-default aria-disabled:opacity-50"
-        >
+        <Button type="submit" disabled={!title.trim()} aria-disabled={sending} className={WAITS}>
           {sending ? "Sending..." : "Create pull request"}
         </Button>
       </DialogFooter>
