@@ -4,6 +4,7 @@ export const photoMarket: DesignKit = {
   look: "photo market: one warm coloured wall, large photos in window frames of different shapes, the search is a sentence, plain text under each photo",
   asked: /\b(?:photo-?(?:led|heavy|based)|big photos|large photos)\b/gi,
   subject: /\b(?:rentals?|rent|stays?|homes?|houses?|apartments?|rooms?|real estate|propert(?:y|ies)|listings?|marketplace|second-?hand|vintage|classifieds|gallery|photograph(?:y|ers?)|venues?|hosts?|guests?|places?)\b/gi,
+  site: true,
   themes: [
     { light: ["#F3C64B", "#FFF8E4", "#22170B", "#594316", "#B8290F", "#FFFFFF"], dark: ["#1D1411", "#2C1F19", "#FFF1D6", "#CDB393", "#FFC94A", "#22170B"], fields: ["#FFC94A", "#FF9F7A", "#A9CDA0"] },
     { light: ["#F2B8A0", "#FFF6EF", "#2A120A", "#5E3322", "#8C1D18", "#FFFFFF"], dark: ["#20110C", "#331E17", "#FFEDE3", "#D3B0A0", "#FFAF8F", "#2A120A"], fields: ["#FFC94A", "#FFAF8F", "#D9E0A8"] },

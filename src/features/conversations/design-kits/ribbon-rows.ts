@@ -2,8 +2,8 @@ import type { DesignKit } from "./kit";
 
 export const ribbonRows: DesignKit = {
   look: "ribbon rows: a white page with one row per thing and a column per day, days in a row join into one thick coloured ribbon, today is an empty ring to press",
-  asked: /\b(?:streaks?|friendly|cheerful)\b/gi,
-  subject: /\b(?:habits?|streaks?|routines?|daily|medications?|pills?|meditation|practi[cs]e|challenges?|rituals?|attendance|check-?ins?|language learning)\b/gi,
+  asked: /\bstreaks?\b/gi,
+  subject: /\b(?:habits?|streaks?|routines?|medications?|pills?|meditation|rituals?|attendance|daily check-?ins?|language learning)\b/gi,
   themes: [
     { light: ["#FFFFFF", "#F3F2EE", "#141412", "#5D5B54", "#141412", "#FFFFFF"], dark: ["#0E0E0D", "#1D1D1B", "#F6F5F0", "#A8A69D", "#F6F5F0", "#141412"], fields: ["#FF6A45", "#FFD21A", "#B9E43C", "#FFA9C4", "#8FD8F0"] },
     { light: ["#FFF8EA", "#FFFFFF", "#22180C", "#66573F", "#22180C", "#FFF8EA"], dark: ["#161109", "#251D12", "#FFF4DD", "#BFAF93", "#FFF4DD", "#22180C"], fields: ["#FF8A5C", "#FFC93C", "#F7A8B8", "#A9D6C0", "#F3DDA8"] },

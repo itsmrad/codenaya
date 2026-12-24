@@ -11,6 +11,8 @@ export type DesignKit = {
   asked?: RegExp;
   /** Words of the apps it suits; the kit with the most hits is taken. */
   subject: RegExp;
+  /** Fits a public website. Only these are picked for a website or landing page. */
+  site?: true;
   /** Two or three, with the same number of fields; the project's id picks one. */
   themes: KitTheme[];
   /** "one": a site that keeps its light tokens and has no switch. Left out: light and dark, as the system says. */

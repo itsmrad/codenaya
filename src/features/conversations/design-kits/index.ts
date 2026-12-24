@@ -51,6 +51,12 @@ const ANY_APP: DesignKitName[] = ["warm-dashboard", "night-lime", "colour-blocks
 /** Looks a user can name that no kit has: the recipes in STYLE_GUIDE cover those. A new kit for one takes its word out here. */
 const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk)\b/i;
 
+/** A public page, not a tool: "website to track my habits" is one of those. */
+const LANDING = /\b(?:landing|home) ?page\b/i;
+const WEBSITE = /\bweb ?(?:site|page)\b/i;
+const TOOL = /\b(?:dashboard|track(?:er|ing)?|admin|manag(?:e|er|ing)|crm)\b/i;
+const isSite = (words: string) => asks(words, LANDING) || (asks(words, WEBSITE) && !TOOL.test(words));
+
 const hits = (words: string, pattern: RegExp | undefined) => (pattern ? words.match(pattern)?.length ?? 0 : 0);
 const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
 
@@ -62,8 +68,10 @@ const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + let
  */
 export const pickDesignKit = (words: string, seed: string): DesignKitName | null => {
   if (asks(words, OTHER_LOOK)) return null;
+  const site = isSite(words);
+  const fitting = site ? KITS.filter(([, { site: fits }]) => fits) : KITS;
   const best = (score: (kit: DesignKit) => number) => {
-    const scores = KITS.map(([name, kit]) => ({ name, score: score(kit) }));
+    const scores = fitting.map(([name, kit]) => ({ name, score: score(kit) }));
     const top = Math.max(...scores.map(({ score: value }) => value));
     return top === 0 ? [] : scores.filter(({ score: value }) => value >= top / 2).map(({ name }) => name);
   };
@@ -71,7 +79,7 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
   const asked = best(({ asked: pattern }) => (pattern && asks(words, new RegExp(pattern.source, "i")) ? 1 : 0));
   const suited = best(({ subject }) => hits(words, subject));
   const both = asked.filter((name) => suited.includes(name));
-  const choice = [both, asked, suited, ANY_APP].find((names) => names.length > 0)!;
+  const choice = [both, asked, suited, site ? (["drawn-site"] as const) : ANY_APP].find((names) => names.length > 0)!;
   return choice[hash(seed) % choice.length];
 };
 

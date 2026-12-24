@@ -75,6 +75,23 @@ describe("the kit a new app gets", () => {
     expect(picks("a clinic dashboard, never minimalist")).not.toContain(null);
   });
 
+  it("does not send people to a tool for a word with two meanings", () => {
+    for (const [words, wrong] of [
+      ["website for my business", "plain-numbers"], ["landing page for my saas", "plain-numbers"], ["job board", "step-list"], ["music releases", "step-list"],
+      ["5 stars reviews", "living-scene"], ["daily news", "ribbon-rows"], ["booking app for a yoga studio", "photo-names"], ["my stock portfolio", "photo-names"],
+    ]) expect(picks(words), words).not.toContain(wrong);
+    expect(picks("daily news")).toEqual(new Set(["front-page"]));
+  });
+
+  it("gives a website or landing page a kit for sites, and a tool one for tools", () => {
+    const sites = KITS.filter(([, { site }]) => site).map(([name]) => name);
+    for (const words of ["website for my business", "landing page for my saas", "landing page for my habit tracker", "a professional website", "web page for my dentist, clean and compact"]) {
+      for (const name of picks(words)) expect(sites, words).toContain(name);
+    }
+    expect(picks("website to track my habits")).toContain("ribbon-rows");
+    expect(picks("revenue and churn dashboard")).not.toContain("drawn-site");
+  });
+
   it("suits the subject and varies between projects", () => {
     expect(picks("website for a bakery")).toEqual(new Set(["drawn-site", "bright-shop"]));
     expect(picks("dashboard for a small gym")).toEqual(new Set(["warm-dashboard", "night-lime"]));

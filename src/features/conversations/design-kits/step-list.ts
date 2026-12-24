@@ -2,8 +2,8 @@ import type { DesignKit } from "./kit";
 
 export const stepList: DesignKit = {
   look: "step list: a compact tool in near-black or white, one sentence that says what is happening now, steps as rows that open, each state as a mark, a word and a time",
-  asked: /\b(?:compact|technical|dense|developer[- ]tool)\b/gi,
-  subject: /\b(?:deploy(?:s|ments?)?|releases?|builds?|pipelines?|ci|servers?|developers?|devops|api|logs?|jobs?|uptime|incidents?|monitor(?:ing)?|automations?|workflows?|git|code reviews?|backups?|queues?)\b/gi,
+  asked: /\b(?:compact|dense|developer[- ]tool)\b/gi,
+  subject: /\b(?:deploy(?:s|ments?)?|(?:build|release|data|ci) (?:pipelines?|status|trackers?)|(?:background|cron|build) jobs?|(?:server|uptime|api) (?:monitor(?:ing)?|status|logs?)|(?:error|build) logs?|ci|devops|uptime|incidents?|git|code reviews?|backups?)\b/gi,
   themes: [
     { light: ["#FAFAF8", "#FFFFFF", "#161614", "#5F5D56", "#161614", "#FFFFFF"], dark: ["#0D0D0C", "#141413", "#F3F2ED", "#A09E96", "#F3F2ED", "#161614"], fields: ["#FFB52E", "#7BD99A", "#FF8573"] },
     { light: ["#F9F7F2", "#FFFFFF", "#1C1712", "#645A4E", "#A63D12", "#FFFFFF"], dark: ["#12100D", "#1B1814", "#F6F0E6", "#ADA294", "#FF9A6B", "#1E0E05"], fields: ["#FFD23F", "#A8D8C4", "#FF8573"] },

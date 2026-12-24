@@ -3,7 +3,7 @@ import type { DesignKit } from "./kit";
 export const livingScene: DesignKit = {
   look: "living scene: one drawn scene fills the screen and follows the data, a very large headline tells people what to do, a strip of moments at the bottom changes both",
   asked: /\b(?:atmospheric|scenic|immersive)\b/gi,
-  subject: /\b(?:weather|forecast|rain|tides?|surf(?:ing)?|ski(?:ing)?|snow|air quality|commut(?:e|ing)|departures?|sunrise|sunset|sky|stars|astronomy|hik(?:e|es|ing)|fishing|sailing|solar)\b/gi,
+  subject: /\b(?:weather|forecast|rain|tides?|surf(?:ing)?|ski(?:ing)?|snow|air quality|commut(?:e|ing)|departures?|sunrise|sunset|astronomy|hik(?:e|es|ing)|fishing|sailing)\b/gi,
   themes: [
     { light: ["#FFE071", "#FFF4C4", "#201A05", "#5C4A10", "#7A4A10", "#FFFFFF"], fields: ["#FFC9A3", "#FF9478", "#F2B632"] },
     { light: ["#FFCDB0", "#FFF1E6", "#2A1008", "#6A3A28", "#7E2A18", "#FFFFFF"], fields: ["#FFE08A", "#FF9C7A", "#F0A070"] },

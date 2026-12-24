@@ -2,8 +2,8 @@ import type { DesignKit } from "./kit";
 
 export const plainNumbers: DesignKit = {
   look: "plain numbers: a white business page, a headline in everyday words with the one number that matters marked, won and lost as bars above and below a line, and a list of who needs something today",
-  asked: /\b(?:business-?like|plain|straightforward)\b/gi,
-  subject: /\b(?:revenue|sales|saas|subscri(?:bers?|ptions?)|mrr|analytics|metrics|kpis?|business|growth|churn|profits?|income|finance|investors?|e-?commerce|performance)\b/gi,
+  asked: /\bbusiness-?like\b/gi,
+  subject: /\b(?:revenue|sales (?:report|dashboard|figures|numbers|data|team)|mrr|analytics|metrics|kpis?|churn|profits?|investors?|saas)\b/gi,
   themes: [
     { light: ["#FFFFFF", "#F5F4F0", "#131312", "#5E5C55", "#131312", "#FFFFFF"], dark: ["#0E0E0D", "#191917", "#F5F4EE", "#A5A39A", "#F5F4EE", "#131312"], fields: ["#D5F04A", "#FF7452"] },
     { light: ["#FBF8F2", "#F1ECE1", "#1C1813", "#61584C", "#1C1813", "#FBF8F2"], dark: ["#13110E", "#201C17", "#F7F1E6", "#B0A698", "#F7F1E6", "#1C1813"], fields: ["#FFD23F", "#FF8A66"] },

@@ -3,7 +3,8 @@ import type { DesignKit } from "./kit";
 export const photoNames: DesignKit = {
   look: "photo names: one photo fills the first screen, over it a list of very large names; pointing at a name brings up its photo",
   asked: /\b(?:cinematic|full-?screen|photo-?led)\b/gi,
-  subject: /\b(?:portfolios?|photograph(?:y|ers?)|architects?|architecture|studios?|artists?|designers?|film-?makers?|films?|galler(?:y|ies)|exhibitions?|models?|directors?|stylists?|case studies)\b/gi,
+  subject: /\b(?:(?<!(?:stock|share|crypto|investment|property) )portfolios?|photograph(?:y|ers?)|architects?|architecture|artists?|film-?makers?|(?:photo|design|architecture|film|art) studios?|exhibitions?|stylists?|case studies)\b/gi,
+  site: true,
   themes: [
     { light: ["#F6F4EE", "#FFFFFF", "#111110", "#5B5952", "#111110", "#F6F4EE"], fields: ["#E3DCCB", "#D9C3B0"] },
     { light: ["#F3ECE4", "#FFFAF4", "#24120C", "#68544A", "#7A2A18", "#FFF4EA"], fields: ["#E8D3BF", "#E0B9A4"] },
@@ -13,7 +14,7 @@ export const photoNames: DesignKit = {
   fonts: { heading: ["Host Grotesk", [400, 500, 600]] },
   radius: "0rem",
   rules: [
-    "First screen: min-h-dvh, the photo under a plain dark layer, white text. The names are clamp(40px,6.7vw,98px) font-medium leading-[1.02] tracking-[-0.055em], the picked one full white and moved in by 26px. One sentence on what the person does and one fact at the bottom.",
+    "First screen: min-h-dvh, the person's name is the h1, small at the top left (text-base font-medium, not display size), the photo under a plain dark layer, white text. The names are clamp(40px,6.7vw,98px) font-medium leading-[1.02] tracking-[-0.055em], the picked one full white and moved in by 26px. One sentence on what the person does and one fact at the bottom.",
     "Second screen: the ground, py-28, an h2 at clamp(40px,5.2vw,76px), then photos of different sizes: 7 to 5 columns, the second starts 150px lower, the third goes across. Square corners, no cards, captions as name and year.",
     "Last: bg-foreground text-background, one line and one enormous underlined link to write to them.",
     "Photos must be the user's own or real ones that fit the names. Where there is none, a flat field in its place and size; never a grey box with an icon.",
@@ -36,7 +37,7 @@ export function PhotoNames({ name, links, works, line, fact }: { name: string; l
     <section className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-black text-white">
       {works.map(({ id, src }, index) => <Photo key={id} src={src} alt="" className={cn("absolute inset-0 -z-20 size-full transition duration-700", index === picked ? "opacity-100" : "scale-105 opacity-0")} />)}
       <div aria-hidden className="absolute inset-0 -z-10 bg-black/60" />
-      <header className="flex gap-8 px-5 py-7 font-medium whitespace-nowrap md:px-11"><a href="#" className="mr-auto">{name}</a>{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</header>
+      <header className="flex gap-8 px-5 py-7 text-base font-medium whitespace-nowrap md:px-11"><h1 className="mr-auto"><a href="#">{name}</a></h1>{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</header>
       <ul className="mt-auto px-5 md:px-11">
         {works.map(({ id, title, place }, index) => (
           <li key={id}>
