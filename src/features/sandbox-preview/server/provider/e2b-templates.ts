@@ -29,7 +29,8 @@ export const templateBuilder = (connection: ConnectionOpts, call: Call): Templat
       const { data, error } = await send(new ApiClient(config).api, config.getSignal());
       // Without a code of E2B's own the answer can be a proxy's, which says nothing about the template.
       if (notFound.includes((error as { code?: number } | undefined)?.code ?? 0)) throw new E2bNotFoundError("Template not found");
-      return data;
+      // A 200 with JSON null is an empty answer too, not "not found".
+      return data ?? undefined;
     }, "sandbox").catch((error: unknown) => {
       if (error instanceof SandboxNotFoundError) return null;
       throw error;
