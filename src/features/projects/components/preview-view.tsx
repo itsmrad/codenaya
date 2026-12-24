@@ -64,7 +64,6 @@ import {
   buildFixPrompt,
   createAutoFixer,
   isAppStartFailure,
-  logTail,
   mergeAppError,
   trackFixAttempts,
   type AppError,
@@ -943,15 +942,15 @@ const PreviewContent = ({
     {error && (
       // Scrolls, and leaves room for the fix banner, so opened details stay reachable.
       <div className={cn("size-full flex overflow-y-auto text-muted-foreground bg-background p-4", errorBanner && "pb-40")}>
-        <div
-          role="alert"
-          className="m-auto flex w-full max-w-md flex-col items-center gap-2 text-center"
-        >
+        <div className="m-auto flex w-full max-w-md flex-col items-center gap-2 text-center">
           <AlertTriangleIcon className="size-6" />
-          <p className="text-sm font-medium text-foreground">
-            {failure?.title ?? ERROR_TITLES[errorKind ?? "transient"]}
-          </p>
-          <p className="text-xs leading-relaxed">{failure?.hint ?? error}</p>
+          {/* Only these two are announced; opening the details must not re-read the card. */}
+          <div role="alert" className="flex flex-col items-center gap-2">
+            <p className="text-sm font-medium text-foreground">
+              {failure?.title ?? ERROR_TITLES[errorKind ?? "transient"]}
+            </p>
+            <p className="text-xs leading-relaxed">{failure?.hint ?? error}</p>
+          </div>
           <div className="flex flex-wrap justify-center gap-2 mt-1">
             <Button size="sm" variant="outline" onClick={restart}>
               <RefreshCwIcon className="size-4" />
@@ -965,13 +964,13 @@ const PreviewContent = ({
               </Button>
             )}
           </div>
-          {failure && (
+          {failure?.details && (
             <details className="w-full text-xs">
               <summary className="cursor-pointer rounded-md py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
                 Show details
               </summary>
               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/50 bg-muted/30 p-2 text-left font-mono text-[11px]">
-                {[error, logTail(terminalOutput, 30)].filter(Boolean).join("\n\n")}
+                {failure.details}
               </pre>
             </details>
           )}
