@@ -51,7 +51,12 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
   const filtered = (projects ?? [])
     .filter((p) => !long || p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort(SORTS[long ? sort : "updated"].compare);
-  const visible = showAll || query ? filtered : filtered.slice(0, COLLAPSED_COUNT);
+  // Runs don't move a project up, so one at work, waiting or newly finished stays out of the fold.
+  const folded = filtered.filter((p, i) => {
+    const { needsYou, finishedUnseen } = marksOf(p);
+    return i < COLLAPSED_COUNT || p.lastRun === "running" || needsYou || finishedUnseen;
+  });
+  const visible = showAll || query ? filtered : folded;
 
   return (
     <section aria-label="Your projects">
@@ -125,7 +130,7 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
           {aside}
         </div>
       )}
-      {!query && filtered.length > COLLAPSED_COUNT && (
+      {!query && folded.length < filtered.length && (
         // A transition, so drawing many covers at once never holds up the page.
         <Button variant="secondary" onClick={() => startTransition(() => setShowAll((v) => !v))} className="mt-8">
           {showAll ? "Show less" : `Show all ${filtered.length}`}

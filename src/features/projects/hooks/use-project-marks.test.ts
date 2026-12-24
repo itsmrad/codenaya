@@ -6,8 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectsGrid } from "../components/projects-grid";
 import { useMarkProjectSeen } from "./use-project-marks";
 
-const data = vi.hoisted(() => ({ waiting: [] as unknown }));
+const data = vi.hoisted(() => ({ waiting: [] as unknown, running: false }));
 vi.mock("convex/react", () => ({ useQueries: () => ({ waiting: data.waiting }) }));
+vi.mock("@/features/conversations/hooks/use-conversations", () => ({ useRunState: () => ({ isRunning: data.running }) }));
 vi.mock("next/link", () => ({ default: ({ children }: { children: ReactNode }) => createElement("a", null, children) }));
 vi.mock("@/components/project-cover", () => ({ ProjectCover: () => null }));
 vi.mock("../components/project-actions", () => ({ ProjectActionsMenu: () => null, RenameProjectDialog: () => null, DeleteProjectDialog: () => null }));
@@ -26,7 +27,7 @@ const card = async (fields: object) => {
   return host.querySelector("a")!.textContent;
 };
 const Page = () => {
-  useMarkProjectSeen("p1");
+  useMarkProjectSeen("p1" as Parameters<typeof useMarkProjectSeen>[0]);
   return null;
 };
 const setVisibility = (next: DocumentVisibilityState) => {
@@ -40,6 +41,7 @@ beforeEach(() => {
   visibility = "visible";
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   data.waiting = [];
+  data.running = false;
   // Node's own `localStorage` global hides the DOM's and is undefined here.
   const stored = new Map<string, string>();
   vi.stubGlobal("localStorage", {
@@ -79,6 +81,15 @@ it("says a project needs you until its question lapses, over its run status", as
   expect(host.textContent).toContain("Running");
 });
 
+it("does not let a failed import, which never clears, hide what is newer", async () => {
+  const failed = { importStatus: "failed" };
+  expect(await card({ ...failed, lastRun: "running" })).toContain("Running");
+  expect(await card({ ...failed, lastRun: "done", runFinishedAt: 1_500 })).toContain("DoneNew");
+  expect(await card({ ...failed, lastRun: "done", runFinishedAt: 500 })).toContain("Import failed");
+  data.waiting = [{ projectId: "p1", expiresAt: 3_000 }];
+  expect(await card({ ...failed, lastRun: "running" })).toContain("Needs you");
+});
+
 it("shows the card without marks when the lookup fails", async () => {
   data.waiting = new Error("down");
   expect(await card({ lastRun: "running" })).toContain("Running");
@@ -104,5 +115,22 @@ it("does not count a page opened in a background tab until it is looked at", asy
   expect(seenAt()).toBe(1_000);
   vi.setSystemTime(2_000);
   await render(null);
+  expect(seenAt()).toBe(2_000);
+});
+
+it("counts a run that ends on screen as seen, not one that ends while hidden", async () => {
+  data.running = true;
+  await render(createElement(Page));
+  vi.setSystemTime(2_000);
+  data.running = false;
+  await render(createElement(Page));
+  expect(seenAt()).toBe(2_000);
+
+  data.running = true;
+  await render(createElement(Page));
+  setVisibility("hidden");
+  vi.setSystemTime(3_000);
+  data.running = false;
+  await render(createElement(Page));
   expect(seenAt()).toBe(2_000);
 });

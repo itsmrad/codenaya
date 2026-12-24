@@ -3,11 +3,12 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQueries } from "convex/react";
 
+import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useExpiryClock } from "@/features/integrations/hooks/use-expiry-clock";
 import type { WaitingApproval } from "@/features/integrations/needs-you";
 
 import { api } from "../../../../convex/_generated/api";
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import type { ProjectCardStatus } from "../utils/project-status";
 
 /** What the dashboard marks on a card beyond its status: a waiting question, and a run its owner hasn't seen. */
@@ -60,7 +61,10 @@ const subscribe = (listener: () => void) => {
 };
 
 /** For the project page: what finishes while it is on screen counts as seen. */
-export const useMarkProjectSeen = (projectId: string) => {
+export const useMarkProjectSeen = (projectId: Id<"projects">) => {
+  // The project view's own subscription. A run that ends on screen records again,
+  // so another window's dashboard doesn't call it new.
+  const running = useRunState(projectId)?.isRunning;
   useEffect(() => {
     const visible = () => document.visibilityState === "visible";
     // Both ways: going hidden has seen everything up to now, coming back sees the rest.
@@ -72,7 +76,7 @@ export const useMarkProjectSeen = (projectId: string) => {
       // Closing a hidden tab must not count what finished while it was hidden.
       if (visible()) record(projectId);
     };
-  }, [projectId]);
+  }, [projectId, running]);
 };
 
 // One object for good: a new one each render makes `useQueries` loop.

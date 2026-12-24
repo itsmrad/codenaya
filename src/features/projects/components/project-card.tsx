@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { formatDistanceToNowStrict } from "date-fns";
 import { toast } from "sonner";
@@ -39,11 +39,16 @@ interface CardMarks {
   finishedUnseen?: boolean;
 }
 
-/** An import under way or failed comes first, then a waiting question, then the last run. */
+/**
+ * An import under way comes first, then a waiting question, then the last run. A failed
+ * import never clears, so it gives way to a run that is going or newly finished.
+ */
 const Status = ({ project, needsYou, finishedUnseen }: { project: CardProject } & CardMarks) => {
   if (project.importStatus === "importing") return <Mark glyph="running" color="text-brand-text">Importing</Mark>;
-  if (project.importStatus === "failed") return <Mark glyph="failed" color="text-destructive">Import failed</Mark>;
   if (needsYou) return <Mark glyph="needsYou" color="font-medium text-foreground">Needs you</Mark>;
+  if (project.importStatus === "failed" && !finishedUnseen && project.lastRun !== "running") {
+    return <Mark glyph="failed" color="text-destructive">Import failed</Mark>;
+  }
   if (!project.lastRun) return null;
   const { label, glyph, color } = RUN_MARKS[project.lastRun];
   return (
@@ -62,12 +67,12 @@ const Status = ({ project, needsYou, finishedUnseen }: { project: CardProject } 
  * A project in the dashboard grid: its cover, and under it (beside it on phones) the name,
  * status and last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
  */
-export const ProjectCard = ({
+export const ProjectCard = memo(function ProjectCard({
   project,
   className,
   needsYou,
   finishedUnseen,
-}: { project: CardProject; className?: string } & CardMarks) => {
+}: { project: CardProject; className?: string } & CardMarks) {
   const href = `/projects/${project._id}`;
   const [renameOpen, setRenameOpen] = useState(false);
   // Remounts the rename dialog per opening, so it starts from the current name.
@@ -133,4 +138,4 @@ export const ProjectCard = ({
       <DeleteProjectDialog project={project} open={deleteOpen} onOpenChange={setDeleteOpen} />
     </div>
   );
-};
+});
