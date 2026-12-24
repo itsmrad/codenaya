@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import type { GithubSync } from "./github-pull-request";
 import { visibleText } from "../utils/github-files";
 import { githubNotLinkedResponse } from "./github-token";
+import { userMessage } from "./user-error";
 
 /** A GitHub API failure as a message for the user, or null for anything else. */
 export function githubFailure(error: unknown, sync: GithubSync) {
@@ -32,6 +33,12 @@ export function githubFailure(error: unknown, sync: GithubSync) {
     );
   }
   return null;
+}
+
+/** Our own refusal, written for the user, or else GitHub's. */
+export function refusalResponse(error: unknown, sync: GithubSync) {
+  const message = error instanceof Error ? userMessage(error) : undefined;
+  return message ? NextResponse.json({ error: message }, { status: 409 }) : githubRefusal(error, sync);
 }
 
 /** What a GraphQL call throws when GitHub answers with errors. octokit doesn't export its class. */
