@@ -81,6 +81,7 @@ describe("who may call", () => {
       () => t.mutation(api.sandboxConnections.update, { ...asBob, label: "x", key: { ...KEY, replaces: KEY.secretRef } }),
       () => t.mutation(api.sandboxConnections.markTested, { ...asBob, secretRef: KEY.secretRef, status: "invalid" }),
       () => t.mutation(api.sandboxConnections.markUsed, asBob),
+      () => t.mutation(api.sandboxConnections.clearTemplate, { ...asBob, buildId: "b1" }),
       () => t.mutation(api.sandboxConnections.beginRemoval, asBob),
       () => t.mutation(api.sandboxConnections.finishRemoval, asBob),
       () => t.mutation(api.sandboxConnections.beginTemplateBuild, { ...asBob, ...ATTEMPT }),
@@ -461,6 +462,40 @@ describe("template builds", () => {
     const build = (await row(connectionId))?.templateBuild;
     expect(build).toMatchObject({ name: ATTEMPT.name, recipeVersion: 1 });
     expect(build?.buildId).toBeUndefined();
+  });
+});
+
+describe("a template that is gone", () => {
+  const template = { name: "codenaya-node22-r1-old", templateId: "t1", buildId: "b1", recipeVersion: 1 };
+  const clear = { internalKey, userId: ALICE, buildId: "b1" };
+
+  test("is dropped, so that a build can be asked for again, which first looks for it", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", connectionId, { template }));
+    await t.mutation(api.sandboxConnections.clearTemplate, { ...clear, connectionId });
+    expect((await row(connectionId))?.template).toBeUndefined();
+    expect((await row(connectionId))?.templateBuild).toMatchObject({ ...template, state: "failed", errorCode: "template_missing" });
+
+    const begin = { internalKey, userId: ALICE, connectionId, ...ATTEMPT };
+    expect(await t.mutation(api.sandboxConnections.beginTemplateBuild, begin)).toBe("started");
+    expect((await row(connectionId))?.templateBuild).toMatchObject({ name: template.name, buildId: "b1", state: "building" });
+  });
+
+  test("leaves a newer build alone", async () => {
+    const { t, connect, row } = setup();
+    const connectionId = await connect();
+    const newer = { ...template, buildId: "b2" };
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", connectionId, { template: newer }));
+    await t.mutation(api.sandboxConnections.clearTemplate, { ...clear, connectionId });
+    expect((await row(connectionId))?.template).toEqual(newer);
+
+    // Nor does it end one that is under way.
+    const building = { ...template, attemptId: "a", state: "building" as const, step: "building" as const, expiresAt: 1 };
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", connectionId, { template, templateBuild: building }));
+    await t.mutation(api.sandboxConnections.clearTemplate, { ...clear, connectionId });
+    expect(await row(connectionId)).toMatchObject({ templateBuild: building });
+    expect((await row(connectionId))?.template).toBeUndefined();
   });
 });
 

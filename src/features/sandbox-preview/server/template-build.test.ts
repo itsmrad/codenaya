@@ -47,7 +47,7 @@ let bobs: Connection;
 // ─── E2B ───
 
 interface Build { id: string; startedAt?: number; result: "ready" | "error"; createdAt: string }
-interface Account { templates: Map<string, { name: string; builds: Build[] }>; sandboxes: Map<string, { templateID: string; metadata: Record<string, string>; timeout: number }> }
+interface Account { templates: Map<string, { name: string; builds: Build[]; isPublic?: boolean }>; sandboxes: Map<string, { templateID: string; metadata: Record<string, string>; timeout: number }> }
 let accounts: Map<string, Account>;
 /** Every request, as `METHOD path`, and what it sent. */
 let requests: { route: string; host: string; key: string | null; authorization: string | null; body: string }[];
@@ -114,7 +114,7 @@ function serve(route: string, key: string | null, body: string): Response {
   if (path.startsWith("/templates/")) {
     const template = templateOf(parts[1], parts[2] ? 400 : 404);
     if (template instanceof Response) return template;
-    if (!parts[2]) return answer(200, { templateID: parts[1], builds: template.builds.map((build) => ({ buildID: build.id, status: statusOf(build), createdAt: build.createdAt })) });
+    if (!parts[2]) return answer(200, { templateID: parts[1], public: template.isPublic ?? false, builds: template.builds.map((build) => ({ buildID: build.id, status: statusOf(build), createdAt: build.createdAt })) });
     const build = template.builds.find(({ id }) => id === parts[3]);
     if (!build) return refusal(400, key);
     const logs = [`npm says ${key}`];
@@ -306,7 +306,9 @@ describe("building the template in the user's account", () => {
     expect(sent(START)).toEqual([{ fromImage: "node:22", force: false, steps: [{ type: "RUN", args: [STARTER_WARMUP_COMMANDS.join(" && "), "user"], force: false }] }]);
     const [test, ...more] = sent(TEST);
     expect(more).toEqual([]);
-    expect(test).toMatchObject({ templateID: `${templateId}:${builds[0].id}`, timeout: 300, metadata: { [CONNECTION_TAG]: alices, userId: ALICE } });
+    expect(test).toMatchObject({ templateID: `${templateId}:${builds[0].id}`, timeout: 300, metadata: { [CONNECTION_TAG]: alices, purpose: "template-test" } });
+    // Previews are counted by it, and a test is not one.
+    expect((test as { metadata: object }).metadata).not.toHaveProperty("userId");
     expect(accounts.get("e2b_key_a")!.sandboxes.size).toBe(0);
     expect(templatesOn("e2b_key_b")).toEqual([]);
   });
@@ -765,6 +767,25 @@ describe("failures", () => {
     await press();
     await runJob({ before: (id) => { if (id === "check-build-1") accounts.get("e2b_key_a")!.templates.clear(); } });
     expect(await shown()).toEqual(failed("template_missing"));
+  });
+
+  it("refuses a template that the user made public, and builds a private one when asked", async () => {
+    await press();
+    await runJob({ before: (id) => { if (id === "test-template") templatesOn("e2b_key_a")[0][1].isPublic = true; } });
+    expect(await shown()).toEqual(failed("template_public"));
+    expect(made(TEST)).toEqual([]);
+    await press();
+    await runJob();
+    expect(await shown()).toEqual(READY);
+    expect(templatesOn("e2b_key_a")).toHaveLength(2);
+  });
+
+  it("doesn't take an answer that leaves out whether the template is public for a private one", async () => {
+    await press();
+    intercept = (route) => (made(START).length && /^GET \/templates\/template\d+$/.test(route) ? answer(200, { builds: [] }) : undefined);
+    await runJob();
+    expect(await shown()).toEqual(failed("provider_unreachable"));
+    expect(made(TEST)).toEqual([]);
   });
 
   it("doesn't take a proxy's 404 for a missing template", async () => {

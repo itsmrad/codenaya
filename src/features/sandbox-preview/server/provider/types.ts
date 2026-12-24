@@ -151,8 +151,8 @@ export interface TemplateBuildRef {
  * names and ids that we saved on the connection.
  */
 export interface TemplateBuilder {
-  /** The template with this name, and its newest build. Null when the name is free. */
-  find(name: string): Promise<{ templateId: string; buildId?: string } | null>;
+  /** The template with this name, its newest build, and whether everyone can start it. Null when the name is free. */
+  find(name: string): Promise<{ templateId: string; buildId?: string; isPublic?: boolean } | null>;
   /** Registers a template and a build, which stays "waiting" until `start`. */
   create(name: string): Promise<TemplateBuildRef>;
   start(build: TemplateBuildRef): Promise<void>;

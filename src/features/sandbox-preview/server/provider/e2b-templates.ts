@@ -44,7 +44,7 @@ export const templateBuilder = (connection: ConnectionOpts, call: Call): Templat
       const { templateID } = found;
       const template = await request((api, signal) => api.GET("/templates/{templateID}", { params: { path: { templateID } }, signal }));
       const newest = template?.builds.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      return { templateId: templateID, buildId: newest?.buildID };
+      return { templateId: templateID, buildId: newest?.buildID, isPublic: template?.public };
     },
     create: async (name) => {
       const created = await request((api, signal) => api.POST("/v3/templates", { body: { name, ...TEMPLATE_RESOURCES }, signal }), []);
