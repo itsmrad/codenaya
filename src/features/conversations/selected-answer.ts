@@ -21,6 +21,7 @@ export const selectedAnswerText = (root: Element, selection: Selection | null): 
 
   let text = "";
   let line: Element | null = null;
+  let cell: Element | null = null;
   const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
@@ -33,9 +34,11 @@ export const selectedAnswerText = (root: Element, selection: Selection | null): 
     const shown = parent.closest("pre") ? part : part.replace(/\s+/g, " ");
     if (!shown) continue;
     const nodeLine = parent.closest(LINE);
+    const nodeCell = parent.closest("td, th");
     if (text && nodeLine !== line && !text.endsWith("\n")) text += "\n";
-    else if (parent.closest("td, th") && node === parent.closest("td, th")?.firstChild && text) text += " ";
+    else if (text && nodeCell !== cell) text += " ";
     line = nodeLine;
+    cell = nodeCell;
     text += shown;
   }
   // White space between two blocks is no line, and code keeps its indent.

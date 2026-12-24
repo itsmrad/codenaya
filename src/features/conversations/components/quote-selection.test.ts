@@ -82,6 +82,13 @@ describe("selectedAnswerText", () => {
     expect(select("Use", "end")).toBe("Use\nif (a) {\n  go();\nend");
   });
 
+  it("puts a table's rows on lines, with room between the cells", async () => {
+    await render(
+      "<div class='chat-prose'><table><tbody><tr><td>Plan</td><td><b>Price</b></td></tr><tr><td>Free</td><td>0</td></tr></tbody></table></div>",
+    );
+    expect(select("Plan", "0")).toBe("Plan Price\nFree 0");
+  });
+
   it("ends with the answer it begins in", async () => {
     await render("<div class='chat-prose'><p>The answer</p></div><p>Restore</p><div class='chat-prose'><p>Next</p></div>");
     expect(select("answer", "Next")).toBe("answer");
