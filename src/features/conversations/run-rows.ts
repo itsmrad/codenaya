@@ -2,6 +2,7 @@ import { formatDuration } from "@/lib/format-duration";
 
 import {
   type AgentStep,
+  APP_NOT_OPENING,
   BUILD_CHECK_UNFINISHED,
   FILE_WRITE_TOOLS,
   MAX_STEP_TEXT,
@@ -74,7 +75,9 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const lineLabel = ({ step, targets }: StepLine, live: boolean) => {
   const labels = toolLabels(step.tool);
   const unfinished = unfinishedStep(step);
-  if (step.tool === "checkBuild" && !live && !unfinished && failedStep(step) && !step.error?.startsWith(BUILD_CHECK_UNFINISHED)) return "The build failed";
+  if (step.tool === "checkBuild" && !live && !unfinished && failedStep(step) && !step.error?.startsWith(BUILD_CHECK_UNFINISHED)) {
+    return step.error?.startsWith(APP_NOT_OPENING) ? "The app does not open" : "The build failed";
+  }
   // A passing check records what it verified ("Static checks passed").
   const verb = live
     ? labels.running

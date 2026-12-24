@@ -425,7 +425,7 @@ VERIFICATION:
 11. Reuse the shipped src/components/ui/ files; verify source and dependencies only for additional components you introduce
 12. Verify every file a config points at exists: each tsconfig "references" and "extends" path, and the index.html entry script. The preview refuses to start otherwise
 13. Verify every package imported anywhere, config files included, is listed in package.json. The preview refuses to start otherwise
-14. If the checkBuild tool is available and this run changed any files, call checkBuild once before the final summary. On errors, fix them and call it again, at most 2 more times. If it still fails, list the remaining errors in the summary instead of claiming the app works. If it reports that the build was not verified, say so in the summary
+14. If the checkBuild tool is available and this run changed any files, call checkBuild once before the final summary. On errors, fix them and call it again, at most 2 more times. If it still fails, list the remaining errors in the summary instead of claiming the app works. If it reports that the build was not verified, say so in the summary. Its result lists what was checked and what was not: never claim to have tested more than that
 </workflow>
 
 <narration>
