@@ -86,8 +86,7 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
       onClick={() => setExpanded(true)}
       className="group flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <span className="sr-only">Getting started:</span>
-      Setup, {doneCount} of {steps.length} done
+      Get started, {doneCount} of {steps.length} done
       <ChevronDownIcon aria-hidden className="size-3.5" />
     </button>
   );

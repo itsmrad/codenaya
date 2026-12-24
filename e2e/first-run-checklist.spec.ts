@@ -5,7 +5,7 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
 import { userConvexClient } from "./convex-client";
 
-const checklistPill = (page: Page) => page.getByRole("button", { name: /^Getting started:/ });
+const checklistPill = (page: Page) => page.getByRole("button", { name: /^Get started,/ });
 
 /** Users with a project see the checklist as a pill; this opens the full card. */
 const expandChecklist = async (page: Page) => {
