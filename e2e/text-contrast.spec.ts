@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../convex/_generated/api";
 import { hasClerkCredentials, signIn } from "./clerk-auth";
+import { userConvexClient } from "./convex-client";
 
 /** Selectors of text under WCAG AA contrast, as axe reports it (#216). */
 const contrastViolations = async (page: Page) => {
@@ -60,16 +60,36 @@ for (const theme of ["dark", "light"] as const) {
       expect(await contrastViolations(page)).toEqual([]);
     });
 
-    test("showcase detail page", async ({ page }) => {
-      const client = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
-      const [project] = await client.query(api.showcase.getTrending, { limit: 1 });
-      test.skip(!project, "no published showcase projects to show");
+    test("showcase detail page", async ({ page, browser }) => {
+      test.skip(
+        !hasClerkCredentials() || !process.env.NEXT_PUBLIC_CONVEX_URL,
+        "Needs CLERK_SECRET_KEY, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY and NEXT_PUBLIC_CONVEX_URL",
+      );
+      // Own published entry: showcase-feed deletes the ones it seeds.
+      const ownerPage = await browser.newPage();
+      await signIn(ownerPage);
+      const user = await userConvexClient(ownerPage);
+      const title = `e2e contrast ${theme} ${Date.now()}`;
+      const projectId = await user.mutation(api.projects.create, { name: title });
+      try {
+        const showcaseId = await user.mutation(api.showcase.publish, {
+          projectId,
+          title,
+          description: "e2e text contrast showcase seed",
+          techStack: [],
+          designStyle: [],
+          category: "tool",
+        });
 
-      await page.goto(`/showcase/${project._id}`);
-      await expect(page.getByRole("button", { name: "Remix" })).toBeVisible();
-      await revealAll(page);
+        await page.goto(`/showcase/${showcaseId}`);
+        await expect(page.getByRole("button", { name: "Remix" })).toBeVisible();
+        await revealAll(page);
 
-      expect(await contrastViolations(page)).toEqual([]);
+        expect(await contrastViolations(page)).toEqual([]);
+      } finally {
+        await user.mutation(api.projects.remove, { id: projectId });
+        await ownerPage.close();
+      }
     });
   });
 }
