@@ -22,20 +22,23 @@ import {
 } from "./_generated/server";
 import { recordPackageJsonReady } from "./activationEvents";
 import { verifyAuth } from "./auth";
-import { createCheckpoint } from "./checkpoints";
+import { createCheckpoint, MAX_CHECKPOINT_FILES } from "./checkpoints";
 import { appError } from "./errors";
 import { insertFileContent, writeFileContent } from "./fileContents";
-import {
-  assertProjectFolder,
-  findSibling,
-  lockedError,
-  lockedPath,
-} from "./files";
+import { assertProjectFolder, findSibling } from "./files";
 import { getUnclaimedStorage, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject, touchProject } from "./projects";
 import { isSecretPath } from "./secretFiles";
 
 const conflictChoice = v.union(v.literal("replace"), v.literal("keepBoth"));
+
+const replaceArgs = {
+  onConflict: v.optional(conflictChoice),
+  /** The checkpoint an earlier replacement of the same batch took: one undo per batch. */
+  undoCheckpointId: v.optional(v.id("checkpoints")),
+  /** The user was told that this project is too large to undo a replace. */
+  withoutUndo: v.optional(v.boolean()),
+};
 
 const saveResult = v.union(
   v.object({
@@ -44,7 +47,8 @@ const saveResult = v.union(
     name: v.string(),
     undoCheckpointId: v.union(v.id("checkpoints"), v.null()),
   }),
-  v.object({ status: v.literal("conflict"), name: v.string() }),
+  // canUndo: a replace can be undone, so false must be told before it is confirmed.
+  v.object({ status: v.literal("conflict"), name: v.string(), canUndo: v.boolean() }),
   v.object({ status: v.literal("error"), message: v.string() }),
 );
 
@@ -55,21 +59,21 @@ type SaveResult =
       name: string;
       undoCheckpointId: Id<"checkpoints"> | null;
     }
-  | { status: "conflict"; name: string }
+  | { status: "conflict"; name: string; canUndo: boolean }
   | { status: "error"; message: string };
 
 type PeekResult =
-  | { ok: true; size: number; conflict: boolean }
+  | { ok: true; size: number; conflict: { canUndo: boolean } | null }
   | { ok: false; message: string; release: boolean };
 
-/** Owner's project that can still receive files. Archived is refused once that field exists. */
+/** Owner's project that can still receive files. */
 const writableProject = async (
   ctx: QueryCtx | MutationCtx,
   projectId: Id<"projects">,
   ownerId: string,
 ) => {
   const project = await getOwnedProject(ctx, projectId, ownerId);
-  if ((project as Doc<"projects"> & { archivedAt?: number }).archivedAt !== undefined) {
+  if (project.archivedAt !== undefined) {
     throw appError("FORBIDDEN", "This project is archived. Restore it to add files.");
   }
   return project;
@@ -87,6 +91,15 @@ const siblingNames = async (
     )
     .take(5000);
   return rows.filter((row) => row.type === "file").map((row) => row.name);
+};
+
+/** Whether a checkpoint can still snapshot the project whole. */
+const canSnapshot = async (ctx: QueryCtx | MutationCtx, projectId: Id<"projects">) => {
+  const rows = await ctx.db
+    .query("files")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .take(MAX_CHECKPOINT_FILES + 1);
+  return rows.length <= MAX_CHECKPOINT_FILES;
 };
 
 const releaseIfUnclaimed = async (ctx: MutationCtx, storageId: Id<"_storage">) => {
@@ -159,7 +172,7 @@ export const peekUpload = internalMutation({
     v.object({
       ok: v.literal(true),
       size: v.number(),
-      conflict: v.boolean(),
+      conflict: v.union(v.object({ canUndo: v.boolean() }), v.null()),
     }),
     v.object({
       ok: v.literal(false),
@@ -201,7 +214,8 @@ export const peekUpload = internalMutation({
       name,
       type: "file",
     });
-    return { ok: true as const, size, conflict: sibling !== null };
+    const conflict = sibling && { canUndo: await canSnapshot(ctx, args.projectId) };
+    return { ok: true as const, size, conflict };
   },
 });
 
@@ -212,7 +226,7 @@ export const commitUpload = internalMutation({
     name: v.string(),
     storageId: v.id("_storage"),
     content: v.optional(v.string()),
-    onConflict: v.optional(conflictChoice),
+    ...replaceArgs,
   },
   returns: saveResult,
   handler: async (ctx, args) => {
@@ -240,6 +254,14 @@ export const commitUpload = internalMutation({
       return { status: "error" as const, message: "This text file is too large to open in the editor." };
     }
 
+    if (args.undoCheckpointId) {
+      const checkpoint = await ctx.db.get("checkpoints", args.undoCheckpointId);
+      if (checkpoint?.projectId !== args.projectId) {
+        await ctx.storage.delete(args.storageId);
+        return { status: "error" as const, message: "Checkpoint not found" };
+      }
+    }
+
     let targetName = name;
     const existing = await findSibling(ctx, {
       projectId: args.projectId,
@@ -249,34 +271,25 @@ export const commitUpload = internalMutation({
     });
 
     if (existing && !args.onConflict) {
-      return { status: "conflict" as const, name };
+      return { status: "conflict" as const, name, canUndo: await canSnapshot(ctx, args.projectId) };
     }
 
     if (existing && args.onConflict === "keepBoth") {
       targetName = keepBothName(name, await siblingNames(ctx, args.projectId, args.parentId));
     }
 
-    const writeName = existing && args.onConflict === "replace" ? existing.name : targetName;
-    const locked = existing && args.onConflict === "replace"
-      ? await lockedPath(ctx, args.projectId, existing._id)
-      : await lockedPath(ctx, args.projectId, args.parentId, writeName);
-    if (locked) {
-      await releaseIfUnclaimed(ctx, args.storageId);
-      throw lockedError(locked);
-    }
-
-    let undoCheckpointId: Id<"checkpoints"> | null = null;
+    // No lock check: a lock stops AI edits only, the owner can still change the file (#307).
     if (existing && args.onConflict === "replace") {
-      try {
-        undoCheckpointId = await createCheckpoint(ctx, {
-          projectId: args.projectId,
-          label: `Before replacing ${existing.name}`,
-        });
-      } catch (error) {
-        const tooBig =
-          error && typeof error === "object" && "data" in error &&
-          (error as { data: { code?: string } }).data?.code === "LIMIT_EXCEEDED";
-        if (!tooBig) throw error;
+      let undoCheckpointId = args.undoCheckpointId ?? null;
+      if (!undoCheckpointId) {
+        if (await canSnapshot(ctx, args.projectId)) {
+          undoCheckpointId = await createCheckpoint(ctx, {
+            projectId: args.projectId,
+            label: `Before replacing ${existing.name}`,
+          });
+        } else if (!args.withoutUndo) {
+          return { status: "conflict" as const, name, canUndo: false };
+        }
       }
       await replaceFile(ctx, existing, args.storageId, args.content);
       await touchProject(ctx, project);
@@ -291,13 +304,13 @@ export const commitUpload = internalMutation({
     const fileId = await insertUploadedFile(ctx, {
       projectId: args.projectId,
       parentId: args.parentId,
-      name: writeName,
+      name: targetName,
       storageId: args.storageId,
       content: args.content,
     });
-    await recordPackageJsonReady(ctx, { projectId: args.projectId, name: writeName });
+    await recordPackageJsonReady(ctx, { projectId: args.projectId, name: targetName });
     await touchProject(ctx, project);
-    return { status: "saved" as const, fileId, name: writeName, undoCheckpointId: null };
+    return { status: "saved" as const, fileId, name: targetName, undoCheckpointId: null };
   },
 });
 
@@ -364,7 +377,7 @@ export const saveUploadedFile = action({
     parentId: v.optional(v.id("files")),
     name: v.string(),
     storageId: v.id("_storage"),
-    onConflict: v.optional(conflictChoice),
+    ...replaceArgs,
   },
   returns: saveResult,
   handler: async (ctx, args): Promise<SaveResult> => {
@@ -385,7 +398,7 @@ export const saveUploadedFile = action({
       return { status: "error" as const, message: peek.message };
     }
     if (peek.conflict && !args.onConflict) {
-      return { status: "conflict" as const, name: args.name.trim() };
+      return { status: "conflict" as const, name: args.name.trim(), canUndo: peek.conflict.canUndo };
     }
 
     let content: string | undefined;

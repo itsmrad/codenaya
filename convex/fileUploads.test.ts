@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import { MAX_UPLOAD_FILE_BYTES } from "../src/features/projects/upload-limits";
 import { api } from "./_generated/api";
+import { MAX_CHECKPOINT_FILES } from "./checkpoints";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 
@@ -52,6 +53,8 @@ const save = (
     name: string;
     storageId: Id<"_storage">;
     onConflict?: "replace" | "keepBoth";
+    undoCheckpointId?: Id<"checkpoints">;
+    withoutUndo?: boolean;
   },
 ) => who.action(api.fileUploads.saveUploadedFile, args);
 
@@ -106,6 +109,7 @@ describe("fileUploads.saveUploadedFile", () => {
     expect(await save(alice, { projectId, name: "logo.png", storageId: first })).toEqual({
       status: "conflict",
       name: "logo.png",
+      canUndo: true,
     });
     expect(await t.run((ctx) => ctx.db.system.get("_storage", first))).not.toBeNull();
 
@@ -127,13 +131,71 @@ describe("fileUploads.saveUploadedFile", () => {
     expect(kept).toMatchObject({ status: "saved", name: "logo (2).png" });
   });
 
-  test("refuses replacing a locked file", async () => {
+  test("the owner can replace a file locked from AI", async () => {
     const { t, alice, projectId, fileId, store } = await setup();
     await t.run((ctx) => ctx.db.patch("files", fileId, { locked: true }));
-    const storageId = await store("nope");
-    await expect(
-      save(alice, { projectId, name: "logo.png", storageId, onConflict: "replace" }),
-    ).rejects.toThrow(/locked/i);
+    const storageId = await store("new");
+    expect(
+      await save(alice, { projectId, name: "logo.png", storageId, onConflict: "replace" }),
+    ).toMatchObject({ status: "saved", fileId });
+    expect(await alice.query(api.files.getFile, { id: fileId })).toMatchObject({ content: "new", locked: true });
+  });
+
+  test("two replacements in one batch take one checkpoint, and Undo brings both back", async () => {
+    const { t, alice, projectId, fileId, store } = await setup();
+    const notesId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("files", { projectId, name: "notes.txt", type: "file", updatedAt: 0 });
+      await ctx.db.insert("fileContents", { fileId: id, projectId, content: "old notes" });
+      return id;
+    });
+    const content = async (id: Id<"files">) => (await alice.query(api.files.getFile, { id }))?.content;
+
+    const first = await save(alice, {
+      projectId, name: "logo.png", storageId: await store("new"), onConflict: "replace",
+    });
+    if (first.status !== "saved" || !first.undoCheckpointId) throw new Error("expected an undo point");
+    const second = await save(alice, {
+      projectId, name: "notes.txt", storageId: await store("new notes"), onConflict: "replace",
+      undoCheckpointId: first.undoCheckpointId,
+    });
+    expect(second).toMatchObject({ status: "saved", undoCheckpointId: first.undoCheckpointId });
+    expect([await content(fileId), await content(notesId)]).toEqual(["new", "new notes"]);
+    expect(await alice.query(api.checkpoints.list, { projectId })).toHaveLength(1);
+
+    await alice.mutation(api.checkpoints.restore, { checkpointId: first.undoCheckpointId });
+    expect([await content(fileId), await content(notesId)]).toEqual(["old", "old notes"]);
+  });
+
+  test("refuses a checkpoint id from another project", async () => {
+    const { t, alice, projectId, fileId, store } = await setup();
+    const undoCheckpointId = await t.run(async (ctx) => {
+      const sibling = await ctx.db.insert("projects", { name: "Also mine", ownerId: ALICE, updatedAt: 0 });
+      return await ctx.db.insert("checkpoints", { projectId: sibling, label: "x", fileCount: 0 });
+    });
+    const storageId = await store("new");
+    expect(
+      await save(alice, { projectId, name: "logo.png", storageId, onConflict: "replace", undoCheckpointId }),
+    ).toEqual({ status: "error", message: "Checkpoint not found" });
+    expect((await alice.query(api.files.getFile, { id: fileId }))?.content).toBe("old");
+    expect(await t.run((ctx) => ctx.db.system.get("_storage", storageId))).toBeNull();
+  });
+
+  test("says a project is too large to undo before it replaces anything", async () => {
+    const { t, alice, projectId, fileId, store } = await setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_CHECKPOINT_FILES; i++) {
+        await ctx.db.insert("files", { projectId, name: `${i}.txt`, type: "file", updatedAt: 0 });
+      }
+    });
+    const upload = { projectId, name: "logo.png", storageId: await store("new") };
+    const told = { status: "conflict", name: "logo.png", canUndo: false };
+    expect(await save(alice, upload)).toEqual(told);
+    // Not even a client that asks for it without telling the user.
+    expect(await save(alice, { ...upload, onConflict: "replace" })).toEqual(told);
+    expect((await alice.query(api.files.getFile, { id: fileId }))?.content).toBe("old");
+    expect(await save(alice, { ...upload, onConflict: "replace", withoutUndo: true })).toMatchObject({
+      status: "saved", undoCheckpointId: null,
+    });
   });
 
   test("stores editor text as content and a png as binary", async () => {
