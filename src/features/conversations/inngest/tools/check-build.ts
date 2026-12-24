@@ -55,6 +55,8 @@ import {
 import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
 import { activeSetup, needsInstall, type SetupCommands } from "@/features/sandbox-preview/utils/project-setup";
 import { convex } from "@/lib/convex-client";
+import { errorLabel } from "@/lib/convex-error";
+import { uploadBlob } from "@/lib/upload-blob";
 
 import { bannedStyles, bannedStylesWarning } from "./banned-styles";
 import type { DesignKitName } from "../../design-kits";
@@ -68,6 +70,8 @@ import { isSecretPath, withoutSecretFiles } from "../../../../../convex/secretFi
 interface CheckBuildToolOptions {
   projectId: Id<"projects">;
   internalKey: string;
+  /** The running reply, which shows the picture of a tried app. */
+  messageId?: Id<"messages">;
   /** Project owner; finds their running preview sandbox to build in (#465). */
   ownerId?: string;
   /** All the user wrote for a new app, to warn about a banned look; null for an app that was there before. */
@@ -167,6 +171,8 @@ type BuildJob = {
   open: boolean;
   /** What to try in the opened app. */
   steps: TryStep[];
+  /** Gets the picture of the app after the steps. */
+  onPicture?: (picture: Uint8Array) => void;
   /** The project has variables; the check runs without them. */
   hasEnvVars: boolean;
 };
@@ -260,7 +266,7 @@ const triedText = (app: OpenedApp | null, secrets: readonly string[] | null) =>
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework, setup, open, steps, hasEnvVars }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -288,6 +294,7 @@ const buildIn = async (
   }
 
   const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps }) : null;
+  if (app?.tried?.picture) onPicture?.(app.tried.picture);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
   if (app?.failed) return `${APP_NOT_OPENING}. Fix this, then call checkBuild again:\n${openedAppText(app, dir, secrets)}`;
   const appNote = app?.reason
@@ -533,6 +540,7 @@ type CheckOptions = {
   open?: boolean;
   /** What to try in the opened app; the check then builds in a sandbox of its own, never in the preview's. */
   steps?: TryStep[];
+  onPicture?: BuildJob["onPicture"];
   /** The project has environment variables, or may have: a page that fails without them is no error. */
   hasEnvVars?: boolean;
 };
@@ -560,6 +568,7 @@ export const checkProjectBuild = async ({
   setup,
   open = true,
   steps = [],
+  onPicture,
   hasEnvVars = false,
 }: CheckOptions): Promise<string> => {
   const problems = [
@@ -588,6 +597,7 @@ export const checkProjectBuild = async ({
     // An app built by the project's own command may not start with ours.
     open: open && !setup?.buildCommand,
     steps,
+    onPicture,
     // The project's own .env files are kept out of every check too.
     hasEnvVars: hasEnvVars || [...paths].some((path) => /\.env/i.test(path) && isSecretPath(path)),
   };
@@ -711,9 +721,24 @@ export const readCheckInput = async (projectId: Id<"projects">, internalKey: str
   };
 };
 
+const PICTURE_UPLOAD_MS = 10_000;
+
+/** Puts the picture under the running reply. Best effort: the check stands without it. */
+const savePicture = async (internalKey: string, messageId: Id<"messages">, picture: Uint8Array) => {
+  let storageId: Id<"_storage"> | undefined;
+  try {
+    storageId = await uploadBlob(internalKey, Buffer.from(picture), PICTURE_UPLOAD_MS, "image/jpeg");
+    if (await convex.mutation(api.system.addRunPicture, { internalKey, messageId, storageId })) return;
+  } catch (error) {
+    console.error("[check-build] could not save the picture", errorLabel(error));
+  }
+  if (storageId) await convex.mutation(api.system.releaseUpload, { internalKey, storageId }).catch(() => {});
+};
+
 export const createCheckBuildTool = ({
   projectId,
   internalKey,
+  messageId,
   ownerId,
   userWords,
   designKit,
@@ -746,6 +771,7 @@ export const createCheckBuildTool = ({
         const checked = await toolStep?.run("check-build", async () => {
           const input = await readCheckInput(projectId, internalKey);
           secrets = input.secrets;
+          let picture: Uint8Array | undefined;
           const result = await checkProjectBuild({
             files: input.files,
             paths: input.paths,
@@ -758,7 +784,9 @@ export const createCheckBuildTool = ({
             preview: ownerId && input.hasNoVariables ? { projectId, ownerId } : undefined,
             hasEnvVars: !input.hasNoVariables,
             steps,
+            onPicture: (taken) => { picture = taken; },
           });
+          if (picture && messageId) await savePicture(internalKey, messageId, picture);
           // A failed check has errors to fix first; its next passing one brings the warning.
           const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
           const banned = words === null ? [] : bannedStyles(input.files, words);

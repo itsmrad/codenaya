@@ -56,6 +56,25 @@ const MESSAGE_ACTION = "h-7 w-7.5 rounded-sm text-muted-foreground hover:text-fo
 const GAP_ACTIONS =
   "gap-0 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:none)]:-mb-4 [@media(hover:hover)]:absolute [@media(hover:hover)]:top-full [@media(hover:hover)]:mt-0 [@media(hover:hover)]:*:h-5.5 [@media(hover:hover)]:group-[:not(:hover)]/msg:not-focus-within:opacity-0";
 
+/** Pictures on a message; each opens in full in a new tab. */
+const MessagePictures = ({ urls, label, className, imageClassName }: { urls: string[]; label: string; className?: string; imageClassName?: string }) => (
+  <div className={cn("flex flex-wrap gap-1.5", className)}>
+    {urls.map((url, index) => (
+      <a key={url} href={url} target="_blank" rel="noreferrer">
+        {/* eslint-disable-next-line @next/next/no-img-element -- Convex storage URL */}
+        <img
+          src={url}
+          // A CORS request: the WebContainer engine's COEP (require-corp)
+          // blocks plain cross-origin images, and Convex storage sends CORS.
+          crossOrigin="anonymous"
+          alt={`${label} ${index + 1}`}
+          className={cn("size-20 rounded-lg border object-cover", imageClassName)}
+        />
+      </a>
+    ))}
+  </div>
+);
+
 interface UserMessageProps {
   content: string;
   /** Attached images, shown as thumbnails above the text. */
@@ -112,21 +131,7 @@ export const UserMessage = ({
     >
       <ElementChips elements={elements} className="mb-1.5 justify-end" />
       {imageUrls.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
-          {imageUrls.map((url, index) => (
-            <a key={url} href={url} target="_blank" rel="noreferrer">
-              {/* eslint-disable-next-line @next/next/no-img-element -- Convex storage URL */}
-              <img
-                src={url}
-                // A CORS request: the WebContainer engine's COEP (require-corp)
-                // blocks plain cross-origin images, and Convex storage sends CORS.
-                crossOrigin="anonymous"
-                alt={`Attached image ${index + 1}`}
-                className="size-20 rounded-lg border object-cover"
-              />
-            </a>
-          ))}
-        </div>
+        <MessagePictures urls={imageUrls} label="Attached image" className="mb-1.5 justify-end" />
       )}
       {(content.trim() || skills.length > 0) && (
         <div
@@ -204,7 +209,8 @@ export const UserMessage = ({
 };
 
 interface AssistantMessageProps {
-  message: Doc<"messages">;
+  /** `imageUrls`: the pictures the agent took of the app it tried. */
+  message: Doc<"messages"> & { imageUrls?: string[] };
   /** What the user added while this reply's run was going. */
   added?: AddedMessage[];
   /** Last message in the conversation: gets the retry action. */
@@ -390,6 +396,9 @@ export const AssistantMessage = ({
       {/* Apart from the text the run left: code or bold text left open there must not run on into this. */}
       {status === "completed" && keptText && replyText && (
         <ReplyText projectId={message.projectId} messageId={message._id} running={false} text={replyText} />
+      )}
+      {status !== "processing" && saved.imageUrls && saved.imageUrls.length > 0 && (
+        <MessagePictures urls={saved.imageUrls} label="The app when the agent tried it, picture" imageClassName="h-32 w-auto max-w-full" />
       )}
       {status === "completed" && content && (
         <>

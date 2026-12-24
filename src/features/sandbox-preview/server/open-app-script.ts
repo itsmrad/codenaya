@@ -246,7 +246,7 @@ const trySteps = async (send, origin, steps, tried, { waitMs = 4000, settleMs = 
  * everything it started, by its own deadline at the latest.
  */
 export const OPEN_APP_SOURCE = String.raw`
-const openApp = async ({ serve, budgetMs, profile, steps }) => {
+const openApp = async ({ serve, budgetMs, profile, picture, steps }) => {
   const { spawn } = require("node:child_process");
   const { createServer } = require("node:net");
   const result = {};
@@ -321,6 +321,9 @@ const openApp = async ({ serve, budgetMs, profile, steps }) => {
       if (steps.length && result.page.visible) {
         result.tried = [];
         await trySteps(opened.send, new URL(url).origin, steps, result.tried);
+        const { data } = await opened.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+        require("node:fs").writeFileSync(picture, Buffer.from(data, "base64"));
+        result.pictured = true;
       }
     }
   } catch { /* What is missing from the result was not seen. */ }
