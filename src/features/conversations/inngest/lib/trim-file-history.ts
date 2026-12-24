@@ -14,6 +14,8 @@ export const FILE_HISTORY_THRESHOLD = 40_000 * 4;
  * which the provider's prompt cache then misses, so cuts are rare and deep.
  */
 export const FILE_HISTORY_MIN_CUT = 20_000 * 4;
+/** Characters kept of an old search, scrape or MCP result; a result only a little longer stays whole. */
+export const RESULT_HEAD_CHARS = 1_000;
 /** Turns always kept whole. */
 export const RECENT_TURNS = 6;
 /** Turns one cut trims at least, so even turns too large for the budget cut only now and then. */
@@ -34,7 +36,7 @@ const stub = (path: string, content: string) => `${path}, ${lineCount(content)} 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Only known file tools may have their payloads cleared; MCP tools are opaque. */
+/** Only known file tools may have their inputs cleared; MCP inputs are opaque. */
 function fileReference(file: Record<string, unknown>): string | undefined {
   for (const key of ["path", "filePath", "fileId", "id", "name"]) {
     if (typeof file[key] === "string") return file[key];
@@ -87,6 +89,41 @@ function trimRead(content: unknown, tool: ToolMessage): unknown {
   return { ...content, data: typeof data === "string" ? JSON.stringify(trimmed) : trimmed };
 }
 
+/** Errors, and refusals of the MCP approval gate and claim, stay whole: they say what did not happen. */
+const NOT_RUN = /^(?:error(?::| from )|not permitted:|not performed:)/i;
+/** An env ref the agent may still store (`setEnvVarFromRef`), with the text around it: its name can stand before or after it, on another line. */
+const ENV_REF = /[\s\S]{0,120}\[env-ref:[^\]\[\n]+\][^[]{0,60}/g;
+
+/** The start of a long result, and that the call already ran. */
+function shorten(text: string, advice: string): string {
+  if (text.length <= RESULT_HEAD_CHARS * 1.5 || NOT_RUN.test(text.trim())) return text;
+  const refs = [...text.matchAll(ENV_REF)].filter((ref) => ref.index + ref[0].length > RESULT_HEAD_CHARS);
+  const head = text.slice(0, Math.min(RESULT_HEAD_CHARS, refs[0]?.index ?? RESULT_HEAD_CHARS));
+  return [
+    head,
+    `[This call already ran. It returned ${text.length} characters; those after the first ${head.length} are omitted from history. ${advice}]`,
+    ...refs.map(([ref]) => ref),
+    // A cut can split an emoji, and a provider can refuse half of one.
+  ].join("\n").toWellFormed();
+}
+
+const REPEATABLE = "Run it again only if you need the rest.";
+const RAN_ONCE = "Do not repeat it to see the rest, because it may have changed something: if you need the rest, use a tool that only reads.";
+
+function trimResult(content: unknown, name: string): unknown {
+  // AgentKit wraps handler output in {data}; its own errors have none.
+  if (!record(content) || typeof content.data !== "string") return content;
+  // MCP tools are named `<connection>__<tool>`.
+  if (name.includes("__")) return { ...content, data: shorten(content.data, RAN_ONCE) };
+  if (name === "searchFiles") return { ...content, data: shorten(content.data, REPEATABLE) };
+  if (name !== "scrapeUrls") return content;
+  let pages: unknown;
+  try { pages = JSON.parse(content.data); } catch { return content; }
+  if (!Array.isArray(pages)) return content;
+  return { ...content, data: JSON.stringify(pages.map((page) =>
+    record(page) && typeof page.content === "string" ? { ...page, content: shorten(page.content, REPEATABLE) } : page)) };
+}
+
 type Trimmed = { json: string; call?: ToolMessage; message: HistoryMessage; size: number };
 /** Per message object: a run asks for the same history again every turn. Keyed on its JSON too, so a mutated message is trimmed afresh. */
 const trimCache = new WeakMap<HistoryMessage, Trimmed>();
@@ -100,7 +137,7 @@ function trimMessage(message: HistoryMessage, json: string, call: ToolMessage | 
     message.type === "tool_result" && call ? {
       ...message,
       tool: message.tool.input ? trimWrite(message.tool) : message.tool,
-      content: message.tool.name === "readFiles" ? trimRead(message.content, call) : message.content,
+      content: message.tool.name === "readFiles" ? trimRead(message.content, call) : trimResult(message.content, message.tool.name),
     } : message;
   const entry = { json, call, message: trimmed, size: trimmed === message ? json.length : JSON.stringify(trimmed).length };
   trimCache.set(message, entry);
