@@ -24,6 +24,8 @@ const MAX_CONVERSATIONS_LISTED = 200;
 
 /** Newest messages shown in one conversation (#53). */
 const MAX_MESSAGES_LISTED = 500;
+/** And the most bytes of them: a reply carries its run's steps, and one query may read 16 MiB. */
+const MAX_MESSAGE_BYTES_LISTED = 12 * 1024 * 1024;
 
 /** Last edited projects `listRecent` reads, and those of them it takes chats from. */
 const MAX_RECENT_PROJECTS_READ = 30;
@@ -467,15 +469,15 @@ export const getMessages = query({
     // The messages of a deleted chat go in batches, so it is empty from the start.
     if (!(await getOwnedConversation(ctx, args.conversationId, identity.subject))) return [];
 
-    const messages = await ctx.db
+    const { page } = await ctx.db
       .query("messages")
       .withIndex("by_conversationId_and_replacedAt", (q) =>
         q.eq("conversationId", args.conversationId).eq("replacedAt", undefined)
       )
       .order("desc")
-      .take(MAX_MESSAGES_LISTED);
+      .paginate({ cursor: null, numItems: MAX_MESSAGES_LISTED, maximumBytesRead: MAX_MESSAGE_BYTES_LISTED });
 
-    return await withImageUrls(ctx, inReadingOrder(messages.reverse()));
+    return await withImageUrls(ctx, inReadingOrder(page.reverse()));
   },
 });
 

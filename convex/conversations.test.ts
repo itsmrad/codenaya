@@ -264,6 +264,23 @@ describe("replaced messages", () => {
     expect(contents(await alice.query(api.conversations.getMessages, { conversationId }))).toEqual(all.slice(-500));
   });
 
+  test("getMessages returns the newest messages of a chat whose steps are over the read limit", async () => {
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const ids = await seedProject(t);
+    const text = "x".repeat(2000);
+    // 60 replies of about 290 KB: over the 16 MiB one query may read.
+    for (let i = 0; i < 60; i++) {
+      await t.run((ctx) => ctx.db.insert("messages", {
+        ...ids, role: "assistant", status: "completed", content: `m${i}`,
+        steps: Array.from({ length: 140 }, (_, step) => ({ id: `${step}`, kind: "thinking" as const, text, status: "done" as const, startedAt: 0 })),
+      }));
+    }
+    const shown = contents(await t.withIdentity({ subject: ALICE }).query(api.conversations.getMessages, { conversationId: ids.conversationId }));
+    expect(shown.length).toBeGreaterThan(30);
+    expect(shown.at(-1)).toBe("m59");
+    expect(shown[0]).toBe(`m${60 - shown.length}`);
+  });
+
   test("getMessages skips replaced rows and keeps an added message before its reply", async () => {
     const { t, alice } = setup();
     const { projectId, conversationId, messageIds } = await seedThread(t, 6, [2, 3]);
