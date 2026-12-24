@@ -1,0 +1,44 @@
+import { MAX_SWARM_AGENTS, MAX_SWARM_TASKS } from "@/features/conversations/swarm";
+
+The mode decides what the agent may do with your message. Pick it beside the message box, before you send. It is saved for each message, so you can change it as often as you like.
+
+| Mode | Changes files | Use it for |
+| --- | --- | --- |
+| **Build** | Yes | Almost everything. This is the default. |
+| **Ask / Plan** | No | Questions, and thinking before a large change. |
+| **Swarm** | Yes | Large jobs with parts that don't depend on each other. |
+
+Press <Keys combo="alt+m" /> in the message box to switch between Build and Ask / Plan. On narrow screens the button says **Plan**.
+
+## Build
+
+One agent works through your request. It reads and writes files, checks its own work and explains the result. A [checkpoint](/docs/checkpoints) is saved first.
+
+## Ask a question
+
+In **Ask / Plan**, the agent can read your project but not change it. Ask how something works or why something fails, and you get an answer in the chat.
+
+```prompt
+Where is the total price calculated, and why could it be wrong by one cent?
+```
+
+## Make a plan first
+
+Describe a change in **Ask / Plan**, and the agent answers with a list of steps instead of code.
+
+1. Read the plan. Press **Edit plan** to change, add or remove steps.
+2. Press **Build this plan**, or **Build edited plan** after an edit.
+
+The plan is then sent as a Build message. This is worth it when a change touches many files, because a wrong plan costs far less than a wrong build.
+
+## Swarm
+
+In **Swarm**, one agent splits the job into up to {MAX_SWARM_TASKS} tasks and hands each to a worker. The workers write different files at the same time. Then the first agent puts the parts together and checks the whole. A run can use up to {MAX_SWARM_AGENTS} agents.
+
+You can follow every worker on the [agent board](/docs/agent-board).
+
+Swarm uses more credits than Build, because every worker reads the project for itself. You need at least 20 credits to start one, or your own key, and only one can run at a time in your account. For a small change it brings nothing, and the agent may decide to do the work alone. Use it when you can name separate parts:
+
+```prompt
+Add three pages: a customer list, an invoice editor and a settings page. Use the components that are already there.
+```

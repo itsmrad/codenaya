@@ -1,0 +1,45 @@
+import { MAX_PROJECT_INSTRUCTIONS_LENGTH, MAX_REPOSITORY_INSTRUCTIONS_LENGTH } from "@/features/projects/instructions";
+import { MAX_PROJECT_NOTE_LENGTH, MAX_PROJECT_NOTES } from "@/features/projects/notes";
+
+Write down once what is true for every message in a project. The agent reads it on each run, so you don't have to repeat yourself.
+
+## Project instructions
+
+1. Open the project and press **Skills** in the project bar.
+2. Fill in **Instructions**, at the top.
+3. Press **Save**.
+
+```prompt
+Keep the green brand colour.
+All prices are in euros, with VAT included.
+Never change the header.
+Write every text in German.
+```
+
+You have {MAX_PROJECT_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters. Short rules work best. Leave out what the agent can see in the code.
+
+## Notes
+
+Notes are single facts that you pick up along the way. Press **Remember for this project** on a chat message, shorten the text and save it. You find the list under **Skills**, below the instructions, where you can edit or delete each one.
+
+A project can hold {MAX_PROJECT_NOTES} notes of up to {MAX_PROJECT_NOTE_LENGTH} characters. Each run reads the newest 20, so move lasting rules to the instructions. Notes and instructions are not a place for passwords or keys.
+
+## Design
+
+Under **Design**, in the same window, you set the look: two brand colours, a font, how round the corners are, and light or dark. Start from a preset or press **Customize**.
+
+1. Press **Save theme**. New work follows it from now on.
+2. Press **Apply theme** to have the agent change what is already there. This is a normal run.
+
+Without a theme, the agent picks a look for each app.
+
+## Instruction files in the code
+
+If your project has a file called `AGENTS.md` in its top folder, the agent reads that too. If there is none, or if it is empty, it reads `CLAUDE.md`. This is handy for a repository that you share with others.
+
+- Only the top folder counts. Files in other folders are ignored.
+- Only the first {MAX_REPOSITORY_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters are used.
+
+## Which one wins
+
+If they disagree, your current message comes first, then the project instructions, then the file. None of them can turn off approvals, change **Ask / Plan** into a mode that writes, or raise a limit.
