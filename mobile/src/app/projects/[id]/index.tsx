@@ -275,104 +275,102 @@ export default function ProjectChat() {
         }}
       />
 
-      {tab === "chat" ? (
-        <>
-          {/* The chat's strip: the conversation's title, version history, past conversations and a new one. */}
-          <View style={[styles.strip, { borderColor: c.border }]}>
-            <View style={[styles.bar, { backgroundColor: c.brand }]} />
-            <Text style={[styles.conversationTitle, { color: c.foreground }]} numberOfLines={1}>
-              {conversation?.title ?? NEW_CONVERSATION_TITLE}
-            </Text>
-            <StripCell label="Version history" onPress={() => setSheet("versions")}>
-              <History size={17} color={c.foreground} />
-            </StripCell>
-            <StripCell label="Past conversations" onPress={() => setSheet("conversations")}>
-              <MessagesSquare size={17} color={c.foreground} />
-            </StripCell>
-            <StripCell label="New conversation" onPress={newConversation} wide>
-              <Plus size={16} color={c.foreground} />
-              <Text style={[monoLabel, { color: c.foreground }]}>New</Text>
-            </StripCell>
-          </View>
+      {/* Hidden, not unmounted, on the other tabs: a send still in flight must end in the box it came
+          from. `display: none` also keeps touch, focus and screen readers out. */}
+      <View style={tab === "chat" ? styles.flex : styles.hidden}>
+        {/* The chat's strip: the conversation's title, version history, past conversations and a new one. */}
+        <View style={[styles.strip, { borderColor: c.border }]}>
+          <View style={[styles.bar, { backgroundColor: c.brand }]} />
+          <Text style={[styles.conversationTitle, { color: c.foreground }]} numberOfLines={1}>
+            {conversation?.title ?? NEW_CONVERSATION_TITLE}
+          </Text>
+          <StripCell label="Version history" onPress={() => setSheet("versions")}>
+            <History size={17} color={c.foreground} />
+          </StripCell>
+          <StripCell label="Past conversations" onPress={() => setSheet("conversations")}>
+            <MessagesSquare size={17} color={c.foreground} />
+          </StripCell>
+          <StripCell label="New conversation" onPress={newConversation} wide>
+            <Plus size={16} color={c.foreground} />
+            <Text style={[monoLabel, { color: c.foreground }]}>New</Text>
+          </StripCell>
+        </View>
 
-          <View style={styles.flex}>
-            <DotGrid />
-            {messages === undefined && conversationId ? (
-              <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
-            ) : !messages?.length && !pending ? (
-              <ChatEmptyState typing={typing} onSelect={(prompt) => send(prompt, []).then(report)} />
-            ) : (
-              <FlatList
-                // Inverted: the newest message sits at the bottom and new steps keep
-                // it in view without manual scrolling.
-                inverted
-                data={ordered}
-                keyExtractor={(message) => message._id}
-                contentContainerStyle={styles.list}
-                keyboardShouldPersistTaps="handled"
-                // The list is inverted, so its header sits below the newest message.
-                ListHeaderComponent={
-                  pending && (
-                    <View style={styles.pending}>
-                      <UserMessage content={pending.text} imageUrls={pending.imageUrls} skillNames={skillNames} animate />
-                    </View>
-                  )
-                }
-                renderItem={({ item, index }) => {
-                  if (item.role === "user") {
-                    return (
-                      <UserMessage
-                        content={item.content}
-                        time={item._creationTime}
-                        imageUrls={item.imageUrls}
-                        skillNames={skillNames}
-                        animate={Boolean(history && !history.ids.has(item._id)) && !pending}
-                      />
-                    );
-                  }
-                  const checkpoint = checkpointByMessage.get(item._id);
+        <View style={styles.flex}>
+          <DotGrid />
+          {messages === undefined && conversationId ? (
+            <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
+          ) : !messages?.length && !pending ? (
+            <ChatEmptyState typing={typing} onSelect={(prompt) => send(prompt, []).then(report)} />
+          ) : (
+            <FlatList
+              // Inverted: the newest message sits at the bottom and new steps keep
+              // it in view without manual scrolling.
+              inverted
+              data={ordered}
+              keyExtractor={(message) => message._id}
+              contentContainerStyle={styles.list}
+              keyboardShouldPersistTaps="handled"
+              // The list is inverted, so its header sits below the newest message.
+              ListHeaderComponent={
+                pending && (
+                  <View style={styles.pending}>
+                    <UserMessage content={pending.text} imageUrls={pending.imageUrls} skillNames={skillNames} animate />
+                  </View>
+                )
+              }
+              renderItem={({ item, index }) => {
+                if (item.role === "user") {
                   return (
-                    <AssistantMessage
-                      message={item}
-                      isLast={item._id === lastId}
-                      pathOf={pathOf}
-                      onOpenFile={openFile}
-                      onRetry={() => {
-                        // The prompt before this reply, resent as-is in the reply's mode.
-                        const prompt = ordered.slice(index + 1).find((message) => message.role === "user");
-                        if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
-                      }}
-                      onBuildPlan={() => {
-                        setPlanMode(false);
-                        sendMessage(buildPlanMessage(item.content)).then(report, unreachable);
-                      }}
-                      onRestore={checkpoint && !running ? () => confirmRestore(checkpoint) : undefined}
+                    <UserMessage
+                      content={item.content}
+                      time={item._creationTime}
+                      imageUrls={item.imageUrls}
+                      skillNames={skillNames}
+                      animate={Boolean(history && !history.ids.has(item._id)) && !pending}
                     />
                   );
-                }}
-              />
-            )}
-          </View>
-          <View style={{ backgroundColor: c.background }}>
-            <ChatComposer
-              draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
-              running={running}
-              waiting={waitingForMessages}
-              agent={agent}
-              planMode={planMode}
-              onPlanModeChange={setPlanMode}
-              skills={enabledSkills}
-              onSend={send}
-              onStop={stop}
-              onFocusChange={setTyping}
+                }
+                const checkpoint = checkpointByMessage.get(item._id);
+                return (
+                  <AssistantMessage
+                    message={item}
+                    isLast={item._id === lastId}
+                    pathOf={pathOf}
+                    onOpenFile={openFile}
+                    onRetry={() => {
+                      // The prompt before this reply, resent as-is in the reply's mode.
+                      const prompt = ordered.slice(index + 1).find((message) => message.role === "user");
+                      if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
+                    }}
+                    onBuildPlan={() => {
+                      setPlanMode(false);
+                      sendMessage(buildPlanMessage(item.content)).then(report, unreachable);
+                    }}
+                    onRestore={checkpoint && !running ? () => confirmRestore(checkpoint) : undefined}
+                  />
+                );
+              }}
             />
-          </View>
-        </>
-      ) : tab === "code" ? (
-        <FilesPane projectId={projectId} />
-      ) : (
-        <PreviewPane sandbox={sandbox} hasPackageJson={hasPackageJson} />
-      )}
+          )}
+        </View>
+        <View style={{ backgroundColor: c.background }}>
+          <ChatComposer
+            draftKey={conversations === undefined ? undefined : chatDraftKey(projectId, conversationId)}
+            running={running}
+            waiting={waitingForMessages}
+            agent={agent}
+            planMode={planMode}
+            onPlanModeChange={setPlanMode}
+            skills={enabledSkills}
+            onSend={send}
+            onStop={stop}
+            onFocusChange={setTyping}
+          />
+        </View>
+      </View>
+      {tab === "code" && <FilesPane projectId={projectId} />}
+      {tab === "preview" && <PreviewPane sandbox={sandbox} hasPackageJson={hasPackageJson} />}
 
       {/* Chat, Code and Preview; hidden while typing, so the composer sits on the keyboard. */}
       {!typing && (
@@ -629,6 +627,7 @@ function StripCell({ label, onPress, wide, children }: { label: string; onPress:
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  hidden: { display: "none" },
   headerCell: { width: 44, alignItems: "center", justifyContent: "center" },
   wideCell: { width: 52 },
   ruleLeft: { borderLeftWidth: 1 },
