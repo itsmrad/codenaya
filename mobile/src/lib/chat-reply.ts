@@ -1,5 +1,13 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { isPlanReply, splitKeptText } from "./shared";
+import {
+  CONTINUE_MESSAGE,
+  type RunCredits,
+  SWARM_MODE,
+  endingCard,
+  isPlanReply,
+  splitKeptText,
+  withoutBilling,
+} from "./shared";
 
 export type ChatReply = Doc<"messages">;
 
@@ -11,10 +19,15 @@ export const canBuildPlan = (message: ChatReply, lead: boolean) =>
 export const lastReplyId = (messages: ChatReply[]) =>
   messages.findLast(({ role, aside }) => role === "assistant" && !aside)?._id;
 
-/** The prompt before this reply, resent as it was: a side question stays beside the run. */
-export const retryRequest = (messages: ChatReply[], replyId: ChatReply["_id"]) => {
+/**
+ * The prompt before this reply, resent as it was: a side question stays beside the run.
+ * `forgotten`: the agent no longer knows what it would continue, so the request before that.
+ */
+export const retryRequest = (messages: ChatReply[], replyId: ChatReply["_id"], forgotten = false) => {
   const before = messages.slice(0, messages.findIndex(({ _id }) => _id === replyId));
-  const prompt = before.findLast(({ role, steeredInto }) => role === "user" && !steeredInto);
+  const prompt = before.findLast(
+    ({ role, steeredInto, content }) => role === "user" && !steeredInto && !(forgotten && content === CONTINUE_MESSAGE),
+  );
   return (
     prompt && {
       content: prompt.content,
@@ -31,4 +44,20 @@ export const replyParts = (message: ChatReply) => {
   const note =
     message.status !== "cancelled" ? undefined : keptText ? "The run was stopped here." : steps.length === 0 ? "Request cancelled" : undefined;
   return { steps, keptText, note };
+};
+
+/**
+ * A new run that goes on where this reply's run ended, with the request's
+ * pictures and elements again. A swarm goes on as a normal build.
+ */
+export const continueRequest = (messages: ChatReply[], replyId: ChatReply["_id"]) => {
+  const prompt = retryRequest(messages, replyId);
+  const mode = messages.find(({ _id }) => _id === replyId)?.mode;
+  return prompt && { ...prompt, content: CONTINUE_MESSAGE, mode: mode === SWARM_MODE ? undefined : mode };
+};
+
+/** The web's card under a reply that ended early. The phone sells nothing, as the web with billing off. */
+export const replyEnding = (message: ChatReply, content: string, credits?: RunCredits, forgotten?: boolean) => {
+  const ending = endingCard(message, content, credits, forgotten);
+  return ending && { ...ending, action: withoutBilling(ending.action) };
 };

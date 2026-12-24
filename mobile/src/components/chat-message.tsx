@@ -10,11 +10,20 @@ import { AgentRun } from "@/components/agent-run";
 import { monoLabel } from "@/components/grid";
 import { BookOpen, Check, Copy, Hammer, ListChecks, RotateCcw, Undo2 } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { EndingCard, StuckCard } from "@/components/run-cards";
 import { splitAttachedFiles } from "@/lib/attached-files";
-import { canBuildPlan, replyParts } from "@/lib/chat-reply";
+import { canBuildPlan, replyEnding, replyParts } from "@/lib/chat-reply";
 import { timeAgo } from "@/lib/format";
 import { fadeUp } from "@/lib/motion";
-import { formatDuration, isPlanReply, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
+import {
+  type EndingAction,
+  type RunCredits,
+  formatDuration,
+  isPlanReply,
+  sanitizeAgentText,
+  splitSlashSkills,
+  stuckFilePath,
+} from "@/lib/shared";
 import { type Colors, font, radius, useColors } from "@/lib/theme";
 
 /**
@@ -195,12 +204,28 @@ export function AssistantMessage({
   onRestore,
   onBuildPlan,
   lead = false,
+  credits,
+  forgotten,
+  running,
+  onEnding,
+  stuckRetry,
+  onDiagnose,
 }: {
   message: Doc<"messages">;
   isLast: boolean;
   pathOf?: (fileId: string) => string | undefined;
   onOpenFile?: (path: string) => void;
+  /** Unset in a bot's chat, which nothing here sends to. */
   onRetry?: () => void;
+  credits?: RunCredits;
+  /** The agent's memory was cleared after this reply. */
+  forgotten?: boolean;
+  /** A run is going in this project. */
+  running?: boolean;
+  /** Does what the ending card's button says. True once it sent a message. */
+  onEnding?: (action: EndingAction) => Promise<boolean>;
+  stuckRetry?: { label: string; costUsd: readonly [number, number]; onRetry: () => void };
+  onDiagnose?: () => void;
   /** Set when a checkpoint was taken before this run. */
   onRestore?: () => void;
   onBuildPlan?: () => void;
@@ -211,10 +236,13 @@ export function AssistantMessage({
   const status = message.status ?? "completed";
   const { steps, keptText, note } = replyParts(message);
   const content = sanitizeAgentText(message.content, pathOf);
+  // It takes what it says out of the reply's text.
+  const ending = isLast && onEnding ? replyEnding(message, content, credits, forgotten) : null;
+  const reply = ending?.rest ?? content;
   const reduceMotion = useReducedMotion();
   // Seen running: the reply types out once it completes. History stays still.
   const [startedProcessing] = useState(status === "processing");
-  const shown = useTypewriter(content, startedProcessing && !reduceMotion);
+  const shown = useTypewriter(reply, startedProcessing && !reduceMotion);
   const isPlan = message.mode === "plan" && isPlanReply(content);
   // The run's label already reads "Codenaya · model" (or the key's provider), as on the web.
   const meta = [
@@ -228,6 +256,16 @@ export function AssistantMessage({
     <IconAction label="Restore to before this run" onPress={onRestore}>
       <Undo2 size={14} color={c.mutedForeground} />
     </IconAction>
+  );
+
+  const endedCard = ending && onEnding && (
+    <EndingCard
+      text={ending.text}
+      done={ending.done}
+      action={ending.action}
+      disabled={running}
+      onAct={() => onEnding(ending.action)}
+    />
   );
 
   return (
@@ -252,7 +290,12 @@ export function AssistantMessage({
         />
       )}
       {keptText ? <Reply content={keptText} /> : null}
-      {note ? <Text style={[styles.muted, { color: c.mutedForeground }]}>{note}</Text> : null}
+      {/* The card says it better, where there is one. */}
+      {status === "cancelled" && endedCard
+        ? endedCard
+        : note
+          ? <Text style={[styles.muted, { color: c.mutedForeground }]}>{note}</Text>
+          : null}
       {/* A stopped run may still have changed files. */}
       {status === "cancelled" && restore && <View style={styles.actions}>{restore}</View>}
       {status === "completed" && content ? (
@@ -264,6 +307,17 @@ export function AssistantMessage({
             </View>
           )}
           <Reply content={shown} />
+          {endedCard}
+          {message.stuck && (
+            <StuckCard
+              stuck={message.stuck}
+              filePath={pathOf && stuckFilePath(message.stuck, pathOf)}
+              retry={isLast && stuckRetry ? { ...stuckRetry, disabled: Boolean(running) } : undefined}
+              onDiagnose={isLast ? onDiagnose : undefined}
+              onRestore={onRestore}
+              onOpenFile={onOpenFile}
+            />
+          )}
           {isLast && onBuildPlan && canBuildPlan(message, lead) && (
             <Pressable onPress={onBuildPlan} style={[styles.build, { backgroundColor: c.brand }]}>
               <Hammer size={14} color={c.brandForeground} />
@@ -272,7 +326,7 @@ export function AssistantMessage({
           )}
           <View style={styles.actions}>
             <CopyAction text={content} c={c} />
-            {isLast && onRetry && (
+            {isLast && onRetry && ending?.action.kind !== "retry" && (
               <IconAction label="Retry" onPress={onRetry}>
                 <RotateCcw size={14} color={c.mutedForeground} />
               </IconAction>

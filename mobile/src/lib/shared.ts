@@ -5,6 +5,8 @@ import { type AgentStep, FILE_WRITE_TOOLS } from "../../../src/features/conversa
 export {
   type AgentStep,
   BUILD_VERIFIED,
+  STUCK_REASONS,
+  stuckFilePath,
   buildPathIndex,
   closeOpenSteps,
   sanitizeAgentText,
@@ -20,10 +22,19 @@ export {
   isChatImageType,
 } from "../../../src/features/conversations/chat-images";
 export { ENV_VAR_SAVED, ENV_VAR_SKIPPED, MAX_ANSWER_LENGTH } from "../../../src/features/conversations/run-questions";
-export { PLAN_MODE, buildPlanMessage, isPlanReply } from "../../../src/features/conversations/plan-mode";
+export {
+  PLAN_MODE,
+  SWARM_MODE,
+  buildPlanMessage,
+  diagnoseStuckMessage,
+  isPlanReply,
+} from "../../../src/features/conversations/plan-mode";
+export { creditsFor, endingCard, stuckStepUp, withoutBilling } from "../../../src/features/conversations/ending-card";
+export type { EndingAction, RunCredits } from "../../../src/features/conversations/ending-card";
+export { CONTINUE_MESSAGE } from "../../../src/features/conversations/run-progress";
 export type { AgentModelChoice } from "../../../src/features/conversations/agent-models";
 export { envCatalog, platformProviderId, resolveCatalogModel } from "../../../src/features/ai-providers/platform";
-export { type CatalogModel, pickableModels } from "../../../src/features/ai-providers/catalog";
+export { type CatalogModel, type PublicCatalogModel, pickableModels } from "../../../src/features/ai-providers/catalog";
 export {
   AI_PROVIDER_IDS,
   AI_PROVIDERS,
