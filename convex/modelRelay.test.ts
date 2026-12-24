@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PLATFORM_PROVIDER_IDS } from "../src/features/ai-providers/platform";
 import { buildAgentKitModel } from "../src/features/ai-providers/server/agentkit-model";
 import {
+  MAX_REQUEST_BYTES,
   MODEL_RELAY_PATH,
   RELAY_CLAIM_HEADER,
   RELAY_CLAIM_TTL_MS,
   RELAY_FAILED,
   RELAY_REFUSED_STATUS,
   type RelayClaim,
+  relayFormat,
   signRelayClaim,
 } from "../src/features/ai-providers/server/relay-claim";
 import { MAX_HELD_BYTES } from "../src/features/ai-providers/server/stream-assembler";
@@ -23,10 +25,8 @@ import {
   HEADERS_WAIT_MS,
   HEARTBEAT_MS,
   MAX_OPEN_RELAYS,
-  MAX_REQUEST_BYTES,
   RENEW_MS,
   SLOT_TTL_MS,
-  relayFormat,
 } from "./modelRelay";
 import schema from "./schema";
 
@@ -429,6 +429,11 @@ describe("a failure after the 200", () => {
     ...["tool_use_failed", "json_validate_failed"].map((code) => (
       { name: `${code} in the stream`, code: "provider_error", final: false, act: async (c: ProviderCall) => { c.stream(); await c.send(openai({ type: "invalid_request_error", code })); } }
     )),
+    { name: "a 400 in the stream", code: "400", final: true, act: async (c) => { c.stream(); await c.send(openai({ code: 400 })); } },
+    ...[["tool_use_failed", false], ["json_validate_failed", false], ["context_length_exceeded", true]].map(([code, final]) => (
+      { name: `a 400 around ${code} in the stream`, code: "400", final: final as boolean, act: async (c: ProviderCall) => { c.stream(); await c.send(openai({ code: 400, metadata: { raw: JSON.stringify({ error: { type: "invalid_request_error", code } }) } })); } }
+    )),
+    { name: "context_length_exceeded in the stream", code: "provider_error", final: true, act: async (c) => { c.stream(); await c.send(openai({ type: "invalid_request_error", code: "context_length_exceeded" })); } },
     { name: "an overload in the stream", code: "provider_error", final: false, act: async (c) => { c.stream(); await c.send({ type: "error", ...openai({ type: "overloaded_error" }) }); } },
     { name: "a reply too large to hold", code: "too_large", final: true, act: async (c) => { c.stream(); await c.send(chunk({ reasoning: "x".repeat(MAX_HELD_BYTES / 2) })); } },
   ])("$name: retry unless it would fail the same way ($code)", async ({ code, final, act }) => {
@@ -478,6 +483,63 @@ describe("while the reply is written", () => {
     expect(await s.slots()).toEqual([]);
     expect(await s.live()).toBeNull();
     expect((await s.message())?.steps).toMatchObject([{ id: "partial-0", text: "One." }]);
+  });
+
+  describe("a Stop charges", () => {
+    const CALL = {
+      source: "platform" as const, inputTokens: 1_000, cacheReadTokens: 0, inputUsd: 0.01, outputUsdPerMTok: 50,
+      before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },
+    };
+    const LINE = `${"x".repeat(399)}\n`;
+    const secondTry = async () => {
+      const s = await setup();
+      const begin = () => s.t.mutation(api.credits.startModelCall, { internalKey: INTERNAL_KEY, messageId: s.messageId, call: CALL });
+      const say = async (call: ProviderCall, lines: number) => {
+        await vi.advanceTimersByTimeAsync(500);
+        await call.send(chunk({ content: LINE.repeat(lines) }));
+      };
+      await begin();
+      const first = await s.start();
+      first.call.stream();
+      // Its caller is gone, and nobody told the relay: it goes on.
+      void (await first.response).text();
+      await say(first.call, 20);
+      expect((await s.live())?.text.length).toBeGreaterThan(7_000);
+      calls = [];
+      await begin();
+      return { ...s, say, first: first.call, charged: () => s.t.run((ctx) => ctx.db.query("creditLedger").collect()) };
+    };
+
+    test("the text of the attempt that runs, once", async () => {
+      const { start, say, first, stop, charged } = await secondTry();
+      const { call, response } = await start({ claim: { attempt: 1 } });
+      call.stream();
+      void (await response).text();
+      await say(first, 5);
+      await say(call, 4);
+      await say(call, 4);
+      await stop();
+      await stop();
+      // 8 lines of 400 characters, without the last line's end: 799 tokens.
+      expect(await charged()).toMatchObject([{ inputTokens: 1_000, outputTokens: 799 }]);
+    });
+
+    test.each(["relayed", "direct"])("no text of an abandoned attempt while a %s one has none yet", async (next) => {
+      const { t, messageId, start, say, first, live, stop, charged } = await secondTry();
+      if (next === "relayed") {
+        const { call, response } = await start({ claim: { attempt: 1 } });
+        call.stream();
+        void (await response).text();
+        await flush();
+      } else {
+        await t.mutation(api.liveText.clear, { internalKey: INTERNAL_KEY, messageId, turn: 0, attempt: 1 });
+      }
+      await say(first, 5);
+      expect(first.init.signal!.aborted).toBe(true);
+      expect(await live()).toMatchObject({ attempt: 1, text: "" });
+      await stop();
+      expect(await charged()).toMatchObject([{ inputTokens: 1_000, outputTokens: 0 }]);
+    });
   });
 
   test.each(["reasoning", "nothing"])("a Stop is noticed too while the model sends %s", async (kind) => {

@@ -2,8 +2,9 @@ import { v } from "convex/values";
 
 import { turnHeartbeat } from "../src/features/conversations/agent-steps";
 import type { Doc, Id } from "./_generated/dataModel";
-import { type QueryCtx, internalMutation, query } from "./_generated/server";
+import { type MutationCtx, type QueryCtx, internalMutation, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { validateInternalKey } from "./internalKey";
 import { readLiveText, recordProgress, replaceLiveText } from "./messageSteps";
 import { getOwnedProject } from "./projects";
 
@@ -24,6 +25,28 @@ export async function readCurrentReply(ctx: QueryCtx, { messageId, ...attempt }:
   return row && compareAttempts(attempt, row) < 0 ? null : message;
 }
 
+async function writeText(
+  ctx: MutationCtx,
+  { messageId, turn, attempt, start, text }: Attempt & Pick<Doc<"runText">, "messageId" | "start" | "text">,
+): Promise<"continue" | "stop"> {
+  if (text.length > MAX_LIVE_TEXT) throw new Error("Live text is too long");
+  const message = await ctx.db.get("messages", messageId);
+  if (message?.status !== "processing") return "stop";
+
+  const row = await readLiveText(ctx, messageId);
+  const newer = row ? compareAttempts({ turn, attempt }, row) : 1;
+  if (newer < 0) return "stop";
+  if (row && newer === 0) {
+    // A call after an idle flush can carry less text.
+    if (start + text.length > row.start + row.text.length) {
+      await ctx.db.patch("runText", row._id, { start, text, updatedAt: Date.now() });
+    }
+    return "continue";
+  }
+  await replaceLiveText(ctx, message, row, { turn, attempt, start, text });
+  return "continue";
+}
+
 /**
  * Stores the text of a running reply's current turn, already cleaned for the
  * chat. "stop" means nobody will read more of it: the reply ended, or a newer
@@ -40,23 +63,17 @@ export const write = internalMutation({
     text: v.string(),
   },
   returns: nextStep,
-  handler: async (ctx, { messageId, turn, attempt, start, text }) => {
-    if (text.length > MAX_LIVE_TEXT) throw new Error("Live text is too long");
-    const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return "stop";
+  handler: writeText,
+});
 
-    const row = await readLiveText(ctx, messageId);
-    const newer = row ? compareAttempts({ turn, attempt }, row) : 1;
-    if (newer < 0) return "stop";
-    if (row && newer === 0) {
-      // A call after an idle flush can carry less text.
-      if (start + text.length > row.start + row.text.length) {
-        await ctx.db.patch("runText", row._id, { start, text, updatedAt: Date.now() });
-      }
-      return "continue";
-    }
-    await replaceLiveText(ctx, message, row, { turn, attempt, start, text });
-    return "continue";
+/** For a run that makes an attempt's model call itself: the attempt before it loses its text, and its relay stops. */
+export const clear = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages"), turn: v.number(), attempt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, ...attempt }) => {
+    validateInternalKey(internalKey);
+    await writeText(ctx, { ...attempt, start: 0, text: "" });
+    return null;
   },
 });
 

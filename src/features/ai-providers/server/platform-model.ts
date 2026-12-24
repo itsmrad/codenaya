@@ -17,7 +17,8 @@ import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/conversations/failed-run-r
  * admin's catalog in /admin, else `NEXT_PUBLIC_AI_PROVIDER`'s curated one
  * (ADR 0005). Every run takes its provider from the route it resolved, never
  * the env alone. Server only: this is the one place that reads the platform keys.
- * They never reach the client, Convex, a step result or a log.
+ * They never reach the client, a step result or a log. Through Convex they only pass, as the
+ * header of a call the model relay makes (ADR 0019).
  *
  * Keys are read at call time, not module load, so importing this file never
  * fails when one is absent (that would break `next build`).
