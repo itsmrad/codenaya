@@ -159,3 +159,12 @@ it("keeps the files the text points at when Enhance drops one", async () => {
   await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
   expect(textarea().value).toBe('Larger buttons in @Header.tsx\n\nFiles: @"Dockerfile"');
 });
+
+// Send was cut off at 390 px wherever the browser also shows the microphone.
+it("makes room for Send on a phone: its word goes, and the other buttons may shrink", () => {
+  const send = host.querySelector("button[aria-label=Send]")!;
+  expect(send.querySelector("span")!.className).toContain("max-md:hidden");
+  expect(send.querySelector("svg")!.getAttribute("class")).not.toContain("hidden");
+  const attach = host.querySelector("button[aria-label='Attach files']")!;
+  for (const element of [attach, attach.parentElement!]) expect(element.className.split(" ")).not.toContain("shrink-0");
+});
