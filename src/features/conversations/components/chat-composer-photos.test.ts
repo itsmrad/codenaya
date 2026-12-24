@@ -32,6 +32,7 @@ const props = (conversationId: string): ComponentProps<typeof ChatComposer> => (
   onSubmit,
   sending: false,
   running: false,
+  importing: false,
   delivery: "after",
   onDeliveryChange: () => {},
   mode: "build",

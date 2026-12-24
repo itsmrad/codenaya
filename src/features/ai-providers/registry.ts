@@ -95,6 +95,9 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
     // No `vision`: Claude reads images, but AgentKit's Anthropic adapter only
     // forwards text content, so attached images could not reach it.
     models: [
+      { id: "claude-opus-5-6", label: "Claude Opus 5.6" },
+      { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
+      { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
       { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
       { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
       { id: "claude-fable-5-1", label: "Claude Fable 5.1" },
