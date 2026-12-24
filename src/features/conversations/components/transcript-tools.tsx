@@ -1,3 +1,4 @@
+import dynamic from "next/dynamic";
 import { type RefObject, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ChevronDownIcon, ChevronUpIcon, SearchIcon } from "lucide-react";
 import { useStickToBottomContext } from "use-stick-to-bottom";
@@ -12,7 +13,9 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { ChatMessage } from "../hooks/use-conversations";
 import { useTranscriptScroll } from "../transcript-scroll";
 import { JumpToMessage } from "./jump-to-message";
-import { TranscriptFind } from "./transcript-find";
+
+// Its own chunk, for the first load budget: it shows once the user looks for something.
+const TranscriptFind = dynamic(() => import("./transcript-find").then((mod) => mod.TranscriptFind), { ssr: false });
 
 const FLOATING =
   "size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90";

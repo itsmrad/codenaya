@@ -153,12 +153,13 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
 
 /**
  * Uses an opened page as a visitor would: finds a control by the words on it,
- * clicks or types with real input events, or looks for a text. Stops at the first
+ * clicks, types or presses Enter with real input events, chooses from a select box,
+ * or looks for a text. Stops at the first
  * step that does not work, as the next ones build on it.
  */
 export const TRY_STEPS_SOURCE = String.raw`
-/** Runs in the page: whether the step can be done now, and where to click. Focuses and selects a field to type in. */
-const prepareStep = (origin, { action, target }) => {
+/** Runs in the page: whether the step can be done now, and where to click. Focuses a field to type or press Enter in, and chooses the option itself. */
+const prepareStep = (origin, { action, target, text: choice }) => {
   if (location.origin !== origin) return { problem: "left" };
   const tidy = (value) => String(value || "").replace(/\s+/g, " ").trim();
   const same = (value) => tidy(value).toLowerCase();
@@ -175,7 +176,7 @@ const prepareStep = (origin, { action, target }) => {
     element.innerText, element.placeholder, isButton(element) && element.value, element.title, element.name,
     ...[...element.querySelectorAll("img[alt], svg title")].map((image) => image.alt || image.textContent),
   ].map(tidy).filter(Boolean);
-  const controls = [...document.querySelectorAll(action === "type"
+  const controls = [...document.querySelectorAll(action === "choose" ? "select" : action === "type" || action === "enter"
     ? "input:not([type=hidden]), textarea, [contenteditable=true], [contenteditable='']"
     : "a, button, input, select, textarea, summary, label, [onclick], [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [role=radio], [role=option]",
   )].slice(0, 2000).filter((element) => {
@@ -187,9 +188,19 @@ const prepareStep = (origin, { action, target }) => {
   if (!element) return { problem: "missing", saw: controls.slice(0, 30).map((control) => names(control)[0]).filter(Boolean).join(" | ") };
   if (element.disabled) return { problem: "disabled" };
   element.scrollIntoView({ block: "center", behavior: "instant" });
-  if (action === "type") {
+  if (action === "type" || action === "enter") {
     element.focus();
-    if (element.select) element.select();
+    if (action === "type" && element.select) element.select();
+    return {};
+  }
+  if (action === "choose") {
+    const options = [...element.options].filter((option) => !option.disabled);
+    const option = options.find(({ text }) => same(text) === same(choice)) ||
+      options.find(({ text }) => same(choice) && same(text).includes(same(choice)));
+    if (!option) return { problem: "option", saw: options.slice(0, 30).map(({ text }) => tidy(text)).join(" | ") };
+    // Its list opens outside the page, where no click reaches it, so the events of a choice are sent here.
+    option.selected = true;
+    for (const type of ["input", "change"]) element.dispatchEvent(new Event(type, { bubbles: true }));
     return {};
   }
   const box = element.getBoundingClientRect();
@@ -228,6 +239,12 @@ const trySteps = async (send, origin, steps, tried, { waitMs = 4000, settleMs = 
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: ready.x, y: ready.y });
       await send("Input.dispatchMouseEvent", Object.assign({ type: "mousePressed" }, at));
       await send("Input.dispatchMouseEvent", Object.assign({ type: "mouseReleased" }, at));
+      await sleep(settleMs);
+    }
+    if (!problem && step.action === "enter") {
+      const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      await send("Input.dispatchKeyEvent", Object.assign({ type: "keyDown", text: "\r" }, key));
+      await send("Input.dispatchKeyEvent", Object.assign({ type: "keyUp" }, key));
       await sleep(settleMs);
     }
     if (!problem && step.action === "type") {

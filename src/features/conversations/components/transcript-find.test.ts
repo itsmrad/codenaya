@@ -50,7 +50,10 @@ const type = (text: string) =>
   });
 const open = async () => {
   box().focus();
-  return press(box(), "f", { ctrlKey: true });
+  const event = await press(box(), "f", { ctrlKey: true });
+  // The bar loads on its first use.
+  await act(async () => void (await vi.waitFor(() => expect(input()).not.toBeNull())));
+  return event;
 };
 
 beforeEach(async () => {
