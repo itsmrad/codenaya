@@ -148,6 +148,16 @@ describe("pullFromGithub (#343)", () => {
     expect(written().every(([, args]) => args.checkpointId === "cp_1")).toBe(true);
   });
 
+  it("stores a non-UTF-8 file as binary so a later push keeps the original bytes", async () => {
+    serve([{ path: "notes.txt", body: Buffer.from([0x63, 0x61, 0x66, 0xe9]) }]);
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+
+    expect(written()[1][1].entries).toEqual([
+      { path: "notes.txt", type: "file", storageId: "blob_1" },
+    ]);
+  });
+
   it("skips real dotenv bodies while pulling example files and ordinary files (#812)", async () => {
     serve([
       { path: ".env", body: "PRIVATE_KEY=fake-remote-secret" },
