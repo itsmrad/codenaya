@@ -42,6 +42,10 @@ interface Assembly {
   onData(data: Fields): void;
   /** The whole reply, or undefined while its finishing event is missing. */
   result(): Fields | undefined;
+  /** The text for the user so far, without reasoning and tool calls. */
+  text(): string;
+  /** Whether the provider reported what the reply used. */
+  hasUsage(): boolean;
 }
 
 const byIndex = <T>(items: Map<number, T>) => [...items].sort(([a], [b]) => a - b).map(([, item]) => item);
@@ -166,6 +170,8 @@ function openAiAssembly(keep: Keep): Assembly {
         ...(usage ? { usage } : {}),
       };
     },
+    text: () => (choices.get(0)?.message.content as string | null | undefined) ?? "",
+    hasUsage: () => Boolean(usage),
   };
 }
 
@@ -227,6 +233,9 @@ function anthropicAssembly(keep: Keep): Assembly {
         usage,
       };
     },
+    // Joined as the run records them (`onResponse` in process-message.ts).
+    text: () => byIndex(blocks).flatMap(({ fields }) => (fields.type === "text" ? [fields.text] : [])).join("\n\n"),
+    hasUsage: () => Object.keys(usage).length > 0,
   };
 }
 
@@ -300,6 +309,8 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   };
 
   return {
+    text: assembly.text,
+    hasUsage: assembly.hasUsage,
     push: (bytes: Uint8Array) => guarded(() => feed(decoder.decode(bytes, { stream: true }))),
     finish: () => guarded(() => {
       ended = true;
