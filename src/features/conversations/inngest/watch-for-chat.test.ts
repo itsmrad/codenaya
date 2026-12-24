@@ -126,6 +126,13 @@ it("reports nothing once it was stopped", async () => {
   expect(sleeps).toHaveLength(2);
 });
 
+it("ends the wait with a plain text when it can't go on", async () => {
+  const { onFailure } = (watchForChat as unknown as { opts: { onFailure: (ctx: unknown) => Promise<void> } }).opts;
+  await onFailure({ event: { data: { event: { data: { waitId: "w1" } } } }, step: { run: (_id: string, fn: () => unknown) => fn() } });
+  expect(mocks.mutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ internalKey: "ik", waitId: "w1" }));
+  expect(reports).toEqual([{ report: "Something went wrong on our side, so I stopped waiting. Ask again to go on." }]);
+});
+
 it.each([
   [{ state: "ready", live: { address: "https://app.example.com" } }, { report: "The published site is ready.", url: "https://app.example.com" }],
   [{ state: "failed", logUrl: "https://host.example.com/log" }, { report: "Publishing failed.", url: "https://host.example.com/log" }],

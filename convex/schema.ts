@@ -1058,7 +1058,7 @@ export default defineSchema({
     .index("by_botId_and_key", ["botId", "key"])
     .index("by_projectId", ["projectId"]),
 
-  // What a chat's agent waits for, to tell its owner once (convex/chatWaits.ts, ADR 0022).
+  // What a chat's agent waits for, to tell its owner once (convex/chatWaits.ts, ADR 0023).
   chatWaits: defineTable({
     projectId: v.id("projects"),
     conversationId: v.id("conversations"),
@@ -1075,7 +1075,7 @@ export default defineSchema({
     closed: v.optional(v.literal(true)),
   })
     .index("by_conversationId_and_closed", ["conversationId", "closed"])
-    .index("by_ownerId_and_status", ["ownerId", "status"])
+    .index("by_ownerId_and_status_and_until", ["ownerId", "status", "until"])
     .index("by_projectId", ["projectId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a

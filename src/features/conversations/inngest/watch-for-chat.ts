@@ -69,11 +69,22 @@ const look = async (internalKey: string, target: WaitTarget, wait: Wait) => {
 };
 
 /**
- * Waits for what a chat's agent promised to tell about (ADR 0022): looks now
+ * Waits for what a chat's agent promised to tell about (ADR 0023): looks now
  * and then, asleep in between, and reports once. No model runs here.
  */
 export const watchForChat = inngest.createFunction(
-  { id: "watch-for-chat", triggers: [{ event: "chat/wait-started" }] },
+  {
+    id: "watch-for-chat",
+    triggers: [{ event: "chat/wait-started" }],
+    onFailure: async ({ event, step }) => {
+      const { waitId } = event.data.event.data as { waitId: Id<"chatWaits"> };
+      const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+      if (!internalKey) return;
+      await step.run("end-wait", () => convex.mutation(api.chatWaits.end, {
+        internalKey, waitId, report: "Something went wrong on our side, so I stopped waiting. Ask again to go on.",
+      }));
+    },
+  },
   async ({ event, step }) => {
     const { waitId } = event.data as { waitId: Id<"chatWaits"> };
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;

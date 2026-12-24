@@ -13,7 +13,7 @@ import { describeWait, MAX_WAIT_MINUTES, MAX_WAITS_PER_OWNER, type WaitTarget } 
 import { lastPushedSha } from "../src/features/projects/utils/github-checks";
 
 /**
- * "Tell me when": a chat's agent waits for something and reports once (ADR 0022).
+ * "Tell me when": a chat's agent waits for something and reports once (ADR 0023).
  * The agent's tool calls `start`, the Inngest function `watch-for-chat` looks
  * and calls `end`, the chat shows `list`. No model runs while it waits or reports.
  */
@@ -105,7 +105,9 @@ export const start = mutation({
 
     const waiting = await ctx.db
       .query("chatWaits")
-      .withIndex("by_ownerId_and_status", (q) => q.eq("ownerId", project.ownerId).eq("status", "waiting"))
+      // One past its time is about to end, or its function died: it takes no place.
+      .withIndex("by_ownerId_and_status_and_until", (q) =>
+        q.eq("ownerId", project.ownerId).eq("status", "waiting").gt("until", Date.now()))
       .take(MAX_WAITS_PER_OWNER);
     const same = waiting.find((wait) => wait.messageId === messageId && describeWait(wait.target) === waitsFor);
     if (same) return { waitId: same._id, until: same.until, waitsFor };

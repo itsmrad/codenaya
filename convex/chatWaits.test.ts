@@ -142,6 +142,13 @@ test("few waits go on at a time for one owner", async () => {
   await started({ messageId: await reply() });
 });
 
+test("a wait past its time takes no place", async () => {
+  for (let count = 0; count < MAX_WAITS_PER_OWNER; count += 1) await started({ messageId: await reply() });
+  await t.run((ctx) => ctx.db.query("chatWaits").first().then((wait) => ctx.db.patch("chatWaits", wait!._id, { until: Date.now() - 1 })));
+  await started({ messageId: await reply() });
+  expect(await start({ messageId: await reply() })).toMatchObject({ refused: expect.stringContaining("At most") });
+});
+
 test("what can be waited for follows the project, and a bot's address only while bots are on", async () => {
   const kinds = () => t.query(api.chatWaits.kinds, { internalKey, projectId });
   expect(await kinds()).toEqual({ publish: false, githubChecks: true, bots: [] });

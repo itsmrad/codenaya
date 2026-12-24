@@ -1,4 +1,4 @@
-# 0022. A chat waits without a run, and reports with a fixed text
+# 0023. A chat waits without a run, and reports with a fixed text
 
 - Status: Accepted
 - Date: 2026-12-24
