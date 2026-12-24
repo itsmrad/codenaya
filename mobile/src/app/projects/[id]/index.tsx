@@ -53,6 +53,7 @@ import { takeFirstMessage } from "@/lib/create-project";
 import { timeAgo } from "@/lib/format";
 import { postApi, webUrl } from "@/lib/http";
 import { shareProjectZip } from "@/lib/project-zip";
+import { sendOutcome } from "@/lib/send-outcome";
 import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson, withLiveSteps } from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
@@ -174,12 +175,17 @@ export default function ProjectChat() {
     if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
-    const { ok, data } = await postApi(
-      "/api/messages",
-      { conversationId: targetId, message: text, model: agent.model, images, mode },
-      getToken,
+    const { saved, error } = sendOutcome(
+      await postApi(
+        "/api/messages",
+        { conversationId: targetId, message: text, model: agent.model, images, mode },
+        getToken,
+      ).catch(() => undefined),
     );
-    return ok ? undefined : (data.error ?? "Message failed to send");
+    if (!saved) return error;
+    // In the chat already, with a failed reply to retry there: not a message to send again.
+    if (error) toast.error(error);
+    return undefined;
   };
 
   const send = async (text: string, images: ImagePickerAsset[]) => {
