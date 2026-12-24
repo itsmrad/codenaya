@@ -144,7 +144,7 @@ describe("access before each new inference", () => {
 });
 
 describe("what a call costs if the user stops it", () => {
-  type Started = { call?: { source: string; inputTokens: number; inputUsd: number; before: { costUsd: number } } };
+  type Started = { call?: { source: string; inputTokens: number; cacheReadTokens: number; inputUsd: number; before: { costUsd: number } } };
   const started = () => mocks.reply.mock.calls.map(([args]) => args as Started);
 
   it("is stored before each coding call, and closed by its usage but not by the title's", async () => {
@@ -167,6 +167,14 @@ describe("what a call costs if the user stops it", () => {
     const ends = mutationArgs("credits:recordRunUsage").map(({ endsCall }) => endsCall);
     expect(ends.filter((ended) => !ended)).toHaveLength(1);
     expect(ends.at(-1)).toBe(true);
+  });
+
+  it("still counts the cached prompt after an answer that reports no usage", async () => {
+    mocks.catalog.mockReturnValue({ ...CATALOG, models: [...CATALOG.models, model("anthropic/claude-x")] });
+    await drive({ modelId: "anthropic/claude-x" }, [{ data: toolCall("listFiles") }, TURNS[1]]);
+    const cached = started().map(({ call }) => call!.cacheReadTokens);
+    expect(cached.length).toBeGreaterThan(1);
+    for (const tokens of cached) expect(tokens).toBeGreaterThan(1_000);
   });
 });
 

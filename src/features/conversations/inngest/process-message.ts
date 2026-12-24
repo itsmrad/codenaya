@@ -430,7 +430,7 @@ export const processMessage = inngest.createFunction(
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
       if (id !== TITLE_USAGE_ID) {
-        if (cachedTokens > 0) cachedTokens = tokens.inputTokens;
+        if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
         codingCostUsd += cost;
         codingTokens += tokensToward(tokens);
       }

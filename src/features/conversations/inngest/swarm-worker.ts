@@ -213,7 +213,7 @@ export const swarmWorker = inngest.createFunction(
       usage.cacheReadTokens += tokens.cacheReadTokens ?? 0;
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       usage.costUsd += runModel.metering.coding ? costUsd(runModel.metering.coding, tokens) : 0;
-      if (cachedTokens > 0) cachedTokens = tokens.inputTokens;
+      if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
       const totals = { ...usage };
       await step.run(id, async () => {
         try {
