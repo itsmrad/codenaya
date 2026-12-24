@@ -32,6 +32,8 @@ const chat = vi.hoisted(() => {
   return {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
     conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
+    /** A bot's chat, open because the bots page picked it. */
+    botChat: null as null | { _id: string; title: string; botId: string },
     renders: 0,
     /** What the last reply was given. */
     reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
@@ -63,7 +65,7 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: () => chat.conversations?.[0],
+  useConversation: (id: string | null) => (chat.botChat && id === chat.botChat._id ? chat.botChat : chat.conversations?.[0]),
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => {
@@ -151,6 +153,7 @@ beforeEach(async () => {
   post.mockReset().mockImplementation(async () => json({ success: true }));
   chat.messages = history;
   chat.conversations = [{ _id: "c1", title: "Chat" }];
+  chat.botChat = null;
   chat.messagesReady = true;
   chat.messagesFailed = false;
   chat.queue = [];
@@ -197,6 +200,35 @@ const attachImage = async (name = "shot.png") => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
 };
+
+describe("a bot's chat", () => {
+  beforeEach(async () => {
+    chat.botChat = { _id: "b1", title: "Tidy", botId: "bot" };
+    await act(async () => useChatStore.getState().selectConversation("p1", "b1" as Id<"conversations">));
+  });
+
+  it("can be read but not replied to, and leads back to the user's own", async () => {
+    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.textContent).toContain("You can read it, but not reply.");
+    expect(chat.reply?.onRetry).toBeUndefined();
+    expect(chat.reply?.onSuggestion).toBeUndefined();
+    await act(async () => byText("Back to your chat")[0].click());
+    expect(useChatStore.getState().selectedConversations.p1).toBe("c1");
+    expect(textarea()).toBeTruthy();
+  });
+
+  it("still has Stop while the bot works", async () => {
+    await startRun();
+    expect(button("Stop")).toBeTruthy();
+  });
+
+  it("sends a message from outside the panel to the user's own chat", async () => {
+    await act(async () => useChatStore.getState().queueMessage({ projectId: "p1", text: "fix it" }));
+    await settle();
+    expect(await sentBody()).toMatchObject({ conversationId: "c1", message: "fix it" });
+    expect(useChatStore.getState().selectedConversations.p1).toBe("c1");
+  });
+});
 
 describe("typing in the composer", () => {
   it("re-renders none of the messages above it", async () => {

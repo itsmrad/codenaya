@@ -243,6 +243,13 @@ export const runModelValidator = v.object({
   provider: v.optional(platformProviderValidator),
 });
 
+/** A short tour of a run's changes (`runReports`). Bounded by `cleanTour` before it is saved. */
+export const runTourValidator = v.object({
+  summary: v.string(),
+  groups: v.array(v.object({ title: v.string(), what: v.string(), why: v.string(), files: v.array(v.string()) })),
+  tryOut: v.array(v.string()),
+});
+
 /** Where a new project came from (`project_created`). */
 export const projectSourceValidator = v.union(
   v.literal("landing"),
@@ -406,6 +413,14 @@ export const botHandoffValidator = v.object({
   // Why it started nothing, for the owner to read.
   reason: v.optional(v.string()),
 });
+
+/** How the last publish of a project to its owner's host went. */
+export const hostedSiteStateValidator = v.union(
+  v.literal("sending"),
+  v.literal("building"),
+  v.literal("ready"),
+  v.literal("failed"),
+);
 
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
 export const sealedKeyFields = {
@@ -638,6 +653,8 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // Taken before a bot's run: these have a cap of their own (ADR 0017).
+    byBot: v.optional(v.literal(true)),
   })
     .index("by_project", ["projectId"])
     .index("by_message", ["messageId"]),
@@ -830,6 +847,18 @@ export default defineSchema({
     messageId: v.id("messages"),
     expiresAt: v.number(),
   }).index("by_expiresAt", ["expiresAt"]),
+
+  /** What a model wrote about a finished run on the owner's click; no `tour` yet while it is written. */
+  runReports: defineTable({
+    projectId: v.id("projects"),
+    messageId: v.id("messages"),
+    startedAt: v.number(),
+    tour: v.optional(runTourValidator),
+    modelLabel: v.optional(v.string()),
+    credits: v.optional(v.number()),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
@@ -1254,6 +1283,40 @@ export default defineSchema({
     .index("by_userId_and_removingAt", ["userId", "removingAt"])
     .index("by_removingAt", ["removingAt"])
     .index("by_sweptAt", ["sweptAt"]),
+
+  /** A user's own Vercel account, sealed like `aiProviderKeys`; one per user. Sites are published to it. */
+  hostingConnections: defineTable({
+    userId: v.string(),
+    // The team that owns the sites, or the user for an account without one.
+    accountId: v.string(),
+    accountName: v.string(),
+    // Sent with each request; absent when the account has no team.
+    teamId: v.optional(v.string()),
+    ...sealedKeyFields,
+    createdAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
+  /** Where a project is published, one row per project. The site itself lives in its owner's Vercel account. */
+  hostedSites: defineTable({
+    projectId: v.id("projects"),
+    accountId: v.string(),
+    // The Vercel project, once made. Without it nothing was ever published.
+    hostProjectId: v.optional(v.string()),
+    hostProjectName: v.optional(v.string()),
+    // The last try: "sending" until Vercel has the files, then it builds.
+    attemptId: v.string(),
+    state: hostedSiteStateValidator,
+    startedAt: v.number(),
+    errorCode: v.optional(v.string()),
+    deploymentId: v.optional(v.string()),
+    // Vercel's page about that build.
+    logUrl: v.optional(v.string()),
+    // What visitors see: the address and when this version went live.
+    live: v.optional(v.object({ address: v.string(), at: v.number() })),
+    sendsSecrets: v.boolean(),
+    // Digests of the security findings the owner accepted, as for share links.
+    acceptedFindings: v.optional(v.array(v.string())),
+  }).index("by_projectId", ["projectId"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one

@@ -99,6 +99,7 @@ import { createHandOffTool, startHandoff } from '@/features/bots/server/hand-off
 import {
   buildBotSection,
   mayRepairBuild,
+  mayWriteFiles,
   policyApprovalGate,
   policyConnections,
   policyLimitTexts,
@@ -128,9 +129,10 @@ import {
   markCutOffCalls,
   refuseCutOffCalls,
 } from './lib/output-limit';
+import { createEmptyReplies } from './lib/empty-reply';
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
-import { refusedRunReply } from '../failed-run-reply';
+import { NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
 import { startNextQueued } from '../server/start-queued';
 import {
   type MessageMode,
@@ -860,8 +862,9 @@ export const processMessage = inngest.createFunction(
 
     // Checkpoint (#43): the files as they are before the agent touches them,
     // so the run can be restored from the chat. Best effort: a failed snapshot
-    // must not fail the run. A plan-mode run changes nothing to restore.
-    if (!planMode) {
+    // must not fail the run. A plan-mode run changes nothing to restore, and
+    // neither does a bot that can only read.
+    if (!planMode && mayWriteFiles(policy)) {
       await step.run("create-checkpoint", async () => {
         try {
           await convex.mutation(api.system.createProjectCheckpoint, {
@@ -910,6 +913,8 @@ export const processMessage = inngest.createFunction(
         .slice(0, recentMessages.findIndex((msg) => msg._id === messageId))
         .findLast((msg) => msg.role === "assistant")?.stuck?.signature,
     );
+
+    const emptyReplies = createEmptyReplies();
 
     // Set when a reply hit the output limit before any tool call (#493); its
     // cut-off tool calls are refused by `refuseCutOffCalls` instead.
@@ -1018,6 +1023,8 @@ export const processMessage = inngest.createFunction(
           if (agent.name === SUMMARY_AGENT_NAME) {
             result.output = result.output.filter((m) => m.type !== "tool_call");
           }
+          // Nothing back from the forced turn has its own limit, and then the run builds solo.
+          if (agent.name !== SWARM_DELEGATE_AGENT_NAME || result.output.length > 0) emptyReplies.count(result);
           const calls = result.output.flatMap((m) =>
             m.type === "tool_call" ? m.tools : [],
           );
@@ -1110,6 +1117,9 @@ export const processMessage = inngest.createFunction(
         // A stuck run has had its summary turn.
         if (loopGuard.stuck) return undefined;
 
+        // Before the cut-off retries: they would ask a third time.
+        if (emptyReplies.gaveUp) return undefined;
+
         // A reply cut off before any tool call is unfinished even when it has
         // text: give it another turn with the note, a bounded number of times.
         if (cutOffNote && !lastStep && cutOffRetries < MAX_CUT_OFF_RETRIES) {
@@ -1179,7 +1189,9 @@ export const processMessage = inngest.createFunction(
     );
 
     const { stuck } = loopGuard;
-    let assistantResponse = stuck ? STUCK_FALLBACK_REPLY : DEFAULT_REPLY_MESSAGE;
+    // A run at its limit ends as that, which is no failure of a bot.
+    const noAnswer = emptyReplies.gaveUp && !creditStopped && !outOfCredits();
+    let assistantResponse = stuck ? STUCK_FALLBACK_REPLY : noAnswer ? NO_ANSWER_MESSAGE : DEFAULT_REPLY_MESSAGE;
 
     if (textMessage?.type === "text") {
       assistantResponse =
@@ -1191,7 +1203,7 @@ export const processMessage = inngest.createFunction(
     // Changes that ended on a failed or missing check get a repair here, before
     // the run completes, so it needs no open tab. Its model calls are metered
     // like the run's; cancelling the run stops it between steps.
-    const repairNeeded = !stuck && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
+    const repairNeeded = !stuck && !noAnswer && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
     if (repairNeeded && outOfCredits()) creditStopped = true;
     const repairBudget = new AbortController();
     // The repair sees only the errors and the files they name, not the chat,
@@ -1260,15 +1272,15 @@ export const processMessage = inngest.createFunction(
       return await convex.mutation(api.system.updateMessageContent, {
         internalKey,
         messageId,
-        content: buildNote && !stuck ? `${reply}\n\n${buildNote}` : reply,
-        // A bot's failures switch it off, so only a build that really failed is one.
-        ...(stuck ? { stuck } : verified || creditStopped || (policy && buildNote !== BUILD_FAILED_NOTE) ? {} : { outcome: "error" as const }),
+        content: buildNote && !stuck && !noAnswer ? `${reply}\n\n${buildNote}` : reply,
+        // A bot's failures switch it off, so only a build that really failed is one, or a model that gave no answer.
+        ...(stuck ? { stuck } : !noAnswer && (verified || creditStopped || (policy && buildNote !== BUILD_FAILED_NOTE)) ? {} : { outcome: "error" as const }),
         ...(suggestions.length ? { suggestions } : {}),
         ...(firstBuild ? { firstBuild: true } : {}),
         // A loop ended the run before its summary reached the limit, so that stays a failure.
         ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
         // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
-        ...(!verified && !stuck && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
+        ...(!verified && !stuck && !noAnswer && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
       })
     });
     if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
