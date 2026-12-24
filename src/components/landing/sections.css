@@ -67,24 +67,6 @@ main:has(.land-scene[data-hour="dawn"]) .watch {
 main:has(.land-scene[data-hour="dusk"]) .watch {
   --ink: #1d1a42;
 }
-/* Dark theme: the same window on the neutral tokens. */
-.dark .watch:not(:where(.dark .light *)) {
-  --ink: #0a0a0a;
-  --frame: var(--border);
-  --window: var(--card);
-  --code: var(--well);
-  --app: var(--popover);
-  --tile: var(--accent);
-  --shade: #000000;
-  --ask: var(--foreground);
-  --lead: var(--muted-foreground);
-  --body: var(--foreground);
-  --body-code: var(--foreground);
-  --soft: var(--muted-foreground);
-  --dim: var(--muted-foreground);
-  --comment: var(--muted-foreground);
-  color: var(--foreground);
-}
 .watch .w-wrap {
   max-width: 1440px;
   margin: auto;

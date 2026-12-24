@@ -133,7 +133,9 @@ export const HabitApp = () => {
               cy="33"
               r="29"
               pathLength="1"
-              style={{ strokeDasharray: `${kept / HABITS.length} 1`, opacity: kept ? 1 : 0 }}
+              // Not a style: the page's noscript rule shows whatever an inline style hides.
+              opacity={kept ? 1 : 0}
+              style={{ strokeDasharray: `${kept / HABITS.length} 1` }}
             />
           </svg>
           <span aria-live={taken ? "polite" : "off"}>
