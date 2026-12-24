@@ -121,6 +121,12 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
     await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
   }
   await app.open();
+  await expect.poll(async () => {
+    const last = (await page.locator("[data-message-id]").last().boundingBox())!;
+    const button = (await page.getByRole("button", { name: "Find in this chat" }).boundingBox())!;
+    return button.y - last.y - last.height;
+  }, "the floating buttons are under the chat's end").toBeGreaterThan(0);
+  await app.look("chat-end");
   await app.box.click();
   // Playwright's Safari says it is on a Mac.
   await page.keyboard.press(browserName === "webkit" ? "Meta+f" : "Control+f");
