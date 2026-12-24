@@ -901,7 +901,12 @@ export const ConversationSidebar = ({
             adding={pending?.waits ? pending.text : undefined}
             running={projectRunning}
             elsewhere={projectRunning && !isProcessing}
-            onLostEdit={(text) => {
+            onLostEdit={(text, waiting) => {
+              // In the box it could be sent a second time.
+              if (waiting) {
+                toast.info("Your change to the waiting message was not saved.");
+                return;
+              }
               appendChatDraftText(draftKey, text);
               toast.info("That message is no longer waiting. Your change is in the box.");
             }}

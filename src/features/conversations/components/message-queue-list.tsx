@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownIcon, ArrowUpIcon, ListEndIcon, ListPlusIcon, MoreHorizontalIcon, PencilIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -46,14 +46,19 @@ export const MessageQueueList = ({
   running: boolean;
   /** That run is in another chat, so nothing here shows it. */
   elsewhere: boolean;
-  /** The text of an edit whose message started or went meanwhile. */
-  onLostEdit: (text: string) => void;
+  /** The text of an unsaved edit that closed by itself: its message left the queue, or (`waiting`) only the list closed. */
+  onLostEdit: (text: string, waiting: boolean) => void;
   /** Focus goes back to the message box: the button pressed is gone. */
   onDone: () => void;
 }) => {
   const actions = useQueueActions();
   const [editing, setEditing] = useState<Id<"queuedMessages"> | null>(null);
   const [starting, setStarting] = useState<Id<"queuedMessages"> | null>(null);
+  // A layout effect, so it is up to date when a removed row's cleanup reads it.
+  const latest = useRef(queue);
+  useLayoutEffect(() => {
+    latest.current = queue;
+  }, [queue]);
   // Those come first in the list.
   const steers = queue.filter(({ steer }) => steer).length;
   const after = queue.length - steers;
@@ -105,7 +110,7 @@ export const MessageQueueList = ({
                   setEditing(null);
                   onDone();
                 }}
-                onLost={onLostEdit}
+                onLost={(text) => onLostEdit(text, latest.current.some(({ _id }) => _id === message._id))}
               />
             </li>
           ) : (
@@ -201,7 +206,7 @@ export const MessageQueueList = ({
   );
 };
 
-/** Its message can start at any moment: then the changed text goes to `onLost`, never away. */
+/** Its message can start at any moment, or the chat close: then the changed text goes to `onLost`. */
 const EditRow = ({
   content,
   onSave,

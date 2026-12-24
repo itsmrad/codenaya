@@ -1073,6 +1073,15 @@ describe("the waiting messages", () => {
     chat.queue = [];
     await render();
     expect(textarea().value).toBe("Add a footer with links");
-    expect(toast.info).toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith("That message is no longer waiting. Your change is in the box.");
+  });
+
+  it("stay as they are when the chat closes during an edit, which is not copied to the box", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    await startRun();
+    await edit(0, "Add a footer with links");
+    await act(async () => root.render(null));
+    expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
+    expect(readChatDraft(DRAFT).text).toBe("");
   });
 });
