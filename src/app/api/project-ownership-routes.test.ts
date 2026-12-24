@@ -48,6 +48,7 @@ import { POST as messagesCancelPOST } from "./messages/cancel/route";
 import { POST as exportPOST } from "./github/export/route";
 import { POST as exportCancelPOST } from "./github/export/cancel/route";
 import { POST as exportResetPOST } from "./github/export/reset/route";
+import { POST as fixChecksPOST } from "./github/checks/fix/route";
 import { POST as pullRequestActionPOST } from "./github/pull-request/action/route";
 import { POST as pullRequestPOST } from "./github/pull-request/route";
 import { POST as draftPOST } from "./github/push/draft/route";
@@ -102,6 +103,10 @@ const routes = [
   {
     name: "POST /api/github/push/draft",
     call: () => draftPOST(request({ projectId: VICTIM_PROJECT })),
+  },
+  {
+    name: "POST /api/github/checks/fix",
+    call: () => fixChecksPOST(request({ projectId: VICTIM_PROJECT })),
   },
   {
     name: "POST /api/github/pull-request",

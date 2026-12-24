@@ -100,6 +100,28 @@ describe("GitHub sync state (#343)", () => {
     ]);
   });
 
+  test("leaves out a bot's run that could change nothing, so the others still get a commit each", async () => {
+    const { t } = setup();
+    const ids = await seedProject(t);
+    await link(t, ids.projectId, Date.now());
+    const first = await addRun(t, ids, { prompt: "make it blue" });
+    await t.run(async (ctx) => {
+      const botId = await ctx.db.insert("bots", {
+        projectId: ids.projectId, ownerId: ALICE, name: "Reader", instructions: "Read", model: { modelId: "auto" },
+        toolNames: ["readFiles"], skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 100,
+        enabled: true, consecutiveFailures: 0, updatedAt: 1,
+      });
+      const conversationId = await ctx.db.insert("conversations", { projectId: ids.projectId, title: "Reader", updatedAt: 1, botId });
+      await ctx.db.insert("messages", {
+        projectId: ids.projectId, conversationId, role: "assistant", content: "All fine", status: "completed",
+      });
+    });
+    const second = await addRun(t, ids, { prompt: "make it red" });
+
+    const plan = await t.query(api.system.getGithubPushPlan, { internalKey: INTERNAL_KEY, projectId: ids.projectId });
+    expect(plan?.runs.map(({ messageId }) => messageId)).toEqual([first, second]);
+  });
+
   test("leaves out replaced runs, though a pull still sees that they wrote files", async () => {
     const { t, alice } = setup();
     const ids = await seedProject(t);
@@ -228,5 +250,43 @@ describe("GitHub sync state (#343)", () => {
         checkpointId,
       }),
     ).rejects.toThrow("Checkpoint not found");
+  });
+});
+
+describe("fixing failed checks by itself", () => {
+  beforeEach(() => vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", INTERNAL_KEY));
+  afterEach(() => vi.unstubAllEnvs());
+  const setting = async (t: T, projectId: Id<"projects">) =>
+    (await t.run((ctx) => ctx.db.get("projects", projectId)))?.fixFailedChecks;
+
+  test("is off until the owner turns it on, and nobody else can", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId } = await seedProject(t);
+    expect(await setting(t, projectId)).toBeUndefined();
+    await expect(bob.mutation(api.githubSync.setFixFailedChecks, { projectId, tries: 2 })).rejects.toThrow();
+    await expect(t.mutation(api.githubSync.setFixFailedChecks, { projectId, tries: 2 })).rejects.toThrow();
+    expect(await setting(t, projectId)).toBeUndefined();
+
+    await alice.mutation(api.githubSync.setFixFailedChecks, { projectId, tries: 2 });
+    expect(await setting(t, projectId)).toEqual({ tries: 2 });
+    await alice.mutation(api.githubSync.setFixFailedChecks, { projectId, tries: 0 });
+    expect(await setting(t, projectId)).toBeUndefined();
+  });
+
+  test("a note doesn't turn it on again, and the server functions need the key", async () => {
+    const { t, alice } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const args = { internalKey: INTERNAL_KEY, projectId, note: "Fixed" };
+    await t.mutation(api.githubSync.noteFixFailedChecks, args);
+    expect(await setting(t, projectId)).toBeUndefined();
+    await alice.mutation(api.githubSync.setFixFailedChecks, { projectId, tries: 1 });
+    await t.mutation(api.githubSync.noteFixFailedChecks, args);
+    expect(await setting(t, projectId)).toEqual({ tries: 1, note: "Fixed" });
+
+    expect(await t.query(api.githubSync.fixContext, { internalKey: INTERNAL_KEY, projectId })).toEqual({
+      runs: [], running: false, conversationId,
+    });
+    await expect(alice.query(api.githubSync.fixContext, { internalKey: "wrong", projectId })).rejects.toThrow();
+    await expect(alice.mutation(api.githubSync.noteFixFailedChecks, { ...args, internalKey: "wrong" })).rejects.toThrow();
   });
 });

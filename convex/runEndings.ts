@@ -4,6 +4,7 @@ import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
+import { answerChatApp } from "./chatApps";
 import { settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
@@ -97,9 +98,10 @@ export async function endRun(
     await ctx.db.patch("mcpApprovals", approval._id, { status: "expired", resolvedAt: Date.now() });
   }
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
+  if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
+  await answerChatApp(ctx, message, outcome);
+  // Not for a cancelled run: its owner knows it ended.
   if (outcome !== "cancelled") {
-    await closeOpenTasks(ctx, message._id);
-    // Not for a cancelled run: its owner knows it ended.
     await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
   }
 }

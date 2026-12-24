@@ -42,7 +42,12 @@ interface PushToGithubEvent {
   pullRequest?: { title?: string; body?: string };
   // The user saw the secret check's findings and chose to continue.
   acknowledged?: boolean;
+  // Set when this sends an automatic fix: only to this pull request, and how many were sent.
+  fix?: { number: number; tries: number };
 }
+
+/** Sent after a push to a pull request, for a project that fixes failed checks by itself. */
+export const WATCH_CHECKS_EVENT = "github/checks.watch";
 
 /** A file as one commit's tree holds it. Binary files carry a download URL. */
 interface SnapshotFile {
@@ -88,7 +93,7 @@ export const pushToGithub = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { projectId, userId, pullRequest, acknowledged } = event.data as PushToGithubEvent;
+    const { projectId, userId, pullRequest, acknowledged, fix } = event.data as PushToGithubEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) {
@@ -111,7 +116,7 @@ export const pushToGithub = inngest.createFunction(
       // Two steps, so a retry publishes the commit it already made instead of
       // opening a second pull request.
       const prepared = await step.run("build-pull-request", () =>
-        buildPullRequest(octokit, internalKey, projectId, { ...pullRequest, acknowledged })
+        buildPullRequest(octokit, internalKey, projectId, { ...pullRequest, acknowledged, onlyUpdate: fix?.number })
       );
       result = await step.run("open-pull-request", () =>
         openPullRequest(octokit, internalKey, projectId, prepared)
@@ -130,6 +135,19 @@ export const pushToGithub = inngest.createFunction(
         repoUrl: `https://github.com/${result.repo}`,
       });
     });
+
+    if (pullRequest) {
+      await step.run("watch-checks", async () => {
+        const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+        const sent = project?.githubSync?.pullRequest;
+        if (!project?.fixFailedChecks || !sent) return;
+        await inngest.send({
+          id: `checks-${projectId}-${sent.headSha}`,
+          name: WATCH_CHECKS_EVENT,
+          data: { projectId, userId, number: sent.number, headSha: sent.headSha, tries: fix?.tries ?? 0 },
+        });
+      });
+    }
 
     return result;
   }
@@ -430,11 +448,14 @@ async function buildPullRequest(
   octokit: Octokit,
   internalKey: string,
   projectId: Id<"projects">,
-  input: { title?: string; body?: string; acknowledged?: boolean }
+  input: { title?: string; body?: string; acknowledged?: boolean; onlyUpdate?: number }
 ): Promise<PreparedPullRequest> {
   const plan = await readPlan(octokit, internalKey, projectId);
   const sync = plan.githubSync;
   const record = sync.pullRequest;
+  if (input.onlyUpdate && record?.number !== input.onlyUpdate) {
+    throw userError(`Pull request #${input.onlyUpdate} is no longer open, so the fix was not sent.`);
+  }
   const [owner, repo] = sync.repo.split("/");
   try {
     await assertCanOpenPullRequest(octokit, sync);

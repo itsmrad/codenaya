@@ -232,6 +232,13 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       updatedAt: now,
       ...sealed,
     });
+    await ctx.db.insert("hostingConnections", {
+      userId: ownerId, accountId: "team", accountName: "Team", secretRef: `hosting-${ownerId}`,
+      maskedPreview: "••••1234", createdAt: now, ...sealed,
+    });
+    await ctx.db.insert("hostedSites", {
+      projectId, accountId: "team", attemptId: "a", state: "ready", startedAt: now, sendsSecrets: false,
+    });
     await ctx.db.insert("userAiPreferences", {
       userId: ownerId,
       defaultKeyId: aiProviderKeyId,
@@ -255,6 +262,10 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       githubCreatedAt: 0,
       opusRunsUsed: 0,
       claimedAt: now,
+    });
+    await ctx.db.insert("chatAppLinks", { userId: ownerId, dailyLimit: 5, projectId });
+    await ctx.db.insert("chatAppRequests", {
+      userId: ownerId, requestHash: ownerId, conversationId, responseUrl: "https://hooks.slack.com/x", projectUrl: "https://app.example.com",
     });
     const skillId = await ctx.db.insert("skills", {
       ownerId,
@@ -289,6 +300,8 @@ const OWNED_TABLES = [
   "showcaseEvents",
   "showcaseViews",
   "aiProviderKeys",
+  "hostingConnections",
+  "hostedSites",
   "userAiPreferences",
   "userWorkspacePreferences",
   "pushSubscriptions",
@@ -300,6 +313,8 @@ const OWNED_TABLES = [
   "activationEvents",
   "proWaitlist",
   "promoClaims",
+  "chatAppLinks",
+  "chatAppRequests",
 ] as const;
 
 const countRows = (t: TestConvex) =>
