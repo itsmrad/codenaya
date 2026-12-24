@@ -187,6 +187,13 @@ describe("sanitizeAgentText", () => {
       "internationalization",
     );
   });
+
+  it("stays fast on a long run of whitespace", () => {
+    const text = `a${" ".repeat(32_000)}b`;
+    const start = performance.now();
+    expect(sanitizeAgentText(text)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
 });
 
 describe("lastRunActivity", () => {
