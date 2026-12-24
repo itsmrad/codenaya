@@ -610,7 +610,7 @@ export const ConversationSidebar = ({
     allMessages && checkpoints
       ? rerunOf(allMessages, requestId, (replyId) => checkpointByMessage.get(replyId as Id<"messages">)?._id)
       : null;
-  const rerun = rerunId && findRerun(rerunId);
+  const rerun = rerunId ? findRerun(rerunId) : null;
 
   /** Sends a request in the place of the old one. False when nothing was sent, so the dialog keeps the text. */
   const runAgain = async ({ images, elements, mode, replace }: Rerun, text: string, model: AgentModelChoice) => {
