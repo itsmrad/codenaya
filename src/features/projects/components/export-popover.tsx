@@ -3,7 +3,6 @@ import ky, { HTTPError } from "ky";
 import { z } from "zod";
 import { toast } from "sonner";
 import { useForm } from "@tanstack/react-form";
-import { FaGithub } from "react-icons/fa";
 import {
   CheckCheckIcon,
   CheckCircle2Icon,
@@ -31,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
+import { cn } from "@/lib/utils";
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { useProjectCommands } from "@/lib/command-palette";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
@@ -79,12 +79,14 @@ const PULL_WAITS: Record<Job, string> = {
 interface ExportPopoverProps {
   projectId: Id<"projects">;
   trigger?: React.ReactNode;
-  fallbackAnchorRef?: React.RefObject<HTMLButtonElement | null>;
+  /** Where the palette's command opens the panel while the trigger is hidden: the first one on screen. */
+  fallbackAnchorRefs?: React.RefObject<HTMLButtonElement | null>[];
+  className?: string;
   /** The sheet reuses this popover without replacing the navbar command. */
   registerCommands?: boolean;
 }
 
-export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerCommands = true }: ExportPopoverProps) => {
+export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, className, registerCommands = true }: ExportPopoverProps) => {
   const project = useProject(projectId);
   const [open, setOpen] = React.useState(false);
   const [commandAnchor, setCommandAnchor] = React.useState<HTMLButtonElement | null>(null);
@@ -110,8 +112,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
       // The navbar trigger is hidden in compact layouts (#317).
-      const anchor = fallbackAnchorRef?.current;
-      setCommandAnchor(anchor?.getClientRects().length ? anchor : null);
+      const anchor = fallbackAnchorRefs?.find((ref) => ref.current?.getClientRects().length);
+      setCommandAnchor(anchor?.current ?? null);
     }
     if (!nextOpen) {
       setGithubNotLinked(false);
@@ -657,7 +659,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     if (exportStatus === "failed") {
       return <XCircleIcon className="size-3.5 text-destructive" />;
     }
-    return <FaGithub className="size-3.5" />;
+    return null;
   };
 
   // In the panel while it is open, and outside it once closed, so Escape during a
@@ -680,10 +682,10 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
           type="button"
           aria-label={triggerLabel}
           title={triggerLabel}
-          className="relative flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+          className={cn("relative gap-1.5", className)}
         >
           {getStatusIcon()}
-          <span className="hidden @3xl:inline">Export</span>
+          Export
           {hasUnpushed && (
             <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
           )}

@@ -51,7 +51,7 @@ test.describe("IDE polish", () => {
     await openProject(page, projectId, 1440);
 
     const styles = await Promise.all(
-      ["Publish", "Integrations", "Skills", "Export"].map((name) =>
+      ["Integrations", "Skills", "Export", "Share"].map((name) =>
         page.getByRole("button", { name, exact: true }).evaluate((el) => {
           const { fontSize, fontWeight, paddingLeft, height } = getComputedStyle(el);
           return { fontSize, fontWeight, paddingLeft, height };
@@ -128,11 +128,11 @@ test.describe("IDE polish", () => {
       await expect(sheet.getByRole("button", { name: label, exact: true })).toHaveText(label);
     }
     await expect(sheet.getByRole("link", { name: "Account", exact: true })).toBeVisible();
-    await expect(sheet.getByRole("button", { name: "Integrations", exact: true })).toBeFocused();
+    await expect(sheet.getByRole("link", { name: "All projects", exact: true })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(sheet.getByRole("button", { name: "Close", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(sheet.getByRole("button", { name: "Integrations", exact: true })).toBeFocused();
+    await expect(sheet.getByRole("link", { name: "All projects", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(more).toBeFocused();
