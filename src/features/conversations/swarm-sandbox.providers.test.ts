@@ -14,14 +14,20 @@ const state = vi.hoisted(() => ({
   primary: "e2b" as string,
   cooldown: undefined as unknown as ProviderCooldown,
 }));
-const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), verifyAndFix: vi.fn() }));
+const mocks = vi.hoisted(() => ({ seedSnapshot: vi.fn(), query: vi.fn(), mutation: vi.fn(), verifyAndFix: vi.fn() }));
 
 vi.mock("@/features/sandbox-preview/server/provider/registry", () => ({
   getSandboxPool: () => state.providers.length
     ? { providers: state.providers, health: { primary: state.primary, cooldown: state.cooldown }, create: vi.fn() }
     : null,
 }));
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: mocks.mutation } }));
+vi.mock("@/lib/convex-client", () => ({
+  convex: {
+    query: async (...args: Parameters<typeof getFunctionName>) =>
+      getFunctionName(...args) === "agentTasks:getSeedSnapshot" ? mocks.seedSnapshot() : mocks.query(...args),
+    mutation: mocks.mutation,
+  },
+}));
 vi.mock("@/features/conversations/server/sandbox-repair", () => ({ verifyAndFix: mocks.verifyAndFix }));
 
 import { getFunctionName } from "convex/server";
