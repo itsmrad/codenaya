@@ -36,7 +36,7 @@ const TemplateCards = ({ onSelect, pendingId, disabled }: TemplateCardsProps) =>
           className={cn(CARD_CLASS, "h-full disabled:cursor-default disabled:hover:shadow-none")}
         >
           <div className="relative aspect-video w-full overflow-hidden bg-muted/30">
-            <ProjectCover seed={template.id} layout={template.cover} className="size-full" />
+            <ProjectCover seed={template.id} scene={template.cover} className="size-full" />
             {pendingId === template.id && (
               <div className="absolute inset-0 flex items-center justify-center gap-2 bg-background/70 text-xs font-medium backdrop-blur-sm">
                 <Loader2Icon className="size-4 animate-spin" />

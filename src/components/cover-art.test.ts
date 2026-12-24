@@ -1,0 +1,34 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+import { HEIGHT, INKS, WIDTH, coverImage, drawCover } from "./cover-art";
+
+// Convex ids made one after another share most of their letters.
+const IDS = Array.from({ length: 60 }, (_, i) => `j57a8q2k6m4w1x9c3v5b7n0d2f7${i.toString(36).padStart(2, "0")}`);
+
+it("draws the same picture for the same id", () => {
+  for (const id of IDS.slice(0, 12)) expect(drawCover(id)).toEqual(drawCover(id));
+});
+
+it("gives neighbours clearly different pictures", () => {
+  const pictures = IDS.map((id) => drawCover(id));
+  for (let i = 1; i < pictures.length; i++) {
+    const changed = pictures[i].filter((ink, at) => ink !== pictures[i - 1][at]).length;
+    expect(changed / pictures[i].length, `${IDS[i - 1]} and ${IDS[i]}`).toBeGreaterThan(0.3);
+  }
+});
+
+it("prints only the scene tokens of globals.css", () => {
+  const css = readFileSync("src/app/globals.css", "utf8");
+  const tokens = [...css.matchAll(/--color-scene-[a-z-]+: (#[0-9a-f]{6});/g)].map(([, hex]) => hex);
+  expect(Object.values(INKS).toSorted()).toEqual(tokens.toSorted());
+});
+
+it("packs the picture into a bitmap the browser reads", () => {
+  const file = Buffer.from(coverImage(IDS[0]).split(",")[1], "base64");
+  const dots = drawCover(IDS[0]);
+  expect(file.toString("latin1", 0, 2)).toBe("BM");
+  expect([file.readUInt32LE(2), file.readUInt32LE(18), file.readUInt32LE(22)]).toEqual([file.length, WIDTH, HEIGHT]);
+  // The last row of the picture comes first in the file.
+  expect(file[file.readUInt32LE(10)]).toBe((dots[WIDTH * (HEIGHT - 1)] << 4) | dots[WIDTH * (HEIGHT - 1) + 1]);
+});
