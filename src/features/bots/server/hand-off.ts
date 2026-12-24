@@ -20,6 +20,13 @@ interface HandoffArgs {
   messageId: Id<"messages">;
 }
 
+const parameters = z.object({
+  botId: z.string().describe("The botId of the bot to hand work to"),
+  brief: z.string().describe(
+    `What the bot needs to know: what you did, which files, what is left. At most ${HANDOFF_BRIEF_MAX_LENGTH} characters`,
+  ),
+});
+
 /** Only records the request: the next bot starts after this run has completed, if every limit allows it then. */
 export const createHandOffTool = ({ bots, ...args }: HandoffArgs & { bots: readonly { botId: string; name: string }[] }) =>
   createTool({
@@ -28,15 +35,16 @@ export const createHandOffTool = ({ bots, ...args }: HandoffArgs & { bots: reado
       "Hand work to another bot. It starts after this run has completed, not now, and you never see its result. " +
       "One call per run, so finish your own work first. The bots, by botId:\n" +
       bots.map(({ botId, name }) => `- ${botId}: ${name}`).join("\n"),
-    parameters: z.object({
-      botId: z.string().describe("The botId of the bot to hand work to"),
-      brief: z.string().describe(
-        `What the bot needs to know: what you did, which files, what is left. At most ${HANDOFF_BRIEF_MAX_LENGTH} characters`,
-      ),
-    }),
-    handler: async ({ botId, brief }, { step }) => {
+    parameters,
+    handler: async (params, { step }) => {
+      // The model's raw input: Convex would refuse it with an error that names every argument, the internal key too.
+      const parsed = parameters.safeParse(params);
+      if (!parsed.success) {
+        const [{ path, message }] = parsed.error.issues;
+        return `Error: ${path.join(".")}: ${message}`;
+      }
       if (!step) throw new Error("handOff runs only inside an Inngest function");
-      const error = await step.run("hand-off", () => convex.mutation(api.botHandoffs.request, { ...args, botId, brief }));
+      const error = await step.run("hand-off", () => convex.mutation(api.botHandoffs.request, { ...args, ...parsed.data }));
       return error
         ? `Error: ${error}`
         : "Recorded. The bot starts after this run completes, unless a limit or its owner's settings prevent it then. Now finish your run.";

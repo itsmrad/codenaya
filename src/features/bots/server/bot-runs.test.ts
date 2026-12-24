@@ -812,6 +812,16 @@ describe("handing work to another bot", () => {
     expect(await handoff()).toBeUndefined();
   });
 
+  it("tells the model what a call lacks without storing anything", async () => {
+    await start();
+    const outcome = await engineOn([toolCall("handOff", { botId: nextId }), ...asked]);
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(JSON.stringify(outcome.inferenceBodies.at(-1))).toContain("Error: brief: ");
+    expect(mocks.mutation.mock.calls.map(([ref]) => getFunctionName(ref))).not.toContain("botHandoffs:request");
+    expect(await runs()).toMatchObject([{ status: "completed" }]);
+    expect(await handoff()).toBeUndefined();
+  });
+
   it("goes back and forth only as deep as a chain may be", async () => {
     await patch(nextId, { handoffBotIds: [botId] });
     await start();
