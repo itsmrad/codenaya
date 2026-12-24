@@ -375,7 +375,8 @@ export const githubSyncValidator = v.object({
   // by a job that then stopped is found by its branch. Never beside `pullRequest`.
   opening: v.optional(v.object(sentCommitFields)),
   // Set once only picked files were pushed: the times above stayed as they
-  // were, since the runs after them still hold unsent changes.
+  // were, since the runs after them still hold unsent changes. Also once the
+  // second repository was removed: the next push is one commit (ADR 0022).
   picked: v.optional(v.boolean()),
 });
 
