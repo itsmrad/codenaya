@@ -17,7 +17,7 @@ import {
 import Animated from "react-native-reanimated";
 
 import { Corners, LabelStrip, Orbit, monoLabel } from "@/components/grid";
-import { ArrowUp, Check, ChevronDown, ListChecks, Paperclip, Slash, Sparkle, Square, Undo2, WandSparkles, X } from "@/components/icons";
+import { ArrowUp, Check, ChevronDown, ListChecks, Paperclip, PenLine, Slash, Square, Undo2, X } from "@/components/icons";
 import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import type { useAgentModel } from "@/lib/agent-model";
 import { type ChatDraft, dropChatDraftImage, keepChatDraftImages, mergeSavedAndTyped, onClearChatDrafts } from "@/lib/chat-drafts";
@@ -40,7 +40,7 @@ function ToolButton({
   accessibilityLabel,
   shrink,
 }: {
-  icon: ReactNode;
+  icon?: ReactNode;
   label?: string;
   trailing?: ReactNode;
   /** Gives up width first, truncating its label (the model name). */
@@ -360,7 +360,6 @@ export function ChatComposer({
               <ToolButton
                 c={c}
                 accessibilityLabel="Agent model"
-                icon={<Sparkle size={14} color={c.mutedForeground} />}
                 label={modelName}
                 trailing={<ChevronDown size={13} color={c.mutedForeground} />}
                 shrink
@@ -390,7 +389,7 @@ export function ChatComposer({
                     enhancing ? (
                       <ActivityIndicator size="small" color={c.mutedForeground} />
                     ) : (
-                      <WandSparkles size={15} color={c.mutedForeground} />
+                      <PenLine size={15} color={c.mutedForeground} />
                     )
                   }
                   onPress={enhance}
