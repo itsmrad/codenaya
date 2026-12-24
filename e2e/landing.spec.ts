@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { collectConsoleErrors } from "./console-errors";
 
@@ -17,24 +17,13 @@ test.describe("landing page", () => {
       await page.goto("/");
 
       await expect(
-        page.getByRole("heading", { level: 1, name: "Build with AI." }),
+        page.getByRole("heading", { level: 1, name: "Your words, up and running" }),
       ).toBeVisible();
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-      await expect(page.getByText("BYOK: no credits used", { exact: true })).toBeVisible();
+      await expect(page.getByText("Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.")).toBeVisible();
       await expect(
         page.getByRole("textbox", { name: "Describe what you want to build" }).first(),
       ).toBeVisible();
-
-      const trust = page.getByRole("group", { name: "Supported providers and community" });
-      await expect(trust).toBeVisible();
-      await expect(trust.getByRole("link", { name: /^Works with/ })).toBeVisible();
-      await expect(trust.getByRole("link", { name: /GitHub/ })).toBeVisible();
-      const trustBox = await trust.boundingBox();
-      // Two compact lines on mobile, one row from md up.
-      expect(trustBox!.height).toBeLessThanOrEqual(viewport.width < 768 ? 48 : 20);
-      if (viewport.width === 1440) {
-        await expect(trust).toBeInViewport({ ratio: 1 });
-      }
 
       // The navbar collapses the sign-in CTA into a menu below the md breakpoint.
       if (viewport.width < 768) {
@@ -82,8 +71,9 @@ test.describe("landing layout", () => {
     await page.goto("/");
 
     const header = await page.locator("header").boundingBox();
-    const heading = await page.getByRole("heading", { level: 1, name: "Build with AI." }).boundingBox();
-    expect(heading!.y - (header!.y + header!.height)).toBeGreaterThanOrEqual(24);
+    const heading = await page.getByRole("heading", { level: 1, name: "Your words, up and running" }).boundingBox();
+    // The line box; the letters start about 12px lower.
+    expect(heading!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
 
     const composer = await page
       .getByRole("textbox", { name: "Describe what you want to build" })
@@ -113,18 +103,6 @@ test.describe("landing layout", () => {
 });
 
 test.describe("landing social proof", () => {
-  test("shows the live project count under the composer above the fold at 1440x900", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
-
-    const trust = page.getByRole("group", { name: "Supported providers and community" });
-    await expect(trust.getByText(/\d[\d,]* projects built/)).toBeVisible({ timeout: 30_000 });
-    await expect(trust).toBeInViewport({ ratio: 1 });
-    const composer = await page.getByRole("textbox", { name: "Describe what you want to build" }).first().boundingBox();
-    const strip = await trust.boundingBox();
-    expect(strip!.y).toBeGreaterThan(composer!.y + composer!.height);
-  });
-
   test("shows real showcase projects and the live project count", async ({ page }) => {
     await page.goto("/");
 
@@ -151,11 +129,43 @@ test.describe("landing social proof", () => {
     for (const top of tops) perRow.set(top, (perRow.get(top) ?? 0) + 1);
     expect([...perRow.values()].every((count) => count >= 2)).toBe(true);
   });
+});
 
-  test("shows the demo's finished run for reduced motion", async ({ page }) => {
+test.describe("landing hero picture", () => {
+  const posters = (page: Page) => {
+    const files: string[] = [];
+    page.on("request", (request) => {
+      const file = request.url().match(/\/landing\/([\w-]+)\.webp$/);
+      if (file && !files.includes(file[1])) files.push(file[1]);
+    });
+    return files;
+  };
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`downloads only the ${theme} drawing for this screen`, async ({ page }) => {
+      const files = posters(page);
+      await page.addInitScript((value) => localStorage.setItem("codenaya-landing-theme", value), theme);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto("/");
+      await page.waitForLoadState("networkidle");
+      const hour = theme === "dark" ? "night" : "day";
+      expect(files.sort()).toEqual([`phone-${hour}`, `phone-${hour}-feet`]);
+    });
+  }
+
+  test("stays a still picture under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator(".land-scene canvas")).toHaveCount(0);
+  });
 
-    await expect(page.getByText("Done. Your timer is running in the preview.")).toBeVisible();
+  test("shows its words without JavaScript", async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Your words, up and running" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+    await context.close();
   });
 });

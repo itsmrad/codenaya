@@ -335,9 +335,8 @@ const DocsPage = () => {
         />
         <div className="grid grid-cols-1 border-t border-border sm:grid-cols-2 lg:grid-cols-4">
           {QUICK_START.map(({ id, icon: Icon, label, body }, i) => (
-            <Reveal
+            <div
               key={id}
-              delay={i * 0.08}
               className="spotlight border-border max-sm:not-last:border-b sm:max-lg:odd:border-r sm:max-lg:[&:nth-child(-n+2)]:border-b lg:not-last:border-r"
             >
               <a
@@ -357,7 +356,7 @@ const DocsPage = () => {
                 <span className="text-sm leading-relaxed text-muted-foreground">{body}</span>
                 <ArrowRight className="mt-auto size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" />
               </a>
-            </Reveal>
+            </div>
           ))}
         </div>
       </section>

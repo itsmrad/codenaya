@@ -39,6 +39,7 @@ const ShowcasePage = () => {
       {/* `templates-grid` lays the cards onto the grid (globals.css) */}
       <section className="templates-grid max-sm:border-b max-sm:border-border">
         <SectionHeader
+          still
           label="Templates"
           title="Start from"
           accent="a template"

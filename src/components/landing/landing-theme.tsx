@@ -53,13 +53,27 @@ export const useLandingTheme = () => {
   return { theme, toggle };
 };
 
+/**
+ * Applies a stored dark choice before the first paint, on the element it sits in.
+ * React never runs a script it renders in the browser, and warns about one unless it is a data block.
+ */
+export const LandingThemeScript = () => (
+  <script
+    type={typeof window === "undefined" ? undefined : "text/plain"}
+    suppressHydrationWarning
+    dangerouslySetInnerHTML={{
+      __html: `try{if(localStorage.getItem("${STORAGE_KEY}")==="dark")document.currentScript.parentElement.classList.replace("light","dark")}catch{}`,
+    }}
+  />
+);
+
 /** The navbar's sun/moon button for the landing theme. */
 export const LandingThemeToggle = ({ theme, onToggle }: { theme: LandingTheme; onToggle: () => void }) => (
   <button
     type="button"
     onClick={(event) => revealTheme(event, onToggle)}
     aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-    className="flex h-full items-center justify-center px-4 text-muted-foreground transition-colors outline-none hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    className="flex size-10 items-center justify-center rounded-md text-foreground transition-colors outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
   >
     {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
   </button>

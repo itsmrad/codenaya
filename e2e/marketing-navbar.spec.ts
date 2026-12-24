@@ -43,7 +43,8 @@ test.describe("marketing navbar (signed out)", () => {
         let firstBrandX: number | undefined;
 
         for (const { path, current } of ROUTES) {
-          await page.goto(path);
+          // A missing showcase project swaps in the not-found page, header included, once its stream ends.
+          await page.goto(path, { waitUntil: "networkidle" });
           const header = page.locator("header").first();
           await expect(header.getByRole("link", { name: "Codenaya" })).toBeVisible();
           const bar = await header.getByRole("navigation", { name: "Main" }).boundingBox();

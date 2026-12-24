@@ -102,6 +102,26 @@ describe("swarmWorker", () => {
     }));
   });
 
+  it("refuses a tool call whose arguments parse to a scalar, and finishes", async () => {
+    const outcome = await run([{
+      data: {
+        choices: [{
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [{ id: "call_listFiles", type: "function", function: { name: "listFiles", arguments: "5" } }],
+          },
+          finish_reason: "tool_calls",
+        }],
+      },
+    }, { data: text("Built the home page.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "done" } });
+    expect(taskSteps()).toContainEqual(expect.objectContaining({
+      id: "call_listFiles", status: "error", error: expect.stringContaining("arguments must be an object"),
+    }));
+  });
+
   it("lets a known tool's validation answer null arguments, and finishes", async () => {
     const outcome = await run([{
       data: {

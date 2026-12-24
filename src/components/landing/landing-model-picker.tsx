@@ -50,10 +50,12 @@ export const LandingModelPicker = () => {
     };
   }, [open]);
 
-  if (saved === undefined || !selected) return null;
+  // Holds the chip's place while the catalog loads, so the row does not jump.
+  if (saved === undefined) return <div className="flex-1" />;
+  if (!selected) return null;
 
   return (
-    <div ref={ref} className="relative flex min-w-0 flex-1">
+    <div ref={ref} data-landing-model className="relative flex min-w-0 flex-1">
       <button
         type="button"
         aria-haspopup="listbox"
