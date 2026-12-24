@@ -1,5 +1,5 @@
 import { useAuth } from "@clerk/expo";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQueries, useQuery } from "convex/react";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from "react-native-reanimated";
 
-import type { Id } from "../../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../../convex/_generated/dataModel";
 import { confirm, toast } from "@/components/dialogs";
 import { ChatComposer, type ChatComposerHandle } from "@/components/chat-composer";
 import { FilesPane } from "@/components/files-pane";
@@ -51,7 +51,8 @@ import { useAgentModel } from "@/lib/agent-model";
 import { messagePreview } from "@/lib/attached-files";
 import { api } from "@/lib/api";
 import { chatDraftKey } from "@/lib/chat-drafts";
-import { lastReplyId, retryRequest } from "@/lib/chat-reply";
+import { continueModel, continueRequest, lastReplyId, retryRequest } from "@/lib/chat-reply";
+import type { BillingSummary } from "@/lib/credits-view";
 import { useUploadChatImages } from "@/lib/chat-images";
 import { useSandbox } from "@/lib/sandbox";
 import { takeFirstMessage } from "@/lib/create-project";
@@ -59,7 +60,21 @@ import { timeAgo } from "@/lib/format";
 import { postApi, webUrl } from "@/lib/http";
 import { shareProjectZip } from "@/lib/project-zip";
 import { sendOutcome } from "@/lib/send-outcome";
-import { PLAN_MODE, buildPathIndex, buildPlanMessage, hasRootPackageJson, leadUsageLine, withLiveSteps } from "@/lib/shared";
+import {
+  type AgentModelChoice,
+  type EndingAction,
+  PLAN_MODE,
+  buildPathIndex,
+  buildPlanMessage,
+  creditsFor,
+  diagnoseStuckMessage,
+  hasRootPackageJson,
+  leadUsageLine,
+  stuckFilePath,
+  stuckStepUp,
+  usageView,
+  withLiveSteps,
+} from "@/lib/shared";
 import { font, useColors } from "@/lib/theme";
 
 /** Same title the web gives a new conversation (DEFAULT_CONVERSATION_TITLE). */
@@ -137,6 +152,11 @@ export default function ProjectChat() {
   const uploadImages = useUploadChatImages(projectId);
   const agent = useAgentModel();
   const convex = useConvex();
+  // For a run that ran out of credits: whether it can go on now. The server checks every send.
+  const [openedAt] = useState(() => Date.now());
+  const billingQuery = useMemo(() => ({ mine: { query: api.billingSummary.mine, args: { now: openedAt } } }), [openedAt]);
+  const billing = useQueries(billingQuery).mine;
+  const usage = billing && !(billing instanceof Error) ? usageView(billing as BillingSummary) : undefined;
 
   const [planMode, setPlanMode] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -187,6 +207,7 @@ export default function ProjectChat() {
     images?: string[],
     mode?: MessageMode,
     again?: Pick<NonNullable<ReturnType<typeof retryRequest>>, "elements" | "delivery">,
+    model: AgentModelChoice = agent.model,
   ) => {
     if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
@@ -197,7 +218,7 @@ export default function ProjectChat() {
         {
           conversationId: targetId,
           message: text,
-          model: agent.model,
+          model,
           images,
           mode,
           elements: again?.elements,
@@ -228,6 +249,40 @@ export default function ProjectChat() {
 
   const report = (error: string | undefined) => error && toast.error(error);
   const unreachable = () => toast.error("Couldn't reach Codenaya. Is the server running?");
+  /** For a button under a reply: true once sent. */
+  const sent = (sending: ReturnType<typeof sendMessage>) =>
+    sending.then(
+      (error) => {
+        report(error);
+        return !error;
+      },
+      () => {
+        unreachable();
+        return false;
+      },
+    );
+
+  const platform = { models: agent.catalog.models, defaultModelId: agent.catalog.defaultModelId };
+  const isForgotten = (createdAt: number) =>
+    conversation?.contextStartsAt !== undefined && createdAt < conversation.contextStartsAt;
+  /** Resent as it was, in the reply's mode. */
+  const retry = async (reply: { _id: Id<"messages">; _creationTime: number; mode?: MessageMode }, model?: AgentModelChoice) => {
+    const prompt = retryRequest(messages ?? [], reply._id, isForgotten(reply._creationTime));
+    return prompt ? await sent(sendMessage(prompt.content, prompt.images, reply.mode, prompt, model)) : false;
+  };
+  const act = async (reply: Parameters<typeof retry>[0] & Pick<Doc<"messages">, "runModel">, action: EndingAction) => {
+    if (action.kind === "retry") return retry(reply);
+    if (action.kind === "send") return sent(sendMessage(action.message));
+    if (action.kind === "continue") {
+      const next = continueRequest(messages ?? [], reply._id);
+      if (!next) return false;
+      const model = continueModel(reply, agent, usage, platform);
+      return sent(sendMessage(next.content, next.images, next.mode, next, model));
+    }
+    if (action.kind === "model") composer.current?.pickModel();
+    else router.push("/settings/ai-providers");
+    return false;
+  };
 
   // A dashboard prompt with images: sent here, where images upload to the project.
   // Through the message box, so it is still there if the send fails.
@@ -383,6 +438,10 @@ export default function ProjectChat() {
                   );
                 }
                 const checkpoint = checkpointByMessage.get(item._id);
+                // A bot's chat is read only, as on the web.
+                const canSend = !conversation?.botId;
+                const step = canSend && item.stuck ? stuckStepUp(item.runModel, agent.keys, platform) : undefined;
+                const stuck = item.stuck;
                 return (
                   <AssistantMessage
                     message={item}
@@ -390,12 +449,28 @@ export default function ProjectChat() {
                     lead={Boolean(conversation?.lead)}
                     pathOf={pathOf}
                     onOpenFile={openFile}
-                    onRetry={() => {
-                      // Resent as it was, in the reply's mode.
-                      const prompt = retryRequest(messages ?? [], item._id);
-                      if (!prompt) return;
-                      sendMessage(prompt.content, prompt.images, item.mode, prompt).then(report, unreachable);
-                    }}
+                    onRetry={canSend ? () => void retry(item) : undefined}
+                    credits={creditsFor(item, agent.model, usage, platform)}
+                    forgotten={isForgotten(item._creationTime)}
+                    running={running}
+                    onEnding={canSend ? (action) => act(item, action) : undefined}
+                    stuckRetry={
+                      step && {
+                        ...step,
+                        onRetry: () => {
+                          agent.setModel(step.choice);
+                          return retry(item, step.choice);
+                        },
+                      }
+                    }
+                    onDiagnose={
+                      canSend && stuck
+                        ? () => {
+                            setPlanMode(true);
+                            composer.current?.draft(diagnoseStuckMessage(stuck, stuckFilePath(stuck, pathOf)));
+                          }
+                        : undefined
+                    }
                     onBuildPlan={() => {
                       setPlanMode(false);
                       sendMessage(buildPlanMessage(item.content)).then(report, unreachable);

@@ -10,13 +10,14 @@ import {
 } from "lucide-react";
 
 import type { SectionNavItem } from "@/components/section-nav";
+import { AI_PROVIDERS_SETTINGS_URL, BILLING_SETTINGS_URL } from "@/features/billing/settings-urls";
+
+export { AI_PROVIDERS_SETTINGS_URL, BILLING_SETTINGS_URL };
 
 export const SETTINGS_URL = "/settings";
 export const ACCOUNT_SETTINGS_URL = "/settings/account";
-export const AI_PROVIDERS_SETTINGS_URL = "/settings/ai-providers";
 export const SKILLS_SETTINGS_URL = "/settings/skills";
 export const USAGE_SETTINGS_URL = "/settings/usage";
-export const BILLING_SETTINGS_URL = "/settings/billing";
 export const WORKSPACE_SETTINGS_URL = "/settings/workspace";
 
 

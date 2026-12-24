@@ -148,6 +148,9 @@ export function ModelSheet({ agent, visible, onClose }: { agent: AgentModel; vis
 export type ChatComposerHandle = {
   /** Puts a message in the box and sends it, as if it was typed there. */
   send: (text: string, images: ImagePicker.ImagePickerAsset[]) => Promise<void>;
+  /** Adds text to the box, after what is typed, without sending. */
+  draft: (text: string) => void;
+  pickModel: () => void;
 };
 
 /**
@@ -271,6 +274,8 @@ export function ChatComposer({
       box.change((current) => mergeSavedAndTyped(message, current));
       await submit(message);
     },
+    draft: (added) => box.change((current) => ({ ...current, text: current.text ? `${current.text}\n\n${added}` : added })),
+    pickModel: () => setSheet("model"),
   }));
 
   const insertSkill = (name: string) => {
