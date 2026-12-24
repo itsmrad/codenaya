@@ -28,6 +28,7 @@ import {
   getUnclaimedStorage,
   readBatch,
   releaseBlobs,
+  releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
 import {
@@ -77,6 +78,14 @@ const MAX_PROCESSING_MESSAGES = 20;
 
 /** Most activation events `getActivationEvents` returns; a project makes a few per run. */
 const MAX_ACTIVATION_EVENTS = 200;
+
+/** Refuse writes once the project is gone or being deleted. */
+const assertProjectOpen = async (ctx: QueryCtx, projectId: Id<"projects">) => {
+  const project = await ctx.db.get("projects", projectId);
+  if (!project || project.deletingAt !== undefined) {
+    throw appError("NOT_FOUND", "Project not found");
+  }
+};
 
 export const getConversationById = query({
   args: {
@@ -436,6 +445,7 @@ export const createFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -475,6 +485,7 @@ export const createFiles = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -535,6 +546,7 @@ export const createFolder = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
 
@@ -657,6 +669,20 @@ export const generateUploadUrl = mutation({
   },
 });
 
+/** Deletes an uploaded blob that no row holds yet. A claimed blob is left alone. */
+export const releaseUpload = mutation({
+  args: {
+    internalKey: v.string(),
+    storageId: v.id("_storage"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    await releaseStorageIfUnreferenced(ctx, args.storageId);
+    return null;
+  },
+});
+
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
@@ -667,6 +693,7 @@ export const createBinaryFile = mutation({
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
+    await assertProjectOpen(ctx, args.projectId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 

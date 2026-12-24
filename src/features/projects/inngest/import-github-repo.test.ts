@@ -1,5 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { Header } from "tar";
+import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -85,6 +86,7 @@ describe("importGithubRepo", () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
     vi.stubGlobal("fetch", fetchMock);
     mocks.getUserOauthAccessToken.mockResolvedValue({ data: [] });
+    vi.mocked(convex.query).mockImplementation(async () => ({ _id: "p1", ownerId: "user_1" }));
     // File writes return an id; `system.cleanup` (no name) reports it is done.
     mocks.mutation.mockImplementation(async (_fn, args) =>
       args.name ? `id:${args.name}` : { deleted: 0, done: true }
@@ -417,6 +419,16 @@ describe("importGithubRepo", () => {
 
     expect(created("logo.png")[0][1]).toMatchObject({ storageId: "storage_1" });
     expect(created("logo.png")[0][1]).not.toHaveProperty("content");
+  });
+
+  it("stops after the download when the project is gone, without writing files", async () => {
+    vi.mocked(convex.query).mockImplementation(async (fn) =>
+      getFunctionName(fn).endsWith("getProjectById") ? null : { _id: "p1", ownerId: "user_1" }
+    );
+
+    await expect(runJob()).resolves.toEqual({ success: false, projectId: "p1" });
+    expect(created("README.md")).toEqual([]);
+    expect(mocks.mutation.mock.calls.some(([, args]) => args.files || args.name)).toBe(false);
   });
 
   it("clears the previous import in batches before writing", async () => {

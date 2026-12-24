@@ -143,6 +143,9 @@ export const importGithubRepo = inngest.createFunction(
       // and the first write can still race.
       if (await dispatchMarkedFailed()) return null;
 
+      const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+      if (!project || project.deletingAt !== undefined) return null;
+
       const folderIdMap: Record<string, Id<"files">> = {};
 
       for (const { path, name, parentPath } of planFolderCreation(folders, files.map((file) => file.path))) {
@@ -180,13 +183,18 @@ export const importGithubRepo = inngest.createFunction(
             skipped.push(file.path);
             continue;
           }
-          await convex.mutation(api.system.createBinaryFile, {
-            internalKey,
-            projectId,
-            name,
-            storageId,
-            parentId,
-          });
+          try {
+            await convex.mutation(api.system.createBinaryFile, {
+              internalKey,
+              projectId,
+              name,
+              storageId,
+              parentId,
+            });
+          } catch (error) {
+            await convex.mutation(api.system.releaseUpload, { internalKey, storageId }).catch(() => {});
+            throw error;
+          }
         } else if (Buffer.byteLength(text) > MAX_TEXT_FILE_BYTES) {
           skipped.push(file.path);
         } else {
