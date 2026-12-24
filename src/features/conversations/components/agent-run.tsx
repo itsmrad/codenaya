@@ -134,7 +134,7 @@ const Targets = ({
 };
 
 /** A quiet line of finished work that unfolds. */
-const STEP_LINE = "flex min-h-6.5 max-w-full items-center gap-1.5 rounded-sm text-left text-[13.5px] text-muted-foreground max-md:min-h-9";
+const STEP_LINE = "flex min-h-6.5 max-w-full items-center gap-1.5 rounded-sm text-left text-[13.5px] text-muted-foreground max-md:min-h-11";
 const STEP_BUTTON = cn(STEP_LINE, "group/step w-full outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none");
 const STEP_CHEVRON = "size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none";
 
@@ -402,7 +402,7 @@ const ChangedFiles = ({
           <button
             type="button"
             onClick={onReview}
-            className="group/review inline-flex items-baseline gap-1.75 rounded-sm font-medium text-brand-text outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group/review relative inline-flex items-baseline gap-1.75 rounded-sm font-medium text-brand-text outline-none after:absolute after:inset-x-0 after:-top-2 after:-bottom-4.25 focus-visible:ring-2 focus-visible:ring-ring md:after:hidden"
           >
             <span className="group-hover/review:underline">Review changes</span>{" "}
             {delta && <span className="font-mono text-xs tabular-nums">+{delta.additions} −{delta.deletions}</span>}
@@ -583,7 +583,7 @@ export const AgentRun = ({
           className={cn(
             "group/run relative flex min-h-6.25 min-w-0 items-baseline gap-1.75 rounded-sm text-left text-sm/[25px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
             // A finger needs more than the line is high.
-            "after:absolute after:inset-x-0 after:-inset-y-2 md:after:hidden",
+            "after:absolute after:inset-x-0 after:-inset-y-2.5 md:after:hidden",
             live && "flex-1 text-brand-text",
           )}
         >
@@ -658,7 +658,8 @@ export const AgentRun = ({
           role="status"
           className={cn(
             hint
-              ? "order-1 mt-1 text-[13px]/5 text-muted-foreground animate-in fade-in-0 duration-300 motion-reduce:animate-none"
+              // transition-none: it fades in at its place, and does not slide there from sr-only.
+              ? "order-1 mt-1 text-[13px]/5 text-muted-foreground transition-none animate-in fade-in-0 duration-300 motion-reduce:animate-none"
               : "sr-only",
           )}
         >
