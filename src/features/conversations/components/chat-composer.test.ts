@@ -185,7 +185,8 @@ describe("the marks behind the text", () => {
     expect(box.value).toBe(text);
     // One piece of text: cut in elements, its letters would stand elsewhere than in the box.
     expect(layer()!.firstChild!.childNodes).toHaveLength(1);
-    expect(layer()!.textContent).toBe(text);
+    // One more line end, so an empty last line has its height.
+    expect(layer()!.textContent).toBe(`${text}\n`);
     expect(marked("composer-code")).toEqual(["`App`"]);
     expect(marked("composer-bold")).toEqual(["-", "**bigger**"]);
     expect(layer()!.getAttribute("aria-hidden")).toBe("true");
@@ -194,14 +195,14 @@ describe("the marks behind the text", () => {
     expect(marks.size).toBe(0);
   });
 
-  it("move with the text, and are as wide as it without its scrollbar", async () => {
+  it("scroll with the text, and are as wide as it without its scrollbar", async () => {
     Object.defineProperty(textarea(), "offsetWidth", { value: 336 });
     Object.defineProperty(textarea(), "clientWidth", { value: 321 });
     await type("- one\n- two");
     expect(layer()!.style.right).toBe("15px");
     textarea().scrollTop = 40;
     textarea().dispatchEvent(new Event("scroll"));
-    expect((layer()!.firstChild as HTMLElement).style.transform).toBe("translateY(-40px)");
+    expect(layer()!.scrollTop).toBe(40);
   });
 
   it("leave Enter and the @ menu as they are", async () => {
