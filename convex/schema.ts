@@ -938,6 +938,8 @@ export default defineSchema({
     // Unset on rows created before ADR 0013's per-owner limit.
     ownerId: v.optional(v.string()),
     platform: v.optional(v.boolean()),
+    // The owner stopped this task alone (`agentTasks.stopTask`); its status is "error".
+    stoppedByUser: v.optional(v.boolean()),
   }))
     .index("by_message", ["messageId"])
     .index("by_message_and_taskId", ["messageId", "taskId"])
