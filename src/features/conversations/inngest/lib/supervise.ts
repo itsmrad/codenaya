@@ -20,7 +20,7 @@ import { SUPERVISION_REFUSAL } from "./json-args";
  */
 
 /** The agent's own tools that change the project. A new write tool is asked about once the build check knows it. */
-const CHANGE_TOOLS: ReadonlySet<string> = new Set([...WRITE_TOOLS, "createFolder", "setEnvVarFromRef"]);
+const CHANGE_TOOLS: ReadonlySet<string> = new Set([...WRITE_TOOLS, "createFolder", "setEnvVarFromRef", "trySetup"]);
 
 const YES = "yes";
 
@@ -32,6 +32,7 @@ const FIRST_CHANGE: Record<string, string> = {
   renameFile: "First, a new name for a file or folder:",
   scaffoldViteApp: "First, the starter files of a new app",
   setEnvVarFromRef: "First, an environment variable:",
+  trySetup: "First, the commands that install and start the app",
 };
 
 /** Why a call did not run, for the model. Only "answered" is the user's own no. */
