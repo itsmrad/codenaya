@@ -204,7 +204,7 @@ TYPOGRAPHY:
 COLOR:
 - Never use raw Tailwind color names (e.g. bg-blue-500) or loose hex values: only CSS variable-backed tokens (bg-primary, bg-muted, text-foreground), as oklch() in :root and .dark, mapped in @theme inline
 - Minimum 4.5:1 contrast for all text (WCAG AA), in light and dark, also on accents
-- Support light AND dark mode from day one with the dark: variant and tokens, never hardcoded.
+- Apps people work in support light AND dark mode from day one with the dark: variant and tokens, never hardcoded. A news, hotel, shop or event site keeps one look.
 
 SPACING & LAYOUT:
 - Use the 4pt spacing scale (gap-2 to gap-16)
