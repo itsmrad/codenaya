@@ -12,7 +12,7 @@ export const quietPage: DesignKit = {
   fonts: { heading: ["Newsreader", [400, 500]], text: ["Hanken Grotesk", [400, 500, 600]] },
   radius: "0.625rem",
   rules: [
-    "Page: h-dvh, a 290px list on bg-card that hides by a full row at its very bottom, then the page. On phones the list slides over. No toolbar full of buttons: a word count, Focus and the theme button.",
+    "Page: h-dvh, a 290px list on bg-card that hides by a full row at its very bottom, then the page. On phones the list starts closed as one round-cornered button at the bottom left and lies over the page when open. No toolbar full of buttons: a word count, Focus and the theme button.",
     "The text column is at most 640px, 21px font-display leading-[1.58]; the title clamp(38px,4.2vw,58px) font-normal. Controls and notes are the sans at 16px.",
     "Title, text and notes are edited in place and get no box and no ring on focus: the caret, and for the title a thin line in field-1.",
     "The highlighter colour is the only colour: marked words, the line beside their note, the pressed Focus button.",
@@ -23,14 +23,14 @@ export const quietPage: DesignKit = {
   code: `// src/components/page-list.tsx
 type Page = { id: string; title: string; text: string; when: string; notes: { id: string; words: string; note: string }[] };
 export function PageList({ pages, picked, onPick, onNew }: { pages: Page[]; picked: string; onPick: (id: string) => void; onNew: () => void }) {
-  const [open, setOpen] = useState(() => localStorage.getItem("pages") !== "closed");
+  const [open, setOpen] = useState(() => innerWidth >= 768 && localStorage.getItem("pages") !== "closed");
   useEffect(() => localStorage.setItem("pages", open ? "open" : "closed"), [open]);
   const row = "flex h-11 w-full shrink-0 items-center gap-3 rounded-[10px] px-3 font-semibold whitespace-nowrap hover:bg-secondary";
   return (
-    <aside className={cn("flex min-h-0 shrink-0 flex-col bg-card p-3", open ? "w-[290px]" : "w-[68px]")}>
-      <button onClick={onNew} className={row}><Plus className="size-5 shrink-0" /><span className={open ? "" : "sr-only"}>New page</span></button>
-      <nav aria-label="Pages" className={cn("mt-2.5 flex-1 overflow-y-auto", !open && "invisible")}>
-        {pages.map(({ id, title, when }) => <button key={id} aria-current={id === picked} onClick={() => onPick(id)} className="mb-0.5 block w-full rounded-[10px] px-3 py-2.5 text-left hover:bg-secondary aria-[current=true]:bg-background"><b className="block truncate font-display text-[19px] leading-tight font-medium">{title || "No title yet"}</b><span className="text-[15px] text-muted-foreground">{when}</span></button>)}
+    <aside className={cn("flex min-h-0 shrink-0 flex-col bg-card max-md:fixed max-md:z-20", open ? "w-[290px] p-3 max-md:inset-y-0 max-md:left-0" : "p-1 max-md:bottom-3 max-md:left-3 max-md:rounded-[14px] md:w-[68px] md:p-3")}>
+      <button onClick={onNew} className={cn(row, !open && "max-md:hidden")}><Plus className="size-5 shrink-0" /><span className={open ? "" : "sr-only"}>New page</span></button>
+      <nav aria-label="Pages" className={cn("mt-2.5 flex-1 overflow-y-auto", !open && "invisible max-md:hidden")}>
+        {pages.map(({ id, title, when }) => <button key={id} aria-current={id === picked} onClick={() => { onPick(id); if (innerWidth < 768) setOpen(false); }} className="mb-0.5 block w-full rounded-[10px] px-3 py-2.5 text-left hover:bg-secondary aria-[current=true]:bg-background"><b className="block truncate font-display text-[19px] leading-tight font-medium">{title || "No title yet"}</b><span className="text-[15px] text-muted-foreground">{when}</span></button>)}
       </nav>
       <button onClick={() => setOpen(!open)} aria-expanded={open} className={row}><PanelLeft className="size-5 shrink-0" /><span className={open ? "" : "sr-only"}>{open ? "Hide the list" : "Show the list"}</span></button>
     </aside>

@@ -42,10 +42,10 @@ export function BookingBoard({ places, hours, taken, picked, onPick }: { places:
       <div className="flex pl-[150px] max-md:hidden">{hours.map((hour) => <span key={hour} className="min-w-0 flex-1 pb-2.5 text-center text-[17px] font-semibold">{hour}</span>)}</div>
       {places.map(({ id: place, name, about }) => (
         <div key={place} className={cn("items-center md:mb-3 md:flex", place === shown ? "block" : "hidden")}>
-          <h2 className="w-[150px] shrink-0 text-[23px] leading-tight font-semibold tracking-tight max-md:sr-only">{name}<small className="block text-base font-medium tracking-normal">{about}</small></h2>
+          <h2 className="w-[150px] shrink-0 pr-4 text-[23px] leading-tight font-semibold tracking-tight max-md:sr-only">{name}<small className="block text-base font-medium tracking-normal">{about}</small></h2>
           <div className="relative grid min-w-0 flex-1 grid-cols-2 overflow-hidden rounded-[18px] border-3 border-foreground md:flex md:h-[104px]">
-            <svg viewBox="0 0 1000 104" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 size-full fill-none stroke-foreground/80 max-md:hidden" strokeWidth="3">
-              {/* DRAW HERE: at most 6 straight lines or outlines of this very place seen from above, vectorEffect="non-scaling-stroke" on each */}
+            <svg viewBox="0 0 1000 104" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 size-full fill-none stroke-foreground/35 max-md:hidden" strokeWidth="3">
+              {/* DRAW HERE the lines of this place seen from above: at most 4, straight, each from one edge to the other (a net, a centre line), vectorEffect="non-scaling-stroke" on each; no loose shapes, the round marks lie on top. No such lines there: remove the svg */}
             </svg>
             {hours.map((hour) => {
               const who = taken[place + " " + hour], on = picked?.place === place && picked.hour === hour;

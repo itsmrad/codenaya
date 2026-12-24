@@ -28,7 +28,7 @@ export const SIGN = "[clip-path:polygon(0_0,calc(100%-20px)_0,100%_50%,calc(100%
 export function FeedHeader({ name, action, onAction }: { name: string; action: string; onAction: () => void }) {
   return (
     <header className="sticky top-0 z-10 flex items-center justify-between gap-4 bg-background px-5 py-3.5 md:px-10">
-      <span className="truncate font-display text-[27px] font-bold uppercase">{name}</span>
+      <span className="min-w-0 font-display text-[22px] leading-none font-bold uppercase md:text-[27px]">{name}</span>
       <button onClick={onAction} className={cn(SIGN, "h-[46px] pr-9 pl-[18px] whitespace-nowrap transition-all hover:pr-11")}>{action}</button>
     </header>
   );
