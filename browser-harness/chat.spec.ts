@@ -213,29 +213,33 @@ test("attach a picture and a file", async ({ app }) => {
   await app.look("attached");
 });
 
-test("attached files of a waiting message, and of one that runs again", async ({ app }) => {
+const attached = ["README.md", "notes-with-a-rather-long-name-for-a-small-screen.md"]
+  .map((fileName) => contextText({ id: fileName, fileName, content: README, startLine: 1, endLine: 1, document: true })).join("\n\n");
+
+test("attached files of a request that runs again", async ({ app }) => {
   const { page } = app;
-  const file = (name: string) => contextText({ id: name, fileName: name, content: README, startLine: 1, endLine: 1, document: true });
-  const attached = `${file("README.md")}\n\n${file("notes-with-a-rather-long-name-for-a-small-screen.md")}`;
   await app.message("user", `${attached}\n\nUse these files for the text of the page`);
-  const reply = await app.message("assistant", "Done.");
+  await app.message("assistant", "Done.");
   await app.open();
   await page.getByRole("button", { name: "Edit and run again" }).click();
   const request = page.getByRole("textbox", { name: "Your request" });
   await expect(request).toHaveValue("Use these files for the text of the page");
   await app.look("rerun-files");
+  // A long file name is cut, and doesn't widen the dialog.
+  expect(await page.getByRole("dialog").evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth)).toBeLessThanOrEqual(0);
   await request.fill("Use the first");
   await page.getByRole("button", { name: "Run again", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(app.posts.find(({ path }) => path === "/api/messages")?.body).toMatchObject({ message: `${attached}\n\nUse the first` });
+});
 
-  await app.t.run(async (ctx) => {
-    await ctx.db.patch("messages", reply, { status: "processing", runModel: MODEL });
-    await ctx.db.insert("queuedMessages", {
-      projectId: app.projectId, conversationId: app.chatId, content: `${attached}\n\nUse these files next`, position: 1, version: 0,
-    });
-  });
-  await page.reload();
+test("attached files of a waiting message", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Build the page");
+  await app.message("assistant", "", { status: "processing", runModel: MODEL });
+  await app.t.run((ctx) => ctx.db.insert("queuedMessages", {
+    projectId: app.projectId, conversationId: app.chatId, content: `${attached}\n\nUse these files next`, position: 1, version: 0,
+  }));
   await app.open();
   const waiting = page.getByRole("region", { name: "Waiting messages" });
   await expect(waiting.getByText("Use these files next")).toBeVisible();
