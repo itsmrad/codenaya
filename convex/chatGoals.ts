@@ -154,7 +154,8 @@ export const latest = query({
   handler: async (ctx, { conversationId }) => {
     const identity = await verifyAuth(ctx);
     const conversation = await ctx.db.get("conversations", conversationId);
-    if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
+    // Deleted, maybe while another tab shows it.
+    if (!conversation) return null;
     await getOwnedProject(ctx, conversation.projectId, identity.subject);
     const goal = await ctx.db
       .query("chatGoals")

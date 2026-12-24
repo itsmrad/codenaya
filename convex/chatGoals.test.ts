@@ -539,6 +539,8 @@ describe("deleting the chat", () => {
     await remove();
     expect(await waiting()).toEqual([]);
     expect((await goals()).map(({ status }) => status)).toEqual(["stopped"]);
+    // Another tab can still show the chat.
+    expect(await owner().query(api.chatGoals.latest, { conversationId: chatId })).toBeNull();
     await startGoal({ conversationId: otherChatId });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await goals()).toMatchObject([{ conversationId: otherChatId, status: "active" }]);

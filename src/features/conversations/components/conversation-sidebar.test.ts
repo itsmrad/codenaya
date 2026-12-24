@@ -1453,7 +1453,7 @@ describe("the waiting messages", () => {
 describe("a goal", () => {
   const goal: ChatGoal = {
     _id: "g1" as Id<"chatGoals">, text: "Every page has a footer", status: "active", round: 2, maxRounds: 5,
-    creditsUsed: 7, maxCredits: 20, ownKey: false, updatedAt: 1_000,
+    creditsUsed: 7, maxCredits: 20, ownKey: false, updatedAt: 1_000, endReason: undefined,
   };
   const ENTRY = "Work until a goal is reached";
   const row = () => host.querySelector('section[aria-label="Goal"]');
