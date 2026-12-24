@@ -1,12 +1,15 @@
 import { RequestError } from "octokit";
 import { NextResponse } from "next/server";
 
-import type { GithubSync } from "./github-pull-request";
 import { visibleText } from "../utils/github-files";
 import { githubNotLinkedResponse } from "./github-token";
+import { userMessage } from "./user-error";
+
+/** What a message names. */
+type Linked = { repo: string; branch?: string };
 
 /** A GitHub API failure as a message for the user, or null for anything else. */
-export function githubFailure(error: unknown, sync: GithubSync) {
+export function githubFailure(error: unknown, { repo, branch }: Linked) {
   if (!(error instanceof RequestError)) return null;
   const rateLimited =
     error.status === 429 ||
@@ -26,12 +29,18 @@ export function githubFailure(error: unknown, sync: GithubSync) {
   if (error.status === 403 || error.status === 404) {
     return NextResponse.json(
       {
-        error: `Couldn't read ${sync.repo} (${sync.branch}) on GitHub. It may have been renamed or deleted, or your account lost access.`,
+        error: `Couldn't read ${repo}${branch ? ` (${branch})` : ""} on GitHub. It may have been renamed or deleted, or your account lost access.`,
       },
       { status: error.status }
     );
   }
   return null;
+}
+
+/** Our own refusal, written for the user, or else GitHub's. */
+export function refusalResponse(error: unknown, sync: Linked) {
+  const message = error instanceof Error ? userMessage(error) : undefined;
+  return message ? NextResponse.json({ error: message }, { status: 409 }) : githubRefusal(error, sync);
 }
 
 /** What a GraphQL call throws when GitHub answers with errors. octokit doesn't export its class. */
@@ -48,7 +57,7 @@ const reason = (message: string) =>
  * Any refusal by GitHub as an answer for the user, with GitHub's reason when it
  * understood the request and said no. Rethrows what did not come from GitHub.
  */
-export function githubRefusal(error: unknown, sync: GithubSync) {
+export function githubRefusal(error: unknown, sync: Linked) {
   const answer = (message: string, status: number) => NextResponse.json({ error: message }, { status });
   const forbidden = `GitHub didn't allow this on ${sync.repo}. Check that your account may do it, or reconnect GitHub in your account settings.`;
 

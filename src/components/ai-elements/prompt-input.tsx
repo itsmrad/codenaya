@@ -93,8 +93,14 @@ import {
 // Provider Context & Types
 // ============================================================================
 
+export type PromptInputFile = FileUIPart & {
+  id: string;
+  /** Still to be made sendable (see `prepareFile`): it has no `url` yet and can't be submitted. */
+  prepare?: () => Promise<File>;
+};
+
 export type AttachmentsContext = {
-  files: (FileUIPart & { id: string })[];
+  files: PromptInputFile[];
   add: (files: File[] | FileList) => void;
   remove: (id: string) => void;
   clear: () => void;
@@ -464,9 +470,17 @@ export type PromptInputProps = Omit<
   // Minimal constraints
   maxFiles?: number;
   maxFileSize?: number; // bytes
+  /**
+   * Null when a file can go as it is, or the work that makes it sendable. That
+   * runs one file at a time and may throw to refuse it; `maxFileSize` is then
+   * its concern. Ignored inside a PromptInputProvider, like the limits above.
+   */
+  prepareFile?: (file: File) => (() => Promise<File>) | null;
   onError?: (err: {
-    code: "max_files" | "max_file_size" | "accept";
+    code: "max_files" | "max_file_size" | "accept" | "prepare";
     message: string;
+    /** The files it is about; for max_files, the ones left out. */
+    files: Pick<File, "name" | "type">[];
   }) => void;
   onSubmit: (
     message: PromptInputMessage,
@@ -482,6 +496,7 @@ export const PromptInput = ({
   syncHiddenInput,
   maxFiles,
   maxFileSize,
+  prepareFile,
   onError,
   onSubmit,
   children,
@@ -497,7 +512,7 @@ export const PromptInput = ({
   const submitting = useRef(false);
 
   // ----- Local attachments (only used when no provider)
-  const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
+  const [items, setItems] = useState<PromptInputFile[]>([]);
   const files = usingProvider ? controller.attachments.files : items;
 
   // Keep a ref to files for cleanup on unmount (avoids stale closure)
@@ -524,6 +539,10 @@ export const PromptInput = ({
           const prefix = pattern.slice(0, -1); // e.g: image/* -> image/
           return f.type.startsWith(prefix);
         }
+        // A browser that doesn't know a format reports no type for it.
+        if (pattern.startsWith(".")) {
+          return f.name.toLowerCase().endsWith(pattern.toLowerCase());
+        }
         return f.type === pattern;
       });
     },
@@ -534,23 +553,24 @@ export const PromptInput = ({
     (fileList: File[] | FileList) => {
       const incoming = Array.from(fileList);
       const accepted = incoming.filter((f) => matchesAccept(f));
-      if (incoming.length && accepted.length === 0) {
+      if (accepted.length < incoming.length) {
         onError?.({
           code: "accept",
-          message: "No files match the accepted types.",
+          message: "Some files don't match the accepted types.",
+          files: incoming.filter((f) => !accepted.includes(f)),
         });
-        return;
       }
-      const withinSize = (f: File) =>
-        maxFileSize ? f.size <= maxFileSize : true;
-      const sized = accepted.filter(withinSize);
-      if (accepted.length > 0 && sized.length === 0) {
+      const sized = accepted.filter(
+        (f) => !maxFileSize || f.size <= maxFileSize || prepareFile?.(f)
+      );
+      if (sized.length < accepted.length) {
         onError?.({
           code: "max_file_size",
-          message: "All files exceed the maximum size.",
+          message: "Some files exceed the maximum size.",
+          files: accepted.filter((f) => !sized.includes(f)),
         });
-        return;
       }
+      if (sized.length === 0) return;
 
       setItems((prev) => {
         const capacity =
@@ -563,23 +583,62 @@ export const PromptInput = ({
           onError?.({
             code: "max_files",
             message: "Too many files. Some were not added.",
+            files: sized.slice(capacity),
           });
         }
-        const next: (FileUIPart & { id: string })[] = [];
+        const next: PromptInputFile[] = [];
         for (const file of capped) {
+          const prepare = prepareFile?.(file) ?? undefined;
           next.push({
             id: nanoid(),
             type: "file",
-            url: URL.createObjectURL(file),
+            url: prepare ? "" : URL.createObjectURL(file),
             mediaType: file.type,
             filename: file.name,
+            prepare,
           });
         }
         return prev.concat(next);
       });
     },
-    [matchesAccept, maxFiles, maxFileSize, onError]
+    [matchesAccept, maxFiles, maxFileSize, prepareFile, onError]
   );
+
+  // One at a time: a decoded phone photo is large. Removing the file, clearing
+  // or leaving ends this effect, so what arrives after that is dropped.
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+  const preparing = items.find((item) => item.prepare);
+  useEffect(() => {
+    if (!preparing?.prepare) return;
+    const { id, prepare } = preparing;
+    let wanted = true;
+    prepare().then(
+      (file) => {
+        if (!wanted) return;
+        const url = URL.createObjectURL(file);
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? { ...item, url, mediaType: file.type, prepare: undefined }
+              : item
+          )
+        );
+      },
+      () => {
+        if (!wanted) return;
+        setItems((prev) => prev.filter((item) => item.id !== id));
+        onErrorRef.current?.({
+          code: "prepare",
+          message: "A file could not be prepared.",
+          files: [{ name: preparing.filename ?? "", type: preparing.mediaType }],
+        });
+      }
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [preparing]);
 
   const removeLocal = useCallback(
     (id: string) =>
@@ -730,7 +789,7 @@ export const PromptInput = ({
   const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
     // Images are read asynchronously: a second Enter must not start another send.
-    if (submitting.current) return;
+    if (submitting.current || files.some((file) => file.prepare)) return;
     submitting.current = true;
 
     const form = event.currentTarget;

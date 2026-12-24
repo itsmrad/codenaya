@@ -1,28 +1,18 @@
-import { type ComponentProps, useEffect, useState, useSyncExternalStore } from "react";
+import type { ComponentProps } from "react";
 
 import { Button } from "@/components/ui/button";
-import { useUpdateFile } from "@/features/projects/hooks/use-files";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { EditorSession } from "../editor-session";
+import type { EditorSession } from "../editor-session";
+import { useEditorSession } from "../hooks/use-editor-session";
 import { CodeEditor } from "./code-editor";
 
-export const FileEditor = ({ file, sessions, onComment }: {
+export const FileEditor = ({ file, sessions, onComment, onView }: {
   file: { _id: Id<"files">; name: string; content?: string };
   sessions: Map<Id<"files">, EditorSession>;
   onComment?: ComponentProps<typeof CodeEditor>["onComment"];
+  onView?: ComponentProps<typeof CodeEditor>["onView"];
 }) => {
-  const updateFile = useUpdateFile();
-  const [session] = useState(() => {
-    let draft = sessions.get(file._id);
-    if (!draft) {
-      draft = new EditorSession(file.content ?? "", (content, expectedContent) =>
-        updateFile({ id: file._id, content, expectedContent }));
-      sessions.set(file._id, draft);
-    }
-    return draft;
-  });
-  const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
-  useEffect(() => { session.receive(file.content ?? ""); }, [session, file.content]);
+  const { session, state } = useEditorSession(file, sessions);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -40,7 +30,7 @@ export const FileEditor = ({ file, sessions, onComment }: {
         </div>
       )}
       <div className="min-h-0 flex-1">
-        <CodeEditor fileName={file.name} initialValue={state.content} onChange={(content, previous) => session.edit(content, previous)} onComment={onComment} />
+        <CodeEditor fileName={file.name} initialValue={state.content} onChange={(content, previous) => session.edit(content, previous)} onComment={onComment} onView={onView} />
       </div>
     </div>
   );

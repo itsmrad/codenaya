@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { convex } from "@/lib/convex-client";
-import {
-  DISPATCH_FAILED_ERROR,
-  dispatchProcessMessageOrFail,
-  markMessageCancelled,
-} from "@/lib/message-processor";
+import { DISPATCH_FAILED_ERROR, dispatchProcessMessageOrFail } from "@/lib/message-processor";
 import { classifyRun } from "@/features/ai-providers/auto-route";
 import {
   type ModelChoiceInput,
@@ -13,7 +9,7 @@ import {
   requireModelChoice,
   takePromoRun,
 } from "@/features/ai-providers/server/resolve-run-model";
-import { stopBotRunsForUserMessage } from "@/features/bots/server/stop-bot-runs";
+
 import { detectCredential } from "@/features/integrations/credential-guard";
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { STREAM_REDACTION_PLACEHOLDER, redact } from "@/features/integrations/server/env/stream-redactor";
@@ -59,8 +55,8 @@ const redactFixPrompt = async (message: string, internalKey: string, projectId: 
 /**
  * Sends a person's message: POST /api/messages, and a waiting message's turn
  * (ADR 0020). Every check runs each time, so a message that waited is judged by
- * what holds when it starts. While a person's run is going in the project the
- * message waits for its end; nothing here ever cancels that run.
+ * what holds when it starts. While a run is going in the project, a person's or
+ * a bot's, the message waits for its end; nothing here ever cancels that run.
  *
  * `userId` is the signed-in user or the project's owner, never from a body.
  */
@@ -174,7 +170,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       ...started,
     });
 
-  // Before anything is taken or stopped for a run: this message may only have to wait.
+  // Before anything is taken for a run: this message may only have to wait.
   const waits = notStarted(await send());
   if (waits) {
     return waits;
@@ -193,22 +189,14 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
 
   // A send that fails before its agent run starts gives its promo run back.
   try {
-    await stopBotRunsForUserMessage({ internalKey, projectId });
-
     const sent = await send({ runModel });
     if (sent.state !== "started") {
-      // Another tab's message got there first.
+      // Another tab's message or a bot got there first.
       await promoRun.refund();
       return notStarted(sent) ?? queueChanged();
     }
     const { messageId } = sent;
 
-    // Again: a bot may have started since the first stop. From here on none can, because the
-    // project has a processing message. If this fails, the send must not run beside that bot.
-    await stopBotRunsForUserMessage({ internalKey, projectId }).catch(async (error: unknown) => {
-      await markMessageCancelled({ internalKey, messageId });
-      throw error;
-    });
 
     const dispatch = await dispatchProcessMessageOrFail({
       internalKey,

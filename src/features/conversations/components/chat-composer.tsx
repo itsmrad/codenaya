@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,6 +11,7 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
+  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import {
   Tooltip,
@@ -24,9 +25,10 @@ import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
-import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
+import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
 import type { Delivery } from "../message-queue";
+import { CHAT_IMAGE_ACCEPT, prepareChatImage, refusedImagesMessage } from "../prepare-chat-image";
 import {
   adoptNewChatDraft,
   chatDraftKey,
@@ -46,6 +48,7 @@ import {
 import { ComposerTray } from "./composer-tray";
 import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
+import { FileMentionMenu, useFileMentionMenu } from "./file-mention-menu";
 import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
 
 interface ChatComposerProps {
@@ -86,7 +89,9 @@ export const ChatComposer = (props: ChatComposerProps) => {
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
   const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const slashMenu = useSkillSlashMenu(projectId, draft.text, setText);
+  const fileMenu = useFileMentionMenu(projectId, draft.text, setText, textareaRef);
   const keyboardInset = useKeyboardInset();
 
   // Whatever was written before the first conversation existed belongs to it. That covers the
@@ -109,29 +114,25 @@ export const ChatComposer = (props: ChatComposerProps) => {
       {notices}
       <ComposerTray>{children}</ComposerTray>
       <div className="relative">
-        {slashMenu.open && (
-          <SkillSlashMenu
-            items={slashMenu.items}
-            activeName={slashMenu.activeName}
-            onActiveChange={slashMenu.setActive}
-            onSelect={slashMenu.select}
-          />
-        )}
+        {slashMenu.open && <SkillSlashMenu menu={slashMenu} />}
+        {fileMenu.open && <FileMentionMenu menu={fileMenu} />}
+        <span aria-live="polite" className="sr-only">{slashMenu.announcement || fileMenu.announcement}</span>
         <PromptInput
           onSubmit={props.onSubmit}
-          accept={CHAT_IMAGE_TYPES.join(",")}
+          accept={CHAT_IMAGE_ACCEPT}
           multiple
           maxFiles={MAX_CHAT_IMAGES}
           maxFileSize={MAX_CHAT_IMAGE_BYTES}
-          onError={({ code }) =>
+          prepareFile={prepareChatImage}
+          onError={({ code, files }) =>
             toast.error(
               code === "max_files"
                 ? `Attach up to ${MAX_CHAT_IMAGES} images per message.`
-                : `Images must be PNG, JPEG, WebP or GIF, up to ${MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB.`,
+                : refusedImagesMessage(code, files),
             )
           }
         >
-          <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} slashMenu={slashMenu} />
+          <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} textareaRef={textareaRef} slashMenu={slashMenu} fileMenu={fileMenu} />
         </PromptInput>
       </div>
     </div>
@@ -156,15 +157,18 @@ const ComposerBox = ({
   draftKey,
   draft,
   setText,
+  textareaRef,
   slashMenu,
+  fileMenu,
 }: ChatComposerProps & {
   draftKey: string;
   draft: ReturnType<typeof useChatDraft>;
   setText: (text: string) => void;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
   slashMenu: ReturnType<typeof useSkillSlashMenu>;
+  fileMenu: ReturnType<typeof useFileMentionMenu>;
 }) => {
   const { text, contexts, elements } = draft;
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const enhancer = useEnhancePrompt(text, setText);
   const imageCount = useDraftImageCount(
     draftKey,
@@ -177,14 +181,18 @@ const ComposerBox = ({
     if (!textarea || CSS.supports("field-sizing", "content")) return;
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [text]);
+  }, [text, textareaRef]);
 
   const steers = running && delivery === "steer";
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
+  const preparing = usePromptInputAttachments().files.some((file) => file.prepare);
 
   return (
     <>
       <PromptInputBody>
+        <span role="status" className="sr-only">
+          {imageCount > 0 && (preparing ? "Preparing pictures" : `${imageCount} ${imageCount === 1 ? "picture" : "pictures"} attached`)}
+        </span>
         <ComposerChips draftKey={draftKey} draft={draft} />
         <ComposerImageNotes
           draftKey={draftKey}
@@ -202,7 +210,11 @@ const ComposerBox = ({
           placeholder="Describe a change or ask a question…"
           // 16 px where a finger taps it: iOS zooms the page into anything smaller.
           className="min-h-15.5 px-4 pt-3.25 pb-1 text-base/6 max-md:max-h-36 max-md:min-h-10.5 md:text-[15px]/6 pointer-coarse:text-base/6"
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            fileMenu.onType(event);
+          }}
+          onSelect={fileMenu.onSelectionChange}
           onKeyDown={(event) => {
             // Send stays disabled until the POST finishes; Enter should still say why.
             if (
@@ -210,6 +222,7 @@ const ComposerBox = ({
               !event.shiftKey &&
               sending &&
               !slashMenu.open &&
+              !fileMenu.open &&
               !event.nativeEvent.isComposing
             ) {
               event.preventDefault();
@@ -225,6 +238,7 @@ const ComposerBox = ({
               return;
             }
             slashMenu.onKeyDown(event);
+            fileMenu.onKeyDown(event);
           }}
           value={text}
           disabled={enhancer.isEnhancing}
@@ -251,7 +265,7 @@ const ComposerBox = ({
                   size="sm"
                   variant={running ? "ghost" : "default"}
                   disabled={
-                    enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                    enhancer.isEnhancing || sending || preparing || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                   }
                   aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
                   className={cn(

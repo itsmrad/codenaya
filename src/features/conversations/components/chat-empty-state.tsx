@@ -1,17 +1,22 @@
 import type { ReactNode } from "react";
 import { ArrowUpRightIcon } from "lucide-react";
+import { FaGithub } from "react-icons/fa";
+
+import { Button } from "@/components/ui/button";
 
 import type { ChatStarters } from "../chat-starters";
 
 interface ChatEmptyStateProps {
   starters: ChatStarters;
   onSelect: (prompt: string) => void;
+  /** Opens the list of GitHub issues. Not offered in a project without files. */
+  onStartFromTask?: () => void;
   /** Shown above the intro, e.g. an instant template's "Make it mine" card (#362). */
   children?: ReactNode;
 }
 
 /** Start of a new conversation: the question, and prompts to send in one click. */
-export const ChatEmptyState = ({ starters, onSelect, children }: ChatEmptyStateProps) => (
+export const ChatEmptyState = ({ starters, onSelect, onStartFromTask, children }: ChatEmptyStateProps) => (
   <div className="flex flex-1 flex-col overflow-y-auto px-4 pt-6 pb-3.5">
     {/* Stands on the message box; an auto margin, so a short panel can still scroll to the top. */}
     <div className="mt-auto">{children}</div>
@@ -38,5 +43,11 @@ export const ChatEmptyState = ({ starters, onSelect, children }: ChatEmptyStateP
         </li>
       ))}
     </ul>
+    {onStartFromTask && (
+      <Button variant="outline" size="sm" className="mt-3 self-start pointer-coarse:h-11" onClick={onStartFromTask}>
+        <FaGithub aria-hidden />
+        Start from a GitHub issue
+      </Button>
+    )}
   </div>
 );

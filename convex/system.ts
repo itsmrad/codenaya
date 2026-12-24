@@ -19,7 +19,8 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
-import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
+import { QUEUE_PAUSES, pauseQueue } from "./messageQueue";
+import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -49,7 +50,7 @@ import {
   withoutContent,
   writeFileContent,
 } from "./fileContents";
-import { withoutPrivateFiles } from "./projectTransfer";
+import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -187,7 +188,7 @@ export const updateMessageContent = mutation({
     const botRun = await runOfMessage(ctx, message._id);
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
-    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
+    if (message.status !== "processing") return await queueGoesOn(ctx, message.projectId);
 
     if (args.stoppedByLimit) {
       // The bot's run first, so it records this reason and not its message's outcome.
@@ -205,7 +206,7 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
     }, args.buildUnchecked);
-    return !botRun && (await queueGoesOn(ctx, message.projectId));
+    return await queueGoesOn(ctx, message.projectId);
   },
 });
 
@@ -698,6 +699,7 @@ export const releaseUpload = mutation({
 export const createBinaryFile = mutation({
   args: {
     internalKey: v.string(),
+    messageId: v.optional(v.id("messages")),
     projectId: v.id("projects"),
     name: v.string(),
     storageId: v.id("_storage"),
@@ -706,6 +708,7 @@ export const createBinaryFile = mutation({
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
     await assertProjectOpen(ctx, args.projectId);
+    await assertRunWriting(ctx, args.projectId, args.messageId);
     await assertProjectFolder(ctx, args.projectId, args.parentId);
     await getUnclaimedStorage(ctx, args.storageId);
 
@@ -868,6 +871,8 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
+      // Older checkpoints can have its folder under another name (ADR 0022).
+      folderRepo: project.folderRepo !== undefined,
       runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
@@ -919,8 +924,14 @@ export const getCheckpointFilesWithUrls = query({
       .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpoint._id))
       .take(MAX_CHECKPOINT_FILES + 1);
     if (rows.length > MAX_CHECKPOINT_FILES) throw appError("LIMIT_EXCEEDED", "Checkpoint too large to transfer");
+    // A second repository's files never go to the project's own one (ADR 0022).
+    const link = (await ctx.db.get("projects", args.projectId))?.folderRepo;
+    const files = link
+      ? await ctx.db.query("files").withIndex("by_project", (q) => q.eq("projectId", args.projectId)).take(MAX_PROJECT_FILES)
+      : [];
+    const folder = link && folderRepoPath(files, link);
     return await Promise.all(
-      withoutPrivateFiles(rows).map(async ({ path, type, content, storageId }) => ({
+      withoutPrivateFiles(folder ? rows.filter(({ path }) => !isInside(path, folder)) : rows).map(async ({ path, type, content, storageId }) => ({
         path,
         type,
         content,

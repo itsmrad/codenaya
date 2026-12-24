@@ -11,6 +11,8 @@ export type BotSchedule = {
   weekday?: number;
   /** IANA name, such as "Europe/Berlin". */
   timeZone: string;
+  /** Starts only when a project file changed since the last completed run. */
+  onlyIfChanged?: boolean;
 };
 
 const MINUTE = 60_000;
