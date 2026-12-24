@@ -50,10 +50,17 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("says nothing while first connecting, or about a short blip", async () => {
+it("says it can't reach Codenaya only once a first connection has taken far too long", async () => {
   await render();
-  await pass(10_000);
+  await pass(3_000);
+  await pass(8_000);
   expect(host.textContent).toBe("");
+  await pass(1_000);
+  expect(host.textContent).toBe("Can’t reach Codenaya");
+});
+
+it("says nothing about a short blip", async () => {
+  await render();
   await setConnection(true);
   await setConnection(false);
   await pass(1_000);
@@ -75,6 +82,27 @@ it("says Reconnecting, then offline while the browser is, and goes away by itsel
   expect(region.textContent).toBe("Reconnecting to Codenaya…");
   await setConnection(true);
   expect(region.textContent).toBe("");
+});
+
+it("leaves it to a running reply only while that reply's header is in view", async () => {
+  const run = document.body.appendChild(document.createElement("div"));
+  run.dataset.runStatus = "running";
+  const header = run.appendChild(document.createElement("div"));
+  // What is painted at the header's place: the header, or whatever it has scrolled behind.
+  let painted: Element = header;
+  document.elementFromPoint = () => painted;
+  await render();
+  await setConnection(true);
+  await setConnection(false);
+  await pass(4_000);
+  expect(host.textContent).toBe("");
+  painted = document.body;
+  await pass(500);
+  expect(host.textContent).toBe("Reconnecting to Codenaya…");
+  painted = header;
+  await pass(500);
+  expect(host.textContent).toBe("");
+  run.remove();
 });
 
 it("says nothing to a signed-out visitor", async () => {
