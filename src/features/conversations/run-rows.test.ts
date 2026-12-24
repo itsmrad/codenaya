@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type AgentStep, BUILD_CHECK_UNFINISHED, BUILD_VERIFIED, turnHeartbeat } from "./agent-steps";
-import { changedFiles, lineLabel, liveStepLabel, rows, splitKeptText } from "./run-rows";
+import { changedFiles, lineLabel, liveStepLabel, quietRows, rows, splitKeptText } from "./run-rows";
 
 const tool = (id: string, name: string, targets: string[] = [], extra: Partial<AgentStep> = {}): AgentStep => ({
   id, kind: "tool", tool: name, targets, status: "done", startedAt: 0, endedAt: 4_000, ...extra,
@@ -134,4 +134,11 @@ it("lists a run's changed files once, without deleted ones", () => {
     tool("e", "updateFile", ["e.ts"], { status: "error", error: "Error" }),
     tool("f", "github__create_file", ["f.ts"]),
   ])).toEqual(["a.ts", "b.ts", "c.ts"]);
+});
+
+it("keeps the words, each failed step and the current one in a quiet chat", () => {
+  const failed = (id: string) => tool(id, "updateFile", [`${id}.ts`], { status: "error", error: "Error: no" });
+  const steps = [words("w", "Now the fix."), tool("a", "readFiles", ["a.ts"]), failed("b"), thought("t", "Hm"), failed("c"), words("w2", "Next."), tool("d", "updateFile", ["d.ts"]), tool("e", "updateFile", ["e.ts"], running)];
+  expect(quietRows(rows({ steps }, true)).map((row) => row.kind === "work" ? [row.key, ...row.lines.map(({ key }) => key)] : row.key))
+    .toEqual(["w", ["b", "b"], ["c", "c"], "w2", "current"]);
 });
