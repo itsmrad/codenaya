@@ -52,6 +52,7 @@ import {
   writeFileContent,
 } from "./fileContents";
 import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
+import { scheduleAlert } from "./pushSubscriptions";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -1777,6 +1778,7 @@ export const createMcpApproval = mutation({
       await recordProgress(ctx, message, [turnHeartbeat(Date.now())]);
     }
 
+    await scheduleAlert(ctx, args.projectId, "needsYou", args.expiresAt);
     return await ctx.db.insert("mcpApprovals", {
       projectId: args.projectId,
       ownerId: project.ownerId,

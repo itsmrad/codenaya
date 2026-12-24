@@ -111,6 +111,7 @@ it("labels what a live run is doing", () => {
   expect(liveStepLabel([tool("a", "readFiles", ["a.ts", "b.ts"], running)])).toBe("Reading 2 files…");
   expect(liveStepLabel([tool("a", "handOff", [], running)])).toBe("Handing work to another bot…");
   expect(liveStepLabel([tool("a", "saveNotes", [], running)])).toBe("Saving notes…");
+  expect(liveStepLabel([tool("a", "suggestWork", [], running)])).toBe("Saving suggestions…");
 });
 
 it("splits off only a marked text its run left unfinished", () => {

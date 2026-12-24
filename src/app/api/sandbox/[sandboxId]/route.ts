@@ -30,6 +30,7 @@ import {
   installWithDevServerStopped,
   proxyTargetPort,
 } from "@/features/sandbox-preview/server/dev-server";
+import { sandboxSetup } from "@/features/sandbox-preview/server/saved-setup";
 import {
   REINSTALL_DEBOUNCE_MS,
   debounceSerial,
@@ -57,8 +58,6 @@ const patchSchema = z
       .array(z.string().refine(isRemovablePath, "Invalid path"))
       .max(MAX_PATHS)
       .optional(),
-    installCommand: z.string().optional(),
-    devCommand: z.string().optional(),
     /** New or changed binary files, by path only: the server looks up the blobs of `projectId` itself. */
     binaries: z.array(z.string()).max(MAX_PATHS).optional(),
     projectId: z.string().optional(),
@@ -266,7 +265,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return invalid;
   }
 
-  const { files, removed, installCommand, devCommand, binaries, projectId } = data;
+  const { files, removed, binaries, projectId } = data;
   if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   const WORK_DIR = "/home/user/app";
@@ -308,7 +307,8 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       if (requestReinstall(sandboxId)) {
         await waitForReinstall(sandboxId);
       } else {
-        const command = installCommand || DEFAULT_INSTALL_COMMAND;
+        const setup = await sandboxSetup(sandbox, userId);
+        const command = setup?.installCommand || DEFAULT_INSTALL_COMMAND;
         let failed: InstallFailure | undefined;
         installFailed = await installAfterBurst(sandboxId, async () =>
           installWithDevServerStopped(sandbox, async () => {
@@ -336,7 +336,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
               });
             failed = !result ? timeoutFailure : result.exitCode !== 0 ? installFailure(result) : undefined;
             return failed;
-          }, {}, fallbackDevStart(files, devCommand, WORK_DIR, await proxyTargetPort(sandbox))).catch((error: unknown) => {
+          }, {}, fallbackDevStart(files, setup?.devCommand, WORK_DIR, (await proxyTargetPort(sandbox)) ?? setup?.port)).catch((error: unknown) => {
             // The failed install is the primary error: the client offers its fix, then the next sync starts the server.
             if (failed && error instanceof DevServerStartError) return failed;
             throw error;

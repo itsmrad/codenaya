@@ -38,6 +38,8 @@ export const getForRun = query({
         memory: v.optional(v.object({ messageId: v.id("messages"), notes: v.string() })),
         /** A trial: it only has the picked tools that read files. */
         trial: v.optional(v.literal(true)),
+        /** A look around: it only reads files and suggests. With the message its save goes by, and what was suggested before. */
+        suggest: v.optional(v.object({ messageId: v.id("messages"), open: v.array(v.string()), closed: v.array(v.string()) })),
       }),
     }),
     v.object({ allowed: v.literal(false), reason: v.optional(v.string()) }),
@@ -64,20 +66,24 @@ export const getForRun = query({
     if (message.mode === "swarm") return refused("Bots can't run as a swarm.");
 
     const targets = await handoffTargets(ctx, run, bot);
-    const { trial } = run;
+    const { trial, suggests } = run;
+    const readsOnly = trial || suggests;
+    const suggested = (closed: boolean) => (bot.suggestions ?? []).filter((one) => (one.closed ?? false) === closed).map(({ text }) => text);
     return {
       allowed: true as const,
       policy: {
         name: bot.name,
         instructions: bot.instructions,
-        toolNames: trial ? bot.toolNames.filter((tool) => READ_TOOLS.includes(tool)) : bot.toolNames,
+        // Looking around takes the tools that read, ticked or not: its owner asked for that.
+        toolNames: suggests ? [...READ_TOOLS] : trial ? bot.toolNames.filter((tool) => READ_TOOLS.includes(tool)) : bot.toolNames,
         skillKeys: bot.skillKeys,
         // Nobody can say of a connected service's tool that it only reads.
-        connectionIds: trial ? [] : bot.connectionIds,
+        connectionIds: readsOnly ? [] : bot.connectionIds,
         reservedCredits: run.reservedCredits,
         ...(targets.length ? { handoffBots: targets.map((target) => ({ botId: target._id, name: target.name })) } : {}),
-        ...(!trial && bot.toolNames.includes(SAVE_NOTES_TOOL) ? { memory: { messageId, notes: bot.notes ?? "" } } : {}),
+        ...(!readsOnly && bot.toolNames.includes(SAVE_NOTES_TOOL) ? { memory: { messageId, notes: bot.notes ?? "" } } : {}),
         ...(trial ? { trial } : {}),
+        ...(suggests ? { suggest: { messageId, open: suggested(false), closed: suggested(true) } } : {}),
       },
     };
   },
