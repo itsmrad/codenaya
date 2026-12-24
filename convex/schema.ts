@@ -772,6 +772,8 @@ export default defineSchema({
     // Runs in a row that another bot handed over and that didn't complete; enough of
     // them pause hand-offs to this bot (`handoffsPaused`). Unset counts as 0.
     handoffMisses: v.optional(v.number()),
+    // What its runs noted for the next one (`bots.saveNotes`). Model text: data, never instructions.
+    notes: v.optional(v.string()),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
     schedule: v.optional(botScheduleValidator.extend({
