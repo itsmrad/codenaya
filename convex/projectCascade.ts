@@ -21,7 +21,7 @@ import { appError } from "./errors";
 export const CASCADE_BATCH_SIZE = 100;
 
 /** A row can be 1 MiB and a transaction reads 16 MiB, so a batch also stops here. */
-const CASCADE_BATCH_BYTES = 4 * 1024 * 1024;
+export const CASCADE_BATCH_BYTES = 4 * 1024 * 1024;
 
 /**
  * The next rows to delete from a range whose rows can carry large text. A fixed
