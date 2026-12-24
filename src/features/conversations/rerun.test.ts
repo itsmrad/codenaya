@@ -22,7 +22,7 @@ const of = (id: string, messages = chat) => rerunOf(messages, id, (replyId) => c
 
 it("sends the request with what was added to its run, in the reply's mode", () => {
   expect(of("u2")).toEqual({
-    content: "u2\n\nadded", images: ["p1", "p2"], elements: [], mode: "plan", later: 0,
+    content: "u2\n\nadded", images: ["p1", "p2"], elements: [], mode: "plan", replyId: "a2", startedGoal: false, later: 0,
     replace: { messageId: "u2", checkpointId: "c2", lastSeenId: "added" },
   });
 });
@@ -60,4 +60,13 @@ it("keeps a quote and a document whole next to what was added", () => {
   const content = `${contextText(documentContext("a.csv", "a,b\n1,2\n"))}\n\n${asQuote("Blue")}\n\nUse it`;
   const messages = chat.map((message) => (message._id === "u2" ? { ...message, content } : message));
   expect(of("u2", messages)?.content).toBe(`${content}\n\nadded`);
+});
+
+it("knows the message that started a goal from its later rounds", () => {
+  const rounds = [
+    row("u1", 1, "user"), row("a1", 2, "assistant", { goalId: "g1" }),
+    row("u2", 3, "user"), row("a2", 4, "assistant", { goalId: "g1" }),
+    row("u3", 5, "user"), row("a3", 6, "assistant"),
+  ];
+  expect(["u1", "u2", "u3"].map((id) => of(id, rounds)?.startedGoal)).toEqual([true, false, false]);
 });

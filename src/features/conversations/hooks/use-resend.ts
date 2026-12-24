@@ -43,14 +43,10 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
   };
 
   /**
-   * Starts a new run that goes on where a reply's run ended: the history tells it
-   * what is done. The request's pictures and elements go along again, and a swarm
-   * goes on as a normal build.
+   * The model a reply's run had, for a "Continue" on Auto, which goes by the words:
+   * these say nothing about the work. Undefined leaves it to the picker.
    */
-  const onContinue = async (reply: ChatMessage) => {
-    const prompt = promptOf(reply);
-    if (!prompt) return false;
-    // Auto goes by the words, and these say nothing about the work: keep the model it picked before.
+  const keptModel = (reply: Pick<ChatMessage, "runModel">): AgentModelChoice | undefined => {
     const { modelId, keyId } = reply.runModel ?? {};
     const keep =
       agentModel.modelId === AUTO_MODEL_ID &&
@@ -58,10 +54,21 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
       platform.models.some((m) => m.id === modelId) &&
       // With too little left for it, Auto may still find a cheaper one.
       (!usage || usage.left >= neededFor(modelId));
+    return keep && modelId ? { modelId } : undefined;
+  };
+
+  /**
+   * Starts a new run that goes on where a reply's run ended: the history tells it
+   * what is done. The request's pictures and elements go along again, and a swarm
+   * goes on as a normal build.
+   */
+  const onContinue = async (reply: ChatMessage) => {
+    const prompt = promptOf(reply);
+    if (!prompt) return false;
     return await resendPrompt(
       { ...prompt, content: CONTINUE_MESSAGE },
       reply.mode === SWARM_MODE ? undefined : reply.mode,
-      keep && modelId ? { modelId } : undefined,
+      keptModel(reply),
     );
   };
 
@@ -101,5 +108,5 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
     };
   };
 
-  return { onRetry: (reply: ChatMessage, forgotten?: boolean) => resend(reply, undefined, forgotten), onContinue, creditsFor, stuckRetry };
+  return { onRetry: (reply: ChatMessage, forgotten?: boolean) => resend(reply, undefined, forgotten), onContinue, keptModel, creditsFor, stuckRetry };
 };

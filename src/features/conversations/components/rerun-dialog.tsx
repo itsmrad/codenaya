@@ -45,7 +45,7 @@ const RerunForm = ({ rerun, model: current, busy, onClose, onRun }: RerunDialogP
   const [text, setText] = useState(rerun.content);
   const [model, setModel] = useState(current);
   const [running, setRunning] = useState(false);
-  const { later, images, elements } = rerun;
+  const { later, images, elements, startedGoal } = rerun;
   const { checkpointId } = rerun.replace;
   const empty = !text.trim() && images.length === 0 && elements.length === 0;
 
@@ -79,6 +79,9 @@ const RerunForm = ({ rerun, model: current, busy, onClose, onRun }: RerunDialogP
       />
       {(images.length > 0 || elements.length > 0) && (
         <p className="text-sm text-muted-foreground">The pictures and page elements of this request are sent again.</p>
+      )}
+      {startedGoal && (
+        <p className="text-sm text-muted-foreground">This starts one normal run, without the goal.</p>
       )}
       <AgentModelSelect value={model} onValueChange={setModel} disabled={running} triggerClassName="w-full justify-between border" />
       {checkpointId && <RestorePlan checkpointId={checkpointId as Id<"checkpoints">} />}

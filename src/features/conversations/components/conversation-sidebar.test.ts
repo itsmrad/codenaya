@@ -15,6 +15,7 @@ import {
 import { clearAllChatDrafts } from "../store/clear-chat-drafts";
 import { createFakeIndexedDb } from "../store/fake-indexed-db";
 import { STOP_GRACE_MS } from "../run-cancel";
+import { setModel } from "../hooks/use-agent-model";
 import { useChatStore } from "../store/use-chat-store";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import type { ChatGoal } from "../hooks/use-chat-goal";
@@ -1451,6 +1452,22 @@ describe("running the last request again", () => {
     await settle();
     expect(toast.error).toHaveBeenCalledWith("The chat changed.");
     expect(runAgain()!.disabled).toBe(false);
+  });
+
+  it("keeps the run's own model for a Continue message on Auto", async () => {
+    const modelId = "anthropic/claude-sonnet-5.6";
+    await act(async () => setModel({ modelId: "auto" }));
+    const sent = async (content: string) => {
+      chat.messages = [...history.slice(0, -2), { ...history[198], content }, { ...history[199], runModel: { modelId, label: "Sonnet" } }];
+      await render();
+      post.mockClear();
+      await act(async () => chat.reply!.onRerun!());
+      await act(async () => runAgain()!.click());
+      await settle();
+      return (await sentBody()).model;
+    };
+    expect(await sent("Continue where you stopped.")).toEqual({ modelId });
+    expect(await sent("Make it blue")).toEqual({ modelId: "auto" });
   });
 
   it("is not offered during a run", async () => {

@@ -19,7 +19,7 @@ vi.mock("./checkpoint-dialogs", () => ({
 const onClose = vi.fn();
 const onRun = vi.fn<(rerun: Rerun, text: string, model: { modelId: string }) => Promise<boolean>>();
 const request: Rerun = {
-  content: "Make it blue", images: [], elements: [], mode: undefined, later: 0,
+  content: "Make it blue", images: [], elements: [], mode: undefined, later: 0, replyId: "a1", startedGoal: false,
   replace: { messageId: "u1", checkpointId: "c1", lastSeenId: "a1" },
 };
 
@@ -86,6 +86,14 @@ it("says which files go back, or that they stay", async () => {
   await show({ ...request, replace: { ...request.replace, checkpointId: null } });
   expect(dialog()!.textContent).toContain("your files stay as they are now");
   expect(dialog()!.textContent).not.toContain("Files of");
+});
+
+it("says that a goal's message runs once, without the goal", async () => {
+  const note = "This starts one normal run, without the goal.";
+  await show(request);
+  expect(dialog()!.textContent).not.toContain(note);
+  await show({ ...request, startedGoal: true });
+  expect(dialog()!.textContent).toContain(note);
 });
 
 it("waits for a run, and for a text unless pictures go along", async () => {
