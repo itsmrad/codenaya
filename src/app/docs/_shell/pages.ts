@@ -127,7 +127,7 @@ export const DOCS_GROUPS: { title: string; pages: DocsPage[] }[] = [
       {
         slug: "integrations",
         title: "Integrations",
-        description: "Let the agent work with your database, payments and other services.",
+        description: "Let the agent work with your database, issue tracker and other services.",
       },
       {
         slug: "accounts-and-data",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,8 +27,20 @@ const SearchDialog = dynamic(() => import("./search-dialog").then((mod) => mod.S
 
 const DocsLinks = ({ groups, onNavigate }: { groups: NavGroup[]; onNavigate?: () => void }) => {
   const pathname = usePathname();
+  const nav = useRef<HTMLElement>(null);
+
+  // The list is longer than the screen: bring the open page into it, without moving the page itself.
+  useEffect(() => {
+    const link = nav.current?.querySelector("[aria-current]");
+    const box = nav.current?.closest("[role=dialog]") ?? nav.current;
+    if (!link || !box) return;
+    const { top, bottom } = link.getBoundingClientRect();
+    const view = box.getBoundingClientRect();
+    if (top < view.top || bottom > view.bottom) box.scrollTop += top - view.top - box.clientHeight / 2;
+  }, [pathname]);
+
   return (
-    <nav aria-label="Docs" className="docs-links">
+    <nav ref={nav} aria-label="Docs" className="docs-links">
       {groups.map(({ title, links }) => (
         <div key={title}>
           <h2>{title}</h2>
