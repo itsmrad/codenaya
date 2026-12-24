@@ -341,7 +341,7 @@ export default function ProjectChat() {
                       onOpenFile={openFile}
                       onRetry={() => {
                         // The prompt before this reply, resent as-is in the reply's mode.
-                        const prompt = ordered.slice(index + 1).find((message) => message.role === "user");
+                        const prompt = ordered.slice(index + 1).find((message) => message.role === "user" && !message.steeredInto);
                         if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
                       }}
                       onBuildPlan={() => {
@@ -363,7 +363,9 @@ export default function ProjectChat() {
                   {message.content || "Images"}
                 </Text>
                 <Text style={[styles.queuedState, { color: c.mutedForeground }]}>
-                  {message.paused ? `Paused. ${message.paused} Send or remove it on the web.` : "Queued. Starts when the run ends."}
+                  {message.paused ? `Paused. ${message.paused} Send or remove it on the web.` : message.steer
+                      ? "Added to this work. The agent reads it at its next step."
+                      : "Queued. Starts when the run ends."}
                 </Text>
               </View>
             ))}

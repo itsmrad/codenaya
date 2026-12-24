@@ -22,7 +22,7 @@ import { FIX_PROMPT_START } from "@/features/sandbox-preview/utils/app-error";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { QUEUE_FULL_ERROR } from "../message-queue";
+import { type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
 import { type MessageMode, PLAN_MODE } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
 import { swarmOffResponse } from "./swarm-off";
@@ -74,9 +74,11 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   elements?: SelectedElement[];
   mode?: MessageMode;
   source?: "fix";
+  /** During this chat's run: goes into its work, or waits for its end (the default). */
+  delivery?: Delivery;
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
-  const { conversationId, message, model, images, elements, mode, source } = input;
+  const { conversationId, message, model, images, elements, mode, source, delivery } = input;
 
   if (detectCredential(message).detected) {
     return NextResponse.json(
@@ -167,6 +169,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       ...(mode ? { mode } : {}),
       ...(model ? { model: typeof model === "string" ? { modelId: model } : model } : {}),
       ...(source ? { source } : {}),
+      ...(delivery === "steer" ? { steer: true } : {}),
       ...(queued ? { queued } : {}),
       ...started,
     });

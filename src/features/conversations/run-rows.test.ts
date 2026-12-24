@@ -15,6 +15,7 @@ const shape = (steps: AgentStep[], live = false, failed = false) =>
   rows({ steps, failed }, live).map((row) =>
     row.kind === "words" ? row.text
       : row.kind === "work" ? [row.summary, ...row.lines.map((line) => line.key)]
+      : row.kind === "added" ? `added ${row.key}`
       : row.line && `now ${row.line.key}`);
 
 describe("rows", () => {
@@ -64,6 +65,14 @@ describe("rows", () => {
       expected: [["Read 2 files · 4s", "read"], "now w2"],
     },
   ])("$name", ({ steps, live, failed, expected }) => expect(shape(steps, live, failed)).toEqual(expected));
+
+  it("places what the user added where the agent read it, never in a fold", () => {
+    const at = (step: AgentStep, startedAt: number) => ({ ...step, startedAt });
+    const added = [{ id: "m1", at: 5 }, { id: "m2", at: 20 }];
+    const kinds = (steps: AgentStep[], live: boolean) => rows({ steps, added }, live).map(({ kind, key }) => `${kind} ${key}`);
+    expect(kinds([at(read, 1), at(edit, 10)], false)).toEqual(["work work-first", "added m1", "work work-edit", "added m2"]);
+    expect(kinds([at(read, 1)], true)).toEqual(["work work-first", "added m1", "added m2", "current current"]);
+  });
 
   it("keeps the keys of a live run's rows from step to step, so none mounts again", () => {
     const keys = (steps: AgentStep[]) => rows({ steps }, true).map((row) => row.key);

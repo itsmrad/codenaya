@@ -4,6 +4,9 @@ import ky, { isHTTPError } from "ky";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { createStoredChoice } from "@/features/sandbox-preview/hooks/use-stored-choice";
+
+import { DELIVERIES, type Delivery } from "../message-queue";
 import { SEND_TIMEOUT_MS } from "../send-failure";
 
 export type QueuedMessage = FunctionReturnType<typeof api.messageQueue.list>[number];
@@ -11,6 +14,13 @@ export type QueuedMessage = FunctionReturnType<typeof api.messageQueue.list>[num
 /** What waits in a conversation for the project's run to end, first one first (ADR 0020). */
 export const useQueuedMessages = (conversationId: Id<"conversations"> | null) =>
   useQuery(api.messageQueue.list, conversationId ? { conversationId } : "skip");
+
+/** What Enter does during a run, remembered in this browser. */
+export const useDelivery = createStoredChoice<Delivery>(
+  "codenaya:delivery",
+  (value): value is Delivery => DELIVERIES.includes(value as Delivery),
+  "after",
+);
 
 export const useQueueActions = () => ({
   update: useMutation(api.messageQueue.update),

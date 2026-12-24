@@ -1,4 +1,4 @@
-import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
+import { createAgent, createNetwork, type TextMessage, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
@@ -13,6 +13,7 @@ import {
   MAX_AGENT_STEPS,
   MAX_RUN_INNGEST_STEPS,
   STARTER_NOTES,
+  STEER_NOTE,
   STEP_BUDGET_NOTE,
   OUT_OF_CREDITS_NOTE,
   OUT_OF_CREDITS_REPLY,
@@ -118,7 +119,7 @@ import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
 import { withSelectedElements } from '../selected-elements';
-import { trimFileHistory } from "./lib/trim-file-history";
+import { type HistoryMessage, trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import {
   MAX_CUT_OFF_RETRIES,
@@ -784,32 +785,52 @@ export const processMessage = inngest.createFunction(
     // for the chat panel's activity block. Each write is its own step, so replays
     // reuse the recorded result instead of writing again, and it never throws:
     // a failed write must not fail the agent run.
-    const recordSteps = (
-      id: string,
+    const writeSteps = async (
       build: (pathOf: (fileId: string) => string | undefined) => AgentStep[],
       withPaths: boolean,
       endedTurn?: number,
-    ) =>
-      step.run(id, async () => {
-        try {
-          const pathOf = withPaths
-            ? buildPathIndex(
-                await convex.query(api.system.getProjectFiles, {
-                  internalKey,
-                  projectId,
-                }),
-              )
-            : () => undefined;
-          await convex.mutation(api.system.upsertMessageSteps, {
-            internalKey,
-            messageId,
-            steps: build(pathOf),
-            ...(endedTurn === undefined ? {} : { endedTurn }),
-          });
-        } catch (error) {
-          console.error("[agent-steps] failed to record steps", error);
-        }
-      });
+    ) => {
+      try {
+        const pathOf = withPaths
+          ? buildPathIndex(
+              await convex.query(api.system.getProjectFiles, {
+                internalKey,
+                projectId,
+              }),
+            )
+          : () => undefined;
+        await convex.mutation(api.system.upsertMessageSteps, {
+          internalKey,
+          messageId,
+          steps: build(pathOf),
+          ...(endedTurn === undefined ? {} : { endedTurn }),
+        });
+      } catch (error) {
+        console.error("[agent-steps] failed to record steps", error);
+      }
+    };
+    const recordSteps = (id: string, ...args: Parameters<typeof writeSteps>) => step.run(id, () => writeSteps(...args));
+
+    // What the user added to this run (ADR 0020), each before the turn that
+    // first read it. Rebuilt on a replay from the memoized turn starts.
+    const steers: { before: number; sentAt: number; message: TextMessage }[] = [];
+    /** Inside a step. A failed read must not fail the run: the next turn reads again from the last one it got. */
+    const readSteers = async () => {
+      try {
+        return await convex.mutation(api.messageQueue.readSteers, {
+          internalKey, messageId, images: runModel.acceptsImages,
+          ...(steers.length ? { after: steers.at(-1)!.sentAt } : {}),
+        });
+      } catch (error) {
+        console.error("[queue] failed to read what was added to the run", error);
+        return [];
+      }
+    };
+    /** This run's turns with those messages in their places. */
+    const withSteers = (history: HistoryMessage[]) => steers.length === 0 ? history : [
+      ...history.flatMap((message, index) => [...steers.filter(({ before }) => before === index).map((steer) => steer.message), message]),
+      ...steers.filter(({ before }) => before >= history.length).map((steer) => steer.message),
+    ];
 
     // Forced skills show in the run block as used, like a loadSkill call.
     if (forced.length > 0) {
@@ -932,13 +953,23 @@ export const processMessage = inngest.createFunction(
           const hasWords = sentBack().length > 0;
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
-          await recordSteps(
-            "record-turn-start",
-            (pathOf) => [...sentBack(pathOf), turnHeartbeat(Date.now())],
-            hasWords,
-            hasWords ? turn - 1 : undefined,
-          );
-          const trimmed = trimFileHistory([...earlierTurns, ...(history ?? [])]);
+          const added = await step.run("record-turn-start", async () => {
+            await writeSteps(
+              (pathOf) => [...sentBack(pathOf), turnHeartbeat(Date.now())],
+              hasWords,
+              hasWords ? turn - 1 : undefined,
+            );
+            // Nobody writes in a bot's chat. The last turn has no tools to act on it: what comes then starts the next run.
+            return policy || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
+          });
+          const turns = history ?? [];
+          // Null in a run whose turn started before there were any.
+          for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
+            const text = withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements);
+            const [message] = withImageParts([{ type: "text", role: "user", content: `${STEER_NOTE}\n\n${text}` }], imageUrls);
+            steers.push({ before: turns.length, sentAt, message: message as TextMessage });
+          }
+          const trimmed = trimFileHistory([...earlierTurns, ...withSteers(turns)]);
           const { stuck } = loopGuard;
           const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
           const nudge =

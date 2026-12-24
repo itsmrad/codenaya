@@ -23,6 +23,8 @@ export type RunRow =
   | { kind: "words"; key: string; text: string }
   /** Tool calls and reasoning with no words between them. Folds, but for its failed lines. */
   | { kind: "work"; key: string; lines: StepLine[]; summary: string }
+  /** A message the user added to the run, where the agent read it. Never folded. */
+  | { kind: "added"; key: string }
   /** What a live run does now, null between steps. One key, so the next step updates it in place. */
   | { kind: "current"; key: "current"; line: StepLine | null };
 
@@ -154,7 +156,15 @@ const workSummary = (steps: AgentStep[]) => {
  * A run's steps as the chat shows them, oldest first. A step its ended run left
  * open reads as stopped, or as failed when the run did.
  */
-export const rows = ({ steps: recorded, failed = false }: { steps: AgentStep[]; failed?: boolean }, live: boolean): RunRow[] => {
+export const rows = (
+  { steps: recorded, failed = false, added = [] }: {
+    steps: AgentStep[];
+    failed?: boolean;
+    /** Oldest first; `at` is when the agent read it. */
+    added?: { id: string; at: number }[];
+  },
+  live: boolean,
+): RunRow[] => {
   // The heartbeat is bookkeeping for the stall clock, not something the agent did.
   const steps = (live ? recorded : closeOpenSteps(recorded, failed)).filter(
     (step) => step.id !== TURN_HEARTBEAT_ID && (step.kind === "tool" || step.text),
@@ -167,13 +177,22 @@ export const rows = ({ steps: recorded, failed = false }: { steps: AgentStep[]; 
     if (work.length) result.push({ kind: "work", key: `work-${result.length ? work[0].id : "first"}`, lines: toLines(work), summary: workSummary(work) });
     work = [];
   };
+  const waiting = [...added];
+  const placeAdded = (until = Infinity) => {
+    while (waiting.length && waiting[0].at <= until) {
+      endWork();
+      result.push({ kind: "added", key: waiting.shift()!.id });
+    }
+  };
   for (const step of steps) {
+    placeAdded(step.startedAt);
     if (step.words) {
       endWork();
       result.push({ kind: "words", key: step.id, text: wholeOrCut(step.text ?? "") });
     } else if (step.status !== "running") work.push(step);
   }
   endWork();
+  placeAdded();
   if (live) {
     const running = steps.filter((step) => step.status === "running");
     const last = running.at(-1);

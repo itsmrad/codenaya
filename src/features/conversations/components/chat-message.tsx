@@ -37,7 +37,7 @@ import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
 import { splitKeptText } from "../run-rows";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
-import { AgentRun } from "./agent-run";
+import { type AddedMessage, AgentRun } from "./agent-run";
 import { ForkCheckpointButton } from "./checkpoint-dialogs";
 import { PlanEditor } from "./plan-editor";
 import { ReplyText } from "./reply-text";
@@ -198,6 +198,8 @@ export const UserMessage = ({
 
 interface AssistantMessageProps {
   message: Doc<"messages">;
+  /** What the user added while this reply's run was going. */
+  added?: AddedMessage[];
   /** Last message in the conversation: gets the retry action. */
   isLast: boolean;
   pathOf?: (fileId: string) => string | undefined;
@@ -229,6 +231,7 @@ const ACTION_ICONS: Record<SuggestionAction["kind"], typeof PlugIcon> = {
 
 export const AssistantMessage = ({
   message: saved,
+  added,
   isLast,
   pathOf,
   onOpenFile,
@@ -297,9 +300,10 @@ export const AssistantMessage = ({
     setTimeout(() => setCopied(false), 1500);
   };
 
-  const run = (status === "processing" || steps.length > 0) && (
+  const run = (status === "processing" || steps.length > 0 || added) && (
     <AgentRun
       steps={steps}
+      added={added}
       status={status}
       startedAt={message._creationTime}
       completedAt={message.completedAt}

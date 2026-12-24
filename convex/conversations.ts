@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 
 import { verifyAuth } from "./auth";
@@ -79,6 +79,17 @@ export const getByProject = query({
   },
 });
 
+/**
+ * Requests before their reply, also those sent while it was written (ADR 0020),
+ * so a client that doesn't know them still finds the reply last.
+ */
+const inReadingOrder = (messages: Doc<"messages">[]) => {
+  const steers = messages.filter(({ steeredInto }) => steeredInto);
+  if (steers.length === 0) return messages;
+  return messages.flatMap((message) =>
+    message.steeredInto ? [] : [...steers.filter(({ steeredInto }) => steeredInto === message._id), message]);
+};
+
 export const getMessages = query({
   args: {
     conversationId: v.id("conversations"),
@@ -96,7 +107,7 @@ export const getMessages = query({
       .order("desc")
       .take(MAX_MESSAGES_LISTED);
 
-    return await withImageUrls(ctx, messages.reverse());
+    return await withImageUrls(ctx, inReadingOrder(messages.reverse()));
   },
 });
 

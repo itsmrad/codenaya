@@ -66,6 +66,18 @@ describe("AgentRun header", () => {
   });
 });
 
+describe("a message added to the run", () => {
+  const added = [{ id: "m1", at: 5, node: "Use blue" }];
+  const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] }), step("b", "updateFile", "done", { startedAt: 10, targets: ["b.ts"] })];
+
+  it("sits between the steps while the run is open, and stays in view when it is folded", () => {
+    expect(header(steps, { added, status: "processing" })).toMatch(/a\.ts[^]*Use blue[^]*b\.ts/);
+    const folded = header(steps, { added });
+    expect(folded).toMatch(/data-state="closed"/);
+    expect(folded.split("Use blue")).toHaveLength(2);
+  });
+});
+
 // #478: a live run that has gone quiet shows an honest status line.
 describe("AgentRun while live", () => {
   afterEach(() => {

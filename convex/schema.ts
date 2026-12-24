@@ -675,6 +675,8 @@ export default defineSchema({
     // User messages only: preview elements picked in Select mode (#227).
     // Bounded and length-capped by the messages route: see selected-elements.ts.
     elements: v.optional(v.array(selectedElementValidator)),
+    // User messages only: sent during this reply's run, which read it on the way (ADR 0020).
+    steeredInto: v.optional(v.id("messages")),
     // Assistant messages only: an explicit plan or swarm run.
     mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
     // Assistant messages only: the run was stopped going in circles (#306).
@@ -712,6 +714,8 @@ export default defineSchema({
     paused: v.optional(v.string()),
     // Goes up with every edit, so a start can't send an older text.
     version: v.number(),
+    // The running reply it was added to, which reads it at its next turn. Cleared when that run ends first.
+    steer: v.optional(v.id("messages")),
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),

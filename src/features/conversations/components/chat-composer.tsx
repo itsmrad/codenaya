@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
-import { ArrowUpIcon, ListEndIcon } from "lucide-react";
+import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -26,6 +26,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
+import type { Delivery } from "../message-queue";
 import {
   adoptNewChatDraft,
   chatDraftKey,
@@ -43,6 +44,7 @@ import {
   useDraftImageCount,
 } from "./composer-attachments";
 import { ComposerTray } from "./composer-tray";
+import { DeliveryToggle } from "./delivery-toggle";
 import { EnhancePromptButton } from "./enhance-prompt-button";
 import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
 
@@ -56,8 +58,10 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit waits for its end (ADR 0020). */
+  /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
   running: boolean;
+  delivery: Delivery;
+  onDeliveryChange: (delivery: Delivery) => void;
   /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
   waitingForMessages?: boolean;
   mode: ComposerMode;
@@ -139,9 +143,14 @@ export const ChatComposer = (props: ChatComposerProps) => {
         <PlanModeToggle mode={mode} onModeChange={props.onModeChange} swarm={props.swarmEnabled} />
       </div>
       {running && (
-        <p className="px-2 pt-1 text-xs text-muted-foreground">
-          Your next message waits until this run ends, with the model and mode picked here.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+          <DeliveryToggle delivery={props.delivery} onDeliveryChange={props.onDeliveryChange} />
+          <p className="min-w-48 flex-1 px-1 text-xs text-muted-foreground">
+            {props.delivery === "steer"
+              ? "The agent reads your message at its next step. This run keeps its model and mode."
+              : "Your message waits until this run ends, with the model and mode picked here."}
+          </p>
+        </div>
       )}
     </div>
   );
@@ -152,6 +161,7 @@ const ComposerBox = ({
   projectId,
   sending,
   running,
+  delivery,
   waitingForMessages,
   mode,
   onModeChange,
@@ -184,6 +194,7 @@ const ComposerBox = ({
     textarea.style.height = `${textarea.scrollHeight}px`;
   }, [text]);
 
+  const steers = running && delivery === "steer";
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
 
   return (
@@ -243,7 +254,7 @@ const ComposerBox = ({
         </PromptInputTools>
         <div className="flex shrink-0 items-center gap-2.5">
           <span className="hidden text-xs font-normal @[480px]:inline pointer-coarse:hidden">
-            {running ? "Enter to queue" : "Enter to send, Shift+Enter for a new line"}
+            {steers ? "Enter to add to this work" : running ? "Enter to queue" : "Enter to send, Shift+Enter for a new line"}
           </span>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -253,17 +264,17 @@ const ComposerBox = ({
                 disabled={
                   enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                 }
-                aria-label={running ? "Queue message" : "Send"}
+                aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
                 className={cn(
                   "h-9 min-w-20 rounded-lg font-medium max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
                   running && "border-brand/40 bg-card text-brand-text hover:text-brand-text dark:border-brand/40 dark:bg-card disabled:border-transparent",
                 )}
               >
-                {running ? "Queue" : "Send"}
-                {running ? <ListEndIcon className="size-4" /> : <ArrowUpIcon className="size-4" />}
+                {steers ? "Add" : running ? "Queue" : "Send"}
+                {steers ? <ListPlusIcon className="size-4" /> : running ? <ListEndIcon className="size-4" /> : <ArrowUpIcon className="size-4" />}
               </PromptInputSubmit>
             </TooltipTrigger>
-            <TooltipContent>{running ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
+            <TooltipContent>{steers ? "Add to this work (Enter)" : running ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
           </Tooltip>
         </div>
       </PromptInputFooter>

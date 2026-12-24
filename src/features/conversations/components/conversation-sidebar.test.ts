@@ -36,7 +36,7 @@ const chat = vi.hoisted(() => {
     messagesReady: true,
     messagesFailed: false,
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
-    queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string }[],
+    queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
     projectRunning: false,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
@@ -52,7 +52,11 @@ vi.mock("./chat-message", () => {
     chat.renders += 1;
     return null;
   };
-  return { UserMessage: Message, AssistantMessage: Message };
+  const AssistantMessage = ({ added }: { added?: { id: string; node: unknown }[] }) => {
+    chat.renders += 1;
+    return added ? createElement("div", { "data-added": added.map(({ id }) => id).join() }) : null;
+  };
+  return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
   useConversation: () => chat.conversations?.[0],
@@ -886,6 +890,47 @@ describe("during a run", () => {
     expect(host.querySelector("[role=alert]")).toBeNull();
   });
 
+  it("sends into the run or after it, as picked, and remembers the choice", async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem, removeItem: vi.fn() });
+    await startRun();
+    const choice = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((radio) => radio.textContent === name)!;
+    expect(choice("After this").getAttribute("aria-checked")).toBe("true");
+    await type("add a footer");
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).delivery).toBe("after");
+
+    await act(async () => choice("Add to this work").click());
+    expect(setItem).toHaveBeenCalledWith("codenaya:delivery", "steer");
+    expect(button("Add to this work")).toBeTruthy();
+    await type("make it blue");
+    await pressEnter();
+    await settle();
+    expect((await sentBody(1)).delivery).toBe("steer");
+
+    // It says nothing about a message that starts a run.
+    chat.messages = history;
+    await render();
+    expect(host.querySelector("[aria-label='When to send during a run']")).toBeNull();
+    await type("next thing");
+    await pressEnter();
+    await settle();
+    expect(await sentBody(2)).not.toHaveProperty("delivery");
+    await startRun();
+    await act(async () => choice("After this").click());
+  });
+
+  it("shows a message the run has read inside its reply, which stays the last one", async () => {
+    await startRun();
+    const reply = chat.messages.at(-1)!;
+    chat.messages = [...chat.messages.slice(0, -1), { ...history[0], _id: "s1", content: "Use blue", steeredInto: "run" }, reply];
+    chat.renders = 0;
+    await render();
+    expect(host.querySelectorAll("[data-added]")).toHaveLength(1);
+    expect(host.querySelector("[data-added=s1]")).toBeTruthy();
+  });
+
   it("puts a message back in the box when too many wait", async () => {
     await startRun();
     post.mockImplementation(async () => json({ error: "10 messages are already waiting.", code: "queue_full" }, { status: 409 }));
@@ -976,6 +1021,16 @@ describe("the waiting messages", () => {
     expect(await sentBody()).toEqual({ queuedId: "q2" });
   });
 
+  it("say which of them the run will read, and leave those out of the order", async () => {
+    chat.queue = [{ ...waits("s1", "Use blue"), steer: true }, waits("q1", "Add a footer")];
+    await startRun();
+    expect(statuses()).toContain("1 added to this work, 1 queued");
+    const items = [...host.querySelectorAll("[aria-label='Waiting messages'] li")].map((item) => item.textContent);
+    expect(items).toEqual(["Use blueRead at the next step", "Add a footer"]);
+    expect(button("Move queued message")).toBeNull();
+    expect(byText("Combine into one")).toEqual([]);
+  });
+
   it("say why one couldn't be sent", async () => {
     chat.queue = [waits("q1", "Add a footer", PAUSED)];
     await render();
@@ -1018,6 +1073,15 @@ describe("the waiting messages", () => {
     chat.queue = [];
     await render();
     expect(textarea().value).toBe("Add a footer with links");
-    expect(toast.info).toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith("That message is no longer waiting. Your change is in the box.");
+  });
+
+  it("stay as they are when the chat closes during an edit, which is not copied to the box", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    await startRun();
+    await edit(0, "Add a footer with links");
+    await act(async () => root.render(null));
+    expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
+    expect(readChatDraft(DRAFT).text).toBe("");
   });
 });

@@ -19,7 +19,8 @@ import { AGENT_MESSAGE_RATE_LIMIT, checkRateLimit, resetRateLimits } from "@/lib
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
-import { drive, text } from "../inngest/process-message.driver";
+import { STEER_NOTE } from "../inngest/constants";
+import { drive, text, toolCall } from "../inngest/process-message.driver";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const OWNER = "user_owner";
@@ -77,8 +78,8 @@ afterEach(() => {
 
 const post = (body: unknown) => new Request("http://localhost/api", { method: "POST", body: JSON.stringify(body) });
 /** What an old client sends: no word about waiting. */
-const send = async (message: string, conversationId = chatId) => {
-  const response = await sendMessage(post({ conversationId, message, model: MODEL }));
+const send = async (message: string, conversationId = chatId, more: object = {}) => {
+  const response = await sendMessage(post({ conversationId, message, model: MODEL, ...more }));
   expect(response.status).toBe(200);
   return (await response.json()) as { queued?: true; queuedId: Id<"queuedMessages">; messageId?: Id<"messages"> };
 };
@@ -147,6 +148,79 @@ describe("a message sent during a run", () => {
     const response = await sendMessage(post({ conversationId: chatId, message: "More", model: MODEL }));
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "queue_full", error: expect.stringContaining("already waiting") });
+  });
+});
+
+describe("a message added to the run", () => {
+  type Body = { messages: { role: string; content: unknown }[]; tools?: unknown[] };
+  /** What the model was told by a user in each of the run's turns. */
+  const told = (outcome: Awaited<ReturnType<typeof run>>) =>
+    (outcome.inferenceBodies as Body[]).filter(({ tools }) => tools?.length)
+      .map(({ messages }) => messages.filter(({ role }) => role === "user").map(({ content }) => content));
+  const add = (message: string) => send(message, chatId, { delivery: "steer" });
+  const USE_BLUE = `${STEER_NOTE}\n\nUse blue`;
+
+  it("is read at the next turn, once, and stays in its place", async () => {
+    const { messageId } = await send("First");
+    await send("After this");
+    // Sent while the first turn's tool runs.
+    let turns = 0;
+    const answers = [toolCall("listFiles"), toolCall("listFiles"), text("Done.")].map((data) => ({ data }));
+    const readSteers = mocks.mutation.getMockImplementation()!;
+    mocks.mutation.mockImplementation(async (ref: AnyRef, args: Record<string, unknown>) => {
+      if (getFunctionName(ref) === "messageQueue:readSteers" && ++turns === 2) await add("Use blue");
+      return await readSteers(ref, args);
+    });
+    const outcome = await run(answers);
+    expect(told(outcome)).toEqual([["First"], ["First", USE_BLUE], ["First", USE_BLUE]]);
+    // Where it was read: after the first call's result, before the second call.
+    const roles = (outcome.inferenceBodies as Body[]).filter(({ tools }) => tools?.length).at(-1)!.messages.map(({ role }) => role);
+    expect(roles).toEqual(["system", "user", "assistant", "tool", "user", "assistant", "tool"]);
+    expect(turns).toBe(3);
+    expect((await messages()).filter(({ steeredInto }) => steeredInto)).toMatchObject([{ content: "Use blue", steeredInto: messageId }]);
+
+    // The next run knows about it, as part of what was asked before.
+    const next = await run(answer);
+    expect(told(next)).toEqual([["First\n\nUse blue", "After this"]]);
+    expect(events("message/sent").map(({ message }) => message)).toEqual(["First", "After this"]);
+  });
+
+  it("is there again on a replay, without a second read", async () => {
+    await send("First");
+    await add("Use blue");
+    const { model, message, ...ids } = events("message/sent")[0];
+    const reads = () => mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === "messageQueue:readSteers").length;
+    // The worker dies once the second turn began.
+    const half = await run([{ data: toolCall("listFiles") }], { cancelWhen: () => reads() === 2 });
+    expect(half.finalType).toBe("cancelled");
+    const again = await drive(model as never, answer as never, message as string, ids, { initialStepState: half.stepState });
+    expect(told(again)).toEqual([["First", USE_BLUE]]);
+    expect(reads()).toBe(2);
+    expect((await messages()).filter(({ steeredInto }) => steeredInto)).toHaveLength(1);
+  });
+
+  it("goes first after a run that ended before reading it", async () => {
+    await send("First");
+    await send("After this");
+    before["system:updateMessageContent"] = () => add("Use blue");
+    await run(answer);
+    expect(events("message/sent").map(({ message }) => message)).toEqual(["First", "Use blue"]);
+    expect(await waiting()).toMatchObject([{ content: "After this" }]);
+  });
+
+  it("is refused like any message when it holds a credential", async () => {
+    await send("First");
+    const response = await sendMessage(post({ conversationId: chatId, message: `ghp_${"a1B2".repeat(9)}`, model: MODEL, delivery: "steer" }));
+    expect(response.status).toBe(422);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("goes on without it when the read fails, and reads it next turn", async () => {
+    await send("First");
+    await add("Use blue");
+    before["messageQueue:readSteers"] = async () => { throw new Error("fetch failed"); };
+    const outcome = await run([{ data: toolCall("listFiles") }, { data: text("Done.") }]);
+    expect(told(outcome)).toEqual([["First"], ["First", USE_BLUE]]);
   });
 });
 
