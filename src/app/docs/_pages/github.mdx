@@ -56,6 +56,14 @@ The arrow beside a file discards its changes: the file goes back to the version 
 
 Codenaya never force-pushes and never rewrites history. To delete a branch, use GitHub.
 
+## A second repository
+
+If your app lives in two repositories, such as a site and its API, bring the second one into a folder. In **Source control**, press **Add a second repository**, enter its address and choose a folder name. Your GitHub account must be allowed to write to it.
+
+**Push this folder** sends the changes in that folder back to its own repository as one commit. If its branch moved on GitHub, they go to a branch named `codenaya-sync` there. **Push changes** and **Pull from GitHub** in **Export** leave the folder alone, and the agent can work on both sides in one run.
+
+You can't pull the second repository. To get newer commits, push your changes, press **Remove** and add it again. **Remove** deletes the folder here, after a checkpoint, and changes nothing on GitHub.
+
 ## If both sides changed
 
 **Remote changed** means that there are new commits on GitHub and new edits here. Choose one:
