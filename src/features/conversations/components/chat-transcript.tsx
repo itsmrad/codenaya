@@ -1,3 +1,4 @@
+import dynamic from "next/dynamic";
 import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 
 import {
@@ -29,7 +30,9 @@ import { openModelPicker } from "./agent-model-select";
 import { MemoryDivider } from "./chat-memory";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { TranscriptTools } from "./transcript-tools";
-import { QuoteSelection } from "./quote-selection";
+
+// Its own chunk, for the first load budget: it shows nothing until text is selected.
+const QuoteSelection = dynamic(() => import("./quote-selection").then((mod) => mod.QuoteSelection), { ssr: false });
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
