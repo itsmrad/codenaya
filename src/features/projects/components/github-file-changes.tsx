@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { LineDelta } from "@/features/conversations/components/run-diff-dialog";
+import { LineDelta } from "@/features/conversations/components/run-delta";
 import { cn } from "@/lib/utils";
 import type { GithubFileChange } from "../utils/github-files";
 

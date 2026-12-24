@@ -54,6 +54,7 @@ import {
   isPlatformConfigured,
   platformAgentModel,
   platformCatalog,
+  platformKeyRefused,
 } from "./platform-model";
 import { openProviderKey } from "./sealed-key";
 import { OUT_OF_CREDIT_PATTERN, isOutOfCredit, testConnection } from "./test-connection";
@@ -478,6 +479,8 @@ export interface RunModel {
   key?: Pick<Doc<"aiProviderKeys">, "_id" | "userId" | "label">;
   /** Set for runs on the platform's key alone: whose key it is. */
   platformProvider?: PlatformProviderId;
+  /** The platform's key alone: whether its provider refuses it, for a retry (`platformKeyRefused`). */
+  keyRefused?: () => Promise<boolean>;
   /** The coding agent's model. */
   coding: (temperature?: number) => AgentKitModel;
   /** Its id and "provider · model" label, as metered (a worker's may differ from the choice). */
@@ -532,7 +535,8 @@ export async function requireRunAllowed({ internalKey, projectId, source }: {
 
 /**
  * Why the run may not start, or null: `requireRunAllowed` plus the plan's
- * models. Call it once, inside a step, so replays keep the first answer.
+ * models and whether the provider takes the platform's key. Call it once,
+ * inside a step, so replays keep the first answer.
  */
 export async function runStartRefusal({ internalKey, projectId, choice }: {
   internalKey: string;
@@ -545,10 +549,11 @@ export async function runStartRefusal({ internalKey, projectId, choice }: {
       return null;
     }
     const catalog = await platformCatalog(internalKey);
-    const promo = promoKindOf(resolveCatalogModel(catalog, choice.modelId).access);
+    const { access, provider } = resolveCatalogModel(catalog, choice.modelId);
+    const promo = promoKindOf(access);
     const { plan } = await requireRunAllowed({ internalKey, projectId, source: promo ? "promo" : "platform" });
     requirePlanModel(catalog, planCatalog(catalog, plan, billingRolloutEnabled()), choice.modelId);
-    return null;
+    return (await platformKeyRefused(provider)) ? AI_NOT_CONFIGURED_MESSAGE : null;
   } catch (error) {
     if (error instanceof ModelChoiceError || error instanceof ProviderKeyError) return error.message;
     throw error;
@@ -594,6 +599,7 @@ export async function resolveRunModel({
     const title = isPlatformConfigured(utility.provider) && (!creditLimitsEnforced() || utility.pricing) ? utility : model;
     return {
       platformProvider: model.provider,
+      keyRefused: () => platformKeyRefused(model.provider, model.providerModelId),
       coding: (temperature) => platformAgentModel(model.provider, model.providerModelId, temperature),
       codingModel: { id: model.id, label: platformRunLabel(model) },
       title: (temperature) => platformAgentModel(title.provider, title.providerModelId, temperature),

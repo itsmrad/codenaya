@@ -112,7 +112,7 @@ export const swarmWorker = inngest.createFunction(
       }));
     },
   },
-  async ({ event, step, runId }): Promise<SwarmWorkerResult> => {
+  async ({ event, step, runId, attempt }): Promise<SwarmWorkerResult> => {
     const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, design, siblingOwnedPaths, originalPrompt, projectGuidance = "", depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
@@ -157,7 +157,8 @@ export const swarmWorker = inngest.createFunction(
         }
         throw error;
       });
-    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, agentTaskId, source: runModel.metering.source });
+    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, agentTaskId, source: runModel.metering.source,
+      keyRefused: attempt > 0 ? runModel.keyRefused : undefined });
     // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
