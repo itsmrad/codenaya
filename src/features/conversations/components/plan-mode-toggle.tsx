@@ -1,5 +1,4 @@
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { HammerIcon, ListChecksIcon, UsersIcon } from "lucide-react";
 
 import { PromptInputButton } from "@/components/ai-elements/prompt-input";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -14,9 +13,9 @@ export type ComposerMode = "build" | MessageMode;
 const PLAN_SHORTCUT = ["alt", "m"].map((key) => formatShortcutKey(key, false)).join("+");
 
 const MODES = [
-  { value: "build", label: "Build", short: "Build", icon: HammerIcon, hint: "Build with one agent" },
-  { value: "plan", label: "Ask / Plan", short: "Plan", icon: ListChecksIcon, hint: `Read-only: answers questions or plans, never changes files (${PLAN_SHORTCUT} in composer)` },
-  { value: "swarm", label: "Swarm", short: "Swarm", icon: UsersIcon, hint: "Build with a team of workers" },
+  { value: "build", label: "Build", short: "Build", hint: "Build with one agent" },
+  { value: "plan", label: "Ask / Plan", short: "Plan", hint: `Read-only: answers questions or plans, never changes files (${PLAN_SHORTCUT} in composer)` },
+  { value: "swarm", label: "Swarm", short: "Swarm", hint: "Build with a team of workers" },
 ] as const;
 
 /** Mutually exclusive modes, as radios with arrow keys; build keeps the message's mode omitted. */
@@ -32,7 +31,7 @@ export const PlanModeToggle = ({
   /** Off: the Swarm option is hidden (the SWARM_ENABLED kill switch). */
   swarm?: boolean;
   disabled?: boolean;
-  /** sm: full-height cells with short labels, for the project composer's toolbar. */
+  /** sm: short labels, for the project composer's toolbar. */
   size?: "default" | "sm";
 }) => (
   <RadioGroup
@@ -43,13 +42,13 @@ export const PlanModeToggle = ({
     orientation="horizontal"
     className={cn(
       "flex shrink-0",
-      size === "sm" ? "h-full items-stretch" : "items-center rounded-lg bg-secondary p-0.5",
+      size === "sm" ? "gap-0.5" : "items-center rounded-lg bg-secondary p-0.5",
     )}
   >
     <span role="status" aria-label="Message mode" aria-live="polite" className="sr-only">
       {mode === "plan" ? "Plan" : mode === "swarm" ? "Swarm" : "Build"} mode on
     </span>
-    {MODES.filter(({ value }) => swarm || value !== "swarm").map(({ value, label, short, icon: Icon, hint }) => (
+    {MODES.filter(({ value }) => swarm || value !== "swarm").map(({ value, label, short, hint }) => (
       <Tooltip key={value}>
         <RadioGroupPrimitive.Item
           value={value}
@@ -61,12 +60,13 @@ export const PlanModeToggle = ({
           <TooltipTrigger asChild>
             {size === "sm" ? (
               <PromptInputButton
-                variant={mode === value ? "secondary" : "ghost"}
-                className="h-full gap-1.5 rounded-none text-xs font-medium focus-visible:ring-inset has-[>svg]:px-2.5"
+                size="sm"
+                className={cn(
+                  "h-9 rounded-lg px-2.5 text-[13px]/[1.333] font-medium text-muted-foreground hover:bg-muted hover:text-foreground @max-[600px]:flex-1",
+                  mode === value && "bg-accent text-foreground hover:bg-accent dark:hover:bg-accent",
+                )}
               >
-                <Icon className="size-3.5" />
-                {/* Icon only until the composer (@container) has room beside the model name. */}
-                <span className="hidden @[700px]:inline">{short}</span>
+                <span>{short}</span>
               </PromptInputButton>
             ) : (
               // Words, not icons: the mode decides what the message does.

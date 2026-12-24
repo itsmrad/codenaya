@@ -102,7 +102,9 @@ export const ProjectActionsMenu = ({
           }
         }}
       >
-        <MenuHeader>Project</MenuHeader>
+        <MenuHeader>
+          <span className="truncate">{project.name}</span>
+        </MenuHeader>
         <div className="p-1">
           {children}
           {children && <DropdownMenuSeparator />}

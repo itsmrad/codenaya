@@ -31,7 +31,6 @@ vi.mock("react", async (importOriginal) => ({
   useEffect: (effect: () => void | (() => void)) => harness.effects.push(effect),
 }));
 vi.mock("sonner", () => ({ toast: { error: harness.toast, dismiss: harness.dismiss } }));
-vi.mock("motion/react", () => ({ MotionConfig: "div", motion: { div: "div" } }));
 vi.mock("@/lib/command-palette", () => ({ useCommandPalette: () => vi.fn() }));
 vi.mock("@/lib/hooks/use-is-mac", () => ({ useIsMac: () => false }));
 vi.mock("../hooks/use-projects", () => ({ useProjects: () => [] }));
@@ -42,15 +41,12 @@ vi.mock("../hooks/use-create-project-from-prompt", () => ({
 vi.mock("@/features/templates/utils/pending-template", () => ({ takePendingTemplate: harness.template, peekPendingTemplate: harness.peekTemplate }));
 vi.mock("@/features/showcase/components/community-rail", () => ({ CommunityRail: "div" }));
 vi.mock("@/features/templates/components/starter-templates", () => ({ StarterTemplates: "div" }));
-vi.mock("@/components/landing/grid-pattern", () => ({ GridPattern: "div" }));
-vi.mock("@/components/landing/reveal", () => ({ Reveal: "div" }));
-vi.mock("@/components/landing/section-header", () => ({ LabelBar: "div", SectionHeader: "div" }));
+vi.mock("@/components/app-navbar", () => ({ DASHBOARD_COLUMN: "" }));
 vi.mock("./first-run-checklist", () => ({ FirstRunChecklist: "div" }));
 vi.mock("./import-github-dialog", () => ({ ImportGithubDialog: "div" }));
 vi.mock("./new-project-dialog", () => ({ NewProjectDialog: "div" }));
 vi.mock("./prompt-composer", () => ({ PromptComposer: "prompt-composer" }));
 vi.mock("./projects-grid", () => ({ ProjectsGrid: "div" }));
-vi.mock("./recent-projects", () => ({ RecentProjects: "div" }));
 
 import { PENDING_RETRY_TOAST_ID, getProjectHandoff, resetProjectHandoff } from "../utils/project-handoff";
 import { ProjectsView } from "./projects-view";
