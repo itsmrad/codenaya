@@ -103,3 +103,14 @@ test("another user is refused, and so are a wrong limit and a wrong key", async 
   await expect(t.mutation(api.leadChats.startChat, { internalKey: "wrong", messageId, title: "Page", task: "Build it" })).rejects.toThrow();
   await expect(t.query(api.leadChats.forAgent, { internalKey: "wrong", messageId })).rejects.toThrow();
 });
+
+test("a message to a lead always runs read-only, and never starts a goal", async () => {
+  await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "completed" }));
+  const send = (more: object) => t.mutation(api.messageQueue.send, {
+    internalKey, ownerId: ALICE, conversationId: leadId, content: "Plan a shop", runModel: { keyId: "platform", modelId: "m" } as never, ...more,
+  });
+  await expect(send({ goal: { maxRounds: 2, maxCredits: 5 } })).rejects.toThrow();
+  const sent = await send({ mode: "swarm" });
+  if (!("messageId" in sent)) throw new Error("not started");
+  expect(await t.run((ctx) => ctx.db.get("messages", sent.messageId))).toMatchObject({ mode: "plan" });
+});
