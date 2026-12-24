@@ -56,6 +56,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   delegateTasks: { running: "Delegating", done: "Delegated" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
   checkBuild: { running: "Checking build", done: "Checked build" },
+  trySetup: { running: "Trying the install and start commands", done: "Tried the install and start commands" },
 };
 
 const toolLabels = (tool = ""): ToolLabels => {

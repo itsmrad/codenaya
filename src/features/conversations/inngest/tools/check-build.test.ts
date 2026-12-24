@@ -23,6 +23,7 @@ import { CommandExitError, type CommandResult, type Sandbox as E2bSandbox, Sandb
 import { getFunctionName } from "convex/server";
 
 import { BOOT_INSTALL_ENVS, DEV_COMMAND_ENV, DEV_START_COMMAND, READ_DEV_PGID_COMMAND, PROXY_TARGET_ENV, killProjectNodesCommand, killTreeCommand } from "@/features/sandbox-preview/server/dev-server";
+import { buildCommand } from "@/features/sandbox-preview/utils/build-command";
 import { createE2bProvider, fromE2bSandbox } from "@/features/sandbox-preview/server/provider/e2b";
 import { createProviderCooldown, createWithFailover } from "@/features/sandbox-preview/server/provider/failover";
 import type { SandboxPool } from "@/features/sandbox-preview/server/provider/registry";
@@ -40,7 +41,7 @@ import {
   STATIC_CHECKS_PASSED,
 } from "../../agent-steps";
 import { START_BUILD_ERROR, START_TYPE_ERROR } from "./start-build-output.fixture";
-import { buildCommand, checkProjectBuild, createCheckBuildTool, trimBuildOutput, warmSlow } from "./check-build";
+import { checkProjectBuild, createCheckBuildTool, trimBuildOutput, warmSlow } from "./check-build";
 import { brokenImagesWarning } from "./remote-images";
 import {
   NEXT16_MODULE_NOT_FOUND,

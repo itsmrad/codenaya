@@ -426,6 +426,7 @@ VERIFICATION:
 12. Verify every file a config points at exists: each tsconfig "references" and "extends" path, and the index.html entry script. The preview refuses to start otherwise
 13. Verify every package imported anywhere, config files included, is listed in package.json. The preview refuses to start otherwise
 14. If the checkBuild tool is available and this run changed any files, call checkBuild once before the final summary. On errors, fix them and call it again, at most 2 more times. If it still fails, list the remaining errors in the summary instead of claiming the app works. If it reports that the build was not verified, say so in the summary
+15. If the trySetup tool is available, use it only when the preview can't install or start the project, when the user asks how it is installed, started or built, or for an imported project that is not Next.js, Vite or TanStack Start. Read its README, package.json and lockfile for the commands first
 </workflow>
 
 <narration>
@@ -541,6 +542,21 @@ export const STARTER_NOTES: Record<Framework, { firstBuild: string; inPlace: str
   next: { firstBuild: NEXT_FIRST_BUILD_APP_NOTE, inPlace: NEXT_STARTER_IN_PLACE_NOTE, recovery: NEXT_STARTER_RECOVERY_NOTE },
   "tanstack-start": { firstBuild: START_FIRST_BUILD_APP_NOTE, inPlace: START_STARTER_IN_PLACE_NOTE, recovery: START_STARTER_RECOVERY_NOTE },
 };
+
+/** Trials of install and start commands one run may make; each uses a sandbox for up to four minutes. */
+export const MAX_SETUP_TRIES = 3;
+
+export const TRY_SETUP_DESCRIPTION =
+  "Try how this project is installed, started and built: runs the commands in a new sandbox from the project's root, waits for the app to open its port, and saves them for the preview and checkBuild only if they worked. " +
+  "Each command is one line and runs as written in bash. Never put a key or password in one. Returns the output to fix, or that they were saved. " +
+  `At most ${MAX_SETUP_TRIES} tries per run.`;
+
+export const SETUP_TRIES_SPENT =
+  `Error: This run used its ${MAX_SETUP_TRIES} tries. Stop trying, and tell the user what you tried and what failed. ` +
+  "They can enter the commands themselves in the preview's Refresh options, under Install and start commands.";
+
+export const SETUP_SET_BY_USER_NOTE =
+  "They are not saved, because the user set this project's commands by hand. Give the user these commands, and say they can enter them in the preview's Refresh options, under Install and start commands.";
 
 export const TITLE_GENERATOR_SYSTEM_PROMPT =
   "Generate a short, descriptive title (3-6 words) for a conversation based on the user's message. Return ONLY the title, nothing else. No quotes, no punctuation at the end.";

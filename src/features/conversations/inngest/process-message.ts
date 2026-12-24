@@ -39,6 +39,7 @@ import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
+import { createTrySetupTool } from './tools/try-setup';
 import {
   BUILD_CHECK_RESERVE_STEPS,
   BUILD_FAILED_NOTE,
@@ -882,6 +883,7 @@ export const processMessage = inngest.createFunction(
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
+      createTrySetupTool({ projectId, internalKey }),
       createScrapeUrlsTool(),
       // Refs come only from MCP results, so the tool exists only alongside them.
       ...(mcpOwnerId && mcpTools.length > 0
