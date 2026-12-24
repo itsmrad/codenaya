@@ -24,6 +24,7 @@ import {
   RUN_START_TIMEOUT_MS,
 } from "../src/features/bots/limits";
 import { BOT_REFUSALS, HANDOFF_ENDS, type BotRefusal } from "../src/features/bots/refusals";
+import { isImporting } from "../src/features/projects/utils/import-going";
 
 /**
  * The bookkeeping of bot runs (ADR 0017). `admitBotRun` is the only way a run
@@ -113,6 +114,7 @@ export const admitBotRun = mutation({
         v.literal("bots_off"),
         v.literal("bot_disabled"),
         v.literal("project_archived"),
+        v.literal("project_importing"),
         v.literal("schedule_off"),
         v.literal("nothing_changed"),
         v.literal("handoff_not_allowed"),
@@ -149,6 +151,8 @@ export const admitBotRun = mutation({
     if (!botsEnabled()) return refuse("bots_off");
     if (!bot.enabled) return refuse("bot_disabled");
     if (project.archivedAt !== undefined) return refuse("project_archived");
+    // An import starts by deleting every file, so a run beside it would lose its work.
+    if (isImporting(project)) return refuse("project_importing");
     // It may have been switched off since the tick claimed this due time.
     if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 
@@ -328,7 +332,7 @@ export const failUnsentRun = mutation({
     // The run first, so it records this reason and not its message's general one.
     await finishRun(ctx, run, { status: "failed", error });
     const message = run.messageId && (await ctx.db.get("messages", run.messageId));
-    if (message?.status === "processing") await endMessage(ctx, message, "error", { content: reply });
+    if (message?.status === "processing") await endMessage(ctx, message, "error", { content: reply, ending: "error" });
     return true;
   },
 });

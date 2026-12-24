@@ -26,7 +26,7 @@ const RUN_MARKS: Record<LastRunStatus, { label: string; glyph: GlyphName; color:
   done: { label: "Done", glyph: "done", color: "text-success" },
 };
 
-const Mark = ({ glyph, color, children }: { glyph: GlyphName; color?: string; children: ReactNode }) => (
+export const Mark = ({ glyph, color, children }: { glyph: GlyphName; color?: string; children: ReactNode }) => (
   <span className={cn("flex shrink-0 items-center gap-1.5", color)}>
     <Glyph name={glyph} size={15} animate={glyph === "running"} />
     {children}

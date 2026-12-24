@@ -367,6 +367,8 @@ test.describe("needs you", () => {
       designStyle: [],
       category: "tool",
     });
+    // Back to the usual chat width: the one dragged above is kept.
+    await page.evaluate((id) => localStorage.removeItem(`codenaya:ide-layout:${id}`), shop.projectId);
     await page.goto(`/projects/${shop.projectId}`);
     await expect(page.getByRole("button", { name: "Published" })).toBeVisible({ timeout: 60_000 });
     await expect(entry(page)).toHaveAccessibleName("Needs you 1");

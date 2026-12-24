@@ -11,7 +11,7 @@ import type { AgentModelChoice } from "../../agent-models";
 import { runWrittenPaths } from "../../agent-steps";
 import {
   CHILD_WORKER_TIMEOUT_MS, MAX_SWARM_AGENTS, MAX_SWARM_DEPTH, SUBORCH_TIMEOUT_MS, type SwarmPlan,
-  WORKER_TIMEOUT_MS, capOriginalPrompt, swarmPlanSchema, validatePlan,
+  WORKER_TIMEOUT_MS, capOriginalPrompt, delegatePlanSchema, validatePlan,
 } from "../../swarm";
 import { cleanupSwarmSandboxes, seedSwarmSnapshot } from "../../swarm-sandbox";
 import { type SwarmWorkerEvent, type SwarmWorkerResult, swarmWorker } from "../swarm-worker";
@@ -92,7 +92,7 @@ export const createDelegateTasksTool = ({
       "Root config and the shared files (index.html, package.json, configs; Vite: src/App.tsx, src/main.tsx, src/index.css; Next.js: src/app/layout.tsx, src/app/globals.css, src/app/page.tsx, src/app/providers.tsx, src/middleware.ts) are yours: write them before delegating. Call it once, after writing the shared foundation. " +
       "Returns each task's report: done, unfinished or failed, the files it wrote, and its NEEDS: requests." +
       (subOrchestrators ? " A task with role \"sub-orchestrator\" (at most 2) splits its own paths among up to 3 workers." : ""),
-    parameters: swarmPlanSchema,
+    parameters: delegatePlanSchema,
     handler: async (input, { step }) => {
       if (state.delegated) return "Error: already delegated, integrate now.";
       if (depth >= MAX_SWARM_DEPTH) return "Error: Workers cannot delegate; build it yourself.";
@@ -177,6 +177,7 @@ export const createDelegateTasksTool = ({
               ownerId,
               model,
               planOverview,
+              ...(plan.design ? { design: plan.design } : {}),
               siblingOwnedPaths: plan.tasks.filter((other) => other.id !== task.id).flatMap((other) => other.ownedPaths),
               ...(originalPrompt ? { originalPrompt: capOriginalPrompt(originalPrompt) } : {}),
               ...(projectGuidance ? { projectGuidance } : {}),

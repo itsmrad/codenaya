@@ -65,7 +65,7 @@ export async function endRun(
   ctx: MutationCtx,
   message: Doc<"messages">,
   outcome: "ok" | "error" | "cancelled",
-  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt">> = {},
+  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt" | "ending">> = {},
   /** This "error" is only a build nobody could check, so what waits still starts. */
   buildUnchecked = false,
 ) {

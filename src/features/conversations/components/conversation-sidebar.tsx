@@ -23,6 +23,7 @@ import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
 import { BRAND_FILE } from "@/features/templates/make-it-mine";
 import { useProject } from "@/features/projects/hooks/use-projects";
+import { isImporting } from "@/features/projects/utils/import-going";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
@@ -107,7 +108,9 @@ export const ConversationSidebar = ({
   const { openIntegrations } = useProjectIntegrations();
   const [agentModel, setAgentModel] = useAgentModel();
   const uploadImages = useUploadChatImages(projectId);
-  const [chosenMode, setMode] = useState<ComposerMode>("build");
+  const chosenMode = useChatStore((state) => state.chosenModes[projectId]) ?? "build";
+  const chooseMode = useChatStore((state) => state.chooseMode);
+  const setMode = (mode: ComposerMode) => chooseMode(projectId, mode);
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build.
   const mode = chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
@@ -220,6 +223,7 @@ export const ConversationSidebar = ({
   // Wait for the project, and its files unless it's an import (those load
   // after the import), so the starters don't swap while loading.
   const project = useProject(projectId);
+  const importing = project ? isImporting(project) : false;
   const starters =
     project && (project.importStatus || files !== undefined)
       ? chatStarters({
@@ -479,7 +483,7 @@ export const ConversationSidebar = ({
     }
     // Syncing with the chat store: the send is the external effect.
     sendQueuedMessage(projectId, async (text) => {
-      setPending({ text, imageUrls: [], userCount });
+      setPending({ text, imageUrls: [], userCount, waits: importing });
       const epoch = chatDraftEpoch();
       try {
         const result = await sendMessage(text);
@@ -533,7 +537,7 @@ export const ConversationSidebar = ({
       imageUrls: message.files.map((file) => file.url),
       elements,
       userCount,
-      waits: isProcessing,
+      waits: isProcessing || importing,
     });
     // A starter prompt sends its own text and leaves a typed one in the box.
     // Words typed while images were read stay; the sent prefix does not.
@@ -582,7 +586,7 @@ export const ConversationSidebar = ({
       imageUrls: prompt.imageUrls ?? [],
       elements: prompt.elements,
       userCount,
-      waits: isProcessing,
+      waits: isProcessing || importing,
     });
     try {
       await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
@@ -708,7 +712,7 @@ export const ConversationSidebar = ({
           pending={pending}
           userCount={userCount}
           emptyState={
-            isEmpty && starters && !pending && (
+            isEmpty && starters && (!pending || pending.waits) && (
               <ChatEmptyState
                 starters={starters}
                 onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
@@ -746,6 +750,7 @@ export const ConversationSidebar = ({
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}
+          importing={importing}
           delivery={delivery}
           onDeliveryChange={setDelivery}
           waitingForMessages={waitingForMessages}
@@ -782,7 +787,8 @@ export const ConversationSidebar = ({
             conversationId={activeConversationId}
             queue={queue ?? []}
             adding={pending?.waits ? pending.text : undefined}
-            running={projectRunning}
+            running={projectRunning || importing}
+            importing={importing}
             elsewhere={projectRunning && !isProcessing}
             byBot={runState?.byBot ?? false}
             onStopBot={handleStopBot}
