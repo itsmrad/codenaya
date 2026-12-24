@@ -199,6 +199,9 @@ test("owner transfer reads retain the previous 5000-row cap without rejecting an
   await expect(t.query(api.files.getTransferFiles, { internalKey, projectId })).rejects.toMatchObject({
     data: { code: "LIMIT_EXCEEDED", message: expect.stringMatching(/Too many files and folders to export.*Remove generated or unused files/) },
   });
+  await expect(t.query(api.files.getTransferFilesPart, { internalKey, projectId, cursor: null })).rejects.toMatchObject({
+    data: { code: "LIMIT_EXCEEDED" },
+  });
 });
 
 test("drops a file whose parent folder is already gone instead of placing it at the root", async () => {

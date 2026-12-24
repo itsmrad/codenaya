@@ -21,6 +21,7 @@ export const HOSTING_FAILURES = {
   unsupported_app: [400, "Only Next.js, Vite, TanStack Start and plain HTML apps can be published from here. Export this one to GitHub and connect it in Vercel"],
   needs_nitro: [400, "A TanStack Start app needs the Nitro plugin to run on Vercel. Ask the agent: “Add the nitro Vite plugin so this app runs on Vercel”"],
   too_large: [400, "This project has too many files to publish"],
+  files_changing: [409, "The project kept changing while we read it. Try again once nothing is editing it"],
   files_unreadable: [502, "We couldn't read all files of this project. Try again"],
   secrets_unreadable: [409, "We couldn't open all secret variables. Save them again, or publish without them"],
   variables_refused: [400, "Vercel refused an environment variable. Check their names, then try again"],

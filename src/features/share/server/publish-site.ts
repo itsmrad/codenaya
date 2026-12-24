@@ -4,6 +4,7 @@ import { openProviderKey } from "@/features/ai-providers/server/sealed-key";
 import { buildPathIndex } from "@/features/conversations/agent-steps";
 import { isSafeProjectPath } from "@/features/conversations/inngest/tools/check-build";
 import { resolveProjectEnv } from "@/features/integrations/server/env/resolve-env";
+import { readTransferFiles } from "@/features/projects/server/read-transfer-files";
 import { detectFramework, type Framework } from "@/features/sandbox-preview/utils/framework";
 import { toScanEnv } from "@/features/security/server/scan-stored-project";
 import { convex } from "@/lib/convex-client";
@@ -44,8 +45,9 @@ const isText = (file: SiteFile): file is { path: string; content: string } => "c
 
 /** The project's files without private ones and build output, as an export has them. */
 async function readSiteFiles(internalKey: string, projectId: Id<"projects">): Promise<SiteFile[]> {
-  const rows = await convex.query(api.files.getTransferFiles, { internalKey, projectId, withFolderRepo: true }).catch((error: unknown) => {
-    throw getAppError(error)?.code === "LIMIT_EXCEEDED" ? new HostingFailure("too_large") : error;
+  const rows = await readTransferFiles({ internalKey, projectId, withFolderRepo: true }).catch((error: unknown) => {
+    const code = getAppError(error)?.code;
+    throw code === "LIMIT_EXCEEDED" ? new HostingFailure("too_large") : code === "CONFLICT" ? new HostingFailure("files_changing") : error;
   });
   const pathOf = buildPathIndex(rows);
   return rows.flatMap((row): SiteFile[] => {

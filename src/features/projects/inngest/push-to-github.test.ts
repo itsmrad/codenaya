@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -311,6 +312,43 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).rejects.toThrow("not a fast forward");
     await expect(runJob()).resolves.toMatchObject({ branch: "codenaya-sync" });
     expect(gh.refs.get("main")).toBe("elsewhere");
+  });
+
+  describe("with a project too large for one query", () => {
+    /** `lists` are the files as each reading of the parts finds them; the last one stays. */
+    const readInParts = (...lists: Record<string, string>[]) => {
+      const answer = mocks.query.getMockImplementation()!;
+      mocks.query.mockImplementation(async (ref, args) => {
+        const name = getFunctionName(ref);
+        if (name === "files:getTransferFiles") throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "Too much text" });
+        if (name !== "files:getTransferFilesPart") return answer(ref, args);
+        const files = Object.entries(lists.length > 1 ? lists.shift()! : lists[0]);
+        return {
+          files: files.map(([path]) => ({ _id: path, name: path, type: "file", storageUrl: null })),
+          texts: files.map(([fileId, content]) => ({ fileId, content })),
+          next: null,
+        };
+      });
+    };
+    const run = { prompt: "Edit", summary: "- Edited", checkpointId: null };
+
+    it("sends the files as they were at one moment, and deletes none that was only missed", async () => {
+      const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1" });
+      project({ runs: [run], files: {} });
+      const now = { "a.ts": "v2", "b.ts": "v1" };
+      readInParts({ "a.ts": "v2" }, now, now);
+      await runJob();
+      expect(gh.log("main").map(({ files }) => files)).toEqual([{ "a.ts": gh.sha("v2"), "b.ts": gh.sha("v1") }]);
+    });
+
+    it("sends nothing while the files keep changing", async () => {
+      const gh = fakeGithub({ "a.ts": "v1", "b.ts": "v1" });
+      project({ runs: [run], files: {} });
+      readInParts(...Array.from({ length: 9 }, (_, i) => ({ "a.ts": `v${i}` })));
+      await expect(runJob()).rejects.toThrow("kept changing");
+      expect(gh.log("main")).toEqual([]);
+      expect(savedSync()).toBeUndefined();
+    });
   });
 
   it("recreates a deleted sync branch on the next push", async () => {
