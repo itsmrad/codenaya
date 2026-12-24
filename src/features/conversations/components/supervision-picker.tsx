@@ -58,7 +58,7 @@ export const SupervisionPicker = ({ projectId }: { projectId: Id<"projects"> }) 
           aria-label={label}
           title={label}
           disabled={!project}
-          className={cn(TOOL_BUTTON, "shrink-0", supervised && "bg-accent text-foreground dark:hover:bg-accent")}
+          className={cn(TOOL_BUTTON, supervised && "bg-accent text-foreground dark:hover:bg-accent")}
         >
           <HandIcon className="size-4" />
         </PromptInputButton>

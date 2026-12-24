@@ -14,7 +14,7 @@ import { STARTER_PACKAGES } from "./starter-packages";
  * Raise this with every change to the template below, a starter's package.json included: a
  * user's template built from an older version is then offered a new build. A test pins the two together.
  */
-export const TEMPLATE_RECIPE_VERSION = 3;
+export const TEMPLATE_RECIPE_VERSION = 4;
 
 /** The sandbox's size, which E2B fixes at build time. */
 export const TEMPLATE_RESOURCES = { cpuCount: 2, memoryMB: 2048 };

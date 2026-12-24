@@ -24,6 +24,7 @@ const CHECKS: WaitTarget = { kind: "github_checks", repo: "alice/app", sha: "a".
 let target: WaitTarget;
 let site: object | null;
 let eventCame: boolean;
+let gone: boolean;
 let on: boolean;
 let sleeps: string[];
 let reports: { report: string; url?: string }[];
@@ -37,7 +38,7 @@ const refused = (status: number) => new RequestError("no", status, { request: { 
 const watch = async (change?: (minute: number) => void, minutes = 60) => {
   mocks.query.mockImplementation(async (ref) => {
     if (getFunctionName(ref) === "hosting:getForServer") return { connection: null, site };
-    return on ? { projectId: "p1", ownerId: "u1", until: START + minutes * MINUTE, target, startedAt: START, eventCame } : null;
+    return on ? { projectId: "p1", ownerId: "u1", until: START + minutes * MINUTE, target, startedAt: START, eventCame, gone } : null;
   });
   const outcome = await drive({}, [], undefined, { waitId: "w1" }, {
     fn: watchForChat, eventName: "chat/wait-started",
@@ -62,6 +63,7 @@ beforeEach(() => {
   target = CHECKS;
   site = null;
   eventCame = false;
+  gone = false;
   on = true;
   sleeps = [];
   reports = [];
@@ -156,6 +158,13 @@ it("reports an event at a bot's address without what it said", async () => {
   expect(await watch(() => { eventCame = true; })).toEqual([
     { report: "An event came in at the web address of Tidy. The bots page shows it." },
   ]);
+});
+
+it("stops when the bot or its address was deleted", async () => {
+  target = { kind: "bot_event", botId: "b1" as never, botName: "Tidy" };
+  gone = true;
+  expect(await watch()).toEqual([{ report: "Tidy or its web address was deleted, so there is nothing to wait for." }]);
+  expect(sleeps).toEqual([]);
 });
 
 it("looks often at first, then less, and never sleeps past the end", () => {

@@ -2,11 +2,61 @@ import type { AgentResult } from "@inngest/agent-kit";
 import type { Infer } from "convex/values";
 
 import { recipeIdsIn } from "../sandbox-preview/utils/error-recipes";
+import { TODO_TOOL } from "./run-todos";
 
 import type { messageStepValidator, stuckRunValidator } from "../../../convex/schema";
 
 /** One recorded row of an agent run (see `messageStepValidator`). */
 export type AgentStep = Infer<typeof messageStepValidator>;
+
+interface ToolLabels {
+  running: string;
+  done: string;
+  /** Consecutive finished calls collapse into one line. */
+  mergeable?: boolean;
+}
+
+const TOOL_LABELS: Record<string, ToolLabels> = {
+  searchFiles: { running: "Searching for", done: "Searched for" },
+  readFiles: { running: "Reading", done: "Read", mergeable: true },
+  listFiles: { running: "Listing files", done: "Listed files", mergeable: true },
+  writeFiles: { running: "Writing", done: "Wrote" },
+  createFiles: { running: "Creating", done: "Created" },
+  createImage: { running: "Creating picture", done: "Created picture" },
+  createFolder: { running: "Creating folder", done: "Created folder" },
+  scaffoldViteApp: { running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
+  updateFile: { running: "Editing", done: "Edited" },
+  editFile: { running: "Editing", done: "Edited" },
+  renameFile: { running: "Renaming", done: "Renamed" },
+  deleteFiles: { running: "Deleting", done: "Deleted" },
+  scrapeUrls: { running: "Fetching", done: "Fetched" },
+  // Removed tool, kept so older runs still render; their steps record the key only.
+  setEnvVar: { running: "Setting env", done: "Set env" },
+  setEnvVarFromRef: { running: "Setting env", done: "Set env" },
+  requestEnvVar: { running: "Asking for", done: "Asked for" },
+  loadSkill: { running: "Loading skill", done: "Used skill" },
+  delegateTasks: { running: "Delegating", done: "Delegated" },
+  askUser: { running: "Waiting for your answer", done: "Asked you" },
+  startChats: { running: "Starting chats", done: "Started chats" },
+  readChats: { running: "Looking at the chats", done: "Looked at the chats" },
+  tellMeWhen: { running: "Setting up the wait", done: "Set up the wait" },
+  reportGoal: { running: "Checking the goal", done: "Checked the goal" },
+  handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
+  saveNotes: { running: "Saving notes", done: "Saved notes" },
+  suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
+  checkBuild: { running: "Checking build", done: "Checked build" },
+  trySetup: { running: "Trying the install and start commands", done: "Tried the install and start commands" },
+};
+
+/** What a tool's line says while it runs and once it is done, here and on the phone. */
+export const toolLabels = (tool = ""): ToolLabels => {
+  if (TOOL_LABELS[tool]) return TOOL_LABELS[tool];
+  if (tool.includes("__")) {
+    const provider = tool.slice(0, tool.indexOf("__"));
+    return { running: `Calling ${provider}`, done: `Called ${provider}` };
+  }
+  return { running: `Running ${tool}`, done: `Ran ${tool}` };
+};
 
 /** Why a run was stopped as stuck (#306, see `stuckRunValidator`). */
 export type StuckRun = Infer<typeof stuckRunValidator>;
@@ -555,7 +605,8 @@ export const stepsFromResponse = (
   return [
     ...(words ? [{ ...thinking, id: `words-${calls[0].id}`, text: words, words: true as const }] : []),
     ...(thought ? [{ ...thinking, id: `thinking-${calls[0].id}`, text: thought }] : []),
-    ...calls.map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
+    // The checklist is shown as itself, not as a step.
+    ...calls.filter((call) => call.name !== TODO_TOOL).map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
       targets: describeToolCall(call, pathOf), status: "running" as const, startedAt: now })),
   ];
 };

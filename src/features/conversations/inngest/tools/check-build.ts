@@ -258,6 +258,34 @@ const triedText = (app: OpenedApp | null, secrets: readonly string[] | null) =>
       redact(app.tried.report, secrets)
     : "\nThe steps in tryOut were not tried, because the app was not seen in a browser.";
 
+const MAX_LINT_LINES = 20;
+const LINT_TIMEOUT_MS = 30_000;
+type LintFile = { filePath: string; messages: { ruleId: string | null; line?: number; column?: number; message: string }[] };
+
+/**
+ * The project's own ESLint over `src` (#336). Only a broken Hook rule fails the check;
+ * every other finding is a note, so an app's own config can't fail a build that works.
+ * Lint that can't run (not installed, a broken config, too slow) says nothing.
+ */
+const lint = async (sandbox: Sandbox, dir: string, deadline: number) => {
+  const broken: string[] = [];
+  const notes: string[] = [];
+  try {
+    const { stdout } = await run(sandbox, "node_modules/.bin/eslint src -f json", within(deadline, LINT_TIMEOUT_MS), dir);
+    for (const { filePath, messages } of JSON.parse(stdout) as LintFile[]) {
+      for (const { ruleId, line, column, message } of messages) {
+        const list = ruleId === "react-hooks/rules-of-hooks" ? broken : notes;
+        list.push(`${filePath.replace(`${dir}/`, "")}(${line},${column}): ${ruleId ?? "parse"}: ${message}`);
+      }
+    }
+  } catch {
+    // Nothing to report.
+  }
+  const text = (lines: string[]) =>
+    [...lines.slice(0, MAX_LINT_LINES), ...(lines.length > MAX_LINT_LINES ? [`… ${lines.length - MAX_LINT_LINES} more`] : [])].join("\n");
+  return { broken: text(broken), notes: text(notes) };
+};
+
 /**
  * Writes the files to `dir`, then runs `npm install` and the build there and
  * opens the built app, within CHECK_TIMEOUT_MS and the step deadline. Returns the tool result for
@@ -293,6 +321,12 @@ const buildIn = async (
     return `Error: Build failed. Fix these errors, then call checkBuild again:\n${failureOutput(build, dir, secrets, framework)}`;
   }
 
+  const linted = framework === "vite" && paths.has("eslint.config.js") ? await lint(sandbox, dir, buildDeadline) : null;
+  if (linted?.broken) {
+    return `Error: The app builds, but it breaks the Rules of Hooks and will crash when it runs. Fix these, then call checkBuild again:\n${redact(linted.broken, secrets)}`;
+  }
+  const lintNotes = linted?.notes ? `\nLint notes (these do not fail the check):\n${redact(linted.notes, secrets)}` : "";
+
   const app = open ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps }) : null;
   if (app?.tried?.picture) onPicture?.(app.tried.picture);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
@@ -305,7 +339,7 @@ const buildIn = async (
   const broken = await brokenImages;
   // One pass over all the URLs (none holds a newline), and the warning's own text left as it is.
   const warning = broken.length > 0 ? brokenImagesWarning(redact(broken.join("\n"), secrets).split("\n")) : "";
-  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + (steps.length > 0 ? triedText(app, secrets) : "") + notes + warning;
+  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + (steps.length > 0 ? triedText(app, secrets) : "") + notes + lintNotes + warning;
 };
 
 /** How long a project's check skips its warm preview after the warm build timed out. */
@@ -750,6 +784,7 @@ export const createCheckBuildTool = ({
     name: "checkBuild",
     description:
       "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the first page of the built app. " +
+      "A Vite app with an eslint.config.js is linted too; only broken Hook rules fail it. " +
       "With tryOut it also uses that page as a visitor would and reports which steps worked. " +
       "Call it once before the final summary when files changed. Returns the errors to fix, or a passing result that lists what was checked and what was not.",
     parameters: z.object({

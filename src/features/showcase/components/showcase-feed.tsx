@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-import { useShowcaseFeed, useShowcaseRankingTime, useShowcaseTopCreators, type ShowcaseSort } from "../hooks/use-showcase";
+import { useHasStaffPicks, useShowcaseFeed, useShowcaseRankingTime, useShowcaseTopCreators, type ShowcaseSort } from "../hooks/use-showcase";
 import { showcasePath } from "../hooks/use-remix";
 import {
   TECH_STACK_OPTIONS,
@@ -16,11 +16,13 @@ import {
 import { ShowcaseCard } from "./showcase-card";
 
 const SEARCH_DEBOUNCE_MS = 250;
+const SORT_LABELS: Record<ShowcaseSort, string> = { newest: "New", week: "This week", upvotes: "Top", imports: "Popular", picks: "Staff picks" };
 
 /** The full community showcase: search, sort, tag filters and a paginated card grid. */
 export const ShowcaseFeed = () => {
   const [sortBy, setSortBy] = useState<ShowcaseSort>("newest");
   const isWeekly = sortBy === "week";
+  const hasPicks = useHasStaffPicks();
   const now = useShowcaseRankingTime(isWeekly);
   const creators = useShowcaseTopCreators(now, isWeekly);
   const [showcaseSearch, setShowcaseSearch] = useState("");
@@ -65,7 +67,7 @@ export const ShowcaseFeed = () => {
 
           {/* Sort */}
           <div className="flex items-center p-0.5 bg-muted/30 rounded-lg border border-border/40">
-            {(["newest", "week", "upvotes", "imports"] as ShowcaseSort[]).map((s) => (
+            {(["newest", "week", "upvotes", "imports", ...(hasPicks ? ["picks"] : [])] as ShowcaseSort[]).map((s) => (
               <button
                 key={s}
                 onClick={() => setSortBy(s)}
@@ -78,7 +80,7 @@ export const ShowcaseFeed = () => {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {s === "newest" ? "New" : s === "week" ? "This week" : s === "upvotes" ? "Top" : "Popular"}
+                {SORT_LABELS[s]}
               </button>
             ))}
           </div>

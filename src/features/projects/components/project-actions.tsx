@@ -119,8 +119,11 @@ export const ProjectActionsMenu = ({
           },
         },
       });
-    } catch {
-      toast.error("Couldn't duplicate the project", { id: toastId, description: "Nothing was created. Try again." });
+    } catch (error) {
+      toast.error("Couldn't duplicate the project", {
+        id: toastId,
+        description: convexErrorMessage(error, "Nothing was created. Try again."),
+      });
     }
   };
 

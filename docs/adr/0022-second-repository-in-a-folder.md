@@ -40,7 +40,8 @@ first one, and a pull of the first would delete them.
   only, to `codenaya-sync` when the branch moved, and refused when the secret
   check finds something the owner did not accept.
 - With a second repository, a push of the project is one commit too. An older
-  version of the files can have the folder under another name.
+  version of the files can have the folder under another name. The first push
+  after its removal is one commit as well: older versions still hold the folder.
 - Removing the second repository deletes the folder, after a checkpoint. Leaving
   the files would send them to the first repository with the next push.
 

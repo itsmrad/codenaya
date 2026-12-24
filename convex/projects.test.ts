@@ -310,6 +310,21 @@ describe("projects", () => {
     expect((await alice.query(api.projects.get, {})).map((p) => p._id)).toEqual([projectId]);
   });
 
+  test("archive refuses while a message or a goal's next round is about to start, not once it is held back", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await seedProject(t, ALICE);
+    const queuedId = await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+      return await ctx.db.insert("queuedMessages", { projectId, conversationId, content: "Next", position: 1, version: 1 });
+    });
+
+    await expect(alice.mutation(api.projects.archive, { id: projectId })).rejects.toThrow(/about to start/);
+
+    await t.run((ctx) => ctx.db.patch("queuedMessages", queuedId, { paused: "You stopped the run." }));
+    await alice.mutation(api.projects.archive, { id: projectId });
+    expect(await alice.query(api.projects.get, {})).toEqual([]);
+  });
+
   test("listArchived still finds an old archived project after many newer ones", async () => {
     const { t, alice } = setup();
     const archived = await seedProject(t, ALICE);

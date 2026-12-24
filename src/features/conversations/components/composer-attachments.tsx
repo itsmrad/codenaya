@@ -31,9 +31,9 @@ const MarkUpButton = dynamic(() => import("./picture-markup").then((mod) => mod.
  * these render inside it and read its attachments.
  */
 
-/** An icon button in the composer: 36 px with a mouse, 44 px where a finger is likely. */
+/** An icon button in the composer: 32 px with a mouse, 44 px high where a finger is likely. Narrower when Send would not fit. */
 export const TOOL_BUTTON =
-  "size-8 rounded-sm text-muted-foreground hover:text-foreground max-md:h-11 max-md:w-10 pointer-coarse:h-11 pointer-coarse:w-10";
+  "size-8 min-w-7 shrink rounded-sm text-muted-foreground hover:text-foreground max-md:h-11 max-md:w-10 pointer-coarse:h-11 pointer-coarse:w-10";
 
 export const ComposerAttachButton = () => {
   const { openFileDialog } = usePromptInputAttachments();

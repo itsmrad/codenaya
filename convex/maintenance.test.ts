@@ -134,6 +134,29 @@ describe("failLostMessageRuns", () => {
     vi.unstubAllEnvs();
   });
 
+  test("fails many lost runs with large steps in several transactions", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    // About 290 KB: 60 of these are over the 16 MiB one transaction may read.
+    const steps = Array.from({ length: 140 }, (_, i) => ({
+      id: `${i}`, kind: "thinking" as const, text: "x".repeat(2000), status: "done" as const, startedAt: START,
+    }));
+    for (let i = 0; i < 60; i++) {
+      const messageId = await seedMessage(t, { status: "processing" });
+      await t.run(async (ctx) => {
+        const { projectId } = (await ctx.db.get("messages", messageId))!;
+        await ctx.db.insert("runLive", { messageId, projectId, steps, heartbeatAt: START });
+      });
+    }
+
+    vi.setSystemTime(START + LOST_RUN_MS + 1);
+    await t.mutation(internal.maintenance.failLostMessageRuns, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await t.run((ctx) => ctx.db.query("messages").withIndex("by_status", (q) => q.eq("status", "processing")).first())).toBeNull();
+  });
+
   test("ignores finished and cancelled messages", async () => {
     const t = setup();
     await seedMessage(t, { status: "completed", content: "Done" });

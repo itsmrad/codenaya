@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
-import { detectCredential } from "@/features/integrations/credential-guard";
+import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
 import { useAgentModel } from "@/features/conversations/hooks/use-agent-model";
 import type { AgentModelChoice } from "@/features/conversations/agent-models";
 import type { ComposerMode } from "@/features/conversations/components/plan-mode-toggle";
@@ -25,9 +25,6 @@ import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
 import { getProjectGeneration, isCurrentProjectGeneration } from "../utils/project-handoff";
 import { useUpdateProjectInstructions } from "./use-projects";
-
-const CREDENTIAL_ERROR =
-  "Remove credentials from the prompt. Create the project first, then add the MCP connection through Integrations.";
 
 /** The create-with-prompt body; build omits the mode, as the chat composer does. */
 export const createWithPromptBody = (
@@ -88,7 +85,7 @@ export const useCreateProjectFromPrompt = () => {
       // A landing draft with a credential can never be created as written: drop it so Retry isn't offered.
       if (detectCredential(text).detected) {
         if (fromLanding) clearPendingPrompt();
-        toast.error(CREDENTIAL_ERROR);
+        toast.error(FIRST_PROMPT_KEY_REFUSAL);
         return false;
       }
 
@@ -137,7 +134,7 @@ export const useCreateProjectFromPrompt = () => {
           if (body.code === "credential_detected") {
             if (stale()) return false;
             if (fromLanding) clearPendingPrompt();
-            toast.error(body.error ?? CREDENTIAL_ERROR);
+            toast.error(body.error ?? FIRST_PROMPT_KEY_REFUSAL);
             return false;
           }
           // Nothing was created.

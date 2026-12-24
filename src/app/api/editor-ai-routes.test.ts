@@ -155,6 +155,38 @@ describe.each(routes)("POST /api/$name", ({ call, result, timeoutMs }) => {
   });
 });
 
+describe("the user's code in the prompt", () => {
+  // The patterns `String.replace` reads in a replacement, and the prompts' own placeholders.
+  const code = "const price = `$${amount}`; // $& $' {instruction} {nextLines}";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test");
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
+    mocks.auth.mockResolvedValue({ userId: "user_1" });
+    mocks.query.mockResolvedValue(null);
+  });
+
+  it("reaches the model as written in a quick edit", async () => {
+    mocks.generateObject.mockResolvedValue({ object: { editedCode: "" } });
+    await quickEditPOST(post({ fileName: "a.ts", selectedCode: code, fullCode: code, instruction: "add $$" }));
+    const { prompt } = mocks.generateObject.mock.calls[0][0];
+    expect(prompt).toContain(`<selected_code>\n${code}\n</selected_code>`);
+    expect(prompt).toContain(`<full_code_context>\n${code}\n</full_code_context>`);
+    expect(prompt).toContain("<instruction>\nadd $$\n</instruction>");
+  });
+
+  it("reaches the model as written in a suggestion", async () => {
+    mocks.generateObject.mockResolvedValue({ object: { suggestion: "" } });
+    await suggestionPOST(post({
+      fileName: "a.ts", code, currentLine: code, textBeforeCursor: code, textAfterCursor: "", lineNumber: 1,
+    }));
+    const { prompt } = mocks.generateObject.mock.calls[0][0];
+    expect(prompt).toContain(`<current_line number="1">${code}</current_line>`);
+    expect(prompt).toContain(`<full_code>\n${code}\n</full_code>`);
+  });
+});
+
 describe("editor AI input caps (#242)", () => {
   const huge = "x".repeat(200_001);
 

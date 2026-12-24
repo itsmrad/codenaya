@@ -112,3 +112,22 @@ it("leaves the old credential intact when the replacement fails its probe", asyn
   expect(mocks.seal).not.toHaveBeenCalled();
   expect(mocks.mutation).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["unauthorized", 400],
+  ["unreachable", 502],
+])("stores nothing when a new key's probe fails as %s (#236)", async (kind, status) => {
+  mocks.probe.mockResolvedValue({ ok: false, kind, error: "no" });
+  const response = await send({ providerId: "custom", apiKey: "bad", serverUrl: "https://example.com/mcp" } as unknown as typeof body);
+  expect(response.status).toBe(status);
+  expect(await response.json()).toEqual({ ok: false, error: "no", kind });
+  expect(mocks.seal).not.toHaveBeenCalled();
+  expect(mocks.mutation).not.toHaveBeenCalled();
+});
+
+it("refuses an unsafe custom server URL without contacting it (#236)", async () => {
+  mocks.safeUrl.mockResolvedValue({ ok: false, reason: "private address" });
+  const response = await send({ providerId: "custom", apiKey: "key", serverUrl: "http://10.0.0.1/mcp" } as unknown as typeof body);
+  expect(response.status).toBe(400);
+  expect(mocks.probe).not.toHaveBeenCalled();
+});

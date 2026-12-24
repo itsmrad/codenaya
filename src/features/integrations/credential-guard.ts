@@ -60,6 +60,10 @@ export interface CredentialDetection {
   matchedRules: string[];
 }
 
+/** The refusal of a project's first prompt, the same in the browser and on the server. */
+export const FIRST_PROMPT_KEY_REFUSAL =
+  "This prompt holds a key. Take it out, create the project, then add the key under Environment variables or connect the service under Integrations.";
+
 export function detectCredential(text: string): CredentialDetection {
   const matchedRules = new Set<string>();
 

@@ -107,9 +107,12 @@ const MAX_FIX_NOTE = 500;
 /** How far back in a chat the last reply's model is looked for. */
 const MAX_MODEL_LOOKBACK = 20;
 
+/** How many of the newest chats are looked through for one that isn't a lead chat. */
+const MAX_CHAT_LOOKBACK = 20;
+
 /**
  * What an automatic fix goes by: the runs since the last sync, whether one is
- * going, and the owner's newest chat that is not put away, with the model it last used.
+ * going, and the owner's newest chat that is not put away or a lead chat, with the model it last used.
  */
 export const fixContext = query({
   args: { internalKey: v.string(), projectId: v.id("projects") },
@@ -125,12 +128,14 @@ export const fixContext = query({
     const { runs } = project?.githubSync
       ? await runsSince(ctx, projectId, syncedAt(project.githubSync))
       : { runs: [] };
-    const conversation = await ctx.db
+    const newest = await ctx.db
       .query("conversations")
       .withIndex("by_projectId_and_botId_and_archivedAt", (q) =>
         q.eq("projectId", projectId).eq("botId", undefined).eq("archivedAt", undefined))
       .order("desc")
-      .first();
+      .take(MAX_CHAT_LOOKBACK);
+    // A lead chat only plans: it would change nothing.
+    const conversation = newest.find(({ lead }) => !lead);
     const messages = conversation
       ? await ctx.db
           .query("messages")

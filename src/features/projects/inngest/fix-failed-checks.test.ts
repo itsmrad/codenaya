@@ -140,6 +140,12 @@ describe("fixing failed checks by itself", () => {
     expect(mocks.checks).not.toHaveBeenCalled();
   });
 
+  it("does nothing in an archived project", async () => {
+    await t.withIdentity({ subject: "owner" }).mutation(api.projects.archive, { id: projectId });
+    expect(await run()).toEqual({ ended: "nothing to follow" });
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["a fork's pull request", () => mocks.pull.mockResolvedValue({ data: { state: "open", head: { sha: SHA, repo: { id: 2 } }, base: { repo: { id: 1 } } } })],
     ["a fork that is gone", () => mocks.pull.mockResolvedValue({ data: { state: "open", head: { sha: SHA, repo: null }, base: { repo: { id: 1 } } } })],

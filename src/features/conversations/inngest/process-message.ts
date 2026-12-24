@@ -44,6 +44,8 @@ import { LEAD_PROMPT, LEAD_TOOLS, createLeadTools } from './tools/lead-chats';
 import { createTellMeWhenTool } from './tools/tell-me-when';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
+import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
+import { TODO_TOOL } from '../run-todos';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -605,8 +607,8 @@ export const processMessage = inngest.createFunction(
       );
 
       if (hasExpiringOAuthConnection) {
-        const refreshReport = await step.run(
-          "refresh-expired-oauth-connections",
+        const refreshTokens = (stepId: string) => step.run(
+          stepId,
           async () => {
             // Re-read inside the durable step. Another run may have refreshed the
             // connection after the outer query, and the Convex lease below makes
@@ -658,14 +660,25 @@ export const processMessage = inngest.createFunction(
           },
         );
 
-        mcpWarnings.push(...refreshReport.warnings);
-
-        // Never hand the stale access token from the first query to discovery.
-        // A failed terminal refresh is now needs_reauth and is excluded here.
-        entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
+        const readEntries = async () => policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
           internalKey,
           projectId,
         }));
+        let refreshReport = await refreshTokens("refresh-expired-oauth-connections");
+        // Never hand the stale access token from the first query to discovery.
+        // A failed terminal refresh is now needs_reauth and is excluded here.
+        entries = await readEntries();
+
+        // A run can outlast several tokens, and that step keeps its first
+        // result, so each later expiry gets a step of its own.
+        const expiries = entries
+          .filter(({ connection }) => oauthConnectionNeedsRefresh(connection))
+          .map(({ connection }) => `${connection._id}:${connection.tokenExpiresAt}`);
+        if (expiries.length > 0) {
+          refreshReport = await refreshTokens(`refresh-expired-oauth-connections-${expiries.join(",")}`);
+          entries = await readEntries();
+        }
+        mcpWarnings.push(...refreshReport.warnings);
 
         // A transient refresh failure deliberately keeps the connection active
         // so a later run can retry. It must still be excluded from this run:
@@ -841,6 +854,8 @@ export const processMessage = inngest.createFunction(
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
     const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy || isLead ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
+    // A task checklist for the user (#257). Not in plan runs, lead chats (they plan), side questions, bots or swarm runs.
+    const todosOn = !policy && !planMode && !aside && !leads && swarm.tools.length === 0;
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -889,6 +904,8 @@ export const processMessage = inngest.createFunction(
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
+      todosOn ? TODO_PROMPT : "",
+      // Stays last: a supervised run's prompt is the plain one with this appended.
       supervision.promptNote,
     ].join("");
 
@@ -1044,6 +1061,7 @@ export const processMessage = inngest.createFunction(
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
+      ...(todosOn ? [createUpdateTodosTool({ internalKey, messageId })] : []),
       ...(goal ? [createReportGoalTool({ internalKey, messageId })] : []),
       ...(leads ? createLeadTools({ internalKey, messageId }) : []),
     ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
@@ -1199,7 +1217,7 @@ export const processMessage = inngest.createFunction(
           // the path index is only read when a call failed.
           await recordSteps("finish-agent-steps", (pathOf) => {
             const endedAt = Date.now();
-            return result.toolCalls.map(({ tool, content }) => {
+            return result.toolCalls.filter(({ tool }) => tool.name !== TODO_TOOL).map(({ tool, content }) => {
               const error = toolResultError(content, pathOf);
               const label = !error && tool.name === "checkBuild" ? buildCheckLabel(content) : undefined;
               const checks = tool.name === "checkBuild" ? buildCheckScope((content as { data?: unknown } | null)?.data) : undefined;

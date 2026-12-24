@@ -282,7 +282,7 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       enabled: true,
       updatedAt: now,
     });
-    return { projectId, showcaseId, storageId };
+    return { projectId, conversationId, showcaseId, storageId };
   });
 }
 
@@ -516,6 +516,26 @@ describe("POST /clerk-users-webhook", () => {
 
     expect(await t.query(api.projects.getShared, { token })).toBeNull();
     expect((await t.run((ctx) => ctx.db.get("projects", projectId)))?.deletingAt).toBeTypeOf("number");
+  });
+
+  test("user.deleted stops the replies still being written, in every project at once", async () => {
+    vi.useFakeTimers(); // keeps the scheduled purge from running
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-internal-key");
+    const t = setup();
+    const running: Id<"messages">[] = [];
+    for (const owner of [ALICE, ALICE, BOB]) {
+      const { projectId, conversationId } = await seedOwnedData(t, owner);
+      running.push(await t.run((ctx) =>
+        ctx.db.insert("messages", { projectId, conversationId, role: "assistant", content: "", status: "processing" }),
+      ));
+    }
+
+    await t.fetch("/clerk-users-webhook", signedRequest(deletedEvent(ALICE)));
+
+    const mayCallModel = await Promise.all(running.map(async (messageId) =>
+      (await t.mutation(api.credits.startModelCall, { internalKey: "test-internal-key", messageId })).running,
+    ));
+    expect(mayCallModel).toEqual([false, false, true]);
   });
 
   test("the purge hides every project before it deletes any, across pages", async () => {
