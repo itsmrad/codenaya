@@ -241,6 +241,12 @@ export async function deleteProjectBatch(
     .withIndex("by_project_status", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "messages", messages)) return false;
 
+  // After the messages: a run still going adds a row only while its message exists.
+  const { rows: liveRuns } = await readBatch(ctx.db
+    .query("runLive")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runLive", liveRuns)) return false;
+
   const chatImages = await ctx.db
     .query("chatImages")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId))

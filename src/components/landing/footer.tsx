@@ -2,9 +2,9 @@
 
 import { Suspense } from "react";
 import Link from "next/link";
-import { FaGithub } from "react-icons/fa";
 
 import { GITHUB_REPO_URL, REPORT_ISSUE_URL } from "@/lib/site";
+import { cn } from "@/lib/utils";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 
 type FooterLink = { label: string; href: string };
@@ -37,7 +37,8 @@ const FOOTER_COLUMNS: { title: string; links: FooterLink[] }[] = [
   },
 ];
 
-const linkClassName = "hover:text-foreground transition-colors";
+const linkClassName =
+  "rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-transparent";
 
 // Cache Components treats `new Date()` in a Client Component as request-time.
 const CopyrightYear = () => new Date().getFullYear();
@@ -53,56 +54,51 @@ const FooterLinkItem = ({ label, href }: FooterLink) =>
     </a>
   );
 
-/** The footer, on the same framed grid as the page above it. */
-export const LandingFooter = () => (
-  <footer className="mx-auto w-full max-w-[1200px] border-x border-border">
-    <div className="grid md:grid-cols-[1.4fr_repeat(3,1fr)]">
-      <div className="flex flex-col gap-4 border-b border-border p-6 md:border-r md:border-b-0 md:p-8">
-        <Link href="/" className="flex items-center gap-2.5">
-          <CodenayaLogo size={22} />
-          <span className="text-[15px] font-semibold tracking-tight text-foreground">codenaya</span>
-        </Link>
-        <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-          Build apps from your browser with an AI agent.
-        </p>
+/** The footer. `night` sets it in the ink the landing page's last drawing ends in, on that page's edge. */
+export const LandingFooter = ({ night = false }: { night?: boolean }) => (
+  <footer
+    className={cn(
+      "w-full px-[18px] pb-8 text-foreground",
+      night ? "dark bg-[#050a18] pt-8 md:px-[clamp(18px,3.6vw,62px)]" : "-mt-px border-t border-border pt-14 md:px-8",
+    )}
+  >
+    <div className={cn("mx-auto", !night && "max-w-[1136px]")}>
+      <div className="flex flex-wrap justify-between gap-x-10 gap-y-12">
+        <div>
+          <Link href="/" className={cn(linkClassName, "flex items-center gap-2.5 hover:no-underline")}>
+            <CodenayaLogo size={26} decorative />
+            <span className="text-[21px] font-semibold tracking-[-0.02em]">codenaya</span>
+          </Link>
+          <p className="mt-3 text-base text-muted-foreground">Build apps from your browser with an AI agent.</p>
+        </div>
+        <nav
+          aria-label="Footer"
+          className={cn(
+            "grid w-full gap-x-16 gap-y-9 text-base min-[700px]:w-auto min-[700px]:grid-cols-[repeat(3,auto)] lg:gap-x-24",
+            night && "close-nav",
+          )}
+        >
+          {FOOTER_COLUMNS.map((column) => (
+            <div key={column.title}>
+              <h2 className="text-muted-foreground">{column.title}</h2>
+              <ul className="mt-3 flex flex-wrap gap-x-7 gap-y-2.5 font-medium min-[700px]:flex-col">
+                {column.links.map((link) => (
+                  <li key={link.label}>
+                    <FooterLinkItem {...link} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
       </div>
-      {/* `contents` keeps the columns as cells of the grid above. */}
-      <nav aria-label="Footer" className="contents">
-        {FOOTER_COLUMNS.map((column) => (
-          <div
-            key={column.title}
-            className="flex flex-col gap-4 border-border p-6 not-last:border-b md:p-8 md:not-last:border-r md:not-last:border-b-0"
-          >
-            <h2 className="text-xs text-muted-foreground">{column.title}</h2>
-            <ul className="flex flex-col gap-2.5 text-sm text-foreground/80">
-              {column.links.map((link) => (
-                <li key={link.label}>
-                  <FooterLinkItem {...link} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </nav>
-    </div>
-
-    <div className="flex items-center justify-between gap-4 border-t border-border px-6 py-4 text-xs text-muted-foreground md:px-8">
-      <span>
+      <p className="mt-14 text-[15px] text-muted-foreground">
         ©{" "}
         <Suspense fallback={null}>
           <CopyrightYear />
         </Suspense>{" "}
         Codenaya
-      </span>
-      <a
-        href={GITHUB_REPO_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Codenaya on GitHub"
-        className="transition-colors hover:text-foreground"
-      >
-        <FaGithub className="size-4" />
-      </a>
+      </p>
     </div>
   </footer>
 );

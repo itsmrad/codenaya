@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
 
 import { api } from "../../../../convex/_generated/api";
-import { Id } from "../../../../convex/_generated/dataModel";
+import { Doc, Id } from "../../../../convex/_generated/dataModel";
+import { withLiveSteps } from "../agent-steps";
 
 export const useConversation = (id: Id<"conversations"> | null) => {
   return useQuery(api.conversations.getById, id ? { id } : "skip");
@@ -22,6 +23,22 @@ export const useCreateConversation = () => {
   return useMutation(api.conversations.create);
 };
 
-export const useActiveRun = (projectId: Id<"projects">) => {
-  return useQuery(api.conversations.getActiveRun, { projectId });
+/** The project's run with its live steps: re-renders on every step. */
+export const useActiveRun = (projectId: Id<"projects"> | null) => {
+  return useQuery(api.conversations.getActiveRun, projectId ? { projectId } : "skip");
+};
+
+/** Whether a run is going, without its steps: re-renders only when one starts or ends. */
+export const useRunState = (projectId: Id<"projects">) => {
+  return useQuery(api.conversations.getRunState, { projectId });
+};
+
+/**
+ * The message with its live steps while it runs; undefined until they load.
+ * One transaction moves the steps to the message, so the end shows no gap.
+ */
+export const useLiveReply = (message: Doc<"messages"> | undefined) => {
+  const running = message?.status === "processing";
+  const run = useActiveRun(running ? message.projectId : null);
+  return running && run === undefined ? undefined : message && withLiveSteps(message, run);
 };

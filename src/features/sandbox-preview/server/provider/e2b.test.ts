@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
     fullInfo: vi.fn(),
     list: vi.fn(),
     kill: vi.fn(),
+    createSnapshot: vi.fn(),
     deleteSnapshot: vi.fn(),
   };
 });
@@ -35,11 +36,13 @@ vi.mock("e2b", () => ({
     getFullInfo: mocks.fullInfo,
     list: mocks.list,
     kill: mocks.kill,
+    createSnapshot: mocks.createSnapshot,
     deleteSnapshot: mocks.deleteSnapshot,
   }),
 }));
 
 import { DEFAULT_E2B_TEMPLATE, createE2bProvider } from "./e2b";
+import { createProviderCooldown } from "./failover";
 import { SandboxConfigError, SandboxNotFoundError, SandboxRateLimitError, SandboxTimeoutError } from "./types";
 
 const fakeE2bSandbox = () => ({
@@ -49,7 +52,6 @@ const fakeE2bSandbox = () => ({
   getHost: vi.fn((port: number) => `${port}-sbx1.e2b.app`),
   getInfo: vi.fn(),
   kill: vi.fn(),
-  createSnapshot: vi.fn(),
 });
 
 const provider = createE2bProvider("key_1");
@@ -157,6 +159,20 @@ describe("E2B provider", () => {
     await expect(rejection).rejects.toMatchObject({ message: error.message, cause: error });
   });
 
+  // Failures a user's account gets a type for: ours keep E2B's own error, which failover does not cool down on.
+  it.each([
+    new Error("403: team is blocked"),
+    new Error("404: template 'x' not found"),
+    new Error("503: unavailable"),
+    new DOMException("The operation was aborted due to timeout", "TimeoutError"),
+    new TypeError("fetch failed"),
+  ])("still passes our own account's %o through as it is", async (error) => {
+    mocks.create.mockRejectedValue(error);
+
+    await expect(provider.create({ timeoutMs: 1, metadata: {} })).rejects.toBe(error);
+    expect(createProviderCooldown().failed("e2b", error)).toBe(false);
+  });
+
   it("passes other errors through", async () => {
     const error = new Error("boom");
     mocks.kill.mockRejectedValue(error);
@@ -246,14 +262,19 @@ describe("E2B provider", () => {
     });
 
     it("snapshots the sandbox and creates from and deletes the snapshot", async () => {
-      const { e2b, sandbox } = await connect();
-      e2b.createSnapshot.mockResolvedValue({ snapshotId: "snap:1" });
+      const { sandbox } = await connect();
+      mocks.createSnapshot.mockResolvedValue({ snapshotId: "snap:1" });
       mocks.create.mockResolvedValue(fakeE2bSandbox());
       mocks.deleteSnapshot.mockResolvedValue(true);
 
       expect(await provider.snapshot!(sandbox, { requestTimeoutMs: 5 })).toBe("snap:1");
-      await expect(provider.snapshot!({ ...sandbox })).rejects.toThrow("Not an E2B sandbox");
-      expect(e2b.createSnapshot).toHaveBeenCalledWith({ requestTimeoutMs: 5 });
+      expect(mocks.createSnapshot).toHaveBeenCalledWith("sbx1", { apiKey: "key_1", requestTimeoutMs: 5 });
+      // A copy, as `forAccount` makes, is the same sandbox; another provider's or account's is not.
+      expect(await provider.snapshot!({ ...sandbox })).toBe("snap:1");
+      for (const other of [{ provider: "blaxel" as const }, { account: "conn1" }]) {
+        await expect(provider.snapshot!({ ...sandbox, ...other })).rejects.toThrow("Not a sandbox of this E2B account");
+      }
+      expect(mocks.createSnapshot).toHaveBeenCalledTimes(2);
       await provider.createFromSnapshot!("snap:1", { timeoutMs: 1, metadata: { messageId: "m1" } });
       expect(mocks.create).toHaveBeenCalledWith("snap:1", expect.objectContaining({ apiKey: "key_1", metadata: { messageId: "m1" } }));
       expect(await provider.deleteSnapshot!("snap:1")).toBe(true);

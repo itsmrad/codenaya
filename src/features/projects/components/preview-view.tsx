@@ -108,7 +108,7 @@ import { useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
 import { previewEngineUrl } from "../utils/preview-engine";
-import { useActiveRun } from "@/features/conversations/hooks/use-conversations";
+import { useActiveRun, useRunState } from "@/features/conversations/hooks/use-conversations";
 import {
   useChatSendBlock,
   useQueueChatMessage,
@@ -202,7 +202,9 @@ export const PreviewView = ({
   // files reach it through the file sync, and a changed package.json re-runs
   // the install (#254). WebContainer doesn't re-install, so it still waits for
   // the run to end.
-  const activeRun = useActiveRun(projectId);
+  // Loading until the shell's own run state is in too: `firstBuild` is set from it.
+  const liveRun = useActiveRun(projectId);
+  const activeRun = useRunState(projectId) && liveRun;
   const hasPackageJson = files ? hasRootPackageJson(files) : false;
   // Latched: holding a booted sandbox again would kill it, e.g. when a later
   // run reads as a first build too.

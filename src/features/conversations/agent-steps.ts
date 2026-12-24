@@ -327,27 +327,34 @@ export const toolResultRecipeIds = (content: unknown): string[] => {
 /** Cap for interim "thinking" text recorded alongside tool calls. */
 export const clampStepText = (text: string) => text.trim().slice(0, MAX_TEXT);
 
-// Raw special tokens and tool-call markup some models leak into text.
-const MODEL_TOKEN = /<\|[^|>]{0,64}\|>/g;
-const TOOL_MARKUP =
-  /<\/?(?:[a-z]+_)?(?:function_calls?|tool_calls?|tool_call_begin|tool_call_end|think|thinking|invoke|parameter)\b[^>]*>/gi;
+// Raw special tokens and tool-call markup some models leak into text. A start
+// is all of it but its end; partial-text.ts holds back text that ends in one.
+export const MODEL_TOKEN_START = String.raw`<\|[^|>]{0,64}`;
+const MODEL_TOKEN = new RegExp(String.raw`${MODEL_TOKEN_START}\|>`, "g");
+export const TOOL_MARKUP_START = String.raw`<\/?(?:[a-z]+_)?(?:function_calls?|tool_calls?|tool_call_begin|tool_call_end|think|thinking|invoke|parameter)\b[^>]*`;
+const TOOL_MARKUP = new RegExp(`${TOOL_MARKUP_START}>`, "gi");
 // Convex document ids: ~32 lowercase base32 chars mixing letters and digits.
 const ID_BODY = String.raw`(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{28,34}`;
 const DOC_ID = new RegExp(String.raw`\b${ID_BODY}\b`, "g");
+// The lookbehinds keep a long run of whitespace from being tried at every space.
 const LABELLED_ID = new RegExp(
-  String.raw`\s*\(?\bid:\s*["'\x60]?(${ID_BODY})\b["'\x60]?\)?`,
+  String.raw`(?<!\s)\s*\(?\bid:\s*["'\x60]?(${ID_BODY})\b["'\x60]?\)?`,
   "gi",
 );
 // Tool errors: 'File with ID "abc…" not found.'
-const WITH_ID = new RegExp(String.raw`\s+with ID ["'\x60](${ID_BODY})["'\x60]`, "gi");
+const WITH_ID = new RegExp(String.raw`(?<!\s)\s+with ID ["'\x60](${ID_BODY})["'\x60]`, "gi");
+
+/** The text without leaked model tokens and tool-call markup. */
+export const stripMarkup = (text: string) => text.replace(MODEL_TOKEN, "").replace(TOOL_MARKUP, "");
+
+/** Splits a text into prose (even parts) and fenced code (odd parts). */
+export const CODE_BLOCK = /(```[\s\S]*?(?:```|$))/g;
 
 const sanitizeProse = (
   text: string,
   pathOf?: (id: string) => string | undefined,
 ) =>
-  text
-    .replace(MODEL_TOKEN, "")
-    .replace(TOOL_MARKUP, "")
+  stripMarkup(text)
     // "(ID: abc…)" adds nothing for the reader once the path is shown.
     .replace(LABELLED_ID, (match, id: string) => {
       const path = pathOf?.(id);
@@ -370,7 +377,7 @@ export const sanitizeAgentText = (
   pathOf?: (id: string) => string | undefined,
 ) =>
   text
-    .split(/(```[\s\S]*?(?:```|$))/g)
+    .split(CODE_BLOCK)
     .map((part, index) => (index % 2 ? part : sanitizeProse(part, pathOf)))
     .join("")
     .trim();
@@ -478,6 +485,15 @@ export const writtenFilePaths = (steps: AgentStep[]) => [
       .reverse(),
   ),
 ];
+
+/**
+ * A saved message with its live steps, when `run` is the reply being written:
+ * they join the message only once the run ends. Others come back as they are.
+ */
+export const withLiveSteps = <M extends { _id: string; steps?: AgentStep[] }>(
+  message: M,
+  run: { messageId: string; steps: AgentStep[] } | null | undefined,
+): M => (run?.messageId === message._id ? { ...message, steps: run.steps } : message);
 
 /** Pure response-to-display rows, shared by independently replayed agent functions. */
 export const stepsFromResponse = (

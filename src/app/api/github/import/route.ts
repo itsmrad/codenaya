@@ -21,7 +21,7 @@ import { IMPORT_DISPATCH_FAILED } from "@/features/projects/constants";
 import { api } from "../../../../../convex/_generated/api";
 
 const requestSchema = z.object({
-  url: z.url(),
+  url: z.string(),
 });
 
 export async function POST(request: Request) {
