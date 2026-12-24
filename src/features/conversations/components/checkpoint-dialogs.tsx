@@ -34,7 +34,7 @@ import { type Checkpoint, undoAction, useForkFromCheckpoint, useRestoreCheckpoin
 import { restorePlan } from "../restore-plan";
 
 /** What a restore will do to the files, from the live-vs-checkpoint comparison (#363). */
-const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
+export const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
   const changes = useRunChanges(checkpointId, "project");
   if (changes === undefined) {
     return <p role="status" className="text-sm text-muted-foreground">Checking what will change…</p>;

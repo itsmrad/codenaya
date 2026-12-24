@@ -80,6 +80,8 @@ import {
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
+import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
+import { RerunDialog } from "./rerun-dialog";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
 
@@ -159,6 +161,9 @@ export const ConversationSidebar = ({
     () => new Map(checkpoints?.map((checkpoint) => [checkpoint.messageId, checkpoint])),
     [checkpoints],
   );
+
+  // The request opened to run again.
+  const [rerunId, setRerunId] = useState<Id<"messages"> | null>(null);
 
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
@@ -386,6 +391,7 @@ export const ConversationSidebar = ({
     // The composer shows its own failures in place; other sends may have no composer in view.
     inComposer = false,
     delivery?: Delivery,
+    replace?: Rerun["replace"],
   ): Promise<SendResult> => {
     // Nobody can write in a bot's chat, so what comes from outside this panel goes to the user's own.
     let conversationId = botChat ? ownConversationId : activeConversationId;
@@ -426,6 +432,7 @@ export const ConversationSidebar = ({
           elements: elements?.length ? elements : undefined,
           mode,
           delivery,
+          replace,
         },
         timeout: SEND_TIMEOUT_MS,
         retry: 0,
@@ -599,6 +606,27 @@ export const ConversationSidebar = ({
     }
   };
 
+  const findRerun = (requestId: Id<"messages">) =>
+    allMessages && checkpoints
+      ? rerunOf(allMessages, requestId, (replyId) => checkpointByMessage.get(replyId as Id<"messages">)?._id)
+      : null;
+  const rerun = rerunId && findRerun(rerunId);
+
+  /** Sends a request in the place of the old one. False when nothing was sent, so the dialog keeps the text. */
+  const runAgain = async ({ images, elements, mode, replace }: Rerun, text: string, model: AgentModelChoice) => {
+    if (pending || sending.current) return false;
+    sending.current = true;
+    // Holds other sends. It never shows in the chat: the old request is there until the new one takes its place.
+    setPending({ text, imageUrls: [], userCount: -1 });
+    try {
+      const result = await sendMessage(text, images, mode, model, elements, false, undefined, replace);
+      return result === "sent" || result === "failed";
+    } finally {
+      sending.current = false;
+      setPending(null);
+    }
+  };
+
   const resend = useResend({ messages: conversationMessages, resendPrompt, onModelChange: setAgentModel });
 
   /** Throws (keeping the attachments) when the images can't be sent. */
@@ -657,6 +685,13 @@ export const ConversationSidebar = ({
       <RestoreCheckpointDialog
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
+      />
+      <RerunDialog
+        rerun={rerun}
+        model={agentModel}
+        busy={projectRunning || importing || (pending !== null && pending.userCount !== -1)}
+        onClose={() => setRerunId(null)}
+        onRun={runAgain}
       />
       <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
@@ -737,6 +772,14 @@ export const ConversationSidebar = ({
           pathOf={pathOf}
           onOpenFile={handleOpenFile}
           resend={resend}
+          onRerun={
+            botChat || projectRunning || importing || !checkpoints
+              ? undefined
+              : (requestId) => {
+                  if (findRerun(requestId)) setRerunId(requestId);
+                  else toast.error(RERUN_REFUSALS.tooFar.error);
+                }
+          }
           onBuildPlan={async (build) => {
             setMode("build");
             return (await sendMessage(build)) === "sent";
