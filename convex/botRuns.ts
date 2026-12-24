@@ -9,8 +9,10 @@ import { getOwnedBot } from "./bots";
 import { creditsOfRun } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
+
 import { endRun as endMessage } from "./runEndings";
 import schema, { botFieldsValidator, botRunStoppedByValidator, botRunTriggerValidator, runModelValidator } from "./schema";
+import { goingOn } from "./waitingMessages";
 import {
   DEDUPE_KEY_MAX_LENGTH,
   handoffsPaused,
@@ -174,6 +176,8 @@ export const admitBotRun = mutation({
     if (processing || (await runningInProject(ctx, bot.projectId)).length > 0) {
       return refuse("project_busy");
     }
+    // The user's message comes first, also when it waited for the run that just ended.
+    if (await goingOn(ctx, bot.projectId).first()) return refuse(parent ? "newer_message" : "project_busy");
     if (parent && (await userWroteSince(ctx, parent))) return refuse("newer_message");
 
     // Only runs that started count. Nothing is missed: this bot has no run in
@@ -358,7 +362,7 @@ async function stopRuns(
     if (!(await closeRun(ctx, run, { status: "stopped", stoppedBy }))) continue;
     const message = run.messageId && (await ctx.db.get("messages", run.messageId));
     if (message?.status === "processing") await endMessage(ctx, message, "cancelled");
-    stopped.push({ runId: run._id, messageId: run.messageId });
+    stopped.push({ runId: run._id, messageId: run.messageId, projectId: run.projectId });
   }
   return stopped;
 }
@@ -400,7 +404,7 @@ export const endRun = mutation({
   },
 });
 
-/** Stops the project's bot run for a message its owner sent there. */
+/** Only for an app from before messages waited for bots, during its deploy. Remove it a release later. */
 export const stopForUserMessage = mutation({
   args: { internalKey: v.string(), projectId: v.id("projects") },
   returns: stoppedRunsValidator,

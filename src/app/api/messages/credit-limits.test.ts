@@ -28,7 +28,7 @@ beforeEach(() => {
       case "platformCatalog:getForServer": return { models: [{ ...model, access: promo ? "promo_unlimited" : "everyone" }], defaultModelId: "model", utilityModelId: "model" };
       case "system:getOwnedConversation": return { _id: "c1", projectId: "p1" };
       case "projects:conversationNeedsFirstBuildForServer": return false;
-      case "botPolicy:listRunning": return [];
+
       case "promoClaims:getForServer": return { opusRunsUsed: 0 };
       default: return null;
     }

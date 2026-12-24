@@ -30,6 +30,8 @@ const otherPlatformSwarmRunning = async (ctx: QueryCtx, ownerId: string, message
 };
 
 export const RUN_ENDED_TASK_ERROR = "The run ended before this worker finished.";
+export const STOPPED_TASK_ERROR = "You stopped this helper.";
+const stoppedFields = (now: number) => ({ status: "error" as const, stoppedByUser: true, error: STOPPED_TASK_ERROR, endedAt: now, updatedAt: now });
 
 /** Fails a message's queued or running tasks once its run has ended, so none stays "running" on the board (#649). */
 export const closeOpenTasks = async (ctx: MutationCtx, messageId: Id<"messages">) => {
@@ -94,6 +96,8 @@ export const createTasks = mutation({
       if (platform && count === existing.length && await otherPlatformSwarmRunning(ctx, project.ownerId, args.messageId)) {
         throw appError("CONFLICT", "Another swarm is already running for this account");
       }
+      // Its lead was stopped while it was planning: the worker never starts.
+      const leadStopped = task.parentTaskId !== undefined && existing.some((lead) => lead.taskId === task.parentTaskId && lead.stoppedByUser);
       ids.push(await ctx.db.insert("agentTasks", {
         ...task,
         messageId: args.messageId,
@@ -104,6 +108,7 @@ export const createTasks = mutation({
         status: "queued",
         steps: [],
         updatedAt: Date.now(),
+        ...(leadStopped ? { ...stoppedFields(Date.now()), startedAt: Date.now() } : {}),
       }));
       count++;
     }
@@ -118,7 +123,8 @@ export const upsertTaskSteps = mutation({
     validateInternalKey(args.internalKey);
     const task = await ctx.db.get("agentTasks", args.agentTaskId);
     // The project may have been deleted mid-run; a finished task's steps are final.
-    if (!task || task.status === "done" || task.status === "error") return null;
+    // A stopped one still finishes the step it is on, and that may write files.
+    if (!task || task.status === "done" || (task.status === "error" && !task.stoppedByUser)) return null;
     await ctx.db.patch("agentTasks", task._id, {
       steps: mergeMessageSteps(task.steps, args.steps),
       updatedAt: Date.now(),
@@ -201,6 +207,51 @@ export const finishTask = mutation({
       }
     }
     return null;
+  },
+});
+
+/**
+ * Stops one queued or running task of the caller's run, and a lead's unfinished
+ * workers with it. Cooperative: the worker ends at its next model call, which
+ * `credits.startModelCall` refuses. Missing, malformed and foreign ids get the same error.
+ */
+export const stopTask = mutation({
+  args: { agentTaskId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const id = ctx.db.normalizeId("agentTasks", args.agentTaskId);
+    const task = id && await ctx.db.get("agentTasks", id);
+    const project = task && await ctx.db.get("projects", task.projectId);
+    if (!task || !project || project.ownerId !== identity.subject || project.deletingAt !== undefined) {
+      throw appError("NOT_FOUND", "Task not found");
+    }
+    // It finished, or its run ended, before the click arrived.
+    if (task.status === "done" || task.status === "error") return null;
+    if ((await ctx.db.get("messages", task.messageId))?.status !== "processing") return null;
+    const rows = await ctx.db.query("agentTasks")
+      .withIndex("by_message", (q) => q.eq("messageId", task.messageId))
+      .take(MAX_SWARM_AGENTS);
+    const now = Date.now();
+    for (const row of rows) {
+      if (row._id !== task._id && row.parentTaskId !== task.taskId) continue;
+      if (row.status === "done" || row.status === "error") continue;
+      await ctx.db.patch("agentTasks", row._id, { ...stoppedFields(now), startedAt: row.startedAt ?? now });
+    }
+    return null;
+  },
+});
+
+/** The message's tasks that the user stopped, for the report to the agent that delegated them. */
+export const listStopped = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.array(v.object({ taskId: v.string(), title: v.string(), steps: v.array(messageStepValidator) })),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const rows = await ctx.db.query("agentTasks")
+      .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
+      .take(MAX_SWARM_AGENTS);
+    return rows.filter((row) => row.stoppedByUser).map(({ taskId, title, steps }) => ({ taskId, title, steps }));
   },
 });
 
