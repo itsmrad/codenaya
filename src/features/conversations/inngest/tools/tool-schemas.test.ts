@@ -16,6 +16,7 @@ import { createScaffoldViteAppTool } from "./scaffold-vite-app";
 import { createScrapeUrlsTool } from "./scrape-urls";
 import { createSearchFilesTool } from "./search-files";
 import { createSetEnvVarFromRefTool } from "./set-env-var-from-ref";
+import { createTellMeWhenTool } from "./tell-me-when";
 import { createUpdateFileTool } from "./update-file";
 import { createWriteFilesTool } from "./write-files";
 
@@ -37,6 +38,9 @@ const agentTools: Tool.Any[] = [
   createCheckBuildTool(opts),
   createScrapeUrlsTool(),
   createSetEnvVarFromRefTool({ ...opts, messageId: "m1" as Id<"messages"> }),
+  createTellMeWhenTool({
+    internalKey: "k", messageId: "m1" as Id<"messages">, kinds: { publish: true, githubChecks: true, bots: ["Tidy"] },
+  }),
   createLoadSkillTool({ skills: [{ name: "s", description: "d", body: "b", source: "builtin" }] }),
 ];
 

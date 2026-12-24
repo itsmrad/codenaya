@@ -7,6 +7,7 @@ import { startDueBots } from "@/features/bots/inngest/start-due-bots";
 import { generateTitle } from "@/features/conversations/inngest/generate-title";
 import { processMessage } from "@/features/conversations/inngest/process-message";
 import { stopRepairSandboxes } from "@/features/conversations/inngest/stop-repair-sandboxes";
+import { watchForChat } from "@/features/conversations/inngest/watch-for-chat";
 import { importGithubRepo } from "@/features/projects/inngest/import-github-repo";
 import { exportToGithub } from "@/features/projects/inngest/export-to-github";
 import { pushToGithub } from "@/features/projects/inngest/push-to-github";
@@ -34,5 +35,6 @@ export const { GET, POST, PUT } = serve({
     rewrapEnvKeys,
     startDueBots,
     startBotOnEvent,
+    watchForChat,
   ],
 });

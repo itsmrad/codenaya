@@ -38,6 +38,7 @@ import { buildProjectTreePromptSection, getProjectFiles, indexProjectFiles } fro
 import { createScrapeUrlsTool } from './tools/scrape-urls';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
+import { createTellMeWhenTool } from './tools/tell-me-when';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
 import {
@@ -905,6 +906,16 @@ export const processMessage = inngest.createFunction(
       }
     });
 
+    // What the user can be told about later. Nobody asks a bot for that, and a plan does nothing.
+    const waitKinds = policy || planMode ? null : await step.run("load-wait-kinds", async () => {
+      try {
+        return await convex.query(api.chatWaits.kinds, { internalKey, projectId }) ?? null;
+      } catch (error) {
+        console.error("[waits] could not read what can be waited for", error);
+        return null;
+      }
+    });
+
     const registry = createRegistryCheck();
     const tools: Tool.Any[] = policyTools<Tool.Any>(policy, [
       createListFilesTool({ internalKey, projectId }),
@@ -926,6 +937,9 @@ export const processMessage = inngest.createFunction(
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
         : []),
       ...(skills.length > 0 ? [createLoadSkillTool({ skills })] : []),
+      ...(waitKinds && (waitKinds.publish || waitKinds.githubChecks || waitKinds.bots.length > 0)
+        ? [createTellMeWhenTool({ internalKey, messageId, kinds: waitKinds })]
+        : []),
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,

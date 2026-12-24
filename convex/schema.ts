@@ -463,6 +463,13 @@ export const botHookCheckValidator = v.union(
   v.object({ kind: v.literal("signature"), ...sealedKeyFields }),
 );
 
+/** What an agent can wait for. Filled in from the project's own rows, never by the model. */
+export const chatWaitTargetValidator = v.union(
+  v.object({ kind: v.literal("publish") }),
+  v.object({ kind: v.literal("github_checks"), repo: v.string(), sha: v.string() }),
+  v.object({ kind: v.literal("bot_event"), botId: v.id("bots"), botName: v.string() }),
+);
+
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
 
 /** A template of ours in a user's sandbox account. Sandboxes start from `<templateId>:<buildId>`. */
@@ -1040,6 +1047,26 @@ export default defineSchema({
   })
     .index("by_botId", ["botId"])
     .index("by_botId_and_key", ["botId", "key"])
+    .index("by_projectId", ["projectId"]),
+
+  // What a chat's agent waits for, to tell its owner once (convex/chatWaits.ts, ADR 0022).
+  chatWaits: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    // The reply that promised it.
+    messageId: v.id("messages"),
+    ownerId: v.string(),
+    target: chatWaitTargetValidator,
+    until: v.number(),
+    status: v.union(v.literal("waiting"), v.literal("reported"), v.literal("stopped")),
+    // What to tell, and the page about it.
+    report: v.optional(v.string()),
+    url: v.optional(v.string()),
+    // Put away by the owner.
+    closed: v.optional(v.literal(true)),
+  })
+    .index("by_conversationId_and_closed", ["conversationId", "closed"])
+    .index("by_ownerId_and_status", ["ownerId", "status"])
     .index("by_projectId", ["projectId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a

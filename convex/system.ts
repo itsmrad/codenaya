@@ -33,6 +33,7 @@ import {
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
+import { reportsOf } from "./chatWaits";
 import {
   MAX_PROJECT_FILES,
   assertProjectFolder,
@@ -320,7 +321,9 @@ export const getRecentMessages = query({
       .order("desc")
       .take(limit);
 
-    return await withImageUrls(ctx, messages.reverse());
+    const reports = await reportsOf(ctx, args.conversationId);
+    return await withImageUrls(ctx, messages.reverse().map((message) =>
+      reports.has(message._id) ? { ...message, content: message.content + reports.get(message._id) } : message));
   },
 });
 
