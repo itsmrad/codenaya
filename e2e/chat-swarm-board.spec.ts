@@ -60,7 +60,7 @@ test.describe("chat swarm board", () => {
       await expect(row("Pricing table")).toContainText("Done");
       await expect(row("Pricing table")).toContainText("Self-check skipped");
       await row("Pricing table").click();
-      await expect(board.getByText("Self-check: skipped (swarm sandbox cap reached)", { exact: true })).toBeVisible();
+      await expect(board.getByText("Self-check: skipped (limit of 2 per run reached)", { exact: true })).toBeVisible();
       await expect(board.getByText(/ · 2 done$/)).toBeVisible();
 
       // Stopping the parent run shows its unfinished workers as cancelled.
