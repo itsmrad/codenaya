@@ -58,6 +58,17 @@ it("says Reconnecting while the connection is lost, however long, and stops at o
   expect(host.textContent).not.toContain("Reconnecting…");
 });
 
+it("believes the browser when it says it is offline, before the client notices", async () => {
+  await render("processing");
+  const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await act(async () => window.dispatchEvent(new Event("offline")));
+  await pass(4_000);
+  expect(host.textContent).toContain("Reconnecting…");
+  onLine.mockRestore();
+  await act(async () => window.dispatchEvent(new Event("online")));
+  expect(host.textContent).not.toContain("Reconnecting…");
+});
+
 it("says nothing about a short blip, or in a finished run", async () => {
   await render("processing");
   await setConnection(false);

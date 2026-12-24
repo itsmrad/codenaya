@@ -6,17 +6,29 @@ const GRACE_MS = 3_000;
 
 /**
  * True while `active` and Convex has been out of reach for more than a moment.
- * Not `useConvexConnectionState`, which re-renders on every request the page makes.
+ * The browser's own offline signal counts too: the client needs up to a minute
+ * of silence to notice. Not `useConvexConnectionState`, which re-renders on
+ * every request the page makes.
  */
 export const useReconnecting = (active: boolean) => {
   const convex = useConvex();
   const subscribe = useCallback(
-    (onChange: () => void) => (active ? convex.subscribeToConnectionState(onChange) : () => {}),
+    (onChange: () => void) => {
+      if (!active) return () => {};
+      const unsubscribe = convex.subscribeToConnectionState(onChange);
+      window.addEventListener("online", onChange);
+      window.addEventListener("offline", onChange);
+      return () => {
+        unsubscribe();
+        window.removeEventListener("online", onChange);
+        window.removeEventListener("offline", onChange);
+      };
+    },
     [active, convex],
   );
   const connected = useSyncExternalStore(
     subscribe,
-    () => !active || convex.connectionState().isWebSocketConnected,
+    () => !active || (navigator.onLine && convex.connectionState().isWebSocketConnected),
     () => true,
   );
   const [lost, setLost] = useState(false);

@@ -82,6 +82,7 @@ test.describe("chat when an agent run goes quiet", () => {
       await expect(page.getByRole("status").filter({ hasText: "Queued" })).toBeVisible();
       expect(sends).toBe(0);
 
+      await expect(reconnecting).toHaveCount(0);
       await context.setOffline(true);
       await expect(reconnecting).toBeVisible({ timeout: 10_000 });
       await page.clock.fastForward("11:00");
