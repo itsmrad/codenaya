@@ -10,6 +10,7 @@ import {
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import { MAX_PICKED_FILES } from "@/features/projects/constants";
 import { PR_BODY_MAX, PR_TEXT_HOLDS_SECRET, PR_TITLE_MAX } from "@/features/projects/pull-request";
 import {
   GITHUB_PUSH_RATE_LIMIT,
@@ -28,6 +29,8 @@ const requestSchema = z.object({
     .optional(),
   // Set once the user chose to continue past the secret check's findings.
   acknowledged: z.boolean().optional(),
+  // Set to push only these changed files to the branch.
+  paths: z.array(z.string().min(1).max(1024)).min(1).max(MAX_PICKED_FILES).optional(),
 });
 
 /**
@@ -102,6 +105,8 @@ export async function POST(request: Request) {
       userId,
       pullRequest: data.pullRequest,
       acknowledged: data.acknowledged,
+      // A pull request always takes every change.
+      paths: data.pullRequest ? undefined : data.paths,
     },
   });
 

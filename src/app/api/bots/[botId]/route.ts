@@ -16,7 +16,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
   try {
     const { botId } = await params;
-    await cancelStoppedRuns(await convex.mutation(api.bots.remove, { internalKey, ownerId, botId }));
+    await cancelStoppedRuns(internalKey, await convex.mutation(api.bots.remove, { internalKey, ownerId, botId }));
     return NextResponse.json({ success: true });
   } catch (error) {
     return botNotFound(error);

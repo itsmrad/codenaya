@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Id } from "../../../convex/_generated/dataModel";
 import type { AgentStep } from "./agent-steps";
 import { FOUNDATION_MAX_STEPS } from "./constants";
 import { groupSwarmTasks, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus } from "./swarm-status";
@@ -19,7 +20,7 @@ describe("swarmTaskStatus", () => {
 
 describe("swarm header", () => {
   const task = (status: SwarmTask["status"], role: SwarmTask["role"] = "worker"): SwarmTask => ({
-    taskId: "task", role, title: "Build navigation", model: "Haiku 5.5", status, steps: [], updatedAt: 0,
+    _id: "row" as Id<"agentTasks">, brief: "", ownedPaths: [], taskId: "task", role, title: "Build navigation", model: "Haiku 5.5", status, steps: [], updatedAt: 0,
   });
 
   it("counts workers and finished tasks, excluding the parent run", () => {
@@ -95,7 +96,7 @@ describe("swarmRowStart", () => {
 
 describe("groupSwarmTasks", () => {
   const task = (taskId: string, role: SwarmTask["role"] = "worker", parentTaskId?: string): SwarmTask => ({
-    taskId, role, parentTaskId, title: taskId, model: "Haiku 5.5", status: "queued", steps: [], updatedAt: 0,
+    _id: taskId as Id<"agentTasks">, brief: "", ownedPaths: [], taskId, role, parentTaskId, title: taskId, model: "Haiku 5.5", status: "queued", steps: [], updatedAt: 0,
   });
 
   it("groups children arriving after other roots under their lead, preserving sibling order", () => {

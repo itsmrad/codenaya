@@ -5,11 +5,12 @@ const extension = (name: string) => {
   return dot === -1 ? "" : name.slice(dot + 1).toLowerCase();
 };
 
-export const previewKind = (name: string): "image" | "pdf" | "table" | null => {
+export const previewKind = (name: string): "image" | "pdf" | "table" | "markdown" | null => {
   const ext = extension(name);
   if (IMAGE_EXT.has(ext)) return "image";
   if (ext === "pdf") return "pdf";
   if (ext === "csv" || ext === "tsv") return "table";
+  if (ext === "md" || ext === "markdown") return "markdown";
   return null;
 };
 

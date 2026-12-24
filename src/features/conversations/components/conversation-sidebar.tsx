@@ -158,7 +158,8 @@ export const ConversationSidebar = ({
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
-  const projectRunning = useRunState(projectId)?.isRunning ?? false;
+  const runState = useRunState(projectId);
+  const projectRunning = runState?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
   const allMessages = useMessages(activeConversationId);
   // Those sent into a run show inside its reply, so everything else here sees requests and replies in turn.
@@ -266,6 +267,16 @@ export const ConversationSidebar = ({
     } catch {
       setStoppingId(null);
       toast.error("Unable to cancel request");
+    }
+  };
+
+  /** The bot whose run a message here waits for: nothing else in this chat stops it. */
+  const handleStopBot = async () => {
+    try {
+      await cancelRun(projectId, "button");
+      panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus();
+    } catch {
+      toast.error("Couldn't stop the bot. Try again in a moment.");
     }
   };
 
@@ -750,6 +761,8 @@ export const ConversationSidebar = ({
             adding={pending?.waits ? pending.text : undefined}
             running={projectRunning}
             elsewhere={projectRunning && !isProcessing}
+            byBot={runState?.byBot ?? false}
+            onStopBot={handleStopBot}
             onLostEdit={(text, waiting) => {
               // In the box it could be sent a second time.
               if (waiting) {
