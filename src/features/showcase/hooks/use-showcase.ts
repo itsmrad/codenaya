@@ -63,6 +63,8 @@ export const useShowcaseRankingTime = (enabled: boolean) => {
 export const useShowcaseTopCreators = (now: number | undefined, enabled: boolean) =>
   useQuery(api.showcase.getTopCreators, enabled && now !== undefined ? { now, limit: 5 } : "skip");
 
+export const useHasStaffPicks = () => useQuery(api.showcase.hasStaffPicks);
+
 export const useShowcaseById = (id: Id<"showcaseProjects"> | undefined) => {
   return useQuery(api.showcase.getById, id ? { id } : "skip");
 };

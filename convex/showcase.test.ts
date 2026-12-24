@@ -380,6 +380,18 @@ describe("showcase.list staff picks", () => {
     const games = await t.query(api.showcase.list, { sortBy: "picks", category: "game", paginationOpts: page(12) });
     expect(titles(games.page)).toEqual(["game pick"]);
   });
+
+  test("says there are picks only when a published entry is featured", async () => {
+    const t = convexTest(schema, modules);
+    await seed(t, [
+      { title: "popular", publishedAt: 1, upvotes: 9 },
+      { title: "unlisted pick", publishedAt: 2, featured: true, status: "unlisted" },
+    ]);
+    expect(await t.query(api.showcase.hasStaffPicks, {})).toBe(false);
+
+    await seed(t, [{ title: "pick", publishedAt: 3, featured: true }]);
+    expect(await t.query(api.showcase.hasStaffPicks, {})).toBe(true);
+  });
 });
 
 describe("showcase.setFeatured", () => {

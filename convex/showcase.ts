@@ -173,6 +173,13 @@ export const getTopCreators = query({
   },
 });
 
+/** Whether anything is featured, so the feed only offers "Staff picks" when it has some. */
+export const hasStaffPicks = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => Boolean(await publishedInOrder(ctx, "picks").first()),
+});
+
 export const list = query({
   args: {
     paginationOpts: paginationOptsValidator,

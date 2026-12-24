@@ -6,7 +6,7 @@ import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-import { useShowcaseFeed, useShowcaseRankingTime, useShowcaseTopCreators, type ShowcaseSort } from "../hooks/use-showcase";
+import { useHasStaffPicks, useShowcaseFeed, useShowcaseRankingTime, useShowcaseTopCreators, type ShowcaseSort } from "../hooks/use-showcase";
 import { showcasePath } from "../hooks/use-remix";
 import {
   TECH_STACK_OPTIONS,
@@ -22,6 +22,7 @@ const SORT_LABELS: Record<ShowcaseSort, string> = { newest: "New", week: "This w
 export const ShowcaseFeed = () => {
   const [sortBy, setSortBy] = useState<ShowcaseSort>("newest");
   const isWeekly = sortBy === "week";
+  const hasPicks = useHasStaffPicks();
   const now = useShowcaseRankingTime(isWeekly);
   const creators = useShowcaseTopCreators(now, isWeekly);
   const [showcaseSearch, setShowcaseSearch] = useState("");
@@ -66,7 +67,7 @@ export const ShowcaseFeed = () => {
 
           {/* Sort */}
           <div className="flex items-center p-0.5 bg-muted/30 rounded-lg border border-border/40">
-            {(["newest", "week", "upvotes", "imports", "picks"] as ShowcaseSort[]).map((s) => (
+            {(["newest", "week", "upvotes", "imports", ...(hasPicks ? ["picks"] : [])] as ShowcaseSort[]).map((s) => (
               <button
                 key={s}
                 onClick={() => setSortBy(s)}
@@ -175,9 +176,7 @@ export const ShowcaseFeed = () => {
                   ? "No projects match your filters"
                   : sortBy === "week"
                     ? "No activity this week yet. Explore New to find projects."
-                    : sortBy === "picks"
-                      ? "No staff picks yet. Explore New to find projects."
-                      : "No showcase projects yet"}
+                    : "No showcase projects yet"}
             </p>
           </div>
         ) : (
