@@ -122,6 +122,7 @@ export class App {
   /** Checks names, labels and contrast of what is on the screen, and takes a picture for the run's artifact. */
   async look(name: string, within = "body") {
     await this.shot(name);
+    await this.expectNoSidewaysScroll();
     if (await this.box.isVisible()) await this.expectSendInside();
     // The rules read the page, not the engine, so one browser is enough.
     if (this.page.context().browser()?.browserType().name() !== "chromium") return;
@@ -130,7 +131,6 @@ export class App {
       // Streamdown's code blocks can't be scrolled with the keyboard, which only a change there solves.
       .disableRules(["aria-valid-attr-value", "scrollable-region-focusable"]).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
-    await this.expectNoSidewaysScroll();
   }
 
   /** The message box's row of buttons ends inside the box. */
