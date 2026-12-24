@@ -47,6 +47,10 @@ export function createRunPress(botId: string, newId: () => string = () => crypto
 export const stopBotRun = (runId: string) =>
   ky.post("/api/bots/stop", { json: { scope: "run", runId }, timeout: TIMEOUT });
 
+/** Also ends a hand-off that waits after its run completed. */
+export const stopBotChain = (runId: string) =>
+  ky.post("/api/bots/stop", { json: { scope: "chain", runId }, timeout: TIMEOUT });
+
 export const stopAllBotRuns = () => ky.post("/api/bots/stop", { json: { scope: "all" }, timeout: TIMEOUT });
 
 export const deleteBot = (botId: string) => ky.delete(`/api/bots/${botId}`, { timeout: TIMEOUT });

@@ -46,7 +46,7 @@ import {
 } from "../limits";
 import { validateSchedule } from "../schedule";
 import { focusHeading, markOf } from "./bot-look";
-import { CheckList, ProjectPicks } from "./bot-picks";
+import { CheckList, HandoffPicks, ProjectPicks } from "./bot-picks";
 import type { BotView } from "./bot-row";
 import { ScheduleFields } from "./bot-schedule";
 
@@ -186,15 +186,19 @@ export const BotEditorForm = ({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const goneModel = useGoneModel(form.model);
+  const others = bots.filter((other) => other.projectId === projectId && other._id !== botId);
+  // The server refuses a list with a bot that has been deleted.
+  const stillThere = (ids: BotForm["handoffBotIds"]) => ids.filter((id) => others.some((other) => other._id === id));
 
   // The server switches schedules off by itself. Take that in (or a switch-on from elsewhere), so that
   // saving can't undo what the owner hasn't seen. Their own unsaved schedule fields stay.
   const liveBot = bots.find((candidate) => candidate._id === botId);
   if (liveBot && (liveBot.schedule?.nextRunAt !== undefined) !== initialSchedule.on) {
     const live = scheduleFormOf(liveBot.schedule);
-    const mine = Object.entries(schedule).filter(
-      ([key, value]) => key !== "on" && value !== initialSchedule[key as keyof ScheduleForm],
-    );
+    // With nothing unsaved, what a switched-off form still holds is not theirs to keep.
+    const mine = changedSchedule(initialSchedule, schedule)
+      ? Object.entries(schedule).filter(([key, value]) => key !== "on" && value !== initialSchedule[key as keyof ScheduleForm])
+      : [];
     setInitialSchedule(live);
     setSchedule({ ...live, ...Object.fromEntries(mine) });
   }
@@ -229,9 +233,12 @@ export const BotEditorForm = ({
     try {
       const changes = changedFields(saved, form);
       if (!id) {
-        id = await createBot({ projectId, ...fields });
+        id = await createBot({ projectId, ...fields, handoffBotIds: stillThere(form.handoffBotIds) });
         setBotId(id);
-      } else if (Object.keys(changes).length > 0) await updateBot({ botId: id, ...changes });
+      } else if (Object.keys(changes).length > 0) {
+        if (changes.handoffBotIds) changes.handoffBotIds = stillThere(changes.handoffBotIds);
+        await updateBot({ botId: id, ...changes });
+      }
       setSaved(form);
       botSaved = true;
       if (newSchedule) await setBotSchedule({ botId: id, ...newSchedule });
@@ -260,7 +267,7 @@ export const BotEditorForm = ({
             onValueChange={(value) => {
               setProjectId(value as Id<"projects">);
               // Skills and connections belong to a project.
-              patch({ skillKeys: [], connectionIds: [] });
+              patch({ skillKeys: [], connectionIds: [], handoffBotIds: [] });
             }}
           >
             <SelectTrigger id="bot-project" className="w-full">
@@ -359,6 +366,10 @@ export const BotEditorForm = ({
       </FieldSet>
 
       {projectId && <ProjectPicks projectId={projectId} form={form} patch={patch} />}
+
+      {projectId && (
+        <HandoffPicks others={others} picked={form.handoffBotIds} onChange={(handoffBotIds) => patch({ handoffBotIds })} />
+      )}
 
       <FieldSet className="gap-2">
         <FieldLegend variant="label" className="mb-0">Credit limits</FieldLegend>
