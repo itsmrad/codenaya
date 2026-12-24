@@ -18,6 +18,7 @@ import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-m
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { stuckFilePath } from "../agent-steps";
+import { splitAttached } from "../attached-documents";
 import type { Checkpoint } from "../hooks/use-checkpoints";
 import { type ChatMessage, useConversation, useMessages } from "../hooks/use-conversations";
 import type { useResend } from "../hooks/use-resend";
@@ -180,7 +181,7 @@ export const ChatTranscript = ({
                   onRemember={
                     notes && !botChat
                       ? () => {
-                          setNoteDraft({ text: message.content.trim() });
+                          setNoteDraft({ text: splitAttached(message.content).words.trim() });
                           dismissProposal(message._id);
                         }
                       : undefined
