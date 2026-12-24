@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe("listGithubBranches", () => {
   it("encodes owner and repo and returns the default branch first", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "https://api.github.com/repos/acme/widgets") {
         return Response.json({ default_branch: "main" });
       }
@@ -23,7 +23,7 @@ describe("listGithubBranches", () => {
       defaultBranch: "main",
       branches: ["feat/x", "main"],
     });
-    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer gho_test");
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ Authorization: "Bearer gho_test" });
   });
 
   it("returns null when GitHub answers 404", async () => {
