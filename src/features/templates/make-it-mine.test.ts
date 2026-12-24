@@ -30,7 +30,9 @@ describe("applyBrandOrNull", () => {
     expect(css.match(new RegExp(`--primary: ${color.replace(/[()]/g, "\\$&")};`, "g"))).toHaveLength(2);
     expect(css.match(new RegExp(`--ring: ${color.replace(/[()]/g, "\\$&")};`, "g"))).toHaveLength(2);
     expect(css).toContain("--color-primary: var(--primary);");
-    expect(css).toContain("--sidebar-ring: oklch(0.704 0.04 256.788);");
+    const sidebarTokens = (source: string) => source.match(/--sidebar[\w-]*: [^;]+;/g);
+    expect(sidebarTokens(files["src/index.css"])).not.toBeNull();
+    expect(sidebarTokens(css)).toEqual(sidebarTokens(files["src/index.css"]));
   });
 
   it.each(INSTANT)("$id is unchanged with no input", async (template) => {

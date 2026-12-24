@@ -256,6 +256,7 @@ describe("processMessage repair after the run", () => {
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
       content: `${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}\n\n${BUILD_UNVERIFIED_NOTE}`,
       outcome: "error",
+      ending: "account",
     });
     expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("buildUnchecked");
   });
@@ -312,7 +313,7 @@ describe("processMessage repair after the run", () => {
     mocks.verifyAndFix.mockImplementation(repaired("failed"));
     await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
-      content: `${NOTES}\n\n${BUILD_FAILED_NOTE}`, outcome: "error",
+      content: `${NOTES}\n\n${BUILD_FAILED_NOTE}`, outcome: "error", ending: "build_failed",
     });
 
     mocks.verifyAndFix.mockImplementation(repaired("unverified"));
@@ -469,7 +470,7 @@ describe("processMessage repair after the run", () => {
       { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
     ]);
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
-      content: `${SUMMARY}\n\n${BUILD_NOT_BUILT_NOTE}`, outcome: "error", buildUnchecked: true,
+      content: `${SUMMARY}\n\n${BUILD_NOT_BUILT_NOTE}`, outcome: "error", buildUnchecked: true, ending: "build_unverified",
     });
   });
 

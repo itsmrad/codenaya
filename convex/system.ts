@@ -9,6 +9,7 @@ import {
   aiProviderValidator,
   importInfoValidator,
   githubSyncValidator,
+  messageEndingValidator,
   messageStepValidator,
   projectSourceValidator,
   selectedElementValidator,
@@ -50,7 +51,7 @@ import {
   withoutContent,
   writeFileContent,
 } from "./fileContents";
-import { withoutPrivateFiles } from "./projectTransfer";
+import { folderRepoPath, isInside, withoutPrivateFiles } from "./projectTransfer";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { resolveProjectSkills } from "./skills";
 import { countProjectBuilt } from "./stats";
@@ -178,6 +179,8 @@ export const updateMessageContent = mutation({
     stoppedByLimit: v.optional(v.literal(true)),
     /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
     buildUnchecked: v.optional(v.literal(true)),
+    /** Why the run ended early or badly. Only "step_limit" does more than say so: what waits then waits for the person. */
+    ending: v.optional(messageEndingValidator),
   },
   // Whether a message waits for this run's end and may start now (ADR 0020).
   returns: v.boolean(),
@@ -194,6 +197,9 @@ export const updateMessageContent = mutation({
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
       else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+    } else if (args.ending === "step_limit" && !botRun) {
+      // Not `stoppedByLimit`: a bot's run that used up its steps still completed.
+      await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
     // A run the loop guard stopped (#452) did not succeed either.
@@ -205,6 +211,7 @@ export const updateMessageContent = mutation({
         ? { suggestions: args.suggestions.slice(0, 3).map((s) => s.slice(0, 100)) }
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
+      ...(args.ending ? { ending: args.ending } : {}),
     }, args.buildUnchecked);
     return await queueGoesOn(ctx, message.projectId);
   },
@@ -871,6 +878,8 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
+      // Older checkpoints can have its folder under another name (ADR 0022).
+      folderRepo: project.folderRepo !== undefined,
       runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
@@ -922,8 +931,14 @@ export const getCheckpointFilesWithUrls = query({
       .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpoint._id))
       .take(MAX_CHECKPOINT_FILES + 1);
     if (rows.length > MAX_CHECKPOINT_FILES) throw appError("LIMIT_EXCEEDED", "Checkpoint too large to transfer");
+    // A second repository's files never go to the project's own one (ADR 0022).
+    const link = (await ctx.db.get("projects", args.projectId))?.folderRepo;
+    const files = link
+      ? await ctx.db.query("files").withIndex("by_project", (q) => q.eq("projectId", args.projectId)).take(MAX_PROJECT_FILES)
+      : [];
+    const folder = link && folderRepoPath(files, link);
     return await Promise.all(
-      withoutPrivateFiles(rows).map(async ({ path, type, content, storageId }) => ({
+      withoutPrivateFiles(folder ? rows.filter(({ path }) => !isInside(path, folder)) : rows).map(async ({ path, type, content, storageId }) => ({
         path,
         type,
         content,

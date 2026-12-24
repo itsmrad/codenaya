@@ -71,7 +71,7 @@ async function readExportFiles(internalKey: string, projectId: Id<"projects">) {
     projectId,
   }).catch(error => {
     const refusal = getAppError(error);
-    if (refusal?.code === "LIMIT_EXCEEDED") throw userError(refusal.message);
+    if (refusal?.code === "LIMIT_EXCEEDED" || refusal?.code === "CONFLICT") throw userError(refusal.message);
     throw error;
   })) as FileWithUrl[];
 

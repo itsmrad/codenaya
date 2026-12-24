@@ -29,6 +29,9 @@ export const messageStepValidator = v.object({
   // A "thinking" step that holds the agent's own words to the user, not its
   // reasoning. Absent on steps recorded before the two were told apart.
   words: v.optional(v.literal(true)),
+  // A checkBuild step: what the check looked at and what it did not, in plain
+  // words. Absent on failed checks and on older steps.
+  checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -580,6 +583,12 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
+    // A second repository, in one folder of the project (ADR 0022; convex/folderRepo.ts).
+    // `path` finds the folder once an undo made it again with another id. Until
+    // `ready`, its files are not all here.
+    folderRepo: v.optional(
+      v.object({ folderId: v.id("files"), path: v.string(), sync: githubSyncValidator, ready: v.boolean() }),
+    ),
     // Set while the owner lets the agent fix failed checks of the project's pull
     // request by itself: at most this many tries per push, and what became of the last.
     fixFailedChecks: v.optional(
@@ -695,6 +704,9 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // On a snapshot taken before a restore: the endings that restore replaced, so
+    // undoing it puts them back. Small: the runs since the restored checkpoint.
+    replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),
     // Taken before a bot's run: these have a cap of their own (ADR 0017).
     byBot: v.optional(v.literal(true)),
   })
