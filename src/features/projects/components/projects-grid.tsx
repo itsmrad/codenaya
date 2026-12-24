@@ -15,6 +15,7 @@ import { MENU_CONTENT, MENU_ITEM, MenuHeader } from "@/components/menu-chrome";
 import { cn } from "@/lib/utils";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
+import { useProjectMarks } from "../hooks/use-project-marks";
 import type { ProjectCardStatus } from "../utils/project-status";
 import { ProjectCard } from "./project-card";
 
@@ -43,6 +44,7 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
   const [sort, setSort] = useState<SortKey>("updated");
   const [showAll, setShowAll] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const marksOf = useProjectMarks();
 
   const long = (projects?.length ?? 0) > COLLAPSED_COUNT;
   // A list that shrinks loses its controls, and with them what they were set to.
@@ -110,7 +112,7 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
         <div className={PICTURE_GRID}>
           {projects
             // A lone project takes two columns, so its row does not look unfinished.
-            ? visible.map((project) => <ProjectCard key={project._id} project={project} className={cn(projects.length === 1 && "lg:col-span-2")} />)
+            ? visible.map((project) => <ProjectCard key={project._id} project={project} {...marksOf(project)} className={cn(projects.length === 1 && "lg:col-span-2")} />)
             : [...Array(4)].map((_, i) => (
                 <div key={i} className="max-sm:flex max-sm:items-center max-sm:gap-3.5">
                   <div className="aspect-16/10 rounded-xl bg-muted max-sm:w-24" />

@@ -9,6 +9,7 @@ import { useProjectCommands } from "@/lib/command-palette";
 import { ConversationSidebar } from "@/features/conversations/components/conversation-sidebar";
 import { ProjectIntegrationsProvider } from "@/features/integrations/components/project-integrations-context";
 
+import { useMarkProjectSeen } from "../hooks/use-project-marks";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
 
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -30,6 +31,7 @@ export const ProjectIdLayout = ({
   // Phones and tablets get a tabbed layout instead: ProjectIdView renders the
   // chat as one of its full-size tabs, so the side-by-side panes are skipped.
   const isCompact = useIsCompact();
+  useMarkProjectSeen(projectId);
   const { isHidden: isChatHidden, setHidden: setChatHidden } = useChatPanelStore();
   useProjectCommands({
     "toggle-chat": isCompact ? null : () => setChatHidden(!useChatPanelStore.getState().isHidden),

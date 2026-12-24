@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { ProjectsGrid } from "./projects-grid";
 
+vi.mock("../hooks/use-project-marks", () => ({ useProjectMarks: () => () => ({}) }));
 vi.mock("./project-card", () => ({ ProjectCard: ({ project }: { project: { name: string } }) => createElement("a", null, project.name) }));
 
 type Projects = Parameters<typeof ProjectsGrid>[0]["projects"];
