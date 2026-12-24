@@ -36,11 +36,19 @@ test.describe.serial("message queue", () => {
     await page.goto(`/projects/${projectId}?engine=webcontainer`);
     // The dev-tools badge covers the composer's bottom-left corner.
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+    // The run started at desktop width, which leaves the project on Preview; phones reopen that tab.
+    if (page.viewportSize()!.width < 768) await page.getByRole("tab", { name: "Chat" }).click();
     await expect(composer()).toBeVisible({ timeout: 60_000 });
   };
   const send = async (text: string) => {
     await composer().fill(text);
-    await composer().press("Enter");
+    // Enter does nothing while the message before it is still being saved, and one
+    // user may only send so many a minute (429), which these tests reach together.
+    await expect(async () => {
+      const sent = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/messages", { timeout: 2_000 });
+      await composer().press("Enter");
+      expect((await sent).status()).toBe(200);
+    }).toPass({ timeout: 90_000, intervals: [500, 5_000] });
     await expect(composer()).toHaveValue("");
   };
   /** What was asked in the project's newest chat, in order. */
@@ -56,7 +64,8 @@ test.describe.serial("message queue", () => {
       reply: "Done with this one.",
       hold: (request) => (request.tools?.length ? held : undefined),
     });
-    page = await browser.newPage();
+    // Its own context, so a test can open a second tab in it.
+    page = await (await browser.newContext()).newPage();
     await signIn(page);
     const response = await page.request.post("/api/ai-providers", {
       data: { provider: "custom", apiKey, label, baseUrl: stub.baseUrl, modelIds: [STUB_MODEL] },
@@ -85,7 +94,7 @@ test.describe.serial("message queue", () => {
 
   test.afterAll(async () => {
     if (keyId) await (await userConvexClient(page)).mutation(api.aiProviders.remove, { keyId }).catch(() => {});
-    await page?.close();
+    await page?.context().close();
     stub?.server.close();
   });
 
@@ -109,6 +118,8 @@ test.describe.serial("message queue", () => {
     const edit = waiting().getByRole("textbox", { name: "Edit queued message" });
     await edit.fill("Add a footer with links");
     await edit.press("Enter");
+    // Until the edit is saved, the first row has no move button.
+    await expect(edit).toHaveCount(0);
     await waiting().getByRole("button", { name: "Move queued message" }).first().click();
     await page.getByRole("menuitem", { name: "Move down" }).click();
     await expect(waiting().getByRole("listitem")).toHaveText([/Add a header/, /Add a footer with links/]);
@@ -119,7 +130,9 @@ test.describe.serial("message queue", () => {
     await expect(other.getByRole("region", { name: "Waiting messages" }).getByRole("listitem")).toHaveCount(2, { timeout: 60_000 });
     await other.close();
 
-    await page.goto("about:blank");
+    // Away from the project. An app page, since reading the messages needs the sign-in.
+    await page.goto("/settings");
+    await page.waitForFunction(() => !!(window as { Clerk?: { session?: unknown } }).Clerk?.session);
     release();
     await expect.poll(asked, { timeout: 120_000 }).toEqual(["First", "Add a header", "Add a footer with links"]);
     await open();
@@ -133,9 +146,13 @@ test.describe.serial("message queue", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open();
     await expect(running()).toBeVisible({ timeout: 60_000 });
-    const choice = (name: string) => page.getByRole("radio", { name, exact: true });
+    const choices = () => page.getByRole("button", { name: "When to send during a run" }).click();
+    const choice = (name: string) => page.getByRole("menuitemradio", { name, exact: true });
+    await choices();
     await expect(choice("After this")).toBeChecked();
+    await page.keyboard.press("Escape");
     await send("Add a footer");
+    await choices();
     await choice("Add to this work").click();
     await send("Use blue");
     await expect(waiting().getByRole("listitem")).toHaveText([/Use blue.*Read at the next step/, /Add a footer/]);
@@ -154,6 +171,7 @@ test.describe.serial("message queue", () => {
     holdRuns();
     await send("Second");
     await expect(running()).toBeVisible({ timeout: 60_000 });
+    await choices();
     await expect(choice("Add to this work")).toBeChecked();
     await choice("After this").click();
     await page.setViewportSize({ width: 1280, height: 720 });

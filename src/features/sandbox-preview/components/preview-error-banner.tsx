@@ -1,6 +1,7 @@
 import { useId } from "react";
-import { AlertTriangleIcon, SparklesIcon, TerminalSquareIcon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, TerminalSquareIcon, XIcon } from "lucide-react";
 
+import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
 
 import type { AppError } from "../utils/app-error";
@@ -99,7 +100,7 @@ export const PreviewErrorBanner = ({
             aria-describedby={fixBlockedReason ? reasonId : undefined}
             onClick={onFix}
           >
-            <SparklesIcon className="size-3.5" />
+            <CodenayaLogo size={14} className="size-3.5" decorative />
             Fix with AI
           </Button>
         )}

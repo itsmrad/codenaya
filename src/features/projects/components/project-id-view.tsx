@@ -22,12 +22,12 @@ import {
   MoreHorizontalIcon,
   MoonIcon,
   PanelLeftOpenIcon,
+  GraduationCapIcon,
   PlugIcon,
   PlusIcon,
   RocketIcon,
   SettingsIcon,
   Share2Icon,
-  SparklesIcon,
   SunIcon,
   UserIcon,
 } from "lucide-react";
@@ -528,7 +528,7 @@ export const ProjectIdView = ({
             title="Skills"
             className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
           >
-            <SparklesIcon aria-hidden="true" className="size-3.5" />
+            <GraduationCapIcon aria-hidden="true" className="size-3.5" />
             <span className="hidden @3xl:inline [nav:has([data-needs-you])_&]:@max-[53rem]/ide:hidden">Skills</span>
           </button>
           <ExportPopover projectId={projectId} fallbackAnchorRef={actionsTrigger} />
@@ -575,7 +575,7 @@ export const ProjectIdView = ({
                   <PlugIcon aria-hidden="true" /> Integrations
                 </Button>
                 <Button variant="ghost" className="h-11 justify-start" onClick={() => closeForAction(() => setSkillsDialogOpen(true))}>
-                  <SparklesIcon aria-hidden="true" /> Skills
+                  <GraduationCapIcon aria-hidden="true" /> Skills
                 </Button>
                 <ExportPopover projectId={projectId} registerCommands={false} trigger={
                   <Button variant="ghost" className="h-11 justify-start"><DownloadIcon aria-hidden="true" /> Export</Button>

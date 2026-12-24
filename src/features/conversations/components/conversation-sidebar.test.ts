@@ -897,14 +897,20 @@ describe("during a run", () => {
     const setItem = vi.fn();
     vi.stubGlobal("localStorage", { getItem: () => null, setItem, removeItem: vi.fn() });
     await startRun();
-    const choice = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("[role=radio]")].find((radio) => radio.textContent === name)!;
-    expect(choice("After this").getAttribute("aria-checked")).toBe("true");
+    const choose = async (name: string) => {
+      const trigger = button("When to send during a run")!;
+      await act(async () => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      const item = document.querySelector<HTMLElement>(`[role=menuitemradio][aria-label="${name}"]`)!;
+      const checked = item.getAttribute("aria-checked");
+      await act(async () => item.click());
+      return checked;
+    };
     await type("add a footer");
     await pressEnter();
     await settle();
     expect((await sentBody()).delivery).toBe("after");
 
-    await act(async () => choice("Add to this work").click());
+    expect(await choose("Add to this work")).toBe("false");
     expect(setItem).toHaveBeenCalledWith("codenaya:delivery", "steer");
     expect(button("Add to this work")).toBeTruthy();
     await type("make it blue");
@@ -921,7 +927,7 @@ describe("during a run", () => {
     await settle();
     expect(await sentBody(2)).not.toHaveProperty("delivery");
     await startRun();
-    await act(async () => choice("After this").click());
+    expect(await choose("After this")).toBe("false");
   });
 
   it("shows a message the run has read inside its reply, which stays the last one", async () => {
