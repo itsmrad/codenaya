@@ -241,8 +241,9 @@ test.describe("the end of the landing page", () => {
   test("shares its last row's bottom edge between the large picture and the small ones", async ({ page }) => {
     await page.goto("/");
     const pictures = page.getByRole("region", { name: "Built with Codenaya" }).locator("img");
-    await page.waitForLoadState("networkidle");
-    test.skip((await pictures.count()) === 0, "Needs three showcase entries with a picture");
+    // The projects come over a socket, which "networkidle" does not wait for.
+    const shown = await pictures.first().waitFor({ timeout: 5_000 }).then(() => true, () => false);
+    test.skip(!shown, "Needs three showcase entries with a picture");
     const [large, , last] = await pictures.evaluateAll((images) => images.map((image) => image.getBoundingClientRect()));
     expect(Math.abs(large.bottom - last.bottom)).toBeLessThan(1);
     expect(large.width / large.height).toBeCloseTo(1.6, 1);
