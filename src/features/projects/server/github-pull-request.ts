@@ -259,11 +259,18 @@ async function moveOwnBranch(
 }
 
 /**
+ * GitHub can say this of a commit it has only just been given, so the same
+ * request may pass a moment later.
+ */
+export const isNotThereYet = (error: unknown) =>
+  error instanceof RequestError && error.status === 422 && /does not exist/i.test(error.message);
+
+/**
  * A GitHub refusal as a final error written for the user. Anything else, such
  * as a rate limit or an outage, is returned as it was so it can be retried.
  */
 export function explainGithubError(error: unknown, repo: string): unknown {
-  if (!(error instanceof RequestError)) return error;
+  if (!(error instanceof RequestError) || isNotThereYet(error)) return error;
   const final = (message: string) => userError(message);
 
   if (error.status === 401) {
