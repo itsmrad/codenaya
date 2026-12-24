@@ -99,7 +99,10 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
         </div>
       )}
 
-      {projects && filtered.length === 0 ? (
+      {projects?.length === 0 ? (
+        // Every project is archived, or the archive is still loading for a new account.
+        <p className="text-muted-foreground">No projects here.</p>
+      ) : projects && filtered.length === 0 ? (
         <div className="py-16 text-center">
           <p role="status" className="break-words text-muted-foreground">No projects match “{query}”</p>
           <Button
