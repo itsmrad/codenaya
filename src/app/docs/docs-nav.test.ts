@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { DocsNav } from "./docs-nav";
+import { DocsNav, DocsSearch } from "./docs-nav";
 
 describe("DocsNav (#251)", () => {
   const html = renderToStaticMarkup(
@@ -14,9 +14,8 @@ describe("DocsNav (#251)", () => {
     }),
   );
 
-  it("is a labelled nav with a search button and a link per section", () => {
+  it("is a labelled nav with a link per section", () => {
     expect(html).toContain('aria-label="On this page"');
-    expect(html).toContain("Search docs");
     expect(html.match(/href="#env-vars"/g)).toHaveLength(2); // phone list and desktop list
   });
 
@@ -28,5 +27,14 @@ describe("DocsNav (#251)", () => {
   it("collapses the list into a closed one-line disclosure on phones", () => {
     expect(html).toMatch(/<details class="md:hidden">/);
     expect(html).toMatch(/<summary[^>]*>.*Getting started.*<\/summary>/);
+  });
+});
+
+describe("DocsSearch", () => {
+  it("is a search button for the docs", () => {
+    const html = renderToStaticMarkup(
+      createElement(DocsSearch, { sections: [{ id: "getting-started", title: "Getting started" }] }),
+    );
+    expect(html).toContain("Search docs");
   });
 });

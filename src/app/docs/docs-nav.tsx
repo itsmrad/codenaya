@@ -1,22 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion } from "motion/react";
 import { SearchIcon } from "lucide-react";
 
 import { CommandDialog, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { useIsMac } from "@/lib/hooks/use-is-mac";
 import { isCommandPaletteKey } from "@/lib/shortcuts";
-import { cn } from "@/lib/utils";
 
-type DocsSection = { id: string; title: string };
+export type DocsSection = { id: string; title: string };
 
 /**
  * Cmd/Ctrl+K jumps to a section (#251). Listens in the capture phase and prevents the default,
  * so the app's command palette (signed in, same keys) ignores it on /docs.
  */
-const DocsSearch = ({ sections }: { sections: DocsSection[] }) => {
+export const DocsSearch = ({ sections }: { sections: DocsSection[] }) => {
   const [open, setOpen] = useState(false);
   const isMac = useIsMac();
 
@@ -38,12 +36,8 @@ const DocsSearch = ({ sections }: { sections: DocsSection[] }) => {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="mb-3 flex h-9 w-full items-center gap-2 border border-border px-3 text-sm text-muted-foreground transition-colors md:mb-6 hover:bg-muted/50 hover:text-foreground"
-      >
-        <SearchIcon aria-hidden className="size-3.5" />
+      <button type="button" onClick={() => setOpen(true)}>
+        <SearchIcon aria-hidden className="size-4" />
         <span className="flex-1 text-left">Search docs</span>
         <KbdGroup className="max-md:hidden">
           <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>
@@ -65,7 +59,7 @@ const DocsSearch = ({ sections }: { sections: DocsSection[] }) => {
   );
 };
 
-/** The docs' "On this page" list; the section being read is marked in the accent. One line on phones. */
+/** The docs' "On this page" list; the section being read is heavier, with one small mark. One line on phones. */
 export const DocsNav = ({ sections }: { sections: DocsSection[] }) => {
   const [active, setActive] = useState(sections[0]?.id);
 
@@ -86,47 +80,30 @@ export const DocsNav = ({ sections }: { sections: DocsSection[] }) => {
   }, [sections]);
 
   const links = (
-    <ul className="flex flex-col gap-y-1 text-sm">
-      {sections.map(({ id, title }, i) => (
-        <motion.li
-          key={id}
-          initial={{ opacity: 0, x: -8 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.4, delay: 0.2 + i * 0.04 }}
-        >
-          <a
-            href={`#${id}`}
-            aria-current={active === id ? "location" : undefined}
-            className={cn(
-              "relative flex items-center gap-3 border-l py-1.5 pl-4 transition-colors",
-              active === id
-                ? "border-brand text-foreground"
-                : "border-border text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <span aria-hidden className={cn("font-mono text-[11px]", active === id && "text-brand-text")}>
-              {String(i + 1).padStart(2, "0")}
-            </span>
+    <ul className="docs-toc flex flex-col">
+      {sections.map(({ id, title }) => (
+        <li key={id}>
+          <a href={`#${id}`} aria-current={active === id ? "location" : undefined}>
+            <span aria-hidden className="docs-toc-mark" />
             {title}
           </a>
-        </motion.li>
+        </li>
       ))}
     </ul>
   );
 
   return (
     <nav aria-label="On this page" className="md:sticky md:top-20 md:self-start">
-      <DocsSearch sections={sections} />
       {/* Phones: a one-line disclosure naming the current section instead of ten wrapped links (#251). */}
       <details className="md:hidden">
         <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 text-sm [&::-webkit-details-marker]:hidden">
-          <span className="text-xs text-muted-foreground">On this page:</span>
-          <span className="truncate text-foreground">{sections.find(({ id }) => id === active)?.title}</span>
+          <span className="text-foreground">On this page:</span>
+          <span className="truncate font-medium text-foreground">{sections.find(({ id }) => id === active)?.title}</span>
         </summary>
         <div className="pt-3">{links}</div>
       </details>
       <div className="max-md:hidden">
-        <h2 className="mb-4 text-xs text-muted-foreground">On this page</h2>
+        <h2 className="mb-3 text-sm font-medium text-foreground">On this page</h2>
         {links}
       </div>
     </nav>

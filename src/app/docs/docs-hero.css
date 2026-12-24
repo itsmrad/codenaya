@@ -1,0 +1,178 @@
+/* Docs: a low strip of the landing land. Sky for the title, hill for the search card.
+   Positions are dots of the drawing; --dot is 1 or 2 screen pixels. Unlayered, so it wins over utilities. */
+.docs-land {
+  --pad: 3.61vw;
+  --dot: 1px;
+  --pw: 1440;
+  --ph: 900;
+  --ridge: 400;
+  --ink: #0e1526;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  height: 390px;
+  background: #3f9aee;
+  color: var(--ink);
+}
+.dark .docs-land {
+  --ink: #dce8ff;
+  background: #0f1b3a;
+}
+
+.docs-land picture[data-hour="night"],
+.dark .docs-land picture[data-hour="day"] {
+  display: none;
+}
+.dark .docs-land picture[data-hour="night"] {
+  display: inline;
+}
+.docs-land img {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  width: calc(var(--pw) * var(--dot));
+  max-width: none;
+  height: calc(var(--ph) * var(--dot));
+  /* Ridge sits near the foot of the strip, so the search card can stand on the hill. */
+  top: calc(100% - var(--ridge) * var(--dot) - 28px);
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.docs-land-words {
+  position: relative;
+  z-index: 1;
+  padding: 88px var(--pad) 0;
+  max-width: 36rem;
+}
+.docs-land-words h1 {
+  margin: 0;
+  font-size: clamp(56px, 8vw, 96px);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  word-spacing: 0.05em;
+}
+.docs-land-words p {
+  margin: 0.7em 0 0;
+  max-width: 22em;
+  font-size: clamp(17px, 1.4vw, 22px);
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.docs-land-search {
+  position: absolute;
+  z-index: 2;
+  right: var(--pad);
+  bottom: 28px;
+  width: min(360px, calc(100% - 2 * var(--pad)));
+}
+.docs-land-search button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 52px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  color: #0e1526;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgb(14 21 38 / 0.16);
+}
+.dark .docs-land-search button {
+  background: #111c36;
+  color: #dce8ff;
+  box-shadow: 0 0 0 1px #4a68a8, 0 10px 28px rgb(7 13 30 / 0.45);
+}
+.docs-land-search button:focus-visible {
+  outline: 3px solid #3e8ede;
+  outline-offset: 2px;
+}
+.dark .docs-land-search button:focus-visible {
+  outline-color: #6fb1f2;
+}
+.docs-land-search kbd {
+  margin-left: auto;
+}
+
+@media (min-width: 1181px) and (min-aspect-ratio: 5/3) {
+  .docs-land {
+    --pad: 3.25vw;
+    --pw: 1920;
+    --ph: 1080;
+    --ridge: 470;
+    height: 420px;
+  }
+}
+@media (max-width: 1180px) {
+  .docs-land {
+    --pad: 3.5vw;
+    --pw: 1024;
+    --ph: 768;
+    --ridge: 340;
+    height: 360px;
+  }
+}
+@media (min-width: 1025px) and (max-width: 1180px) {
+  .docs-land {
+    --dot: 2px;
+  }
+}
+@media (max-width: 767px) {
+  .docs-land {
+    height: 300px;
+  }
+  .docs-land-words {
+    padding-top: 76px;
+  }
+  .docs-land-words h1 {
+    font-size: 48px;
+  }
+  .docs-land-search {
+    left: var(--pad);
+    right: var(--pad);
+    width: auto;
+    bottom: 20px;
+  }
+}
+@media (max-width: 555px) {
+  .docs-land {
+    --pad: 12px;
+    --pw: 780;
+    --ph: 1688;
+    --ridge: 530;
+    height: 280px;
+  }
+  .docs-land img {
+    left: 0;
+    transform: none;
+    top: calc(100% - var(--ridge) * var(--dot) - 36px);
+  }
+  .docs-land-words h1 {
+    font-size: 44px;
+  }
+  .docs-land-search button {
+    height: 48px;
+  }
+}
+@media (min-width: 1921px) {
+  .docs-land {
+    --dot: 2px;
+    --pw: 1920;
+    --ph: 1080;
+    --ridge: 470;
+    height: 420px;
+  }
+  .docs-land-search {
+    width: min(440px, calc(100% - 2 * var(--pad)));
+  }
+}

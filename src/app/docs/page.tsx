@@ -2,21 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { ArrowRight, BookOpen, FolderGit2, KeyRound, MonitorPlay } from "lucide-react";
-
+import { Glyph } from "@/components/glyph/glyph";
+import type { GlyphName } from "@/components/glyph/glyphs";
 import { PublicShell } from "@/components/landing/public-shell";
-import { Reveal } from "@/components/landing/reveal";
-import { SectionHeader } from "@/components/landing/section-header";
-import { PROSE_CLASS_NAME } from "@/components/legal-page";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { formatCredits, PLANS } from "@/features/billing/plans";
 import { PUBLIC_KEY_PREFIXES } from "@/features/integrations/env-keys";
 import { AI_PROVIDERS_SETTINGS_URL, SKILLS_SETTINGS_URL } from "@/features/settings/nav";
 import { REPORT_ISSUE_URL } from "@/lib/site";
 import { SHORTCUTS, SHORTCUT_SCOPES, formatShortcutKey } from "@/lib/shortcuts";
-import { cn } from "@/lib/utils";
 
+import { DocsHero } from "./docs-hero";
 import { DocsNav } from "./docs-nav";
+
+import "./docs.css";
 
 export const metadata: Metadata = {
   title: "Docs — Codenaya",
@@ -28,39 +27,20 @@ const { free, pro } = PLANS;
 
 const Section = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
   <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-24">
-    <Reveal className="flex flex-col gap-3">
-      <h2 id={`${id}-heading`}>{title}</h2>
-      {children}
-    </Reveal>
+    <h2 id={`${id}-heading`}>{title}</h2>
+    {children}
   </section>
 );
 
-/** The most-read topics, as cards above the full docs. Not headings, so the section titles stay unique. */
-const QUICK_START = [
-  { id: "getting-started", icon: BookOpen, label: "Getting started", body: "Describe an app and watch the agent build it." },
-  { id: "preview", icon: MonitorPlay, label: "Live preview", body: "Run your app in a cloud sandbox with a terminal." },
-  { id: "github", icon: FolderGit2, label: "GitHub & ZIP", body: "Import a repo, export a new one, or download a ZIP." },
-  { id: "byok", icon: KeyRound, label: "Your own key", body: "Unlimited runs on your OpenRouter, OpenAI or Anthropic key." },
+/** The most-read topics, as a plain row of links. Not headings, so the section titles stay unique. */
+const QUICK_START: { id: string; glyph: GlyphName; label: string }[] = [
+  { id: "getting-started", glyph: "writing", label: "Getting started" },
+  { id: "preview", glyph: "preview", label: "Live preview" },
+  { id: "github", glyph: "github", label: "GitHub & ZIP" },
+  { id: "byok", glyph: "keys", label: "Your own key" },
 ];
 
 const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
-  {
-    id: "moving-projects",
-    title: "Moving a project from another builder",
-    content: (
-      <>
-        <p>Sync your project to GitHub, then use Import from GitHub on the dashboard.
-          Codenaya detects common builder markers and environment variable names from
-          source code, example env files and environment sections in the README.</p>
-        <p>The import notice opens Environment Variables with the missing names ready to fill in.
-          Copy the required values from your provider settings. Real dotenv files are excluded;
-          imported values are never pre-filled. Public prefixes such as VITE_ expose values in
-          the browser, so use only publishable keys there.</p>
-        <p>Your hosted backend and its data stay with the existing provider. For Supabase,
-          use the integration link in the notice to connect it. Restart the preview after saving variables.</p>
-      </>
-    ),
-  },
   {
     id: "getting-started",
     title: "Getting started",
@@ -70,7 +50,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
           Codenaya is a browser IDE with an AI agent. Describe the app you want and the agent
           writes the code, runs it in a sandbox and shows you a live preview.
         </p>
-        <ul>
+        <ol>
           <li>
             Sign in, then type what you want to build into <strong>What will you build?</strong>{" "}
             on the dashboard. A new project opens with the agent already working.
@@ -87,7 +67,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
             Use <strong>Publish</strong> in the project bar to share your project on the{" "}
             <Link href="/showcase">Showcase</Link>.
           </li>
-        </ul>
+        </ol>
       </>
     ),
   },
@@ -106,7 +86,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
           Attach a screenshot or mockup to show what you mean, and paste error messages as they
           appear.
         </li>
-        <li>Use the enhance button in the composer to turn a rough idea into a detailed prompt.</li>
+        <li>Use Enhance prompt in the composer to turn a rough idea into a detailed prompt.</li>
         <li>
           Type <code>/</code> to apply one of your <a href="#skills">skills</a> to a message.
         </li>
@@ -121,11 +101,11 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
         <p>The preview can run your app on one of two engines, picked in its toolbar:</p>
         <ul>
           <li>
-            <strong>Sandbox</strong> (default): a cloud sandbox with a full Node environment and
+            <strong>Cloud sandbox</strong> (default): a cloud sandbox with a full Node environment and
             terminal. It gets all your environment variables, including secrets.
           </li>
           <li>
-            <strong>WebContainer</strong>: runs in your browser tab and starts quickly. Secret
+            <strong>In-browser (WebContainer)</strong>: runs in your browser tab and starts quickly. Secret
             variables are withheld because anything in the page is visible to its user.
           </li>
         </ul>
@@ -153,6 +133,23 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
           <strong>ZIP</strong>: download every file as a ZIP from the same Export menu.
         </li>
       </ul>
+    ),
+  },
+  {
+    id: "moving-projects",
+    title: "Moving a project from another builder",
+    content: (
+      <>
+        <p>Sync your project to GitHub, then use Import from GitHub on the dashboard.
+          Codenaya detects common builder markers and environment variable names from
+          source code, example env files and environment sections in the README.</p>
+        <p>The import notice opens Environment Variables with the missing names ready to fill in.
+          Copy the required values from your provider settings. Real dotenv files are excluded;
+          imported values are never pre-filled. Public prefixes such as VITE_ expose values in
+          the browser, so use only publishable keys there.</p>
+        <p>Your hosted backend and its data stay with the existing provider. For Supabase,
+          use the integration link in the notice to connect it. Restart the preview after saving variables.</p>
+      </>
     ),
   },
   {
@@ -206,7 +203,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
     title: "Bring your own key (BYOK)",
     content: (
       <p>
-        Add an OpenRouter, OpenAI or Anthropic key, or any OpenAI-compatible endpoint, in{" "}
+        Add an OpenRouter, OpenAI, Anthropic or Groq key, or any OpenAI-compatible endpoint, in{" "}
         <Link href={AI_PROVIDERS_SETTINGS_URL}>Settings &rsaquo; AI providers</Link> and pick a
         default model. Agent runs, editor suggestions and quick edits then use your key: no
         credits, no daily limit, and you pay your provider directly. Keys are encrypted at rest.
@@ -262,15 +259,15 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
         </p>
         {SHORTCUT_SCOPES.map((scope) => (
           <div key={scope}>
-            <h3 className="mb-1.5 text-xs font-medium">{scope}</h3>
-            <ul className="list-none! pl-0! space-y-0! divide-y divide-border/60">
+            <h3>{scope}</h3>
+            <ul className="list-none! pl-0!">
               {SHORTCUTS.filter((shortcut) => shortcut.scope === scope).map((shortcut) => (
                 <li
                   key={shortcut.label}
-                  className="flex items-center justify-between gap-4 py-2 text-sm text-foreground"
+                  className="flex items-center justify-between gap-4 py-2 text-foreground"
                 >
                   <span>{shortcut.label}</span>
-                  <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="flex shrink-0 items-center gap-1.5 text-sm text-foreground">
                     {shortcut.keys.map((combo, index) => (
                       <span key={combo.join("+")} className="flex items-center gap-1.5">
                         {index > 0 && <span>or</span>}
@@ -307,8 +304,8 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
           <Link href="/pricing">Pricing</Link>.
         </p>
         <p>
-          <strong>Do runs on my own key use credits?</strong> No. Runs on your own key are
-          unlimited on every plan.
+          <strong>Do runs on my own key use credits?</strong> No. Runs on your own key use no
+          credits, on every plan.
         </p>
         <p>
           <strong>Found a bug?</strong>{" "}
@@ -322,62 +319,37 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
   },
 ];
 
+const SECTION_LINKS = SECTIONS.map(({ id, title }) => ({ id, title }));
+
 // Public: one page with anchors, so every topic is a link away from the Help menu.
 const DocsPage = () => {
   return (
-    <PublicShell>
-      <section className="border-b border-border">
-        <SectionHeader
-          as="h1"
-          label="Docs"
-          title="Docs"
-          description="Everything you need to build, preview and ship with Codenaya."
-        />
-        <div className="grid grid-cols-1 border-t border-border sm:grid-cols-2 lg:grid-cols-4">
-          {QUICK_START.map(({ id, icon: Icon, label, body }, i) => (
-            <div
-              key={id}
-              className="spotlight border-border max-sm:not-last:border-b sm:max-lg:odd:border-r sm:max-lg:[&:nth-child(-n+2)]:border-b lg:not-last:border-r"
-            >
-              <a
-                href={`#${id}`}
-                className="group flex h-full flex-col gap-3 p-6 transition-colors hover:bg-muted/50 md:p-8"
-              >
-                <span className="flex items-center justify-between">
-                  <Icon
-                    strokeWidth={1.5}
-                    className="size-6 text-muted-foreground transition-colors group-hover:text-foreground"
-                  />
-                  <span aria-hidden className="font-mono text-[11px] text-muted-foreground">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                </span>
-                <span className="font-semibold text-foreground">{label}</span>
-                <span className="text-sm leading-relaxed text-muted-foreground">{body}</span>
-                <ArrowRight className="mt-auto size-4 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" />
+    <PublicShell
+      hero={
+        <>
+          <DocsHero sections={SECTION_LINKS} />
+          <nav className="docs-quick" aria-label="Docs topics">
+            {QUICK_START.map(({ id, glyph, label }) => (
+              <a key={id} href={`#${id}`}>
+                <Glyph name={glyph} size={20} />
+                {label}
               </a>
+            ))}
+          </nav>
+          <div className="docs-body">
+            <DocsNav sections={SECTION_LINKS} />
+            <div className="docs-read">
+              {SECTIONS.map(({ id, title, content }) => (
+                <Section key={id} id={id} title={title}>
+                  {content}
+                </Section>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid border-b border-border md:grid-cols-[15rem_1fr]">
-        <div className="border-border p-6 max-md:border-b md:border-r md:p-8">
-          <DocsNav sections={SECTIONS.map(({ id, title }) => ({ id, title }))} />
-        </div>
-        <div
-          className={cn(
-            "min-w-0 px-6 py-10 md:px-12 md:py-14 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-[0.9em] [&_code]:text-foreground [&_h2]:text-2xl! [&_h2]:tracking-[-0.02em]",
-            PROSE_CLASS_NAME,
-          )}
-        >
-          {SECTIONS.map(({ id, title, content }) => (
-            <Section key={id} id={id} title={title}>
-              {content}
-            </Section>
-          ))}
-        </div>
-      </div>
+          </div>
+        </>
+      }
+    >
+      {null}
     </PublicShell>
   );
 };
