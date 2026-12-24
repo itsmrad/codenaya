@@ -17,7 +17,7 @@ function findReturnTargets() {
     // A menu or popover may close as the dialog opens: next best is its button.
     const popup: Element | null = element.closest('[role="menu"], [role="dialog"]')
     element =
-      popup?.role === "menu"
+      popup?.matches('[role="menu"]')
         ? document.getElementById(popup.getAttribute("aria-labelledby") ?? "")
         : popup && document.querySelector<HTMLElement>(`[aria-controls="${popup.id}"]`)
   }
@@ -34,7 +34,7 @@ export function ReturnFocusContent({
   as: Content = DialogPrimitive.Content,
   onCloseAutoFocus,
   ...props
-}: ContentProps & { as?: React.ComponentType<ContentProps> }) {
+}: ContentProps & { as?: React.FunctionComponent<ContentProps> }) {
   // Read while rendering: an `autoFocus` field takes focus before any effect.
   const [targets] = React.useState(findReturnTargets)
 
