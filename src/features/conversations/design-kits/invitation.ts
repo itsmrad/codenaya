@@ -15,14 +15,14 @@ export const invitation: DesignKit = {
   radius: "1.5rem",
   rules: [
     "First screen: names at the left, the drawing at the right down to the bottom edge, no header and no menu. On phones the drawing stands under the button.",
-    "The drawing belongs to this feast: a tree with its fruit, a cake with candles, a harbour with boats, a street with lit windows. The still part is large and calm; the small thing is bright, bg-field-1 colour, and readable with two letters on it. The drawing may bring two or three colours of its own (leaves, wood, water).",
+    "The drawing comes from this feast's own words: a cake that gets candles for a birthday, a harbour that gets boats for a wedding by the sea, a street that gets lit windows for a neighbours' evening. The still part is large and calm; the small thing is bright, bg-field-1 colour, and readable with two letters on it. The drawing may bring two or three colours of its own (leaves, wood, water).",
     "Every answer is saved in the app's data and shows up on the drawing at once. The page shows initials only; full names, food and refusals are for the hosts.",
     "Three bands: the ground, the day on bg-card, the answer on bg-field-1. No cards, 2px lines, round buttons.",
     "Words are short and warm, as the hosts would say them. Dates, times and the place are real text, never part of the drawing.",
     "Vary: what grows, what the joining word is (and, turns, for), what the second band tells (the day, the way there, what the money does).",
   ],
-  sample: { about: "a wedding under lemon trees", topic: /\b(?:wedding|married|lemon)/i, names: [] },
-  code: `// src/components/hero.tsx: first "Nora", joiner "and", second "Elias"; or "Ida", "turns", "forty"
+  sample: { about: "a wedding page", topic: /\b(?:wedding|married)/i, names: [] },
+  code: `// src/components/hero.tsx: who and what, never who sends it: a couple joined by "and"; a birthday as name, "turns", age
 export function Hero({ first, joiner, second, text, action, children }: { first: string; joiner: string; second: string; text: ReactNode; action: string; children: ReactNode }) {
   const long = Math.max(first.length, second.length) > 8;
   return (
@@ -87,7 +87,7 @@ export function TheDay({ title, rows }: { title: string; rows: { time: string; n
   );
 }
 
-// src/components/answer.tsx: count is a sentence, "14 lemons so far"; asks are more questions with a choice, for people who come
+// src/components/answer.tsx: count is a sentence with the number and what the small things are; asks are more questions with a choice, for people who come
 type Reply = { name: string; coming: boolean; choices: Record<string, string> };
 const PILL = "grid h-[52px] cursor-pointer place-items-center rounded-full border-2 border-field-foreground px-6 font-semibold whitespace-nowrap hover:bg-background/40 has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-3 has-focus-visible:outline-offset-3";
 function Choice({ ask, options, onPick }: { ask: string; options: string[]; onPick?: (option: string) => void }) {

@@ -48,7 +48,7 @@ export function PlayingDemo({ label, name, detail, amount, steps }: { label: str
           <button key={when} aria-pressed={index === at} onClick={() => { setPlaying(false); setAt(index); }} className="relative grid min-w-0 flex-1 content-start gap-2 overflow-hidden rounded-2xl p-2 pb-3 text-left text-sm leading-tight hover:bg-field-2 aria-pressed:bg-field-1 md:text-[15px]">
             <span className={cn("grid size-6 place-items-center rounded-full border-2 border-foreground", index < at || at === steps.length - 1 ? "bg-foreground text-background" : "opacity-60")}>{(index < at || at === steps.length - 1) && <Check className="size-3.5" strokeWidth={3.5} />}</span>
             <span><b className="block text-[15px] md:text-[17px]">{when}</b>{what}</span>
-            {playing && index === at && <i aria-hidden className={cn("absolute inset-x-0 bottom-0 h-[5px] origin-left bg-foreground", index === steps.length - 1 ? "animate-[fill_5.5s_linear]" : "animate-[fill_3.4s_linear]")} />}
+            {playing && index === at && <i aria-hidden className={cn("absolute inset-x-4 bottom-0 h-[5px] rounded-full origin-left bg-foreground", index === steps.length - 1 ? "animate-[fill_5.5s_linear]" : "animate-[fill_3.4s_linear]")} />}
           </button>
         ))}
       </div>

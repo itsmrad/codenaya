@@ -12,15 +12,14 @@ export const retroDial: DesignKit = {
   fonts: { heading: ["Chango", [400]], text: ["Rethink Sans", [500, 600, 700, 800]] },
   radius: "1.5rem",
   rules: [
-    "The dial is the first thing on the screen and at most 860px wide; play and the two jumps sit in its half circle.",
+    "The dial is the first thing on the screen and at most 860px wide; play and the two jumps sit in its half circle; jumps fit the length, 5 seconds for a short timer.",
     "Chango only for the app's name, title and list headings, from 18px up. All else is Rethink Sans, 18px.",
-    "The needle, the filled bands, the slider, the times and the list always show the same place. A click on a chapter jumps there.",
     "Sound is real: give usePlayer the file's address. Without a file it runs as a clock: right for a timer; for a show, say on the page that it cannot be heard yet.",
     "No cards: lists are rows with 2px lines at the right (350px), under the player on phones. A list of what comes next has the same rows, with a 62px rounded-2xl cover, or a flat field square with one letter, in place of the dot.",
     "Vary: what the dial measures (an episode, a side of a record, minutes of tea), its sections, extra controls such as a sleep timer that works.",
   ],
   sample: { about: "a radio show about far places", topic: /\b(?:radio|podcast)/i, names: [] },
-  code: `// src/components/use-player.ts: seconds; plays src, or runs as a clock without one
+  code: `// src/components/use-player.ts: length and every at count seconds (a 3 minute tea is 180); plays src, or runs as a clock without one
 export function usePlayer(length: number, src?: string) {
   const [at, setAt] = useState(0), [on, setOn] = useState(false), [speed, setSpeed] = useState(1);
   const audio = useRef<HTMLAudioElement | null>(null);
