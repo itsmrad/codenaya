@@ -253,6 +253,24 @@ describe("processMessage first build (#338)", () => {
     expect(await kits("arcade")).toBeNull();
   });
 
+  it("gives the invitation the one drawing for the first request, also in later messages and when the user picked the kit", async () => {
+    projectFiles = VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
+    const drawing = async (request: string) =>
+      codingRequest((await drive(MODEL, [{ data: text("Built it.") }], request)).inferenceBodies).system.match(/export const (?:CAKE|TREE|HOUSE)\b/g);
+    expect(await drawing("birthday party page with rsvp")).toEqual(["export const CAKE"]);
+    project = { ownerId: "user_1", designKit: "invitation" };
+    expect(await drawing("page for our wedding")).toEqual(["export const TREE"]);
+    expect(await drawing("page for our choir")).toEqual(["export const HOUSE"]);
+
+    recentMessages = [
+      { _id: "u1", role: "user", content: "page for our wedding" },
+      { _id: "a1", role: "assistant", content: "Which day?" },
+      { _id: "u2", role: "user", content: "14 March, the day after my birthday" },
+      { _id: "m1", role: "assistant", content: "" },
+    ];
+    expect(await drawing("14 March, the day after my birthday")).toEqual(["export const TREE"]);
+  });
+
   it.each([
     ["a follow-up", false, undefined],
     ["a plan", true, "plan"],
