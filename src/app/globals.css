@@ -440,7 +440,7 @@ html.lenis, html.lenis body {
   @apply flex;
 }
 .templates-grid button[aria-label^="Use the"] {
-  @apply flex flex-col rounded-none! border-border bg-transparent shadow-none! transition-colors hover:bg-brand/[0.04] sm:border-0 sm:border-r sm:border-b;
+  @apply flex flex-col rounded-none! p-4 sm:p-6 border-border bg-transparent shadow-none! transition-colors hover:bg-brand/[0.04] sm:border-0 sm:border-r sm:border-b;
 }
 /* The frame's rails close the last column. */
 @media (min-width: 40rem) and (max-width: 63.99rem) {
@@ -453,12 +453,9 @@ html.lenis, html.lenis body {
     border-right-width: 0;
   }
 }
-.templates-grid button[aria-label^="Use the"] > div:first-child {
-  @apply border-b border-border;
-}
 /* Tags sit on the bottom edge, so a one-line description doesn't misalign the row. */
 .templates-grid button[aria-label^="Use the"] > div:last-child {
-  @apply flex flex-1 flex-col p-6;
+  @apply flex flex-1 flex-col pt-5;
 }
 .templates-grid button[aria-label^="Use the"] > div:last-child > div:last-child {
   @apply mt-auto pt-3;
