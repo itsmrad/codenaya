@@ -22,7 +22,7 @@ const file = {
 
 test("touch users get a named more button for the file menu", () => {
   const html = renderToStaticMarkup(
-    createElement(TreeItemWrapper, { item: file, level: 0, children: file.name }),
+    createElement(TreeItemWrapper, { item: file, level: 0 }, file.name),
   );
 
   expect(html).toContain('aria-label="Actions for readme.md"');
