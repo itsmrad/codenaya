@@ -24,7 +24,9 @@ const question: WaitingQuestion = {
   conversationId: "c1" as Id<"conversations">,
   messageId: "m1" as Id<"messages">,
   question: "Which database?",
+  detail: undefined,
   options: [{ id: "sql", label: "Postgres" }],
+  allowText: undefined,
   expiresAt: NOW + 30_000,
 };
 

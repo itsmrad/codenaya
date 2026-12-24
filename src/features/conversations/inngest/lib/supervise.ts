@@ -7,7 +7,7 @@ import { describeToolCall } from "../../agent-steps";
 import { type RunQuestion, createWaitForAnswer } from "../../server/wait-for-answer";
 import { WRITE_TOOLS } from "../build-check-gate";
 import { MAX_RUN_INNGEST_STEPS } from "../constants";
-import { deleteRefs, findDeletes } from "../tools/delete-files";
+import { deleteRefs, deletedPaths, findDeletes } from "../tools/delete-files";
 import { SUPERVISION_REFUSAL } from "./json-args";
 
 /**
@@ -20,7 +20,7 @@ import { SUPERVISION_REFUSAL } from "./json-args";
  */
 
 /** The agent's own tools that change the project. A new write tool is asked about once the build check knows it. */
-const CHANGE_TOOLS: ReadonlySet<string> = new Set([...WRITE_TOOLS, "createFolder", "setEnvVarFromRef"]);
+const CHANGE_TOOLS: ReadonlySet<string> = new Set([...WRITE_TOOLS, "createFolder", "setEnvVarFromRef", "trySetup"]);
 
 const YES = "yes";
 
@@ -32,6 +32,7 @@ const FIRST_CHANGE: Record<string, string> = {
   renameFile: "First, a new name for a file or folder:",
   scaffoldViteApp: "First, the starter files of a new app",
   setEnvVarFromRef: "First, an environment variable:",
+  trySetup: "First, the commands that install and start the app",
 };
 
 /** Why a call did not run, for the model. Only "answered" is the user's own no. */
@@ -127,14 +128,11 @@ export const createSupervision = ({ askBefore, internalKey, projectId, messageId
         const found = await opts.step.run("list-files-to-delete", async () => {
           const deletes = await findDeletes(internalKey, projectId, named.refs);
           if ("error" in deletes) return { error: deletes.error };
-          const { index, targets } = deletes;
-          const paths = targets.flatMap(({ file, path }) => file.type === "folder"
-            ? [`${path}/`, ...[...index.byPath].flatMap(([inside, entry]) => entry.file && inside.startsWith(`${path}/`) ? [inside] : [])]
-            : [path]);
-          return { paths: [...new Set(paths)].sort() };
+          return { paths: deletedPaths(deletes) };
         });
-        if ("error" in found) return found.error;
-        return await askToDelete(opts.step, found.paths) ?? tool.handler(input, opts);
+        if (!("paths" in found)) return found.error;
+        // The whole list, also when the card cut it: what was added since is asked about again.
+        return await askToDelete(opts.step, found.paths) ?? tool.handler({ ...params, approved: found.paths }, opts);
       }
 
       // Deciding to build without workers changes nothing.

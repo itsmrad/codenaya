@@ -31,7 +31,7 @@ describe("createSupervision", () => {
   });
 
   it("at the run's step limit asks nothing, changes nothing and doesn't call it a no", async () => {
-    for (const name of [...WRITE_TOOLS, "createFolder", "setEnvVarFromRef"].filter((tool) => tool !== "deleteFiles")) {
+    for (const name of [...WRITE_TOOLS, "createFolder", "setEnvVarFromRef", "trySetup"].filter((tool) => tool !== "deleteFiles")) {
       const supervision = supervise("changes", MAX_RUN_INNGEST_STEPS);
       const tool = fake(name);
       const result = await call(supervision.guard(tool), { tasks: [{ title: "Pages" }] });

@@ -34,9 +34,9 @@ import { createAgent } from "@inngest/agent-kit";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
-import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
+import { AI_NOT_CONFIGURED_MESSAGE, NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
-import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
+import { SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE, WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
 import { buildProjectInstructionsSection, buildRepositoryInstructionsSection } from "@/features/projects/instructions";
 import { swarmWorker } from "./swarm-worker";
@@ -409,6 +409,19 @@ describe("swarmWorker", () => {
     const without = await run([{ data: text("Built it.") }]);
     const [bare] = without.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
     expect((bare.messages[0].content as SystemBlock[])[0].text).not.toContain("original request");
+  });
+
+  it.each([["worker", SWARM_WORKER_NOTE], ["sub-orchestrator", SWARM_SUBORCH_NOTE]])("gives a %s the design direction", async (role, note) => {
+    MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role });
+    try {
+      const outcome = await run([{ data: text("Built it.") }], { design: "Ledger: petrol on white. Ban: no purple." });
+      const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+      const system = (request.messages[0].content as SystemBlock[])[0].text;
+      expect(system).toContain(note);
+      expect(system).toContain("## Design direction (binding)\nLedger: petrol on white. Ban: no purple.");
+    } finally {
+      MUTATIONS["agentTasks:startTask"] = () => TASK;
+    }
   });
 
   it("puts the project's instructions in the shared cached prompt, below its own rules, and none when absent", async () => {
@@ -910,6 +923,16 @@ describe("access changes while a worker runs", () => {
     expect(retried.data).toEqual({ status: "done", summary: "Built it.", writtenPaths: ["src/pages/home.tsx"] });
     expect(retried.inferenceBodies).toHaveLength(1);
     expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ status: "done", summary: "Built it." })]);
+  });
+
+  it("reports unfinished at the first retry when the provider refuses the platform's key", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 403 })));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const outcome = await run([{ data: text("Built it.") }], {}, [], { attempt: 1 });
+    vi.unstubAllGlobals();
+
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${AI_NOT_CONFIGURED_MESSAGE}` });
   });
 
   it("makes no call for a swarm admitted before the hold", async () => {

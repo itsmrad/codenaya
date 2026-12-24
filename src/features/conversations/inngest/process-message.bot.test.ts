@@ -123,7 +123,7 @@ describe("a run without a policy", () => {
 
     expect(toolNames(body)).toEqual([
       "listFiles", "readFiles", "searchFiles", "writeFiles", "updateFile", "editFile", "createFiles", "createFolder",
-      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "scrapeUrls", "setEnvVarFromRef", "loadSkill",
+      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "trySetup", "scrapeUrls", "setEnvVarFromRef", "loadSkill",
       "supabase__list_tables",
     ]);
     const skills = [skill("seo"), skill("ads")];
@@ -303,7 +303,7 @@ describe("a bot's run", () => {
     bot = { allowed: false, reason: "This bot is switched off." };
     const outcome = await drive(MODEL, [DONE], "");
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(replies()).toEqual([expect.objectContaining({ content: refusedRunReply("This bot is switched off."), outcome: "error" })]);
+    expect(replies()).toEqual([expect.objectContaining({ content: refusedRunReply("This bot is switched off."), outcome: "error", ending: "error" })]);
   });
 
   it("writes nothing when its message is already over", async () => {

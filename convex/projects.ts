@@ -15,6 +15,7 @@ import { verifyAuth } from "./auth";
 import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
+import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch } from "./projectCascade";
 import { endRun } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
@@ -28,7 +29,8 @@ import {
 import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
-import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, shareOptionsValidator } from "./schema";
+import { validSetup } from "./projectSetup";
+import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator } from "./schema";
 import {
   assertCanRemixShared,
   assertShareChecked,
@@ -95,20 +97,19 @@ function assertValidName(name: string) {
   }
 }
 
+/** Sets the project's install, start and build commands and port by hand; none of them means Codenaya picks. */
 export const updateSettings = mutation({
   args: {
     id: v.id("projects"),
-    settings: v.object({
-      installCommand: v.optional(v.string()),
-      devCommand: v.optional(v.string()),
-    }),
+    settings: setupCommandsValidator,
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, args.id, identity.subject);
+    const setup = validSetup(args.settings);
 
     await ctx.db.patch("projects", args.id, {
-      settings: args.settings,
+      settings: Object.keys(setup).length > 0 ? { ...setup, setBy: "user" } : undefined,
       updatedAt: Date.now(),
     });
   },
@@ -700,6 +701,7 @@ const markImportDispatchFailed = async (ctx: MutationCtx, projectId: Id<"project
     importError: IMPORT_DISPATCH_FAILED,
     updatedAt: Date.now(),
   });
+  await pauseForFailedImport(ctx, projectId, IMPORT_DISPATCH_FAILED);
 };
 
 /**

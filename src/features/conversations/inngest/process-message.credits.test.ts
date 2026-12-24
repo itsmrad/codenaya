@@ -170,6 +170,7 @@ describe("processMessage credit limit", () => {
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
     expect(reply.content).toContain("ran out of credits");
     expect(reply.outcome).not.toBe("error");
+    expect(reply).toHaveProperty("ending", "credits");
     expect(reply).toHaveProperty("stoppedByLimit", true); // holds what waits in the queue
     expect(claims()).toHaveLength(1); // one durable snapshot, however many replays
   });
@@ -223,7 +224,7 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
-    expect(reply).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
+    expect(reply).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error", ending: "account" });
   });
 
   it("refuses a newly queued zero-balance run before title, summary, or model inference", async () => {
