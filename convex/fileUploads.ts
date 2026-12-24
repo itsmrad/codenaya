@@ -48,6 +48,20 @@ const saveResult = v.union(
   v.object({ status: v.literal("error"), message: v.string() }),
 );
 
+type SaveResult =
+  | {
+      status: "saved";
+      fileId: Id<"files">;
+      name: string;
+      undoCheckpointId: Id<"checkpoints"> | null;
+    }
+  | { status: "conflict"; name: string }
+  | { status: "error"; message: string };
+
+type PeekResult =
+  | { ok: true; size: number; conflict: boolean }
+  | { ok: false; message: string; release: boolean };
+
 /** Owner's project that can still receive files. Archived is refused once that field exists. */
 const writableProject = async (
   ctx: QueryCtx | MutationCtx,
@@ -353,9 +367,9 @@ export const saveUploadedFile = action({
     onConflict: v.optional(conflictChoice),
   },
   returns: saveResult,
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<SaveResult> => {
     await verifyAuth(ctx);
-    const peek = await ctx.runMutation(internal.fileUploads.peekUpload, {
+    const peek: PeekResult = await ctx.runMutation(internal.fileUploads.peekUpload, {
       projectId: args.projectId,
       parentId: args.parentId,
       name: args.name,
@@ -382,10 +396,11 @@ export const saveUploadedFile = action({
       if (text !== null) content = text;
     }
 
-    return await ctx.runMutation(
+    const saved: SaveResult = await ctx.runMutation(
       internal.fileUploads.commitUpload,
       content === undefined ? args : { ...args, content },
     );
+    return saved;
   },
 });
 

@@ -12,7 +12,7 @@ import {
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { isRemovablePath } from "@/features/sandbox-preview/utils/file-tree";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
-import type { Id } from "../../../../convex/_generated/dataModel";
+import type { Id } from "../../../../../convex/_generated/dataModel";
 import { SANDBOX_GONE } from "@/features/sandbox-preview/utils/sandbox-error";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
