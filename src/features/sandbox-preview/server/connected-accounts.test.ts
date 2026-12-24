@@ -72,6 +72,7 @@ vi.mock("@/lib/convex-client", () => ({
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.auth }));
 
 import { DELETE, PATCH, POST } from "@/app/api/sandbox/[sandboxId]/route";
+import { POST as boot } from "@/app/api/sandbox/route";
 import { sealProviderKey } from "@/features/ai-providers/server/sealed-key";
 import { clearDekCache, resetSecretSealer } from "@/features/integrations/server/crypto";
 import { resetRateLimits } from "@/lib/rate-limit";
@@ -82,7 +83,7 @@ import schema from "../../../../convex/schema";
 import { openUserConnections, replaceConnectionKey, sweepRemovedConnections } from "./connected-accounts";
 import { CONNECTION_TAG, EXPIRY_TAG } from "./provider/account";
 import { killRevokedRuntimes, retryKillLater } from "./runtime-fence";
-import { forgetSandbox, getOwnedSandbox } from "./sandbox-registry";
+import { forgetSandbox, getOwnedSandbox, rememberSandbox, requestReinstall } from "./sandbox-registry";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const internalKey = "test-internal-key";
@@ -212,6 +213,18 @@ describe("finding a sandbox by its id", () => {
     expect(await getOwnedSandbox(id, ALICE)).toBeNull();
   });
 
+  it("keeps a booting sandbox's reinstall when it opens the account again", async () => {
+    const id = `e2b~${alices}:same`;
+    const reinstall = vi.fn();
+    const booted = (await getOwnedSandbox(id, ALICE))!;
+    rememberSandbox(booted, ALICE, reinstall);
+    vi.advanceTimersByTime(5 * MINUTE);
+    const again = await getOwnedSandbox(id, ALICE);
+    expect(again).not.toBe(booted);
+    expect(requestReinstall(id)).toBe(true);
+    expect(reinstall).toHaveBeenCalledOnce();
+  });
+
   it("opens every connection of the user to look for a preview, and skips one it can't open", async () => {
     const second = await connect(ALICE, "key-c");
     expect((await openUserConnections(ALICE)).map(({ account }) => account)).toEqual([alices, second]);
@@ -262,6 +275,17 @@ describe("DELETE on the user's own account", () => {
     };
     expect((await remove(`e2b~${bobs}:same`)).status).toBe(502);
     expect(await handles()).toEqual([`e2b~${bobs}:same running`]);
+  });
+
+  it("records it too when a boot fails on the sandbox it resumed", async () => {
+    start("key-a", alices, "same");
+    mocks.auth.mockResolvedValue({ userId: ALICE, unauthorized: null });
+    // The kill is accepted, but the sandbox stays.
+    e2b.Sandbox.kill.mockResolvedValueOnce(true);
+    const body = JSON.stringify({ files: [{ path: "index.html", content: "" }], resumeSandboxId: `e2b~${alices}:same` });
+    const events = await (await boot(new Request("http://localhost/api/sandbox", { method: "POST", body }))).text();
+    expect(events).toContain('"type":"error"');
+    expect(await handles()).toEqual([`e2b~${alices}:same stale`]);
   });
 
   it("leaves ours to expire, as before", async () => {

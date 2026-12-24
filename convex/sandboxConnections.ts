@@ -178,19 +178,19 @@ export const update = mutation({
     key: v.optional(v.object({ ...sealedKeyFields, workspace: v.optional(v.string()), replaces: v.string() })),
   },
   returns: v.null(),
-  handler: async (ctx, { internalKey, connectionId, userId, label, key: replacement }) => {
+  handler: async (ctx, { internalKey, connectionId, userId, label, key }) => {
     validateInternalKey(internalKey);
     const row = assertFound(await getLiveConnectionOrNull(ctx, connectionId, userId));
-    const { replaces, ...key } = replacement ?? {};
-    if (replacement && replaces !== row.secretRef) throw appError("CONFLICT", "The key was replaced meanwhile");
+    const { replaces, ...sealed } = key ?? { replaces: undefined };
+    if (key && replaces !== row.secretRef) throw appError("CONFLICT", "The key was replaced meanwhile");
     // `markTested` tells keys apart by it.
-    if (key.secretRef === row.secretRef) throw appError("INVALID_ARGUMENT", "A new key needs a new secretRef");
+    if (key?.secretRef === row.secretRef) throw appError("INVALID_ARGUMENT", "A new key needs a new secretRef");
 
     const now = Date.now();
     await ctx.db.patch("sandboxConnections", row._id, {
       ...(label === undefined ? {} : { label }),
-      ...(replacement && {
-        ...key,
+      ...(key && {
+        ...sealed,
         // Named, so values the new key doesn't have are cleared.
         workspace: key.workspace,
         fingerprint: key.fingerprint,

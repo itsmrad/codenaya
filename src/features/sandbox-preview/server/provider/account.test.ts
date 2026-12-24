@@ -140,6 +140,11 @@ describe("a user's account", () => {
     expect(e2b.calls).toEqual(["list key1", "list key1"]);
   });
 
+  it("leaves out the user's own there too, should E2B ignore the query", async () => {
+    e2b.Sandbox.list.mockReturnValueOnce({ nextToken: undefined, nextItems: async () => [...rowsOf("key1")].map(([sandboxId, info]) => ({ sandboxId, ...info })) });
+    expect(await conn1().listStarted()).toEqual(["same"]);
+  });
+
   it("gives every page of that list one shared budget", async () => {
     vi.useFakeTimers();
     for (const id of ["a", "b", "c"]) rowsOf("key1").set(id, row({ [CONNECTION_TAG]: "conn1" }));
