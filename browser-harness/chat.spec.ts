@@ -304,3 +304,23 @@ test("a bot pipeline that waits", async ({ app }) => {
   await page.keyboard.press("Escape");
   await expect(edit).toBeFocused();
 });
+
+test("OLD version history", async ({ app }) => {
+  const { page } = app;
+  await app.file("Footer.tsx", "old");
+  await app.message("user", "Change the footer");
+  for (const label of ["Change the footer so that it shows the opening hours of every day", "Add a map"]) {
+    const messageId = await app.message("assistant", "Done.");
+    await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
+  }
+  await app.open();
+  await app.press("Version history");
+  await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(2);
+  await app.look("history");
+  await page.getByRole("button", { name: "Restore" }).first().click();
+  await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
+  await app.look("restore");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), "focus after Restore closes").not.toBe("BODY");
+});
