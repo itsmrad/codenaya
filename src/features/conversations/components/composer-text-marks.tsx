@@ -36,8 +36,7 @@ export const ComposerTextMarks = ({
     const follow = () => {
       // Without the scrollbar, so lines break at the same words. Not `clientWidth`, which is rounded.
       layer.style.right = `${textarea.offsetWidth - textarea.clientWidth}px`;
-      // Moved, not scrolled: Firefox leaves the last lines' room out of what a div can scroll.
-      textRef.current!.style.transform = `translateY(${-textarea.scrollTop}px)`;
+      layer.scrollTop = textarea.scrollTop;
     };
     follow();
     textarea.addEventListener("scroll", follow, { passive: true });
@@ -78,16 +77,22 @@ export const ComposerTextMarks = ({
     <div
       ref={layerRef}
       aria-hidden
+      // Chromium lets the keyboard reach whatever scrolls.
+      tabIndex={-1}
       translate="no"
       data-testid="composer-text-marks"
       className={cn(
-        "pointer-events-none absolute inset-0 overflow-hidden text-transparent select-none forced-colors:hidden",
+        // A scroller like the box, so a zoomed page rounds the place of both alike.
+        "pointer-events-none absolute inset-0 [scrollbar-width:none] overflow-x-hidden overflow-y-auto text-transparent select-none forced-colors:hidden",
         // iPhones and iPads give a text box side padding of their own that can't be read, so the marks would sit beside the words.
         "supports-[-webkit-touch-callout:none]:hidden",
       )}
     >
       {/* A hair to the side: under the box's own letters, that makes the coloured ones look bolder. */}
-      <div ref={textRef} className={cn("relative left-[0.4px] wrap-break-word whitespace-pre-wrap", className)}>{text}</div>
+      <div ref={textRef} className={cn("relative left-[0.4px] wrap-break-word whitespace-pre-wrap", className)}>
+        {/* A last empty line counts in a text box, but not here without one more line end. */}
+        {`${text}\n`}
+      </div>
     </div>
   );
 };
