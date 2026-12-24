@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { getConvexSize, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -7,6 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { appError } from "./errors";
 
 /**
  * Text files keep their content in `fileContents`, not in `files` (#412).
@@ -62,17 +63,29 @@ export const insertFileContent = (
   content: string,
 ) => ctx.db.insert("fileContents", { fileId, projectId, content });
 
-/** The files with their text, from one read of the project's content rows. */
+/** Most text read at once: one row more, and the caller's own reads, still fit in a transaction's 16 MiB. */
+const MAX_CONTENT_BYTES = 14 * 1024 * 1024;
+
+/** The files with their text, from one read of the project's content rows. Refuses a project with too much of it. */
 export const withContents = async <T extends Doc<"files">>(
   ctx: QueryCtx,
   projectId: Id<"projects">,
   files: T[],
 ) => {
   // Bounded: at most one row per file, and callers already cap `files`.
-  const rows = await ctx.db
-    .query("fileContents")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
-    .take(files.length);
+  const rows: Doc<"fileContents">[] = [];
+  let bytes = 0;
+  if (files.length > 0) {
+    for await (const row of ctx.db
+      .query("fileContents")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))) {
+      bytes += getConvexSize(row);
+      if (bytes > MAX_CONTENT_BYTES) {
+        throw appError("LIMIT_EXCEEDED", "This project has more than 14 MB of text, too much to read at once. Remove large or generated text files, then try again.");
+      }
+      if (rows.push(row) === files.length) break;
+    }
+  }
   const byFile = new Map(rows.map((row) => [row.fileId, row.content]));
   // A full range may be cut short (a project past the caller's cap), so a text
   // file it missed is looked up on its own.

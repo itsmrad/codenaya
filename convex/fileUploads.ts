@@ -20,7 +20,7 @@ import {
 } from "./_generated/server";
 import { recordPackageJsonReady } from "./activationEvents";
 import { verifyAuth } from "./auth";
-import { createCheckpoint, MAX_CHECKPOINT_FILES } from "./checkpoints";
+import { createUndoCheckpoint, MAX_CHECKPOINT_FILES } from "./checkpoints";
 import { appError } from "./errors";
 import { insertFileContent, writeFileContent } from "./fileContents";
 import { assertProjectFolder, findSibling } from "./files";
@@ -291,12 +291,11 @@ export const commitUpload = internalMutation({
     if (existing && args.onConflict === "replace") {
       let undoCheckpointId = args.undoCheckpointId ?? null;
       if (!undoCheckpointId) {
-        if (await canSnapshot(ctx, args.projectId)) {
-          undoCheckpointId = await createCheckpoint(ctx, {
-            projectId: args.projectId,
-            label: `Before replacing ${existing.name}`,
-          });
-        } else if (!args.withoutUndo) {
+        undoCheckpointId = await createUndoCheckpoint(ctx, {
+          projectId: args.projectId,
+          label: `Before replacing ${existing.name}`,
+        });
+        if (!undoCheckpointId && !args.withoutUndo) {
           return { status: "conflict" as const, name, canUndo: false };
         }
       }

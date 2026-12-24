@@ -197,6 +197,17 @@ export async function createCheckpoint(
   return checkpointId;
 }
 
+/** A checkpoint before a manual delete or replace, or null when the project is too big for one. */
+export async function createUndoCheckpoint(ctx: MutationCtx, args: { projectId: Id<"projects">; label: string }) {
+  try {
+    return await createCheckpoint(ctx, args);
+  } catch (error) {
+    // Too many files or too much text; thrown before anything is written.
+    if (error instanceof ConvexError && error.data?.code === "LIMIT_EXCEEDED") return null;
+    throw error;
+  }
+}
+
 /** A file or folder to write, by its path from the project root. */
 export type TreeEntry = Pick<Doc<"checkpointFiles">, "path" | "type" | "content" | "storageId" | "locked">;
 
@@ -475,17 +486,10 @@ export const deleteFileWithUndo = mutation({
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
     const { file } = await getOwnedFile(ctx, args.id, identity.subject);
-    let undoCheckpointId: Id<"checkpoints"> | null = null;
-    try {
-      undoCheckpointId = await createCheckpoint(ctx, {
-        projectId: file.projectId,
-        label: `Before deleting ${file.name}`,
-      });
-    } catch (error) {
-      // Over MAX_CHECKPOINT_FILES; thrown before anything is written.
-      const tooBig = error instanceof ConvexError && error.data?.code === "LIMIT_EXCEEDED";
-      if (!tooBig) throw error;
-    }
+    const undoCheckpointId = await createUndoCheckpoint(ctx, {
+      projectId: file.projectId,
+      label: `Before deleting ${file.name}`,
+    });
     await deleteFileTree(ctx, file);
     await ctx.db.patch("projects", file.projectId, { updatedAt: Date.now() });
     return undoCheckpointId;
