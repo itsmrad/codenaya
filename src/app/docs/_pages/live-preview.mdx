@@ -12,7 +12,7 @@ The **Preview** tab runs your project and shows it as a visitor would see it. It
 | **Desktop**, **Tablet**, **Mobile** | Shows the app at the full panel width, 768 px or 375 px. |
 | **Open in new tab** | Opens the preview on its own page. Only you can open this address. |
 | **Open on phone** | Shows a QR code for the same address. Sign in on the phone with your account, and keep the project open on your computer. |
-| **Show logs** | Opens the output of the install and the dev server. |
+| **Show logs** | Opens the output of the install and the dev server, with your app's console and requests beside it. |
 | **Environment variables** | Opens the keys and values your app gets. |
 
 **Zoom** has the steps {PREVIEW_ZOOM_STEPS.map((step) => `${step * 100}%`).join(", ")} and **Fit to width**.
@@ -42,6 +42,17 @@ You can have {MAX_LIVE_SANDBOXES} cloud previews running at once. To start anoth
 Apps often keep data in the browser, such as a sign-in or a draft. To see your app as a first-time visitor does, open **Refresh options** and choose **Clear saved data and reload**.
 
 This clears the app's local storage, databases and the cookies the page can read. Cookies marked HttpOnly and the browser cache stay.
+
+## Look inside the running app
+
+Press **Show logs** and pick a tab:
+
+- **Console** shows what your app writes with `console.log` and its relatives, and errors nobody caught. Filter by **Warnings** or **Errors**, or by a word.
+- **Network** shows the requests your app makes with `fetch` or `XMLHttpRequest`: method, path, status and time. Failed ones are marked. Request bodies, headers and cookies are never read, and values in an address that look like keys or tokens show as `***`.
+
+Both lists live in your browser tab only and start over when the app loads a new page. Next to an error, **Ask the agent to fix this** sends it to the chat, only when you press it.
+
+If a tab says that the preview can't report its messages, choose **Restart sandbox** under **Refresh options**.
 
 ## When the app shows an error
 

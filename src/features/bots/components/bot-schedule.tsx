@@ -171,6 +171,22 @@ export const ScheduleFields = ({
             </Field>
           </div>
 
+          <Field orientation="horizontal">
+            <Switch
+              id="schedule-only-if-changed"
+              checked={value.onlyIfChanged}
+              onCheckedChange={(onlyIfChanged) => set({ onlyIfChanged })}
+              aria-describedby="schedule-only-if-changed-note"
+            />
+            <FieldLabel htmlFor="schedule-only-if-changed" className="font-normal">
+              Only when a file has changed since its last run
+            </FieldLabel>
+          </Field>
+          <FieldDescription id="schedule-only-if-changed-note">
+            Codenaya looks first, without a model. If nothing changed, the bot skips that time and uses no credits.
+            Leave it off for a bot that watches something outside the project.
+          </FieldDescription>
+
           {value.every === "hour" && (
             <FieldDescription>
               Every hour is more than {MAX_RUNS_PER_BOT_PER_DAY} a day, so hours late in the UTC day can be skipped.
@@ -222,6 +238,7 @@ export const ScheduleStatus = ({ bot }: { bot: BotView }) => {
             ) : enabled ? (
               <>
                 Next start: <Time at={next} timeZone={timeZone} /> ({zoneName(timeZone)})
+                {schedule.onlyIfChanged && ", if a file has changed"}
               </>
             ) : (
               "Scheduled, but the bot is off, so nothing starts."

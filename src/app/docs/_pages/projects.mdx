@@ -1,3 +1,4 @@
+import { MAX_OLDER_REQUEST_CHARS, MAX_OLDER_REQUESTS_CHARS, RECENT_MESSAGES } from "@/features/conversations/agent-memory";
 import { PROJECT_NAME_MAX_LENGTH } from "@/features/projects/utils/project-name";
 
 Your projects are on the dashboard, newest edits first. Search and sorting appear when you have more than eight.
@@ -28,7 +29,11 @@ Each project can have many conversations. In the chat:
 
 A conversation gets its title from your first message. You can't rename or delete a single one. They are removed with the project.
 
-Start a new conversation when you change the subject. The agent reads the last 10 messages before each answer, and old ones about something else only distract it.
+## What the agent remembers
+
+Before each answer the agent reads the last {RECENT_MESSAGES} messages of the conversation. Of your older requests it reads the first {MAX_OLDER_REQUEST_CHARS} characters each, up to about {MAX_OLDER_REQUESTS_CHARS.toLocaleString("en-US")} in total, newest first. So it still knows what you decided earlier, but not its own older answers. Save what must always hold in the [instructions](/docs/instructions).
+
+Start a new conversation when you change the subject. Old messages about something else only distract the agent.
 
 ## Getting started list
 

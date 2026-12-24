@@ -1,17 +1,20 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import {
+  MAX_CHECKPOINT_FILES,
   MAX_CHECKPOINTS_PER_PROJECT,
   applyTree,
   assertNoRunningAgent,
   createCheckpoint,
   runningAgent,
+  withPaths,
 } from "./checkpoints";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
+import { folderRepoPath, isInside } from "./projectTransfer";
 import { getOwnedProject } from "./projects";
 
 /**
@@ -149,7 +152,7 @@ export const fixContext = query({
   },
 });
 
-const treeEntryValidator = v.object({
+export const treeEntryValidator = v.object({
   path: v.string(),
   type: v.union(v.literal("file"), v.literal("folder")),
   content: v.optional(v.string()),
@@ -189,7 +192,7 @@ const RESTORE_HINT = 'Restore the "Before pull" checkpoint from the history if n
  * checkpoint holds. Runs are checked themselves, not their checkpoints, which
  * are best effort.
  */
-async function assertPullCanWrite(
+export async function assertPullCanWrite(
   ctx: QueryCtx,
   projectId: Id<"projects">,
   checkpointId: Id<"checkpoints">,
@@ -207,6 +210,45 @@ async function assertPullCanWrite(
     (await runningAgent(ctx, projectId))
   ) {
     throw appError("CONFLICT", `The project changed during the pull. ${RESTORE_HINT}`);
+  }
+}
+
+/**
+ * A pull of the project's own repository leaves the folder of the second one
+ * alone (ADR 0022): refused when it would write there, and `keep` gets
+ * everything in it, so nothing is deleted.
+ */
+async function keepFolderRepo(
+  ctx: MutationCtx,
+  projectId: Id<"projects">,
+  link: NonNullable<Doc<"projects">["folderRepo"]>,
+  pulled: { path: string; type: "file" | "folder" }[],
+  keep?: Map<string, "file" | "folder">,
+) {
+  // applyTree refuses a project with more files.
+  const files = await ctx.db
+    .query("files")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .take(MAX_CHECKPOINT_FILES);
+  const folder = folderRepoPath(files, link);
+  const clash = pulled.find(
+    ({ path, type }) => isInside(path, folder) || (type === "file" && isInside(folder, path)),
+  );
+  if (clash) {
+    throw appError(
+      "CONFLICT",
+      `GitHub has ${clash.path} too, where your second repository is. Rename that folder here, then try again.`,
+    );
+  }
+  if (!keep) return;
+  for (const { file, path } of withPaths(files)) {
+    if (isInside(path, folder) || (file.type === "folder" && isInside(folder, path))) keep.set(path, file.type);
+  }
+  if (keep.size > MAX_CHECKPOINT_FILES) {
+    throw appError(
+      "LIMIT_EXCEEDED",
+      `With your second repository, the project would exceed ${MAX_CHECKPOINT_FILES} files and folders.`,
+    );
   }
 }
 
@@ -230,7 +272,62 @@ export const applyPulledFiles = mutation({
     validateInternalKey(args.internalKey);
     await assertPullCanWrite(ctx, args.projectId, args.checkpointId);
     const keep = args.tree && new Map(args.tree.map(({ path, type }) => [path, type]));
+    const link = (await ctx.db.get("projects", args.projectId))?.folderRepo;
+    if (link) await keepFolderRepo(ctx, args.projectId, link, [...args.entries, ...(args.tree ?? [])], keep);
     await applyTree(ctx, args.projectId, args.entries, keep);
+    return null;
+  },
+});
+
+/**
+ * Puts one file back as the last commit sent has it, or deletes it when that
+ * commit has none. Saves a checkpoint first, in the same transaction, so it can
+ * be undone. No other file or folder is replaced.
+ */
+export const discardFileChange = mutation({
+  args: {
+    internalKey: v.string(),
+    projectId: v.id("projects"),
+    path: v.string(),
+    // The file as committed; left out when the commit has no such file.
+    file: v.optional(v.object({ content: v.optional(v.string()), storageId: v.optional(v.id("_storage")) })),
+  },
+  returns: v.null(),
+  handler: async (ctx, { internalKey, projectId, path, file }) => {
+    validateInternalKey(internalKey);
+    await assertNoRunningAgent(ctx, projectId, "discarding changes");
+    const project = await ctx.db.get("projects", projectId);
+    if (project?.activePullCheckpointId) {
+      throw appError("CONFLICT", "A pull is in progress. Try again once it is done.");
+    }
+    // Refuses a project with more files than one checkpoint holds.
+    await createCheckpoint(ctx, { projectId, label: `Before discarding changes in ${path}` });
+    const files = await ctx.db
+      .query("files")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .take(MAX_CHECKPOINT_FILES);
+    const live = new Map(withPaths(files).map((entry) => [entry.path, entry.file.type]));
+    const link = project?.folderRepo;
+    if (link && isInside(path, folderRepoPath(files, link))) {
+      throw appError("CONFLICT", `${path} is where your second repository is, so it was left alone.`);
+    }
+
+    if (!file) {
+      if (live.get(path) !== "file") throw appError("NOT_FOUND", "This file is no longer in the project.");
+      live.delete(path);
+      await applyTree(ctx, projectId, [], live);
+      return null;
+    }
+    const segments = path.split("/");
+    const folders = segments.slice(1).map((_, i) => segments.slice(0, i + 1).join("/"));
+    const inTheWay = folders.find((folder) => live.get(folder) === "file") ?? (live.get(path) === "folder" ? path : null);
+    if (inTheWay) {
+      throw appError("CONFLICT", `${inTheWay} is in the way now. Rename or delete it first.`);
+    }
+    await applyTree(ctx, projectId, [
+      ...folders.map((folder) => ({ path: folder, type: "folder" as const })),
+      { path, type: "file", ...file },
+    ]);
     return null;
   },
 });
@@ -242,6 +339,8 @@ export const finishPull = mutation({
     projectId: v.id("projects"),
     checkpointId: v.id("checkpoints"),
     sha: v.string(),
+    // The branch `sha` is on, when the project switches to it.
+    branch: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -249,7 +348,8 @@ export const finishPull = mutation({
     const project = await ctx.db.get("projects", args.projectId);
     if (!project?.githubSync) throw new Error("Project is not linked to a GitHub repository");
     await assertPullCanWrite(ctx, args.projectId, args.checkpointId);
-    const { repo, branch } = project.githubSync;
+    const { repo } = project.githubSync;
+    const branch = args.branch ?? project.githubSync.branch;
     await ctx.db.patch("projects", args.projectId, {
       githubSync: { repo, branch, lastSyncedSha: args.sha, lastSyncedAt: Date.now() },
       activePullCheckpointId: undefined,
