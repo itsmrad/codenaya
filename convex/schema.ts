@@ -402,6 +402,15 @@ export const sealedKeyFields = {
 
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
 
+/** A template of ours in a user's sandbox account. Sandboxes start from `<templateId>:<buildId>`. */
+const sandboxTemplateValidator = v.object({
+  name: v.string(),
+  templateId: v.string(),
+  buildId: v.string(),
+  // The recipe it was built from (template-recipe.ts).
+  recipeVersion: v.number(),
+});
+
 /** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
 export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
 
@@ -1081,6 +1090,22 @@ export default defineSchema({
     isDefault: v.boolean(),
     lastTestedAt: v.number(),
     lastUsedAt: v.optional(v.number()),
+    // Tested, so sandboxes can start from it. Absent: the connection is not ready to run projects.
+    template: v.optional(sandboxTemplateValidator),
+    // The build under way or the last one that failed; `template` keeps working meanwhile.
+    // `name` is saved before the template is created, and the ids before its build starts.
+    templateBuild: v.optional(
+      sandboxTemplateValidator.partial().extend({
+        attemptId: v.string(),
+        name: v.string(),
+        recipeVersion: v.number(),
+        state: v.union(v.literal("building"), v.literal("failed")),
+        step: v.union(v.literal("creating"), v.literal("building"), v.literal("testing")),
+        errorCode: v.optional(v.string()),
+        // Past this it has failed, whatever the provider says.
+        expiresAt: v.number(),
+      }),
+    ),
     // When the key was last replaced: the new one may open another account, which
     // says nothing about sandboxes started with the old one.
     keyChangedAt: v.optional(v.number()),

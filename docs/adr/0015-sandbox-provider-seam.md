@@ -33,7 +33,8 @@ All sandbox access goes through `src/features/sandbox-preview/server/provider/`:
   - `list` returns running sandboxes only, one page, with `metadata` and `endAt`.
   - Every call takes `requestTimeoutMs`, so callers keep bounding each request by
     their remaining budget.
-- `e2b.ts` is the only file that imports the `e2b` SDK. It maps
+- `e2b.ts` is the only file that imports the `e2b` SDK to run sandboxes (building templates in a
+  user's account also needs it, see "Accounts"). It maps
   `AuthenticationError`, `RateLimitError` and `TimeoutError` to the seam's errors
   (message kept, vendor error as `cause`) and turns `CommandExitError` into a result.
 - `helpers.ts` holds what can be written once over `run`: `listProcesses` (read from
@@ -277,7 +278,8 @@ remove its keys (runbook in docs/DEPLOYMENT.md).
 
 Users will be able to connect their own provider account, so one provider can have several
 accounts. `account` (the connection's id) on `SandboxProvider`, `Sandbox` and
-`ListedSandbox` says which; absent means ours. Nothing creates a sandbox on one yet. Finding
+`ListedSandbox` says which; absent means ours. No project runs on one yet: only the test of a
+template build creates a sandbox there. Finding
 and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up after one never does.
 - **Ids.** A connected account's sandbox is `e2b~<connectionId>:<nativeId>`, and its snapshot
   ids take the same prefix. Ids on our accounts are unchanged. The connection id is a
@@ -316,9 +318,27 @@ and using one needs `SANDBOX_USER_ACCOUNTS=true` (default off); cleaning up afte
   kills take turns, so 25 that can't succeed don't stop the rest.
 - **Failed stops.** A connected sandbox that a DELETE could not kill gets a handle of its own,
   without a project, for the sweep to retry.
+- **Template.** A user's account can't start our template, so a background job builds it there, only
+  when the user asks (`startTemplateBuild`). `template-recipe.ts` is the one recipe, for that and for
+  `npm run e2b:template`; a change to it needs a new `TEMPLATE_RECIPE_VERSION`, which a test
+  enforces. A connection stores its template's name, id, build id and recipe version, and sandboxes
+  start from `<template id>:<build id>`, since the user can move the name to another build.
+- **Ready.** A connection runs projects only through `openReadyConnection`, which refuses one without
+  a template. It gets that once one sandbox from the build ran `node --version` and was killed. A new
+  recipe leaves the old template in use until the user asks for the new one and that is ready.
+- **One build per attempt.** The random name is saved, and checked to be free, before the template is
+  created, and the build id before the build starts, so a repeated step finds what an earlier one
+  did. That takes the SDK's two requests one by one (`e2b-templates.ts`). We never delete a template,
+  or build into one whose name or id we did not save. Asking again after a failure goes on with the
+  earlier build, unless that failed.
+- **Late builds.** Every write is refused in Convex unless the attempt is still under way, the key is
+  the one the job used and the connection isn't being removed. An attempt ends after 20 minutes. Only
+  ids and codes reach Inngest, the logs and the row, never E2B's text.
 - **Removal.** The 5-minute sweep also stops everything tagged on connections being removed,
   paused sandboxes included, then deletes the row and its key. It waits at least 10 minutes, for
-  a start that was under way, and at most 70, whether or not the kills worked.
+  a start that was under way, and at most 70, whether or not the kills worked. A template build
+  under way, which E2B can't stop, holds the row until it ends or its attempt's 20 minutes are up.
 - **Replacing a key.** `replaceConnectionKey` first stops everything with the old key, or refuses:
   the new key may open another account, where "not found" proves nothing. For the same reason a
-  runtime registered up to 10 minutes after the change is not killed by a "not found".
+  runtime registered up to 10 minutes after the change is not killed by a "not found". The connection
+  is not ready again until the user asks for a build, which reuses the template if the account is the same.
