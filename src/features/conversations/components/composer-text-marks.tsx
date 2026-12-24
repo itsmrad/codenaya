@@ -83,7 +83,7 @@ export const ComposerTextMarks = ({
       data-testid="composer-text-marks"
       className={cn(
         // A scroller like the box, so a zoomed page rounds the place of both alike.
-        // Not `select-none`: Safari then marks the whole text instead of the ranges.
+        // Never `select-none`: WebKit then marks the whole text instead of the ranges.
         "pointer-events-none absolute inset-0 [scrollbar-width:none] overflow-x-hidden overflow-y-auto text-transparent forced-colors:hidden",
         // iPhones and iPads give a text box side padding of their own that can't be read, so the marks would sit beside the words.
         "supports-[-webkit-touch-callout:none]:hidden",

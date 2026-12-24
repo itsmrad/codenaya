@@ -66,7 +66,7 @@ export const EffortPicker = ({ projectId, model }: { projectId: Id<"projects">; 
           aria-label={label}
           title={label}
           disabled={!project}
-          className={cn(TOOL_BUTTON, "shrink-0", choice !== "normal" && "bg-accent text-foreground dark:hover:bg-accent")}
+          className={cn(TOOL_BUTTON, choice !== "normal" && "bg-accent text-foreground dark:hover:bg-accent")}
         >
           <GaugeIcon className="size-4" />
         </PromptInputButton>

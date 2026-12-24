@@ -60,7 +60,7 @@ import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
 // Its own chunk, for the first load budget. The placeholder keeps the row still while it loads.
 const SupervisionPicker = dynamic(() => import("./supervision-picker").then((mod) => mod.SupervisionPicker), {
   ssr: false,
-  loading: () => <span aria-hidden="true" className={cn(TOOL_BUTTON, "shrink-0")} />,
+  loading: () => <span aria-hidden="true" className={TOOL_BUTTON} />,
 });
 
 const EffortPicker = dynamic(() => import("./effort-picker").then((mod) => mod.EffortPicker), { ssr: false });
@@ -303,13 +303,13 @@ const ComposerBox = ({
         {onModeChange && <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />}
         <div className="flex items-center">
           <AgentModelSelect
-            triggerClassName="w-auto min-w-16 shrink gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
+            triggerClassName="w-auto min-w-16 shrink-[99] gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
             value={model}
             onValueChange={onModelChange}
           />
           <EffortPicker projectId={projectId} model={model} />
           <SupervisionPicker projectId={projectId} />
-          <PromptInputTools className="ml-auto shrink-0 gap-0">
+          <PromptInputTools className="ml-auto min-w-0 gap-0">
             <ComposerAttachButton />
             {onSetGoal && <GoalButton onClick={onSetGoal} />}
             {/* Keyed, so moving to another conversation drops words still being heard. */}
@@ -328,11 +328,11 @@ const ComposerBox = ({
                   aria-label={asks ? "Ask now" : steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
-                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
+                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "max-md:w-11 md:min-w-18.5",
                   )}
                 >
-                  {asks ? "Ask" : steers ? "Add" : queues ? "Queue" : "Send"}
-                  {/* On a phone the model's name needs the room. */}
+                  {/* On a phone the other buttons and the model's name need the room. */}
+                  {asks ? "Ask" : steers ? "Add" : queues ? "Queue" : <span className="max-md:hidden">Send</span>}
                   {asks ? <MessageCircleQuestionMarkIcon className="size-4 max-md:hidden" /> : steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
