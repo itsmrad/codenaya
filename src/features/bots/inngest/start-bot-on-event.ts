@@ -8,8 +8,8 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { startBotRun } from "../server/start-bot-run";
 
-/** Other work is going: it may be over soon, so the event waits. Any other refusal ends it. */
-const WAITS_FOR = new Set(["project_busy", "owner_busy"]);
+/** Other work or an import is going: it may be over soon, so the event waits. Any other refusal ends it. */
+const WAITS_FOR = new Set(["project_busy", "project_importing", "owner_busy"]);
 /** Before each further try. Asleep it costs nothing; after an hour the news is old. */
 const WAITS = ["1m", "4m", "10m", "15m", "30m"];
 
