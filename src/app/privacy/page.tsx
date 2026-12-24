@@ -94,6 +94,15 @@ const PrivacyPage = () => {
         <h2>Other service providers</h2>
         <ul>
           <li>Sentry, to record errors so we can fix them.</li>
+          <li>
+            Inngest, to run the agent&apos;s jobs and make its model calls. It receives your prompts, chat
+            history, the project files the agent needs and the replies, with your account ID and the API key
+            for the AI provider being called, including your own key if you added one.
+          </li>
+          <li>
+            Vercel, to host the web app and measure its traffic. Your requests to the app, including what
+            you type and send, pass through it, and Vercel Analytics records which pages are viewed.
+          </li>
           <li>GitHub, only when you import from or export to a repository.</li>
         </ul>
         <p className="mt-3">We do not sell your personal data.</p>
