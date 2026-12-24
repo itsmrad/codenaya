@@ -50,8 +50,9 @@ export const UsageSettings = () => {
   return (
     <>
       {usage === undefined ? (
-        <div className="flex items-center gap-2 text-[15px] text-muted-foreground">
-          <Spinner className="size-4" />
+        // As tall as a Free user's numbers, so the text below doesn't jump.
+        <div className="flex min-h-72 items-start gap-2 text-[15px] text-muted-foreground sm:min-h-50">
+          <Spinner className="mt-1 size-4" />
           Loading usage...
         </div>
       ) : (

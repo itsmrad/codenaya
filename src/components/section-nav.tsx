@@ -93,7 +93,7 @@ export const SectionNav = ({ label, items }: { label: string; items: SectionNavI
             href={href}
             aria-current={href === activeHref ? "page" : undefined}
             className={cn(
-              "flex h-11 shrink-0 items-center rounded-lg px-1.5 text-lg font-semibold tracking-[-0.02em] transition-colors outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+              "flex h-11 shrink-0 items-center rounded-lg px-1.5 text-base font-semibold tracking-[-0.01em] transition-colors outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
               href === activeHref ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
