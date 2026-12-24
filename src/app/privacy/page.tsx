@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Public: Google OAuth consent and Clerk production need a reachable privacy URL.
 const PrivacyPage = () => {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="December 23, 2026">
+    <LegalPage title="Privacy Policy" lastUpdated="December 24, 2026">
       <section>
         <p>
           This policy explains what Codenaya (&ldquo;we&rdquo;, &ldquo;us&rdquo;) collects when you
