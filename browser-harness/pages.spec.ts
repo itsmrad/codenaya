@@ -133,11 +133,12 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Title")).toBeVisible();
   await app.look("publish");
+  // Before the walk to the button: Chromium has to be told to hand the picker over.
+  const chooser = page.waitForEvent("filechooser");
   await dialog.getByLabel("Description").focus();
   await page.keyboard.press("Tab");
   await expect(dialog.locator("input[type=file]")).toBeFocused();
   await app.look("publish-upload-focus");
-  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Space");
   await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
   await expect(dialog.getByText("Uploaded")).toBeVisible();
