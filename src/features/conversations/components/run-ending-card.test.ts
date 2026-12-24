@@ -44,6 +44,7 @@ import {
   RUN_IMAGES_REFUSED_MESSAGE,
   refusedRunReply,
 } from "../failed-run-reply";
+import type { RunCredits } from "../hooks/use-resend";
 import type { RunEnding } from "../run-ending";
 import { useChatStore } from "../store/use-chat-store";
 import { AgentModelSelect, openModelPicker } from "./agent-model-select";
@@ -66,13 +67,13 @@ const onPickModel = vi.fn();
 const wrote: AgentStep = {
   id: "s1", kind: "tool", tool: "writeFiles", targets: ["src/App.tsx"], status: "done", startedAt: 0,
 };
-const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean; continueDisabled?: boolean } = {}) => {
+const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean; continueDisabled?: boolean; credits?: RunCredits } = {}) => {
   const limits = {
     restrictFree: billing,
     children: createElement(AssistantMessage, {
       message: { ...reply, ...message },
       isLast: props.isLast ?? true,
-      ...(props.botChat ? {} : { onRetry, onContinue, onPickModel, continueDisabled: props.continueDisabled }),
+      ...(props.botChat ? {} : { onRetry, onContinue, onPickModel, continueDisabled: props.continueDisabled, credits: props.credits }),
     }),
   };
   return act(async () => root.render(createElement(TooltipProvider, null, createElement(PlanLimitsProvider, limits))));
@@ -217,6 +218,31 @@ describe("its button", () => {
     await click(action());
     expect(onContinue).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("turns Get credits into Continue once credits are back, and sends nothing by itself", async () => {
+    const out = { ending: "credits", content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}`, steps: [wrote] } as const;
+    await show(out, { credits: { back: false, resetsAt: Date.UTC(2027, 0, 1) } });
+    expect(action().textContent).toBe("Get credits");
+    expect(card()!.textContent).toMatch(/They reset (Jan 1|Dec 31), /);
+    await show(out, { credits: { back: true } });
+    expect(action().textContent).toBe("Continue");
+    expect(card()!.textContent).toContain("You can go on now.");
+    expect(times("Half of it.")).toBe(1);
+    expect(onContinue).not.toHaveBeenCalled();
+    await click(action());
+    expect(onContinue).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the request again when the run never started for lack of credits", async () => {
+    await show({ ending: "credits", content: refusedRunReply(noCredits) }, { credits: { back: true } });
+    expect(action().textContent).toBe("Try again");
+    expect(retryIcon()).toHaveLength(0);
+  });
+
+  it("keeps a held account blocked", async () => {
+    await show({ ending: "account", content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), steps: [wrote] }, { credits: { back: true } });
+    expect(action().textContent).toBe("Open billing");
   });
 
   it("can't continue while something else runs or waits", async () => {

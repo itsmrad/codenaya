@@ -2,17 +2,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/ai-providers/hooks/use-ai-providers", () => ({
   useAiProviderKeys: () => [],
-  usePlatformModelsOrCatalog: () => ({ models: [{ id: "auto" }, { id: "opus" }] }),
+  usePlatformModelsOrCatalog: () => ({
+    defaultModelId: "opus",
+    models: [{ id: "auto" }, { id: "opus", pricing: { mode: "blended", usdPerMTok: 4 } }, { id: "luna", pricing: { mode: "blended", usdPerMTok: 1 } }],
+  }),
 }));
+const account = vi.hoisted(() => ({ usage: undefined as object | undefined }));
+vi.mock("@/features/billing/hooks/use-credit-usage", () => ({ useCreditUsage: () => account.usage }));
 
+import type { Id } from "../../../../convex/_generated/dataModel";
+import type { AgentModelChoice } from "../agent-models";
 import type { ChatMessage } from "./use-conversations";
 import { useResend } from "./use-resend";
 
 const prompt = { _id: "u1", role: "user", content: "Build it", images: ["i1"], elements: [{ tag: "a" }] } as unknown as ChatMessage;
 const replyOf = (extra: object) => ({ _id: "a1", role: "assistant", content: "", ...extra }) as unknown as ChatMessage;
 const resendPrompt = vi.fn();
-const continueRun = (reply: ChatMessage, modelId: string) =>
-  useResend({ messages: [prompt, reply], agentModel: { modelId }, resendPrompt, onModelChange: vi.fn() }).onContinue(reply);
+const resendOn = (reply: ChatMessage, agentModel: AgentModelChoice) =>
+  useResend({ messages: [prompt, reply], agentModel, resendPrompt, onModelChange: vi.fn() });
+const continueRun = (reply: ChatMessage, modelId: string) => resendOn(reply, { modelId }).onContinue(reply);
+
+beforeEach(() => {
+  account.usage = undefined;
+});
 
 describe("onContinue", () => {
   beforeEach(() => resendPrompt.mockReset().mockResolvedValue(true));
@@ -35,5 +47,44 @@ describe("onContinue", () => {
     await continueRun(replyOf({ mode: "swarm" }), "opus");
     await continueRun(replyOf({ mode: "plan" }), "opus");
     expect(resendPrompt.mock.calls.map(([, mode]) => mode)).toEqual([undefined, "plan"]);
+  });
+
+  it("lets Auto pick a cheaper model when too little is left for the one before", async () => {
+    account.usage = { left: 6, blocked: false };
+    await continueRun(replyOf({ runModel: { modelId: "opus" } }), "auto");
+    expect(resendPrompt.mock.calls[0][2]).toBeUndefined();
+  });
+});
+
+describe("creditsFor", () => {
+  const reply = replyOf({ ending: "credits" });
+  const back = (left: number, modelId = "luna", of = reply) => {
+    account.usage = { left, blocked: false, period: "today", dayResetsAt: 1, monthResetsAt: 2 };
+    return resendOn(of, { modelId }).creditsFor(of).back;
+  };
+
+  it("goes by what the picked model needs to start", () => {
+    expect(back(0)).toBe(false);
+    expect(back(6)).toBe(true);
+    expect(back(6, "opus")).toBe(false);
+    expect(back(20, "opus")).toBe(true);
+  });
+
+  it("needs a swarm's credits only to start one, not to go on as a normal build", () => {
+    const steps = [{ id: "s1", kind: "tool", tool: "writeFiles", targets: ["a.ts"], status: "done", startedAt: 0 }];
+    expect(back(19, "luna", replyOf({ ending: "credits", mode: "swarm" }))).toBe(false);
+    expect(back(19, "luna", replyOf({ ending: "credits", mode: "swarm", steps }))).toBe(true);
+  });
+
+  it("stays blocked on a hold and while the balance loads, but not on the user's own key", () => {
+    expect(resendOn(reply, { modelId: "luna" }).creditsFor(reply)).toEqual({ back: false });
+    account.usage = { left: 500, blocked: true };
+    expect(resendOn(reply, { modelId: "luna" }).creditsFor(reply)).toEqual({ back: false });
+    expect(resendOn(reply, { modelId: "gpt", keyId: "k1" as Id<"aiProviderKeys"> }).creditsFor(reply)).toEqual({ back: true });
+  });
+
+  it("says when credits come back by themselves", () => {
+    account.usage = { left: 0, blocked: false, period: "this month", dayResetsAt: 1, monthResetsAt: 2 };
+    expect(resendOn(reply, { modelId: "luna" }).creditsFor(reply)).toEqual({ back: false, resetsAt: 2 });
   });
 });

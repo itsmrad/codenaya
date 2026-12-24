@@ -172,6 +172,7 @@ export const ChatTranscript = ({
                     onRetry: () => resend.onRetry(message),
                     onContinue: () => resend.onContinue(message),
                     continueDisabled: busy,
+                    credits: resend.creditsFor(message),
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
                     stuckRetry: message.stuck && resend.stuckRetry(message),

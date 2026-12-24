@@ -5,11 +5,14 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useBillingOn } from "@/features/billing/components/plan-limits";
+import { rememberProjectForBilling } from "@/features/billing/return-to-project";
+import { formatResetTime } from "@/features/billing/usage";
 import { AI_PROVIDERS_SETTINGS_URL, BILLING_SETTINGS_URL } from "@/features/settings/nav";
 
 import type { Doc } from "../../../../convex/_generated/dataModel";
-import { AGENT_FAILURE_MESSAGE, BUILD_NOT_BUILT_NOTE } from "../failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, BUILD_NOT_BUILT_NOTE, OUT_OF_CREDITS_REPLY } from "../failed-run-reply";
 import { useChatSendBlock, useQueueChatMessage } from "../hooks/use-queue-chat-message";
+import type { RunCredits } from "../hooks/use-resend";
 import { type RunEnding, endingOf } from "../run-ending";
 import { progressOfReply, progressSummary } from "../run-progress";
 
@@ -88,6 +91,7 @@ const KEY_LINK = / Update it in \[[^\]]*\]\([^)]*\) and try again\./;
 export const endingCard = (
   message: Pick<Doc<"messages">, "status" | "content" | "stuck" | "ending" | "steps">,
   content = message.content,
+  credits?: RunCredits,
 ) => {
   if (message.status === "processing" || message.stuck) return null;
   const ending = endingOf(message) ?? (message.status === "cancelled" ? "stopped" : undefined);
@@ -98,6 +102,19 @@ export const endingCard = (
   const done = progress && progressSummary(progress);
   if (text) return { text, done, rest: replacesBuildNote ? content.replace(BUILD_NOTE, "") : content, action };
   const { reason, rest } = splitReason(content);
+  if (ending === "credits" && credits?.back) {
+    return {
+      text: progress
+        ? "You ran out of credits before this run was done. You can go on now."
+        : "You didn't have enough credits for this run. You can start it now.",
+      done,
+      rest,
+      action: progress ? CONTINUE : TRY_AGAIN,
+    };
+  }
+  if (reason === OUT_OF_CREDITS_REPLY && credits?.resetsAt) {
+    return { text: `${reason} They reset ${formatResetTime(credits.resetsAt)}.`, done, rest, action };
+  }
   return {
     text: !reason || reason === AGENT_FAILURE_MESSAGE ? CRASHED : reason.replace(KEY_LINK, ""),
     done,
@@ -154,7 +171,7 @@ export const RunEndingCard = ({
       {done && <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{done}</p>}
       {action.kind === "link" ? (
         <Button asChild size="sm" className="max-md:h-11 pointer-coarse:h-11">
-          <Link href={action.href}>{action.label}</Link>
+          <Link href={action.href} onClick={() => action.billing && rememberProjectForBilling(projectId)}>{action.label}</Link>
         </Button>
       ) : (
         <Button
