@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
-import { PROMPT_EXAMPLES } from "@/features/projects/components/prompt-composer";
+import { PROMPT_EXAMPLES } from "@/features/projects/utils/prompt-examples";
 
 import { LandingPromptComposer } from "./landing-prompt-composer";
 import { useLandingTheme } from "./landing-theme";

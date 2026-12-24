@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
-import { userConvexClient } from "./convex-client";
+import { addNineProjects, userConvexClient } from "./convex-client";
 
 test.describe("signed-in dashboard layout", () => {
   test.skip(!hasClerkCredentials(), "needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
@@ -112,17 +112,44 @@ test.describe("signed-in dashboard layout", () => {
 
   test("project search filters the grid", async ({ page }) => {
     await signIn(page);
-    await page.goto("/");
+    const removeFillers = await addNineProjects(await userConvexClient(page));
+    try {
+      await page.goto("/");
 
-    const grid = page.getByRole("region", { name: "Your projects" });
-    const cards = grid.getByRole("link");
-    await expect(cards.first()).toBeVisible();
-    const name = (await cards.first().getByRole("paragraph").first().textContent())!;
+      const grid = page.getByRole("region", { name: "Your projects" });
+      const cards = grid.getByRole("link");
+      await expect(cards.first()).toBeVisible();
+      const name = (await cards.first().getByRole("paragraph").first().textContent())!;
 
-    await grid.getByRole("searchbox", { name: "Search projects" }).fill(name);
-    await expect(cards.first()).toContainText(name);
-    await grid.getByRole("searchbox", { name: "Search projects" }).fill("zz-no-such-project-zz");
-    await expect(grid.getByText(/No projects match/)).toBeVisible();
+      await grid.getByRole("searchbox", { name: "Search projects" }).fill(name);
+      await expect(cards.first()).toContainText(name);
+      await grid.getByRole("searchbox", { name: "Search projects" }).fill("zz-no-such-project-zz");
+      await expect(grid.getByText(/No projects match/)).toBeVisible();
+    } finally {
+      await removeFillers();
+    }
+  });
+
+  test("on phones a project is a row, with its menu beside the name", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    const removeFillers = await addNineProjects(await userConvexClient(page));
+    try {
+      await page.goto("/");
+
+      const grid = page.getByRole("region", { name: "Your projects" });
+      const third = (await grid.getByRole("link").nth(2).boundingBox())!;
+      expect(third.y + third.height).toBeLessThanOrEqual(844);
+
+      const menu = grid.getByRole("button", { name: /^Actions for/ }).first();
+      await expect(menu).toHaveCSS("opacity", "1");
+      const button = (await menu.boundingBox())!;
+      expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+      const name = (await grid.getByRole("link").first().getByRole("paragraph").boundingBox())!;
+      expect(name.x + name.width).toBeLessThanOrEqual(button.x);
+    } finally {
+      await removeFillers();
+    }
   });
 
   test("the community showcase has its own page", async ({ page }) => {

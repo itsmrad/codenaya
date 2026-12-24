@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
-import { userConvexClient } from "./convex-client";
+import { addNineProjects, userConvexClient } from "./convex-client";
 
 const projectsGrid = (page: Page) => page.getByRole("region", { name: "Your projects" });
 
@@ -46,6 +46,7 @@ test.describe("project actions", () => {
         name: "index.html",
         content: "<h1>hi</h1>",
       });
+      const removeFillers = await addNineProjects(user);
 
       try {
         // Dashboard → Duplicate: a "(copy)" card appears.
@@ -115,6 +116,7 @@ test.describe("project actions", () => {
         });
       } finally {
         await user.mutation(api.projects.remove, { id: projectId }).catch(() => {});
+        await removeFillers();
       }
 
       // The not-found view logs the refused Convex query; nothing else may error.

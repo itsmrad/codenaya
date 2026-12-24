@@ -18,6 +18,17 @@ export const userConvexClient = async (page: Page) => {
   return client;
 };
 
+/**
+ * Gives the user nine more projects, so the dashboard shows its search (from the ninth on)
+ * whatever else the user has. Returns the cleanup.
+ */
+export const addNineProjects = async (client: ConvexHttpClient) => {
+  const ids = await Promise.all(
+    Array.from({ length: 9 }, (_, i) => client.mutation(api.projects.create, { name: `e2e filler ${i + 1}` })),
+  );
+  return () => Promise.all(ids.map((id) => client.mutation(api.projects.remove, { id })));
+};
+
 /** Far more batches than any fixture project needs; past it, cleanup is stuck. */
 const MAX_CLEANUP_BATCHES = 100;
 

@@ -15,6 +15,7 @@ import {
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input";
 import type { ProjectFramework } from "../utils/project-framework";
+import { PROMPT_EXAMPLES } from "../utils/prompt-examples";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
 import { EnhancePromptButton } from "@/features/conversations/components/enhance-prompt-button";
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
@@ -26,14 +27,6 @@ import { useEnhancePrompt } from "@/features/conversations/hooks/use-enhance-pro
 import { MENU_CONTENT, MenuHeader } from "@/components/menu-chrome";
 import { cn } from "@/lib/utils";
 import { isComposerPlanKey } from "@/lib/shortcuts";
-
-/** Hints for the empty box, here and in the landing hero. */
-export const PROMPT_EXAMPLES = [
-  "A habit tracker that forgives a missed day",
-  "A booking page for my pottery class",
-  "A reading log for nine-year-olds",
-  "Split a dinner bill from a photo",
-];
 
 /**
  * Types the examples out one after another, the first one already written. Callers pause it while

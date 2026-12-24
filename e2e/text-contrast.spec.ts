@@ -56,7 +56,7 @@ for (const theme of ["dark", "light"] as const) {
       await signIn(page);
       await page.goto("/");
       await expect(page.getByTestId("prompt-composer")).toBeVisible();
-      await expect(page.getByText("Get started").first()).toBeAttached();
+      await expect(page.getByText("Get started").or(page.getByText("Start from a template")).first()).toBeAttached();
 
       expect(await contrastViolations(page)).toEqual([]);
     });
