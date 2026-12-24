@@ -11,9 +11,10 @@ import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { CHECKS_APPEAR_MS, nextLookIn, type WaitTarget } from "../chat-waits";
+import { CHECKS_APPEAR_MS, CHECKS_SETTLE_MS, nextLookIn, type WaitTarget } from "../chat-waits";
 
-interface Report { report: string; url?: string }
+/** `mayChange`: only final once it stayed the same for `CHECKS_SETTLE_MS`. */
+interface Report { report: string; url?: string; mayChange?: true }
 interface Wait { projectId: Id<"projects">; ownerId: string; startedAt: number; eventCame: boolean }
 
 async function lookAtSite(internalKey: string, { projectId, ownerId: userId }: Wait): Promise<Report | null> {
@@ -43,7 +44,7 @@ async function lookAtChecks(
     const { runs, statuses } = await readCommitChecks(octokit, repo, sha);
     // Their names are somebody else's text, and a later run reads the report: only counts go in.
     const { state, total, failedCount } = summarizeChecks(runs, statuses, url);
-    if (state === "passed") return { report: `GitHub's checks passed (${total}).`, url };
+    if (state === "passed") return { report: `GitHub's checks passed (${total}).`, url, mayChange: true };
     if (state === "failed") return { report: `${failedCount} of ${total} GitHub checks didn't pass.`, url };
     if (state === "none" && Date.now() - startedAt > CHECKS_APPEAR_MS) return { report: "GitHub runs no checks for this commit.", url };
     return null;
@@ -77,8 +78,10 @@ export const watchForChat = inngest.createFunction(
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not set");
     const args = { internalKey, waitId };
 
+    // What the look before found and since when, while that may still change.
+    let before: { report: string; since: number } | undefined;
     for (let looks = 0; ; looks += 1) {
-      const pause = await step.run(`look-${looks}`, async () => {
+      const next = await step.run(`look-${looks}`, async () => {
         const wait = await convex.query(api.chatWaits.forLook, args);
         // Stopped, or deleted with its project.
         if (!wait) return null;
@@ -89,13 +92,18 @@ export const watchForChat = inngest.createFunction(
           return null;
         });
         const now = Date.now();
-        const report = found ?? (now >= until ? { report: "The time is up and it hasn't happened, so I stopped waiting." } : null);
-        if (!report) return nextLookIn({ startedAt, until }, now);
-        await convex.mutation(api.chatWaits.end, { ...args, ...report });
+        if (now < until) {
+          if (!found) return { pause: nextLookIn({ startedAt, until }, now) };
+          const since = before?.report === found.report ? before.since : now;
+          if (found.mayChange && now - since < CHECKS_SETTLE_MS) return { pause: 60, before: { report: found.report, since } };
+        }
+        const { report, url } = found ?? { report: "The time is up and it hasn't happened, so I stopped waiting." };
+        await convex.mutation(api.chatWaits.end, { ...args, report, url });
         return null;
       });
-      if (pause === null) return;
-      await step.sleep(`sleep-${looks}`, `${pause}s`);
+      if (!next) return;
+      before = next.before;
+      await step.sleep(`sleep-${looks}`, `${next.pause}s`);
     }
   },
 );

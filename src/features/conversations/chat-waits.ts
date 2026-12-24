@@ -14,6 +14,9 @@ export const MAX_WAITS_PER_OWNER = 5;
 /** GitHub starts a commit's checks a moment after the push; after this long without one there are none. */
 export const CHECKS_APPEAR_MS = 10 * 60_000;
 
+/** GitHub lists a job only once the jobs it needs are done, so "passed" is final when it stayed the same this long. */
+export const CHECKS_SETTLE_MS = 2 * 60_000;
+
 /** What is waited for, after "Waiting for". */
 export const describeWait = (target: WaitTarget) => {
   switch (target.kind) {
