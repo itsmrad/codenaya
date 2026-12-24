@@ -18,8 +18,8 @@ import { getOwnedProject } from "./projects";
 import { runModelValidator, selectedElementValidator } from "./schema";
 
 /**
- * Messages sent while a person's run is going wait here and start one after
- * another (ADR 0020). `send` is the one place a person's run begins, so a
+ * Messages sent while a person's run is going, or while the project is being
+ * imported, wait here and start one after another (ADR 0020). `send` is the one place a person's run begins, so a
  * project never has two, and a waiting message starts at most once.
  */
 
@@ -35,7 +35,15 @@ export const QUEUE_PAUSES = {
   error: "The last run ended with a problem.",
   limit: "The last run reached a limit.",
   unstarted: "The next message couldn't be started.",
+  importFailed: "The import failed.",
 } as const;
+
+/** Longest import error shown with a paused queue. The notice above the project has the whole text. */
+const MAX_PAUSE_ERROR = 200;
+
+/** Pauses what was sent during an import that failed, with the import's own reason when it is short. */
+export const pauseForFailedImport = (ctx: MutationCtx, projectId: Id<"projects">, error?: string) =>
+  pauseQueue(ctx, projectId, [QUEUE_PAUSES.importFailed, error && error.length <= MAX_PAUSE_ERROR && error].filter(Boolean).join(" "));
 
 /** The project's messages that start by themselves, first one first. */
 const goingOn = (ctx: QueryCtx, projectId: Id<"projects">) =>
@@ -57,7 +65,7 @@ export async function pauseQueue(ctx: MutationCtx, projectId: Id<"projects">, re
 }
 
 /**
- * Whether the run that just ended has a message to start. If nothing starts
+ * Whether the run or import that just ended has a message to start. If nothing starts
  * it (the agent service is down), the queue pauses instead of waiting unseen.
  */
 export async function queueGoesOn(ctx: MutationCtx, projectId: Id<"projects">) {
@@ -198,7 +206,7 @@ export const readSteers = mutation({
 
 /**
  * Sends a person's message, new or `queued`. While a person's run is going in
- * the project it waits; otherwise its two messages are created here and the
+ * the project, or its files are being imported, it waits; otherwise its two messages are created here and the
  * waiting row goes, in one transaction. Without `runModel` it only waits or
  * says "idle": the caller asks that before it takes anything for the run.
  */
@@ -231,7 +239,7 @@ export const send = mutation({
     const conversation = await ctx.db.get("conversations", conversationId);
     if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
     const { projectId } = conversation;
-    await getOwnedProject(ctx, projectId, ownerId);
+    const project = await getOwnedProject(ctx, projectId, ownerId);
     if (images?.length) await assertOwnedImages(ctx, images, { projectId, ownerId });
 
     const row = queued && (await ctx.db.get("queuedMessages", queued.id));
@@ -243,7 +251,8 @@ export const send = mutation({
     }
 
     const running = await personRunning(ctx, projectId);
-    if (running) {
+    // An import starts by deleting every file, so a run beside it would lose its work.
+    if (running || project.importStatus === "importing") {
       if (row) {
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
         return { state: "queued" as const, queuedId: row._id };
@@ -259,7 +268,7 @@ export const send = mutation({
         ...(mode ? { mode } : {}),
         ...(model ? { model } : {}),
         ...(source ? { source } : {}),
-        ...(steer && running.conversationId === conversationId ? { steer: running._id } : {}),
+        ...(steer && running?.conversationId === conversationId ? { steer: running._id } : {}),
         position: Math.max(Date.now(), (waiting.at(-1)?.position ?? 0) + 1),
         version: 0,
       });

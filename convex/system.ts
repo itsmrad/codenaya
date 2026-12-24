@@ -19,7 +19,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
-import { QUEUE_PAUSES, pauseQueue, queueGoesOn } from "./messageQueue";
+import { QUEUE_PAUSES, pauseForFailedImport, pauseQueue, queueGoesOn } from "./messageQueue";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
@@ -781,6 +781,9 @@ export const updateImportStatus = mutation({
       importError: args.error?.slice(0, MAX_IMPORT_ERROR_LENGTH),
       updatedAt: Date.now(),
     });
+    // What was sent during the import (ADR 0020): the job starts it, or it waits for the user.
+    if (args.status === "completed") await queueGoesOn(ctx, args.projectId);
+    if (args.status === "failed") await pauseForFailedImport(ctx, args.projectId, args.error);
     return null;
   },
 });

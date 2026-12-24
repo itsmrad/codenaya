@@ -15,6 +15,7 @@ import { verifyAuth } from "./auth";
 import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
+import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch } from "./projectCascade";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { assertCanCopy, copyProjectFiles, remixProject } from "./projectCopy";
@@ -672,6 +673,7 @@ const markImportDispatchFailed = async (ctx: MutationCtx, projectId: Id<"project
     importError: IMPORT_DISPATCH_FAILED,
     updatedAt: Date.now(),
   });
+  await pauseForFailedImport(ctx, projectId, IMPORT_DISPATCH_FAILED);
 };
 
 /**

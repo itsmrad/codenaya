@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getUserOauthAccessToken: vi.fn(),
   mutation: vi.fn(),
+  startNextQueued: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -20,6 +21,7 @@ vi.mock("@/lib/convex-client", () => ({
     mutation: mocks.mutation,
   },
 }));
+vi.mock("@/features/conversations/server/start-queued", () => ({ startNextQueued: mocks.startNextQueued }));
 // Expose the job handler directly, with its config for `onFailure`; steps run inline.
 vi.mock("@/inngest/client", () => ({
   inngest: {
@@ -86,6 +88,7 @@ describe("importGithubRepo", () => {
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
     vi.stubGlobal("fetch", fetchMock);
     mocks.getUserOauthAccessToken.mockResolvedValue({ data: [] });
+    mocks.startNextQueued.mockResolvedValue(undefined);
     vi.mocked(convex.query).mockImplementation(async () => ({ _id: "p1", ownerId: "user_1" }));
     // File writes return an id; `system.cleanup` (no name) reports it is done.
     mocks.mutation.mockImplementation(async (_fn, args) =>
@@ -102,6 +105,26 @@ describe("importGithubRepo", () => {
           ])
         )
     );
+  });
+
+  it("starts what was sent during the import, once the project is marked imported (ADR 0020)", async () => {
+    mocks.startNextQueued.mockImplementation(async () => expect(completed()).toBeDefined());
+    await expect(runJob()).resolves.toEqual({ success: true, projectId: "p1" });
+    expect(mocks.startNextQueued).toHaveBeenCalledExactlyOnceWith({
+      internalKey: "test-key", projectId: "p1", step: expect.anything(),
+    });
+  });
+
+  it("stays imported when that message can't be started", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    mocks.startNextQueued.mockRejectedValue(new Error("convex unreachable"));
+    await expect(runJob()).resolves.toEqual({ success: true, projectId: "p1" });
+  });
+
+  it("starts nothing when the import fails", async () => {
+    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
+    await expect(runJob()).rejects.toThrow();
+    expect(mocks.startNextQueued).not.toHaveBeenCalled();
   });
 
   it("persists names-only inspection and never imports real dotenv files (#310)", async () => {
@@ -545,6 +568,7 @@ describe("importGithubRepo", () => {
 
     await expect(runJob()).resolves.toMatchObject({ success: false, projectId: "p1" });
     expect(completed()).toBeDefined();
+    expect(mocks.startNextQueued).not.toHaveBeenCalled();
   });
 
   it("reads nothing after the completed write, so a failed read cannot fail a finished import", async () => {

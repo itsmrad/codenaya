@@ -59,8 +59,8 @@ const redactFixPrompt = async (message: string, internalKey: string, projectId: 
 /**
  * Sends a person's message: POST /api/messages, and a waiting message's turn
  * (ADR 0020). Every check runs each time, so a message that waited is judged by
- * what holds when it starts. While a person's run is going in the project the
- * message waits for its end; nothing here ever cancels that run.
+ * what holds when it starts. While a person's run is going in the project, or
+ * its files are being imported, the message waits; nothing here ever cancels that run.
  *
  * `userId` is the signed-in user or the project's owner, never from a body.
  */

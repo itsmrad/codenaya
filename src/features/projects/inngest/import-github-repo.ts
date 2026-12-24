@@ -4,6 +4,7 @@ import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
 import { inngest } from "@/inngest/client";
+import { startNextQueued } from "@/features/conversations/server/start-queued";
 import { getJobGithubToken } from "@/features/projects/server/github-token";
 import { githubBranchExists } from "@/features/projects/server/github-branches";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
@@ -238,6 +239,13 @@ export const importGithubRepo = inngest.createFunction(
         importInfo,
       })
     );
+
+    if (statusWrite !== "refused") {
+      // What was sent during the import (ADR 0020). The files are in, so a queue that
+      // can't start must not fail the import: `pauseUnstarted` pauses it.
+      await startNextQueued({ internalKey, projectId, step }).catch((error) =>
+        console.error("[github-import] Failed to pause the waiting messages", { projectId }, error));
+    }
 
     return { success: statusWrite !== "refused", projectId };
   }

@@ -108,6 +108,7 @@ export const admitBotRun = mutation({
         v.literal("bots_off"),
         v.literal("bot_disabled"),
         v.literal("project_archived"),
+        v.literal("project_importing"),
         v.literal("schedule_off"),
         v.literal("handoff_not_allowed"),
         v.literal("handoff_paused"),
@@ -143,6 +144,8 @@ export const admitBotRun = mutation({
     if (!botsEnabled()) return refuse("bots_off");
     if (!bot.enabled) return refuse("bot_disabled");
     if (project.archivedAt !== undefined) return refuse("project_archived");
+    // An import starts by deleting every file, so a run beside it would lose its work.
+    if (project.importStatus === "importing") return refuse("project_importing");
     // It may have been switched off since the tick claimed this due time.
     if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 

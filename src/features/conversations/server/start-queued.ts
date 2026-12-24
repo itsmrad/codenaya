@@ -49,7 +49,7 @@ export async function startQueued({ queuedId, ...args }: QueueArgs & { queuedId?
 }
 
 /**
- * The next message after a completed run. A repeated step starts nothing twice:
+ * The next message after a completed run or import. A repeated step starts nothing twice:
  * the row goes in the transaction that starts it, and a project has one run.
  * shortcut: a process that dies between that and the dispatch leaves the reply
  * to the lost-run sweep, as any send does; send the event again if that is seen.

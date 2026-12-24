@@ -217,6 +217,16 @@ describe("admitBotRun", () => {
     expect(await allRuns(t)).toEqual([]);
   });
 
+  test("refuses a start while the project is being imported, and allows it after", async () => {
+    const { t } = setup();
+    const { projectId, botId } = await addBot(t);
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "importing" }));
+    expect(await admit(t, botId)).toMatchObject({ admitted: false, reason: "project_importing" });
+    expect(await allRuns(t)).toEqual([]);
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "completed" }));
+    expect(await admit(t, botId)).toMatchObject({ admitted: true });
+  });
+
   test("refuses a switched-off bot, and one whose project is being deleted", async () => {
     const { t, alice } = setup();
     const { projectId, botId } = await addBot(t, ALICE, { enabled: false });

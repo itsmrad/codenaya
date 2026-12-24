@@ -228,7 +228,7 @@ export const ConversationSidebar = ({
     imageUrls: string[];
     elements?: SelectedElement[];
     userCount: number;
-    /** Sent during a run: it shows in the queue, not in the chat. */
+    /** Sent during a run or an import: it shows in the queue, not in the chat. */
     waits?: boolean;
   } | null>(null);
   // Why the last message was not sent, shown in the conversation it was for.
@@ -267,6 +267,7 @@ export const ConversationSidebar = ({
   // Wait for the project, and its files unless it's an import (those load
   // after the import), so the starters don't swap while loading.
   const project = useProject(projectId);
+  const importing = project?.importStatus === "importing";
   const starters =
     project && (project.importStatus || files !== undefined)
       ? chatStarters({
@@ -524,7 +525,7 @@ export const ConversationSidebar = ({
     }
     // Syncing with the chat store: the send is the external effect.
     sendQueuedMessage(projectId, async (text) => {
-      setPending({ text, imageUrls: [], userCount });
+      setPending({ text, imageUrls: [], userCount, waits: importing });
       const epoch = chatDraftEpoch();
       try {
         const result = await sendMessage(text);
@@ -578,7 +579,7 @@ export const ConversationSidebar = ({
       imageUrls: message.files.map((file) => file.url),
       elements,
       userCount,
-      waits: isProcessing,
+      waits: isProcessing || importing,
     });
     // A starter prompt sends its own text and leaves a typed one in the box.
     // Words typed while images were read stay; the sent prefix does not.
@@ -631,7 +632,7 @@ export const ConversationSidebar = ({
       imageUrls: prompt.imageUrls ?? [],
       elements: prompt.elements,
       userCount,
-      waits: isProcessing,
+      waits: isProcessing || importing,
     });
     try {
       await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
@@ -758,7 +759,7 @@ export const ConversationSidebar = ({
             </Button>
           </div>
         </div>
-        {isEmpty && starters && !pending ? (
+        {isEmpty && starters && (!pending || pending.waits) ? (
           <ChatEmptyState
             starters={starters}
             onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
@@ -866,6 +867,7 @@ export const ConversationSidebar = ({
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}
+          importing={importing}
           delivery={delivery}
           onDeliveryChange={setDelivery}
           waitingForMessages={waitingForMessages}
@@ -919,7 +921,8 @@ export const ConversationSidebar = ({
             conversationId={activeConversationId}
             queue={queue ?? []}
             adding={pending?.waits ? pending.text : undefined}
-            running={projectRunning}
+            running={projectRunning || importing}
+            importing={importing}
             elsewhere={projectRunning && !isProcessing}
             onLostEdit={(text, waiting) => {
               // In the box it could be sent a second time.
