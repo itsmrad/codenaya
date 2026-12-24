@@ -139,6 +139,13 @@ test("a run carries its project's name and its bot's mark, also after the bot is
   expect(run.mark).toBeUndefined();
 });
 
+test("a run says what started it", async () => {
+  const { t, alice } = setup();
+  const mine = await addBot(t);
+  await addRun(t, mine, { trigger: "schedule" });
+  expect((await alice.query(api.botViews.runs, {})).runs[0].trigger).toBe("schedule");
+});
+
 test("a bot's last run is its newest, started or not", async () => {
   const { t, alice } = setup();
   const bot = await addBot(t);

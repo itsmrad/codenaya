@@ -20,6 +20,7 @@ import { useUpdateBot } from "../hooks/use-bots";
 import { FAILURES_TO_DISABLE, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
 import { createRunPress, deleteBot, requestError } from "../requests";
 import { BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
+import { ScheduleStatus } from "./bot-schedule";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
 
@@ -147,6 +148,8 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
           </AlertDialog>
         </div>
       </div>
+
+      <ScheduleStatus bot={bot} />
 
       {reason ? (
         <p role="alert" className="basis-full rounded-md bg-warning-surface px-3 py-2 text-sm text-warning">

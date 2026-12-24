@@ -72,7 +72,7 @@ export const Bots = () => {
             Bots
           </h1>
           <p className="max-w-md text-[15px] text-muted-foreground">
-            Set an agent up once, run it when you like, and see what it did.
+            Set an agent up once, run it when you like or on a schedule, and see what it did.
           </p>
         </div>
         {bots.length > 0 && (
@@ -101,7 +101,7 @@ export const Bots = () => {
               <EmptyTitle>No bots yet</EmptyTitle>
               <EmptyDescription>
                 {projects.length > 0
-                  ? "Give a bot a name, a job and the tools it may use. It does that job each time you press Run."
+                  ? "Give a bot a name, a job and the tools it may use. It does that job when you press Run, or on a schedule you set."
                   : "A bot works inside a project. Create a project first."}
               </EmptyDescription>
             </EmptyHeader>

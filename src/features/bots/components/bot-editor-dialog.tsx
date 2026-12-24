@@ -25,8 +25,17 @@ import { AgentModelSelect } from "@/features/conversations/components/agent-mode
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { type BotForm, changedFields, emptyForm, formOfBot, toFields } from "../form";
-import { useCreateBot, useUpdateBot } from "../hooks/use-bots";
+import {
+  type BotForm,
+  type ScheduleForm,
+  changedFields,
+  changedSchedule,
+  emptyForm,
+  formOfBot,
+  scheduleFormOf,
+  toFields,
+} from "../form";
+import { useCreateBot, useSetBotSchedule, useUpdateBot } from "../hooks/use-bots";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
@@ -35,9 +44,11 @@ import {
   MAX_RUNS_PER_BOT_PER_DAY,
   validateBot,
 } from "../limits";
+import { validateSchedule } from "../schedule";
 import { focusHeading, markOf } from "./bot-look";
 import { CheckList, ProjectPicks } from "./bot-picks";
 import type { BotView } from "./bot-row";
+import { ScheduleFields } from "./bot-schedule";
 
 export type BotEditorTarget = { kind: "create" } | { kind: "edit"; bot: BotView };
 type Projects = { _id: Id<"projects">; name: string }[];
@@ -158,36 +169,65 @@ export const BotEditorForm = ({
 }) => {
   const createBot = useCreateBot();
   const updateBot = useUpdateBot();
+  const setBotSchedule = useSetBotSchedule();
   const bot = target.kind === "edit" ? target.bot : undefined;
 
   const [initial] = useState(() => (bot ? formOfBot(bot, markOf(bot.mark)) : emptyForm(BOT_MARKS[0], defaultModel)));
   const [form, setForm] = useState(initial);
+  const [initialSchedule] = useState(() => scheduleFormOf(bot?.schedule));
+  const [schedule, setSchedule] = useState(initialSchedule);
+  // What the server holds. A save that got as far as the bot moves these on, so the next one doesn't make another.
+  const [botId, setBotId] = useState(bot?._id);
+  const [saved, setSaved] = useState(initial);
   const [projectId, setProjectId] = useState(bot?.projectId ?? (projects.length === 1 ? projects[0]._id : undefined));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const goneModel = useGoneModel(form.model);
 
+  const report = (nextForm: BotForm, nextSchedule: ScheduleForm) =>
+    onDirtyChange(
+      Object.keys(changedFields(saved, nextForm)).length > 0 || changedSchedule(initialSchedule, nextSchedule) !== null,
+    );
   const patch = (changes: Partial<BotForm>) => {
     const next = { ...form, ...changes };
     setForm(next);
-    onDirtyChange(Object.keys(changedFields(initial, next)).length > 0);
+    report(next, schedule);
+  };
+  const patchSchedule = (next: ScheduleForm) => {
+    setSchedule(next);
+    report(form, next);
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const fields = toFields(form);
-    const invalid = projectId ? validateBot(fields) : "Pick a project";
+    const newSchedule = changedSchedule(initialSchedule, schedule);
+    const invalid = projectId
+      ? (validateBot(fields) ?? (newSchedule && validateSchedule(newSchedule.schedule)))
+      : "Pick a project";
     setError(invalid);
     if (invalid || !projectId) return;
 
     setSaving(true);
+    let id = botId;
+    let botSaved = false;
     try {
-      if (bot) await updateBot({ botId: bot._id, ...changedFields(initial, form) });
-      else await createBot({ projectId, ...fields });
+      const changes = changedFields(saved, form);
+      if (!id) {
+        id = await createBot({ projectId, ...fields });
+        setBotId(id);
+      } else if (Object.keys(changes).length > 0) await updateBot({ botId: id, ...changes });
+      setSaved(form);
+      botSaved = true;
+      if (newSchedule) await setBotSchedule({ botId: id, ...newSchedule });
       toast.success(bot ? `Saved ${fields.name}` : `Created ${fields.name}`);
       onSaved();
     } catch (caught) {
-      setError(convexErrorMessage(caught, "Unable to save the bot"));
+      setError(
+        botSaved
+          ? `The bot is saved, but its schedule isn't. ${convexErrorMessage(caught, "Try saving again.")}`
+          : convexErrorMessage(caught, "Unable to save the bot"),
+      );
     } finally {
       setSaving(false);
     }
@@ -200,6 +240,8 @@ export const BotEditorForm = ({
           <FieldLabel htmlFor="bot-project">Project</FieldLabel>
           <Select
             value={projectId ?? ""}
+            // Set once the bot exists: a bot doesn't change projects.
+            disabled={botId !== undefined}
             onValueChange={(value) => {
               setProjectId(value as Id<"projects">);
               // Skills and connections belong to a project.
@@ -340,6 +382,15 @@ export const BotEditorForm = ({
         </FieldLabel>
       </Field>
 
+      <ScheduleFields
+        value={schedule}
+        onChange={patchSchedule}
+        botEnabled={form.enabled}
+        ownKey={form.model.keyId !== undefined}
+        creditsPerRun={Number(form.creditsPerRun)}
+        offReason={bot?.schedule?.offReason}
+      />
+
       {error && <FieldError>{error}</FieldError>}
 
       <DialogFooter>
@@ -348,7 +399,7 @@ export const BotEditorForm = ({
         </Button>
         <Button type="submit" disabled={saving}>
           {saving && <Spinner />}
-          {bot ? "Save changes" : "Create bot"}
+          {botId ? "Save changes" : "Create bot"}
         </Button>
       </DialogFooter>
     </form>
