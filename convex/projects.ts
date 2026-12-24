@@ -10,7 +10,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint } from "./checkpoints";
+import { copyCheckpointFiles, createCheckpoint, deleteCheckpoint, runningAgent } from "./checkpoints";
 import { verifyAuth } from "./auth";
 import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
@@ -192,6 +192,7 @@ export const getPartial = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
       .order("desc")
       .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .filter((q) => q.eq(q.field("archivedAt"), undefined))
       .take(Math.min(Math.max(Math.floor(args.limit), 1), MAX_PARTIAL_PROJECTS));
   },
 });
@@ -212,6 +213,7 @@ export const get = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", userId))
       .order("desc")
       .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .filter((q) => q.eq(q.field("archivedAt"), undefined))
       .take(MAX_PROJECTS_LISTED);
 
     // shortcut: reads whole showcase rows, so a view of a published project
@@ -244,6 +246,50 @@ export const get = query({
       published: published.has(project._id) || undefined,
       lastRun: lastRun.get(project._id),
     }));
+  },
+});
+
+/** Archived projects, newest archive first. Opening one still uses `getById`. */
+export const listArchived = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await verifyAuth(ctx);
+    const projects = await ctx.db
+      .query("projects")
+      .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
+      .order("desc")
+      .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .take(MAX_PROJECTS_LISTED);
+    return projects
+      .filter((project) => project.archivedAt !== undefined)
+      .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+  },
+});
+
+export const archive = mutation({
+  args: { id: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, args.id, identity.subject);
+    if (project.archivedAt !== undefined) return null;
+    if (await runningAgent(ctx, project._id)) {
+      throw appError("CONFLICT", "An agent is working in this project. Wait for it to finish, then archive.");
+    }
+    await ctx.db.patch("projects", project._id, { archivedAt: Date.now() });
+    return null;
+  },
+});
+
+export const unarchive = mutation({
+  args: { id: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, args.id, identity.subject);
+    if (project.archivedAt === undefined) return null;
+    await ctx.db.patch("projects", project._id, { archivedAt: undefined });
+    return null;
   },
 });
 

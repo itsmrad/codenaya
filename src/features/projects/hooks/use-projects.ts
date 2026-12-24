@@ -18,6 +18,18 @@ export const useProjects = () => {
   return useQuery(api.projects.get);
 };
 
+export const useArchivedProjects = () => {
+  return useQuery(api.projects.listArchived);
+};
+
+export const useArchiveProject = () => {
+  return useMutation(api.projects.archive);
+};
+
+export const useUnarchiveProject = () => {
+  return useMutation(api.projects.unarchive);
+};
+
 export const useRenameProject = () => {
   return useMutation(api.projects.rename).withOptimisticUpdate(
     (localStore, args) => {

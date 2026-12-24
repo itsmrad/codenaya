@@ -15,7 +15,7 @@ import { CommunityRail } from "@/features/showcase/components/community-rail";
 import { StarterTemplates } from "@/features/templates/components/starter-templates";
 import { takePendingTemplate } from "@/features/templates/utils/pending-template";
 
-import { useProjects } from "../hooks/use-projects";
+import { useArchivedProjects, useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { clearPendingPrompt, peekPendingPrompt, peekPendingPromptDraft, resumePendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
@@ -51,6 +51,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const isMac = useIsMac();
 
   const allProjects = useProjects();
+  const archivedProjects = useArchivedProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
   const [tab, setTab] = useDashboardTab();
 
@@ -150,7 +151,8 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     );
   }
 
-  const firstRun = allProjects?.length === 0;
+  const firstRun =
+    allProjects?.length === 0 && archivedProjects !== undefined && archivedProjects.length === 0;
   const lone = allProjects?.length === 1;
   const composer = (
     <PromptComposer
@@ -265,6 +267,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
                 <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
                 <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
                 <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
+                <TabsTrigger value="archived" className={TAB}>Archived</TabsTrigger>
               </TabsList>
               <TabsContent value="projects">
                 {/* Beside a lone project, where the row is empty (below it on narrow screens). */}
@@ -274,6 +277,13 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
               <TabsContent value="community" className="group">
                 <CommunityRail />
                 <p className="text-muted-foreground group-has-[section]:hidden">Nothing has been shared yet.</p>
+              </TabsContent>
+              <TabsContent value="archived">
+                {archivedProjects?.length === 0 ? (
+                  <p className="text-muted-foreground">No archived projects.</p>
+                ) : (
+                  <ProjectsGrid projects={archivedProjects} />
+                )}
               </TabsContent>
             </Tabs>
 
