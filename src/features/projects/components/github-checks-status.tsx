@@ -9,6 +9,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_NOT_LINKED } from "../constants";
 import { commitChecksUrl, type GithubChecks } from "../utils/github-checks";
 import { githubReplyMessage } from "../utils/github-reply";
+import { FixFailedChecksButton } from "./fix-failed-checks";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 
 const POLL_MS = 30_000;
@@ -82,10 +83,12 @@ const plural = (count: number) => `${count} check${count === 1 ? "" : "s"}`;
  * How GitHub's automatic checks went for one pushed commit. Give it the commit
  * as `key`. Asks GitHub only while it can be seen and the result may still change.
  */
-export const GithubChecksStatus = ({ projectId, repo, sha }: {
+export const GithubChecksStatus = ({ projectId, repo, sha, fixable }: {
   projectId: Id<"projects">;
   repo: string;
   sha: string;
+  /** The commit is the last one the project sent, so the agent can fix what failed. */
+  fixable?: boolean;
 }) => {
   const box = useRef<HTMLDivElement>(null);
   const visible = useIsVisible(box);
@@ -164,6 +167,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha }: {
           {checks.failedCount > checks.failed.length && <li className="text-muted-foreground">and {checks.failedCount - checks.failed.length} more on GitHub</li>}
         </ul>
       )}
+      {fixable && checks?.state === "failed" && <FixFailedChecksButton projectId={projectId} />}
     </div>
   );
 };

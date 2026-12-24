@@ -6,29 +6,27 @@ import { MAX_QUEUED_MESSAGES, combineTexts } from "../src/features/conversations
 import { MAX_SELECTED_ELEMENTS } from "../src/features/conversations/selected-elements";
 import { isImporting } from "../src/features/projects/utils/import-going";
 import { MAX_PROMPT_LENGTH } from "../src/lib/prompt-limit";
-import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordRunStarted } from "./activationEvents";
 import { verifyAuth } from "./auth";
-import { runOfMessage } from "./botRunEnd";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
+import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 import { runModelValidator, selectedElementValidator } from "./schema";
+import { goingOn } from "./waitingMessages";
 
 /**
- * Messages sent while a person's run is going, or while the project is being
- * imported, wait here and start one after another (ADR 0020). `send` is the one place a person's run begins, so a
+ * Messages sent while a run is going, a person's or a bot's, or while the project
+ * is being imported, wait here and start one after another (ADR 0020). `send` is the one place a person's run begins, so a
  * project never has two, and a waiting message starts at most once.
  */
 
 /** Most messages that wait in one project, over all its conversations. */
 const MAX_QUEUED_PER_PROJECT = 50;
 
-/** How long after a run's end the next one may take to start before the queue pauses. */
-const START_TIMEOUT_MS = 90_000;
 
 /** Why the queue waits for the user, as shown. */
 export const QUEUE_PAUSES = {
@@ -46,12 +44,6 @@ const MAX_PAUSE_ERROR = 200;
 export const pauseForFailedImport = (ctx: MutationCtx, projectId: Id<"projects">, error?: string) =>
   pauseQueue(ctx, projectId, [QUEUE_PAUSES.importFailed, error && error.length <= MAX_PAUSE_ERROR && error].filter(Boolean).join(" "));
 
-/** The project's messages that start by themselves, first one first. */
-const goingOn = (ctx: QueryCtx, projectId: Id<"projects">) =>
-  ctx.db
-    .query("queuedMessages")
-    .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId).eq("paused", undefined));
-
 const waitingIn = (ctx: QueryCtx, conversationId: Id<"conversations">) =>
   ctx.db
     .query("queuedMessages")
@@ -65,25 +57,17 @@ export async function pauseQueue(ctx: MutationCtx, projectId: Id<"projects">, re
   }
 }
 
-/**
- * Whether the run or import that just ended has a message to start. If nothing starts
- * it (the agent service is down), the queue pauses instead of waiting unseen.
- */
-export async function queueGoesOn(ctx: MutationCtx, projectId: Id<"projects">) {
-  const first = await goingOn(ctx, projectId).first();
-  if (!first) return false;
-  await ctx.scheduler.runAfter(START_TIMEOUT_MS, internal.messageQueue.pauseUnstarted, { queuedId: first._id });
-  return true;
-}
 
 export const pauseUnstarted = internalMutation({
   args: { queuedId: v.id("queuedMessages") },
   returns: v.null(),
   handler: async (ctx, { queuedId }) => {
     const queued = await ctx.db.get("queuedMessages", queuedId);
-    if (queued && queued.paused === undefined && !(await personRunning(ctx, queued.projectId))) {
-      await pauseQueue(ctx, queued.projectId, QUEUE_PAUSES.unstarted);
-    }
+    if (!queued || queued.paused !== undefined || (await runGoing(ctx, queued.projectId))) return null;
+    // A bot's run can end during an import, whose own end starts the message.
+    const project = await ctx.db.get("projects", queued.projectId);
+    if (!project || isImporting(project)) return null;
+    await pauseQueue(ctx, queued.projectId, QUEUE_PAUSES.unstarted);
     return null;
   },
 });
@@ -103,16 +87,17 @@ export async function releaseSteers(ctx: MutationCtx, { _id, projectId, conversa
   }
 }
 
-/** The reply of the run a person started, if one is going in the project. A bot's gives way to a message instead. */
-async function personRunning(ctx: QueryCtx, projectId: Id<"projects">) {
-  const processing = ctx.db
-    .query("messages")
-    .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "processing"));
-  for await (const message of processing) {
-    if (!(await runOfMessage(ctx, message._id))) return message;
-  }
-  return null;
+/** The run going in the project, with its reply. A bot's has none between its admission and its start. */
+async function runGoing(ctx: QueryCtx, projectId: Id<"projects">) {
+  const reply = await runningAgent(ctx, projectId);
+  if (reply) return { reply };
+  const botRun = await ctx.db
+    .query("botRuns")
+    .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId).eq("status", "running"))
+    .first();
+  return botRun ? { reply: null } : null;
 }
+
 
 // ─── Server ───
 
@@ -206,8 +191,8 @@ export const readSteers = mutation({
 });
 
 /**
- * Sends a person's message, new or `queued`. While a person's run is going in
- * the project, or its files are being imported, it waits; otherwise its two messages are created here and the
+ * Sends a person's message, new or `queued`. While a run is going in the
+ * project, or its files are being imported, it waits; otherwise its two messages are created here and the
  * waiting row goes, in one transaction. Without `runModel` it only waits or
  * says "idle": the caller asks that before it takes anything for the run.
  */
@@ -251,7 +236,7 @@ export const send = mutation({
       return { state: "gone" as const };
     }
 
-    const running = await personRunning(ctx, projectId);
+    const running = await runGoing(ctx, projectId);
     // An import starts by deleting every file, so a run beside it would lose its work.
     if (running || isImporting(project)) {
       if (row) {
@@ -269,7 +254,7 @@ export const send = mutation({
         ...(mode ? { mode } : {}),
         ...(model ? { model } : {}),
         ...(source ? { source } : {}),
-        ...(steer && running?.conversationId === conversationId ? { steer: running._id } : {}),
+        ...(steer && running?.reply?.conversationId === conversationId ? { steer: running.reply._id } : {}),
         position: Math.max(Date.now(), (waiting.at(-1)?.position ?? 0) + 1),
         version: 0,
       });

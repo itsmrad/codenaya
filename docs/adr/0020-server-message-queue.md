@@ -16,12 +16,11 @@ the same project) still cancelled the run.
 - `queuedMessages` holds what waits, one row per message. `convex/messageQueue.ts`
   owns the table.
 - `messageQueue.send` is the one place a person's run begins. In one transaction
-  it either stores the message as waiting, because a person's run is going in the
+  it either stores the message as waiting, because a run is going in the
   project, or creates both messages and deletes the waiting row. So a project has
-  at most one person's run, and a waiting message starts at most once, whatever
+  at most one run, and a waiting message starts at most once, whatever
   is repeated: a tab, a step, an ending.
-- Nothing a person sends cancels a person's run. Only Stop does. A bot's run
-  still gives way to a message.
+- Nothing a person sends cancels a run, theirs or a bot's. Only Stop does.
 - `sendMessage` (`src/features/conversations/server/send-message.ts`) is behind
   both POST /api/messages and a waiting message's turn, so model access, credits,
   rate limits, redaction and ownership are checked again when it starts.
@@ -31,14 +30,16 @@ the same project) still cancelled the run.
   after Stop, an error, a stuck run, a reached limit and a lost run: the next
   request may no longer make sense. It goes on when the only problem is a build
   nobody could check (`buildUnchecked`), or the queue would stop after every run
-  in a project without a build sandbox.
+  in a project without a build sandbox. After a bot's run it always goes on
+  (ADR 0017): the message is not about that run.
 - Pausing marks the rows that wait at that moment. A message sent later waits
   for its own run. "Send now" starts one paused message, or lets it wait again
   while a run is going.
 - If nothing starts the next message within 90 seconds, the queue pauses.
 - A message sent while the project is being imported waits the same way, because
   an import starts by deleting every file. The import job starts the first one
-  when it is done. A failed import pauses the queue with its reason.
+  when it is done. A failed import pauses the queue with its reason. With a bot's
+  run going too, the message starts once both are over.
 
 ### Adding to the work of the run that is going
 

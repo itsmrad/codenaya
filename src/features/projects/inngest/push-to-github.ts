@@ -19,6 +19,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { isPrivatePath } from "../../../../convex/projectTransfer";
 import { GITHUB_SYNC_BRANCH } from "../constants";
+import { lastPushedSha } from "../utils/github-checks";
 import { PR_TEXT_HOLDS_SECRET, changedFiles, pullRequestBody, pullRequestTitle } from "../pull-request";
 import {
   type GithubSync,
@@ -42,7 +43,14 @@ interface PushToGithubEvent {
   pullRequest?: { title?: string; body?: string };
   // The user saw the secret check's findings and chose to continue.
   acknowledged?: boolean;
+  // Set when this sends an automatic fix: only to this pull request, and how many were sent.
+  fix?: { number: number; tries: number };
+  // Set to push only these changed files and keep the rest for later. Not with `pullRequest`.
+  paths?: string[];
 }
+
+/** Sent after a push to a pull request, for a project that fixes failed checks by itself. */
+export const WATCH_CHECKS_EVENT = "github/checks.watch";
 
 /** A file as one commit's tree holds it. Binary files carry a download URL. */
 interface SnapshotFile {
@@ -88,7 +96,7 @@ export const pushToGithub = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { projectId, userId, pullRequest, acknowledged } = event.data as PushToGithubEvent;
+    const { projectId, userId, pullRequest, acknowledged, fix, paths } = event.data as PushToGithubEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) {
@@ -111,7 +119,7 @@ export const pushToGithub = inngest.createFunction(
       // Two steps, so a retry publishes the commit it already made instead of
       // opening a second pull request.
       const prepared = await step.run("build-pull-request", () =>
-        buildPullRequest(octokit, internalKey, projectId, { ...pullRequest, acknowledged })
+        buildPullRequest(octokit, internalKey, projectId, { ...pullRequest, acknowledged, onlyUpdate: fix?.number })
       );
       result = await step.run("open-pull-request", () =>
         openPullRequest(octokit, internalKey, projectId, prepared)
@@ -119,7 +127,7 @@ export const pushToGithub = inngest.createFunction(
     } else {
       // One step: the trees are too big to persist between steps. A retry makes
       // its commits again; the ones a failed attempt left are never referenced.
-      result = await step.run("push-commits", () => pushCommits(octokit, internalKey, projectId));
+      result = await step.run("push-commits", () => pushCommits(octokit, internalKey, projectId, paths));
     }
 
     await step.run("set-completed-status", async () => {
@@ -130,6 +138,19 @@ export const pushToGithub = inngest.createFunction(
         repoUrl: `https://github.com/${result.repo}`,
       });
     });
+
+    if (pullRequest) {
+      await step.run("watch-checks", async () => {
+        const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+        const sent = project?.githubSync?.pullRequest;
+        if (!project?.fixFailedChecks || !sent) return;
+        await inngest.send({
+          id: `checks-${projectId}-${sent.headSha}`,
+          name: WATCH_CHECKS_EVENT,
+          data: { projectId, userId, number: sent.number, headSha: sent.headSha, tries: fix?.tries ?? 0 },
+        });
+      });
+    }
 
     return result;
   }
@@ -176,7 +197,7 @@ type CommitBase = { tree: string; blobs: Map<string, string>; modes: Map<string,
 /** Binaries already downloaded, by storage id. */
 type Binaries = Map<string, { bytes: Buffer; sha: string; uploaded: boolean }>;
 
-async function readCommitBase(
+export async function readCommitBase(
   octokit: Octokit,
   owner: string,
   repo: string,
@@ -260,21 +281,44 @@ async function diffFiles(base: CommitBase, files: SnapshotFile[], binaries: Bina
   return { blobs, changes, uploads, modes };
 }
 
-/** The plan's commits on top of `from`, ending at `current`. Creates them; moves no branch. */
+/** What `files` would change on the last commit sent, wherever that one went. */
+export async function unsentChanges(octokit: Octokit, sync: GithubSync, files: SnapshotFile[]) {
+  const [owner, repo] = sync.repo.split("/");
+  const base = await readCommitBase(octokit, owner, repo, lastPushedSha(sync));
+  const { blobs } = await diffFiles(base, files, new Map());
+  return changedFiles(base.blobs, blobs);
+}
+
+/** The project with only these paths changed; a path without content keeps the copy on GitHub. */
+function onlyPicked(paths: string[], current: SnapshotFile[], base: CommitBase): SnapshotFile[] {
+  const picked = new Set(paths);
+  return [
+    ...current.filter(({ path }) => picked.has(path)),
+    ...[...base.blobs.keys()].filter((path) => !picked.has(path)).map((path) => ({ path })),
+  ];
+}
+
+/**
+ * The plan's commits on top of `from`, ending at `current`. Creates them; moves
+ * no branch. With `paths`, one commit with only those files.
+ */
 async function buildCommits(
   octokit: Octokit,
   internalKey: string,
   projectId: Id<"projects">,
   plan: Plan,
   current: SnapshotFile[],
-  from: string
+  from: string,
+  paths?: string[]
 ) {
   const [owner, repo] = plan.githubSync.repo.split("/");
+  // After a push of picked files an earlier run's tree would take them back.
+  const inOne = !!paths || !!plan.githubSync.picked;
 
   // The tree of run i is the checkpoint taken before run i + 1; the last
   // run's is the project as it is now, manual edits included.
   const snapshots: { message: string; files: SnapshotFile[] }[] = [];
-  for (const [i, run] of plan.runs.entries()) {
+  for (const [i, run] of inOne ? [] : plan.runs.entries()) {
     const next = plan.runs[i + 1];
     if (!next) {
       snapshots.push({ message: runMessage(run), files: current });
@@ -283,15 +327,7 @@ async function buildCommits(
     if (plan.more || !next.checkpointId) break;
     snapshots.push({
       message: runMessage(run),
-      files: await withInstructions(
-        internalKey,
-        projectId,
-        await convex.query(api.system.getCheckpointFilesWithUrls, {
-          internalKey,
-          projectId,
-          checkpointId: next.checkpointId,
-        }),
-      ),
+      files: await checkpointFiles(internalKey, projectId, next.checkpointId),
     });
   }
 
@@ -302,13 +338,14 @@ async function buildCommits(
     snapshots.length === plan.runs.length &&
     plan.runs.length > 0 &&
     !snapshots.slice(0, -1).some(({ files }) => holdsSecrets(files, plan.env));
-  const commits = perRun
-    ? snapshots
-    : [{ message: summaryMessage(plan.runs, plan.more), files: current }];
 
   let parent = from;
   let base = await readCommitBase(octokit, owner, repo, parent);
   const original = base.blobs;
+  const whole = perRun
+    ? snapshots
+    : [{ message: summaryMessage(plan.runs, plan.more), files: current }];
+  const commits = paths ? [{ message: pickedMessage(paths), files: onlyPicked(paths, current, base) }] : whole;
 
   const binaries: Binaries = new Map();
   let committed = 0;
@@ -350,7 +387,8 @@ async function buildCommits(
 async function pushCommits(
   octokit: Octokit,
   internalKey: string,
-  projectId: Id<"projects">
+  projectId: Id<"projects">,
+  paths?: string[]
 ) {
   const plan = await readPlan(octokit, internalKey, projectId);
   const sync = plan.githubSync;
@@ -365,7 +403,11 @@ async function pushCommits(
   try {
     const target = await pushTarget(octokit, owner, repo, sync);
     const current = await currentFiles(internalKey, projectId);
-    const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, current, target.parent);
+    const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, current, target.parent, paths);
+    if (paths && committed === 0) {
+      throw userError("The files you picked have no changes left to push.");
+    }
+    const picked = paths ? true : undefined;
 
     if (committed > 0) {
       await moveBranch(octokit, owner, repo, target, head);
@@ -383,8 +425,14 @@ async function pushCommits(
         projectId,
         githubSync:
           target.branch === sync.branch
-            ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
-            : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
+            ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: paths ? sync.lastSyncedAt : plan.planAt, picked }
+            : {
+                ...sync,
+                opening: undefined,
+                syncBranchSha: head,
+                syncBranchAt: paths ? sync.syncBranchAt ?? sync.lastSyncedAt : plan.planAt,
+                picked,
+              },
       });
     }
 
@@ -430,11 +478,14 @@ async function buildPullRequest(
   octokit: Octokit,
   internalKey: string,
   projectId: Id<"projects">,
-  input: { title?: string; body?: string; acknowledged?: boolean }
+  input: { title?: string; body?: string; acknowledged?: boolean; onlyUpdate?: number }
 ): Promise<PreparedPullRequest> {
   const plan = await readPlan(octokit, internalKey, projectId);
   const sync = plan.githubSync;
   const record = sync.pullRequest;
+  if (input.onlyUpdate && record?.number !== input.onlyUpdate) {
+    throw userError(`Pull request #${input.onlyUpdate} is no longer open, so the fix was not sent.`);
+  }
   const [owner, repo] = sync.repo.split("/");
   try {
     await assertCanOpenPullRequest(octokit, sync);
@@ -619,12 +670,24 @@ export async function currentFiles(internalKey: string, projectId: Id<"projects"
   );
 }
 
+/** A checkpoint's files as a push would have sent them then. */
+export const checkpointFiles = async (
+  internalKey: string,
+  projectId: Id<"projects">,
+  checkpointId: Id<"checkpoints">,
+) =>
+  withInstructions(
+    internalKey,
+    projectId,
+    await convex.query(api.system.getCheckpointFilesWithUrls, { internalKey, projectId, checkpointId }),
+  );
+
 /** The generated AGENTS.md that export writes, when the project has no file of its own. */
 async function withInstructions(
   internalKey: string,
   projectId: Id<"projects">,
   files: SnapshotFile[],
-) {
+): Promise<SnapshotFile[]> {
   const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
   const extra = getInstructionsExportFile(
     project?.instructions,
@@ -645,6 +708,11 @@ export function runMessage({ prompt, summary }: PlannedRun) {
   const subject = prompt.split("\n")[0].trim() || "Agent run in Codenaya";
   return summary.trim() ? `${subject}\n\n${summary.trim()}` : subject;
 }
+
+const pickedMessage = (paths: string[]) =>
+  paths.length === 1
+    ? `Update ${paths[0]}`
+    : `Update ${paths.length} files\n\n${paths.map((path) => `- ${path}`).join("\n")}`;
 
 function summaryMessage(runs: PlannedRun[], more: boolean) {
   if (runs.length === 0) return "Manual edits in Codenaya";

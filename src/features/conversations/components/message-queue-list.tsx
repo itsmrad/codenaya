@@ -36,6 +36,8 @@ export const MessageQueueList = ({
   running,
   elsewhere,
   importing,
+  byBot,
+  onStopBot,
   onLostEdit,
   onDone,
 }: {
@@ -49,6 +51,9 @@ export const MessageQueueList = ({
   elsewhere: boolean;
   /** The project's files are still being copied in: said here before anything waits, so people know they can write. */
   importing: boolean;
+  /** That run is a bot's. */
+  byBot: boolean;
+  onStopBot: () => Promise<void>;
   /** The text of an unsaved edit that closed by itself: its message left the queue, or (`waiting`) only the list closed. */
   onLostEdit: (text: string, waiting: boolean) => void;
   /** Focus goes back to the message box: the button pressed is gone. */
@@ -57,6 +62,7 @@ export const MessageQueueList = ({
   const actions = useQueueActions();
   const [editing, setEditing] = useState<Id<"queuedMessages"> | null>(null);
   const [starting, setStarting] = useState<Id<"queuedMessages"> | null>(null);
+  const [stoppingBot, setStoppingBot] = useState(false);
   // A layout effect, so it is up to date when a removed row's cleanup reads it.
   const latest = useRef(queue);
   useLayoutEffect(() => {
@@ -71,7 +77,7 @@ export const MessageQueueList = ({
     paused ??
     (importing
       ? any ? "Starts when the import is done." : "What you send now starts when it is done."
-      : elsewhere ? "Waiting for the run in another chat." : undefined);
+      : elsewhere ? (byBot ? "Waiting for a bot to finish." : "Waiting for the run in another chat.") : undefined);
 
   const sendNow = async (id: Id<"queuedMessages">) => {
     setStarting(id);
@@ -79,6 +85,12 @@ export const MessageQueueList = ({
     setStarting(null);
     if (error) toast.error(error);
     else onDone();
+  };
+
+  const stopBot = async () => {
+    setStoppingBot(true);
+    await onStopBot();
+    setStoppingBot(false);
   };
 
   if (!any && !importing) return null;
@@ -97,6 +109,18 @@ export const MessageQueueList = ({
           </span>
           {reason && <span className="text-muted-foreground"> {reason}</span>}
         </p>
+        {elsewhere && byBot && !paused && !importing && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className={ROW_BUTTON}
+            disabled={stoppingBot}
+            onClick={() => void stopBot()}
+          >
+            {stoppingBot ? "Stopping…" : "Stop bot"}
+          </Button>
+        )}
         {after > 1 && conversationId && (
           <Button
             type="button"

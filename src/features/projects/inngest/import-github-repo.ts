@@ -1,8 +1,8 @@
-import ky from "ky";
 import { isBinaryFile } from "isbinaryfile";
 import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
+import { UPLOAD_TIMEOUT_MS, uploadBlob } from "@/lib/upload-blob";
 import { inngest } from "@/inngest/client";
 import { startNextQueued } from "@/features/conversations/server/start-queued";
 import { getJobGithubToken } from "@/features/projects/server/github-token";
@@ -29,10 +29,8 @@ export const MAX_BATCH_FILES = 100;
 const MAX_BATCH_BYTES = 4 * 1024 * 1024;
 // A Convex document is capped at 1 MiB; a bigger file would fail its batch.
 export const MAX_TEXT_FILE_BYTES = 900 * 1024;
-// ky defaults to 10 s, which a large binary on a slow link can miss. Each
-// attempt waits at most 60 s. Failed attempts share a 150 s budget so two
-// stuck files cannot outlast the 300 s function limit.
-export const UPLOAD_TIMEOUT_MS = 60_000;
+// Each upload attempt waits at most UPLOAD_TIMEOUT_MS. Failed attempts share a
+// 150 s budget so two stuck files cannot outlast the 300 s function limit.
 export const UPLOAD_FAILURE_BUDGET_MS = 150_000;
 const UPLOAD_ATTEMPTS = 2;
 const UPLOAD_BUDGET_EXHAUSTED =
@@ -250,23 +248,6 @@ export const importGithubRepo = inngest.createFunction(
     return { success: statusWrite !== "refused", projectId };
   }
 );
-
-/** Stores a binary file's bytes in Convex storage. */
-export async function uploadBlob(
-  internalKey: string,
-  body: Buffer<ArrayBuffer>,
-  timeout = UPLOAD_TIMEOUT_MS,
-) {
-  const uploadUrl = await convex.mutation(api.system.generateUploadUrl, { internalKey });
-  const { storageId } = await ky
-    .post(uploadUrl, {
-      headers: { "Content-Type": "application/octet-stream" },
-      body,
-      timeout,
-    })
-    .json<{ storageId: Id<"_storage"> }>();
-  return storageId;
-}
 
 async function uploadBlobWithRetry(
   internalKey: string,

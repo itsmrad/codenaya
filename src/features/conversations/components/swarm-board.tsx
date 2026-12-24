@@ -12,12 +12,14 @@ import type { Doc } from "../../../../convex/_generated/dataModel";
 import { runWrittenPaths } from "../agent-steps";
 import { groupSwarmTasks, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus } from "../swarm-status";
 import { AgentRunLog, FileChip } from "./agent-run";
+import { SwarmTaskActions, SwarmTaskBrief } from "./swarm-task-panel";
 
 const STATUS_LABELS = {
   queued: "Queued",
   running: "Running",
   done: "Done",
   error: "Error",
+  stopped: "Stopped",
   cancelled: "Cancelled",
 };
 
@@ -27,12 +29,14 @@ const ROLE_LABELS = { orchestrator: "Orchestrator", worker: "Worker", "sub-orche
 const PARENT_STATUS = { processing: "running", completed: "done", cancelled: "cancelled" } as const;
 
 const SwarmRow = ({
-  task, parent, now, onOpenFile, defaultOpen, nested, children,
+  task, helper, parent, now, onOpenFile, defaultOpen, nested, children,
 }: {
-  task: Omit<SwarmTask, "role" | "status"> & {
+  task: Omit<SwarmTask, "role" | "status" | "_id" | "brief" | "ownedPaths"> & {
     role: SwarmTask["role"] | "orchestrator";
     status: SwarmTask["status"] | "cancelled";
   };
+  /** The stored task; unset for the orchestrator, whose row is the run itself. */
+  helper?: SwarmTask;
   parent: Doc<"messages">;
   now: number;
   onOpenFile?: (path: string) => void;
@@ -41,7 +45,7 @@ const SwarmRow = ({
   nested?: boolean;
   children?: ReactNode;
 }) => {
-  const status = swarmTaskStatus(task.status, parent.status ?? "completed");
+  const status = task.stoppedByUser ? "stopped" : swarmTaskStatus(task.status, parent.status ?? "completed");
   const paths = runWrittenPaths(task.steps);
   const startedAt = swarmRowStart(task, status);
   const end = task.endedAt ?? (status === "running" || status === "queued" ? now : parent.completedAt ?? task.updatedAt);
@@ -81,11 +85,13 @@ const SwarmRow = ({
       </CollapsibleTrigger>
       <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
         <div className="space-y-2 px-2 pb-3 pt-1">
+          {helper && <SwarmTaskBrief task={helper} onOpenFile={onOpenFile} />}
           {children ?? <AgentRunLog steps={task.steps} live={status === "running"} failed={status === "error"} onOpenFile={onOpenFile} />}
           {task.steps.length === 0 && <p className="pr-2 pl-10 text-xs text-muted-foreground">{status === "queued" || status === "running" ? (task.role === "worker" ? "Starting…" : "Planning…") : "No activity recorded"}</p>}
           {selfCheck && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">Self-check: {selfCheckText}</p>}
           {task.summary && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.summary}</p>}
-          {task.error && <p className="pr-2 pl-10 text-xs text-destructive [overflow-wrap:anywhere]">{task.error}</p>}
+          {task.error && <p className={cn("pr-2 pl-10 text-xs [overflow-wrap:anywhere]", status === "stopped" ? "text-muted-foreground" : "text-destructive")}>{task.error}</p>}
+          {helper && <SwarmTaskActions task={helper} message={parent} />}
         </div>
       </CollapsibleContent>
     </Collapsible>
@@ -120,10 +126,10 @@ export const SwarmBoard = ({ message, tasks, onOpenFile, children }: {
         <li><SwarmRow task={orchestrator} parent={message} now={now} onOpenFile={onOpenFile} defaultOpen>{children}</SwarmRow></li>
         {groupSwarmTasks(tasks ?? []).map(({ task, children: workers }) => (
           <li key={task.taskId}>
-            <SwarmRow task={task} parent={message} now={now} onOpenFile={onOpenFile} />
+            <SwarmRow task={task} helper={task} parent={message} now={now} onOpenFile={onOpenFile} />
             {workers.length > 0 && (
               <ul role="list" aria-label={`${task.title} workers`} className="mb-2 ml-[19px] mr-2 min-w-0 list-none space-y-0.5 border-l border-border pl-1">
-                {workers.map((worker) => <li key={worker.taskId}><SwarmRow task={worker} parent={message} now={now} onOpenFile={onOpenFile} nested /></li>)}
+                {workers.map((worker) => <li key={worker.taskId}><SwarmRow task={worker} helper={worker} parent={message} now={now} onOpenFile={onOpenFile} nested /></li>)}
               </ul>
             )}
           </li>

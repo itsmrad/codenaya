@@ -239,12 +239,13 @@ export const get = query({
     const started = await runEvents("run_started");
     const finished = (await runEvents("run_finished")).flatMap((event) =>
       event.name === "run_finished"
-        ? [{ projectId: event.projectId, at: event.at, outcome: event.props.outcome }]
+        ? [{ projectId: event.projectId, at: event.at, outcome: event.props.outcome, quiet: event.props.quiet }]
         : [],
     );
     const lastRun = lastRunStatuses(started, finished);
     // Read newest first and a Map keeps the last entry per key, so fill it oldest first.
-    const finishedAt = new Map([...finished].reverse().map((run) => [run.projectId, run.at]));
+    // A bot's run with nothing to report is no news for the card.
+    const finishedAt = new Map(finished.filter((run) => !run.quiet).reverse().map((run) => [run.projectId, run.at]));
 
     // Unset rather than false/absent values, so older clients see the same docs.
     return projects.map((project) => ({

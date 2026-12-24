@@ -17,6 +17,7 @@ export const BOT_REFUSALS = {
   project_archived: "This project is archived. Restore it to run its bots.",
   project_importing: "This project is still being imported.",
   schedule_off: "This bot's schedule is switched off.",
+  nothing_changed: "No file has changed since its last run, so it didn't start and used no credits.",
   handoff_not_allowed: "The first bot may no longer hand work to this bot.",
   // Kept on the run that asked, so it points to the other bot.
   handoff_paused: `The next bot gets no more work from other bots, ${HANDOFF_MISSES} To allow it again, press "Allow hand-offs again" on that bot.`,
@@ -48,6 +49,7 @@ export const ON_HOLD_REFUSAL = "This account is on hold, so its bots don't start
  */
 export const HANDOFF_ONLY_REASONS: ReadonlySet<string> = new Set([
   BOT_REFUSALS.schedule_off,
+  BOT_REFUSALS.nothing_changed,
   BOT_REFUSALS.handoff_not_allowed,
   BOT_REFUSALS.handoff_paused,
   BOT_REFUSALS.newer_message,

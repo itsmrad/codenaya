@@ -21,6 +21,7 @@ const harness = vi.hoisted(() => ({
   pages: new Map<number | undefined, unknown>(),
   keys: [] as unknown[],
   press: vi.fn<(endedRunId?: string) => Promise<string | null>>(async () => null),
+  pressTry: vi.fn<(endedRunId?: string) => Promise<string | null>>(async () => null),
   create: vi.fn<(args: unknown) => Promise<string>>(async () => "new-bot"),
   update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
@@ -44,7 +45,7 @@ vi.mock("../hooks/use-bots", () => ({
   useClearBotNotes: () => harness.clearNotes,
 }));
 vi.mock("../requests", () => ({
-  createRunPress: () => harness.press,
+  createRunPress: (_id: string, _newId: unknown, trial?: boolean) => (trial ? harness.pressTry : harness.press),
   stopBotRun: harness.stop,
   stopBotChain: harness.stopChain,
   stopAllBotRuns: harness.stopAll,
@@ -244,6 +245,27 @@ test("a refused start shows its reason on the row", async () => {
   expect(harness.press).toHaveBeenCalledWith("r9"); // the run that had ended before this press
   expect(document.querySelector('[role="alert"]')?.textContent).toBe("This project already has a run in progress.");
   expect(button("Try again: Tidy")).toBe(document.activeElement);
+});
+
+test("Try starts a trial and says where its answer is", async () => {
+  await draw();
+  await press("Try Tidy without changing anything");
+  expect(harness.pressTry).toHaveBeenCalledTimes(1);
+  expect(harness.press).not.toHaveBeenCalled();
+  expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("only reads files"));
+});
+
+test("a run says that it was a trial, or that there was nothing to report", async () => {
+  harness.pages.set(undefined, {
+    runs: [
+      { ...run("r1", "Tidy"), status: "completed", startedAt: 1, endedAt: 5_000, trial: true },
+      { ...run("r2", "Tidy"), status: "completed", startedAt: 1, endedAt: 5_000, nothingToReport: true },
+    ],
+    olderThan: null,
+  });
+  await draw();
+  expect(text()).toContain("Trial, changes nothing");
+  expect(text()).toContain("Nothing to report");
 });
 
 test("on the owner's own key the limit is told in tokens, not credits", async () => {
