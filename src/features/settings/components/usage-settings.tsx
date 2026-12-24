@@ -63,7 +63,7 @@ export const UsageSettings = () => {
           ) : (
             // What a run can spend: the least of today's and this month's, after what is owed.
             <p className="flex flex-wrap items-baseline gap-x-3 text-lg text-muted-foreground">
-              <span className="text-7xl leading-none font-semibold tracking-[-0.045em] text-foreground tabular-nums sm:text-8xl">
+              <span className="text-7xl leading-none font-semibold tracking-[-0.03em] text-foreground">
                 {formatCredits(usage.left)}
               </span>
               {usage.left === 1 ? "credit" : "credits"} to use now

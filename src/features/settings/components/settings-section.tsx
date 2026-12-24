@@ -34,7 +34,7 @@ export const SettingsRow = ({ label, htmlFor, help, children }: {
   children?: ReactNode;
 }) => (
   <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4">
-    <div className="min-w-0 flex-1 basis-60 space-y-1">
+    <div className="min-w-0 flex-1 basis-52 space-y-1">
       {htmlFor ? (
         <Label htmlFor={htmlFor} className="cursor-pointer text-[15px] leading-5">{label}</Label>
       ) : (

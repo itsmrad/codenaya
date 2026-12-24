@@ -8,7 +8,7 @@ const alertVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-transparent bg-foreground/5 text-foreground",
+        default: "border-transparent bg-secondary text-foreground dark:bg-foreground/5",
         destructive:
           "border-transparent bg-destructive-surface text-destructive *:data-[slot=alert-description]:text-destructive",
       },

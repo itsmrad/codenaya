@@ -23,7 +23,7 @@ export const SettingsFrame = ({ children }: { children: ReactNode }) => (
       className={cn(
         "min-w-0 max-w-[760px] space-y-10 pt-6 sm:pt-8 lg:col-span-2 lg:pt-10 xl:col-span-3",
         // Buttons are at least 44 px high where they are touched.
-        "max-lg:[&_[data-slot=button]]:min-h-11",
+        "max-lg:[&_[data-size]]:min-h-11",
         // The pages that still have cards: small radius, no shadow.
         "[&_[data-slot=card]]:rounded-md [&_[data-slot=card]]:shadow-none",
       )}
