@@ -1439,6 +1439,7 @@ export default defineSchema({
     triedAt: v.optional(v.number()),
   })
     .index("by_projectId_and_state", ["projectId", "state"])
+    .index("by_projectId_and_sandboxId", ["projectId", "sandboxId"])
     .index("by_sandboxId_and_state", ["sandboxId", "state"])
     .index("by_state", ["state"])
     .index("by_state_and_triedAt", ["state", "triedAt"]),
