@@ -123,7 +123,7 @@ export const startChat = mutation({
     const task = text.task.trim();
     if (!title || title.length > MAX_LEAD_TITLE) return { refused: `A title needs 1 to ${MAX_LEAD_TITLE} characters.` };
     if (!task || task.length > MAX_PROMPT_LENGTH) return { refused: `A task needs 1 to ${MAX_PROMPT_LENGTH} characters.` };
-    if (detectCredential(task) || detectCredential(title)) return { refused: "The task holds something that looks like a password or key. Name the environment variable instead." };
+    if (detectCredential(`${title}\n${task}`).detected) return { refused: "The task holds something that looks like a password or key. Name the environment variable instead." };
     const found = await leadOf(ctx, messageId);
     if (!found) return { refused: "This chat can't start other chats, or its run has ended." };
     const { conversation: { _id: leadId, projectId }, lead } = found;

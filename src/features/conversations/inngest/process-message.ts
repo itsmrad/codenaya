@@ -40,6 +40,7 @@ import { createScrapeUrlsTool } from './tools/scrape-urls';
 import { createRequestEnvVarTool } from './tools/request-env-var';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
+import { LEAD_PROMPT, LEAD_TOOLS, createLeadTools } from './tools/lead-chats';
 import { createTellMeWhenTool } from './tools/tell-me-when';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
@@ -267,7 +268,10 @@ export const processMessage = inngest.createFunction(
     }
     const policy = bot?.policy;
     const message = policyRequest(policy, sentMessage);
-    let mode = policyMode(policy, requestedMode);
+    // A lead chat only plans and starts other chats, whatever the event asks for.
+    const isLead = !policy && Boolean(conversation.lead);
+    const modeOf = (asked: typeof requestedMode) => (isLead ? PLAN_MODE : policyMode(policy, asked));
+    let mode = modeOf(requestedMode);
 
     // Read by the message, so an event can't claim another goal.
     const goal = goalId ? await step.run("load-goal", () => convex.query(api.chatGoals.getForRun, { internalKey, messageId })) : null;
@@ -315,7 +319,7 @@ export const processMessage = inngest.createFunction(
         return await unsuccessful();
       }
       model = admission.runModel;
-      mode = policyMode(policy, admission.mode);
+      mode = modeOf(admission.mode);
       admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
 
@@ -820,7 +824,7 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy || isLead ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -865,6 +869,7 @@ export const processMessage = inngest.createFunction(
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
       planMode ? PLAN_MODE_PROMPT : "",
+      isLead ? LEAD_PROMPT : "",
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
@@ -1024,6 +1029,7 @@ export const processMessage = inngest.createFunction(
       ...mcpTools,
       ...swarm.tools,
       ...(goal ? [createReportGoalTool({ internalKey, messageId })] : []),
+      ...(isLead ? createLeadTools({ internalKey, messageId }) : []),
     ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
@@ -1075,7 +1081,7 @@ export const processMessage = inngest.createFunction(
       model: turnModel,
       // Plan mode is enforced here, not just asked for in the prompt.
       tools: planMode
-        ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name))
+        ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name) || (isLead && LEAD_TOOLS.has(tool.name)))
         : tools,
       lifecycle: {
         onStart: async ({ agent, prompt, history, network }) => {

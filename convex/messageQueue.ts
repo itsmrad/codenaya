@@ -235,11 +235,13 @@ export const send = mutation({
   ),
   handler: async (ctx, { internalKey, ownerId, queued, steer, goal: limits, replace, runModel, ...message }) => {
     validateInternalKey(internalKey);
-    const { conversationId, content, images, elements, mode, model, source } = message;
+    const { conversationId, content, images, elements, model, source } = message;
     const conversation = await ctx.db.get("conversations", conversationId);
     if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
     const { projectId } = conversation;
     const project = await getOwnedProject(ctx, projectId, ownerId);
+    // A lead chat only plans and starts other chats.
+    const mode = conversation.lead ? "plan" as const : message.mode;
     if (images?.length) await assertOwnedImages(ctx, images, { projectId, ownerId });
 
     const row = queued && (await ctx.db.get("queuedMessages", queued.id));
