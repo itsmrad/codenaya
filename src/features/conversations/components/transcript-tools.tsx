@@ -87,11 +87,18 @@ export const TranscriptTools = ({
 
   return (
     <>
-      {finding && <TranscriptFind offsetOf={offsetOf} scrollTo={scrollTo} onClose={closeFind} />}
+      {finding && <TranscriptFind scrollTo={scrollTo} onClose={closeFind} />}
       {/* A chat that fits has nowhere to go. */}
       {!(isAtTop && isAtBottom) && (
         <div className="absolute right-4 bottom-3 flex gap-2">
-          <MessageAction variant="outline" label="Find in this chat" tooltip="Find in this chat" onClick={() => setFinding(true)} className={JUMP}>
+          <MessageAction
+            variant="outline"
+            label="Find in this chat"
+            tooltip="Find in this chat"
+            onClick={() => setFinding(true)}
+            // A very narrow panel has no room for it next to "Scroll to bottom"; the shortcut still works.
+            className={cn(JUMP, "@max-xs:hidden")}
+          >
             <SearchIcon className="size-4" />
           </MessageAction>
           {requests.length > 1 && (

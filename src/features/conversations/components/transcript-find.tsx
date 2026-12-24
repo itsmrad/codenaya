@@ -39,10 +39,9 @@ const uncover = (match: Range) => {
 
 /** The bar that finds text in the open chat. Mounted while it is open. */
 export const TranscriptFind = ({
-  offsetOf,
   scrollTo,
   onClose,
-}: Pick<ReturnType<typeof useTranscriptScroll>, "offsetOf" | "scrollTo"> & { onClose: () => void }) => {
+}: Pick<ReturnType<typeof useTranscriptScroll>, "scrollTo"> & { onClose: () => void }) => {
   const { scrollRef } = useStickToBottomContext();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -66,8 +65,12 @@ export const TranscriptFind = ({
     setQuery(text);
     const found = find(text);
     setMatches(found);
-    // From where the reader is; at the end of the chat that may leave only what is above.
-    const below = found.findIndex((match) => offsetOf(match) >= 0);
+    // On from the match shown, or else from the top of the view. At the end of the chat that may leave only what is above.
+    const from = matches[current]?.startContainer.isConnected ? matches[current] : null;
+    const top = scrollRef.current?.getBoundingClientRect().top ?? 0;
+    const below = found.findIndex((match) =>
+      from ? match.compareBoundaryPoints(Range.START_TO_START, from) >= 0 : match.getBoundingClientRect().top >= top,
+    );
     show(found, below < 0 ? found.length - 1 : below);
   };
 
