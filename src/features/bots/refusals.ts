@@ -14,6 +14,7 @@ export const HANDOFFS_PAUSED = `Other bots can't hand work to this one, ${HANDOF
 export const BOT_REFUSALS = {
   bots_off: "Bots are turned off.",
   bot_disabled: "This bot is switched off.",
+  project_archived: "This project is archived. Restore it to run its bots.",
   schedule_off: "This bot's schedule is switched off.",
   handoff_not_allowed: "The first bot may no longer hand work to this bot.",
   // Kept on the run that asked, so it points to the other bot.

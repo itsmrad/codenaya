@@ -51,9 +51,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const isMac = useIsMac();
 
   const allProjects = useProjects();
-  const archivedProjects = useArchivedProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
   const [tab, setTab] = useDashboardTab();
+  // The archived list is only needed on that tab, or to tell a first visit from "everything is archived".
+  const archivedProjects = useArchivedProjects(tab === "archived" || allProjects?.length === 0);
 
   // Start behind a neutral shell even on the server: storage is only readable after mount.
   const handoff = useSyncExternalStore(subscribeProjectHandoff, getProjectHandoff, getServerProjectHandoff);

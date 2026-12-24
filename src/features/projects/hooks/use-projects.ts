@@ -18,8 +18,8 @@ export const useProjects = () => {
   return useQuery(api.projects.get);
 };
 
-export const useArchivedProjects = () => {
-  return useQuery(api.projects.listArchived);
+export const useArchivedProjects = (enabled: boolean) => {
+  return useQuery(api.projects.listArchived, enabled ? {} : "skip");
 };
 
 export const useArchiveProject = () => {

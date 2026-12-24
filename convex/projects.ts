@@ -259,10 +259,9 @@ export const listArchived = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", identity.subject))
       .order("desc")
       .filter((q) => q.eq(q.field("deletingAt"), undefined))
+      .filter((q) => q.neq(q.field("archivedAt"), undefined))
       .take(MAX_PROJECTS_LISTED);
-    return projects
-      .filter((project) => project.archivedAt !== undefined)
-      .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+    return projects.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
   },
 });
 

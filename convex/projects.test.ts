@@ -303,6 +303,21 @@ describe("projects", () => {
     expect((await alice.query(api.projects.get, {})).map((p) => p._id)).toEqual([projectId]);
   });
 
+  test("listArchived still finds an old archived project after many newer ones", async () => {
+    const { t, alice } = setup();
+    const archived = await seedProject(t, ALICE);
+    await alice.mutation(api.projects.archive, { id: archived.projectId });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 500; i++) {
+        await ctx.db.insert("projects", { name: `Later ${i}`, ownerId: ALICE, updatedAt: i + 2 });
+      }
+    });
+
+    expect((await alice.query(api.projects.listArchived, {})).map((p) => p._id)).toEqual([
+      archived.projectId,
+    ]);
+  });
+
   test("remove hides the project at once, then deletes every child row and blob", async () => {
     vi.useFakeTimers();
     const { t, alice } = setup();
