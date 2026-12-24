@@ -300,12 +300,14 @@ export const startModelCall = mutation({
     agentTaskId: v.optional(v.id("agentTasks")),
     /** Left out on the user's own key, and for the title, which is too small to matter. */
     call: v.optional(openModelCallValidator),
+    /** The title's call may come after a short reply is done: only a Stop refuses it. */
+    part: v.optional(v.literal("title")),
   },
   returns: v.object({ running: v.boolean() }),
-  handler: async (ctx, { internalKey, messageId, agentTaskId, call }) => {
+  handler: async (ctx, { internalKey, messageId, agentTaskId, call, part }) => {
     validateInternalKey(internalKey);
     const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return { running: false };
+    if (message?.status !== "processing" && !(part === "title" && message?.status === "completed")) return { running: false };
     if (call) {
       const before = await openCall(ctx, messageId, agentTaskId);
       if (before) await ctx.db.delete("openModelCalls", before._id);

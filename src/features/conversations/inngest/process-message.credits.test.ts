@@ -111,6 +111,28 @@ describe("processMessage credit metering", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
   });
+
+  it("sends usage that could not be recorded once more when the run then fails", async () => {
+    let isDown = true;
+    mocks.mutation.mockImplementation(async (ref) => {
+      if (getFunctionName(ref) === "credits:recordRunUsage" && isDown) {
+        isDown = false;
+        throw new Error("Convex down");
+      }
+      return null;
+    });
+
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 900, completion_tokens: 100 } } },
+      { error: { name: "Error", message: "AI request failed with status 500" } },
+    ]);
+
+    expect(outcome.finalType).not.toBe("function-resolved");
+    const [lost, flushed, ...more] = usageRecords();
+    expect(lost).toMatchObject({ inputTokens: 900, outputTokens: 100, costUsd: 0.01 });
+    expect(flushed).toEqual(lost);
+    expect(more).toEqual([]);
+  });
 });
 
 

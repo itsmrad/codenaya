@@ -29,7 +29,8 @@ export const withEntitlement = (
 ) => async (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
   if (getFunctionName(ref) === "credits:startModelCall") {
     const message = (reply ? reply(args) : { status: "processing" }) as { status: string } | null;
-    return { running: message?.status === "processing" };
+    const isTitle = (args as { part?: "title" }).part === "title";
+    return { running: message?.status === "processing" || (isTitle && message?.status === "completed") };
   }
   if (getFunctionName(ref) === "billingEntitlement:getForServer") return view?.(args) ?? accountAvailability({
     account: (account?.() ?? null) as CreditUsage | null, enabled: false, periodLots: [], activeLots: [], debt: 0, deleted: false, held: false,
