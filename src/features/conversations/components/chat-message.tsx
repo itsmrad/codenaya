@@ -169,6 +169,10 @@ export const UserMessage = ({
               >
                 {block.text}
               </pre>
+            ) : block.kind === "quote" ? (
+              <blockquote key={index} className="border-l-2 border-muted-foreground/40 pl-2.5 whitespace-pre-wrap text-muted-foreground">
+                {block.text}
+              </blockquote>
             ) : (
               <p key={index} className="whitespace-pre-wrap">
                 {block.text}

@@ -29,6 +29,7 @@ import { openModelPicker } from "./agent-model-select";
 import { MemoryDivider } from "./chat-memory";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { TranscriptTools } from "./transcript-tools";
+import { QuoteSelection } from "./quote-selection";
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -244,6 +245,7 @@ export const ChatTranscript = ({
           <TranscriptTools key={conversationId} conversationId={conversationId} messages={messages} panelRef={panelRef} />
         </Conversation>
       )}
+      {!botChat && <QuoteSelection panelRef={panelRef} draftKey={draftKey} />}
       <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
     </>
   );
