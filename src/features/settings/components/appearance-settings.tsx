@@ -112,7 +112,7 @@ export const AppearanceSettings = () => {
                   ? "Notifications are blocked in your browser settings."
                   : permission === "unsupported"
                     ? "This browser doesn't support notifications."
-                    : "Sends a system notification with a one-click link to the Preview."}
+                    : "Tells you when a build finishes or a tool waits for your approval, while the tab is hidden."}
               </p>
             </div>
             <Switch
