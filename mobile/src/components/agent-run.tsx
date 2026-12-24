@@ -16,6 +16,7 @@ import {
   FolderOpen,
   FolderPlus,
   Globe,
+  ImagePlus,
   KeyRound,
   Lightbulb,
   type LucideIcon,
@@ -46,6 +47,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   listFiles: { icon: FolderOpen, running: "Listing files", done: "Listed files", mergeable: true },
   writeFiles: { icon: FilePlus2, running: "Writing", done: "Wrote" },
   createFiles: { icon: FilePlus2, running: "Creating", done: "Created" },
+  createImage: { icon: ImagePlus, running: "Creating picture", done: "Created picture" },
   createFolder: { icon: FolderPlus, running: "Creating folder", done: "Created folder" },
   scaffoldViteApp: { icon: FolderPlus, running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
   updateFile: { icon: FilePen, running: "Editing", done: "Edited" },
@@ -192,7 +194,7 @@ function Chevron({ open, c, style }: { open: boolean; c: Colors; style?: object 
 }
 
 /** Tools whose targets are project files: the row shows the path. */
-const FILE_TOOLS = new Set(["readFiles", "writeFiles", "createFiles", "updateFile", "editFile", "renameFile", "deleteFiles"]);
+const FILE_TOOLS = new Set(["readFiles", "writeFiles", "createFiles", "updateFile", "editFile", "renameFile", "deleteFiles", "createImage"]);
 
 // Tailwind's purple, blue, amber, sky, yellow, teal and indigo 500s: they
 // read on both themes, beside the theme's own green, orange and red.
@@ -208,7 +210,7 @@ const TINTS: Record<string, string> = {
 
 /** The icon's tint by what the step did: added green, edited orange, removed red, the rest their own colour. */
 const toolTint = (tool = "", c: Colors) =>
-  ["writeFiles", "createFiles", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
+  ["writeFiles", "createFiles", "createImage", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
   : ["updateFile", "editFile", "renameFile"].includes(tool) ? c.brandText
   : tool === "deleteFiles" ? c.destructive
   : (TINTS[tool] ?? (tool.includes("__") ? "#6366f1" : c.mutedForeground));

@@ -11,6 +11,7 @@ import {
   REPAIR_TOOLS,
   buildBotSection,
   mayRepairBuild,
+  mayWriteFiles,
   policyApprovalGate,
   policyConnections,
   policyLimitTexts,
@@ -61,6 +62,14 @@ describe("without a policy", () => {
     expect(policyTokenLimit(undefined, "byok")).toBe(Infinity);
     expect(policyLimitTexts(undefined, 5)).toBeUndefined();
   });
+});
+
+it("only a bot with a tool that changes files may write them", () => {
+  expect(mayWriteFiles(undefined)).toBe(true);
+  expect(mayWriteFiles(policy({ toolNames: ["readFiles", "listFiles", "searchFiles", SAVE_NOTES_TOOL] }))).toBe(false);
+  // Not a tool a bot may have, so it grants nothing.
+  expect(mayWriteFiles(policy({ toolNames: ["scaffoldViteApp"] }))).toBe(false);
+  expect(mayWriteFiles(policy({ toolNames: ["readFiles", "createFolder"] }))).toBe(true);
 });
 
 describe("policyTools", () => {
