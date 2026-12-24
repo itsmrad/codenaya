@@ -68,7 +68,10 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: (id: string | null) => (chat.botChat && id === chat.botChat._id ? chat.botChat : chat.conversations?.[0]),
+  // As the query answers: undefined while it loads, null for a chat that is gone.
+  useConversation: (id: string | null) =>
+    chat.botChat && id === chat.botChat._id ? chat.botChat
+      : id && chat.conversations ? (chat.conversations.find(({ _id }) => _id === id) ?? null) : undefined,
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => {
@@ -1117,6 +1120,31 @@ it("stays in the chosen chat when the window's width mounts the panel elsewhere"
   await render();
   await type("for the older chat");
   expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+});
+
+it("comes back to the chosen chat after a reload, and to the newest when that one is gone", async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+  });
+  chat.conversations = [{ _id: "c1", title: "Chat" }, { _id: "c2", title: "Older" }];
+  await render();
+  await openConversation("Older");
+  const reload = async () => {
+    await act(async () => root.render(null));
+    useChatStore.setState({ selectedConversations: {} });
+    await render();
+  };
+  await reload();
+  await type("for the older chat");
+  expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+
+  chat.conversations = [{ _id: "c1", title: "Chat" }];
+  await reload();
+  await type("for the newest chat");
+  expect(readChatDraft(DRAFT).text).toBe("for the newest chat");
 });
 
 it("does not draw the messages again when a file is opened", async () => {
