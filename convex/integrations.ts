@@ -452,7 +452,8 @@ export const listOwnPendingApprovals = query({
 
 /**
  * Approve or deny a pending tool call. Returns "expired" when the deadline had
- * passed, instead of throwing: a throw would roll back the expiry write (#212).
+ * passed or the run has ended, instead of throwing: a throw would roll back the
+ * expiry write (#212).
  */
 export const resolveApproval = mutation({
   args: {
@@ -470,6 +471,7 @@ export const resolveApproval = mutation({
     if (approval.ownerId !== identity.subject) {
       throw appError("FORBIDDEN", "Unauthorized to resolve this approval");
     }
+    if (approval.status === "expired") return "expired";
     if (approval.status !== "pending") {
       throw appError(
         "CONFLICT",
@@ -477,7 +479,10 @@ export const resolveApproval = mutation({
         { status: approval.status },
       );
     }
-    if (approval.expiresAt <= Date.now()) {
+    const runEnded =
+      approval.messageId !== undefined &&
+      (await ctx.db.get("messages", approval.messageId))?.status !== "processing";
+    if (runEnded || approval.expiresAt <= Date.now()) {
       // Record the expiry so the row reflects reality, then refuse. Approving
       // after the agent stopped waiting would leave the user believing an action
       // ran when it did not.

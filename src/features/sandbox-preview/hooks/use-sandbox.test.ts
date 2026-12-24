@@ -238,6 +238,21 @@ describe("sandbox file sync acknowledgements", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it("boots again when a static site gets a package.json", async () => {
+    render().restart();
+    const page = { ...file("<p>Hi"), name: "index.html" };
+    files = [page];
+    render();
+    await vi.advanceTimersByTimeAsync(300);
+    render();
+    vi.mocked(fetch).mockClear();
+    files = [page, { ...file("{}"), _id: "package" as Id<"files">, name: "package.json" }];
+    render();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(patch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith("/api/sandbox/sbx_1", expect.objectContaining({ method: "DELETE" }));
+  });
+
   it("detects a switch when the old config is removed after package.json was synced", async () => {
     await bootProject("next");
     const nextConfig = files[1];
