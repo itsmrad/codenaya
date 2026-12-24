@@ -107,8 +107,9 @@ test.describe.serial("run diff", () => {
     await input.press("Enter");
     await expect(page.getByText(STUB_REPLY)).toBeVisible({ timeout: 120_000 });
 
-    // The summary carries the line counts; the strip opens the diff.
-    await expect(page.getByText(/2 files changed \+2 −1/)).toBeVisible();
+    // The summary counts the files; the button that opens the diff carries the line counts.
+    await expect(page.getByRole("button", { name: /^Worked for .* 2 files/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Review changes +2 −1" })).toBeVisible();
     const dialog = page.getByRole("dialog", { name: "Changes in this run" });
     const list = dialog.getByRole("list", { name: "Changed files" });
     const openSeededDiff = async (width = 1280) => {

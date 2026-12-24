@@ -41,7 +41,7 @@ afterEach(async () => {
 
 it("folds a live run's finished work, but for the step that failed", async () => {
   await show("processing");
-  const summary = /^Changed 1 file, read 1 file, 1 failed/;
+  const summary = /^Wrote 1 file, read 1 file/;
   expect(button(summary).getAttribute("aria-expanded")).toBe("false");
   expect(host.textContent).toContain("Patch failed");
   expect(host.textContent).not.toContain("c.ts");
@@ -84,7 +84,7 @@ it("keeps reasoning the user has open in view when the next step ends", async ()
 
 it("keeps work the user unfolded open when a long run drops its first steps", async () => {
   await show("processing");
-  await click(/^Changed 1 file/);
+  await click(/^Wrote 1 file/);
   await show("processing", [...steps.slice(1), tool("d", "updateFile", "d.ts")]);
-  expect(button(/^Changed 2 files/).getAttribute("aria-expanded")).toBe("true");
+  expect(button(/^Wrote 2 files/).getAttribute("aria-expanded")).toBe("true");
 });

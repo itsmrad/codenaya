@@ -6,6 +6,7 @@ import { formatDistanceToNow } from "date-fns";
 import { GitForkIcon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { MessageAction } from "@/components/ai-elements/message";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -66,7 +67,14 @@ const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
 };
 
 /** Shared by history and the run action row; a fork is safe during an active run. */
-export const ForkCheckpointButton = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
+export const ForkCheckpointButton = ({
+  checkpointId,
+  iconClassName,
+}: {
+  checkpointId: Id<"checkpoints">;
+  /** Shows the icon alone, styled with this, among a reply's actions. */
+  iconClassName?: string;
+}) => {
   const fork = useForkFromCheckpoint();
   const router = useRouter();
   const pending = useRef(false);
@@ -90,10 +98,15 @@ export const ForkCheckpointButton = ({ checkpointId }: { checkpointId: Id<"check
       setIsPending(false);
     }
   };
-  return (
+  const label = isPending ? "Forking…" : "Fork from here";
+  return iconClassName ? (
+    <MessageAction label={label} tooltip={label} disabled={isPending} onClick={handleFork} className={iconClassName}>
+      <GitForkIcon className="size-4" />
+    </MessageAction>
+  ) : (
     <Button size="sm" variant="outline" disabled={isPending} onClick={handleFork}>
       <GitForkIcon className="size-3.5" />
-      {isPending ? "Forking…" : "Fork from here"}
+      {label}
     </Button>
   );
 };
