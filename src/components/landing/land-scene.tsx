@@ -82,9 +82,9 @@ export const LandScene = ({ name, className, children }: { name: "hero" | "auth"
       <div ref={art} className="scene-art" aria-hidden>
         {HOURS.map((time) => (
           <picture key={time} data-hour={time}>
-            <source media={name === "hero" ? "(max-width: 700px)" : "(max-width: 555px)"} srcSet={`/landing/${name}-phone-${time}.webp`} />
+            <source media={name === "hero" ? "(max-width: 700px)" : "(max-width: 555px)"} srcSet={`/landing/v2/${name}-phone-${time}.webp`} />
             {/* A plain img: next/image cannot swap drawings. Lazy, so a hidden one is never fetched. */}
-            <img src={`/landing/${name}-${time}.webp`} alt="" loading="lazy" fetchPriority="high" />
+            <img src={`/landing/v2/${name}-${time}.webp`} alt="" loading="lazy" fetchPriority="high" />
           </picture>
         ))}
         {loop && (
