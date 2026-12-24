@@ -22,6 +22,8 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   --head: calc(var(--lane) * 1.05);
   --turn: calc(var(--lane) * 2);
   --road: var(--ink);
+  /* Closer: the section above already ends in space. */
+  padding-top: clamp(48px, 4.17vw, 71px);
   overflow-x: clip;
 }
 .dark .trip:not(:where(.dark .light *)) {
