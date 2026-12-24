@@ -52,6 +52,7 @@ import type * as fileContents from "../fileContents.js";
 import type * as fileUploads from "../fileUploads.js";
 import type * as files from "../files.js";
 import type * as githubSync from "../githubSync.js";
+import type * as hosting from "../hosting.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
 import type * as internalKey from "../internalKey.js";
@@ -134,6 +135,7 @@ declare const fullApi: ApiFromModules<{
   fileUploads: typeof fileUploads;
   files: typeof files;
   githubSync: typeof githubSync;
+  hosting: typeof hosting;
   http: typeof http;
   integrations: typeof integrations;
   internalKey: typeof internalKey;
