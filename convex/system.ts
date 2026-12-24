@@ -48,6 +48,8 @@ import {
   lockedPathUnder,
 } from "./files";
 import {
+  filesPart,
+  filesPartValidator,
   insertFileContent,
   readFileContent,
   withContents,
@@ -1025,6 +1027,20 @@ export const getProjectFilesWithUrls = query({
         return { ...file, storageUrl: null };
       })
     );
+  },
+});
+
+/** `getProjectFilesWithUrls` in parts, for a project with too much text for one query. The same limit on its use. */
+export const getProjectFilesPart = query({
+  args: { internalKey: v.string(), projectId: v.id("projects"), cursor: v.union(v.string(), v.null()) },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const files = await ctx.db
+      .query("files")
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
+      .take(MAX_PROJECT_FILES);
+    return await filesPart(ctx, args.projectId, files, args.cursor);
   },
 });
 

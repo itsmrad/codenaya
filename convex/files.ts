@@ -14,8 +14,11 @@ import {
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import {
+  filesPart,
+  filesPartValidator,
   insertFileContent,
   readFileContent,
+  transferFileValidator,
   withContents,
   withoutContent,
   writeFileContent,
@@ -206,19 +209,12 @@ export const getFiles = query({
   },
 });
 
-const transferFileValidator = v.object({
-  ...schema.tables.files.validator.fields,
-  _id: v.id("files"),
-  _creationTime: v.number(),
-  storageUrl: v.union(v.string(), v.null()),
-});
-
 /** Sent nowhere until the owner decides: its files could be anywhere in the project. */
 export const FOLDER_REPO_GONE =
   "The folder of your second repository is gone. Restore a checkpoint that has it, or remove the second repository in Source control.";
 
-/** Content and binary URLs for transfers, after the server file gate. */
-async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, forBuild = false, allowPartial = false, without?: Doc<"projects">["folderRepo"]) {
+/** The files a transfer may have, after the server file gate. */
+async function filesToTransfer(ctx: QueryCtx, projectId: Id<"projects">, forBuild = false, allowPartial = false, without?: Doc<"projects">["folderRepo"]) {
   const all = await ctx.db.query("files")
     .withIndex("by_project", q => q.eq("projectId", projectId))
     .take(MAX_PROJECT_FILES + (allowPartial ? 0 : 1));
@@ -226,9 +222,14 @@ async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, forBuild 
   const files = without ? splitFolderRepo(all, without)?.outside : all;
   if (!files) throw appError("CONFLICT", FOLDER_REPO_GONE);
   // Only file basenames are secret-policy inputs; empty paths leave folders intact.
-  const selected = forBuild
+  return forBuild
     ? withoutSecretFiles(files.map(file => ({ file, path: file.type === "file" ? file.name : "" }))).map(({ file }) => file)
     : transferableTree(files);
+}
+
+/** Content and binary URLs for transfers. */
+async function transferFiles(ctx: QueryCtx, projectId: Id<"projects">, ...gate: [forBuild?: boolean, allowPartial?: boolean, without?: Doc<"projects">["folderRepo"]]) {
+  const selected = await filesToTransfer(ctx, projectId, ...gate);
   return await Promise.all((await withContents(ctx, projectId, selected)).map(async file => ({
     ...file, storageUrl: file.storageId ? await ctx.storage.getUrl(file.storageId) : null,
   })));
@@ -259,6 +260,16 @@ export const getBuildFiles = query({
   },
 });
 
+/** `getBuildFiles` in parts, for a project with too much text for one query. */
+export const getBuildFilesPart = query({
+  args: { internalKey: v.string(), projectId: v.id("projects"), cursor: v.union(v.string(), v.null()) },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    return await filesPart(ctx, args.projectId, await filesToTransfer(ctx, args.projectId, true), args.cursor);
+  },
+});
+
 /**
  * All files of a project with their text, and a download URL for binary
  * (storage) files. Used for: Download ZIP, preview
@@ -270,6 +281,17 @@ export const getFilesWithUrls = query({
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, args.projectId, identity.subject);
     return await transferFiles(ctx, args.projectId, false, true);
+  },
+});
+
+/** `getFilesWithUrls` in parts, for a project with too much text for one query. Used for: Download ZIP */
+export const getFilesPart = query({
+  args: { projectId: v.id("projects"), cursor: v.union(v.string(), v.null()) },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.projectId, identity.subject);
+    return await filesPart(ctx, args.projectId, await filesToTransfer(ctx, args.projectId, false, true), args.cursor);
   },
 });
 

@@ -85,6 +85,18 @@ it("asks whether the preview still runs when its frame loads again, not on its f
   expect(checkRunning).toHaveBeenCalledOnce();
 });
 
+it("says why a project with too much text has no preview, and offers nothing that can't help", async () => {
+  const before = mocks.files;
+  mocks.files = "This project has more than 14 MB of text." as never;
+  mocks.sandbox = { ...running(""), status: "idle", previewUrl: null };
+  await act(async () => root.render(createElement(PreviewView, {
+    projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+  })));
+  mocks.files = before;
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("This project has more than 14 MB of text.");
+  expect([...document.querySelectorAll("button")].map((one) => one.textContent)).not.toContain("Use in-browser preview");
+});
+
 it("offers the install and start commands from the menu and on the failed start", async () => {
   mocks.results = { "projects:getById": {} };
   const dialog = () => document.querySelector('[role="dialog"]')?.textContent;

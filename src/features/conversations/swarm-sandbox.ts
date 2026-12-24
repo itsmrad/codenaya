@@ -30,6 +30,7 @@ import {
 } from "@/features/sandbox-preview/server/provider/types";
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -112,7 +113,7 @@ const overBudget = async (provider: SandboxProvider) => {
 
 /** The project's text files from Convex, by path, without secret files. */
 const projectTextFiles = async (internalKey: string, projectId: Id<"projects">) => {
-  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+  const rows = await readBuildFiles(internalKey, projectId);
   const pathOf = buildPathIndex(rows);
   return withoutSecretFiles(rows.flatMap((row): ProjectFile[] => {
     const path = row.type === "file" ? pathOf(row._id) : undefined;
