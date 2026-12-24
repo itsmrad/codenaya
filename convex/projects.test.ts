@@ -24,6 +24,7 @@ const PROJECT_TABLES = [
   "messages",
   "runLive",
   "runText",
+  "runReports",
   "openModelCalls",
   "runQuestions",
   "projectEnvVars",
@@ -97,6 +98,7 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
     });
     await ctx.db.insert("runLive", { messageId, projectId, steps: [], heartbeatAt: now });
     await ctx.db.insert("runText", { messageId, projectId, turn: 1, attempt: 0, start: 0, text: "Hi", updatedAt: now });
+    await ctx.db.insert("runReports", { messageId, projectId, startedAt: now });
     await ctx.db.insert("openModelCalls", {
       messageId, projectId, source: "platform", inputTokens: 1, cacheReadTokens: 0, inputUsd: 0, outputUsdPerMTok: 1, startedAt: now,
       before: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 },

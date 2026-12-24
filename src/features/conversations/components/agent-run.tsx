@@ -33,6 +33,7 @@ import { useReconnecting } from "../hooks/use-reconnecting";
 import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
 import { RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
+import { RunTourDialog } from "./run-tour-dialog";
 
 export { liveStepLabel } from "../run-rows";
 
@@ -346,6 +347,7 @@ const ChangedFiles = ({
   onOpenFile,
   delta,
   onReview,
+  onExplain,
   note,
   outcome,
 }: {
@@ -356,6 +358,8 @@ const ChangedFiles = ({
   delta?: { additions: number; deletions: number };
   /** Opens the run's diff. */
   onReview?: () => void;
+  /** Opens the run's tour. */
+  onExplain?: () => void;
   /** Why the run has no diff to review. */
   note?: string;
   /** What the run came to, in a word. */
@@ -406,6 +410,15 @@ const ChangedFiles = ({
           >
             <span className="group-hover/review:underline">Review changes</span>{" "}
             {delta && <span className="font-mono text-xs tabular-nums">+{delta.additions} −{delta.deletions}</span>}
+          </button>
+        )}
+        {onExplain && (
+          <button
+            type="button"
+            onClick={onExplain}
+            className="relative rounded-sm font-medium text-brand-text outline-none after:absolute after:inset-x-0 after:-top-2 after:-bottom-4.25 hover:underline focus-visible:ring-2 focus-visible:ring-ring md:after:hidden"
+          >
+            Explain changes
           </button>
         )}
         {note && <span>{note}</span>}
@@ -534,6 +547,7 @@ export const AgentRun = ({
   // Deletes count here though they have no chip, so a delete-only run can be reviewed.
   const wrote = status === "completed" && runWrittenPaths(toolSteps).length > 0;
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const result = useRunChanges(wrote ? checkpointId : null);
   const changes = result instanceof Error ? undefined : result;
   const delta = changes ? totalDelta(changes) : undefined;
@@ -707,6 +721,8 @@ export const AgentRun = ({
           delta={delta}
           outcome={outcome}
           onReview={changes?.length ? () => setReviewOpen(true) : undefined}
+          // A saved tour outlives the files it was written from.
+          onExplain={wrote && messageId ? () => setTourOpen(true) : undefined}
           note={
             !wrote
               ? undefined
@@ -719,6 +735,9 @@ export const AgentRun = ({
                   : undefined
           }
         />
+      )}
+      {tourOpen && messageId && (
+        <RunTourDialog messageId={messageId} onClose={() => setTourOpen(false)} onOpenFile={onOpenFile} />
       )}
       {checkpointId && (
         <RunDiffDialog

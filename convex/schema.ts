@@ -243,6 +243,13 @@ export const runModelValidator = v.object({
   provider: v.optional(platformProviderValidator),
 });
 
+/** A short tour of a run's changes (`runReports`). Bounded by `cleanTour` before it is saved. */
+export const runTourValidator = v.object({
+  summary: v.string(),
+  groups: v.array(v.object({ title: v.string(), what: v.string(), why: v.string(), files: v.array(v.string()) })),
+  tryOut: v.array(v.string()),
+});
+
 /** Where a new project came from (`project_created`). */
 export const projectSourceValidator = v.union(
   v.literal("landing"),
@@ -836,6 +843,18 @@ export default defineSchema({
     messageId: v.id("messages"),
     expiresAt: v.number(),
   }).index("by_expiresAt", ["expiresAt"]),
+
+  /** What a model wrote about a finished run on the owner's click; no `tour` yet while it is written. */
+  runReports: defineTable({
+    projectId: v.id("projects"),
+    messageId: v.id("messages"),
+    startedAt: v.number(),
+    tour: v.optional(runTourValidator),
+    modelLabel: v.optional(v.string()),
+    credits: v.optional(v.number()),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
 
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({

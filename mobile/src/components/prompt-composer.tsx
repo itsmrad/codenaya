@@ -6,7 +6,7 @@ import Animated, { useReducedMotion } from "react-native-reanimated";
 
 import { ModelSheet, useEnhancePrompt } from "@/components/chat-composer";
 import { Corners, LabelStrip, Orbit, monoLabel } from "@/components/grid";
-import { ArrowUp, ChevronDown, Paperclip, Undo2, WandSparkles, X } from "@/components/icons";
+import { ArrowUp, ChevronDown, Paperclip, PenLine, Undo2, X } from "@/components/icons";
 import { useAgentModel } from "@/lib/agent-model";
 import { useCreateProject } from "@/lib/create-project";
 import { MAX_CHAT_IMAGES } from "@/lib/shared";
@@ -184,7 +184,7 @@ export function PromptComposer() {
             ) : canUndo ? (
               <Undo2 size={15} color={c.mutedForeground} />
             ) : (
-              <WandSparkles size={15} color={c.mutedForeground} />
+              <PenLine size={15} color={c.mutedForeground} />
             )}
           </Pressable>
           <Pressable
