@@ -297,3 +297,43 @@ test.describe("landing hero picture", () => {
     await context.close();
   });
 });
+
+test.describe("time of day", () => {
+  // One moment, two places: 12:30 in Kolkata is 02:00 in New York.
+  for (const [timezoneId, theme, hour] of [["Asia/Kolkata", "light", "day"], ["America/New_York", "dark", "night"]] as const) {
+    test.describe(timezoneId, () => {
+      test.use({ timezoneId });
+
+      test(`shows the ${hour} to a first visitor, and remembers another choice`, async ({ page }) => {
+        const errors = collectConsoleErrors(page);
+        await page.clock.setFixedTime("2026-01-15T07:00:00Z");
+        await page.goto("/");
+
+        const land = page.locator(".land-scene");
+        await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
+        await expect(land.locator(`img[data-land="back"][data-hour="${hour}"]`)).toBeVisible();
+
+        const other = theme === "dark" ? "light" : "dark";
+        await page.getByRole("button", { name: `Switch to ${other} theme` }).first().click();
+        await expect(page.locator(`div.${other}:has(.land-scene)`)).toHaveCount(1);
+        await page.reload();
+        await expect(page.locator(`div.${other}:has(.land-scene)`)).toHaveCount(1);
+
+        // Back to what the clock shows, it follows the clock again.
+        await page.getByRole("button", { name: `Switch to ${theme} theme` }).first().click();
+        await expect(page.locator(`div.${theme}:has(.land-scene)`)).toHaveCount(1);
+        expect(await page.evaluate(() => localStorage.getItem("codenaya-landing-theme"))).toBeNull();
+        expect(errors).toEqual([]);
+      });
+    });
+  }
+
+  test("shows the day at noon to a visitor who set the app itself to dark", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+    await page.clock.setFixedTime(new Date(2026, 0, 15, 12));
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    await expect(page.locator('.land-scene img[data-land="back"][data-hour="day"]')).toBeVisible();
+    await expect(page.locator('.land-scene img[data-land="back"][data-hour="night"]')).toBeHidden();
+  });
+});

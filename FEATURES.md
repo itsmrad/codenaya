@@ -35,6 +35,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
   `src/components/user-menu.tsx`, `features/auth/*` (`ConvexAuthBoundary`,
   `useEnsureCurrentUser` → `users.ensureCurrent`), `convex/auth.ts` (`verifyAuth`),
   `convex/http.ts` (`/clerk-users-webhook`).
+- Public and sign-in pages follow the visitor's device clock: dark from 20:00 to 05:00, light otherwise,
+  until they use the sun/moon button (`landing-theme.tsx`). The landing picture also has dawn and dusk.
 - E2E: `auth-routes.spec.ts`, `landing.spec.ts`, `marketing-navbar.spec.ts`.
 
 **F2. Projects dashboard and command palette**: Works

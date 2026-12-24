@@ -24,7 +24,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   --road: var(--ink);
   overflow-x: clip;
 }
-.dark .trip {
+.dark .trip:not(:where(.dark .light *)) {
   --road: #213466;
 }
 .trip-road {
@@ -251,7 +251,7 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   color: #ffffff;
   transition: background-color 0.9s ease-out;
 }
-.dark .control {
+.dark .control:not(:where(.dark .light *)) {
   --ink: #050a18;
   color: #dce8ff;
 }
