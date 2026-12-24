@@ -78,6 +78,16 @@ describe("POST /api/projects/create-with-prompt", () => {
     );
   });
 
+  it("keeps the picked design kit", async () => {
+    expect((await POST(post({ designKit: "arcade" }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ designKit: "arcade" });
+  });
+
+  it.each([undefined, "no-such-kit", "toString", null, 15])("builds without a picked kit when its name is %j", async (designKit) => {
+    expect((await POST(post({ designKit }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1]).not.toHaveProperty("designKit");
+  });
+
   it.each(["invalid", "Next", null, 15])("rejects invalid framework %j before creating a project", async (framework) => {
     const res = await POST(post({ framework }));
     expect(res.status).toBe(400);

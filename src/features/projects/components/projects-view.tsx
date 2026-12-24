@@ -86,7 +86,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       const started = getProjectGeneration();
       const created = await runProjectHandoff(draft, async () =>
         await resumePendingPrompt((pending) =>
-          createProjectRef.current(pending.prompt, undefined, true, pending.mode, pending.framework),
+          createProjectRef.current(pending.prompt, undefined, true, pending.mode, pending.framework, pending.designKit),
         ) === true,
         peekPendingPromptDraft,
       );
@@ -163,19 +163,20 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       initialPrompt={handoff.draft?.prompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
-      onSubmit={(prompt, mode, framework) => {
+      initialDesignKit={handoff.draft?.designKit}
+      onSubmit={(prompt, mode, framework, designKit) => {
         // An unedited template prompt still creates from its template.
         const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
-        const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, templateId };
+        const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, designKit, templateId };
         const hadPending = peekPendingPrompt() !== null;
         return runProjectHandoff(draft, async () => {
           if (hadPending) {
-            savePendingPrompt(prompt, draft.mode, framework);
+            savePendingPrompt(prompt, draft.mode, framework, designKit);
             return await resumePendingPrompt((pending) =>
-              createProject(pending.prompt, undefined, true, pending.mode, pending.framework),
+              createProject(pending.prompt, undefined, true, pending.mode, pending.framework, pending.designKit),
             ) === true;
           }
-          return createProject(prompt, templateId, false, mode, framework);
+          return createProject(prompt, templateId, false, mode, framework, designKit);
         }, () => hadPending ? peekPendingPromptDraft() : draft);
       }}
       isSubmitting={isSubmitting}

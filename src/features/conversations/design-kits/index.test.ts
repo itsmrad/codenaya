@@ -1,11 +1,14 @@
+import { existsSync, statSync } from "node:fs";
+
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio as contrast } from "@/features/projects/theme";
 
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
-import { DESIGN_KITS, designKitNote, designKitSection, kitTheme, kitTokens, pickDesignKit, type DesignKitName } from "./index";
+import { DESIGN_KITS, designKitNote, designKitSection, isDesignKit, kitTheme, kitTokens, kitsByFit, pickDesignKit, type DesignKitName } from "./index";
 import type { DesignKit } from "./kit";
+import { KIT_NAMES, isPickableKit, kitPicture } from "./names";
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
 const SEEDS = Array.from({ length: 40 }, (_, index) => `project${index}`);
@@ -62,6 +65,41 @@ describe.each(KITS)("%s", (name, kit) => {
     for (const [, field] of kit.code.matchAll(/(?:bg|text|fill)-field-(\d)/g)) expect(Number(field)).toBeLessThanOrEqual(kit.themes[0].fields.length);
     // About 4 characters a token.
     for (const seed of SEEDS.slice(0, 5)) expect(designKitSection(name, seed).length).toBeLessThan(12_500);
+  });
+});
+
+describe("the style gallery", () => {
+  // Not a failure: such a kit only stays out of the gallery. The run's output names it.
+  for (const [name] of KITS) if (!KIT_NAMES[name]) it.todo(`a picture and a name for ${name}`);
+
+  it.each(Object.entries(KIT_NAMES))("has a real kit and a small picture for %s", (name, label) => {
+    expect(isDesignKit(name) && isPickableKit(name)).toBe(true);
+    // Longer ones are cut on a phone's button.
+    expect(label.length).toBeLessThanOrEqual(14);
+    const file = `public${kitPicture(name as DesignKitName)}`;
+    expect(existsSync(file), file).toBe(true);
+    expect(statSync(file).size).toBeLessThanOrEqual(45 * 1024);
+  });
+
+  it("gives each kit a name of its own", () => {
+    expect(new Set(Object.values(KIT_NAMES)).size).toBe(Object.keys(KIT_NAMES).length);
+  });
+
+  it("puts first what the words lead to by themselves, and leaves no kit out", () => {
+    for (const words of ["", "website for a bakery", "a pixel art to-do list", "dashboard for a small gym", "a clinic app, not playful"]) {
+      const order = kitsByFit(words);
+      const own = picks(words);
+      expect(new Set(order.slice(0, own.size)), words).toEqual(own);
+      expect([...order].sort(), words).toEqual(Object.keys(DESIGN_KITS).sort());
+    }
+  });
+
+  it("knows its kits and nothing else", () => {
+    expect(isDesignKit("arcade")).toBe(true);
+    for (const name of ["toString", "Arcade", "", null, undefined, 3, {}]) {
+      expect(isDesignKit(name)).toBe(false);
+      expect(isPickableKit(name)).toBe(false);
+    }
   });
 });
 

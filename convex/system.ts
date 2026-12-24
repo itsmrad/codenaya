@@ -1047,6 +1047,7 @@ export const createProjectWithConversation = mutation({
     source: projectSourceValidator,
     firstBuildPending: v.optional(v.boolean()),
     nameSource: v.optional(v.literal("generated")),
+    designKit: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
@@ -1059,6 +1060,7 @@ export const createProjectWithConversation = mutation({
       updatedAt: now,
       ...(args.firstBuildPending ? { firstBuildPending: true } : {}),
       ...(args.nameSource ? { nameSource: args.nameSource } : {}),
+      ...(args.designKit ? { designKit: args.designKit } : {}),
     });
     await countProjectBuilt(ctx);
     await recordProjectEvent(ctx, projectId, {

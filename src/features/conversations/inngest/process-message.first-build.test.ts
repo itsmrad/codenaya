@@ -29,12 +29,13 @@ import { VITE_REACT_STARTER } from "./vite-starter";
 
 let projectFiles: unknown[];
 let needsFirstBuild: boolean;
+let project: Record<string, unknown>;
 let recentMessages: Array<{ _id: string; role: "user" | "assistant"; content: string }>;
 
 const QUERIES: Record<string, () => unknown> = {
   "system:getConversationById": () => ({ title: DEFAULT_CONVERSATION_TITLE }),
   "system:getRecentMessages": () => recentMessages,
-  "system:getProjectById": () => ({ ownerId: "user_1" }),
+  "system:getProjectById": () => project,
   "system:getProjectMcpConnections": () => [],
   "system:getProjectFiles": () => projectFiles,
   "files:getBuildFiles": () => projectFiles,
@@ -78,6 +79,7 @@ beforeEach(() => {
   projectFiles = [];
   recentMessages = [];
   needsFirstBuild = false;
+  project = { ownerId: "user_1" };
 });
 
 describe("processMessage first build (#338)", () => {
@@ -233,6 +235,22 @@ describe("processMessage first build (#338)", () => {
 
     projectFiles = [...projectFiles, { _id: "page", name: "clinic.tsx", type: "file" }];
     expect(await kits("professional clinic app")).toBeNull();
+  });
+
+  it("builds from the kit the user picked, unless its name is unknown or a saved theme sets the look", async () => {
+    projectFiles = VITE_REACT_STARTER.map(({ path }) => ({ _id: `id:${path}`, name: path, type: "file" }));
+    const kits = async (designKit: string, options?: Parameters<typeof drive>[3], more = {}) => {
+      project = { ownerId: "user_1", designKit, ...more };
+      return codingRequest((await drive(MODEL, [{ data: text("Built it.") }], "professional clinic app", options)).inferenceBodies).system.match(/<design_kit name=\\"[\w-]+/g);
+    };
+    expect(await kits("arcade")).toEqual(['<design_kit name=\\"arcade']);
+    expect(await kits("arcade", { mode: "swarm" })).toEqual(['<design_kit name=\\"arcade']);
+    expect(await kits("arcade", { mode: "plan" })).toBeNull();
+    expect(await kits("no-such-kit")).toEqual(['<design_kit name=\\"warm-dashboard']);
+    expect(await kits("arcade", undefined, { theme: { primary: "#112233", accent: "#445566", font: "Inter", radius: "md", mode: "light" } })).toBeNull();
+
+    projectFiles = [...projectFiles, { _id: "page", name: "clinic.tsx", type: "file" }];
+    expect(await kits("arcade")).toBeNull();
   });
 
   it.each([
