@@ -18,6 +18,10 @@ it("gives neighbours clearly different pictures", () => {
   }
 });
 
+it("never draws the fields by night", () => {
+  for (const id of IDS) expect(drawCover(id, "fields")).not.toEqual(drawCover(id, "fields", "night"));
+});
+
 it("prints only the scene tokens of globals.css", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   const tokens = [...css.matchAll(/--color-scene-[a-z-]+: (#[0-9a-f]{6});/g)].map(([, hex]) => hex);

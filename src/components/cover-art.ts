@@ -303,7 +303,9 @@ export type CoverScene = keyof typeof SCENES;
 export const drawCover = (seed: string, scene?: CoverScene, hour?: keyof typeof HOURS) => {
   const sheet = press(seed);
   const [anyScene, anyHour] = [sheet.pick(Object.keys(SCENES) as CoverScene[]), sheet.pick(Object.keys(HOURS) as (keyof typeof HOURS)[])];
-  SCENES[scene ?? anyScene]({ ...sheet, hour: HOURS[hour ?? anyHour] });
+  const chosen = scene ?? anyScene;
+  // Seen from above there is no sky, so by night the fields are only blue noise.
+  SCENES[chosen]({ ...sheet, hour: HOURS[hour ?? (chosen === "fields" && anyHour === "night" ? "gold" : anyHour)] });
   return sheet.dots;
 };
 
