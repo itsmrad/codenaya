@@ -585,6 +585,23 @@ describe("starting a bot on its schedule", () => {
     expect((await rows("messages")).at(-1)).toMatchObject({ content: "Done." });
   });
 
+  it("only looks around when its owner asked for suggestions, and saves them", async () => {
+    await due({ suggestOnly: true });
+    await patchBot({ toolNames: ["editFile", "deleteFiles"] });
+    await tick();
+    const { inferenceBodies } = await engine([
+      toolCall("suggestWork", {}), toolCall("suggestWork", { suggestions: [" Add a test for a.ts "] }), text("Done."),
+    ]);
+    const body = inferenceBodies[0] as { tools: { function: { name: string } }[] };
+    expect(body.tools.map((tool) => tool.function.name).sort()).toEqual(["listFiles", "readFiles", "searchFiles", "suggestWork"]);
+    const last = JSON.stringify(inferenceBodies.at(-1));
+    expect(last).toContain("Error: suggestions: ");
+    expect(last).toContain("The owner sees them on the bots page.");
+    expect(await bot()).toMatchObject({ suggestions: [{ text: "Add a test for a.ts" }] });
+    expect(await runs()).toMatchObject([{ status: "completed", trigger: "schedule", suggests: true }]);
+    expect(await t.run((ctx) => ctx.db.query("checkpoints").collect())).toEqual([]);
+  });
+
   it.each(["botRuns:admitBotRun", "botRuns:openRun"])("a retry after a crash following %s goes on with that run", async (crash) => {
     await due();
     after[crash] = async () => { throw new Error("connection lost"); };

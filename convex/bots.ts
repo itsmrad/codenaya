@@ -193,6 +193,7 @@ export const saveNotes = mutation({
     const bot = run && (await ctx.db.get("bots", run.botId));
     if (!bot || run.status !== "running") return "This run was stopped.";
     if (run.trial) return "This is a trial, so nothing is saved.";
+    if (run.suggests) return "This run only looks around, so it saves no notes.";
     // The owner may have unticked it since the run started.
     if (!bot.toolNames.includes(SAVE_NOTES_TOOL)) return "This bot may no longer keep notes.";
     if (bot.notesClearedAt !== undefined && run._creationTime <= bot.notesClearedAt) {
