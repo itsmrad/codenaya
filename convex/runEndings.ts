@@ -8,7 +8,7 @@ import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
 import { answerChatApp } from "./chatApps";
 import { endGoalRound } from "./chatGoals";
-import { settleOpenCalls } from "./credits";
+import { countLeadCredits, settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 import { scheduleAlert } from "./pushSubscriptions";
@@ -93,6 +93,7 @@ export async function endRun(
   if (botRun) await endBotRun(ctx, botRun, outcome);
   // Before the live text goes: it says how much a stopped call had written.
   await settleOpenCalls(ctx, message._id, outcome === "cancelled");
+  await countLeadCredits(ctx, message);
   // After the charge, which counts toward the goal's limit. A goal that goes on fixes its own build, so nothing waits for the person.
   const goalGoesOn = await endGoalRound(ctx, message, {
     outcome, stuck: Boolean(fields.stuck), stoppedByLimit, runLimit: fields.ending === "run_limit", round: goalRound,

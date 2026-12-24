@@ -40,6 +40,7 @@ import { createScrapeUrlsTool } from './tools/scrape-urls';
 import { createRequestEnvVarTool } from './tools/request-env-var';
 import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
+import { LEAD_PROMPT, LEAD_TOOLS, createLeadTools } from './tools/lead-chats';
 import { createTellMeWhenTool } from './tools/tell-me-when';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
@@ -154,6 +155,7 @@ import {
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
 import { GOAL_LIMIT_NOTE, GOAL_LIMIT_REPLY, goalNote } from '../goal';
+import { LEAD_LIMIT_NOTE, LEAD_LIMIT_REPLY } from '../lead-chat';
 import { splitSuggestions } from '../suggestions';
 import { createRunCap } from './lib/run-cap';
 import { createSupervision } from './lib/supervise';
@@ -269,17 +271,25 @@ export const processMessage = inngest.createFunction(
     }
     const policy = bot?.policy;
     const message = policyRequest(policy, sentMessage);
-    let mode = policyMode(policy, requestedMode);
+    // A lead chat only plans and starts other chats, whatever the event asks for.
+    const isLead = !policy && Boolean(conversation.lead);
+    const modeOf = (asked: typeof requestedMode) => (isLead ? PLAN_MODE : policyMode(policy, asked));
+    let mode = modeOf(requestedMode);
 
     // Read by the message, so an event can't claim another goal.
     const goal = goalId ? await step.run("load-goal", () => convex.query(api.chatGoals.getForRun, { internalKey, messageId })) : null;
+
+    // Whether a lead chat started this run, and the credits it left for it. A request of the user's own in that chat has none.
+    const leadTask = conversation.startedBy
+      ? await step.run("load-lead-credits", () => convex.query(api.leadChats.creditsForRun, { internalKey, messageId }))
+      : null;
 
     // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
     const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
       internalKey, messageId, projectId, conversationId, runId, legacyStarted,
     });
-    // A bot's run and a goal's round keep to their own limit where credits aren't enforced, too.
-    const limited = creditLimitsEnforced() || policy !== undefined || goal !== null;
+    // A bot's run, a goal's round and a lead's task keep to their own limit where credits aren't enforced, too.
+    const limited = creditLimitsEnforced() || policy !== undefined || goal !== null || Boolean(leadTask);
     const choiceOf = (picked: typeof model): AgentModelChoice =>
       picked && typeof picked === "object" ? picked : { modelId: picked ?? "" };
     const budget: unknown = await step.run("get-run-credit-limit", async () => {
@@ -317,7 +327,7 @@ export const processMessage = inngest.createFunction(
         return await unsuccessful();
       }
       model = admission.runModel;
-      mode = policyMode(policy, admission.mode);
+      mode = modeOf(admission.mode);
       admittedLimit = mode === SWARM_MODE ? null : budget === null || typeof budget === "number" ? budget : admission.limit;
     }
 
@@ -385,9 +395,11 @@ export const processMessage = inngest.createFunction(
     const stoppedByCap = () => capReached() && !balanceUsed();
     // The goal's own limit: the account may still have credits.
     const goalLimited = goal ? creditLimit !== null && creditLimit >= goal.creditsLeft : false;
+    const leadLimited = leadTask ? creditLimit !== null && creditLimit >= leadTask.creditsLeft : false;
     const limitTexts = () => stoppedByCap() ? runCap.texts
       : policyLimitTexts(policy, creditLimit)
         ?? (goalLimited ? { note: GOAL_LIMIT_NOTE, reply: GOAL_LIMIT_REPLY } : undefined)
+        ?? (leadLimited ? { note: LEAD_LIMIT_NOTE, reply: LEAD_LIMIT_REPLY } : undefined)
         ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
@@ -508,6 +520,8 @@ export const processMessage = inngest.createFunction(
     const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
     // A question asked beside this chat's run (ADR 0024). It is in plan mode, so it has only that mode's tools.
     const aside = recentMessages.find((msg) => msg._id === messageId)?.aside === true;
+    // A question beside the lead's run only gets an answer.
+    const leads = isLead && !aside;
 
     // Images and picked elements on the user message this run answers: the last one before it.
     const asked = recentMessages
@@ -826,7 +840,7 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy || isLead ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance: guidance, supervised: supervision.active, runCap, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -871,6 +885,7 @@ export const processMessage = inngest.createFunction(
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
       aside ? ASIDE_PROMPT : planMode ? PLAN_MODE_PROMPT : "",
+      leads ? LEAD_PROMPT : "",
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
@@ -1030,6 +1045,7 @@ export const processMessage = inngest.createFunction(
       ...mcpTools,
       ...swarm.tools,
       ...(goal ? [createReportGoalTool({ internalKey, messageId })] : []),
+      ...(leads ? createLeadTools({ internalKey, messageId }) : []),
     ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
@@ -1081,7 +1097,7 @@ export const processMessage = inngest.createFunction(
       model: turnModel,
       // Plan mode is enforced here, not just asked for in the prompt.
       tools: planMode
-        ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name))
+        ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name) || (leads && LEAD_TOOLS.has(tool.name)))
         : tools,
       lifecycle: {
         onStart: async ({ agent, prompt, history, network }) => {
@@ -1405,7 +1421,7 @@ export const processMessage = inngest.createFunction(
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined
       : noAnswer ? "error"
-      : limitReached ? (stoppedByCap() || goalLimited ? "run_limit" : "credits")
+      : limitReached ? (stoppedByCap() || goalLimited || leadLimited ? "run_limit" : "credits")
       : refusal ? refusalEnding(refusal)
       : lastResult?.agentName === SUMMARY_AGENT_NAME ? "step_limit"
       : hitOutputLimit(lastResult?.raw) ? "cut_off"
