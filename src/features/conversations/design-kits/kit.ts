@@ -17,6 +17,8 @@ export type DesignKit = {
   radius: string;
   /** Sizes, spacing and how to vary it: one rule per line. */
   rules: string[];
+  /** What the example data and drawings are about: no app may end up with them by copying. */
+  sample: string;
   /** TSX of the parts that carry the look; no backticks, so it reads as is. */
   code: string;
 };

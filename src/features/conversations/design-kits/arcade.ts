@@ -20,6 +20,7 @@ export const arcade: DesignKit = {
     "Draw one 8 by 8 glyph per item, figure and trophy in one file, in the four field colours and white. Invent your own figures; never copy one from a known game.",
     "Vary: the figure and its road (a snail to a flag, a diver to a chest, a rocket to a moon), the glyphs, and which field colour leads.",
   ],
+  sample: "a snail with daily quests",
   code: `// theme file
 // @utility steps { clip-path: polygon(8px 0, calc(100% - 8px) 0, calc(100% - 8px) 8px, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px), 0 8px, 8px 8px); }
 

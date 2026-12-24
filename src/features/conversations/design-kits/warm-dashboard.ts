@@ -14,6 +14,7 @@ export const warmDashboard: DesignKit = {
     "Only the most urgent row has the filled button; the others are bg-secondary.",
     "Vary: swap the ring for something from the subject (a filling glass, a shelf, a week strip), move the field to the right or make it full width, or drop the sidebar for a top bar when there are under four pages.",
   ],
+  sample: "a clinic's patients",
   code: `${SIDEBAR}
 
 // src/components/today.tsx

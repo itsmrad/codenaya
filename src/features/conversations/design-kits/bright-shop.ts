@@ -18,6 +18,7 @@ export const brightShop: DesignKit = {
     "Then ruled rows (3px lines) for how it works. No review quotes, logos or numbers you do not have.",
     "Vary: what is drawn, which side it stands on, the accent, and how people pick (tiles, a shelf, a box that fills up).",
   ],
+  sample: "a flower shop",
   code: `// src/components/product-art.tsx: one drawing per product, around 0,0
 const around = (count: number, draw: (angle: number) => ReactNode, start = 0) => Array.from({ length: count }, (_, index) => draw((index * 360) / count + start));
 export const ART = {

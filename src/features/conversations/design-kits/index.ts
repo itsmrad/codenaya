@@ -84,8 +84,8 @@ const fontLine = (use: string, [name, weights]: [string, number[]]) =>
 /** Goes with the request: a small model follows what it read last, and the kit stands far above. */
 export const designKitNote = (name: DesignKitName | null) => {
   if (!name) return "";
-  const { theme, fonts }: DesignKit = DESIGN_KITS[name];
-  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${fonts.heading[0]}, then build the main screen from its components. Change only what my own words ask for.`;
+  const { theme, fonts, sample }: DesignKit = DESIGN_KITS[name];
+  return `The design is decided: <design_kit name="${name}"> in your instructions. Start the theme file with its tokens (ground ${theme.light[0]}, accent ${theme.light[4]}, fields ${theme.fields.join(" ")}) and its font ${fonts.heading[0]}, then build the main screen from its components. Their sample (${sample}) is not my app: first list for yourself the things my app is about, then name and draw those instead. Change the look only where my own words ask for it.`;
 };
 
 /** The prompt section with one kit, "" for none. */
@@ -100,7 +100,7 @@ export const designKitSection = (name: DesignKitName | null) => {
 The design direction of this new app is decided: ${kit.look}. Do not write or name another one. This replaces choosing a recipe, a colour theme, fonts and a signature from the style guide.
 Only the user can change it: where their own words, references or bans, the project's instructions or a Style section in the request set colours, fonts or a look, put theirs in the tokens and keep the structure and care of this code.
 1. Write the theme file first: the tokens and fonts below exactly as they are, with a comment that names this kit and what you vary.
-2. Build the main screen from the components below, with the app's real names, data and drawings in place of the sample ones. Keep the sizes, spacing, field colours and few boxes; never copy the sample's subject. Add the imports.
+2. Build the main screen from the components below, with the app's real names, data and drawings. Their sample is about ${kit.sample}: replace every name, text, glyph and drawing of it with ones from this app's own subject. Keep the sizes, spacing, field colours and few boxes. Add the imports.
 3. Build the rest of the app in the same manner.
 
 Theme file, over the starter's tokens of the same name (keep the rest, with --chart-1 to --chart-5 set from the fields):

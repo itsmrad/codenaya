@@ -67,6 +67,7 @@ describe("the kit a new app gets", () => {
   it("puts the user first in its text, and is empty without a kit", () => {
     expect(designKitSection(null)).toBe("");
     expect(designKitNote(null)).toBe("");
+    expect(designKitNote("small-drawings")).toContain("Their sample (dinners for a week) is not my app");
     expect(designKitSection("arcade")).toContain("Only the user can change it: where their own words, references or bans");
   });
 });
