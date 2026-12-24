@@ -18,7 +18,7 @@ export const frontPage: DesignKit = {
     "All stories are in the serif (font-display), with headlines from 26px; names, times and controls in the sans. Section names in the accent, no pills, cards or shadows.",
     "Vary: one column as a large number or a quote, the lead's side, a flat yellow strip for the newsletter. Real headlines with a fact in them.",
   ],
-  sample: { about: "a town's paper", topic: /news|paper/i, names: [] },
+  sample: { about: "a town's paper", topic: /\b(?:news|paper)/i, names: [] },
   code: `// src/components/masthead.tsx
 export function Masthead({ name, date, fact, sections, current, onSection }: { name: string; date: string; fact: string; sections: string[]; current: string; onSection: (section: string) => void }) {
   return (

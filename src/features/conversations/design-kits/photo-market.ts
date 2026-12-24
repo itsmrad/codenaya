@@ -17,7 +17,7 @@ export const photoMarket: DesignKit = {
     "Text sits under the photo on the ground: name in serif 25px, place left, price right in bold. No box, badge, star or shadow. Add a map or a filter row only when there are more than about twelve items.",
     "Vary: the ground colour, the frame (window, polaroid, shelf, shop front, plain rounded 20px) and the sentence. For a buy-and-sell app use a square grid and a category row with own drawings.",
   ],
-  sample: { about: "places to stay", topic: /stay|home|house|rent|holiday|travel/i, names: ["I want to wake up to", "any view"] },
+  sample: { about: "places to stay", topic: /\b(?:stay|home|house|rent|holiday|travel)/i, names: ["I want to wake up to", "any view"] },
   code: `// src/components/sentence-search.tsx: the headline is the filter
 export function SentenceSearch({ view, nights, onView, onNights, count }: { view: string; nights: number; onView: (view: string) => void; onNights: (nights: number) => void; count: number }) {
   const word = "max-w-full cursor-pointer appearance-none border-b-[0.05em] border-primary bg-transparent pb-[0.08em] leading-tight text-primary [field-sizing:content]";

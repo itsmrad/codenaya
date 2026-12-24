@@ -17,7 +17,7 @@ export const cleanTable: DesignKit = {
     "A state is a word on its own field colour, the same everywhere. Ticked rows bring up one bar at the bottom with what can be done to them.",
     "Vary: a detail panel at the right, groups by day, or a small bar in the amount column. Keep one table per page.",
   ],
-  sample: { about: "a shop's orders", topic: /order|shop|shipping|warehouse/i, names: ["To pack", "Mark as packed"] },
+  sample: { about: "a shop's orders", topic: /\b(?:order|shop|shipping|warehouse)/i, names: ["To pack", "Mark as packed"] },
   code: `${SIDEBAR}
 
 // src/components/order-table.tsx

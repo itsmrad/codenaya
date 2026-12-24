@@ -18,7 +18,7 @@ export const quietLuxury: DesignKit = {
     "Buttons are a 1px outline that fills on hover. No icons, badges, cards, shadows or corners. 130-150px between sections.",
     "Vary: the side of the photo, one sentence alone on a page, and what the list opens (rooms, wines, projects).",
   ],
-  sample: { about: "a small hotel", topic: /hotel|villa|room|guest/i, names: [] },
+  sample: { about: "a small hotel", topic: /\b(?:hotel|villa|room|guest)/i, names: [] },
   code: `// src/components/quiet-hero.tsx
 export function QuietHero({ title, text, action, photo, alt }: { title: string; text: string; action: string; photo: string; alt: string }) {
   return (

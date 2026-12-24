@@ -18,7 +18,7 @@ export const brightShop: DesignKit = {
     "Then ruled rows (3px lines) for how it works. No review quotes, logos or numbers you do not have.",
     "Vary: what is drawn, which side it stands on, the accent, and how people pick (tiles, a shelf, a box that fills up).",
   ],
-  sample: { about: "a small shop", topic: /shop|store/i, names: [] },
+  sample: { about: "a small shop", topic: /\b(?:shop|store)/i, names: [] },
   code: `// src/components/product-art.tsx: one drawing per product this shop sells, around 0,0, about 100 wide
 // DRAW HERE: 3 to 6 entries, each 3 to 5 flat shapes in strong colours that stand out on the pale fields.
 // around(8, (angle) => <ellipse key={angle} cy="-28" rx="9" ry="20" fill="#C4124F" transform={"rotate(" + angle + ")"} />) repeats a shape.

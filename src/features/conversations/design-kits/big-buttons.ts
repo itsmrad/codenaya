@@ -16,7 +16,7 @@ export const bigButtons: DesignKit = {
     "Every button has a solid darker lower edge and sinks when pressed. A right answer makes the creature hop and fills a step; a wrong one is said kindly and can be tried again.",
     "Vary: the creature, the place (garden, sea, space), the path's shape and what is counted.",
   ],
-  sample: { about: "questions with four answers", topic: /quiz|question/i, names: [] },
+  sample: { about: "questions with four answers", topic: /\b(?:quiz|question)/i, names: [] },
   code: `// src/components/answers.tsx
 const LOOKS = ["bg-field-1", "bg-field-2", "bg-field-3", "bg-field-4"];
 export function Answers({ options, wrong, onAnswer }: { options: string[]; wrong: string[]; onAnswer: (option: string) => void }) {
