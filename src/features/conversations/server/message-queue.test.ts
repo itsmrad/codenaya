@@ -17,11 +17,13 @@ import { POST as sendMessage } from "@/app/api/messages/route";
 import { inngest } from "@/inngest/client";
 import { AGENT_MESSAGE_RATE_LIMIT, checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
 
+import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
 import { withMentionNote } from "../file-mentions";
 import { STEER_NOTE } from "../inngest/constants";
 import { drive, text, toolCall } from "../inngest/process-message.driver";
+import { startNextQueued } from "./start-queued";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
 const OWNER = "user_owner";
@@ -149,6 +151,38 @@ describe("a message sent during a run", () => {
     const response = await sendMessage(post({ conversationId: chatId, message: "More", model: MODEL }));
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "queue_full", error: expect.stringContaining("already waiting") });
+  });
+});
+
+describe("a message sent during an import", () => {
+  const step = { run: (_id: string, fn: () => unknown) => fn() } as unknown as Parameters<typeof startNextQueued>[0]["step"];
+  const importEnds = (status: "completed" | "failed") =>
+    mocks.mutation(api.system.updateImportStatus, { internalKey: "ik", projectId, status });
+
+  it("waits, starts nothing, and gets its run when the import is done", async () => {
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "importing" }));
+    const { queued, queuedId } = await send("First");
+    expect(queued).toBe(true);
+    // "Send now" doesn't get past the import either.
+    expect(await (await sendNow(post({ queuedId }))).json()).toMatchObject({ queued: true });
+    expect(await messages()).toEqual([]);
+    expect(sent).not.toHaveBeenCalled();
+
+    await importEnds("completed");
+    await startNextQueued({ internalKey: "ik", projectId, step });
+    expect(events("message/sent")).toMatchObject([{ message: "First", conversationId: chatId, ownerId: OWNER, model: MODEL }]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("starts nothing by itself after a failed one, and can still be sent", async () => {
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { importStatus: "importing" }));
+    const { queuedId } = await send("First");
+    await importEnds("failed");
+    await startNextQueued({ internalKey: "ik", projectId, step });
+    expect(sent).not.toHaveBeenCalled();
+    expect(await waiting()).toMatchObject([{ paused: "The import failed." }]);
+    expect((await sendNow(post({ queuedId }))).status).toBe(200);
+    expect(events("message/sent")).toMatchObject([{ message: "First" }]);
   });
 });
 
