@@ -101,3 +101,18 @@ it("reloads only once the app says it cleared its saved data", async () => {
   expect(frame()).not.toBe(first);
   expect(mocks.toast.success).toHaveBeenCalledWith("Cleared saved data. HttpOnly cookies and the browser cache stay.");
 });
+
+it("asks to refresh, then restart, when the app never answers a clear", async () => {
+  await render("https://app.example");
+  const app = { postMessage: vi.fn() };
+  Object.defineProperty(document.querySelector("iframe")!, "contentWindow", { value: app });
+  await act(async () => {
+    document.querySelector('[aria-label="Refresh options"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) => one.textContent === "Clear saved data and reload")!;
+  await act(async () => item.click());
+  await act(async () => vi.advanceTimersByTime(5000));
+  expect(mocks.toast.error).toHaveBeenCalledWith(
+    "Couldn't clear this app's saved data. Refresh the page and try again. If it still fails, restart the preview.",
+  );
+});

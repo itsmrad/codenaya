@@ -300,7 +300,7 @@ export const PreviewView = ({
         // A WebContainer app without a root index.html has no bridge, and a restart won't add one.
         activeEngine === "webcontainer"
           ? "This preview can't clear its app's saved data from here."
-          : "Couldn't clear this app's saved data. Restart the preview and try again.",
+          : "Couldn't clear this app's saved data. Refresh the page and try again. If it still fails, restart the preview.",
       );
     }, CLEAR_DATA_TIMEOUT_MS);
     postToPreview("data:clear");
