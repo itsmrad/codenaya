@@ -95,6 +95,8 @@ export type McpApprovalGate = (request: {
   approved: boolean;
   reason?: string;
   approvalId?: string;
+  /** See `ApprovalDecision`. */
+  skippedSleeps?: number;
   /**
    * Atomically marks the approval as spent. Resolves false when it was already
    * spent, which means this exact invocation has already been performed.

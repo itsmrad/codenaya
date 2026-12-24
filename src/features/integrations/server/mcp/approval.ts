@@ -68,6 +68,19 @@ const MAX_POLL_INTERVAL_MS = 30_000;
 
 const POLL_BACKOFF_FACTOR = 1.6;
 
+const nextPollInterval = (interval: number) =>
+  Math.min(Math.round(interval * POLL_BACKOFF_FACTOR), MAX_POLL_INTERVAL_MS);
+
+/** The most durable sleeps a wait of `waitedMs` can have taken. */
+function pollsWithin(waitedMs: number): number {
+  let polls = 0;
+  for (let slept = 0, interval = POLL_INTERVAL_MS; slept < waitedMs; interval = nextPollInterval(interval)) {
+    slept += interval;
+    polls += 1;
+  }
+  return polls;
+}
+
 /**
  * Cap on the argument preview shown in the confirmation dialog.
  *
@@ -165,6 +178,11 @@ export interface ApprovalDecision {
   reason?: string;
   /** Present when a row was created, for audit correlation. */
   approvalId?: string;
+  /**
+   * Durable sleeps of this wait that this execution did not repeat, because it
+   * found the answer already there. The engine still counts them as steps.
+   */
+  skippedSleeps?: number;
 }
 
 export interface RequestApprovalOptions {
@@ -255,6 +273,19 @@ export async function requestApproval(
   }
 
   let interval = POLL_INTERVAL_MS;
+  let sleeps = 0;
+
+  /**
+   * Adds how many sleeps this execution skipped. The count is memoized with the
+   * first answer and taken from the clock: the execution that sees the answer
+   * first has usually skipped them already.
+   */
+  const answered = async (decision: ApprovalDecision): Promise<ApprovalDecision> => {
+    if (!runner) return decision;
+    const waitedMs = Math.min(now() - (deadline - timeoutMs), timeoutMs);
+    const polls = await runner.run("approval:polls", async () => pollsWithin(waitedMs));
+    return { ...decision, skippedSleeps: polls - sleeps };
+  };
 
   // Read before sleeping. On a replay the answer is usually already recorded, and
   // sleeping first would add an interval of latency to every replay for no reason.
@@ -272,27 +303,27 @@ export async function requestApproval(
     if (row !== undefined) {
       if (!row) {
         // Deleted mid-flight: treat as withdrawn rather than assuming consent.
-        return {
+        return answered({
           approved: false,
           approvalId,
           reason: "the approval request was withdrawn",
-        };
+        });
       }
 
       if (row.status === "approved") {
-        return { approved: true, approvalId };
+        return answered({ approved: true, approvalId });
       }
 
       if (row.status === "denied") {
-        return { approved: false, approvalId, reason: "the user declined" };
+        return answered({ approved: false, approvalId, reason: "the user declined" });
       }
 
       if (row.status === "expired") {
-        return {
+        return answered({
           approved: false,
           approvalId,
           reason: "the approval request expired",
-        };
+        });
       }
     }
 
@@ -300,10 +331,8 @@ export async function requestApproval(
 
     if (runner) {
       await runner.sleep(`approval:wait:${attempt}`, interval);
-      interval = Math.min(
-        Math.round(interval * POLL_BACKOFF_FACTOR),
-        MAX_POLL_INTERVAL_MS,
-      );
+      sleeps += 1;
+      interval = nextPollInterval(interval);
     } else {
       await transport.sleep(interval);
     }
@@ -318,11 +347,11 @@ export async function requestApproval(
     console.warn("[mcp/approval] could not mark request expired", error);
   }
 
-  return {
+  return answered({
     approved: false,
     approvalId,
     reason: `no answer within ${Math.round(timeoutMs / 60_000)} minutes`,
-  };
+  });
 }
 
 /**

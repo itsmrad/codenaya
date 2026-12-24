@@ -39,6 +39,17 @@ describe("inference gate", () => {
     expect(mocks.requireRunAllowed).not.toHaveBeenCalled();
   });
 
+  it("counts the steps made inside the run, replayed ones too", async () => {
+    const gate = createInferenceGate(RUN);
+    await start("run");
+    await gate.run(async () => {
+      await start("ai.infer", true);
+      await start("run", true);
+      await start("sleep");
+    });
+    expect(gate.steps()).toBe(3);
+  });
+
   it("shares one approval for 30 seconds, then asks again", async () => {
     const gate = createInferenceGate(RUN);
     await gate.run(() => Promise.all([start(), start()]));

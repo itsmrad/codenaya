@@ -45,8 +45,8 @@ async function confirmed<T>(read: () => Promise<T>) {
   }
 }
 
-/** The check of the run whose code is making the request. */
-const activeCheck = new AsyncLocalStorage<() => Promise<void>>();
+/** The gate of the run whose code is making the request. */
+const activeGate = new AsyncLocalStorage<{ check: () => Promise<void>; onStep: () => void }>();
 
 interface SameOutput extends Middleware.StaticTransform {
   Out: this["In"];
@@ -60,10 +60,11 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
   declare functionOutputTransform: SameOutput;
 
   async transformStepInput(args: Middleware.TransformStepInputArgs) {
+    const gate = activeGate.getStore();
+    gate?.onStep();
     if (args.stepInfo.stepType === "ai.infer" && !args.stepInfo.memoized) {
-      const check = activeCheck.getStore();
-      if (!check) throw new NonRetriableError("Inference started outside the run's inference gate");
-      await check();
+      if (!gate) throw new NonRetriableError("Inference started outside the run's inference gate");
+      await gate.check();
     }
     return args;
   }
@@ -82,6 +83,7 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, .
 }) {
   const stop = new AbortController();
   let ended = false;
+  let steps = 0;
   let approval: { at: number; check: Promise<unknown> } | undefined;
   const check = async (call?: OpenModelCall) => {
     if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
@@ -119,8 +121,14 @@ export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, .
     refusal: () => (stop.signal.aborted ? String(stop.signal.reason) : undefined),
     /** The reply ended without this run: nothing more may be written to it. */
     replyEnded: () => ended,
+    /**
+     * Inngest steps made inside `run`, replayed ones included: the same count at the same place on
+     * every replay. A step that a replay doesn't make again must be added with `addSteps`.
+     */
+    steps: () => steps,
+    addSteps: (count: number) => { steps += count; },
     /** `callOf` prices the inference about to be made, so a Stop during it can be charged. */
     run: <T>(fn: () => Promise<T>, callOf?: () => OpenModelCall | undefined) =>
-      activeCheck.run(() => check(callOf?.()), fn),
+      activeGate.run({ check: () => check(callOf?.()), onStep: () => { steps += 1; } }, fn),
   };
 }
