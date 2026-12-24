@@ -54,5 +54,5 @@ export async function openLinkedProject<S extends z.ZodType<{ projectId: string 
 
   // By default Octokit waits out a rate limit, up to an hour, before it answers.
   const octokit = new Octokit({ auth: token, throttle: { enabled: false }, retry: { enabled: false } });
-  return { found: { data, internalKey, octokit, project, sync, userId }, refused: undefined };
+  return { found: { data, internalKey, octokit, project, sync, token, userId }, refused: undefined };
 }

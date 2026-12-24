@@ -30,6 +30,7 @@ import type * as billingRetention from "../billingRetention.js";
 import type * as billingReversals from "../billingReversals.js";
 import type * as billingSummary from "../billingSummary.js";
 import type * as billingWebhook from "../billingWebhook.js";
+import type * as botEvents from "../botEvents.js";
 import type * as botHandoffs from "../botHandoffs.js";
 import type * as botPolicy from "../botPolicy.js";
 import type * as botRunEnd from "../botRunEnd.js";
@@ -85,6 +86,7 @@ import type * as swarm from "../swarm.js";
 import type * as system from "../system.js";
 import type * as userPreferences from "../userPreferences.js";
 import type * as users from "../users.js";
+import type * as waitingMessages from "../waitingMessages.js";
 import type * as waitlist from "../waitlist.js";
 
 import type {
@@ -116,6 +118,7 @@ declare const fullApi: ApiFromModules<{
   billingReversals: typeof billingReversals;
   billingSummary: typeof billingSummary;
   billingWebhook: typeof billingWebhook;
+  botEvents: typeof botEvents;
   botHandoffs: typeof botHandoffs;
   botPolicy: typeof botPolicy;
   botRunEnd: typeof botRunEnd;
@@ -171,6 +174,7 @@ declare const fullApi: ApiFromModules<{
   system: typeof system;
   userPreferences: typeof userPreferences;
   users: typeof users;
+  waitingMessages: typeof waitingMessages;
   waitlist: typeof waitlist;
 }>;
 
