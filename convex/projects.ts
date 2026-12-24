@@ -17,6 +17,7 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch } from "./projectCascade";
+import { endRun } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { assertCanCopy, copyProjectFiles, remixProject } from "./projectCopy";
 import { userSkillKey } from "../src/features/skills/types";
@@ -51,6 +52,8 @@ const MAX_PROJECTS_LISTED = 500;
 const MAX_PARTIAL_PROJECTS = 50;
 /** Newest run events read per user for card status (#318); runs older than these get none. */
 const MAX_RUN_EVENTS = 200;
+/** Most replies still being written that a deletion stops; one run at a time is normal. */
+const MAX_STOPPED_REPLIES = 20;
 
 /**
  * The caller's project. Projects being deleted count as gone, so they can't
@@ -594,6 +597,12 @@ export const remove = mutation({
 
     await ctx.db.patch("projects", args.id, { deletingAt: Date.now() });
     await stopProjectBotRuns(ctx, args.id);
+    // As a Stop does, so the model call under way is charged before its rows go.
+    const running = await ctx.db
+      .query("messages")
+      .withIndex("by_project_status", (q) => q.eq("projectId", args.id).eq("status", "processing"))
+      .take(MAX_STOPPED_REPLIES);
+    for (const message of running) await endRun(ctx, message, "cancelled");
     await bumpEnvGeneration(ctx, args.id);
     await ctx.scheduler.runAfter(0, internal.projects.deleteBatch, {
       id: args.id,
