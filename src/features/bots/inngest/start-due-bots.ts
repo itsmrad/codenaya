@@ -13,10 +13,14 @@ import { startBotRun } from "../server/start-bot-run";
  * Refusals that pass by themselves, so the schedule goes on. Any other one is
  * about the bot, such as its key, model or limits: it would come back at every
  * due time until its owner does something, so it switches the schedule off.
+ * The plan passes too: a paying account reads as Free until its renewal is booked.
  */
 const PASSING = new Set([
   ...Object.keys(BOT_REFUSALS), INSUFFICIENT_CREDITS_CODE, MODEL_LIMIT_CODE, "ai_not_configured", "account_on_hold",
+  "plan_model_unavailable",
 ]);
+/** These pass for a bot on Auto only, whose model depends on the moment. */
+const PASSING_ON_AUTO = new Set(["bot_limit_too_low", "model_pricing_unavailable"]);
 /** The run's own row says how these ended, and counted them (`finishRun`). */
 const RECORDED = new Set(["run_ended", "dispatch_failed"]);
 
@@ -54,7 +58,8 @@ export const startDueBots = inngest.createFunction(
             internalKey: requireInternalKey(), botId, ownerId, dedupeKey: `schedule:${dueAt}`, trigger: "schedule",
           });
           if (start.started) return { runId: start.runId };
-          if (!RECORDED.has(start.code)) await recordSkip(bot, start.error, !PASSING.has(start.code));
+          const passes = PASSING.has(start.code) || (start.auto && PASSING_ON_AUTO.has(start.code));
+          if (!RECORDED.has(start.code)) await recordSkip(bot, start.error, !passes);
           return { refused: start.code };
         });
       } catch (error) {

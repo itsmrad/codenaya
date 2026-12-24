@@ -7,7 +7,7 @@ import { getOwnedBot } from "./bots";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { botScheduleValidator } from "./schema";
-import { RUN_ERROR_MAX_LENGTH, SCHEDULE_BATCH_SIZE, SCHEDULE_MAX_LATE_MS } from "../src/features/bots/limits";
+import { RUN_ERROR_MAX_LENGTH, SCHEDULE_BATCH_SIZE, SCHEDULE_MAX_LATE_MS, SCHEDULE_READ_SIZE } from "../src/features/bots/limits";
 import { nextRunAt, validateSchedule } from "../src/features/bots/schedule";
 
 /**
@@ -44,7 +44,8 @@ export const set = mutation({
  * Claims the due times that have come: each bot's moves to its next one in the
  * future, however many were missed, so no other tick gets it and downtime
  * can't cause a burst. Returns the bots to start; a due time that is too old
- * is skipped, and so is a bot that is switched off.
+ * is skipped, and so is a bot that is switched off. Bots left over when the
+ * batch is full keep their due time for the next tick.
  */
 export const claimDue = mutation({
   args: { internalKey: v.string() },
@@ -58,10 +59,11 @@ export const claimDue = mutation({
       .query("bots")
       // Above 0 leaves out the bots without one, which sort first.
       .withIndex("by_schedule_nextRunAt", (q) => q.gt("schedule.nextRunAt", 0).lte("schedule.nextRunAt", now))
-      .take(SCHEDULE_BATCH_SIZE);
+      .take(SCHEDULE_READ_SIZE);
 
     const claimed = [];
     for (const { _id: botId, ownerId, enabled, schedule } of bots) {
+      if (claimed.length === SCHEDULE_BATCH_SIZE) break;
       const dueAt = schedule!.nextRunAt!;
       const tooLate = now - dueAt > SCHEDULE_MAX_LATE_MS;
       await ctx.db.patch("bots", botId, {

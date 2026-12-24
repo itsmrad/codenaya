@@ -177,7 +177,17 @@ describe("claiming due times", () => {
     const first = await claim();
     expect(first).toHaveLength(SCHEDULE_BATCH_SIZE);
     expect(first[0].botId).toBe(oldest);
-    expect(await claim()).toHaveLength(1);
+    // The one left over keeps its due time.
+    expect(await claim()).toMatchObject([{ dueAt: DUE + 1 }]);
+  });
+
+  test("bots that are off or too late don't take the places of those that can start", async () => {
+    const due = (nextRunAt: number) => ({ schedule: { ...DAILY, misses: 0, nextRunAt } });
+    await Promise.all(Array.from({ length: SCHEDULE_BATCH_SIZE }, (_, i) =>
+      addBot(i % 2 ? { ...due(DUE), enabled: false } : due(DUE - DAY))));
+    const waiting = await addBot(due(DUE + 1));
+    at(DUE + MINUTE);
+    expect(await claim()).toEqual([{ botId: waiting, ownerId: ALICE, dueAt: DUE + 1 }]);
   });
 });
 

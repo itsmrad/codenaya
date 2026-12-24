@@ -32,8 +32,14 @@ export const MISSES_TO_STOP_SCHEDULE = 3;
  * shortest schedule, so a late run is never close to the next one.
  */
 export const SCHEDULE_MAX_LATE_MS = 30 * 60_000;
-/** Due bots per tick; the rest wait for the next one, oldest first. */
+/** Bots started per tick; the rest wait for the next one, oldest first. */
 export const SCHEDULE_BATCH_SIZE = 50;
+/**
+ * Due bots read per tick. More than are started, so bots that are switched off
+ * or too late don't take the places of those that can start. Bounded because a
+ * row holds the bot's instructions, and Convex limits what one mutation reads.
+ */
+export const SCHEDULE_READ_SIZE = 200;
 
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;

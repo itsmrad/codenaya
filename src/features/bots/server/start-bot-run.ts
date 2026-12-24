@@ -13,7 +13,8 @@ import { DISPATCH_FAILED_ERROR, DISPATCH_FAILED_MESSAGE, dispatchProcessMessage 
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 
-type Refusal = { started: false; code: string; error: string; status: number };
+/** `auto`: the refused model was Auto's pick of the moment, not the owner's. */
+type Refusal = { started: false; code: string; error: string; status: number; auto?: boolean };
 type BotStart = { started: true; runId: Id<"botRuns">; messageId: Id<"messages"> } | Refusal;
 
 const refused = (code: string, error: string, status = 409): Refusal => ({ started: false, code, error, status });
@@ -67,10 +68,13 @@ async function checkBotModel({ creditsPerRun, trigger, ...args }: {
   } catch (error) {
     // Anything else is an outage: a retry goes on, or `closeUnstarted` ends the run if there is one.
     if (!(error instanceof ModelChoiceError)) throw error;
-    const reason = error.code === "key_not_found"
-      ? "The API key this bot runs on was deleted. Pick another model or key for this bot."
-      : error.message;
-    return { refusal: refused(error.code ?? "model_unavailable", reason, error.status) };
+    if (error.code !== "key_not_found") {
+      return { refusal: refused(error.code ?? "model_unavailable", error.message, error.status) };
+    }
+    // `validateModelChoice` takes a lookup that failed for a deleted key. Ask again: an outage throws here.
+    const { internalKey, userId, model: { keyId } } = args;
+    if (keyId && (await convex.query(api.system.getAiProviderKeyForUser, { internalKey, userId, keyId }))) throw error;
+    return { refusal: refused(error.code, "The API key this bot runs on was deleted. Pick another model or key for this bot.", error.status) };
   }
 }
 
@@ -91,8 +95,10 @@ export async function startBotRun({ internalKey, ...args }: {
   trigger: Trigger;
 }): Promise<BotStart> {
   const { trigger, ...keys } = args;
-  const checkModel = (model: BotModel, creditsPerRun: number) =>
-    checkBotModel({ internalKey, userId: args.ownerId, model, creditsPerRun, trigger });
+  const checkModel = async (model: BotModel, creditsPerRun: number): Promise<BotModelCheck> => {
+    const check = await checkBotModel({ internalKey, userId: args.ownerId, model, creditsPerRun, trigger });
+    return check.refusal ? { refusal: { ...check.refusal, auto: isAutoChoice(model) } } : check;
+  };
 
   // Before a new run is written, so a refusal leaves nothing behind.
   const planned = await convex.query(api.botRuns.modelForStart, { internalKey, ...keys });
