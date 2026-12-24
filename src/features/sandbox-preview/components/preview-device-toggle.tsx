@@ -4,6 +4,8 @@ import { MonitorIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
+import { cn } from "@/lib/utils";
+
 import { createStoredChoice } from "../hooks/use-stored-choice";
 
 export type PreviewDevice = "desktop" | "tablet" | "mobile";
@@ -14,6 +16,9 @@ export const PREVIEW_DEVICE_WIDTHS: Record<PreviewDevice, number | null> = {
   tablet: 768,
   mobile: 375,
 };
+
+/** One quiet tool of the preview bar. */
+export const PREVIEW_BAR_ICON = "size-8 shrink-0 rounded-lg text-muted-foreground max-md:size-11";
 
 const DEVICES = [
   { value: "desktop", label: "Desktop", icon: MonitorIcon },
@@ -41,14 +46,14 @@ export const PreviewDeviceToggle = ({
   <div
     role="group"
     aria-label="Preview device size"
-    className="flex items-center p-0.5 bg-muted/40 rounded-lg border border-border/50"
+    className="flex items-center gap-px"
   >
     {DEVICES.map(({ value, label, icon: Icon }) => (
       <Button
         key={value}
         size="icon"
-        variant={device === value ? "secondary" : "ghost"}
-        className="size-8 rounded-md shadow-none"
+        variant="ghost"
+        className={cn(PREVIEW_BAR_ICON, device === value && "bg-accent text-foreground dark:bg-accent")}
         title={label}
         aria-label={label}
         aria-pressed={device === value}

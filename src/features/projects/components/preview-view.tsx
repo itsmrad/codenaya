@@ -47,12 +47,13 @@ import {
   usePreviewTerminal,
 } from "@/features/sandbox-preview/components/preview-terminal-strip";
 import {
+  PREVIEW_BAR_ICON,
   PREVIEW_DEVICE_WIDTHS,
   PreviewDeviceToggle,
   usePreviewDevice,
   type PreviewDevice,
 } from "@/features/sandbox-preview/components/preview-device-toggle";
-import { PreviewFrame, PreviewZoomMenu } from "@/features/sandbox-preview/components/preview-zoom";
+import { PreviewFrame, PreviewZoomItems } from "@/features/sandbox-preview/components/preview-zoom";
 import type { PreviewZoom } from "@/features/sandbox-preview/utils/preview-zoom";
 import type { SandboxErrorKind } from "@/features/sandbox-preview/utils/sandbox-error";
 import { buildFlatFileList, hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
@@ -107,6 +108,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
 import { useRecordFirstPreviewShown } from "../hooks/use-projects";
@@ -132,7 +134,7 @@ const subscribeOrigin = () => () => {};
 
 type PreviewEngine = "sandbox" | "webcontainer";
 
-const WAITING_FOR_BUILD = "Waiting for the first build...";
+const WAITING_FOR_BUILD = "Waiting for the first build";
 
 /** How long an error must stay shown after a run before it is fixed without a click. */
 const AUTO_FIX_DELAY_MS = 3000;
@@ -193,6 +195,7 @@ export const PreviewView = ({
   const refreshKeyRef = useRef(refreshKey);
   const [device, setDevice] = usePreviewDevice();
   const [zoom, setZoom] = useState<PreviewZoom>(1);
+  const isMobile = useIsMobile();
   
   // URL dictates isolation mode via next.config.ts conditional headers
   const engineParam = searchParams.get("engine") as PreviewEngine | null;
@@ -595,13 +598,13 @@ export const PreviewView = ({
     status !== "error" &&
     !ended &&
     (coveringTransientError || status !== "running" || !previewUrl || brokenDuringBuild) ? (
-      <PreviewBuilding steps={buildingRun.steps} />
+      <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
   const stillBuilding =
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
   // The app stays mounted underneath, so its bridge still reports errors.
-  const cover = autoFixing && !ended ? <PreviewBuilding steps={activeRun?.steps ?? []} fixing /> : building;
+  const cover = autoFixing && !ended ? <PreviewBuilding projectId={projectId} steps={activeRun?.steps ?? []} fixing /> : building;
   // Config, limit and account failures already say what to do under their own titles.
   const failure =
     error && (errorKind ?? "transient") === "transient"
@@ -609,6 +612,7 @@ export const PreviewView = ({
       : null;
   const content = (
     <PreviewContent
+      projectId={projectId}
       onPreviewLoad={handlePreviewLoad}
       iframeRef={iframeRef}
       errorBanner={errorBanner}
@@ -679,7 +683,7 @@ export const PreviewView = ({
   }, [sandboxOnly, status, previewUrl]);
 
   return (
-    <div className="h-full flex flex-col bg-transparent gap-3">
+    <div className="h-full flex flex-col bg-background">
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
@@ -687,7 +691,7 @@ export const PreviewView = ({
       {activeEngine === "webcontainer" && (withheldSecretCount ?? 0) > 0 && (
         <div
           role="status"
-          className="shrink-0 flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-warning/30 bg-warning-surface text-xs"
+          className="shrink-0 flex items-start gap-2.5 px-4 py-3 border-b bg-warning-surface text-xs"
         >
           <LockIcon
             aria-hidden="true"
@@ -714,85 +718,103 @@ export const PreviewView = ({
           </Button>
         </div>
       )}
-      <div className="p-1.5 shrink-0 border border-border/50 rounded-xl bg-background shadow-sm flex flex-wrap items-center gap-2">
-        <div className="flex items-center p-0.5 bg-muted/40 rounded-lg border border-border/50">
-          <ButtonGroup aria-label="Refresh preview">
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={isLoading || !previewUrl}
-              onClick={() => setRefreshKey(k => k + 1)}
-              title="Refresh page"
-              aria-label="Refresh page"
-            >
-              <RotateCwIcon data-icon="inline-start" />
-              Refresh
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  title="Refresh options"
-                  aria-label="Refresh options"
+      <div className="flex h-12 shrink-0 items-center gap-px border-b px-0.5 md:h-[42px] md:px-2">
+        <ButtonGroup aria-label="Refresh preview" className="items-center">
+          <Button
+            size="icon"
+            variant="ghost"
+            className={PREVIEW_BAR_ICON}
+            disabled={isLoading || !previewUrl}
+            onClick={() => setRefreshKey(k => k + 1)}
+            title="Refresh page"
+            aria-label="Refresh page"
+          >
+            <RotateCwIcon />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="ghost"
+                className="h-8 w-5 rounded-lg text-muted-foreground max-md:h-11 max-md:w-7"
+                title="Refresh options"
+                aria-label="Refresh options"
+              >
+                <ChevronDownIcon className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  disabled={isLoading}
+                  onSelect={restart}
+                  title={`Restart ${activeEngine}`}
+                  aria-label={`Restart ${activeEngine}`}
                 >
-                  <ChevronDownIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem
-                    disabled={isLoading}
-                    onSelect={restart}
-                    title={`Restart ${activeEngine}`}
-                    aria-label={`Restart ${activeEngine}`}
-                  >
-                    <RefreshCwIcon />
-                    Restart {activeEngine}
+                  <RefreshCwIcon />
+                  Restart {activeEngine}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={status !== "running" || !previewUrl}
+                  onSelect={clearDataAndReload}
+                  title="Clears the app's local storage, databases, caches and the cookies this page can read, then reloads. HttpOnly cookies stay."
+                >
+                  <EraserIcon />
+                  Clear saved data and reload
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Preview engine</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={activeEngine} aria-label="Preview engine">
+                <DropdownMenuRadioItem
+                  value="sandbox"
+                  onSelect={() => switchEngine("sandbox")}
+                  title="Use high-fidelity E2B Sandbox"
+                >
+                  <ServerIcon />
+                  Cloud sandbox
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem
+                  value="webcontainer"
+                  onSelect={() => switchEngine("webcontainer")}
+                  title="Use in-browser WebContainers"
+                  disabled={sandboxOnly}
+                >
+                  <BoxIcon />
+                  In-browser (WebContainer)
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+              {/* A phone's bar has no room for these. */}
+              {isMobile && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={toggleTerminal}>
+                    <TerminalSquareIcon />
+                    {showTerminal ? "Hide logs" : "Show logs"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={status !== "running" || !previewUrl}
-                    onSelect={clearDataAndReload}
-                    title="Clears the app's local storage, databases, caches and the cookies this page can read, then reloads. HttpOnly cookies stay."
-                  >
-                    <EraserIcon />
-                    Clear saved data and reload
+                  <DropdownMenuItem onSelect={onOpenEnvVars}>
+                    <KeyRoundIcon />
+                    Environment variables
                   </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel>Preview engine</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={activeEngine} aria-label="Preview engine">
-                  <DropdownMenuRadioItem
-                    value="sandbox"
-                    onSelect={() => switchEngine("sandbox")}
-                    title="Use high-fidelity E2B Sandbox"
-                  >
-                    <ServerIcon />
-                    Cloud sandbox
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem
-                    value="webcontainer"
-                    onSelect={() => switchEngine("webcontainer")}
-                    title="Use in-browser WebContainers"
-                    disabled={sandboxOnly}
-                  >
-                    <BoxIcon />
-                    In-browser (WebContainer)
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </ButtonGroup>
-          <PreviewSelectToggle
-            active={selecting}
-            disabled={status !== "running"}
-            onActiveChange={setSelectChosen}
-          />
-          <PreviewZoomMenu zoom={zoom} disabled={!previewUrl} onChange={setZoom} />
-        </div>
-
+                </>
+              )}
+              {previewUrl && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel>Zoom</DropdownMenuLabel>
+                  <PreviewZoomItems zoom={zoom} onChange={setZoom} />
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ButtonGroup>
+        <PreviewSelectToggle
+          active={selecting}
+          disabled={status !== "running"}
+          onActiveChange={setSelectChosen}
+        />
         {/* A phone-width panel is already a phone-sized frame. */}
-        <div className="hidden @md:block">
+        <div className="ml-3.5 hidden items-center gap-px @lg/ide:flex max-md:hidden">
           <PreviewDeviceToggle device={device} onChange={setDevice} />
         </div>
 
@@ -803,37 +825,39 @@ export const PreviewView = ({
           waitingLabel={ended ? "Preview ended" : !error ? (building ? WAITING_FOR_BUILD : "Ready to preview") : null}
         />
 
-        <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-lg border border-border/50">
-          <OpenOnPhonePopover
-            previewUrl={previewUrl ? addressUrl : null}
-            status={status}
-            activeEngine={activeEngine}
-          />
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-8 rounded-md hover:bg-muted"
-            title={showTerminal ? "Hide logs" : "Show logs"}
-            aria-label="Toggle terminal"
-            aria-pressed={showTerminal}
-            onClick={toggleTerminal}
-          >
-            <TerminalSquareIcon className="size-4" />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-8 rounded-md hover:bg-muted"
-            title="Environment variables"
-            aria-label="Environment variables"
-            onClick={onOpenEnvVars}
-          >
-            <KeyRoundIcon className="size-4" />
-          </Button>
-        </div>
+        {!isMobile && (
+          <div className="ml-3.5 flex items-center gap-px">
+            <OpenOnPhonePopover
+              previewUrl={previewUrl ? addressUrl : null}
+              status={status}
+              activeEngine={activeEngine}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              className={PREVIEW_BAR_ICON}
+              title={showTerminal ? "Hide logs" : "Show logs"}
+              aria-label="Toggle terminal"
+              aria-pressed={showTerminal}
+              onClick={toggleTerminal}
+            >
+              <TerminalSquareIcon className="size-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              className={PREVIEW_BAR_ICON}
+              title="Environment variables"
+              aria-label="Environment variables"
+              onClick={onOpenEnvVars}
+            >
+              <KeyRoundIcon className="size-4" />
+            </Button>
+          </div>
+        )}
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+      <div className="flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 relative">
           {/* Resize the logs pane without moving or remounting the preview. */}
           <Allotment
@@ -841,28 +865,25 @@ export const PreviewView = ({
             defaultSizes={[300, 150]}
           >
             <Allotment.Pane minSize={100}>
-              <div className={cn("size-full", showTerminal && "pb-1.5")}>
-                {content}
-              </div>
+              {content}
             </Allotment.Pane>
 
             <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
               {showTerminal && (
-                <div className="size-full pt-1.5">
+                <div className="size-full">
                   <motion.div
                     initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.15, ease: "easeOut" }}
                     className={cn(
-                      "size-full rounded-xl bg-background border border-border/50 shadow-sm overflow-hidden flex flex-col",
-                      status === "error" && "ring-1 ring-destructive/40",
+                      "size-full bg-background border-t overflow-hidden flex flex-col",
+                      status === "error" && "border-destructive/40",
                     )}
                   >
-                    <div className="h-9 flex items-center pl-4 pr-1.5 text-xs font-medium gap-2 text-muted-foreground border-b border-border/50 shrink-0 bg-muted/20">
-                      <TerminalSquareIcon className="size-4" />
+                    <div className="h-9 flex items-center pl-3.5 pr-1.5 text-[12.5px] gap-2 text-muted-foreground border-b shrink-0">
+                      <PreviewStatusBadge status={status} />
                       {/* Read-only output, so it isn't called a terminal (#480). */}
                       Logs
-                      <PreviewStatusBadge status={status} />
                       <Button
                         size="sm"
                         variant="ghost"
@@ -905,6 +926,7 @@ const ERROR_TITLES: Record<SandboxErrorKind, string> = {
 };
 
 const PreviewContent = ({
+  projectId,
   onPreviewLoad,
   iframeRef,
   errorBanner,
@@ -928,6 +950,7 @@ const PreviewContent = ({
   stillBuilding,
   failure,
 }: {
+  projectId: string;
   onPreviewLoad: () => void;
   iframeRef: RefObject<HTMLIFrameElement | null>;
   /** The app's build or runtime error, over the running preview. */
@@ -957,9 +980,7 @@ const PreviewContent = ({
   /** `error` in plain words; null when its own title already says what to do. */
   failure: ReturnType<typeof startFailure> | null;
 }) => (
-  <div className="size-full rounded-xl overflow-hidden relative isolate">
-    <div className="absolute inset-0 rounded-xl ring-1 ring-inset ring-border/50 pointer-events-none z-50" />
-
+  <div className="size-full overflow-hidden relative isolate">
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
     {building && <div className="absolute inset-0 z-10">{building}</div>}
 
@@ -1048,6 +1069,7 @@ const PreviewContent = ({
     {isLoading && !error && (
       <PreviewBootSteps
         key={activeEngine}
+        projectId={projectId}
         phase={bootPhase}
         history={activeEngine === "sandbox" ? bootHistory : undefined}
         log={terminalOutput}

@@ -2,61 +2,28 @@
 
 import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 import { PREVIEW_ZOOM_STEPS, previewFrame, type PreviewZoom } from "../utils/preview-zoom";
 
 const percent = (step: number) => `${step * 100}%`;
 
-export const PreviewZoomMenu = ({
-  zoom,
-  disabled,
-  onChange,
-}: {
-  zoom: PreviewZoom;
-  disabled: boolean;
-  onChange: (zoom: PreviewZoom) => void;
-}) => {
-  const label = zoom === "fit" ? "Fit" : percent(zoom);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="sm"
-          variant={zoom === 1 ? "ghost" : "secondary"}
-          className="h-8 rounded-md px-2 text-xs tabular-nums shadow-none"
-          disabled={disabled}
-          title="Zoom the preview"
-          aria-label={`Zoom: ${label}`}
-        >
-          {label}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup
-          aria-label="Zoom"
-          value={String(zoom)}
-          onValueChange={(value) => onChange(value === "fit" ? "fit" : Number(value))}
-        >
-          <DropdownMenuRadioItem value="fit">Fit to width</DropdownMenuRadioItem>
-          {PREVIEW_ZOOM_STEPS.map((step) => (
-            <DropdownMenuRadioItem key={step} value={String(step)}>
-              {percent(step)}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-};
+/** The zoom choices of the preview's "Refresh options" menu. */
+export const PreviewZoomItems = ({ zoom, onChange }: { zoom: PreviewZoom; onChange: (zoom: PreviewZoom) => void }) => (
+  <DropdownMenuRadioGroup
+    aria-label="Zoom"
+    value={String(zoom)}
+    onValueChange={(value) => onChange(value === "fit" ? "fit" : Number(value))}
+  >
+    <DropdownMenuRadioItem value="fit">Fit to width</DropdownMenuRadioItem>
+    {PREVIEW_ZOOM_STEPS.map((step) => (
+      <DropdownMenuRadioItem key={step} value={String(step)}>
+        {percent(step)}
+      </DropdownMenuRadioItem>
+    ))}
+  </DropdownMenuRadioGroup>
+);
 
 /**
  * The panel around the preview iframe. The app is another origin, so zoom scales
