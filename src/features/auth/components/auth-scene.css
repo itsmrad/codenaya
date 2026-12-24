@@ -417,5 +417,14 @@
 @media (min-width: 2400px) {
   .auth {
     --dot: 3px;
+    --card-w: 520px;
+  }
+  .auth-card .cl-rootBox,
+  .auth-wait,
+  .auth-ask {
+    zoom: 1.3;
+  }
+  .auth-words h1 {
+    font-size: min(var(--size), 15svh, 176px);
   }
 }
