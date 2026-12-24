@@ -28,6 +28,7 @@ import { buildIntegrationsPromptSection } from "@/features/integrations/server/m
 import { buildProjectInstructionsSection } from "@/features/projects/instructions";
 import { buildSkillsPromptSection, buildSupabaseHintSection } from "@/features/skills/server/prompt";
 
+import { MAX_SAME_ERROR } from "../agent-steps";
 import { CODING_AGENT_SYSTEM_PROMPT, envVarsPromptSection } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
 import { buildProjectTreePromptSection } from "./tools/paths";
@@ -74,7 +75,7 @@ const called = (fn: typeof mocks.query) => fn.mock.calls.map(([ref]) => getFunct
 const replies = () =>
   mocks.mutation.mock.calls
     .filter(([ref]) => getFunctionName(ref) === "system:updateMessageContent")
-    .map(([, args]) => args as { content: string; outcome?: string });
+    .map(([, args]) => args as { content: string; outcome?: string; stoppedByLimit?: true });
 
 const DONE = { data: text("Done.") };
 
@@ -222,7 +223,37 @@ describe("a bot's run", () => {
     onOwnKey();
     const outcome = await drive(ownKey, [big, big, { data: text("Half done.") }], "");
     expect(outcome.inferenceBodies).toHaveLength(3); // 1.2 million tokens, then the summary
-    expect(replies()).toMatchObject([{ content: expect.stringMatching(/^Half done\.\n\nThis run stopped because it used 1,000,000 tokens/) }]);
+    expect(replies()).toMatchObject([{
+      content: expect.stringMatching(/^Half done\.\n\nThis run stopped because it used 1,000,000 tokens/), stoppedByLimit: true,
+    }]);
+  });
+
+  // $0.05 at the test catalog's price: 5 credits or more, so either limit is reached by the first call.
+  const costly = { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 50_000, completion_tokens: 0 } } };
+
+  it.each([
+    [5, "This run stopped because it reached this bot's limit per run (credits: 5)."],
+    [3, "ran out of credits"], // the owner's balance was the lower one
+  ])("says that a limit ended it when its credit limit is %i", async (limit, words) => {
+    startBot();
+    admission = { ...BOT_ADMISSION, limit };
+    await drive(MODEL, [costly, { data: text("Half done.") }], "");
+    expect(replies()).toMatchObject([{ content: expect.stringContaining(words), stoppedByLimit: true }]);
+    expect(replies()[0]).not.toHaveProperty("outcome");
+  });
+
+  it("leaves a run that was going in circles a failure, even when its summary reaches the limit", async () => {
+    startBot();
+    const missing = { data: toolCall("readFiles", { paths: ["nope.ts"] }) };
+    await drive(MODEL, [...Array.from({ length: MAX_SAME_ERROR }, () => missing), { data: { ...text("Stuck."), usage: costly.data.usage } }], "");
+    expect(replies()).toMatchObject([{ stuck: { reason: "repeated-error" } }]);
+    expect(replies()[0]).not.toHaveProperty("stoppedByLimit");
+  });
+
+  it("doesn't say so below its limit", async () => {
+    startBot();
+    await drive(MODEL, [DONE], "");
+    expect(replies()[0]).not.toHaveProperty("stoppedByLimit");
   });
 
   it("leaves a user's run on their own key without a token limit", async () => {
@@ -230,6 +261,7 @@ describe("a bot's run", () => {
     const outcome = await drive(ownKey, [big, big, big, DONE], "hi");
     expect(outcome.inferenceBodies).toHaveLength(4);
     expect(replies()).toMatchObject([{ content: "Done." }]);
+    expect(replies()[0]).not.toHaveProperty("stoppedByLimit");
   });
 
   it("gets no first-build prompt and doesn't end the user's first build", async () => {

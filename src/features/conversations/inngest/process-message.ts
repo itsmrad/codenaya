@@ -1217,7 +1217,8 @@ export const processMessage = inngest.createFunction(
     // unclosed block must not swallow it.
     const { content: modelReply, suggestions } = splitSuggestions(assistantResponse);
     // A refused repair leaves the build unverified; the reply says why.
-    const stopNote = creditStopped || outOfCredits() ? limitTexts.reply : verified ? undefined : gate.refusal();
+    const limitReached = creditStopped || outOfCredits();
+    const stopNote = limitReached ? limitTexts.reply : verified ? undefined : gate.refusal();
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
     const reply = content || DEFAULT_REPLY_MESSAGE;
 
@@ -1231,6 +1232,8 @@ export const processMessage = inngest.createFunction(
         ...(stuck ? { stuck } : verified || creditStopped || (policy && buildNote !== BUILD_FAILED_NOTE) ? {} : { outcome: "error" as const }),
         ...(suggestions.length ? { suggestions } : {}),
         ...(firstBuild ? { firstBuild: true } : {}),
+        // A loop ended the run before its summary reached the limit, so that stays a failure.
+        ...(policy && limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
       })
     });
 

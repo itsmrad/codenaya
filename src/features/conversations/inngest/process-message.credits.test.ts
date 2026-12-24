@@ -150,6 +150,7 @@ describe("processMessage credit limit", () => {
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
     expect(reply.content).toContain("ran out of credits");
     expect(reply.outcome).not.toBe("error");
+    expect(reply).not.toHaveProperty("stoppedByLimit"); // only a bot's run is told
     expect(claims()).toHaveLength(1); // one durable snapshot, however many replays
   });
 

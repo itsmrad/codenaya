@@ -99,13 +99,13 @@ const begin = async (t: T, botId: Id<"bots">) => {
 };
 const admitCall = (t: T, messageId: Id<"messages">) =>
   t.mutation(api.botRuns.admitModelCall, { internalKey: INTERNAL_KEY, messageId });
-const reply = (t: T, messageId: Id<"messages">, outcome?: "error") =>
-  t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "x", outcome });
+const reply = (t: T, messageId: Id<"messages">, outcome?: "error", stoppedByLimit?: true) =>
+  t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "x", outcome, stoppedByLimit });
 /** A whole run: it starts, makes a model call and ends. */
-const work = async (t: T, botId: Id<"bots">, outcome?: "error") => {
+const work = async (t: T, botId: Id<"bots">, outcome?: "error", stoppedByLimit?: true) => {
   const { runId, messageId } = await begin(t, botId);
   expect(await admitCall(t, messageId)).toBe(true);
-  await reply(t, messageId, outcome);
+  await reply(t, messageId, outcome, stoppedByLimit);
   return runId;
 };
 const failUnsent = (t: T, runId: Id<"botRuns">) =>
@@ -431,6 +431,37 @@ describe("ending a run", () => {
     await alice.mutation(api.bots.update, { botId, enabled: true });
     expect(await getBot(t, botId)).toMatchObject({ enabled: true, consecutiveFailures: 0 });
     await start(t, botId);
+  });
+
+  // "error" is a reply whose last build check failed.
+  test.each([undefined, "error"] as const)("a run ended by a limit is stopped once and counts neither way (reply: %s)", async (outcome) => {
+    const { t } = setup();
+    const { botId } = await addBot(t);
+    for (let i = 1; i < FAILURES_TO_DISABLE; i++) await work(t, botId, "error");
+
+    const runId = await work(t, botId, outcome, true);
+    const ended = await getRun(t, runId);
+    expect(ended).toMatchObject({ status: "stopped", stoppedBy: "limit", endedAt: NOON });
+    expect(ended).not.toHaveProperty("error");
+    expect(await getMessage(t, ended.messageId!)).toMatchObject({ status: "completed", content: "x" });
+    // A replay, and a late failure of the same run.
+    vi.setSystemTime(NOON + 1);
+    await reply(t, ended.messageId!, outcome, true);
+    await reply(t, ended.messageId!, "error");
+    expect(await getRun(t, runId)).toEqual(ended);
+    expect(await getBot(t, botId)).toMatchObject({ enabled: true, consecutiveFailures: FAILURES_TO_DISABLE - 1 });
+    expect(await admit(t, botId, { parentRunId: runId })).toMatchObject({ reason: "chain_stopped" });
+
+    await work(t, botId, "error");
+    expect(await getBot(t, botId)).toMatchObject({ enabled: false, consecutiveFailures: FAILURES_TO_DISABLE });
+  });
+
+  test("a stop that came before the limit's ending stands", async () => {
+    const { t } = setup();
+    const { runId, messageId } = await begin(t, (await addBot(t)).botId);
+    await stopRun(t, runId);
+    await reply(t, messageId, undefined, true);
+    expect(await getRun(t, runId)).toMatchObject({ status: "stopped", stoppedBy: "owner" });
   });
 });
 
