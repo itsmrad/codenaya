@@ -32,7 +32,7 @@ const count = (table: TableNames) =>
   t.run(async (ctx) => {
     let rows = 0;
     // One at a time: collecting large ones would overflow the test's own read limit.
-    for await (const _row of ctx.db.query(table)) rows += 1;
+    for await (const row of ctx.db.query(table)) if (row) rows += 1;
     return rows;
   });
 

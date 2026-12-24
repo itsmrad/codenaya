@@ -18,16 +18,21 @@ import { useOpenChat } from "./use-open-chat";
 
 const projectId = "p1" as Id<"projects">;
 let root: Root;
-let open: ReturnType<typeof useOpenChat>;
+let host: HTMLElement;
 const Probe = () => {
-  open = useOpenChat(projectId);
-  return null;
+  const { activeConversationId, activeConversation } = useOpenChat(projectId);
+  return `${activeConversationId}: ${activeConversation?.title}`;
 };
-const render = () => act(() => root.render(createElement(Probe)));
+/** The open chat's id and title. */
+const render = () => {
+  act(() => root.render(createElement(Probe)));
+  return host.textContent;
+};
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  root = createRoot(document.createElement("div"));
+  host = document.createElement("div");
+  root = createRoot(host);
   chats.listed = [{ _id: "newest" }];
   chats.byId = { newest: { _id: "newest", title: "Newest" }, picked: { _id: "picked", title: "Picked" } };
   useChatStore.setState({ selectedConversations: { p1: "picked" as Id<"conversations"> } });
@@ -36,19 +41,14 @@ afterEach(() => act(() => root.unmount()));
 
 it("keeps the picked chat while it loads and when it is not in the list, as one put away", () => {
   delete chats.byId.picked;
-  render();
-  expect(open.activeConversationId).toBe("picked");
+  expect(render()).toBe("picked: undefined");
   chats.byId.picked = { _id: "picked", title: "Picked" };
-  render();
-  expect(open.activeConversation).toMatchObject({ title: "Picked" });
+  expect(render()).toBe("picked: Picked");
 });
 
 it("opens the newest chat once the picked one is deleted, or none", () => {
   chats.byId.picked = null;
-  render();
-  expect(open.activeConversationId).toBe("newest");
-  expect(open.activeConversation).toMatchObject({ title: "Newest" });
+  expect(render()).toBe("newest: Newest");
   chats.listed = [];
-  render();
-  expect(open.activeConversationId).toBeNull();
+  expect(render()).toBe("null: undefined");
 });
