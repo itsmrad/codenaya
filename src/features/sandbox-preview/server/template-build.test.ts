@@ -486,6 +486,8 @@ describe("a crash never starts a second build", () => {
   const EMPTY: [string, () => Response][] = [
     ["an empty body", () => new Response(null, { status: 200, headers: { "Content-Length": "0" } })],
     ["{}", () => answer(200, {})],
+    ["JSON null", () => answer(200, null)],
+    ["a status we don't know", () => answer(200, { status: "paused" })],
   ];
   it.each(EMPTY)("and asking again keeps the running build when its status is a 200 with %s", async (_what, empty) => {
     const ids = await failedWhileBuilding();
@@ -698,6 +700,26 @@ describe("replacing the key during a build", () => {
 });
 
 describe("failures", () => {
+  it("marks the connection invalid when E2B rejects its key, and active once a build with it works", async () => {
+    await press();
+    intercept = (route, key) => (CREATE.test(route) ? refusal(401, key) : undefined);
+    await runJob();
+    expect(await rowOf(alices)).toMatchObject({ status: "invalid", errorCode: "key_rejected" });
+
+    // What says nothing about the key leaves that as it is.
+    intercept = (route, key) => (CREATE.test(route) ? refusal(403, key) : undefined);
+    await press();
+    await runJob();
+    expect(await rowOf(alices)).toMatchObject({ status: "invalid", errorCode: "key_rejected", templateBuild: { errorCode: "account_blocked" } });
+
+    intercept = () => {};
+    await press();
+    await runJob();
+    expect(await rowOf(alices)).toMatchObject({ status: "active", template: expect.anything() });
+    expect((await rowOf(alices))!.errorCode).toBeUndefined();
+    expect((await rowOf(bobs))!.status).toBe("active");
+  });
+
   it.each([
     [401, "key_rejected", 1], [403, "account_blocked", 1], [429, "rate_limited", 4], [500, "provider_unreachable", 4], [418, "internal", 4],
   ])("stores %i as %s, after %i tries, and none of E2B's text", async (status, code, tries) => {

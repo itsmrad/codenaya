@@ -28,6 +28,13 @@ export const RELAY_FAILED = "codenaya-relay-failed";
  */
 export const RELAY_CLAIM_TTL_MS = 5 * 60_000;
 
+/** Room for a long chat's history; Inngest takes no larger step either. */
+export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
+
+/** The one format the relay speaks to a provider, `buildAgentKitModel`'s for it. */
+export const relayFormat = (provider: PlatformProviderId): StreamFormat =>
+  provider === "anthropic" ? "anthropic" : "openai-chat";
+
 export interface RelayClaim {
   messageId: string;
   /** The model turn, as `upsertMessageSteps` numbers it in `endedTurn`. */

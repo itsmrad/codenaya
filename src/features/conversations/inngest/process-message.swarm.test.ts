@@ -27,6 +27,7 @@ vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOri
 }));
 
 import { withEnvPlatform } from "@/features/ai-providers/server/active-platform.mock";
+import { RELAY_FAILED } from "@/features/ai-providers/server/relay-claim";
 
 import { createTool } from "@inngest/agent-kit";
 import { z } from "zod";
@@ -514,6 +515,22 @@ describe("processMessage swarm mode", () => {
       const steps = mutationArgs("system:upsertMessageSteps")
         .reduce<AgentStep[]>((all, { steps }) => mergeMessageSteps(all, steps as AgentStep[]), []);
       expect(swarmSoloReason(steps)).toMatch(/^delegation failed \(.*tool_choice/);
+    });
+
+    it("gives a plain reason, not our internal code, when the relay gave up on the forced turn", async () => {
+      const outcome = await swarm([
+        { data: FOUNDATION },
+        { data: PAGE },
+        { data: { type: "error", error: { type: "relay_error", message: `${RELAY_FAILED}: 401` } } },
+        { data: toolCall("checkBuild") },
+        { data: text("Done.") },
+      ], []);
+
+      expect(outcome.finalType).toBe("function-resolved");
+      const steps = mutationArgs("system:upsertMessageSteps")
+        .reduce<AgentStep[]>((all, { steps }) => mergeMessageSteps(all, steps as AgentStep[]), []);
+      expect(swarmSoloReason(steps)).toBe("delegation failed (the model's reply failed)");
+      expect(JSON.stringify(mocks.mutation.mock.calls)).not.toContain(RELAY_FAILED);
     });
 
     it("stops instead of building solo when the forced turn is refused", async () => {

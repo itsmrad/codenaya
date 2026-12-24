@@ -247,6 +247,25 @@ describe("connections", () => {
     await expect(connect()).rejects.toMatchObject(code("LIMIT_EXCEEDED"));
   });
 
+  test("at most 10 with the ones being removed, until a removal finishes", async () => {
+    const { t, connect, remove } = setup();
+    const removed: Connection[] = [];
+    for (let i = 0; i < 6; i++) {
+      removed.push(await connect());
+      await remove(removed[i]);
+    }
+    for (let i = 0; i < 4; i++) await connect();
+    await expect(connect()).rejects.toMatchObject({ data: { code: "LIMIT_EXCEEDED", reason: "removals_pending" } });
+    await connect(BOB);
+
+    await t.mutation(api.sandboxConnections.finishRemoval, { internalKey, userId: ALICE, connectionId: removed[0] });
+    await connect();
+    // Five live ones are the usual limit, however many are being removed.
+    const refused = await connect().catch((error: { data: object }) => error.data);
+    expect(refused).toMatchObject({ code: "LIMIT_EXCEEDED" });
+    expect(refused).not.toHaveProperty("reason");
+  });
+
   test("switching the default leaves exactly one, and null clears it", async () => {
     const { alice, connect } = setup();
     const first = await connect();
@@ -372,6 +391,27 @@ describe("removal", () => {
     expect(await claim()).toEqual([...ids.slice(10), ...ids.slice(0, 8)]);
   });
 
+  test("a flood of new removals doesn't go ahead of one already tried, nor of one stored with 0", async () => {
+    vi.useFakeTimers({ now: 1_000 });
+    const { t, connect } = setup();
+    const removeFor = async (userId: string) => {
+      const connectionId = await connect(userId);
+      await t.mutation(api.sandboxConnections.beginRemoval, { internalKey, userId, connectionId });
+      vi.advanceTimersByTime(1_000);
+      return connectionId;
+    };
+    const claim = async () => (await t.mutation(api.sandboxConnections.claimRemovals, { internalKey })).map(({ _id }) => _id);
+
+    const bobs = await removeFor(BOB);
+    expect(await claim()).toEqual([bobs]);
+    vi.advanceTimersByTime(1_000);
+    const flood: Connection[] = [];
+    for (let i = 0; i < 12; i++) flood.push(await removeFor(`user_${i}`));
+    const old = await removeFor("user_old");
+    await t.run((ctx) => ctx.db.patch("sandboxConnections", old, { sweptAt: 0 }));
+    expect(await claim()).toEqual([old, bobs, ...flood.slice(0, 8)]);
+  });
+
   test("account deletion marks the user's connections and the purge keeps the rows", async () => {
     vi.useFakeTimers();
     const { t, alice, connect, project, row } = setup();
@@ -383,7 +423,7 @@ describe("removal", () => {
     await t.run((ctx) => ctx.db.patch("sandboxConnections", early, { removingAt: 1 }));
 
     await t.mutation(internal.users.markDeleted, { clerkUserId: ALICE });
-    expect(await row(live)).toMatchObject({ removingAt: Date.now(), sweptAt: 0, isDefault: false });
+    expect(await row(live)).toMatchObject({ removingAt: Date.now(), sweptAt: Date.now(), isDefault: false });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect(await t.run((ctx) => ctx.db.query("projects").collect())).toEqual([]);

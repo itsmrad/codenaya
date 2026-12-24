@@ -42,3 +42,8 @@ export const useLiveReply = (message: Doc<"messages"> | undefined) => {
   const run = useActiveRun(running ? message.projectId : null);
   return running && run === undefined ? undefined : message && withLiveSteps(message, run);
 };
+
+/** The text a running reply is writing: null when there is none, undefined while it loads. Re-renders on every write. */
+export const useLiveText = (reply: { projectId: Id<"projects">; messageId: Id<"messages"> } | null) => {
+  return useQuery(api.liveText.get, reply ?? "skip");
+};

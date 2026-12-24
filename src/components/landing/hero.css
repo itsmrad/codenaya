@@ -128,15 +128,8 @@
 .land-composer .composer-window:has(textarea:focus) {
   outline: 3px solid var(--ring);
 }
-.land-composer .composer-orbit::before,
-.land-composer .composer-orbit::after,
-.land-composer .composer-window > div:first-child, /* its label strip */
-.land-composer .composer-window [role="radio"] svg,
 .land-composer .composer-window [type="submit"] svg,
-.land-composer [data-testid="prompt-composer-actions"] > span,
-.land-composer [aria-label^="Model:"] > span:first-child,
-.land-composer svg:has(+ .composer-window),
-.land-composer svg:has(~ .composer-window) {
+.land-composer [aria-label^="Model:"] > span:first-child {
   display: none;
 }
 .land-composer textarea {

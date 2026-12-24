@@ -1,13 +1,15 @@
 import { v } from "convex/values";
 
-import { PLATFORM_PROVIDER_IDS, type PlatformProviderId } from "../src/features/ai-providers/platform";
+import { PLATFORM_PROVIDER_IDS } from "../src/features/ai-providers/platform";
 import { AI_PROVIDERS } from "../src/features/ai-providers/registry";
 import {
+  MAX_REQUEST_BYTES,
   RELAY_CLAIM_HEADER,
   RELAY_FAILED,
   RELAY_REFUSED_STATUS,
   type RelayClaim,
   readRelayClaim,
+  relayFormat,
 } from "../src/features/ai-providers/server/relay-claim";
 import { StreamAssemblyError, type StreamFormat, createStreamAssembler } from "../src/features/ai-providers/server/stream-assembler";
 import { createLiveTextWriter } from "../src/features/conversations/live-text-writer";
@@ -30,8 +32,6 @@ import { readCurrentReply } from "./liveText";
 
 /** Convex runs 64 actions at once on our plan, shared with all others. */
 export const MAX_OPEN_RELAYS = 24;
-/** Room for a long chat's history; Inngest takes no larger step either. */
-export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 export const HEADERS_WAIT_MS = 10_000;
 /** The platform cuts a response that stays silent for long. */
 export const KEEP_ALIVE_MS = 10_000;
@@ -122,9 +122,6 @@ const FORMATS: Record<StreamFormat, { path: string; keyHeader: string; otherHead
   },
 };
 
-export const relayFormat = (provider: PlatformProviderId): StreamFormat =>
-  provider === "anthropic" ? "anthropic" : "openai-chat";
-
 /** The call a request stands for, or null when it isn't one the relay makes. */
 async function providerCall(request: Request, { provider, format }: RelayClaim) {
   if (!PLATFORM_PROVIDER_IDS.includes(provider) || relayFormat(provider) !== format) return null;
@@ -177,9 +174,12 @@ function describeFailure(error: unknown): { code: string; final: boolean } {
   if (!(error instanceof StreamAssemblyError)) return { code: "connection", final: false };
   // A second reply this long costs as much again.
   if (error.code === "too_large") return { code: error.code, final: true };
-  const { code, type } = (error.providerError ?? {}) as { code?: unknown; type?: unknown };
-  if (typeof code === "number") return { code: String(code), final: isFinalStatus(code) };
-  return { code: error.code, final: FINAL_ERROR_TYPES.includes(String(type)) && !RETRIABLE_ERROR_CODES.includes(String(code)) };
+  const { code, type, metadata } = (error.providerError ?? {}) as { code?: unknown; type?: unknown; metadata?: unknown };
+  // A gateway may send a status as the code, with the provider's own error in `metadata`.
+  const named = JSON.stringify([code, metadata]);
+  const badOutput = RETRIABLE_ERROR_CODES.some((retriable) => named.includes(retriable));
+  if (typeof code === "number") return { code: String(code), final: isFinalStatus(code) && !badOutput };
+  return { code: error.code, final: FINAL_ERROR_TYPES.includes(String(type)) && !badOutput };
 }
 
 /** The shape both providers' parsers throw on, with this message. */

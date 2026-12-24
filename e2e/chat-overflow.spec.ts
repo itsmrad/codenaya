@@ -81,7 +81,8 @@ test.describe("chat panel overflow", () => {
       await expect(step.locator("xpath=..")).toHaveCSS("list-style-type", "decimal");
       await expect(page.locator('[data-streamdown="ordered-list"] [data-streamdown="unordered-list"]')).toHaveCSS("list-style-type", "disc");
 
-      // Long chip lists collapse to the first six.
+      // Finished work folds while the run goes; long chip lists collapse to the first six.
+      await liveRun.getByRole("button", { name: /^Read 17 files/ }).click();
       const more = liveRun.getByRole("button", { name: "+11 more" });
       await expect(more).toBeVisible();
       await more.click();

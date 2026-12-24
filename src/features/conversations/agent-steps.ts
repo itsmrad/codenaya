@@ -79,7 +79,7 @@ export const normalizePath = (raw: string) => {
 };
 
 const MAX_TARGETS = 20;
-const MAX_TEXT = 2000;
+export const MAX_STEP_TEXT = 2000;
 const MAX_ERROR = 200;
 
 const strings = (value: unknown): string[] =>
@@ -329,7 +329,7 @@ export const toolResultRecipeIds = (content: unknown): string[] => {
  * at the cut is dropped: Convex can't store one.
  */
 export const clampStepText = (text: string) =>
-  text.trim().slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, "");
+  text.trim().slice(0, MAX_STEP_TEXT).replace(/[\ud800-\udbff]$/, "");
 
 // Raw special tokens and tool-call markup some models leak into text. A start
 // is all of it but its end; partial-text.ts holds back text that ends in one.
@@ -400,6 +400,9 @@ export const STALLED_RUN_MS = 10 * 60_000;
  * the user is still being told to wait for.
  */
 export const LOST_RUN_MS = 2 * STALLED_RUN_MS;
+
+/** Starts the id of the step that keeps the text a stopped or failed run left unfinished. */
+export const PARTIAL_STEP = "partial-";
 
 /** Id of the run's one heartbeat step (#493). The run block doesn't show it. */
 export const TURN_HEARTBEAT_ID = "turn-heartbeat";
@@ -499,7 +502,11 @@ export const withLiveSteps = <M extends { _id: string; steps?: AgentStep[] }>(
   run: { messageId: string; steps: AgentStep[] } | null | undefined,
 ): M => (run?.messageId === message._id ? { ...message, steps: run.steps } : message);
 
-/** Pure response-to-display rows, shared by independently replayed agent functions. */
+/**
+ * Pure response-to-display rows, shared by the main agent and the workers. A
+ * turn with tool calls records its words to the user apart from its reasoning;
+ * a final turn's words are the reply itself, so only its reasoning is recorded.
+ */
 export const stepsFromResponse = (
   result: Pick<AgentResult, "output" | "raw">,
   turn: number,
@@ -509,19 +516,24 @@ export const stepsFromResponse = (
   const calls = result.output.flatMap((m) => m.type === "tool_call" ? m.tools : []);
   let reasoning = "";
   try {
+    // Can echo tool markup, model tokens and document ids.
     const value: unknown = JSON.parse(result.raw ?? "{}")?.choices?.[0]?.message?.reasoning;
     if (typeof value === "string") reasoning = sanitizeAgentText(value);
   } catch { /* Providers without reasoning need no thinking row. */ }
-  if (!calls.length) return reasoning ? [{
-    id: `thinking-final-${turn}`, kind: "thinking", text: clampStepText(reasoning), status: "done", startedAt: now,
-  }] : [];
-  const thought = clampStepText([
-    ...result.output.map((m) => m.type === "text" && m.role === "assistant"
-      ? typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("") : ""),
-    reasoning,
-  ].filter(Boolean).join("\n\n"));
+  const thinking = { kind: "thinking" as const, status: "done" as const, startedAt: now };
+  if (!calls.length) return reasoning ? [{ ...thinking, id: `thinking-final-${turn}`, text: clampStepText(reasoning) }] : [];
+  // Cleaned like the reply, whose suggestions block is never shown.
+  const words = clampStepText(sanitizeAgentText(
+    result.output.map((m) => m.type === "text" && m.role === "assistant"
+      ? typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join("") : "")
+      .filter(Boolean).join("\n\n").split(/<suggestions>/i, 1)[0],
+    pathOf,
+  ));
+  // The two share one step's cap, so a long run's document stays as small as before.
+  const thought = clampStepText(reasoning.slice(0, MAX_STEP_TEXT - words.length));
   return [
-    ...(thought ? [{ id: `thinking-${calls[0].id}`, kind: "thinking" as const, text: thought, status: "done" as const, startedAt: now }] : []),
+    ...(words ? [{ ...thinking, id: `words-${calls[0].id}`, text: words, words: true as const }] : []),
+    ...(thought ? [{ ...thinking, id: `thinking-${calls[0].id}`, text: thought }] : []),
     ...calls.map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
       targets: describeToolCall(call, pathOf), status: "running" as const, startedAt: now })),
   ];

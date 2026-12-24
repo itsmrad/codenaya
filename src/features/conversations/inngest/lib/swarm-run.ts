@@ -14,6 +14,7 @@ import { MAX_SWARM_DEPTH, classifySwarmPrompt } from "../../swarm";
 import { SWARM_SOLO_STEP_ID } from "../../swarm-status";
 import { SWARM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_OPTION_NOTE } from "../constants";
 import { AccessUnconfirmedError, InferenceRefusedError } from "@/features/ai-providers/server/inference-gate";
+import { isRelayFailure } from "@/features/ai-providers/server/model-relay";
 import { redactSecrets } from "@/features/integrations/server/mcp/redact";
 
 import { createDelegateTasksTool } from "../tools/delegate-tasks";
@@ -137,7 +138,7 @@ export const swarmRun = async ({ mode, request, internalKey, messageId, projectI
           fellBack = true;
           const raw = String((error as { message?: unknown } | null)?.message ?? error);
           // Redacted before the cut, so a key is never left half-recognisable.
-          const message = sanitizeAgentText(redactSecrets(raw).text).slice(0, 160);
+          const message = isRelayFailure(error) ? "the model's reply failed" : sanitizeAgentText(redactSecrets(raw).text).slice(0, 160);
           await recordSolo(`delegation failed (${message})`);
           return new AgentResult(agent.name, [], [], new Date());
         }

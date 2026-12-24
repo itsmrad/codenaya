@@ -1,4 +1,3 @@
-import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
@@ -59,16 +58,15 @@ import {
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
-import { forceToolCall, withoutToolCalls, withPromptCache } from '@/features/ai-providers/server/agentkit-model';
+import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
+import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
-import { costUsd, creditsForCost, usageOfResponse } from '@/features/billing/credits';
+import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from '@/features/billing/credits';
 import {
   type AgentStep,
   buildCheckLabel,
   buildPathIndex,
-  clampStepText,
-  describeToolCall,
-  sanitizeAgentText,
+  stepsFromResponse,
   toolResultError,
   toolResultRecipeIds,
   turnHeartbeat,
@@ -156,24 +154,13 @@ interface MessageEvent {
 /** The agent that runs the last step, with tools off. */
 const SUMMARY_AGENT_NAME = "codenaya-summary";
 
-/**
- * The model's reasoning, which AgentKit drops when it parses the response.
- * OpenRouter (and OpenAI-compatible endpoints) return it as `message.reasoning`;
- * other providers leave it out, so this is empty for them.
- */
-const modelReasoning = (raw?: string): string => {
-  try {
-    const reasoning: unknown = JSON.parse(raw ?? "{}")?.choices?.[0]?.message?.reasoning;
-    return typeof reasoning === "string" ? reasoning.trim() : "";
-  } catch {
-    return "";
-  }
-};
+/** The title's usage record: it runs alongside the coding agent, so it never ends that agent's call. */
+const TITLE_USAGE_ID = "record-usage-title";
 
 export const processMessage = inngest.createFunction(
   {
     id: "process-message",
-    middleware: [InferenceGateMiddleware],
+    middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a new message cancels the running one.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
@@ -201,7 +188,7 @@ export const processMessage = inngest.createFunction(
       }
     }
   },
-  async ({ event, step, runId, logger }) => {
+  async ({ event, step, runId, logger, attempt, maxAttempts }) => {
     const {
       messageId,
       conversationId,
@@ -390,6 +377,14 @@ export const processMessage = inngest.createFunction(
     // nothing, and one that failed is caught up by the next (or the final one).
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
     let usageRecords = 0;
+    // Input the prompt cache holds, 0 when the coding model has none.
+    let cachedTokens = 0;
+    // The coding or repair request being made and its model's price, never the title's.
+    let modelRequest: { body: unknown; pricing: ModelPricing | undefined } | undefined;
+    /** For the gate: what a call costs if the user stops it. The user's own key has no price. */
+    const callOf = () => modelRequest?.pricing && {
+      source: runModel.metering.source, before: { ...usage }, ...estimateCall(modelRequest.body, modelRequest.pricing, cachedTokens),
+    };
     const sendUsage = (id: string) => {
       const totals = { ...usage };
       return step.run(id, async () => {
@@ -398,6 +393,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             messageId,
             source: runModel.metering.source,
+            endsCall: id !== TITLE_USAGE_ID,
             ...totals,
           });
         } catch (error) {
@@ -418,7 +414,8 @@ export const processMessage = inngest.createFunction(
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
-      if (id !== "record-usage-title") {
+      if (id !== TITLE_USAGE_ID) {
+        if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
         codingCostUsd += cost;
         codingTokens += tokensToward(tokens);
       }
@@ -874,20 +871,35 @@ export const processMessage = inngest.createFunction(
     // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
     // The base prompt is the same for every run on the same framework, so runs share its cache.
-    const codingModel = withPromptCache(runModel.coding(0.3), basePrompt);
+    const uncachedModel = runModel.coding(0.3);
+    const cachedModel = withPromptCache(uncachedModel, basePrompt);
+    // Outermost, so a relayed call is priced like a direct one.
+    const seen = (model: typeof cachedModel) => withRequestSeen(model, (body) => {
+      // The first call finds the shared start of the prompt cached: the tools, then the base prompt.
+      if (cachedModel !== uncachedModel && usageRecords === 0) cachedTokens = textTokens([body.tools, basePrompt]);
+      modelRequest = { body, pricing: runModel.metering.coding };
+    });
+    const codingModel = seen(cachedModel);
+    // The run's own turns may be streamed, never on a user's key. Title, repair and workers never are.
+    const relayUrl = chatRelayUrl();
+    const relay = relayUrl && runModel.platformProvider
+      ? createRelayTurns({ relayUrl, internalKey, messageId, provider: runModel.platformProvider, attempt, maxAttempts })
+      : undefined;
+    const turnModel = relay ? seen(relay.model(cachedModel)) : codingModel;
 
     // Create the coding agent with file tools
     const agentOptions: Parameters<typeof createAgent>[0] = {
       name: "codenaya",
       description: "An expert AI coding assistant",
       system: systemPrompt,
-      model: codingModel,
+      model: turnModel,
       // Plan mode is enforced here, not just asked for in the prompt.
       tools: planMode
         ? tools.filter((tool) => PLAN_MODE_TOOLS.has(tool.name))
         : tools,
       lifecycle: {
-        onStart: async ({ agent, prompt, history }) => {
+        onStart: async ({ agent, prompt, history, network }) => {
+          relay?.startTurn(network?.state.results.length ?? 0);
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
           await recordSteps("record-turn-start", () => [turnHeartbeat(Date.now())], false);
@@ -939,60 +951,15 @@ export const processMessage = inngest.createFunction(
           const cutOff = hitOutputLimit(result.raw);
           // Inngest's logger skips replays, so each cut-off reply logs once.
           if (cutOff) logger.warn("[agent] reply hit the output limit", { messageId, calls: calls.length });
-          // Raw reasoning can echo tool markup, model tokens and document ids.
-          const reasoning = sanitizeAgentText(modelReasoning(result.raw));
+          const stepsOf = (pathOf?: (fileId: string) => string | undefined) =>
+            stepsFromResponse(result, turn, Date.now(), pathOf);
           if (calls.length === 0) {
             if (cutOff) cutOffNote = true;
-            if (reasoning) {
-              // A run routed back by the build-check gate has two final turns.
-              await recordSteps("record-final-thinking", () => [{
-                id: `thinking-final-${turn}`,
-                kind: "thinking" as const,
-                text: clampStepText(reasoning),
-                status: "done" as const,
-                startedAt: Date.now(),
-              }], false);
-            }
+            // A run routed back by the build-check gate has two final turns.
+            if (stepsOf().length > 0) await recordSteps("record-final-thinking", () => stepsOf(), false);
             return result;
           }
-          // Narration first: it is one line, and must survive the clamp when
-          // the reasoning is long.
-          const thought = clampStepText(
-            [
-              ...result.output.map((m) =>
-                m.type === "text" && m.role === "assistant"
-                  ? typeof m.content === "string"
-                    ? m.content
-                    : m.content.map((c) => c.text).join("")
-                  : "",
-              ),
-              reasoning,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-          );
-          await recordSteps("record-agent-steps", (pathOf) => {
-            const startedAt = Date.now();
-            return [
-              ...(thought
-                ? [{
-                    id: `thinking-${calls[0].id}`,
-                    kind: "thinking" as const,
-                    text: thought,
-                    status: "done" as const,
-                    startedAt,
-                  }]
-                : []),
-              ...calls.map((call) => ({
-                id: call.id,
-                kind: "tool" as const,
-                tool: call.name,
-                targets: describeToolCall(call, pathOf),
-                status: "running" as const,
-                startedAt,
-              })),
-            ];
-          }, true, turn);
+          await recordSteps("record-agent-steps", stepsOf, true, turn);
           // After recording, so the run block still names the files it tried.
           if (cutOff) markCutOffCalls(result.output);
           return result;
@@ -1033,13 +1000,13 @@ export const processMessage = inngest.createFunction(
     const summaryAgent = createAgent({
       ...agentOptions,
       name: SUMMARY_AGENT_NAME,
-      model: withoutToolCalls(codingModel),
+      model: withoutToolCalls(turnModel),
     });
     // Swarm mode's forced turn: the same agent, made to call delegateTasks.
     const delegateAgent = swarm.catchDelegation(refuseUnknownTools(createAgent({
       ...agentOptions,
       name: SWARM_DELEGATE_AGENT_NAME,
-      model: forceToolCall(codingModel, "delegateTasks"),
+      model: forceToolCall(turnModel, "delegateTasks"),
     }), admittedMcpNames));
 
     const network = createNetwork({
@@ -1105,7 +1072,7 @@ export const processMessage = inngest.createFunction(
             request,
             recordUsage: (raw) => {
               titleUsageRecorded = true;
-              return recordUsage(raw, runModel.metering.title, "record-usage-title");
+              return recordUsage(raw, runModel.metering.title, TITLE_USAGE_ID);
             },
             internalKey,
             conversationId,
@@ -1124,9 +1091,8 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      result = await gate.run(() => network.run(
-        starterNote ? `${request}\n\n${starterNote}` : request,
-      ));
+      const runNetwork = () => network.run(starterNote ? `${request}\n\n${starterNote}` : request);
+      result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
       if (error instanceof AccessUnconfirmedError) {
@@ -1142,6 +1108,7 @@ export const processMessage = inngest.createFunction(
         }));
         return { success: false, messageId, conversationId };
       }
+      if (isRelayFailure(error)) throw new NonRetriableError(error.message);
       return await endRunOnKeyRejection(error);
     }
 
@@ -1172,7 +1139,9 @@ export const processMessage = inngest.createFunction(
     // that fails. When the utility model is the run's model, there is no fallback.
     const modelName = (model: typeof codingModel) => ((model.options ?? {}) as { model?: string }).model;
     const utility = repairNeeded ? runModel.title(0.3) : undefined;
-    const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? utility : undefined;
+    const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? withRequestSeen(utility, (body) => {
+      modelRequest = { body, pricing: runModel.metering.title };
+    }) : undefined;
     const repair = repairNeeded && !outOfCredits()
       ? await gate.run(() => repairBuild({
           messageId,
@@ -1192,7 +1161,7 @@ export const processMessage = inngest.createFunction(
           recordSteps: async (build) => {
             await recordSteps("record-repair-steps", build, false);
           },
-        }))
+        }), callOf)
       : null;
 
     await settleRun("record-usage-final");

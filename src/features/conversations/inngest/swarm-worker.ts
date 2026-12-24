@@ -1,4 +1,3 @@
-import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork } from "@inngest/agent-kit";
 import { NonRetriableError } from "inngest";
 
@@ -9,8 +8,8 @@ import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { ModelChoiceError, ProviderKeyError, resolveRunModel } from "@/features/ai-providers/server/resolve-run-model";
 import { InferenceGateMiddleware, createInferenceGate } from "@/features/ai-providers/server/inference-gate";
-import { withoutToolCalls, withPromptCache } from "@/features/ai-providers/server/agentkit-model";
-import { costUsd, creditsForCost, usageOfResponse } from "@/features/billing/credits";
+import { withoutToolCalls, withPromptCache, withRequestSeen } from "@/features/ai-providers/server/agentkit-model";
+import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from "@/features/billing/credits";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
@@ -151,7 +150,7 @@ export const swarmWorker = inngest.createFunction(
         }
         throw error;
       });
-    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, source: runModel.metering.source });
+    const gate = createInferenceGate({ internalKey, projectId, messageId: parentMessageId, agentTaskId, source: runModel.metering.source });
     // Keep the old step ID for replay; admitted workers inherit their parent’s continuation.
     const creditLimit = await step.run("get-worker-credit-limit", () =>
       runCreditLimit(internalKey, projectId, runModel.metering.source));
@@ -192,7 +191,19 @@ export const swarmWorker = inngest.createFunction(
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
     const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE, tree, planOverview,
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
-    const codingModel = withPromptCache(runModel.coding(0.3), sharedSystem);
+    const uncachedModel = runModel.coding(0.3);
+    const cachedModel = withPromptCache(uncachedModel, sharedSystem);
+    // As in processMessage: what a call costs if the user stops it.
+    let requestBody: unknown;
+    let cachedTokens = 0;
+    const codingModel = withRequestSeen(cachedModel, (body) => {
+      if (cachedModel !== uncachedModel && usage.inputTokens === 0) cachedTokens = textTokens([body.tools, sharedSystem]);
+      requestBody = body;
+    });
+    const callOf = () => runModel.metering.coding && {
+      source: runModel.metering.source, modelId: runModel.codingModel.id, model: runModel.codingModel.label,
+      before: { ...usage }, ...estimateCall(requestBody, runModel.metering.coding, cachedTokens),
+    };
     const maxSteps = subOrchestrator ? SUBORCH_MAX_STEPS : WORKER_MAX_STEPS;
     const maxUsd = subOrchestrator ? MAX_SUBORCH_USD : MAX_WORKER_USD;
     const recordUsage = async (raw: string | undefined, id: string) => {
@@ -202,12 +213,13 @@ export const swarmWorker = inngest.createFunction(
       usage.cacheReadTokens += tokens.cacheReadTokens ?? 0;
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       usage.costUsd += runModel.metering.coding ? costUsd(runModel.metering.coding, tokens) : 0;
+      if (cachedTokens > 0 && tokens.inputTokens > 0) cachedTokens = tokens.inputTokens;
       const totals = { ...usage };
       await step.run(id, async () => {
         try {
           await convex.mutation(api.credits.recordRunUsage, {
             internalKey, messageId: parentMessageId, agentTaskId, source: runModel.metering.source,
-            modelId: runModel.codingModel.id, model: runModel.codingModel.label, ...totals,
+            modelId: runModel.codingModel.id, model: runModel.codingModel.label, endsCall: true, ...totals,
           });
         } catch (error) {
           console.error("[credits] failed to record worker usage", error);
@@ -339,7 +351,7 @@ export const swarmWorker = inngest.createFunction(
 
     let result;
     try {
-      result = await gate.run(() => network.run(task.brief));
+      result = await gate.run(() => network.run(task.brief), callOf);
     } catch (error) {
       // Refused mid-task: what it wrote is real and its usage is recorded, so it still reports.
       if (!gate.refusal()) throw error;
@@ -369,7 +381,7 @@ export const swarmWorker = inngest.createFunction(
         }
         if (usage.costUsd >= maxUsd || outOfCredits()) repairBudget.abort();
       },
-    }));
+    }), callOf);
     refused = gate.refusal();
     if (refused) unfinished = true;
     // Stored as done: what it wrote is real; the orchestrator reads the prefix.

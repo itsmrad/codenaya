@@ -51,6 +51,16 @@ for (const theme of ["dark", "light"] as const) {
       expect(await contrastViolations(page)).toEqual([]);
     });
 
+    test("signed-in home page", async ({ page }) => {
+      test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
+      await signIn(page);
+      await page.goto("/");
+      await expect(page.getByTestId("prompt-composer")).toBeVisible();
+      await expect(page.getByText("Get started").or(page.getByText("Start from a template")).first()).toBeAttached();
+
+      expect(await contrastViolations(page)).toEqual([]);
+    });
+
     test("account settings (Clerk profile)", async ({ page }) => {
       test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
       await signIn(page);
@@ -76,8 +86,9 @@ for (const theme of ["dark", "light"] as const) {
           projectId,
           title,
           description: "e2e text contrast showcase seed",
-          techStack: [],
-          designStyle: [],
+          // Tags, so their badges are checked too.
+          techStack: ["react"],
+          designStyle: ["minimal"],
           category: "tool",
         });
 
