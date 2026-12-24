@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import dynamic from "next/dynamic";
 import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -50,6 +51,12 @@ import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
 import { FileMentionMenu, useFileMentionMenu } from "./file-mention-menu";
 import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
+
+// Its own chunk, for the first load budget. The placeholder keeps the row still while it loads.
+const SupervisionPicker = dynamic(() => import("./supervision-picker").then((mod) => mod.SupervisionPicker), {
+  ssr: false,
+  loading: () => <span aria-hidden="true" className={cn(TOOL_BUTTON, "shrink-0")} />,
+});
 
 interface ChatComposerProps {
   projectId: Id<"projects">;
@@ -256,6 +263,7 @@ const ComposerBox = ({
             value={model}
             onValueChange={onModelChange}
           />
+          <SupervisionPicker projectId={projectId} />
           <PromptInputTools className="ml-auto shrink-0 gap-0">
             <ComposerAttachButton />
             {/* Keyed, so moving to another conversation drops words still being heard. */}
