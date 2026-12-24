@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Conversation, ConversationContent } from "@/components/ai-elements/conversation";
+import { Conversation, ConversationContent, type ConversationProps } from "@/components/ai-elements/conversation";
 
 import type { ChatMessage } from "../hooks/use-conversations";
 import { TranscriptTools } from "./transcript-tools";
@@ -40,7 +40,7 @@ const render = (conversationId = "c1") =>
       createElement(
         Conversation,
         // At once instead of over half a second.
-        { initial: "instant", resize: "instant" },
+        { initial: "instant", resize: "instant" } as ConversationProps,
         createElement(
           ConversationContent,
           null,
