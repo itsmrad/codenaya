@@ -228,6 +228,15 @@ describe("fileUploads.saveUploadedFile", () => {
     expect(await t.run((ctx) => ctx.db.get("files", png.fileId))).toMatchObject({ storageId: pngId });
   });
 
+  test("keeps a leading byte-order mark, as an import does", async () => {
+    const { t, alice, projectId, store } = await setup();
+    const saved = await save(alice, { projectId, name: "bom.csv", storageId: await store("\ufeffa,b") });
+    if (saved.status !== "saved") throw new Error("expected saved");
+    const row = await t.run((ctx) =>
+      ctx.db.query("fileContents").withIndex("by_file", (q) => q.eq("fileId", saved.fileId)).unique());
+    expect(row?.content).toBe("\ufeffa,b");
+  });
+
   test("refuses a deleted or archived project", async () => {
     const { t, alice, projectId, store } = await setup();
     const storageId = await store("x");
