@@ -102,6 +102,16 @@ describe("pending prompt", () => {
     expect(create).toHaveBeenLastCalledWith({ prompt: "A blog", mode: "plan", framework });
   });
 
+  it("keeps the picked style with the draft, and drops a name no picture has", async () => {
+    savePendingPrompt("A blog", undefined, undefined, "arcade");
+    const create = vi.fn().mockResolvedValue(false);
+    await resumePendingPrompt(create);
+    expect(create).toHaveBeenLastCalledWith({ prompt: "A blog", designKit: "arcade" });
+    localStorage.setItem(PENDING_PROMPT_KEY, JSON.stringify({ value: "A blog", savedAt: Date.now(), designKit: "toString" }));
+    await resumePendingPrompt(create);
+    expect(create).toHaveBeenLastCalledWith({ prompt: "A blog" });
+  });
+
   it("ignores an invalid saved framework", async () => {
     localStorage.setItem(PENDING_PROMPT_KEY, JSON.stringify({ prompt: "A blog", framework: "unknown" }));
     const create = vi.fn().mockResolvedValue(true);
