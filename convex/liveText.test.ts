@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { LOST_RUN_MS } from "../src/features/conversations/agent-steps";
+import { LOST_RUN_MS, STALLED_RUN_MS, lastRunActivity, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { MAX_LIVE_TEXT } from "./liveText";
@@ -32,12 +32,13 @@ const setup = async (status: Doc<"messages">["status"] = "processing") => {
       t.mutation(internal.liveText.write, { messageId, turn: 1, attempt: 0, start: 0, text, ...fields }),
     rows: () => t.run((ctx) => ctx.db.query("runText").collect()),
     message: () => t.run((ctx) => ctx.db.get("messages", messageId)),
-    live: () => t.withIdentity({ subject: "user_alice" }).query(api.liveText.get, { projectId }),
+    live: () => t.withIdentity({ subject: "user_alice" }).query(api.liveText.get, { projectId, messageId }),
+    beat: (turn = 1, attempt = 0) => t.mutation(internal.liveText.heartbeat, { messageId, turn, attempt }),
     end: (content: string, fields: object = {}) =>
       t.mutation(api.system.updateMessageContent, { ...key, messageId, content, ...fields }),
     stop: () => t.mutation(api.system.updateMessageStatus, { ...key, messageId, status: "cancelled" }),
-    record: (steps: NonNullable<Doc<"messages">["steps"]>) =>
-      t.mutation(api.system.upsertMessageSteps, { ...key, messageId, steps }),
+    record: (steps: NonNullable<Doc<"messages">["steps"]>, endedTurn?: number) =>
+      t.mutation(api.system.upsertMessageSteps, { ...key, messageId, steps, endedTurn }),
   };
 };
 
@@ -79,6 +80,9 @@ describe("writing the live text", () => {
     await write("One. Two.");
     expect(await write("Two. Three.", { start: 5 })).toBe("continue");
     expect(await rows()).toMatchObject([{ start: 5, text: "Two. Three." }]);
+    // A full window moves on without getting longer.
+    expect(await write("Three. Four", { start: 10 })).toBe("continue");
+    expect(await rows()).toMatchObject([{ start: 10, text: "Three. Four" }]);
   });
 
   test.each([
@@ -133,12 +137,33 @@ describe("reading the live text", () => {
     expect(await live()).toBeNull();
   });
 
+  test("each of two running replies has its own, and only in its own project", async () => {
+    const { t, alice, conversationId, projectId, messageId, write } = await setup();
+    const [other, foreign] = await t.run(async (ctx) => {
+      const reply = { conversationId, role: "assistant" as const, content: "", status: "processing" as const };
+      const bobs = await ctx.db.insert("projects", { name: "Bob's", ownerId: "user_bob", updatedAt: 1 });
+      return [
+        await ctx.db.insert("messages", { ...reply, projectId }),
+        await ctx.db.insert("messages", { ...reply, projectId: bobs }),
+      ];
+    });
+    const get = (id: typeof messageId) => alice.query(api.liveText.get, { projectId, messageId: id });
+    await write("First");
+    expect(await get(other)).toBeNull();
+    for (const id of [other, foreign]) {
+      await t.mutation(internal.liveText.write, { messageId: id, turn: 1, attempt: 0, start: 0, text: "Second" });
+    }
+    expect(await get(messageId)).toMatchObject({ messageId, text: "First" });
+    expect(await get(other)).toMatchObject({ messageId: other, text: "Second" });
+    expect(await get(foreign)).toBeNull();
+  });
+
   test("another user and a signed-out one are refused, with and without text", async () => {
-    const { t, bob, projectId, write } = await setup();
+    const { t, bob, projectId, messageId, write } = await setup();
     for (const text of [undefined, "Private"]) {
       if (text) await write(text);
-      await expect(bob.query(api.liveText.get, { projectId })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
-      await expect(t.query(api.liveText.get, { projectId })).rejects.toThrow();
+      await expect(bob.query(api.liveText.get, { projectId, messageId })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+      await expect(t.query(api.liveText.get, { projectId, messageId })).rejects.toThrow();
     }
   });
 
@@ -217,32 +242,70 @@ describe("the ending", () => {
     expect(await s.rows()).toEqual([]);
   });
 
-  test("a turn already recorded with its tool calls isn't kept again", async () => {
+  test("text next to markup in a very long reply is not worth the time to clean", async () => {
     const s = await setup();
-    await s.write("I will read the page.");
-    at(2_000);
-    const call = { ...read, status: "running" as const, startedAt: START + 2_000, endedAt: undefined };
-    await s.record([{ id: "thinking-read", kind: "thinking", text: "I will read the page.", status: "done", startedAt: START + 2_000 }, call]);
-    at(3_000);
-    await s.stop();
-    expect((await s.message())?.steps?.map(({ id }) => id)).toEqual(["thinking-read", "read"]);
+    await s.write("It has a form.");
+    vi.useRealTimers();
+    const startedAt = Date.now();
+    await s.end("<think ".repeat(20_000), { outcome: "error" });
+    expect(Date.now() - startedAt).toBeLessThan(500);
+    expect((await s.message())?.steps).toMatchObject([partial("It has a form.")]);
   });
 
-  test("the next turn's text is kept, also when an earlier turn began the same way", async () => {
+  /** What a run records once a turn with tool calls is over. Some providers use the same call ids in every turn. */
+  const recorded = (text: string, startedAt: number, id = "call_0") => [
+    { id: `thinking-${id}`, kind: "thinking" as const, text, status: "done" as const, startedAt },
+    { ...read, id, startedAt, endedAt: undefined, status: "running" as const },
+  ];
+
+  test.each([
+    { name: "on time", clock: 0 },
+    { name: "ahead", clock: 60 * 60_000 },
+    { name: "behind", clock: -60 * 60_000 },
+  ])("with the job's clock $name, a recorded turn isn't kept again and the next one is", async ({ clock }) => {
+    const s = await setup();
+    for (const turn of [1, 2]) {
+      await s.write("Next, the page.", { turn });
+      at(turn * 1_000);
+      await s.record(recorded("Next, the page.", START + turn * 1_000 + clock), turn);
+      expect(await s.live()).toMatchObject({ start: 0, text: "" });
+    }
+    const stopped = await setup();
+    await stopped.record(recorded("Next, the page.", START + clock), 1);
+    await stopped.write("Next, the", { turn: 2 });
+    await stopped.stop();
+    expect((await stopped.message())?.steps?.at(-1)).toMatchObject(partial("Next, the", 2));
+
+    await s.stop();
+    expect((await s.message())?.steps?.map(({ id }) => id)).toEqual(["thinking-call_0", "call_0"]);
+  });
+
+  test.each([
+    { name: "first", before: [] },
+    { name: "last", before: ["I will"] },
+  ])("a turn's $name write that lands after its record is refused", async ({ before }) => {
+    const s = await setup();
+    for (const text of before) await s.write(text);
+    await s.record(recorded("I will read the page.", START), 1);
+    for (const attempt of [0, 1]) expect(await s.write("I will read the page.", { attempt })).toBe("stop");
+    await s.stop();
+    expect((await s.message())?.steps?.map(({ id }) => id)).toEqual(["thinking-call_0", "call_0"]);
+  });
+
+  test("a repeated or late record of a turn leaves the next turn's text alone", async () => {
     const s = await setup();
     await s.write("Next, the page.");
-    at(2_000);
-    await s.record([
-      { id: "thinking-read", kind: "thinking", text: "Next, the page.", status: "done", startedAt: START + 2_000 },
-      { ...read, startedAt: START + 2_000, endedAt: START + 3_000 },
-    ]);
-    at(4_000);
+    const steps = recorded("Next, the page.", START);
+    await s.record(steps, 1);
+    await s.record(steps, 1);
     await s.write("Next, the", { turn: 2 });
+    await s.record(steps, 1);
     // Neither a repair's own steps nor reasoning record the turn's text.
     await s.record([
-      { id: "thinking-final-2", kind: "thinking", text: "Hm", status: "done", startedAt: START + 5_000 },
-      { id: "repair-1:check", kind: "tool", tool: "checkBuild", status: "done", startedAt: START + 5_000 },
+      { id: "thinking-final-2", kind: "thinking", text: "Hm", status: "done", startedAt: START },
+      { id: "repair-1:check", kind: "tool", tool: "checkBuild", status: "done", startedAt: START },
     ]);
+    expect(await s.live()).toMatchObject({ turn: 2, attempt: 0, text: "Next, the" });
     await s.stop();
     expect((await s.message())?.steps?.at(-1)).toMatchObject(partial("Next, the", 2));
   });
@@ -271,5 +334,36 @@ describe("the ending", () => {
     await s.stop();
     expect(await s.message()).not.toHaveProperty("steps");
     expect(await s.rows()).toEqual([]);
+  });
+});
+
+describe("the heartbeat", () => {
+  test("keeps a turn that sends no text from reading as stalled or lost, also for old clients", async () => {
+    const s = await setup();
+    const start = Math.floor((await s.message())!._creationTime);
+    for (let now = start; now < start + LOST_RUN_MS + 60_000; now += 3 * 60_000) {
+      vi.setSystemTime(now);
+      expect(await s.beat()).toBe("continue");
+      await s.t.mutation(internal.maintenance.failLostMessageRuns, {});
+      const message = (await s.message())!;
+      expect(message.status).toBe("processing");
+      expect(now - lastRunActivity(message._creationTime, message.steps ?? [])).toBeLessThan(STALLED_RUN_MS);
+      expect(await s.t.run((ctx) => ctx.db.query("runLive").collect())).toMatchObject([
+        { heartbeatAt: now, steps: [{ ...turnHeartbeat(start), endedAt: now }] },
+      ]);
+    }
+  });
+
+  test("stops, and records nothing, once the reply ended or a newer attempt or turn began", async () => {
+    const s = await setup();
+    await s.write("", { turn: 2, attempt: 1 });
+    expect(await s.beat(1, 1)).toBe("stop");
+    expect(await s.beat(2, 0)).toBe("stop");
+    expect(await s.t.run((ctx) => ctx.db.query("runLive").collect())).toEqual([]);
+    expect(await s.beat(2, 1)).toBe("continue");
+    await s.stop();
+    const ended = await s.message();
+    expect(await s.beat(2, 1)).toBe("stop");
+    expect(await s.message()).toEqual(ended);
   });
 });

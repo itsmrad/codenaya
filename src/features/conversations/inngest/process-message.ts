@@ -767,6 +767,7 @@ export const processMessage = inngest.createFunction(
       id: string,
       build: (pathOf: (fileId: string) => string | undefined) => AgentStep[],
       withPaths: boolean,
+      endedTurn?: number,
     ) =>
       step.run(id, async () => {
         try {
@@ -782,6 +783,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             messageId,
             steps: build(pathOf),
+            ...(endedTurn === undefined ? {} : { endedTurn }),
           });
         } catch (error) {
           console.error("[agent-steps] failed to record steps", error);
@@ -933,6 +935,7 @@ export const processMessage = inngest.createFunction(
           const calls = result.output.flatMap((m) =>
             m.type === "tool_call" ? m.tools : [],
           );
+          const turn = network?.state.results.length ?? 0;
           const cutOff = hitOutputLimit(result.raw);
           // Inngest's logger skips replays, so each cut-off reply logs once.
           if (cutOff) logger.warn("[agent] reply hit the output limit", { messageId, calls: calls.length });
@@ -942,7 +945,6 @@ export const processMessage = inngest.createFunction(
             if (cutOff) cutOffNote = true;
             if (reasoning) {
               // A run routed back by the build-check gate has two final turns.
-              const turn = network?.state.results.length ?? 0;
               await recordSteps("record-final-thinking", () => [{
                 id: `thinking-final-${turn}`,
                 kind: "thinking" as const,
@@ -990,7 +992,7 @@ export const processMessage = inngest.createFunction(
                 startedAt,
               })),
             ];
-          }, true);
+          }, true, turn);
           // After recording, so the run block still names the files it tried.
           if (cutOff) markCutOffCalls(result.output);
           return result;

@@ -22,7 +22,7 @@ import { endRun } from "./runEndings";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps, readRun } from "./messageSteps";
+import { endLiveTurn, recordProgress } from "./messageSteps";
 import {
   deleteRows,
   getUnclaimedStorage,
@@ -66,12 +66,7 @@ import {
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
-import {
-  STALLED_RUN_MS,
-  lastRunActivity,
-  lockedPathMessage,
-  turnHeartbeat,
-} from "../src/features/conversations/agent-steps";
+import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -201,6 +196,8 @@ export const upsertMessageSteps = mutation({
     internalKey: v.string(),
     messageId: v.id("messages"),
     steps: v.array(messageStepValidator),
+    /** The model turn whose text these steps hold; its live text goes. */
+    endedTurn: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -211,26 +208,8 @@ export const upsertMessageSteps = mutation({
       return null;
     }
 
-    const { live, steps } = await readRun(ctx, message);
-    const now = Date.now();
-    const progress = {
-      steps: mergeMessageSteps(steps ?? [], args.steps),
-      heartbeatAt: now,
-    };
-    if (live) {
-      await ctx.db.patch("runLive", live._id, progress);
-    } else {
-      await ctx.db.insert("runLive", { messageId: message._id, projectId: message.projectId, ...progress });
-    }
-    // For clients from before `runLive` (open tabs, installed phone apps): they
-    // read only the message, and would call a long run stalled and let a send
-    // cancel it. Remove once they are gone.
-    const saved = message.steps ?? [];
-    if (now - lastRunActivity(message._creationTime, saved) > STALLED_RUN_MS / 3) {
-      await ctx.db.patch("messages", message._id, {
-        steps: mergeMessageSteps(saved, [turnHeartbeat(now)]),
-      });
-    }
+    await recordProgress(ctx, message, args.steps);
+    if (args.endedTurn !== undefined) await endLiveTurn(ctx, message, args.endedTurn);
     return null;
   },
 });
