@@ -6,7 +6,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LabelStrip, TileRow, monoLabel } from "@/components/grid";
-import { ChevronRight, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
+import { ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
 import { UserAvatar, useDisplayName } from "@/components/user-avatar";
 import { api } from "@/lib/api";
 import { font, useColors } from "@/lib/theme";
@@ -17,7 +17,10 @@ type Item = { href: Href; label: string; detail: string; icon: LucideIcon };
 const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: "Account",
-    items: [{ href: "/settings/account", label: "Account", detail: "Profile, connected accounts, sign out", icon: User }],
+    items: [
+      { href: "/settings/account", label: "Account", detail: "Profile, connected accounts, sign out", icon: User },
+      { href: "/settings/credits", label: "Your credits", detail: "Balance and when they renew", icon: CreditCard },
+    ],
   },
   {
     title: "Agent",
