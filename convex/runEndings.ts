@@ -133,7 +133,8 @@ export async function endRun(
   for (const question of questions) await ctx.db.delete("runQuestions", question._id);
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
-  await answerChatApp(ctx, message, outcome);
+  // The run the command started is still going beside this answer.
+  if (!message.aside) await answerChatApp(ctx, message, outcome);
   // Not for a cancelled run, whose owner knows it ended, a bot's run that found nothing unless a pipeline waits
   // for its owner, an answer while the run goes on, or a goal's round that another follows.
   if (outcome !== "cancelled" && (!quiet || botRun?.pipelineRunId) && !message.aside && !goalGoesOn) {
