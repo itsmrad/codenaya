@@ -331,7 +331,10 @@ export const ConversationSidebar = ({
       if (!inPanel) return;
       const press = pressEscape(event);
       if (press === "confirm") {
-        toast("Press Esc again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
+        // Phones have no Esc key, and the toast covers the bottom tabs.
+        if (window.innerWidth >= 768) {
+          toast("Press Esc again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
+        }
       } else if (press === "stop") {
         toast.dismiss(ESC_TOAST_ID);
         void handleCancel("esc");

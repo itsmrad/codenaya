@@ -74,7 +74,7 @@ const QuestionCard = ({ question, now }: { question: WaitingQuestion; now: numbe
               type="button"
               size="sm"
               variant="outline"
-              className="h-auto min-h-8 max-w-full whitespace-normal text-left wrap-anywhere"
+              className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left wrap-anywhere"
               disabled={isBusy}
               onClick={() => void send({ optionId: id })}
             >
