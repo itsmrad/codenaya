@@ -31,11 +31,10 @@ import { isComposerPlanKey } from "@/lib/shortcuts";
 /**
  * Types the examples out one after another, the first one already written. Callers pause it while
  * the box is focused or has text, and when the user prefers reduced motion.
- * It also rests while the box is off screen: every letter renders the composer.
+ * It also rests while the box is off screen or the tab is hidden. The letters go straight into the
+ * box, whose `placeholder` prop stays the first example: as state, each would render the composer.
  */
 const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElement | null>) => {
-  const [text, setText] = useState(PROMPT_EXAMPLES[0]);
-
   useEffect(() => {
     if (!enabled) return;
     let idea = 0;
@@ -45,26 +44,25 @@ const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElemen
     const watch = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
     if (box.current) watch.observe(box.current);
     const id = window.setInterval(() => {
-      if (!onScreen) return;
+      if (!onScreen || document.hidden || !box.current) return;
       const target = PROMPT_EXAMPLES[idea];
       if (length < target.length) {
         length += 1;
       } else if (pause < 25) {
         pause += 1;
+        return;
       } else {
         idea = (idea + 1) % PROMPT_EXAMPLES.length;
         length = 0;
         pause = 0;
       }
-      setText(PROMPT_EXAMPLES[idea].slice(0, length));
+      box.current.placeholder = PROMPT_EXAMPLES[idea].slice(0, length);
     }, 60);
     return () => {
       window.clearInterval(id);
       watch.disconnect();
     };
   }, [enabled, box]);
-
-  return text;
 };
 
 /** Signed-in credit notice under the dashboard composer; skipped when logged out or on BYOK (#643). */
@@ -153,7 +151,7 @@ export const PromptComposer = ({
   const enhancer = useEnhancePrompt(input, setInput);
   const isBusy = isSubmitting || enhancer.isEnhancing;
   const reduceMotion = useReducedMotion();
-  const typed = useTypedPlaceholder(!placeholder && !reduceMotion && !input && !isFocused, textareaRef);
+  useTypedPlaceholder(!placeholder && !reduceMotion && !input && !isFocused, textareaRef);
   const [chosenMode, setMode] = useState<ComposerMode>(initialMode);
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build, as in the chat.
@@ -180,7 +178,7 @@ export const PromptComposer = ({
             <PromptInputTextarea
               ref={textareaRef}
               aria-label="Describe what you want to build"
-              placeholder={placeholder ?? typed}
+              placeholder={placeholder ?? PROMPT_EXAMPLES[0]}
               className="min-h-18 py-2 pr-10 pl-2.5 text-base/6 placeholder:text-muted-foreground md:text-base/6 @[600px]:min-h-36"
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(event) => {
