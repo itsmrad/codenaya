@@ -47,6 +47,7 @@ import { NeedsYouList } from "@/components/needs-you-list";
 import { Sheet, SheetRow } from "@/components/sheet";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAgentModel } from "@/lib/agent-model";
+import { messagePreview } from "@/lib/attached-files";
 import { api } from "@/lib/api";
 import { chatDraftKey } from "@/lib/chat-drafts";
 import { lastReplyId, retryRequest } from "@/lib/chat-reply";
@@ -400,7 +401,7 @@ export default function ProjectChat() {
           {queued?.filter((message) => !message.goal).map((message) => (
             <View key={message._id} style={[styles.queued, { borderColor: c.border }]}>
               <Text style={[styles.queuedText, { color: c.foreground }]} numberOfLines={1}>
-                {message.content || "Images"}
+                {messagePreview(message.content) || "Images"}
               </Text>
               <Text style={[styles.queuedState, { color: c.mutedForeground }]}>
                 {message.paused ? `Paused. ${message.paused} Send or remove it on the web.` : message.steer

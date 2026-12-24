@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
 import { type ReactNode, useEffect, useState } from "react";
-import { type ImageStyle, Pressable, StyleSheet, Text, type TextStyle, View, useColorScheme } from "react-native";
+import { type ImageStyle, Pressable, ScrollView, StyleSheet, Text, type TextStyle, View, useColorScheme } from "react-native";
 import { Renderer, useMarkdown } from "react-native-marked";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 
@@ -10,6 +10,7 @@ import { AgentRun } from "@/components/agent-run";
 import { monoLabel } from "@/components/grid";
 import { BookOpen, Check, Copy, Hammer, ListChecks, RotateCcw, Undo2 } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { splitAttachedFiles } from "@/lib/attached-files";
 import { canBuildPlan } from "@/lib/chat-reply";
 import { timeAgo } from "@/lib/format";
 import { fadeUp } from "@/lib/motion";
@@ -39,9 +40,10 @@ export function UserMessage({
   const { names, rest } = splitSlashSkills(content);
   const skills = names.filter((name) => skillNames?.has(name));
   // Tokens that name no enabled skill stay in the text as typed.
-  const text = skills.length
-    ? names.filter((name) => !skillNames?.has(name)).map((name) => `/${name} `).join("") + rest
-    : content;
+  // Attached files stand by their names, their text folded, as on the web.
+  const { files, text } = splitAttachedFiles(
+    skills.length ? names.filter((name) => !skillNames?.has(name)).map((name) => `/${name} `).join("") + rest : content,
+  );
 
   return (
     <Animated.View entering={animate ? fadeUp() : undefined} style={styles.user}>
@@ -53,6 +55,9 @@ export function UserMessage({
           ))}
         </View>
       )}
+      {files.map((file, index) => (
+        <AttachedFile key={index} {...file} />
+      ))}
       {(text.trim() || skills.length > 0) && (
         <View style={[styles.bubble, { backgroundColor: c.card, borderColor: c.border }]}>
           {skills.length > 0 && (
@@ -69,6 +74,31 @@ export function UserMessage({
         </View>
       )}
     </Animated.View>
+  );
+}
+
+function AttachedFile({ name, text }: { name: string; text: string }) {
+  const c = useColors();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={[styles.file, { backgroundColor: c.muted, borderColor: c.border }]}>
+      <Pressable
+        onPress={() => setOpen((value) => !value)}
+        accessibilityRole="button"
+        accessibilityLabel={`Attached file ${name}`}
+        accessibilityState={{ expanded: open }}
+        style={styles.fileName}
+      >
+        <Text style={[styles.skillText, { color: c.mutedForeground }]} numberOfLines={1} ellipsizeMode="middle">
+          {name} {open ? "▾" : "▸"}
+        </Text>
+      </Pressable>
+      {open && (
+        <ScrollView nestedScrollEnabled style={[styles.fileBody, { borderColor: c.border }]}>
+          <Text selectable style={[styles.fileText, { color: c.foreground }]}>{text}</Text>
+        </ScrollView>
+      )}
+    </View>
   );
 }
 
@@ -273,6 +303,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   skillText: { fontSize: 12, fontFamily: font.medium },
+  file: { maxWidth: "88%", borderWidth: 1, borderRadius: 6 },
+  fileName: { minHeight: 40, justifyContent: "center", paddingHorizontal: 10 },
+  fileBody: { maxHeight: 280, borderTopWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
+  fileText: { fontSize: 12, lineHeight: 18, fontFamily: font.mono },
   userText: { fontSize: 15, lineHeight: 23, fontFamily: font.regular },
   assistant: { gap: 12 },
   meta: { flexDirection: "row", alignItems: "center", gap: 8 },
