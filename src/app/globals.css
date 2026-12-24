@@ -543,23 +543,6 @@ html.lenis, html.lenis body {
   }
 }
 
-/* Generated project covers (ProjectCover): a two-hue gradient picked from the
-   project id, light or deep to match the theme. */
-.project-cover {
-  --cover-accent: oklch(0.62 0.17 var(--cover-h));
-  background:
-    radial-gradient(at 15% 10%, oklch(0.92 0.025 var(--cover-h)) 0, transparent 60%),
-    radial-gradient(at 90% 95%, oklch(0.91 0.025 var(--cover-h2)) 0, transparent 55%),
-    oklch(0.96 0.008 var(--cover-h));
-}
-.dark .project-cover {
-  --cover-accent: oklch(0.7 0.15 var(--cover-h));
-  background:
-    radial-gradient(at 15% 10%, oklch(0.3 0.03 var(--cover-h)) 0, transparent 60%),
-    radial-gradient(at 90% 95%, oklch(0.28 0.03 var(--cover-h2)) 0, transparent 55%),
-    oklch(0.2 0.008 var(--cover-h));
-}
-
 /* ─── Finishing touches ─── */
 
 /* A faint light that follows the cursor across a grid cell (SpotlightTracker). */

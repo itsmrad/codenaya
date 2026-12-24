@@ -22,7 +22,7 @@ export const liveWindow = (text: string) => {
 /**
  * Sends the text of a reply being written to its live row, cleaned for the chat. The first write is
  * empty, which clears what an earlier attempt left. One write is in flight at a time, and a failed
- * one never fails the reply: the next carries its text. `onStop` runs once nobody reads the text.
+ * one never fails the reply: the next carries its text, and the empty one is sent again. `onStop` runs once nobody reads the text.
  *
  * The text is cleaned without file paths, as the check that keeps it from being shown twice
  * does (`partialTextStep` in convex/runEndings.ts).
@@ -32,8 +32,8 @@ export function createLiveTextWriter(
   onStop: () => void,
 ) {
   let latest = "";
-  /** Length of the cleaned text the row holds. */
-  let written = 0;
+  /** Length of the cleaned text the row holds, below 0 until the first write went through. */
+  let written = -1;
   let checkedAt = Date.now();
   let stopped = false;
   let inFlight: Promise<void> | undefined;
@@ -47,7 +47,9 @@ export function createLiveTextWriter(
         stopped = true;
         onStop();
       },
-      () => {},
+      () => {
+        if (written < 0 && !stopped) waitForIdle();
+      },
     ).finally(() => {
       inFlight = undefined;
     });
