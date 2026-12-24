@@ -161,6 +161,7 @@ export const Bots = () => {
         target={editing}
         onClose={() => setEditing(null)}
         projects={projects}
+        bots={bots}
         defaultModel={defaultModel}
       />
     </>

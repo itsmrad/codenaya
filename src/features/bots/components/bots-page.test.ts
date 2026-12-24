@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/user-menu";
@@ -420,7 +420,9 @@ test("switching a schedule on says what it costs and saves it apart from the bot
   await flipSchedule();
   expect(text()).toContain("spends your credits with nobody watching");
   expect(text()).toContain("each run ends at about 5 credits; it runs at most 20 times a UTC day");
-  expect(text()).toContain("switches off after 3 starts in a row");
+  expect(text()).toContain(
+    "switches off after 3 scheduled runs in a row that fail or reach a limit. Runs you stop and skipped times don't count.",
+  );
   expect(text()).toContain("Next start:");
   await press("Save changes");
   expect(harness.setSchedule).toHaveBeenCalledWith({
@@ -468,4 +470,70 @@ test("when only the schedule fails to save, the owner is told and saving again m
   expect(harness.update).not.toHaveBeenCalled();
   expect(harness.setSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ botId: "new-bot", on: true }));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+const scheduleSwitch = () => document.getElementById("bot-schedule")?.getAttribute("aria-checked");
+const offReason = "3 scheduled runs in a row didn't finish.";
+const openThenSwitchedOff = async () => {
+  harness.bots = [scheduled()];
+  await draw();
+  await press("Edit Tidy");
+  await type("bot-name", "Tidier");
+  await type("schedule-time", "10:00");
+  harness.bots = [scheduled({ nextRunAt: undefined, offReason })];
+  await draw();
+};
+
+test("a schedule that switches itself off while the editor is open is not switched on by saving", async () => {
+  await openThenSwitchedOff();
+  expect(scheduleSwitch()).toBe("false");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(`switched itself off: ${offReason}`);
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", name: "Tidier" });
+  expect(harness.setSchedule).not.toHaveBeenCalled();
+});
+
+test("switching it on again after seeing that keeps the owner's new time", async () => {
+  await openThenSwitchedOff();
+  await flipSchedule();
+  await press("Save changes");
+  expect(harness.setSchedule).toHaveBeenCalledWith({
+    botId: "b1",
+    on: true,
+    schedule: { every: "day", time: "10:00", timeZone: "Asia/Kolkata" },
+  });
+});
+
+test("a schedule switched on elsewhere comes into the open editor with its own times", async () => {
+  harness.bots = [scheduled({ nextRunAt: undefined })];
+  await draw();
+  await press("Edit Tidy");
+  harness.bots = [scheduled({ time: "18:00" })];
+  await draw();
+  expect(scheduleSwitch()).toBe("true");
+  expect((document.getElementById("schedule-time") as HTMLInputElement).value).toBe("18:00");
+  await type("bot-name", "Tidier");
+  await press("Save changes");
+  expect(harness.setSchedule).not.toHaveBeenCalled();
+});
+
+test("the next start preview counts from the last change of the schedule, not from opening", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 25, 7, 0));
+  onTestFinished(() => clock.mockRestore());
+  harness.bots = [scheduled({ timeZone: "UTC", time: "07:15", nextRunAt: undefined })];
+  await draw();
+  await press("Edit Tidy");
+  await flipSchedule();
+  expect(text()).toMatch(/Next start: Fri,? 25 Dec,? 07:15/);
+  clock.mockReturnValue(Date.UTC(2026, 11, 25, 7, 20));
+  await type("schedule-time", "07:16");
+  expect(text()).toMatch(/Next start: Sat,? 26 Dec,? 07:16/);
+});
+
+test("UTC can always be picked as the time zone", async () => {
+  harness.bots = [scheduled()];
+  await draw();
+  await press("Edit Tidy");
+  const zones = [...(document.getElementById("schedule-zone") as HTMLSelectElement).options].map((o) => o.value);
+  expect(zones.filter((zone) => zone === "UTC")).toHaveLength(1);
 });

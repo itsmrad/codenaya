@@ -24,7 +24,8 @@ const EVERY = [
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** The scheduler looks every 5 minutes, so finer minutes would promise too much. */
 const MINUTES = Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, "0"));
-const ZONES = Intl.supportedValuesOf("timeZone");
+// The platform's list can leave out UTC, which the daily cap counts in.
+const ZONES = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((zone) => zone !== "UTC")];
 
 /** A due time on the schedule's own clock, wherever the reader is. */
 const formatInZone = (at: number, timeZone: string) =>
@@ -56,11 +57,14 @@ export const ScheduleFields = ({
   creditsPerRun: number;
   offReason?: string;
 }) => {
-  // The preview counts from when the editor opened: a render may not read the clock.
-  const [openedAt] = useState(() => Date.now());
-  const set = (changes: Partial<ScheduleForm>) => onChange({ ...value, ...changes });
+  // The preview counts from the last change here: a render may not read the clock.
+  const [changedAt, setChangedAt] = useState(() => Date.now());
+  const set = (changes: Partial<ScheduleForm>) => {
+    setChangedAt(Date.now());
+    onChange({ ...value, ...changes });
+  };
   const schedule = toSchedule(value);
-  const next = validateSchedule(schedule) === null ? nextRunAt(schedule, openedAt) : null;
+  const next = validateSchedule(schedule) === null ? nextRunAt(schedule, changedAt) : null;
   const limit = ownKey
     ? `about ${MAX_OWN_KEY_TOKENS_PER_RUN.toLocaleString("en-US")} tokens`
     : creditsPerRun > 0 ? `about ${creditsPerRun.toLocaleString("en-US")} credits` : "its credit limit";
@@ -88,8 +92,8 @@ export const ScheduleFields = ({
             </p>
             <p>
               What stops it: each run ends at {limit}; it runs at most {MAX_RUNS_PER_BOT_PER_DAY} times a UTC day,
-              within your daily limit; and the schedule switches off after {MISSES_TO_STOP_SCHEDULE} starts in a row
-              that don&apos;t complete.
+              within your daily limit; and the schedule switches off after {MISSES_TO_STOP_SCHEDULE} scheduled runs in
+              a row that fail or reach a limit. Runs you stop and skipped times don&apos;t count.
             </p>
           </div>
 

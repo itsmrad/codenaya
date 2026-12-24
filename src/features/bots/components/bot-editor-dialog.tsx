@@ -55,6 +55,8 @@ type Projects = { _id: Id<"projects">; name: string }[];
 
 interface EditorProps {
   projects: Projects;
+  /** The bots as the server holds them now; a target is as it was when opened. */
+  bots: BotView[];
   /** What a new bot's model picker starts on. */
   defaultModel: BotForm["model"];
 }
@@ -157,6 +159,7 @@ const toolOptions = (names: string[]) => names.map((value) => ({ value, label: T
 export const BotEditorForm = ({
   target,
   projects,
+  bots,
   defaultModel,
   onDirtyChange,
   onCancel,
@@ -174,7 +177,7 @@ export const BotEditorForm = ({
 
   const [initial] = useState(() => (bot ? formOfBot(bot, markOf(bot.mark)) : emptyForm(BOT_MARKS[0], defaultModel)));
   const [form, setForm] = useState(initial);
-  const [initialSchedule] = useState(() => scheduleFormOf(bot?.schedule));
+  const [initialSchedule, setInitialSchedule] = useState(() => scheduleFormOf(bot?.schedule));
   const [schedule, setSchedule] = useState(initialSchedule);
   // What the server holds. A save that got as far as the bot moves these on, so the next one doesn't make another.
   const [botId, setBotId] = useState(bot?._id);
@@ -183,6 +186,18 @@ export const BotEditorForm = ({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const goneModel = useGoneModel(form.model);
+
+  // The server switches schedules off by itself. Take that in (or a switch-on from elsewhere), so that
+  // saving can't undo what the owner hasn't seen. Their own unsaved schedule fields stay.
+  const liveBot = bots.find((candidate) => candidate._id === botId);
+  if (liveBot && (liveBot.schedule?.nextRunAt !== undefined) !== initialSchedule.on) {
+    const live = scheduleFormOf(liveBot.schedule);
+    const mine = Object.entries(schedule).filter(
+      ([key, value]) => key !== "on" && value !== initialSchedule[key as keyof ScheduleForm],
+    );
+    setInitialSchedule(live);
+    setSchedule({ ...live, ...Object.fromEntries(mine) });
+  }
 
   const report = (nextForm: BotForm, nextSchedule: ScheduleForm) =>
     onDirtyChange(
@@ -388,7 +403,7 @@ export const BotEditorForm = ({
         botEnabled={form.enabled}
         ownKey={form.model.keyId !== undefined}
         creditsPerRun={Number(form.creditsPerRun)}
-        offReason={bot?.schedule?.offReason}
+        offReason={liveBot?.schedule?.offReason}
       />
 
       {error && <FieldError>{error}</FieldError>}
