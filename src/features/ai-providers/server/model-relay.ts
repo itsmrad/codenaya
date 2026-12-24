@@ -114,16 +114,16 @@ export function createRelayTurns({ relayUrl, internalKey, messageId, provider, a
     const call = pending;
     pending = undefined;
     if (!call) return;
+    // First, whichever way this try goes: a Stop must not charge the text of the try before it, whose relay may still write.
+    if (attempt > 0) {
+      await convex.mutation(api.liveText.clear, { internalKey, messageId, turn, attempt }).catch(() =>
+        console.warn("[model-relay] could not clear the last attempt's text", { messageId, turn, attempt }));
+    }
     if (await relayTakes(call)) {
       call.headers[RELAY_CLAIM_HEADER] = await signRelayClaim(
         { messageId, turn, attempt, provider, format: relayFormat(provider) }, internalKey);
       call.url.href = relayUrl;
-      return;
     }
-    if (attempt === 0) return;
-    // The relay may have made the try before this one.
-    await convex.mutation(api.liveText.clear, { internalKey, messageId, turn, attempt }).catch(() =>
-      console.warn("[model-relay] could not clear the last attempt's text", { messageId, turn, attempt }));
   };
 
   return {

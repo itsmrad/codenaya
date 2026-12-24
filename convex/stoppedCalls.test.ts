@@ -3,6 +3,10 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+const convexClient = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn() }));
+vi.mock("@/lib/convex-client", () => ({ convex: convexClient }));
+
+import { ModelRelayMiddleware, createRelayTurns } from "../src/features/ai-providers/server/model-relay";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -96,6 +100,40 @@ describe("a model call that is running at a Stop", () => {
     await start(t, messageId);
     await stop(t, messageId);
 
+    expect(await ledger(t)).toMatchObject([{ outputTokens: 0, credits: 15 }]);
+  });
+
+  test.each([
+    { name: "the relay waits for the provider's headers", refusedEarly: false },
+    { name: "the provider refused the try early", refusedEarly: true },
+  ])("is not charged for the text of a try before it whose relay still writes, while $name", async ({ refusedEarly }) => {
+    const t = setup();
+    convexClient.query.mockImplementation((ref, args) => t.query(ref, args));
+    convexClient.mutation.mockImplementation((ref, args) => t.mutation(ref, args));
+    const messageId = await seedReply(t);
+    await start(t, messageId);
+    await write(t, messageId, { turn: 0, attempt: 0, start: 0, text: "x".repeat(8_000) });
+
+    // Inngest lost the first try's caller and makes the second, as the run does: the gate, then the way.
+    vi.setSystemTime(NOW + 1_000);
+    await start(t, messageId);
+    const relay = createRelayTurns({
+      relayUrl: "https://a.convex.site/model-relay", internalKey: INTERNAL_KEY, messageId, provider: "openai", attempt: 1,
+    });
+    const adapter = { url: "https://api.openai.com/v1/chat/completions", headers: {}, format: "openai-chat" };
+    await relay.run(async () => {
+      (relay.model({} as never).onCall as unknown as (adapter: unknown, body: unknown) => void)(adapter, { messages: [] });
+      await new ModelRelayMiddleware({ client: {} as never })
+        .transformStepInput({ stepInfo: { stepType: "ai.infer", memoized: false } } as never);
+    });
+    expect(String(adapter.url)).toBe("https://a.convex.site/model-relay");
+    const second = await t.mutation(internal.modelRelay.open, { messageId, turn: 0, attempt: 1 });
+    if (!("slotId" in second)) throw new Error(second.refusal);
+    if (refusedEarly) await t.mutation(internal.modelRelay.release, second);
+
+    vi.setSystemTime(NOW + 2_000);
+    expect(await write(t, messageId, { turn: 0, attempt: 0, start: 0, text: "x".repeat(10_000) })).toBe("stop");
+    await stop(t, messageId);
     expect(await ledger(t)).toMatchObject([{ outputTokens: 0, credits: 15 }]);
   });
 
