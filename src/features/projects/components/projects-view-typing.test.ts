@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -20,13 +20,13 @@ vi.mock("@/features/conversations/components/enhance-prompt-button", () => ({ En
 vi.mock("@/features/conversations/hooks/use-enhance-prompt", () => ({ useEnhancePrompt: () => ({ isEnhancing: false }) }));
 vi.mock("@/features/conversations/components/low-credits-notice", () => ({ LowCreditsNotice: () => null }));
 vi.mock("@/features/billing/components/free-limits-note", () => ({ FreeLimitsNote: () => null }));
-vi.mock("@/features/showcase/components/community-rail", () => ({ CommunityRail: () => null }));
-vi.mock("@/features/templates/components/starter-templates", () => ({ StarterTemplates: () => null }));
+vi.mock("@/features/showcase/components/community-rail", () => ({ CommunityRail: () => "[community]" }));
+vi.mock("@/features/templates/components/starter-templates", () => ({ StarterTemplates: () => "[templates]" }));
 vi.mock("@/components/app-navbar", () => ({ DASHBOARD_COLUMN: "" }));
-vi.mock("./first-run-checklist", () => ({ FirstRunChecklist: () => null }));
+vi.mock("./first-run-checklist", () => ({ FirstRunChecklist: () => "[checklist]" }));
 vi.mock("./import-github-dialog", () => ({ ImportGithubDialog: () => null }));
 vi.mock("./new-project-dialog", () => ({ NewProjectDialog: () => null }));
-vi.mock("./projects-grid", () => ({ ProjectsGrid: () => null }));
+vi.mock("./projects-grid", () => ({ ProjectsGrid: ({ aside }: { aside?: ReactNode }) => createElement("div", null, "[projects]", aside) }));
 
 let root: Root;
 let host: HTMLElement;
@@ -64,4 +64,17 @@ it.each([
   expect(host.querySelector("textarea")!.value).toBe("A pottery class page");
   expect(document.activeElement).toBe(host.querySelector("textarea"));
   expect(host.querySelector('[role="radio"][aria-label="Ask / Plan"]')!.getAttribute("aria-checked")).toBe("true");
+});
+
+it("opens on import, templates and community, and brings the setup steps and the search with the first project", async () => {
+  data.projects = [];
+  await render();
+  const order = ["Import from GitHub", "[templates]", "[community]"].map((part) => host.textContent!.indexOf(part));
+  expect(order[0]).toBeGreaterThan(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+  expect(host.textContent).not.toMatch(/\[checklist\]|Find a project/);
+
+  data.projects = [{ _id: "p1" }];
+  await render();
+  expect(host.textContent).toMatch(/Find a project.*\[projects\]\[checklist\]/);
 });

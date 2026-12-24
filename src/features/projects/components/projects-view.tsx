@@ -176,21 +176,14 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       isSubmitting={isSubmitting}
     />
   );
-  const links = (
-    <>
-      <button onClick={() => setImportDialogOpen(true)} className={LINK}>
-        <GitBranch className="size-4" />
-        Import from GitHub
-        <Kbd className="max-lg:hidden">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
-      </button>
-      <button onClick={() => openCommandPalette(true)} className={LINK}>
-        <Search className="size-4" />
-        Find a project
-        <Kbd className="max-lg:hidden">{isMac ? "⌘K" : "Ctrl+K"}</Kbd>
-      </button>
-    </>
+  const importLink = (
+    <button onClick={() => setImportDialogOpen(true)} className={LINK}>
+      <GitBranch className="size-4" />
+      Import from GitHub
+      <Kbd className="max-lg:hidden">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
+    </button>
   );
-  const checklist = <FirstRunChecklist projects={allProjects} onNewProject={() => setNewProjectDialogOpen(true)} />;
+  const checklist = <FirstRunChecklist projects={allProjects} />;
   const templates = (
     <StarterTemplates
       title="Start from a template"
@@ -219,7 +212,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         {/* One section for both layouts, so the composer keeps its text when the projects arrive. */}
         <section
           className={firstRun
-            ? "relative isolate mt-2 mb-12 flex min-h-[480px] flex-col justify-between gap-10 overflow-hidden rounded-2xl p-2 sm:mt-4 sm:p-6 lg:min-h-[520px]"
+            ? "relative isolate mt-2 mb-2.5 flex min-h-[480px] flex-col justify-between gap-10 overflow-hidden rounded-2xl p-2 sm:mt-4 sm:p-6 lg:min-h-[520px]"
             // On the columns of the pictures below: the question over the first, the box over the rest.
             : "grid gap-x-6 pt-5 pb-7 sm:pt-8 lg:grid-cols-3 lg:pt-10 lg:pb-12 xl:grid-cols-4"}
         >
@@ -243,12 +236,20 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
             What will <span className={firstRun ? "block" : "lg:block"}>you build?</span>
           </h2>
           <div className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
-          {!firstRun && <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">{links}</div>}
+          {!firstRun && (
+            <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">
+              {importLink}
+              <button onClick={() => openCommandPalette(true)} className={LINK}>
+                <Search className="size-4" />
+                Find a project
+                <Kbd className="max-lg:hidden">{isMac ? "⌘K" : "Ctrl+K"}</Kbd>
+              </button>
+            </div>
+          )}
         </section>
         {firstRun ? (
           <div className="space-y-12">
-            <div className="flex flex-wrap gap-x-6">{links}</div>
-            {checklist}
+            {importLink}
             {templates}
             <CommunityRail />
           </div>

@@ -29,15 +29,14 @@ const subscribe = (listener: () => void) => {
 
 interface FirstRunChecklistProps {
   projects: Doc<"projects">[] | undefined;
-  onNewProject: () => void;
 }
 
 /**
  * "Get started" on the dashboard: five steps whose state comes from the
- * user's real data. Hidden once every step is done or the user dismisses it.
- * Once the user has a project it starts as one line that expands.
+ * user's real data. Shown from the first project until every step is done or
+ * the user dismisses it. It starts as one line that expands.
  */
-export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistProps) => {
+export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
   const { user } = useUser();
   const userId = user?.id;
   // Null on the server and until Clerk loads, so nothing flashes.
@@ -60,7 +59,7 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
   const skills = useQuery(api.skills.listLibrary, active ? {} : "skip");
   const published = useQuery(api.showcase.getMyPublished, active ? {} : "skip");
 
-  if (!active || !user || !projects || !aiKeys || !skills || !published) return null;
+  if (!active || !user || !projects?.length || !aiKeys || !skills || !published) return null;
 
   const progress = getFirstRunProgress({
     projects,
@@ -73,14 +72,10 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
   const doneCount = Object.values(progress).filter(Boolean).length;
   if (doneCount === Object.keys(progress).length) return null;
 
-  const latestProject = projects[0] ? `/projects/${projects[0]._id}` : null;
-  const steps: { id: FirstRunStep; label: string; href?: string | null; onClick?: () => void }[] = [
-    { id: "createProject", label: "Create your first app", onClick: onNewProject },
-    {
-      id: "openPreview",
-      label: "Open the preview",
-      href: latestProject && `${latestProject}?view=preview`,
-    },
+  const latestProject = `/projects/${projects[0]._id}`;
+  const steps: { id: FirstRunStep; label: string; href: string }[] = [
+    { id: "createProject", label: "Create your first app", href: latestProject },
+    { id: "openPreview", label: "Open the preview", href: `${latestProject}?view=preview` },
     { id: "connectGithub", label: "Connect GitHub", href: ACCOUNT_SETTINGS_URL },
     { id: "addKeyOrSkill", label: "Add an AI key or a skill", href: AI_PROVIDERS_SETTINGS_URL },
     { id: "ship", label: "Publish or export to GitHub", href: latestProject },
@@ -123,12 +118,11 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
       <ol className={cn("mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col", projects.length === 1 && "lg:flex-col")}>
         {steps.map((step) => {
           const done = progress[step.id];
-          const actionable = !done && Boolean(step.onClick || step.href);
           const content = (
             <>
               <Glyph name={done ? "done" : "stopped"} size={15} className={cn("shrink-0", done ? "text-success" : "text-muted-foreground")} />
               <span className={done ? "text-muted-foreground" : "text-foreground"}>{step.label}</span>
-              {actionable && (
+              {!done && (
                 <ChevronRightIcon
                   aria-hidden
                   className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
@@ -136,8 +130,7 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
               )}
             </>
           );
-          const className = "group flex h-11 items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium transition-colors";
-          const interactive = `${className} hover:bg-muted`;
+          const className = "group flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors";
 
           return (
             <li key={step.id} data-done={done}>
@@ -146,16 +139,10 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
                   {content}
                   <span className="sr-only">(done)</span>
                 </div>
-              ) : step.onClick ? (
-                <button onClick={step.onClick} className={interactive}>
-                  {content}
-                </button>
-              ) : step.href ? (
-                <Link href={step.href} className={interactive}>
+              ) : (
+                <Link href={step.href} className={cn(className, "hover:bg-muted")}>
                   {content}
                 </Link>
-              ) : (
-                <div className={className}>{content}</div>
               )}
             </li>
           );
@@ -164,7 +151,7 @@ export const FirstRunChecklist = ({ projects, onNewProject }: FirstRunChecklistP
     </section>
   );
 
-  if (projects.length === 0 || expanded) return list;
+  if (expanded) return list;
   // Beside a lone project on wide screens the steps stand open; otherwise they are one line.
   if (projects.length > 1) return line;
   return (

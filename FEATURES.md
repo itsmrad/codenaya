@@ -320,7 +320,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - E2E: `shortcuts-dialog.spec.ts`, `docs-help.spec.ts`.
 
 **F27. First-run checklist**: Works
-- Steps: dashboard "Get started" steps, one line once there is a project, with five steps (create an app, open the
+- Steps: from the first project on, a dashboard "Get started" line that opens to five steps (create an app, open the
   preview, connect GitHub, add an AI key or a skill, publish or export) → hides when done or
   dismissed.
 - Code: `first-run-checklist.tsx`, `utils/first-run.ts`.
