@@ -47,6 +47,15 @@ export const SCHEDULE_BATCH_SIZE = 50;
  */
 export const SCHEDULE_READ_SIZE = 200;
 
+/** The most an event at a bot's web address may weigh, and how much of its text is kept and shown to the model. */
+export const EVENT_MAX_BYTES = 64 * 1024;
+export const EVENT_BODY_MAX_LENGTH = 16_000;
+/** Per bot. The daily limits bound its runs; this bounds what is stored. */
+export const EVENTS_PER_MINUTE = 10;
+export const EVENTS_KEPT_PER_BOT = 20;
+/** Two events without an id and with the same content are one event this long: senders repeat a call within minutes. */
+export const SAME_EVENT_MS = 10 * 60_000;
+
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 export const HANDOFF_BRIEF_MAX_LENGTH = 2_000;
