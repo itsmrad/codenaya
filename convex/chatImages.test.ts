@@ -72,6 +72,48 @@ const sendUserMessage = (
     ...args,
   });
 
+describe("system.addRunPicture", () => {
+  const withReply = async (status: "processing" | "cancelled" = "processing") => {
+    const base = await setup();
+    const messageId = await base.t.run((ctx) => ctx.db.insert("messages", {
+      conversationId: base.conversationId, projectId: base.projectId, role: "assistant", content: "", status,
+    }));
+    const add = (storageId: Id<"_storage">, internalKey = INTERNAL_KEY) =>
+      base.t.mutation(api.system.addRunPicture, { internalKey, messageId, storageId });
+    return { ...base, messageId, add };
+  };
+
+  test("shows the picture to the project's owner only", async () => {
+    const { t, alice, bob, conversationId, projectId, upload, add } = await withReply();
+    const storageId = await upload("image/jpeg");
+    expect(await add(storageId)).toBe(true);
+    expect(await t.run((ctx) => ctx.db.query("chatImages").collect())).toMatchObject([{ storageId, projectId, ownerId: ALICE }]);
+    expect((await alice.query(api.conversations.getMessages, { conversationId }))[0].imageUrls).toHaveLength(1);
+    // Another user is refused.
+    expect(await bob.query(api.conversations.getMessages, { conversationId }).catch(() => [])).toEqual([]);
+  });
+
+  test("needs the internal key, a running reply, a picture and room for it", async () => {
+    const { upload, add } = await withReply();
+    const first = await upload("image/jpeg");
+    await expect(add(first, "wrong")).rejects.toThrow();
+    expect(await add(await upload("text/html"))).toBe(false);
+    for (const storageId of [first, await upload("image/jpeg"), await upload("image/jpeg"), await upload("image/jpeg")]) {
+      expect(await add(storageId)).toBe(true);
+    }
+    expect(await add(await upload("image/jpeg"))).toBe(false);
+    const stopped = await withReply("cancelled");
+    expect(await stopped.add(await stopped.upload("image/jpeg"))).toBe(false);
+  });
+
+  test("refuses a picture that something else holds", async () => {
+    const { alice, projectId, upload, add } = await withReply();
+    const storageId = await upload("image/png");
+    await alice.mutation(api.chatImages.register, { projectId, storageId });
+    await expect(add(storageId)).rejects.toThrow(/Upload not found/);
+  });
+});
+
 describe("chatImages.register", () => {
   test("claims an allowed image for the project owner", async () => {
     const { t, alice, projectId, upload } = await setup();
