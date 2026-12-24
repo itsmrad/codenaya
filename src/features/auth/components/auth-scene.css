@@ -325,15 +325,6 @@
   .auth-stand {
     align-self: start;
   }
-  /* The sky is pale this close to the ridge. */
-  .auth:not(.dark *)::after {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0 0 auto;
-    height: 140px; /* not over the sun */
-    background: linear-gradient(#3f9aee, transparent);
-  }
   .dark .auth-words::before {
     inset: -10px 46px 40px -24px; /* off the moon and the ridge */
     -webkit-backdrop-filter: blur(5px);
@@ -357,7 +348,17 @@
     background-position: -200px -1240px;
     background-size: 780px auto;
   }
+  /* The sky is pale this close to the ridge: deeper blue from the page's top down to the sun, never over it. */
   .auth-stand::after {
+    z-index: -1;
+    top: auto;
+    bottom: calc(100% + 125px);
+    left: -12px;
+    right: -12px;
+    height: 300px;
+    background: linear-gradient(#3f9aee calc(100% - 110px), transparent);
+  }
+  .dark .auth-stand::after {
     display: none;
   }
   .auth-card .cl-card {
