@@ -62,6 +62,7 @@ describe("createLiveTextWriter", () => {
     await vi.advanceTimersByTimeAsync(IDLE_MS);
     expect(texts().at(-1)).toBe("Done. Now the 🙂 page");
     // Whole lines alone would be less than that: not written.
+    await vi.advanceTimersByTimeAsync(WRITE_EVERY_MS);
     writer.push("Done. Now the 🙂 page <think");
     await settle();
     expect(texts()).toHaveLength(3);

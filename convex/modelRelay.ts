@@ -14,6 +14,7 @@ import { createLiveTextWriter } from "../src/features/conversations/live-text-wr
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { type ActionCtx, httpAction, internalMutation } from "./_generated/server";
+import { readCurrentReply } from "./liveText";
 
 /**
  * The model relay: makes one model call for a run and streams it, so the chat can show the text
@@ -67,13 +68,12 @@ export const open = internalMutation({
   },
 });
 
-/** Keeps a slot. "stop" once the reply has ended. */
+/** Keeps a slot. "stop" once the reply ended or a newer attempt took over: a caller that left is not always reported. */
 export const renew = internalMutation({
-  args: { slotId: v.id("relaySlots"), messageId: v.id("messages") },
+  args: { slotId: v.id("relaySlots"), messageId: v.id("messages"), turn: v.number(), attempt: v.number() },
   returns: v.union(v.literal("continue"), v.literal("stop")),
-  handler: async (ctx, { slotId, messageId }) => {
-    const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return "stop";
+  handler: async (ctx, { slotId, ...attempt }) => {
+    if (!(await readCurrentReply(ctx, attempt))) return "stop";
     // Gone when renewals failed for so long that another relay removed it.
     if (await ctx.db.get("relaySlots", slotId)) {
       await ctx.db.patch("relaySlots", slotId, { expiresAt: Date.now() + SLOT_TTL_MS });
@@ -215,23 +215,29 @@ export const relayModelCall = httpAction(async (ctx, request) => {
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      void relayReply(ctx, { response, abort, format: claim.format, ids, slotId: slot.slotId, controller }).finally(releaseSlot);
+      void relayReply(ctx, { response, abort, format: claim.format, ids, slotId: slot.slotId, releaseSlot, controller });
     },
     // The caller is gone, and nothing can pick this reply up again.
-    cancel: () => abort.abort(),
+    cancel: () => closeRequest(abort),
   });
   return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
 });
 
+/** Convex's runtime throws outside any catch when a request is aborted twice, which ends the action. */
+const closeRequest = (abort: AbortController) => {
+  if (!abort.signal.aborted) abort.abort();
+};
+
 /** Reads the provider's stream to its end while keeping the caller, the live text and the slot going. */
 async function relayReply(
   ctx: ActionCtx,
-  { response, abort, format, ids, slotId, controller }: {
+  { response, abort, format, ids, slotId, releaseSlot, controller }: {
     response: Promise<Response>;
     abort: AbortController;
     format: StreamFormat;
     ids: { messageId: Id<"messages">; turn: number; attempt: number };
     slotId: Id<"relaySlots">;
+    releaseSlot: () => Promise<null>;
     controller: ReadableStreamDefaultController<Uint8Array>;
   },
 ) {
@@ -243,11 +249,11 @@ async function relayReply(
       // Closed when the caller left.
     }
   };
-  const stop = () => abort.abort();
+  const stop = () => closeRequest(abort);
   let heardAt = Date.now();
   let beatAt = heardAt;
   const renew = async () => {
-    const verdicts = [await ctx.runMutation(internal.modelRelay.renew, { slotId, messageId: ids.messageId })];
+    const verdicts = [await ctx.runMutation(internal.modelRelay.renew, { slotId, ...ids })];
     const now = Date.now();
     // A provider that went quiet is left to the stalled-run checks.
     if (now - beatAt >= HEARTBEAT_MS && now - heardAt < RENEW_MS) {
@@ -287,7 +293,9 @@ async function relayReply(
   } finally {
     for (const timer of timers) clearInterval(timer);
     await liveText.close();
-    abort.abort();
+    stop();
+    // Convex ends the action when the body ends, so nothing may be left to do after it.
+    await releaseSlot();
     send(body);
     try {
       controller.close();

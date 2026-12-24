@@ -8,7 +8,7 @@ export const IDLE_MS = 800;
 export const WINDOW_CHARS = 16_000;
 /**
  * shortcut: past this the live text stops growing while the reply goes on. Every write cleans
- * the whole text, and a looping model makes that slow; clean only the new part if replies get there.
+ * the whole text: 2 ms at this length, 0.5 s for a looping model's markup. Clean only the new part if replies get there.
  */
 export const MAX_CLEANED_CHARS = 64_000;
 

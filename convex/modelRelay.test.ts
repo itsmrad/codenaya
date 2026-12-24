@@ -172,7 +172,7 @@ describe("what the relay refuses, before any provider call or slot", () => {
     for (const options of [
       { claim: { provider: "custom" as never } },
       { claim: { provider: "toString" as never } },
-      { claim: { format: "anthropic" as const } },
+      { claim: { format: "anthropic" as const }, headers: { "x-api-key": PROVIDER_KEY } },
       { headers: { authorization: "" } },
       { body: "{" }, { body: "[]" }, { body: "null" },
       { body: JSON.stringify({ text: "x".repeat(MAX_REQUEST_BYTES) }) },
@@ -207,8 +207,10 @@ describe("what the relay refuses, before any provider call or slot", () => {
     expect((await response).status).toBe(503);
     expect(await s.slots()).toHaveLength(MAX_OPEN_RELAYS - 1);
 
-    vi.setSystemTime(expiresAt);
+    await s.t.run((ctx) => ctx.db.insert("relaySlots", { messageId: s.messageId, expiresAt }));
     calls = [];
+    await refused(s, await s.post(), "relay_full");
+    vi.setSystemTime(expiresAt);
     const next = await s.start();
     // The dead ones are gone, not only uncounted.
     expect(await s.slots()).toHaveLength(1);
@@ -406,7 +408,7 @@ describe("a failure after the 200", () => {
       ["[model-relay] reply failed", { messageId: s.messageId, turn: 0, attempt: 0, code, final }],
     ]);
     expect(call.init.signal!.aborted).toBe(true);
-    await flush();
+    // Freed before the body ended: Convex runs nothing after that.
     expect(await s.slots()).toEqual([]);
   });
 });
@@ -441,7 +443,10 @@ describe("while the reply is written", () => {
     expect((await text).trim()).toBe("");
   });
 
-  test("a newer attempt closes the request of the one before", async () => {
+  test.each([
+    { sends: "text", delta: { content: "Late.\n" }, wait: 500 },
+    { sends: "only reasoning", delta: { reasoning: "Hm" }, wait: RENEW_MS },
+  ])("a newer attempt closes the request of the one before, which sends $sends", async ({ delta, wait }) => {
     const s = await setup();
     const { call, response } = await s.start();
     call.stream();
@@ -449,8 +454,9 @@ describe("while the reply is written", () => {
     await flush();
     await s.t.mutation(internal.liveText.write, { messageId: s.messageId, turn: 0, attempt: 1, start: 0, text: "" });
     await vi.advanceTimersByTimeAsync(500);
-    await call.send(chunk({ content: "Late.\n" }));
-    expect(call.init.signal!.aborted).toBe(true);
+    await call.send(chunk(delta));
+    await vi.advanceTimersByTimeAsync(wait);
+    await vi.waitFor(() => expect(call.init.signal!.aborted).toBe(true));
     await text;
     expect(await s.live()).toMatchObject({ attempt: 1, text: "" });
   });
