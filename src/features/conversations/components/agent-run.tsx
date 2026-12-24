@@ -741,6 +741,7 @@ export const AgentRun = ({
       )}
       {checkpointId && (
         <RunDiffDialog
+          projectId={projectId}
           checkpointId={checkpointId}
           open={reviewOpen}
           onOpenChange={setReviewOpen}

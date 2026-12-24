@@ -71,13 +71,17 @@ export const get = query({
 
 /** What the user asked for: the newest message of theirs before the reply. */
 async function requestOf(ctx: QueryCtx, reply: Doc<"messages">) {
-  const earlier = await ctx.db
+  const request = await ctx.db
     .query("messages")
-    .withIndex("by_conversation", (q) =>
-      q.eq("conversationId", reply.conversationId).lt("_creationTime", reply._creationTime))
+    .withIndex("by_conversationId_and_role_and_replacedAt", (q) =>
+      q
+        .eq("conversationId", reply.conversationId)
+        .eq("role", "user")
+        .eq("replacedAt", undefined)
+        .lt("_creationTime", reply._creationTime))
     .order("desc")
-    .take(5);
-  return earlier.find((message) => message.role === "user")?.content ?? "";
+    .first();
+  return request?.content ?? "";
 }
 
 /** The run and its changes as the model reads them. `files` is null when they can't be compared (anymore). */

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import schema from "./schema";
+import { MAX_SWARM_AGENTS } from "./swarm";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -254,6 +255,37 @@ describe("credits.getRunCredits", () => {
     expect(await getRunCredits(ALICE)).toBe(9);
     expect(await getRunCredits(BOB)).toBeNull();
     await expect(t.query(api.credits.getRunCredits, { messageId })).rejects.toThrow();
+  });
+
+  test("counts every agent of a full swarm, sub-orchestrators' workers included", async () => {
+    const t = setup();
+    const messageId = await seedMessage(t);
+    await record(t, messageId, { inputTokens: 1000, outputTokens: 100, costUsd: 0.04 }); // 6 credits
+    for (let i = 0; i < MAX_SWARM_AGENTS; i++) {
+      const agentTaskId = await t.run(async (ctx) =>
+        ctx.db.insert("agentTasks", {
+          messageId,
+          projectId: (await ctx.db.get("messages", messageId))!.projectId,
+          taskId: `t${i}`,
+          role: "worker",
+          title: "Worker",
+          brief: "Do it",
+          ownedPaths: [],
+          modelId: "gpt-5.6-luna",
+          model: "GPT-5.6 Luna",
+          status: "running",
+          steps: [],
+          updatedAt: 1,
+        }),
+      );
+      await t.mutation(api.credits.recordRunUsage, {
+        internalKey: INTERNAL_KEY, messageId, agentTaskId, source: "platform",
+        inputTokens: 10, outputTokens: 10, costUsd: 0.02, // 3 credits
+      });
+    }
+
+    const credits = await t.withIdentity({ subject: ALICE }).query(api.credits.getRunCredits, { messageId });
+    expect(credits).toBe(6 + 3 * MAX_SWARM_AGENTS);
   });
 });
 
