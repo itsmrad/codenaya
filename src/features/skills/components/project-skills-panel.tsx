@@ -4,10 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  GraduationCapIcon,
   EyeIcon,
   PencilIcon,
   PlusIcon,
-  SparklesIcon,
   Trash2Icon,
 } from "lucide-react";
 
@@ -241,7 +241,7 @@ export const ProjectSkillsPanel = ({
           <Empty className="border border-dashed p-6 md:p-6">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <SparklesIcon />
+                <GraduationCapIcon />
               </EmptyMedia>
               <EmptyTitle className="text-sm">No project skills yet</EmptyTitle>
               <EmptyDescription className="text-xs">

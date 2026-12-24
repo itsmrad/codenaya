@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { ArrowUpRightIcon, SparklesIcon } from "lucide-react";
+import { ArrowUpRightIcon } from "lucide-react";
 
+import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Suggestion } from "@/components/ai-elements/suggestion";
 
 import type { ChatStarters } from "../chat-starters";
@@ -17,7 +18,7 @@ export const ChatEmptyState = ({ starters, onSelect, children }: ChatEmptyStateP
   <div className="flex flex-1 flex-col justify-center overflow-y-auto px-4 py-6">
     {children}
     <div className="grid size-9 place-items-center rounded-xl bg-muted">
-      <SparklesIcon className="size-4 text-brand" />
+      <CodenayaLogo size={20} decorative />
     </div>
     <h2 className="mt-3 text-base font-medium">{starters.title}</h2>
     <p className="text-sm text-muted-foreground">

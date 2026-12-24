@@ -1,4 +1,4 @@
-import { Loader2Icon, Undo2Icon, WandSparklesIcon } from "lucide-react";
+import { Loader2Icon, PenLineIcon, Undo2Icon } from "lucide-react";
 
 import { PromptInputButton } from "@/components/ai-elements/prompt-input";
 import {
@@ -69,7 +69,7 @@ export const EnhancePromptButton = ({
           {isEnhancing ? (
             <Loader2Icon className="size-4 animate-spin" />
           ) : (
-            <WandSparklesIcon className="size-4" />
+            <PenLineIcon className="size-4" />
           )}
           {label(isEnhancing ? "Enhancing" : "Enhance")}
         </PromptInputButton>
