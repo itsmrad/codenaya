@@ -187,7 +187,7 @@ const SCENES = {
     sky(p, horizon + 6, [between(30, 114), horizon - between(4, 12), between(6, 9)]);
     range(p, p.ridge(horizon - 1, 4, 70), 0.4);
     const line = p.ridge(horizon + 7, 2);
-    hill(p, line, 0.85, 0.52, 70, 0.07);
+    hill(p, line, 0.82, 0.4, 60, 0.06);
     const [bend, reach] = [between(0, 6), between(10, 20)];
     paint((x, y) => {
       const t = (y - line(x)) / (HEIGHT - horizon);
