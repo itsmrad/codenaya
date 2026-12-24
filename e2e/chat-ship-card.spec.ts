@@ -84,6 +84,8 @@ test.describe("after a run", () => {
         content: "",
         status: "processing",
       });
+      // Verdicts need a recorded trail: a completed reply with no steps is treated as legacy.
+      await system.mutation(api.system.upsertMessageSteps, { internalKey, messageId, steps: [] });
       await system.mutation(api.system.updateMessageContent, { internalKey, messageId, content, ...fields });
     };
     await reply("- A landing page is running in the preview.", { suggestions: [OLD_CHIP], firstBuild: true });
