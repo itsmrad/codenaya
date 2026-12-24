@@ -6,13 +6,15 @@ main > div:has(> .watch) {
   max-width: none;
   border: 0;
 }
+main {
+  --title: clamp(48px, 8.4vw, 160px);
+}
 .watch,
 .yours {
   --sun: #ffd23f;
   --violet: #6379e4;
   --poppy: #f2553d;
   --leaf: #3f9a52;
-  --title: clamp(48px, 8.4vw, 160px);
   /* The hero's own left edge. */
   padding: clamp(64px, 7.6vw, 128px) clamp(18px, 3.6vw, 62px);
 }
@@ -682,8 +684,7 @@ main:has(.land-scene[data-hour="dusk"]) .watch {
   }
 }
 @media (max-width: 700px) {
-  .watch,
-  .yours {
+  main {
     --title: clamp(44px, 14.2vw, 92px);
   }
   .watch-say {

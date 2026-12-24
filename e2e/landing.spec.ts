@@ -44,8 +44,6 @@ test.describe("landing page", () => {
   }
 });
 
-const FEATURE_TITLES = /Live preview & terminal|GitHub import & export|Skills & integrations|Download as ZIP/;
-
 test.describe("landing copy", () => {
   test("claims only features the product ships", async ({ page }) => {
     await page.goto("/");
@@ -53,13 +51,18 @@ test.describe("landing copy", () => {
     await expect(
       page.getByText(/real-time collaboration|claude-powered|webcontainer|manage branches|deploy|hosting/i),
     ).toHaveCount(0);
-    for (const title of [
-      "Live preview & terminal",
-      "GitHub import & export",
-      "Download as ZIP",
-    ]) {
-      await expect(page.getByRole("heading", { level: 3, name: title })).toBeAttached();
-    }
+    // Each of these was read in the code: the import and export dialogs, the
+    // approval gate, the variables dialog, the per-project links and publishing.
+    const trip = page.getByRole("region", { name: "From GitHub and back" });
+    await expect(trip.getByText("A public repository needs no GitHub connection.").filter({ visible: true })).toHaveCount(1);
+    await expect(trip.getByText("The first export makes a new repository, private by default. After that, you push and pull.")).toBeVisible();
+    await expect(trip.getByText("Or take it as a ZIP")).toBeVisible();
+    await expect(trip.getByText("Both ways out are checked for secrets first.")).toBeVisible();
+    const control = page.getByRole("region", { name: "You stay in control" });
+    await expect(control.getByText("Before the agent changes or deletes data there, it stops and asks.")).toBeVisible();
+    await expect(control.getByText("No answer in 15 minutes counts as no.")).toBeVisible();
+    await expect(control.getByText("cannot be shown again once you save it.")).toBeVisible();
+    await expect(control.getByRole("link", { name: "See pricing" })).toHaveAttribute("href", "/pricing");
   });
 });
 
@@ -81,22 +84,80 @@ test.describe("landing layout", () => {
     expect(composer!.x + composer!.width).toBeLessThanOrEqual(375 - 16);
   });
 
-  test("shows the features as two equal columns on tablet", async ({ page }) => {
-    await page.setViewportSize({ width: 768, height: 1024 });
+  for (const width of [360, 768, 1024, 1920]) {
+    test(`keeps the round trip's words beside its road at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+
+      const { roadLeft, words, button, turn } = await page.locator(".trip-road").evaluate((road) => {
+        const right = (selector: string) => {
+          const range = document.createRange();
+          range.selectNodeContents(road.querySelector(selector)!);
+          return range.getBoundingClientRect().right;
+        };
+        const lane = road.querySelector(".trip-in")!.getBoundingClientRect().height;
+        const edge = road.getBoundingClientRect().right;
+        return {
+          roadLeft: edge - lane,
+          words: [right("h2 span"), right("h2 span + span"), right(".trip-say")],
+          button: road.querySelector("button")!.getBoundingClientRect().right,
+          turn: edge - lane / 2,
+        };
+      });
+      expect(Math.max(...words)).toBeLessThan(roadLeft);
+      expect(button).toBeLessThan(turn);
+    });
+  }
+});
+
+test.describe("landing round trip", () => {
+  test("takes a repository to the import link, without JavaScript", async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
     await page.goto("/");
+    await page.getByRole("textbox", { name: "Repository URL" }).fill("https://github.com/vercel/next.js");
+    await page.getByRole("button", { name: "Import" }).click();
+    await expect(page).toHaveURL(/\/import\?repo=https%3A%2F%2Fgithub\.com%2Fvercel%2Fnext\.js$/);
+    await context.close();
+  });
+});
 
-    const titles = page.locator("section h3").filter({ hasText: FEATURE_TITLES });
-    await expect(titles).toHaveCount(4);
+test.describe("landing approval", () => {
+  for (const width of [360, 768, 1440]) {
+    test(`stays labelled an example, and still, through both answers at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const card = page.locator(".control-prompt");
+      const height = async () => (await card.boundingBox())!.height;
+      const before = await height();
 
-    const boxes = await titles.evaluateAll((elements) =>
-      elements.map((element) => {
-        const rect = element.getBoundingClientRect();
-        const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
-        return { left: Math.round(rect.left), lines: Math.round(rect.height / lineHeight) };
-      }),
-    );
-    expect(new Set(boxes.map((box) => box.left)).size).toBe(2);
-    expect(boxes.every((box) => box.lines === 1)).toBe(true);
+      for (const answer of ["Deny", "Approve this run"]) {
+        await card.getByText(answer, { exact: true }).click();
+        await expect(card.getByRole("radio", { name: answer })).toBeChecked();
+        await expect(card.getByText("Example", { exact: true })).toBeVisible();
+        expect(await height()).toBe(before);
+      }
+    });
+  }
+
+  test("shows what each answer does, by keyboard, and asks again", async ({ page }) => {
+    await page.goto("/");
+    const ask = page.getByRole("form", { name: "Example approval" });
+    await expect(ask.getByText("Waiting for your decision.")).toBeVisible();
+
+    await ask.getByRole("radio", { name: "Deny" }).focus();
+    await page.keyboard.press("Space");
+    await expect(ask.getByText("Denied. Nothing ran.")).toBeVisible();
+    await expect(ask.getByText("Waiting for your decision.")).toBeHidden();
+
+    await page.keyboard.press("ArrowRight");
+    await expect(ask.getByText("Approved, for this one call.")).toBeVisible();
+    await expect(ask.getByText("Denied. Nothing ran.")).toBeHidden();
+
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(ask.getByText("Waiting for your decision.")).toBeVisible();
+    await expect(ask.getByRole("radio", { checked: true })).toHaveCount(0);
   });
 });
 
@@ -218,6 +279,9 @@ test.describe("landing hero picture", () => {
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
     await expect(page.getByRole("heading", { level: 2, name: "Your model, your key" })).toBeVisible();
+    await expect(page.getByText("Supabase wants to run")).toBeVisible();
+    await page.getByText("Deny", { exact: true }).click();
+    await expect(page.getByText("Denied. Nothing ran.")).toBeVisible();
     await context.close();
   });
 });
