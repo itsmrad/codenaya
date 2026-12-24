@@ -4,13 +4,17 @@
  */
 
 export type BotSchedule = {
-  every: "hour" | "day" | "weekdays" | "week";
-  /** Local "HH:MM". An hourly schedule uses only its minutes. */
+  every: "hour" | "6hours" | "day" | "weekdays" | "week";
+  /** Local "HH:MM". An hourly schedule uses only its minutes; "6hours" is due then and 6, 12 and 18 hours from it. */
   time: string;
   /** 0 is Sunday. Only for "week". */
   weekday?: number;
   /** IANA name, such as "Europe/Berlin". */
   timeZone: string;
+  /** Starts only when a project file changed since the last completed run. */
+  onlyIfChanged?: boolean;
+  /** Its runs only read files and suggest what to do next. */
+  suggestOnly?: boolean;
 };
 
 const MINUTE = 60_000;
@@ -59,15 +63,18 @@ export function nextRunAt({ every, time, weekday, timeZone }: BotSchedule, after
     return due > after ? due : due + HOUR;
   }
 
+  const times = every === "6hours" ? [0, 6, 12, 18].map((later) => (hours % 6) + later) : [hours];
   // A week ahead always holds the next one; one day more for a time that has passed today.
   for (let day = Math.floor(local / DAY) * DAY; ; day += DAY) {
     const dayOfWeek = new Date(day).getUTCDay();
     if (every === "week" && dayOfWeek !== weekday) continue;
     if (every === "weekdays" && (dayOfWeek === 0 || dayOfWeek === 6)) continue;
 
-    const wanted = day + hours * HOUR + minutes * MINUTE;
-    const [before, later] = [offsetAt(wanted - DAY), offsetAt(wanted + DAY)];
-    const due = offsetAt(wanted - before) !== before && offsetAt(wanted - later) === later ? wanted - later : wanted - before;
-    if (due > after) return due;
+    for (const hour of times) {
+      const wanted = day + hour * HOUR + minutes * MINUTE;
+      const [before, later] = [offsetAt(wanted - DAY), offsetAt(wanted + DAY)];
+      const due = offsetAt(wanted - before) !== before && offsetAt(wanted - later) === later ? wanted - later : wanted - before;
+      if (due > after) return due;
+    }
   }
 }

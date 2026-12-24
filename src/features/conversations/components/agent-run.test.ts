@@ -66,6 +66,31 @@ describe("AgentRun header", () => {
   });
 });
 
+describe("what the last check looked at", () => {
+  const checks = { checked: ["types", "first page opens"], notChecked: ["forms and clicks", "other pages"] };
+  const write = step("a", "updateFile", "done", { targets: ["src/App.tsx"] });
+  const verified = step("b", "checkBuild", "done", { text: BUILD_VERIFIED, checks });
+  const words = (html: string) => html.replace(/<[^>]+>/g, "");
+
+  it("stands under a finished run, folded or not", () => {
+    expect(words(header([write, verified]))).toContain("Checked: types, first page opensNot checked: forms and clicks, other pages");
+  });
+
+  it("claims nothing when the check did not finish", () => {
+    const html = words(header([write, { ...verified, checks: { ...checks, checked: [] } }]));
+    expect(html).toContain("Not checked: forms and clicks, other pages");
+    expect(html).not.toContain("Checked:");
+  });
+
+  it("is left out when files changed after it, while the run goes, and for older runs", () => {
+    for (const html of [
+      header([verified, { ...write, id: "c" }]),
+      header([write, verified], { status: "processing" }),
+      header([write, { ...verified, checks: undefined }]),
+    ]) expect(words(html)).not.toContain("Not checked:");
+  });
+});
+
 describe("a message added to the run", () => {
   const added = [{ id: "m1", at: 5, node: "Use blue" }];
   const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] }), step("b", "updateFile", "done", { startedAt: 10, targets: ["b.ts"] })];

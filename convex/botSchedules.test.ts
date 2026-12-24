@@ -273,6 +273,88 @@ describe("a schedule that isn't working", () => {
   });
 });
 
+describe("a schedule that asks whether a file changed", () => {
+  const refused = { admitted: false, reason: "nothing_changed" };
+  const change = async () => {
+    vi.setSystemTime(Date.now() + MINUTE);
+    const { projectId } = await bot();
+    return await t.run((ctx) => ctx.db.insert("files", { projectId, name: `${Date.now()}.md`, type: "file", updatedAt: Date.now() }));
+  };
+  beforeEach(async () => {
+    await change();
+    await set(true, { ...DAILY, onlyIfChanged: true });
+  });
+
+  test("starts once, then only after a file was added, changed or deleted", async () => {
+    await work("completed");
+    expect(await admit("schedule")).toMatchObject(refused);
+    const id = await change();
+    await work("completed");
+    expect(await admit("schedule")).toMatchObject(refused);
+    await t.run((ctx) => ctx.db.patch("files", id, { updatedAt: Date.now() + 1 }));
+    await work("completed");
+    await t.run((ctx) => ctx.db.delete("files", id));
+    await work("completed");
+    expect(await admit("schedule")).toMatchObject(refused);
+  });
+
+  test("a change during the run counts for the next one", async () => {
+    const run = await admit("schedule");
+    if (!run.admitted) throw new Error(run.reason);
+    await t.run((ctx) => ctx.db.patch("botRuns", run.runId, { startedAt: Date.now() }));
+    await change();
+    await t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId: run.runId, end: { status: "completed" } });
+    expect(await admit("schedule")).toMatchObject({ admitted: true });
+  });
+
+  test("a run that didn't complete, an edit of the bot, a click and a schedule without the question all start it", async () => {
+    await work("failed");
+    await work("completed");
+    vi.setSystemTime(Date.now() + MINUTE);
+    await as(ALICE).mutation(api.bots.update, { botId, instructions: "Look at something else" });
+    await work("completed");
+    await work("completed", "manual");
+    expect(await admit("schedule")).toMatchObject(refused);
+    await set();
+    expect(await admit("schedule")).toMatchObject({ admitted: true });
+  });
+
+  test("a look around and a run that does the work each count only for their own kind", async () => {
+    await work("completed", "manual");
+    expect(await admit("schedule")).toMatchObject(refused);
+    await set(true, { ...DAILY, onlyIfChanged: true, suggestOnly: true });
+    await work("completed");
+    expect(await admit("schedule")).toMatchObject(refused);
+  });
+
+  test("a trial doesn't count as a look, nor does how it ends", async () => {
+    const run = await t.mutation(api.botRuns.admitBotRun, {
+      internalKey: INTERNAL_KEY, botId, ownerId: ALICE, dedupeKey: "trial", trigger: "manual", trial: true,
+    });
+    if (!run.admitted) throw new Error(run.reason);
+    await t.run((ctx) => ctx.db.patch("botRuns", run.runId, { startedAt: Date.now() }));
+    await t.run((ctx) => ctx.db.patch("bots", botId, { consecutiveFailures: 1 }));
+    await t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId: run.runId, end: { status: "completed" } });
+    expect((await bot()).consecutiveFailures).toBe(1);
+    expect(await admit("schedule")).toMatchObject({ admitted: true });
+  });
+});
+
+test("only a scheduled run of a bot set to suggest just looks around", async () => {
+  const suggests = async (trigger: "manual" | "schedule") => {
+    const run = await admit(trigger);
+    if (!run.admitted) throw new Error(run.reason);
+    const row = await t.run((ctx) => ctx.db.get("botRuns", run.runId));
+    await t.mutation(api.botRuns.endRun, { internalKey: INTERNAL_KEY, runId: run.runId, end: { status: "completed" } });
+    return row?.suggests;
+  };
+  await set();
+  expect(await suggests("schedule")).toBeUndefined();
+  await set(true, { ...DAILY, suggestOnly: true });
+  expect(await suggests("schedule")).toBe(true);
+  expect(await suggests("manual")).toBeUndefined();
+});
+
 test("a run says what started it; an older app starts by hand", async () => {
   await set();
   await work("completed");

@@ -94,6 +94,7 @@ describe("processMessage project instructions", () => {
 
   it("adds nothing when the project has no instructions", async () => {
     project = { ownerId: "user_1" };
+    files = { "README.md": "Hello." };
 
     const prompt = await systemPrompt();
 

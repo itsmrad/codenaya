@@ -21,7 +21,7 @@ import { assertExactExecStream } from "../src/features/sandbox-preview/server/pr
 
 // Computed, like the starter imports in e2b/starters.mts: Node runs the .mts
 // directly, and tsc doesn't reject the extension.
-const { STARTER_WARMUP_COMMANDS }: { STARTER_WARMUP_COMMANDS: string[] } = await import(
+const { BROWSER_INSTALL_COMMAND, STARTER_WARMUP_COMMANDS }: { BROWSER_INSTALL_COMMAND: string; STARTER_WARMUP_COMMANDS: string[] } = await import(
   new URL("../e2b/starters.mts", import.meta.url).href
 );
 
@@ -40,7 +40,7 @@ writeFileSync(buildToml, "[build]\nslim = false\n");
 
 const image = ImageInstance.fromRegistry("node:22-bookworm")
   .addLocalFile(buildToml, "/tmp/blaxel.toml", "blaxel.toml")
-  .runCommands("rm -f /tmp/blaxel.toml", "useradd -m -d /home/user -s /bin/bash user")
+  .runCommands("rm -f /tmp/blaxel.toml", BROWSER_INSTALL_COMMAND, "useradd -m -d /home/user -s /bin/bash user")
   .env({ HOME: "/home/user", SHELL: "/bin/bash", BL_SANDBOX_USER_ENABLED: "true" })
   .user("user")
   .workdir("/home/user")

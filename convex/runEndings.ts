@@ -1,4 +1,5 @@
-import { type AgentStep, PARTIAL_STEP, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
+import { saysNothingToReport } from "../src/features/bots/limits";
+import { type AgentStep, PARTIAL_STEP, closeOpenSteps, runWrittenPaths, sanitizeAgentText } from "../src/features/conversations/agent-steps";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
@@ -8,6 +9,7 @@ import { answerChatApp } from "./chatApps";
 import { settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
+import { scheduleAlert } from "./pushSubscriptions";
 
 /**
  * Longest reply `partialTextStep` cleans. Unclosed markup repeated by a looping
@@ -21,6 +23,9 @@ const MAX_CLEANED = 32_000;
  * open one is the newest; one missed here still can't be approved or claimed.
  */
 const MAX_APPROVALS_CLOSED = 20;
+
+/** Most questions `endRun` deletes: a run has 750 steps (`MAX_RUN_INNGEST_STEPS`) and each question takes at least three. */
+const MAX_QUESTIONS_DELETED = 250;
 
 /**
  * The step that keeps the text a run left unfinished, or none when the ended
@@ -53,21 +58,26 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * unfinished becomes a step, never content, so it stays out of the next prompt.
  * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * After a person's run that did not succeed, the messages waiting for it wait for the person (ADR 0020).
- * An approval it still waited for expires, so nobody is asked about a run that is over.
+ * An approval it still waited for expires, so nobody is asked about a run that is over. Its questions go,
+ * because the run keeps the answers itself (`wait-for-answer.ts`).
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
   ctx: MutationCtx,
   message: Doc<"messages">,
   outcome: "ok" | "error" | "cancelled",
-  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt">> = {},
+  fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt" | "ending">> = {},
   /** This "error" is only a build nobody could check, so what waits still starts. */
   buildUnchecked = false,
 ) {
   const completedAt = fields.completedAt ?? Date.now();
   const botRun = await runOfMessage(ctx, message._id);
   // Before the patch: it only counts a reply that is still processing.
-  await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
+  const quiet = botRun !== null && outcome === "ok" && saysNothingToReport(fields.content ?? "")
+    // Its word alone would hide a change it made.
+    && runWrittenPaths((await readRun(ctx, message)).steps ?? []).length === 0;
+  await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null, quiet });
+  if (quiet) await ctx.db.patch("botRuns", botRun._id, { nothingToReport: true });
   // Before the pause, so they wait for the person like the rest.
   await releaseSteers(ctx, message);
   if (botRun) await endBotRun(ctx, botRun, outcome);
@@ -96,7 +106,16 @@ export async function endRun(
     if (approval.status !== "pending") continue;
     await ctx.db.patch("mcpApprovals", approval._id, { status: "expired", resolvedAt: Date.now() });
   }
+  const questions = await ctx.db
+    .query("runQuestions")
+    .withIndex("by_messageId_and_invocationId", (q) => q.eq("messageId", message._id))
+    .take(MAX_QUESTIONS_DELETED);
+  for (const question of questions) await ctx.db.delete("runQuestions", question._id);
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
   await answerChatApp(ctx, message, outcome);
+  // Not for a cancelled run, whose owner knows it ended, or a bot's run that found nothing.
+  if (outcome !== "cancelled" && !quiet) {
+    await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
+  }
 }

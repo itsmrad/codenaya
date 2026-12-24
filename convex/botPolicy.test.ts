@@ -3,6 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { READ_TOOLS } from "../src/features/bots/limits";
 import { BOT_REFUSALS } from "../src/features/bots/refusals";
 import { api } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -68,6 +69,53 @@ describe("getForRun", () => {
     const kept = await memoryOf({ notes: "Seen a.ts", toolNames: ["saveNotes"] });
     expect(kept.memory).toEqual({ messageId: kept.messageId, notes: "Seen a.ts" });
     expect((await memoryOf({ toolNames: ["saveNotes"] })).memory).toMatchObject({ notes: "" });
+  });
+
+  test("a look around gets every tool that reads and nothing else, with what the bot suggested before", async () => {
+    const { t, read, botId, messageId } = await seed({
+      bot: { toolNames: ["editFile", "saveNotes"], notes: "Seen a.ts", suggestions: [{ text: "Open" }, { text: "Closed", closed: true }] },
+      run: { suggests: true, trigger: "schedule" },
+    });
+    await t.run((ctx) => ctx.db.patch("bots", botId, { handoffBotIds: [botId] }));
+    expect(await read()).toEqual({
+      allowed: true,
+      policy: {
+        name: "Tidy", instructions: "Tidy up", toolNames: [...READ_TOOLS], skillKeys: ["builtin:x"], connectionIds: [],
+        reservedCredits: 5, suggest: { messageId, open: ["Open"], closed: ["Closed"] },
+      },
+    });
+    const call = { internalKey: KEY, messageId };
+    expect(await t.mutation(api.bots.saveNotes, { ...call, notes: "New" })).toContain("looks around");
+    expect(await t.mutation(api.botHandoffs.request, { ...call, botId, brief: "Go on" })).toContain("isn't one of the bots");
+  });
+
+  test("a trial only gets the picked tools that read, and can't save or hand on by itself", async () => {
+    const { t, read, botId, messageId, projectId } = await seed({
+      bot: { toolNames: ["readFiles", "editFile", "deleteFiles", "saveNotes"], notes: "Seen a.ts" },
+      run: { trial: true },
+    });
+    await t.run(async (ctx) => {
+      const userConnectionId = await ctx.db.insert("userConnections", {
+        userId: ALICE, providerId: "p", label: "L", authMode: "none", serverUrl: "https://example.com", status: "active",
+        credentialRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a", maskedPreview: "…",
+        scopes: [], createdAt: 1, updatedAt: 1,
+      });
+      const connectionId = await ctx.db.insert("projectConnections", {
+        projectId, userConnectionId, ownerId: ALICE, enabled: true, readOnly: true, providerScope: {}, writeApproved: false,
+        createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.patch("bots", botId, { handoffBotIds: [botId], connectionIds: [connectionId] });
+    });
+    expect(await read()).toEqual({
+      allowed: true,
+      policy: {
+        name: "Tidy", instructions: "Tidy up", toolNames: ["readFiles"], skillKeys: ["builtin:x"], connectionIds: [],
+        reservedCredits: 5, trial: true,
+      },
+    });
+    const call = { internalKey: KEY, messageId };
+    expect(await t.mutation(api.bots.saveNotes, { ...call, notes: "New" })).toContain("trial");
+    expect(await t.mutation(api.botHandoffs.request, { ...call, botId, brief: "Go on" })).toContain("isn't one of the bots");
   });
 
   test("refuses when bots are off, the bot is off, or the message asks for a swarm", async () => {

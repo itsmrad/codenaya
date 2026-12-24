@@ -1,5 +1,7 @@
 import { isProjectFramework, type ProjectFramework } from "./project-framework";
 import { readPendingStart, savePendingStart } from "@/lib/pending-intent";
+import type { DesignKitName } from "@/features/conversations/design-kits";
+import { isPickableKit } from "@/features/conversations/design-kits/names";
 import { PLAN_MODE, SWARM_MODE, type MessageMode } from "@/features/conversations/plan-mode";
 
 /**
@@ -15,16 +17,17 @@ export interface PendingPrompt {
   /** Omitted means build. */
   mode?: MessageMode;
   framework?: ProjectFramework;
+  designKit?: DesignKitName;
 }
 
 let draftRevision = 0;
 
 const isMode = (value: unknown): value is MessageMode => value === PLAN_MODE || value === SWARM_MODE;
 
-/** Keep the mode with the draft; a re-save (a failed retry) renews its one-hour window. */
-export const savePendingPrompt = (prompt: string, mode?: MessageMode, framework?: ProjectFramework) => {
+/** Keep the mode and the style with the draft; a re-save (a failed retry) renews its one-hour window. */
+export const savePendingPrompt = (prompt: string, mode?: MessageMode, framework?: ProjectFramework, designKit?: DesignKitName) => {
   try {
-    savePendingStart(PENDING_PROMPT_KEY, prompt, { mode, framework });
+    savePendingStart(PENDING_PROMPT_KEY, prompt, { mode, framework, designKit });
     draftRevision++;
   } catch {
     // Without storage the prompt is simply not resumed.
@@ -64,6 +67,7 @@ export const peekPendingPromptDraft = (): PendingPrompt | null => {
       prompt,
       ...(isMode(saved.mode) ? { mode: saved.mode } : {}),
       ...(isProjectFramework(saved.framework) ? { framework: saved.framework } : {}),
+      ...(isPickableKit(saved.designKit) ? { designKit: saved.designKit } : {}),
     };
   } catch {
     return null;

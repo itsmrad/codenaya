@@ -20,7 +20,7 @@ vi.mock("@/features/ai-providers/server/test-connection", async (importOriginal)
 }));
 
 import { MAX_REQUEST_BYTES, RELAY_CLAIM_HEADER, RELAY_FAILED, readRelayClaim } from "@/features/ai-providers/server/relay-claim";
-import { AGENT_FAILURE_MESSAGE } from "../failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, AI_NOT_CONFIGURED_MESSAGE } from "../failed-run-reply";
 import { processMessage } from "./process-message";
 import { type Inference, drive, text, toolCall } from "./process-message.driver";
 
@@ -35,7 +35,7 @@ const model = (id: string, access = "everyone", provider = "openrouter") => ({
 });
 const withUsage = (body: object): Inference => ({ data: { ...body, usage: { prompt_tokens: 1_000, completion_tokens: 500 } } });
 const TURNS = [withUsage(toolCall("listFiles")), withUsage(text("Listed the files."))];
-const FAILED: Inference = { data: { type: "error", error: { type: "relay_error", message: `${RELAY_FAILED}: 401` } } };
+const FAILED: Inference = { data: { type: "error", error: { type: "relay_error", message: `${RELAY_FAILED}: 400` } } };
 
 let title: string;
 let room: () => boolean;
@@ -253,6 +253,15 @@ describe("endings", () => {
     const { onFailure } = (processMessage as unknown as { opts: { onFailure: (ctx: unknown) => Promise<void> } }).opts;
     await onFailure({ event: { data: { event: { data: { messageId: "m1" } } } }, step: { run: (_id: string, fn: () => unknown) => fn() } });
     expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: AGENT_FAILURE_MESSAGE, outcome: "error" })]);
+  });
+
+  it("a reply lost to a refused platform key says that Codenaya's AI is unavailable", async () => {
+    const refused = { data: { type: "error", error: { type: "relay_error", message: `${RELAY_FAILED}: 403` } } };
+    const outcome = await drive({ modelId: "big" }, [TURNS[0], refused]);
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false } });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([
+      expect.objectContaining({ content: AI_NOT_CONFIGURED_MESSAGE, outcome: "error", ending: "key" }),
+    ]);
   });
 
   it.each([0, 2])("after a Stop no call is made, asked for or cleared for (try %i)", async (attempt) => {

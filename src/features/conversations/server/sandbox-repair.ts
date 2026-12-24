@@ -2,6 +2,7 @@ import { type Tool, createAgent, createNetwork } from "@inngest/agent-kit";
 
 import { AccessUnconfirmedError } from "@/features/ai-providers/server/inference-gate";
 import {
+  APP_NOT_OPENING,
   BUILD_CHECK_UNFINISHED,
   BUILD_VERIFIED,
   STATIC_CHECKS_FAILED,
@@ -9,6 +10,7 @@ import {
   describeToolCall,
   toolResultError,
 } from "@/features/conversations/agent-steps";
+import { type BuildCheckScope, buildCheckScope } from "@/features/conversations/build-check-scope";
 import { decodeJsonArgs, decodeToolCalls } from "@/features/conversations/inngest/lib/json-args";
 import { refuseUnknownTools, renameInvalidCalls } from "@/features/conversations/inngest/lib/unknown-tools";
 import { checkProjectBuild, isSafeProjectPath, projectFramework } from "@/features/conversations/inngest/tools/check-build";
@@ -37,8 +39,9 @@ import { isSecretPath } from "../../../../convex/secretFiles";
  * for the static checks, then copies `dir` into a directory of its own and
  * runs a fresh `npm install`, type check and build there
  * (`checkProjectBuild` with `sandbox`); uploads and large files are built
- * from that copy. The sandbox is never looked up, created or killed here. A pass proves install, type check and production build
- * only: runtime errors in the preview are not checked.
+ * from that copy. The sandbox is never looked up, created or killed here. A pass proves what
+ * the event's `checks` list, no more; the built app is opened too, except for a
+ * worker (`filterErrors`), whose project is not whole yet.
  *
  * Repairs write through the agent's own Convex file tools, so they reach the
  * project the user sees (and every later integration); the files they wrote
@@ -83,7 +86,8 @@ const ROUTE_TREE = "src/routeTree.gen.ts";
 const readable = (path: string) =>
   isSafeProjectPath(path) && !SKIPPED_DIRS.has(path.split("/")[0]) && !isSecretPath(path);
 
-export type BuildErrorKind = "static" | "install" | "type" | "build";
+/** "open": the build passed, but the app does not open. */
+export type BuildErrorKind = "static" | "install" | "type" | "build" | "open";
 export type BuildError = { file?: string; line?: number; message: string; kind: BuildErrorKind };
 
 export type RepairEvent = {
@@ -95,6 +99,8 @@ export type RepairEvent = {
   errors?: BuildError[];
   filesChanged?: string[];
   reason?: string;
+  /** What a check that did not fail looked at, and what it did not. */
+  checks?: BuildCheckScope;
 };
 
 export type RepairResult = {
@@ -120,6 +126,7 @@ type CheckOutcome = {
   errors: BuildError[];
   paths: string[];
   reason?: string;
+  checks?: BuildCheckScope;
   /** On a failed check, for the repair prompt; missing on outcomes memoized before Next.js support (Vite). */
   framework?: Framework | null;
   /** On a failed check: the files the errors name, for the repair prompt. */
@@ -160,6 +167,8 @@ export type VerifyAndFixOptions = {
   filterErrors?: (errors: BuildError[]) => BuildError[];
   /** The paths the repair may write, edit or delete; a call naming any other is refused whole. */
   allowedPaths?: (path: string) => boolean;
+  /** The owner is asked before files are deleted, and nobody asks here: the repair can't delete. */
+  supervised?: boolean;
   /**
    * Checked before each check and repair, by the repair agent's router and by
    * its write tools. An in-flight check or model request is not interrupted:
@@ -238,6 +247,8 @@ export const parseBuildErrors = (text: string): BuildError[] => {
     const listed = body.filter((line) => line.startsWith("- ")).map((line) => line.slice(2));
     return (listed.length ? listed : [head]).map((message) => ({ message, kind: "static" }));
   }
+  // The place such an error names is in the built bundle, not in a project file.
+  if (head.startsWith(APP_NOT_OPENING)) return [{ message: body.join("\n") || head, kind: "open" }];
   const install = head.startsWith("Error: npm install failed");
   const located = body.flatMap((line, index): BuildError[] => {
     const alone = LOCATION_ONLY.exec(line);
@@ -270,7 +281,14 @@ export const parseBuildErrors = (text: string): BuildError[] => {
     : [{ message: body.join("\n") || head, kind: install ? "install" : "build" }];
 };
 
-const verify = async (connect: () => Promise<Sandbox>, dir: string, secrets: readonly string[] | null, deadline?: number): Promise<CheckOutcome> => {
+const verify = async (
+  connect: () => Promise<Sandbox>,
+  dir: string,
+  secrets: readonly string[] | null,
+  deadline: number | undefined,
+  /** Set to open the built app too: the project whose variables, which `connect`'s sandbox lacks, excuse a broken page. */
+  opened: { projectId: Id<"projects">; internalKey: string } | undefined,
+): Promise<CheckOutcome> => {
   let sandbox;
   let snap;
   try {
@@ -280,13 +298,19 @@ const verify = async (connect: () => Promise<Sandbox>, dir: string, secrets: rea
     const reason = `Could not read the sandbox's files (${redact(error instanceof Error ? error.message : "unknown error", secrets)})`;
     return { status: "unverified", errors: [], paths: [], reason };
   }
-  const text = await checkProjectBuild({ files: snap.files, paths: snap.paths, sandbox, sourceDir: dir, secrets, deadline });
+  // Unknown counts as having some: a page is then never called broken for lack of them.
+  const hasEnvVars = opened && (await convex.query(api.system.getEnvVarsForSandbox, opened).then((vars) => vars.length > 0, () => true));
+  const text = await checkProjectBuild({
+    files: snap.files, paths: snap.paths, sandbox, sourceDir: dir, secrets, deadline, open: opened !== undefined, hasEnvVars,
+  });
   const paths = [...snap.paths];
-  if (text.startsWith(BUILD_VERIFIED)) return { status: "passed", errors: [], paths };
+  const scope = buildCheckScope(text);
+  const checks = scope && { checks: scope };
+  if (text.startsWith(BUILD_VERIFIED)) return { status: "passed", errors: [], paths, ...checks };
   // Anything else that is not an error (Build not checked) or an unfinished
   // check is a sandbox or project-type limit, never a code problem to repair.
   if (!text.startsWith("Error:") || text.startsWith(BUILD_CHECK_UNFINISHED)) {
-    return { status: "unverified", errors: [], paths, reason: text.split("\n")[0] };
+    return { status: "unverified", errors: [], paths, reason: text.split("\n")[0], ...checks };
   }
   const errors = parseBuildErrors(text);
   return {
@@ -336,13 +360,14 @@ const succeededPaths = (tool: string, targets: string[], result: unknown) => {
  * they changed are pushed to `written`, on replays too.
  */
 export const repairTools = ({
-  projectId, internalKey, messageId, name, signal, allowedPaths, written,
+  projectId, internalKey, messageId, name, signal, allowedPaths, supervised, written,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
   messageId?: Id<"messages">;
   name: string;
   signal?: AbortSignal;
+  supervised?: boolean;
   allowedPaths?: (path: string) => boolean;
   written: string[];
 }): Tool.Any[] => {
@@ -377,7 +402,7 @@ export const repairTools = ({
     scoped(createReadFilesTool({ projectId, internalKey })),
     guarded(createWriteFilesTool({ projectId, internalKey, messageId })),
     guarded(createEditFileTool({ projectId, internalKey, messageId })),
-    guarded(createDeleteFilesTool({ projectId, internalKey, messageId })),
+    ...(supervised ? [] : [guarded(createDeleteFilesTool({ projectId, internalKey, messageId }))]),
   ].map(decodeJsonArgs);
 };
 
@@ -387,7 +412,7 @@ export const repairTools = ({
  * `allowedPaths` are refused whole, as SWARM's own guard does.
  */
 const repair = async ({
-  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, onResponse, written,
+  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, supervised, onResponse, written,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
@@ -400,6 +425,7 @@ const repair = async ({
   sources?: ProjectFile[];
   signal?: AbortSignal;
   allowedPaths?: (path: string) => boolean;
+  supervised?: boolean;
   onResponse?: (raw: string | undefined) => Promise<void>;
   /** The caller's: holds what was written even when the repair throws. */
   written: string[];
@@ -408,7 +434,7 @@ const repair = async ({
     name,
     system: repairSystem(framework),
     model,
-    tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, written }),
+    tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, supervised, written }),
     lifecycle: {
       onResponse: async ({ agent, result }) => {
         renameInvalidCalls(result.output, agent.tools.keys());
@@ -495,6 +521,7 @@ export const verifyAndFix = async ({
   deadline,
   filterErrors,
   allowedPaths,
+  supervised,
   signal,
   secrets,
   onEvent,
@@ -536,15 +563,17 @@ export const verifyAndFix = async ({
     checked = undefined;
     if (!outcome) {
       await emit({ phase: "verify", attempt, status: "running" });
-      outcome = await durable(`verify:${attempt}`, () => verify(connect, dir, secrets, deadline));
+      outcome = await durable(`verify:${attempt}`, () =>
+        verify(connect, dir, secrets, deadline, filterErrors ? undefined : { projectId, internalKey }));
       errors = outcome.errors;
+      const checks = outcome.checks && { checks: outcome.checks };
 
       if (outcome.status === "passed") {
-        await emit({ phase: "verify", attempt, status: "done" });
+        await emit({ phase: "verify", attempt, status: "done", ...checks });
         return result("verified");
       }
       if (outcome.status === "unverified") {
-        await emit({ phase: "verify", attempt, status: "error", reason: outcome.reason });
+        await emit({ phase: "verify", attempt, status: "error", reason: outcome.reason, ...checks });
         return result("unverified", outcome.reason);
       }
       if ((filterErrors ? filterErrors(errors) : errors).length === 0) {
@@ -571,7 +600,7 @@ export const verifyAndFix = async ({
       written = await repair({
         projectId, internalKey, messageId, model: escalation?.model ?? model, name: `${prefix}:repair:${attempt}`,
         errors: owned, paths: outcome.paths, framework: outcome.framework, sources: outcome.sources,
-        signal, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
+        signal, supervised, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
       });
     } catch (error) {
       // No verdict on the repair: the whole run is retried, this turn included.

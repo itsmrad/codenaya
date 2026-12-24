@@ -47,6 +47,15 @@ export const SCHEDULE_BATCH_SIZE = 50;
  */
 export const SCHEDULE_READ_SIZE = 200;
 
+/** The most an event at a bot's web address may weigh, and how much of its text is kept and shown to the model. */
+export const EVENT_MAX_BYTES = 64 * 1024;
+export const EVENT_BODY_MAX_LENGTH = 16_000;
+/** Per bot. The daily limits bound its runs; this bounds what is stored. */
+export const EVENTS_PER_MINUTE = 10;
+export const EVENTS_KEPT_PER_BOT = 20;
+/** Two events without an id and with the same content are one event this long: senders repeat a call within minutes. */
+export const SAME_EVENT_MS = 10 * 60_000;
+
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 export const HANDOFF_BRIEF_MAX_LENGTH = 2_000;
@@ -57,6 +66,11 @@ export const RUN_ERROR_MAX_LENGTH = 500;
 
 /** Picked like any other tool, but it writes the bot's own notes and no file. */
 export const SAVE_NOTES_TOOL = "saveNotes";
+/** What one look around may suggest. */
+export const MAX_SUGGESTIONS = 3;
+export const SUGGESTION_MAX_LENGTH = 400;
+/** The newest suggestions the owner closed, which the bot is told not to repeat. */
+export const CLOSED_SUGGESTIONS_KEPT = 10;
 
 /**
  * The agent tools a bot may be given, by name: reading, searching and editing
@@ -77,6 +91,13 @@ export const BOT_TOOLS: ReadonlySet<string> = new Set([
   "deleteFiles",
   SAVE_NOTES_TOOL,
 ]);
+
+/** Those of them that only look at the project's files: all a trial gets. */
+export const READ_TOOLS: readonly string[] = ["listFiles", "readFiles", "searchFiles"];
+
+/** What a bot's whole reply is when it changed nothing and its owner needs to know nothing. */
+export const NOTHING_TO_REPORT = "Nothing to report.";
+export const saysNothingToReport = (reply: string) => /^nothing to report\.?$/i.test(reply.trim());
 
 const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
 

@@ -5,7 +5,7 @@ vi.mock("@/lib/convex-client", () => ({ convex: {} }));
 import type { McpApprovalGate } from "@/features/integrations/adapters/agentkit";
 import { repairTools } from "@/features/conversations/server/sandbox-repair";
 
-import { BOT_TOOLS, SAVE_NOTES_TOOL } from "../limits";
+import { BOT_TOOLS, NOTHING_TO_REPORT, SAVE_NOTES_TOOL } from "../limits";
 import {
   type BotRunPolicy,
   REPAIR_TOOLS,
@@ -43,6 +43,39 @@ const ENGINE_TOOLS = [
 ];
 const names = (change: Partial<BotRunPolicy>) =>
   policyTools(policy(change), ENGINE_TOOLS, [connectionTool]).map(({ name }) => name);
+
+describe("a trial", () => {
+  it("is told to change nothing, and only a real run may say that there is nothing to report", () => {
+    const trial = policy({ trial: true });
+    expect(policyRequest(trial, "")).toContain('Try "Tidy": change nothing');
+    expect(buildBotSection(trial)).toContain("This is a trial.");
+    expect(buildBotSection(trial)).not.toContain(NOTHING_TO_REPORT);
+    expect(buildBotSection(policy())).toContain(NOTHING_TO_REPORT);
+    expect(buildBotSection(policy())).not.toContain("trial");
+  });
+});
+
+describe("a look around", () => {
+  const suggest = { messageId: "m1" as never, open: ["Fix <a.ts>"], closed: ["Rename b.ts"] };
+
+  it("gets the tools that read and the one that saves suggestions, and no build check", () => {
+    const given = policyTools(policy({ skillKeys: [], connectionIds: [], suggest }), ENGINE_TOOLS, []).map(({ name }) => name);
+    expect(given.filter((name) => name !== "loadSkill")).toEqual(["readFiles", "suggestWork"]);
+    expect(names({})).not.toContain("suggestWork");
+  });
+
+  it("is told to change nothing, with its earlier suggestions as data", () => {
+    const look = policy({ suggest });
+    expect(policyRequest(look, "")).toContain('Look around for "Tidy": change nothing');
+    const section = buildBotSection(look);
+    expect(section).toContain("This run only looks around.");
+    expect(section).toContain("<outside_data>\n- Fix &lt;a.ts>\n</outside_data>");
+    expect(section).toContain("<outside_data>\n- Rename b.ts\n</outside_data>");
+    expect(section).toContain(NOTHING_TO_REPORT);
+    expect(buildBotSection(policy({ suggest: { ...suggest, open: [], closed: [] } }))).not.toContain("still open");
+    expect(buildBotSection(policy())).not.toContain("only looks around");
+  });
+});
 
 describe("without a policy", () => {
   it("every function returns what it was given", () => {

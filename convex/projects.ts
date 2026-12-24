@@ -15,6 +15,7 @@ import { verifyAuth } from "./auth";
 import { stopProjectBotRuns } from "./botRuns";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
+import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch } from "./projectCascade";
 import { endRun } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
@@ -28,7 +29,8 @@ import {
 import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
-import { acceptedFindingsValidator, projectThemeValidator, shareOptionsValidator } from "./schema";
+import { validSetup } from "./projectSetup";
+import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator } from "./schema";
 import {
   assertCanRemixShared,
   assertShareChecked,
@@ -95,20 +97,19 @@ function assertValidName(name: string) {
   }
 }
 
+/** Sets the project's install, start and build commands and port by hand; none of them means Codenaya picks. */
 export const updateSettings = mutation({
   args: {
     id: v.id("projects"),
-    settings: v.object({
-      installCommand: v.optional(v.string()),
-      devCommand: v.optional(v.string()),
-    }),
+    settings: setupCommandsValidator,
   },
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, args.id, identity.subject);
+    const setup = validSetup(args.settings);
 
     await ctx.db.patch("projects", args.id, {
-      settings: args.settings,
+      settings: Object.keys(setup).length > 0 ? { ...setup, setBy: "user" } : undefined,
       updatedAt: Date.now(),
     });
   },
@@ -158,6 +159,22 @@ export const updateTheme = mutation({
     if (error) throw appError("INVALID_ARGUMENT", error);
 
     await ctx.db.patch("projects", args.id, { theme, updatedAt: Date.now() });
+  },
+});
+
+/** Sets what the agent asks the owner about first; absent means nothing (unsupervised). A run under way keeps its own. */
+export const setAskBefore = mutation({
+  args: {
+    id: v.id("projects"),
+    askBefore: v.optional(askBeforeValidator),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.id, identity.subject);
+
+    await ctx.db.patch("projects", args.id, { askBefore: args.askBefore, updatedAt: Date.now() });
+    return null;
   },
 });
 
@@ -238,12 +255,13 @@ export const get = query({
     const started = await runEvents("run_started");
     const finished = (await runEvents("run_finished")).flatMap((event) =>
       event.name === "run_finished"
-        ? [{ projectId: event.projectId, at: event.at, outcome: event.props.outcome }]
+        ? [{ projectId: event.projectId, at: event.at, outcome: event.props.outcome, quiet: event.props.quiet }]
         : [],
     );
     const lastRun = lastRunStatuses(started, finished);
     // Read newest first and a Map keeps the last entry per key, so fill it oldest first.
-    const finishedAt = new Map([...finished].reverse().map((run) => [run.projectId, run.at]));
+    // A bot's run with nothing to report is no news for the card.
+    const finishedAt = new Map(finished.filter((run) => !run.quiet).reverse().map((run) => [run.projectId, run.at]));
 
     // Unset rather than false/absent values, so older clients see the same docs.
     return projects.map((project) => ({
@@ -332,7 +350,7 @@ export const rename = mutation({
 
 /**
  * Copies a project into a new one named "<name> (copy)": files, settings,
- * instructions, theme, sandbox choice and project skills with their enabled states.
+ * instructions, theme, supervision, sandbox choice and project skills with their enabled states.
  * All env vars, secret files, conversations and integrations stay with the original.
  */
 export const duplicate = mutation({
@@ -350,6 +368,7 @@ export const duplicate = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      askBefore: source.askBefore,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -424,6 +443,7 @@ export const forkFromCheckpoint = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      askBefore: source.askBefore,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -681,6 +701,7 @@ const markImportDispatchFailed = async (ctx: MutationCtx, projectId: Id<"project
     importError: IMPORT_DISPATCH_FAILED,
     updatedAt: Date.now(),
   });
+  await pauseForFailedImport(ctx, projectId, IMPORT_DISPATCH_FAILED);
 };
 
 /**

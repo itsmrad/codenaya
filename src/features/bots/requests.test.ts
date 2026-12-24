@@ -16,6 +16,13 @@ const sentIds = () => post.mock.calls.map((call) => call[1].json.requestId);
 let ids = 0;
 const press = () => createRunPress("bot1", () => `id${++ids}`);
 
+test("Try asks for a trial, Run doesn't", async () => {
+  post.mockReturnValue(answered("r1"));
+  await createRunPress("bot1", () => "a", true)();
+  await createRunPress("bot1", () => "b")();
+  expect(post.mock.calls.map((call) => call[1].json)).toEqual([{ requestId: "a", trial: true }, { requestId: "b" }]);
+});
+
 beforeEach(() => {
   ids = 0;
   post.mockReset();

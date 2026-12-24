@@ -62,6 +62,8 @@ interface ChatComposerProps {
   sending: boolean;
   /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
   running: boolean;
+  /** The project's files are still being imported: a submit waits for that. */
+  importing: boolean;
   delivery: Delivery;
   onDeliveryChange: (delivery: Delivery) => void;
   /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
@@ -144,6 +146,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
 const ComposerBox = ({
   sending,
   running,
+  importing,
   delivery,
   onDeliveryChange,
   waitingForMessages,
@@ -183,6 +186,7 @@ const ComposerBox = ({
   }, [text, textareaRef]);
 
   const steers = running && delivery === "steer";
+  const queues = running || importing;
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
   const preparing = images.files.some((file) => file.prepare);
 
@@ -266,15 +270,15 @@ const ComposerBox = ({
                   disabled={
                     enhancer.isEnhancing || sending || preparing || images.loading || waitingForMessages || isEmpty || imageCount > MAX_CHAT_IMAGES || (imageCount > 0 && !acceptsImages)
                   }
-                  aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
+                  aria-label={steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
                     running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
                   )}
                 >
-                  {steers ? "Add" : running ? "Queue" : "Send"}
+                  {steers ? "Add" : queues ? "Queue" : "Send"}
                   {/* On a phone the model's name needs the room. */}
-                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
               <TooltipContent>
@@ -282,7 +286,9 @@ const ComposerBox = ({
                   ? "Add to this work (Enter)"
                   : running
                     ? "Queue (Enter). It waits until this run ends."
-                    : "Send (Enter). Shift+Enter starts a new line."}
+                    : importing
+                      ? "Queue (Enter). It starts when the import is done."
+                      : "Send (Enter). Shift+Enter starts a new line."}
               </TooltipContent>
             </Tooltip>
             {running && <DeliveryMenu delivery={delivery} onDeliveryChange={onDeliveryChange} />}

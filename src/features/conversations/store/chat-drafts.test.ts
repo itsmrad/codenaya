@@ -90,9 +90,22 @@ describe("chat drafts", () => {
     expect(drafts.readChatDraft(a)).toMatchObject({ text: "not sent\nnext thought", contexts: [context] });
   });
 
+  it("take notes on elements as text the user can still change", () => {
+    drafts.setActiveChatDraft(a);
+    drafts.updateChatDraft(a, { text: "For the home page:" });
+    expect(drafts.addChatNote({ ...element, tag: "button", text: "Save" }, "more space here")).toBe(true);
+    expect(drafts.addChatNote({ ...element, tag: "h1", text: "" }, "shorter")).toBe(true);
+    expect(drafts.readChatDraft(a)).toMatchObject({
+      text: 'For the home page:\nNote on <button> "Save": more space here\nNote on <h1>: shorter',
+      elements: [{ tag: "button" }, { tag: "h1" }],
+    });
+  });
+
   it("take at most the elements a message may have", () => {
     drafts.setActiveChatDraft(a);
-    expect([1, 2, 3, 4].map(() => drafts.addChatElement(element))).toEqual([true, true, true, false]);
+    expect([1, 2, 3, 4, 5, 6].map(() => drafts.addChatElement(element))).toEqual([true, true, true, true, true, false]);
+    expect(drafts.addChatNote(element, "bigger")).toBe(false);
+    expect(drafts.readChatDraft(a).text).toBe("");
     drafts.setActiveChatDraft(null);
     expect(drafts.addChatElement(element)).toBe(false);
   });

@@ -36,6 +36,10 @@ the same project) still cancelled the run.
   for its own run. "Send now" starts one paused message, or lets it wait again
   while a run is going.
 - If nothing starts the next message within 90 seconds, the queue pauses.
+- A message sent while the project is being imported waits the same way, because
+  an import starts by deleting every file. The import job starts the first one
+  when it is done. A failed import pauses the queue with its reason. With a bot's
+  run going too, the message starts once both are over.
 
 ### Adding to the work of the run that is going
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { formatDistanceStrict } from "date-fns";
-import { CalendarClockIcon, ForwardIcon, SquareIcon } from "lucide-react";
+import { CalendarClockIcon, ForwardIcon, SquareIcon, WebhookIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -29,10 +29,11 @@ const STOPPED_BY = {
   limit: "Reached a limit",
 };
 
-const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt }: Run) => {
+const howItEnded = ({ status, stoppedBy, error, startedAt, endedAt, nothingToReport }: Run) => {
   if (status === "running") return "Still going";
   if (status === "failed") return error;
   if (status === "stopped") return STOPPED_BY[stoppedBy ?? "owner"];
+  if (nothingToReport) return "Nothing to report";
   return startedAt && endedAt ? `Finished in ${formatDistanceStrict(endedAt, startedAt)}` : "Finished";
 };
 
@@ -119,10 +120,17 @@ export const RunRow = ({ run }: { run: Run }) => {
                 {run.projectName}
               </Link>
             )}
+            {run.trial && <span className="shrink-0">Trial, changes nothing</span>}
             {run.trigger === "schedule" && (
               <span className="inline-flex shrink-0 items-center gap-1">
                 <CalendarClockIcon aria-hidden="true" className="size-3" />
-                Scheduled
+                {run.suggests ? "Looked around" : "Scheduled"}
+              </span>
+            )}
+            {run.trigger === "event" && (
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <WebhookIcon aria-hidden="true" className="size-3" />
+                Started by an event
               </span>
             )}
             {run.trigger === "handoff" && (

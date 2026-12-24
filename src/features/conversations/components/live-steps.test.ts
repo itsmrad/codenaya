@@ -63,7 +63,7 @@ it("shows a running swarm's live steps on the agent board", () => {
 
 it("keeps a run that has been quiet for long a running run", () => {
   results["conversations:getActiveRun"] = { messageId: reply._id, steps: [{ ...writing, startedAt: 0 }], firstBuild: false };
-  const html = renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true, onRetry: () => undefined }));
+  const html = renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true, onRetry: async () => true }));
   expect(html).toContain('data-run-status="running"');
   expect(html).not.toMatch(/Stopped responding|Taking too long|Stop and retry/);
 });
