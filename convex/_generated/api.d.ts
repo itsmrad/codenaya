@@ -80,6 +80,7 @@ import type * as swarm from "../swarm.js";
 import type * as system from "../system.js";
 import type * as userPreferences from "../userPreferences.js";
 import type * as users from "../users.js";
+import type * as waitingMessages from "../waitingMessages.js";
 import type * as waitlist from "../waitlist.js";
 
 import type {
@@ -161,6 +162,7 @@ declare const fullApi: ApiFromModules<{
   system: typeof system;
   userPreferences: typeof userPreferences;
   users: typeof users;
+  waitingMessages: typeof waitingMessages;
   waitlist: typeof waitlist;
 }>;
 
