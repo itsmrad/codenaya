@@ -169,6 +169,15 @@ test("closing the editor hands focus back to what opened it", async () => {
   expect(document.activeElement).toBe(button("Edit Tidy"));
 });
 
+test("keeping the edits hands focus back into the editor", async () => {
+  await draw();
+  await press("Edit Tidy");
+  await act(async () => document.getElementById("bot-enabled")?.click()); // something to discard
+  await press("Cancel");
+  await press("Keep editing");
+  expect(document.activeElement).toBe(button("Cancel"));
+});
+
 test("when what opened the editor is gone, focus goes to the heading", async () => {
   await draw();
   await press("Edit Tidy");

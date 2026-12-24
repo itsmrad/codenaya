@@ -54,7 +54,10 @@ export const BotEditorDialog = ({
 }: EditorProps & { target: BotEditorTarget | null; onClose: () => void }) => {
   const [dirty, setDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Where the discard prompt was opened from, to go back to on "Keep editing".
+  const field = useRef<HTMLElement | null>(null);
   const close = () => {
+    field.current = null;
     setDirty(false);
     setConfirmDiscard(false);
     onClose();
@@ -85,7 +88,15 @@ export const BotEditorDialog = ({
         )}
       </DialogContent>
       <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onOpenAutoFocus={() => {
+            field.current = document.activeElement as HTMLElement | null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            field.current?.focus();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Discard changes?</AlertDialogTitle>
             <AlertDialogDescription>Your unsaved changes to this bot will be lost.</AlertDialogDescription>
