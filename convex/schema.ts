@@ -848,6 +848,8 @@ export default defineSchema({
     ownerId: v.string(),
     // The tool call that asked, so a replayed turn finds its own question.
     invocationId: v.string(),
+    // The swarm helper that asks; unset when the run's own agent does.
+    agentTaskId: v.optional(v.id("agentTasks")),
     question: v.string(),
     detail: v.optional(v.string()),
     options: v.array(v.object({ id: v.string(), label: v.string() })),

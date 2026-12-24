@@ -146,6 +146,20 @@ describe("waitForAnswer", () => {
     await expect(both()).resolves.toMatchObject(answered);
   });
 
+  test("a swarm helper waits as long as it is given, on a row of its own even for another helper's words", async () => {
+    const run = engine();
+    const ask = (agentTaskId: string) =>
+      createWaitForAnswer({ internalKey: "key", messageId: "m1" as Id<"messages">, agentTaskId: agentTaskId as Id<"agentTasks"> })(run.step, QUESTION, 60_000);
+    await expect(ask("t1")).resolves.toMatchObject({ state: "expired" });
+    expect(run.slept).toBeGreaterThanOrEqual(60_000);
+    expect(run.slept).toBeLessThanOrEqual(90_000);
+    expect(backend.asked[0]).toMatchObject({ agentTaskId: "t1", expiresAt: START + 60_000 });
+
+    run.onSleep = () => answerWith({ optionId: "yes" }, [...rows.values()].at(-1)!);
+    await expect(ask("t2")).resolves.toMatchObject({ state: "answered" });
+    expect(rows.size).toBe(2);
+  });
+
   test("its steps can't be taken for an approval's", async () => {
     const run = engine();
     await body()(run.step, QUESTION);

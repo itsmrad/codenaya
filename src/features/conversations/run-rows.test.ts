@@ -73,6 +73,13 @@ describe("rows", () => {
     expect(lineLabel({ key: "img", step: made, targets: made.targets! }, false)).toBe("Created picture");
   });
 
+  it("says that a helper waits for the user", () => {
+    const asking = tool("ask", "askUser", [], running);
+    expect(liveStepLabel([asking])).toBe("Waiting for your answer…");
+    expect(rows({ steps: [asking] }, false)).toMatchObject([{ lines: [{ step: { error: "Stopped" } }] }]);
+    expect(lineLabel({ key: "ask", step: tool("ask", "askUser"), targets: [] }, false)).toBe("Asked you");
+  });
+
   it("says how long a stretch of work took", () => {
     expect(rows({ steps: [read, { ...edit, startedAt: 4_000, endedAt: 31_000 }] }, false)).toMatchObject([{ kind: "work", duration: "31s" }]);
   });
