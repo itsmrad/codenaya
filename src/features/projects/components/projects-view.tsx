@@ -218,14 +218,18 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         >
           {/* The one place in the app with the land: a still piece of the landing page's drawing, dot for dot. */}
           {firstRun && (["day", "night"] as const).map((hour) => (
-            // A plain img, lazy, so only the shown theme's drawing is fetched.
-            <img
-              key={hour}
-              src={`/landing/d1440-${hour}.webp`}
-              alt=""
-              loading="lazy"
-              className={cn("absolute inset-0 -z-10 size-full object-none object-[74%_12%] md:object-[100%_12%] [image-rendering:pixelated]", hour === "day" ? "dark:hidden" : "hidden dark:block")}
-            />
+            <picture key={hour} className={hour === "day" ? "dark:hidden" : "hidden dark:inline"}>
+              {/* As in the hero, each width has the drawing whose sun and cypresses stand clear of the box. */}
+              <source media="(width < 40rem)" srcSet={`/landing/phone-${hour}.webp`} />
+              <source media="(width < 64rem)" srcSet={`/landing/t1024-${hour}.webp`} />
+              {/* A plain img, lazy, so only the shown theme's drawing is fetched. */}
+              <img
+                src={`/landing/d1440-${hour}.webp`}
+                alt=""
+                loading="lazy"
+                className="absolute inset-0 -z-10 size-full object-cover object-top min-[480px]:object-[0_14%] sm:object-none sm:object-[100%_24%] sm:[image-rendering:pixelated] lg:object-[100%_12%]"
+              />
+            </picture>
           ))}
           <h2
             // The line height last: a text size after it would drop it.
