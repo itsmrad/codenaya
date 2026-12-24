@@ -60,6 +60,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const handoff = useSyncExternalStore(subscribeProjectHandoff, getProjectHandoff, getServerProjectHandoff);
   const generation = useSyncExternalStore(subscribeProjectHandoff, getProjectGeneration, getServerProjectGeneration);
   const didResume = useRef(false);
+  const composerRef = useRef<HTMLDivElement>(null);
   const createProjectRef = useRef(createProject);
   useEffect(() => {
     createProjectRef.current = createProject;
@@ -186,7 +187,13 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       <Kbd className="max-lg:hidden">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
     </button>
   );
-  const checklist = <FirstRunChecklist projects={allProjects} />;
+  // Not when every project is archived: their steps say nothing about a first visit.
+  const checklist = allProjects && (firstRun || allProjects.length > 0) && (
+    <FirstRunChecklist
+      projects={allProjects}
+      onCreate={() => composerRef.current?.querySelector("textarea")?.focus()}
+    />
+  );
   const templates = (
     <StarterTemplates
       title="Start from a template"
@@ -243,7 +250,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           >
             What will <span className={firstRun ? "block" : "lg:block"}>you build?</span>
           </h2>
-          <div className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
+          <div ref={composerRef} className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
           {!firstRun && (
             <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">
               {importLink}
@@ -257,7 +264,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         </section>
         {firstRun ? (
           <div className="space-y-12">
-            {importLink}
+            <div className="space-y-6">
+              {importLink}
+              {checklist}
+            </div>
             {templates}
             <CommunityRail />
           </div>

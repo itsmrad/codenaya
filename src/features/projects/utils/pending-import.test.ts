@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PENDING_INTENT_KEY } from "@/lib/pending-intent";
 
-import { savePendingImport, takePendingImport } from "./pending-import";
+import { hasPendingImport, savePendingImport, takePendingImport } from "./pending-import";
 
 const memoryStorage = () => {
   const store = new Map<string, string>();
@@ -28,7 +28,9 @@ describe("pending import", () => {
       kind: "import",
       repo: "octocat/Hello-World",
     });
+    expect(hasPendingImport()).toBe(true);
     expect(takePendingImport()).toBe("octocat/Hello-World");
+    expect(hasPendingImport()).toBe(false);
     expect(takePendingImport()).toBeNull();
   });
 
@@ -40,6 +42,7 @@ describe("pending import", () => {
     expect(takePendingImport()).toBeNull();
 
     storage.setItem(PENDING_INTENT_KEY, JSON.stringify({ kind: "remix", showcaseId: "abc" }));
+    expect(hasPendingImport()).toBe(false);
     expect(takePendingImport()).toBeNull();
   });
 
@@ -50,6 +53,7 @@ describe("pending import", () => {
     vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
 
     expect(() => savePendingImport("octocat/Hello-World")).not.toThrow();
+    expect(hasPendingImport()).toBe(false);
     expect(takePendingImport()).toBeNull();
   });
 });

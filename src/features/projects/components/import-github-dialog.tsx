@@ -30,6 +30,7 @@ import {
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { GITHUB_NOT_LINKED } from "../constants";
 import { importBranchToSend, parseGithubBranch, parseGithubRepo } from "../utils/github-repo";
+import { savePendingImport } from "../utils/pending-import";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -325,7 +326,10 @@ export const ImportGithubDialog = ({
             )}
             {githubNotLinked && (
               <div className="mt-4">
-                <GithubNotLinkedAlert description="This repository is private or doesn't exist. Public repositories import without GitHub; connect GitHub to import private ones." />
+                <GithubNotLinkedAlert
+                  description="This repository is private or doesn't exist. Public repositories import without GitHub; connect GitHub to import private ones."
+                  onConnect={() => slug && savePendingImport(slug)}
+                />
               </div>
             )}
           </div>
