@@ -48,6 +48,15 @@ it("shows a running reply's live steps in the chat", () => {
   expect(html).not.toContain("Taking too long");
 });
 
+it("shows the pictures of the tried app once the reply is done", () => {
+  delete results["conversations:getActiveRun"];
+  const html = (status: "processing" | "completed") => renderToStaticMarkup(createElement(AssistantMessage, {
+    message: { ...reply, status, content: "Done.", imageUrls: ["https://files.example/app.jpg"] }, isLast: false,
+  }));
+  expect(html("completed")).toContain('alt="The app when the agent tried it, picture 1"');
+  expect(html("processing")).not.toContain("app.jpg");
+});
+
 it("says that a running reply is writing", () => {
   results["conversations:getActiveRun"] = { messageId: reply._id, steps: [], firstBuild: false };
   results["liveText:get"] = { messageId: reply._id, turn: 1, attempt: 0, start: 0, text: "I built" };

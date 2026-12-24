@@ -288,14 +288,15 @@ describe("openApp", () => {
     console.error("server says hello");
     require("node:http").createServer((request, response) => { response.statusCode = ${status}; response.end("hi"); })
       .listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1");`);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
   /** A browser whose page shows `visible` and throws `error`. */
-  const browser = (visible: boolean, error?: string) => executable("chromium", `
+  const browser = (visible: boolean, error?: string, picture = JPEG) => executable("chromium", `
     const fs = require("node:fs");
     fs.writeFileSync("browser.pid", String(process.pid));
     const say = (message) => fs.writeSync(4, JSON.stringify(message) + "\\0");
     require("node:fs").createReadStream(null, { fd: 3 }).on("data", (chunk) => {
       for (const { id, method } of chunk.toString().split("\\0").filter(Boolean).map((text) => JSON.parse(text))) {
-        say({ id, result: { targetId: "t", sessionId: "s", result: { value: ${visible} } } });
+        say({ id, result: { targetId: "t", sessionId: "s", result: { value: ${visible} }, data: ${JSON.stringify(picture.toString("base64"))} } });
         if (method !== "Page.navigate") continue;
         const text = ${JSON.stringify(error ?? "")};
         if (text) say({ method: "Runtime.exceptionThrown", sessionId: "s", params: { exceptionDetails: { exceptionId: 1, text, exception: { description: text } } } });
@@ -303,8 +304,9 @@ describe("openApp", () => {
       }
     });`);
   const run = vi.fn();
+  const readFile = vi.fn(async (path: string) => new Uint8Array(readFileSync(path)));
   const open = (timeLeftMs = 60_000, steps?: TryStep[]) =>
-    openApp({ id: "sbx", run } as unknown as Sandbox, dir, { framework: "vite", hasEnvVars: false, timeLeftMs, steps });
+    openApp({ id: "sbx", run, readFile } as unknown as Sandbox, dir, { framework: "vite", hasEnvVars: false, timeLeftMs, steps });
   const isAlive = (name: string) => {
     try {
       process.kill(Number(readFileSync(join(dir, name), "utf8")), 0);
@@ -356,6 +358,16 @@ describe("openApp", () => {
     });
     browser(false);
     expect((await open(60_000, ADD)).tried).toBeUndefined();
+  });
+
+  it("brings back a picture of the page after the steps, if it is one", { timeout: 30_000 }, async () => {
+    serves(200);
+    browser(true);
+    expect((await open(60_000, ADD.slice(0, 1))).tried?.picture).toEqual(new Uint8Array(JPEG));
+    browser(true, undefined, Buffer.from("<svg>"));
+    const { tried } = await open(60_000, ADD.slice(0, 1));
+    expect(tried).toMatchObject({ worked: 1 });
+    expect(tried).not.toHaveProperty("picture");
   });
 
   it("gives the steps time of their own", async () => {

@@ -72,6 +72,7 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
+import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/features/conversations/chat-images";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
@@ -713,6 +714,27 @@ export const releaseUpload = mutation({
     validateInternalKey(args.internalKey);
     await releaseStorageIfUnreferenced(ctx, args.storageId);
     return null;
+  },
+});
+
+/**
+ * Shows a picture the agent took of the app under its running reply. False when
+ * the reply can't take one; the caller then releases the upload.
+ */
+export const addRunPicture = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages"), storageId: v.id("_storage") },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, messageId, storageId }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    const project = message && (await ctx.db.get("projects", message.projectId));
+    const images = message?.images ?? [];
+    if (!project || message.role !== "assistant" || message.status !== "processing" || images.length >= MAX_CHAT_IMAGES) return false;
+    const file = await getUnclaimedStorage(ctx, storageId);
+    if (!isChatImageType(file.contentType) || file.size > MAX_CHAT_IMAGE_BYTES) return false;
+    await ctx.db.insert("chatImages", { storageId, projectId: project._id, ownerId: project.ownerId });
+    await ctx.db.patch("messages", messageId, { images: [...images, storageId] });
+    return true;
   },
 });
 

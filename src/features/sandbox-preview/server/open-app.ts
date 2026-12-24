@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
+
 import type { Framework } from "../utils/framework";
 import { BROWSER_SOURCE, OPEN_APP_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import { quote } from "./provider/helpers";
@@ -77,6 +79,8 @@ const probeSchema = z.object({
   })).optional(),
   /** What the page threw during the steps. */
   thrown: exceptionsSchema.optional(),
+  /** A picture of the page after the steps was saved. */
+  pictured: z.boolean().optional(),
 });
 type Probe = z.infer<typeof probeSchema>;
 
@@ -100,6 +104,8 @@ interface TriedSteps {
   total: number;
   /** One line per step, then what the page threw. Untrusted, not redacted yet. */
   report: string;
+  /** The page after the last step, as a JPEG. */
+  picture?: Uint8Array;
 }
 
 const SETUP = String.raw`(?:\w*url|\w+key|(?:api|publishable|secret|public|anon|access|auth)[ _-]key|(?:access|auth|api)[ _-]?token|credentials?|\w*secret|endpoint|dsn|project ?id)`;
@@ -177,6 +183,13 @@ export const parseProbe = (stdout: string): Probe | null => {
   }
 };
 
+/** The picture the script saved. The app runs beside it and could have changed the file, so it must look like one. */
+const readPicture = async (sandbox: Sandbox, path: string) => {
+  const bytes = await sandbox.readFile(path, "bytes", { requestTimeoutMs: OPEN_SLACK_MS }).catch(() => null);
+  const isJpeg = bytes?.[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  return isJpeg && bytes.byteLength <= MAX_CHAT_IMAGE_BYTES ? bytes : undefined;
+};
+
 /**
  * Opens the production build in `dir`. Never throws, and never fails the check
  * for a reason of our own: the build passed, whatever happens here.
@@ -188,7 +201,8 @@ export const openApp = async (
 ): Promise<OpenedApp> => {
   if (timeLeftMs < MIN_OPEN_MS) return { opened: null, failed: false, reason: "The check had no time left to open the app." };
   const budgetMs = Math.min(OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0), timeLeftMs - OPEN_SLACK_MS);
-  const options = { serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, steps };
+  const picturePath = `${dir}/.codenaya-picture.jpg`;
+  const options = { serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
@@ -203,9 +217,10 @@ export const openApp = async (
   // The port is new each time: without it the same error reads the same.
   const withoutPort = (text: string) => text.replace(/http:\/\/127\.0\.0\.1:\d+/g, "").trim();
   const tried = reportTriedSteps(steps, probe);
+  const picture = tried && probe.pictured ? await readPicture(sandbox, picturePath) : undefined;
   return {
     ...result,
     details: (result.details && withoutPort(result.details)) || undefined,
-    ...(tried ? { tried: { ...tried, report: withoutPort(tried.report) } } : {}),
+    ...(tried ? { tried: { ...tried, report: withoutPort(tried.report), ...(picture ? { picture } : {}) } } : {}),
   };
 };

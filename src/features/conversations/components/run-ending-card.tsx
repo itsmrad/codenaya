@@ -30,7 +30,7 @@ type EndingAction =
 const TRY_AGAIN: EndingAction = { kind: "retry", label: "Try again" };
 const CONTINUE: EndingAction = { kind: "continue", label: "Continue" };
 /** In place of the billing page while that has nothing to offer: the way on that the reason names too. */
-const OWN_KEY = { kind: "link", label: "Use your own key", href: AI_PROVIDERS_SETTINGS_URL } as const;
+const OWN_KEY: Extract<EndingAction, { kind: "link" }> = { kind: "link", label: "Use your own key", href: AI_PROVIDERS_SETTINGS_URL };
 
 const CRASHED = "Something went wrong, so this run ended early. Files it already changed are kept.";
 

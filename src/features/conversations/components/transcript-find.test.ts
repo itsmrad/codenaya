@@ -28,7 +28,7 @@ const render = (reply: string) =>
             createElement(LongRequest),
             createElement("div", { "data-message-text": true }, createElement("p", null, reply)),
           ),
-          createElement(TranscriptTools, { messages: [], panelRef }),
+          createElement(TranscriptTools, { conversationId: null, messages: [], panelRef }),
         ),
         createElement("textarea"),
       ),

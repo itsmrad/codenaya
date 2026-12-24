@@ -793,7 +793,7 @@ export default defineSchema({
     // Assistant messages only: the createImage calls that may have cost the user
     // money, by claim id. Bounded: at most the key's `imagesPerRun`.
     imageClaims: v.optional(v.array(v.string())),
-    // User messages only: attached images. Bounded: see MAX_CHAT_IMAGES.
+    // A user's attached images, or the pictures an agent took of the app it tried. Bounded: see MAX_CHAT_IMAGES.
     images: v.optional(v.array(v.id("_storage"))),
     // User messages only: preview elements picked in Select mode (#227).
     // Bounded and length-capped by the messages route: see selected-elements.ts.
