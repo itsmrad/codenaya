@@ -2756,6 +2756,15 @@ export const PROVIDERS: Readonly<Record<ProviderId, ProviderDefinition>> =
 /** Stable, declaration-ordered list of provider ids. */
 const PROVIDER_IDS = Object.freeze(Object.keys(CATALOG) as ProviderId[]);
 
+/**
+ * A connection's name: the service, with the user's own label, which tells two accounts on one service apart.
+ * A label that is the service's name, or that name with the number `createUserConnection` adds, stands alone.
+ */
+export const connectionName = (provider: ProviderDefinition | undefined, label: string) =>
+  !provider || (label.startsWith(provider.displayName) && /^( \d+)?$/.test(label.slice(provider.displayName.length)))
+    ? label
+    : `${provider.displayName} (${label})`;
+
 /** Look up a provider, or `undefined` for an unknown id. */
 export function getProvider(
   id: ProviderIdInput,

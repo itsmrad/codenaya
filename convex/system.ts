@@ -64,7 +64,7 @@ import {
   recordProjectEvent,
   recordRunStarted,
 } from "./activationEvents";
-import { MAX_PROJECT_CONNECTIONS } from "./integrations";
+import { MAX_PROJECT_CONNECTIONS, MAX_USER_CONNECTIONS } from "./integrations";
 import { projectNameFromTitle } from "../src/features/projects/utils/project-name";
 import {
   IMPORT_DISPATCH_FAILED,
@@ -1202,12 +1202,24 @@ export const createUserConnection = mutation({
       }
     }
 
+    // Sign-in always sends the service's name, so a second account would look like the first.
+    const siblings = await ctx.db
+      .query("userConnections")
+      .withIndex("by_user_and_provider", (q) => q.eq("userId", args.userId).eq("providerId", args.providerId))
+      .take(MAX_USER_CONNECTIONS);
+    const taken = new Set(siblings.map((sibling) => sibling.label));
+    let label = args.label;
+    for (let n = 2; taken.has(label); n++) {
+      // The reconnect form refuses a label over 80 characters.
+      label = `${args.label.slice(0, 80 - ` ${n}`.length)} ${n}`;
+    }
+
     const now = Date.now();
 
     const connectionId = await ctx.db.insert("userConnections", {
       userId: args.userId,
       providerId: args.providerId,
-      label: args.label,
+      label,
       authMode: args.authMode,
       serverUrl: args.serverUrl,
       status: "active" as const,
@@ -1543,6 +1555,7 @@ export const getProjectMcpConnections = query({
       .take(MAX_PROJECT_CONNECTIONS);
 
     const resolved = [];
+    const perProvider = new Map<string, number>();
 
     for (const link of links) {
       const connection = await ctx.db.get(
@@ -1550,6 +1563,11 @@ export const getProjectMcpConnections = query({
         link.userConnectionId,
       );
       if (!connection) continue;
+
+      // Which of the project's connections to this provider it is. Counted before
+      // any is skipped, so one that needs a new sign-in doesn't renumber the others.
+      const nth = (perProvider.get(connection.providerId) ?? 0) + 1;
+      perProvider.set(connection.providerId, nth);
 
       // Cross-tenant guard. Reaching this branch means a bug elsewhere, so it is
       // worth the log line: silently skipping would hide the defect.
@@ -1566,7 +1584,7 @@ export const getProjectMcpConnections = query({
       // failing the whole run on one bad connection.
       if (connection.status !== "active") continue;
 
-      resolved.push({ link, connection });
+      resolved.push({ link, connection, nth });
     }
 
     return resolved;

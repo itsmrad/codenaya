@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  connectionName,
   filterProviders,
   getProvider,
   resolveProviderMcpUrl,
@@ -216,5 +217,16 @@ describe("per-auth-mode MCP URLs (#543)", () => {
     expect(resolveProviderMcpUrl(provider, "oauth")).toBe("https://mcp.firecrawl.dev/other-oauth");
     expect(resolveProviderMcpUrl(provider, "api_key")).toBe(provider.mcpUrl);
     expect(resolveProviderMcpUrl(provider)).toBe(provider.mcpUrl);
+  });
+});
+
+describe("connectionName", () => {
+  it.each([
+    ["Supabase", "Supabase"],
+    ["Supabase 2", "Supabase 2"],
+    ["Work", "Supabase (Work)"],
+    ["Supabase 2 old", "Supabase (Supabase 2 old)"],
+  ])("shows the label %s as %s", (label, name) => {
+    expect(connectionName(getProvider("supabase"), label)).toBe(name);
   });
 });

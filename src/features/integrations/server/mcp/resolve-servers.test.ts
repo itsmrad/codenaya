@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createMcpToolsForAgentKit } from "../../adapters/agentkit";
+import { qualifyToolName } from "./discover-tools";
 import * as catalog from "../../catalog";
 import type { ProviderDefinition } from "../../types";
 import {
@@ -185,6 +187,25 @@ describe("resolveMcpServers", () => {
     ]);
 
     expect(servers[0].namespace).toBe("supabase");
+  });
+
+  it("tells two connections of one provider apart, by tool name and by label", async () => {
+    const { servers } = await resolveMcpServers([
+      { link: makeLink({ _id: "link_1" }), connection: await makeConnection({ _id: "conn_1", label: "Work" }) },
+      { link: makeLink({ _id: "link_2" }), connection: await makeConnection({ _id: "conn_2", label: "Private" }), nth: 2 },
+    ]);
+    const tools = createMcpToolsForAgentKit({
+      servers,
+      toolsByConnection: new Map(servers.map(({ projectConnectionId, namespace }) => [
+        projectConnectionId,
+        [{ name: "list_tables", qualifiedName: qualifyToolName(namespace, "list_tables"), destructive: false }],
+      ])),
+      knownSecrets: [],
+    });
+
+    // An agent keeps one tool per name, so a shared name would hide the first connection.
+    expect(tools.map(({ name }) => name)).toEqual(["supabase__list_tables", "supabase_2__list_tables"]);
+    expect(tools.map(({ description }) => description?.split("]")[0])).toEqual(["[Supabase (Work)", "[Supabase (Private)"]);
   });
 
   it("sanitises a namespace to identifier-safe characters", async () => {
