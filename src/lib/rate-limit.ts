@@ -323,6 +323,13 @@ export const ADMIN_MODELS_FETCH_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** A model reads a finished run's changes: one long, charged call. */
+export const RUN_REPORT_RATE_LIMIT: RateLimitConfig = {
+  scope: "run-report",
+  limit: 5,
+  windowMs: 60_000,
+};
+
 /** The Pro waitlist (#250) is open to signed-out visitors, so it is keyed by IP. */
 export const WAITLIST_RATE_LIMIT: RateLimitConfig = {
   scope: "waitlist",
@@ -369,6 +376,27 @@ export const SANDBOX_BUILD_RATE_LIMIT: RateLimitConfig = {
 export const SANDBOX_REMOVE_RATE_LIMIT: RateLimitConfig = {
   scope: "sandbox-connections-remove",
   limit: 10,
+  windowMs: 60_000,
+};
+
+/** Connecting a hosting account tests its token with two requests to the host. */
+export const HOSTING_CONNECT_RATE_LIMIT: RateLimitConfig = {
+  scope: "hosting-connect",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** Each publish sends the whole project to the user's hosting account, which builds it. */
+export const HOSTING_PUBLISH_RATE_LIMIT: RateLimitConfig = {
+  scope: "hosting-publish",
+  limit: 5,
+  windowMs: 60_000,
+};
+
+/** The publish window asks every five seconds while the host builds. */
+export const HOSTING_STATUS_RATE_LIMIT: RateLimitConfig = {
+  scope: "hosting-status",
+  limit: 30,
   windowMs: 60_000,
 };
 

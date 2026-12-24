@@ -560,7 +560,7 @@ const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
  * next run, or the live files when this is the latest run. Null when there
  * are too many files to diff.
  */
-async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
+export async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
   const written = await runTargets(ctx, checkpoint);
   const targets =
     only === undefined
