@@ -176,6 +176,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
 
 /** The box itself: attachments, text, and the row of actions. Inside PromptInput, which shows the images. */
 const ComposerBox = ({
+  projectId,
   sending,
   running,
   importing,
