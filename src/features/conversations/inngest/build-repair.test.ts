@@ -4,6 +4,7 @@
  * and found to stop by its run on every configured provider.
  */
 
+import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentStep } from "@/features/conversations/agent-steps";
@@ -15,6 +16,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 const state = vi.hoisted(() => ({
   providers: [] as SandboxProvider[],
   cooldown: undefined as unknown as ProviderCooldown,
+  project: null as object | null,
 }));
 
 // Not registered on main yet (#911): lets its prefixed ids parse.
@@ -39,7 +41,7 @@ vi.mock("@/features/sandbox-preview/server/provider/registry", async (importOrig
 
 vi.mock("@/lib/convex-client", () => ({
   convex: {
-    query: vi.fn(async () => [
+    query: vi.fn(async (ref: Parameters<typeof getFunctionName>[0]) => getFunctionName(ref) === "system:getProjectById" ? state.project : [
       { _id: "v1", name: "package.json", type: "file", content: "{}" },
       { _id: "v2", name: "vite.config.ts", type: "file", content: "export default {};\n" },
     ]),
@@ -88,6 +90,7 @@ let blaxel: ReturnType<typeof fakeProvider>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.project = null;
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   e2b = fakeProvider("e2b");
@@ -201,6 +204,13 @@ describe("build repair on any provider", () => {
     expect(e2b.kill.mock.calls).toEqual([["e2b_a"]]);
     expect(blaxel.kill).not.toHaveBeenCalled();
     expect(state.cooldown.isCoolingDown(BLAXEL)).toBe(true);
+  });
+
+  it("leaves a project with its own install or build command alone: the repair would check with ours", async () => {
+    state.project = { settings: { buildCommand: "pnpm build", setBy: "agent" } };
+
+    await expect(repair()).resolves.toBeNull();
+    expect(e2b.create).not.toHaveBeenCalled();
   });
 
   it("does nothing without a configured provider", async () => {
