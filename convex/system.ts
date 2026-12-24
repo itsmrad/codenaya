@@ -185,14 +185,16 @@ export const updateMessageContent = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     const botRun = await runOfMessage(ctx, message._id);
+    // Nor does anything wait for an answer beside the run (ADR 0021).
+    const queueWaits = !botRun && !message.aside;
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.
-    if (message.status !== "processing") return !botRun && (await queueGoesOn(ctx, message.projectId));
+    if (message.status !== "processing") return queueWaits && (await queueGoesOn(ctx, message.projectId));
 
     if (args.stoppedByLimit) {
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
-      else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
+      else if (queueWaits) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
     // A run the loop guard stopped (#452) did not succeed either.
@@ -205,7 +207,7 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
     }, args.buildUnchecked);
-    return !botRun && (await queueGoesOn(ctx, message.projectId));
+    return queueWaits && (await queueGoesOn(ctx, message.projectId));
   },
 });
 
@@ -258,7 +260,7 @@ export const updateMessageStatus = mutation({
         // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
-        else await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        else if (!message.aside) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
       }
       return;
     }

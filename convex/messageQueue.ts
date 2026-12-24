@@ -20,11 +20,15 @@ import { runModelValidator, selectedElementValidator } from "./schema";
 /**
  * Messages sent while a person's run is going wait here and start one after
  * another (ADR 0020). `send` is the one place a person's run begins, so a
- * project never has two, and a waiting message starts at most once.
+ * project never has two, and a waiting message starts at most once. A question
+ * asked beside the run is answered at once, by a run that can't write (ADR 0021).
  */
 
 /** Most messages that wait in one project, over all its conversations. */
 const MAX_QUEUED_PER_PROJECT = 50;
+
+/** Newest messages `readSteers` looks through for those added to its run. */
+const MAX_READ_BACK = 50;
 
 /** How long after a run's end the next one may take to start before the queue pauses. */
 const START_TIMEOUT_MS = 90_000;
@@ -94,15 +98,26 @@ export async function releaseSteers(ctx: MutationCtx, { _id, projectId, conversa
   }
 }
 
-/** The reply of the run a person started, if one is going in the project. A bot's gives way to a message instead. */
-async function personRunning(ctx: QueryCtx, projectId: Id<"projects">) {
-  const processing = ctx.db
+const processingIn = (ctx: QueryCtx, projectId: Id<"projects">) =>
+  ctx.db
     .query("messages")
     .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "processing"));
-  for await (const message of processing) {
-    if (!(await runOfMessage(ctx, message._id))) return message;
+
+/**
+ * The reply of the run a person started, if one is going in the project. A bot's gives way to a
+ * message instead, and one that only answers a question beside the run doesn't count (ADR 0021).
+ */
+async function personRunning(ctx: QueryCtx, projectId: Id<"projects">) {
+  for await (const message of processingIn(ctx, projectId)) {
+    if (!message.aside && !(await runOfMessage(ctx, message._id))) return message;
   }
   return null;
+}
+
+/** Whether a question asked beside the project's run is being answered. */
+async function answering(ctx: QueryCtx, projectId: Id<"projects">) {
+  for await (const { aside } of processingIn(ctx, projectId)) if (aside) return true;
+  return false;
 }
 
 // ─── Server ───
@@ -185,12 +200,13 @@ export const readSteers = mutation({
       });
       await ctx.db.delete("queuedMessages", _id);
     }
-    // Nothing else is added to a chat while its run goes.
-    const read = await ctx.db
+    // From the newest back: only questions asked beside the run (ADR 0021) can lie between them.
+    const read = (await ctx.db
       .query("messages")
       .withIndex("by_conversation", (q) =>
         q.eq("conversationId", conversationId).gt("_creationTime", after ?? reply._creationTime))
-      .take(MAX_QUEUED_MESSAGES);
+      .order("desc")
+      .take(MAX_READ_BACK)).reverse();
     return (await withImageUrls(ctx, read.filter(({ steeredInto }) => steeredInto === messageId)))
       .map(({ content, imageUrls, elements, _creationTime }) => ({ content, imageUrls, elements, sentAt: _creationTime }));
   },
@@ -217,6 +233,8 @@ export const send = mutation({
     queued: v.optional(v.object({ id: v.id("queuedMessages"), version: v.number(), asked: v.boolean() })),
     /** Goes into the work of this chat's run, if one is going. Otherwise it is sent as usual. */
     steer: v.optional(v.boolean()),
+    /** Asks beside this chat's run, if one is going: answered at once and read-only (ADR 0021). Otherwise it is sent as usual. */
+    aside: v.optional(v.boolean()),
     runModel: v.optional(runModelValidator),
   },
   returns: v.union(
@@ -224,8 +242,10 @@ export const send = mutation({
     v.object({ state: v.literal("queued"), queuedId: v.id("queuedMessages") }),
     // idle: nothing runs. full: too many wait. gone: the waiting message was edited, paused, removed or started.
     v.object({ state: v.union(v.literal("idle"), v.literal("full"), v.literal("gone")) }),
+    // Another question asked beside the run is still being answered.
+    v.object({ state: v.literal("answering") }),
   ),
-  handler: async (ctx, { internalKey, ownerId, queued, steer, runModel, ...message }) => {
+  handler: async (ctx, { internalKey, ownerId, queued, steer, aside, runModel, ...message }) => {
     validateInternalKey(internalKey);
     const { conversationId, content, images, elements, mode, model, source } = message;
     const conversation = await ctx.db.get("conversations", conversationId);
@@ -243,7 +263,9 @@ export const send = mutation({
     }
 
     const running = await personRunning(ctx, projectId);
-    if (running) {
+    const beside = aside === true && running?.conversationId === conversationId;
+    if (beside && (await answering(ctx, projectId))) return { state: "answering" as const };
+    if (running && !beside) {
       if (row) {
         if (row.paused !== undefined) await ctx.db.patch("queuedMessages", row._id, { paused: undefined });
         return { state: "queued" as const, queuedId: row._id };
@@ -272,11 +294,14 @@ export const send = mutation({
       conversationId, projectId, role: "user", content,
       ...(images?.length ? { images } : {}),
       ...(elements?.length ? { elements } : {}),
+      ...(beside ? { aside: true as const } : {}),
     });
     const messageId = await ctx.db.insert("messages", {
       conversationId, projectId, role: "assistant", content: "", status: "processing", runModel, ...(mode ? { mode } : {}),
+      // Read-only whatever the caller says: two runs never write the same files.
+      ...(beside ? { aside: true, mode: "plan" } as const : {}),
     });
-    await recordRunStarted(ctx, projectId);
+    if (!beside) await recordRunStarted(ctx, projectId);
     await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now() });
     return { state: "started" as const, messageId };
   },

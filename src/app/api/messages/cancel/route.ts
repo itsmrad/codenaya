@@ -70,9 +70,13 @@ export async function POST(request: Request) {
     messageIds: processingMessages.map((msg) => msg._id),
   });
 
-  if (processingMessages.length === 0) {
-    // The run may have ended a moment before this Stop: then it stops what would start next (ADR 0020).
+  // The run may have ended a moment before this Stop: then it stops what would start next (ADR 0020).
+  // An answer beside it doesn't do that when it is stopped (ADR 0021).
+  if (processingMessages.every(({ aside }) => aside)) {
     await convex.mutation(api.messageQueue.pause, { internalKey, projectId: project._id });
+  }
+
+  if (processingMessages.length === 0) {
     return NextResponse.json({ success: true, cancelled: false });
   }
 

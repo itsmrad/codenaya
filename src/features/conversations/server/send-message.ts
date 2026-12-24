@@ -22,7 +22,7 @@ import { FIX_PROMPT_START } from "@/features/sandbox-preview/utils/app-error";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
+import { ANSWERING_CODE, ANSWERING_ERROR, type Delivery, QUEUE_FULL_ERROR } from "../message-queue";
 import { type MessageMode, PLAN_MODE } from "../plan-mode";
 import type { SelectedElement } from "../selected-elements";
 import { swarmOffResponse } from "./swarm-off";
@@ -60,7 +60,7 @@ const redactFixPrompt = async (message: string, internalKey: string, projectId: 
  * Sends a person's message: POST /api/messages, and a waiting message's turn
  * (ADR 0020). Every check runs each time, so a message that waited is judged by
  * what holds when it starts. While a person's run is going in the project the
- * message waits for its end; nothing here ever cancels that run.
+ * message waits for its end, or is answered beside it; nothing here ever cancels that run.
  *
  * `userId` is the signed-in user or the project's owner, never from a body.
  */
@@ -74,11 +74,13 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   elements?: SelectedElement[];
   mode?: MessageMode;
   source?: "fix";
-  /** During this chat's run: goes into its work, or waits for its end (the default). */
+  /** During this chat's run: goes into its work, is answered beside it, or waits for its end (the default). */
   delivery?: Delivery;
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
-  const { conversationId, message, model, images, elements, mode, source, delivery } = input;
+  const { conversationId, message, model, images, elements, source, delivery } = input;
+  // What is asked beside a run only reads (ADR 0021), also when that run has just ended.
+  const mode = delivery === "aside" ? PLAN_MODE : input.mode;
 
   if (detectCredential(message).detected) {
     return NextResponse.json(
@@ -170,6 +172,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
       ...(model ? { model: typeof model === "string" ? { modelId: model } : model } : {}),
       ...(source ? { source } : {}),
       ...(delivery === "steer" ? { steer: true } : {}),
+      ...(delivery === "aside" ? { aside: true } : {}),
       ...(queued ? { queued } : {}),
       ...started,
     });
@@ -256,6 +259,8 @@ const notStarted = (sent: (typeof api.messageQueue.send)["_returnType"]) => {
       return NextResponse.json({ success: true, queued: true, queuedId: sent.queuedId });
     case "full":
       return NextResponse.json({ error: QUEUE_FULL_ERROR, code: "queue_full" }, { status: 409 });
+    case "answering":
+      return NextResponse.json({ error: ANSWERING_ERROR, code: ANSWERING_CODE }, { status: 409 });
     case "gone":
       return queueChanged();
   }

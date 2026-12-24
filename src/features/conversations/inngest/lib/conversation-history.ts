@@ -11,6 +11,9 @@ export const DEFAULT_REPLY_MESSAGE =
 /** Stands in for the reply of an earlier request that was stopped or failed. */
 export const UNFINISHED_REPLY = "(This request was stopped or failed before it finished; no reply was given.)";
 
+/** Stands in for the reply that is being written, for the question asked beside its run (ADR 0021). */
+export const RUNNING_REPLY = "(Work on this request is going on right now, in another run. It has no reply yet.)";
+
 /** A message as `system.getRecentMessages` returns it. */
 interface StoredMessage {
   _id: string;
@@ -19,6 +22,8 @@ interface StoredMessage {
   status?: "processing" | "completed" | "cancelled";
   /** The reply whose run read this message on the way. */
   steeredInto?: string;
+  /** Asked, or answered, beside a run. */
+  aside?: boolean;
 }
 
 const usableReply = ({ role, status, content }: StoredMessage) =>
@@ -33,7 +38,8 @@ const usableReply = ({ role, status, content }: StoredMessage) =>
  * added while that reply was written. A reply that was
  * cancelled, failed, or is still running becomes UNFINISHED_REPLY: the request
  * is kept (a "continue" after a stopped first build needs it), but the model
- * never reads failure text as its own answer. Attached images are not resent.
+ * never reads failure text as its own answer. A question asked beside a run is
+ * left out without its answer: it is no work to go on with. Attached images are not resent.
  */
 export function priorTurns(
   messages: readonly StoredMessage[],
@@ -47,10 +53,14 @@ export function priorTurns(
   return before.flatMap((asked, i): TextMessage[] => {
     if (asked.role !== "user" || asked.steeredInto) return [];
     const reply = before[i + 1];
+    const usable = reply !== undefined && usableReply(reply);
+    if (asked.aside && !usable) return [];
+    // Only an answer beside a run has a run going before it.
+    const unfinished = reply?.status === "processing" && messages[end]?.aside ? RUNNING_REPLY : UNFINISHED_REPLY;
     const steers = reply ? before.filter(({ steeredInto }) => steeredInto === reply._id) : [];
     return [
       { type: "text", role: "user", content: [asked, ...steers].map(({ content }) => content.trim() || "(images only)").join("\n\n") },
-      { type: "text", role: "assistant", content: reply && usableReply(reply) ? reply.content : UNFINISHED_REPLY },
+      { type: "text", role: "assistant", content: usable ? reply.content : unfinished },
     ];
   });
 }

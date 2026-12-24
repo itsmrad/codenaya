@@ -239,27 +239,30 @@ export const ConversationSidebar = ({
   };
 
   // A run counts as running until the server says it ended, however quiet it is.
+  // An answer beside it (ADR 0021) isn't the run: only Stop is for both, and stays while either goes.
   const processingMessage = conversationMessages?.findLast(
-    (msg) => msg.status === "processing"
+    (msg) => msg.status === "processing" && !msg.aside
   );
   const isProcessing = Boolean(processingMessage);
+  const stoppable = processingMessage ?? conversationMessages?.findLast((msg) => msg.status === "processing");
+  const canStop = Boolean(stoppable);
 
   // Reset when Send turns into Stop, for the Stop grace period.
   const pressStopRef = useRef(pressToStop(0));
   useEffect(() => {
-    if (isProcessing) pressStopRef.current = pressToStop(Date.now());
-  }, [isProcessing]);
+    if (canStop) pressStopRef.current = pressToStop(Date.now());
+  }, [canStop]);
 
   // The run a Stop was sent for: "Stopping…" until its status changes.
   const [stoppingId, setStoppingId] = useState<Id<"messages"> | null>(null);
-  const stopping = isProcessing && processingMessage?._id === stoppingId;
+  const stopping = canStop && stoppable?._id === stoppingId;
 
   const handleCancel = async (source: CancelSource) => {
     if (source === "button" && pressStopRef.current() === "confirm") {
       toast("Press Stop again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
       return;
     }
-    setStoppingId(processingMessage?._id ?? null);
+    setStoppingId(stoppable?._id ?? null);
     try {
       // No answer in time: offer Stop again if the run is still going.
       if (!(await cancelRun(projectId, source))) setStoppingId(null);
@@ -305,7 +308,7 @@ export const ConversationSidebar = ({
   // something else.
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isProcessing || stopping) return;
+    if (!canStop || stopping) return;
     const pressEscape = escapeToStop();
     const onKeyDown = (event: KeyboardEvent) => {
       const active = document.activeElement;
@@ -325,9 +328,9 @@ export const ConversationSidebar = ({
       document.removeEventListener("keydown", onKeyDown);
       toast.dismiss(ESC_TOAST_ID);
     };
-    // handleCancel only depends on projectId and the processing message.
+    // handleCancel only depends on projectId and the message it stops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isProcessing, stopping, processingMessage?._id, projectId]);
+  }, [canStop, stopping, stoppable?._id, projectId]);
 
   useProjectCommands({
     "new-conversation": () => {
@@ -507,7 +510,7 @@ export const ConversationSidebar = ({
       imageUrls: message.files.map((file) => file.url),
       elements,
       userCount,
-      waits: isProcessing,
+      waits: isProcessing && delivery !== "aside",
     });
     // A starter prompt sends its own text and leaves a typed one in the box.
     // Words typed while images were read stay; the sent prefix does not.
@@ -556,10 +559,10 @@ export const ConversationSidebar = ({
       imageUrls: prompt.imageUrls ?? [],
       elements: prompt.elements,
       userCount,
-      waits: isProcessing,
+      waits: isProcessing && !prompt.aside,
     });
     try {
-      await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
+      await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements, false, prompt.aside ? "aside" : undefined);
     } finally {
       sending.current = false;
       setPending(null);
@@ -583,7 +586,7 @@ export const ConversationSidebar = ({
   };
 
   /** Its own button, not the form's submit, so Enter never stops a run (#257). */
-  const runRow = isProcessing && (
+  const runRow = canStop && (
     <RunRow
       onStop={() => void handleCancel("button")}
       onStopAndUndo={

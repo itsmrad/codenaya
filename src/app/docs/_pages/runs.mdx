@@ -10,12 +10,19 @@ During a run **Send** becomes **Queue**: your message waits for its turn. To cho
 | --- | --- |
 | **After this** | The message waits and starts its own run when this one is done. This is the default. |
 | **Add to this work** | The agent reads it at its next step. Use it to correct something while it happens. |
+| **Ask now** | You get an answer right away while the run goes on. |
 
-Your choice stays for the next messages. With **Add to this work** the button says **Add**.
+Your choice stays for the next messages. With **Add to this work** the button says **Add**, with **Ask now** it says **Ask**.
 
 Waiting messages are listed above the box. You can edit, remove or reorder them, or press **Combine into one**. A conversation holds up to {MAX_QUEUED_MESSAGES}.
 
 If a run is stopped or fails, the queue pauses, so nothing builds on a broken result. Press **Send now** to go on.
+
+## Ask while the agent works
+
+With **Ask now** a second agent reads your files as they are at that moment and answers below. It can't change anything, so the run is not disturbed. To have something changed, use one of the other two choices.
+
+You can ask one question at a time, and an answer uses credits like any other message. If agents already work in two of your projects, the answer waits until one of them is done. **Stop** ends the run and an open answer together.
 
 ## Stop a run
 

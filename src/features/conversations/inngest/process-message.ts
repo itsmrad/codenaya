@@ -139,6 +139,7 @@ import {
   type MessageMode,
   PLAN_MODE,
   SWARM_MODE,
+  ASIDE_PROMPT,
   PLAN_MODE_PROMPT,
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
@@ -170,6 +171,7 @@ export const processMessage = inngest.createFunction(
     middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a message sent during a run waits for its end (ADR 0020).
+    // Only a question asked beside it runs too (ADR 0021), and waits here while two others go.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -423,12 +425,13 @@ export const processMessage = inngest.createFunction(
 
     // Fetch recent messages for conversation context
     const recentMessages = await step.run("get-recent-messages", async () => {
-      return await convex.query(api.system.getRecentMessages, {
-        internalKey,
-        conversationId,
-        limit: 10,
-      });
+      const recent = (limit: number) => convex.query(api.system.getRecentMessages, { internalKey, conversationId, limit });
+      const messages = await recent(10);
+      // Questions asked before this one must not push out the request that is being worked on.
+      return messages.find((msg) => msg._id === messageId)?.aside ? await recent(20) : messages;
     });
+    // A question asked beside this chat's run (ADR 0021). It is in plan mode, so it has only that mode's tools.
+    const aside = recentMessages.find((msg) => msg._id === messageId)?.aside === true;
 
     // Images and picked elements on the user message this run answers: the last one before it.
     const asked = recentMessages
@@ -503,7 +506,7 @@ export const processMessage = inngest.createFunction(
         projectId,
       }));
 
-      if (!hasMcpConnections) entries = [];
+      if (!hasMcpConnections || aside) entries = [];
       const hasExpiringOAuthConnection = entries.some(
         ({ connection }) => oauthConnectionNeedsRefresh(connection),
       );
@@ -773,7 +776,7 @@ export const processMessage = inngest.createFunction(
       envVarsPromptSection(envVarNames),
       projectTree,
       buildSkillsPromptSection([], forced, unavailable),
-      planMode ? PLAN_MODE_PROMPT : "",
+      aside ? ASIDE_PROMPT : planMode ? PLAN_MODE_PROMPT : "",
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
@@ -781,7 +784,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
+    const starterNote = policy || aside ? "" : starter ? STARTER_NOTES[starter].inPlace : (recoveryNote ?? "");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message
@@ -916,7 +919,7 @@ export const processMessage = inngest.createFunction(
     const loopGuard = createLoopGuard(
       recentMessages
         .slice(0, recentMessages.findIndex((msg) => msg._id === messageId))
-        .findLast((msg) => msg.role === "assistant")?.stuck?.signature,
+        .findLast((msg) => msg.role === "assistant" && !msg.aside)?.stuck?.signature,
     );
 
     const emptyReplies = createEmptyReplies();
@@ -978,7 +981,7 @@ export const processMessage = inngest.createFunction(
               hasWords ? turn - 1 : undefined,
             );
             // Nobody writes in a bot's chat. The last turn has no tools to act on it: what comes then starts the next run.
-            return policy || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
+            return policy || aside || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
           });
           const turns = history ?? [];
           // Null in a run whose turn started before there were any.
@@ -1154,7 +1157,7 @@ export const processMessage = inngest.createFunction(
     });
 
     // Its own function, so that no turn waits for it (#338).
-    if (conversation.title === DEFAULT_CONVERSATION_TITLE) {
+    if (conversation.title === DEFAULT_CONVERSATION_TITLE && !aside) {
       await step.run("request-title", () => requestTitle({ messageId, conversationId, projectId, model: choiceOf(model), request }));
     }
     // Every way out of the run flushes usage once: a failed last record has no

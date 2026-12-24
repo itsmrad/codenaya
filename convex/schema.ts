@@ -737,6 +737,8 @@ export default defineSchema({
     elements: v.optional(v.array(selectedElementValidator)),
     // User messages only: sent during this reply's run, which read it on the way (ADR 0020).
     steeredInto: v.optional(v.id("messages")),
+    // Both messages of a question asked beside the chat's run. Its reply only reads and is no run of the project (ADR 0021).
+    aside: v.optional(v.literal(true)),
     // Assistant messages only: an explicit plan or swarm run.
     mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
     // Assistant messages only: the run was stopped going in circles (#306).

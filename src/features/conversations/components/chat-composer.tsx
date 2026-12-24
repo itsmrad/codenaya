@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
-import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
+import { ArrowUpIcon, ListEndIcon, ListPlusIcon, MessageCircleQuestionMarkIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -58,7 +58,7 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
+  /** A run is going: a submit waits for its end, goes into it, or is answered beside it, as `delivery` says (ADR 0020, 0021). */
   running: boolean;
   delivery: Delivery;
   onDeliveryChange: (delivery: Delivery) => void;
@@ -180,6 +180,7 @@ const ComposerBox = ({
   }, [text]);
 
   const steers = running && delivery === "steer";
+  const asks = running && delivery === "aside";
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
 
   return (
@@ -253,23 +254,25 @@ const ComposerBox = ({
                   disabled={
                     enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                   }
-                  aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
+                  aria-label={asks ? "Ask now" : steers ? "Add to this work" : running ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
                     running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
                   )}
                 >
-                  {steers ? "Add" : running ? "Queue" : "Send"}
+                  {asks ? "Ask" : steers ? "Add" : running ? "Queue" : "Send"}
                   {/* On a phone the model's name needs the room. */}
-                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                  {asks ? <MessageCircleQuestionMarkIcon className="size-4 max-md:hidden" /> : steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
               <TooltipContent>
-                {steers
-                  ? "Add to this work (Enter)"
-                  : running
-                    ? "Queue (Enter). It waits until this run ends."
-                    : "Send (Enter). Shift+Enter starts a new line."}
+                {asks
+                  ? "Ask now (Enter). The run goes on."
+                  : steers
+                    ? "Add to this work (Enter)"
+                    : running
+                      ? "Queue (Enter). It waits until this run ends."
+                      : "Send (Enter). Shift+Enter starts a new line."}
               </TooltipContent>
             </Tooltip>
             {running && <DeliveryMenu delivery={delivery} onDeliveryChange={onDeliveryChange} />}

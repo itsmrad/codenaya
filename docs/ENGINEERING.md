@@ -351,3 +351,4 @@ if (notFound) return notFound;
 | [0011](adr/0011-credit-metering.md) | Credits metered per run at catalog prices; usage-based accounts with lazy monthly and daily resets |
 | [0012](adr/0012-model-spend-limits.md) | Per-model USD spend caps, per user and site-wide, with a daily, weekly, monthly or no reset |
 | [0020](adr/0020-server-message-queue.md) | Messages sent during a run wait on the server and start one after another |
+| [0021](adr/0021-answers-beside-a-run.md) | A question asked during a run is answered at once by a second, read-only run |
