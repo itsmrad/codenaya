@@ -528,8 +528,8 @@ type CheckOptions = {
 
 /**
  * Static checks, then `npm install`, the Vite or Next.js build and a look at the built app: in the
- * given `sandbox`, else the owner's running preview sandbox when there is one,
- * else a throwaway sandbox. Returns the tool result, with `secrets` redacted from the raw
+ * given `sandbox`, else the owner's running preview sandbox when there is one (which
+ * only builds), else a throwaway sandbox. Returns the tool result, with `secrets` redacted from the raw
  * output before it is trimmed: a passing summary, or an "Error: ..." message
  * the agent can act on. Never throws.
  *
@@ -616,7 +616,8 @@ export const checkProjectBuild = async ({
   const warmPreview = framework === "next" || framework === "tanstack-start" ? undefined : preview;
   if (warmPreview) {
     if (!warmWasSlow(warmPreview.projectId)) {
-      const warm = await checkInWarmSandbox(pool, warmPreview, job);
+      // Not opened here: whether a browser fits in memory beside the user's dev server is unknown.
+      const warm = await checkInWarmSandbox(pool, warmPreview, { ...job, open: false });
       if (warm) return warm;
     }
     if (job.deadline - Date.now() < MIN_COLD_BUILD_MS) {
@@ -658,7 +659,7 @@ export const createCheckBuildTool = ({
   return createTool({
     name: "checkBuild",
     description:
-      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and opens the first page of the built app. " +
+      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the first page of the built app. " +
       "Call it once before the final summary when files changed. Returns the errors to fix, or a passing result that lists what was checked and what was not.",
     parameters: z.object({}),
     handler: async (_params, { step: toolStep }) => {

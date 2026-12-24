@@ -31,6 +31,7 @@ import {
 } from "@/features/sandbox-preview/server/provider/types";
 
 import { VITE_REACT_STARTER } from "../vite-starter";
+import { buildCheckScope } from "@/features/conversations/build-check-scope";
 import { REDACTION_UNAVAILABLE_NOTICE } from "@/features/integrations/server/env/stream-redactor";
 
 import {
@@ -854,7 +855,7 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
       timeoutMs: 300_000,
       requestTimeoutMs: 10_000,
     });
-    const [stateBefore, copy, stateAfter, install, build, open, cleanup] = commandsOf(warm);
+    const [stateBefore, copy, stateAfter, install, build, cleanup] = commandsOf(warm);
     expect(stateBefore).toMatch(/^stat /);
     expect(stateAfter).toBe(stateBefore);
     const dir = copy.match(/mkdir -p (\/home\/user\/check-build-\w+) && cp -a \/home\/user\/app\/node_modules /)?.[1];
@@ -862,11 +863,12 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
     expect(install).toMatch(/^npm install/);
     expect(build).toBe("npx tsc --noEmit -p tsconfig.app.json && npx vite build");
     expect(warm.commands.run.mock.calls[3][1]).toMatchObject({ cwd: dir });
-    expect(isOpening(open)).toBe(true);
-    expect(warm.commands.run.mock.calls[5][1]).toMatchObject({ cwd: dir, timeoutMs: 35_000 });
+    // A browser might not fit in memory beside the dev server.
+    expect(commandsOf(warm).some(isOpening)).toBe(false);
+    expect(result).toContain("\nNot checked: whether the app opens,");
     expect(cleanup).toBe(`rm -rf ${dir}`);
     // Awaited and bounded, not left running in the background.
-    expect(warm.commands.run.mock.calls[6][1]).toEqual({ timeoutMs: 10_000, requestTimeoutMs: 10_000 });
+    expect(warm.commands.run.mock.calls[5][1]).toEqual({ timeoutMs: 10_000, requestTimeoutMs: 10_000 });
     expect(warm.files.write).toHaveBeenCalledWith(
       expect.arrayContaining([{ path: `${dir}/src/App.tsx`, data: expect.any(String) }]),
       { requestTimeoutMs: expect.any(Number) },
@@ -1512,6 +1514,11 @@ describe("checkBuild tool (#465)", () => {
     expect(warned).toMatch(/^Build verified\n/);
     expect(warned).toContain("Warning: this app has a look the user did not ask for.");
     expect(warned).toContain("- src/pages/home.tsx:1: ");
+    // The warning follows the scope, which the chat still reads.
+    expect(buildCheckScope(warned)).toEqual({
+      checked: ["packages install", "types", "production build", "first page responds"],
+      notChecked: ["errors in the browser", "forms and clicks", "other pages"],
+    });
 
     fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
     expect(await runTool([], withViolet, () => "a violet habit tracker")).not.toContain("Warning:");
