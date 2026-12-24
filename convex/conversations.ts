@@ -14,6 +14,7 @@ import { getOwnedProject } from "./projects";
 import schema, { messageStepValidator } from "./schema";
 import { waitingInProject } from "./waitingMessages";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
+import { messageSnippet } from "../src/features/conversations/message-snippet";
 import { MAX_RECENT_CHATS, orderRecentChats, recentChatStatus } from "../src/features/conversations/recent-chats";
 
 /** Newest conversations listed per project (#53). */
@@ -39,6 +40,12 @@ const MAX_PAUSED_READ = 10;
 const MAX_CONVERSATIONS_REMOVED = MAX_CONVERSATIONS_LISTED;
 
 const MAX_TITLE_LENGTH = 100;
+
+/** Results of one message search, and the messages it reads for them: a bot's are read and left out. */
+const MAX_SEARCH_HITS = 20;
+const MAX_SEARCH_READ = 60;
+/** Longer search text is cut. */
+const MAX_SEARCH_LENGTH = 100;
 
 /** What the version history calls the checkpoint of a run whose chat was deleted. Its own label is the request. */
 export const DELETED_CHAT_LABEL = "Before a run in a deleted chat";
@@ -438,6 +445,64 @@ export const getMessages = query({
       .take(MAX_MESSAGES_LISTED);
 
     return await withImageUrls(ctx, inReadingOrder(messages.reverse()));
+  },
+});
+
+/**
+ * Messages of the user's own chats in a project that hold the searched words,
+ * best match first, archived chats included. Left out: a bot's chats, deleted
+ * chats and replaced messages.
+ */
+export const searchMessages = query({
+  args: { projectId: v.id("projects"), text: v.string() },
+  returns: v.array(v.object({
+    messageId: v.id("messages"),
+    /** Where the chat shows it: the reply it was sent into, or itself. */
+    shownIn: v.id("messages"),
+    conversationId: v.id("conversations"),
+    title: v.string(),
+    archived: v.boolean(),
+    role: v.union(v.literal("user"), v.literal("assistant")),
+    createdAt: v.number(),
+    snippet: v.string(),
+  })),
+  handler: async (ctx, { projectId, text }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    const search = text.trim().slice(0, MAX_SEARCH_LENGTH);
+    if (!search) return [];
+
+    const chats = new Map<Id<"conversations">, Doc<"conversations"> | null>();
+    const hits = [];
+    let read = 0;
+    let bytes = 0;
+    const found = ctx.db.query("messages").withSearchIndex("search_content", (q) =>
+      q.search("content", search).eq("projectId", projectId).eq("replacedAt", undefined));
+    for await (const message of found) {
+      const { conversationId } = message;
+      let chat = chats.get(conversationId);
+      if (chat === undefined) {
+        chat = await ctx.db.get("conversations", conversationId);
+        chats.set(conversationId, chat);
+      }
+      if (chat && !chat.botId) {
+        hits.push({
+          messageId: message._id,
+          shownIn: message.steeredInto ?? message._id,
+          conversationId,
+          title: chat.title,
+          archived: chat.archivedAt !== undefined,
+          role: message.role,
+          createdAt: message._creationTime,
+          snippet: messageSnippet(message.content, search),
+        });
+      }
+      read += 1;
+      // A message carries its run's steps, so a count alone could pass the read limit.
+      bytes += getConvexSize(message);
+      if (hits.length === MAX_SEARCH_HITS || read === MAX_SEARCH_READ || bytes >= CASCADE_BATCH_BYTES) break;
+    }
+    return hits;
   },
 });
 
