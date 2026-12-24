@@ -39,11 +39,11 @@ const send = (content: string, more: SendArgs = {}) =>
   t.mutation(api.messageQueue.send, { internalKey, ownerId: OWNER, conversationId: chatId, content, runModel, ...more });
 const write = (content: string) =>
   t.run(async (ctx) => {
-    const row = await ctx.db.query("fileContents").withIndex("by_project", (q) => q.eq("projectId", projectId)).first();
+    const row = await ctx.db.query("fileContents").first();
     await ctx.db.patch("fileContents", row!._id, { content });
   });
 const fileText = () =>
-  t.run(async (ctx) => (await ctx.db.query("fileContents").withIndex("by_project", (q) => q.eq("projectId", projectId)).first())!.content);
+  t.run(async (ctx) => (await ctx.db.query("fileContents").first())!.content);
 
 /** A whole run: request, checkpoint, a changed file, end. */
 async function run(content: string, fields: object = {}) {
