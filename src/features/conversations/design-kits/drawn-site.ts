@@ -1,5 +1,5 @@
 import { STYLE_THEMES } from "../design-style";
-import type { DesignKit } from "./kit";
+import { SITE_HEADER, type DesignKit } from "./kit";
 
 export const drawnSite: DesignKit = {
   look: "drawn site: one flat scene from the subject fills the first screen edge to edge, a large serif line above it, the main action sits on the scene",
@@ -22,7 +22,9 @@ export const drawnSite: DesignKit = {
     "Vary: time of day, what the scene shows and where the action sits (a sign, a counter, a ticket). For a daytime subject use the light ground in the first screen.",
   ],
   sample: { about: "a traveller's site", topic: /\b(?:travel|train|trip)/i, names: [] },
-  code: `// src/components/hero.tsx
+  code: `${SITE_HEADER}
+
+// src/components/hero.tsx
 export function Hero({ first, second, text, children }: { first: string; second: string; text: string; children: ReactNode }) {
   return (
     <section className="dark relative flex min-h-[900px] flex-col overflow-hidden bg-background text-foreground">

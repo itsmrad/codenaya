@@ -1,4 +1,4 @@
-import type { DesignKit } from "./kit";
+import { SITE_HEADER, type DesignKit } from "./kit";
 
 export const brightShop: DesignKit = {
   look: "bright shop: pale ground, a huge heavy headline beside one large drawing of the product, then a full-width field in the accent where people build their order",
@@ -19,7 +19,9 @@ export const brightShop: DesignKit = {
     "Vary: what is drawn, which side it stands on, the accent, and how people pick (tiles, a shelf, a box that fills up).",
   ],
   sample: { about: "a small shop", topic: /\b(?:shop|store)/i, names: [] },
-  code: `// src/components/product-art.tsx: one drawing per product this shop sells
+  code: `${SITE_HEADER}
+
+// src/components/product-art.tsx: one drawing per product this shop sells
 // Each stands on y 0 and goes up to y -100, x from -50 to 50: a loaf is a wide shape whose lowest edge is y 0.
 // DRAW HERE: 3 to 6 entries, each 3 to 5 flat shapes in strong colours that stand out on the pale fields.
 // around(8, (angle) => <ellipse key={angle} cx="0" cy="-78" rx="9" ry="20" fill="#C4124F" transform={"rotate(" + angle + " 0 -50)"} />) repeats a shape around 0,-50.
