@@ -1,4 +1,3 @@
-import type { Tool } from "@inngest/agent-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -33,7 +32,7 @@ const helper = (workedMs = 0) => {
         title: "Order page", invokedAt, timeoutMs: WORKER_TIMEOUT_MS, addSteps,
       });
       const ask = (input: unknown = INPUT) =>
-        made.tool.handler(input as never, { step } as unknown as Tool.Options<never>) as Promise<string>;
+        made.tool.handler(input as never, { step } as never) as Promise<string>;
       return { ask, report: made.report };
     },
   };
