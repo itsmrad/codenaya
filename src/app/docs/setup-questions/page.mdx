@@ -1,0 +1,34 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { MAX_SETUP_QUESTIONS } from "@/features/conversations/setup-questions";
+
+export const metadata = docsMetadata("setup-questions");
+export default docsLayout("setup-questions");
+
+Before the first build, Codenaya may show **A few quick choices**. Your answers save you a rebuild later, because things like sign-in and saved data are hard to add afterwards.
+
+## When you see them
+
+They appear for a new project when your message is very short, or when it mentions something that needs a service, such as accounts, saved data or payments. There are never more than {MAX_SETUP_QUESTIONS}. Projects from a template have none.
+
+## Answer or skip
+
+1. Pick an answer for each question. The recommended one is already chosen.
+2. Press **Build with these answers**.
+
+Or press **Skip, just build**. The agent then uses sensible defaults. Closing the window does the same.
+
+**Decide later** is a good answer if you don't know yet. The agent builds the app without choosing a service for that part.
+
+## What happens with the answers
+
+They are added to your first message, and to the project's [instructions](/docs/instructions) if there is room. So the agent still knows them in later conversations. You can change them there.
+
+The answers don't connect anything. If you chose a service such as Supabase, link it under [Integrations](/docs/integrations) or add its keys as [environment variables](/docs/environment-variables).
+
+## Ask for more questions yourself
+
+To be asked before a later change, use **Ask / Plan** and say so:
+
+```prompt
+I want to add payments. Ask me what you need to know, then make a plan.
+```

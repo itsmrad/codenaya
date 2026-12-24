@@ -1,0 +1,40 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { REPORT_ISSUE_URL } from "@/lib/site";
+
+export const metadata = docsMetadata("report-a-problem");
+export default docsLayout("report-a-problem");
+
+Tell us what broke. If the app shows an error of your own project, try [Troubleshooting](/docs/troubleshooting) first.
+
+## From inside the app
+
+1. Click your picture in the top corner and choose **Report a problem**.
+2. Say what went wrong. Add a picture if it helps.
+3. Open **Technical details** to see what is sent along: the page, the project's ID, the app version, your browser and the window size. You can take out each line.
+4. Press **Send report**.
+
+The report goes to our team. There is no inbox for answers in the app. Only what you see in this window is sent, together with your account. Your files, chats and keys are not.
+
+## On GitHub
+
+You can also <a href={REPORT_ISSUE_URL} target="_blank" rel="noopener noreferrer">open an issue</a>. The same link is under **Help**, **Report a bug**. Issues are public, so leave out private code, keys and personal details.
+
+## What helps us
+
+A good report has three parts:
+
+```text
+What I did:      pressed Push changes after the run was done
+What I expected: the changes appear on GitHub
+What happened:   "Unable to push", three times in a row, since this morning
+```
+
+Add the time and your time zone, so that we can find it. If it happens in every project, say so.
+
+## Account, payment and privacy
+
+Write to the address on the [Privacy Policy](/privacy) page, from the email address of your account. Never send us a password or a key.
+
+## Security
+
+If you found a hole that others could use, don't open a public issue. Send it privately through a [security advisory on GitHub](https://github.com/itsmrad/codenaya/security/advisories/new).

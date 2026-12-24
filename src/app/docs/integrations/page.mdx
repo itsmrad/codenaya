@@ -1,0 +1,76 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+
+export const metadata = docsMetadata("integrations");
+export default docsLayout("integrations");
+
+An integration lets the agent work with a service that you already use, such as a database or an issue tracker. It can look things up there and, if you allow it, change things.
+
+## Connect a service
+
+1. Press **Integrations** in the project bar, or open **Settings**, **Integrations**.
+2. Find the service and press **Connect**.
+3. Sign in at the service, or paste an API key if it asks for one.
+
+A connection belongs to your account. If you connect inside a project, it is linked to that project at once. To choose which projects can use a connection, open each project’s **Integrations** dialog and link it there.
+
+Then ask for what you need:
+
+```prompt
+Look at the tables in my Supabase project and build a page that lists the customers.
+```
+
+## Which services there are
+
+| Kind | Services |
+| --- | --- |
+| Databases | Supabase, Neon, Prisma Postgres, PlanetScale, Upstash, Airtable |
+| Code and hosting | GitHub, GitLab, Cloudflare, Netlify, Railway |
+| Errors and numbers | Sentry, PostHog, Axiom, Better Stack |
+| Planning and notes | Linear, Notion, Atlassian, ClickUp, Todoist |
+| Content | Sanity, Contentful, Webflow, WordPress.com |
+
+These are only some of them. Search the list in the app for the one you need.
+
+<Note>
+Linking your GitHub account, for imports and exports, is separate from the GitHub integration. The integration lets the agent read issues and pull requests, for example.
+</Note>
+
+## Read or write
+
+A new link is **read-only**. The agent can look, but not change anything. To allow changes, open the connection in the project, edit its scope and turn off read-only.
+
+Even then, the agent asks before each action that can change or delete data, and you [approve or deny](/docs/review-changes#approve-an-action-in-a-connected-service) it in the chat.
+
+<Note>
+Some services have no read-only mode of their own. The app says so with **Read-only not enforced**. For those, the question in the chat is what protects your data.
+</Note>
+
+Keep the scope small. If the service lets you name one project or one group of tools, do it.
+
+## Add another server
+
+Services talk to the agent through the open standard MCP. You can add any public server that speaks it: choose **Custom MCP server** and enter its `https` address.
+
+Under **Community** you find servers from a public collection. We have not checked them. Every action on a custom or community server needs your approval.
+
+## Integration or environment variable
+
+| | Integration | Environment variable |
+| --- | --- | --- |
+| Who uses it | The agent, while it works | Your app, while it runs |
+| Example | "Which tables do I have?" | The app loads its customers |
+
+An app with a database often needs both.
+
+## Remove a connection
+
+**Unlink** takes it away from one project. **Remove** in the settings deletes the stored credential and unlinks it from every project.
+
+## If it fails
+
+| Message | What to do |
+| --- | --- |
+| **Needs reauth** | The sign-in ran out. Press **Reconnect**. |
+| The provider rejected that credential | Check that the key is active and has the rights it needs. |
+| That address responded, but it does not speak MCP | Use the server's MCP address, not its website. |
+| We could not reach that server | It must be public and use `https`. |

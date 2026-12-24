@@ -1,0 +1,42 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { MAX_PUBLIC_PREVIEWS } from "@/features/share/preview-policy";
+import { MAX_LIVE_SANDBOXES } from "@/features/sandbox-preview/server/project-sandbox";
+
+export const metadata = docsMetadata("usage");
+export default docsLayout("usage");
+
+See what you have left under **Settings**, **Usage**. The page shows your credits and when they reset. It also says so if your default model runs on your own key.
+
+## When credits run out
+
+A run that is under way stops and tells you what it finished. A new one does not start. The message says why:
+
+| Message | What to do |
+| --- | --- |
+| Your credits are used up | Wait for the reset, or use your own key. |
+| This model needs about … credits to start | You have some left, but too few for this model. Pick a cheaper one. |
+| You've reached today's credit limit | It resets at midnight UTC. |
+| Credits are unavailable for your account | [Contact us](/docs/report-a-problem). |
+
+Your projects stay open. You can edit, preview, export and share them without credits.
+
+## Limits that apply to everyone
+
+| What | Limit |
+| --- | --- |
+| Messages to the agent | 10 a minute |
+| New projects | 5 a minute |
+| Cloud previews at the same time | {MAX_LIVE_SANDBOXES} |
+| One cloud preview | 1 hour, then restart it |
+| Shared apps running at the same time | {MAX_PUBLIC_PREVIEWS} per owner |
+| Waiting messages in a conversation | 10 |
+
+If you are too fast, the message says how long to wait. Your own key does not change these limits.
+
+## Limits of a single run
+
+A run ends by itself when it has done very many steps or used a lot of a model. That protects your credits from an agent that goes in circles. The reply says so, and what was written stays in your files. Write "continue", or split the task into smaller messages.
+
+## See what a run cost
+
+A finished run shows its cost under the reply. If nothing is shown, it ran on your own key or used no credits.

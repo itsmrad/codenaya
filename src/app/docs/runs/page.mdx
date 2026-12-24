@@ -1,0 +1,50 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { MAX_QUEUED_MESSAGES } from "@/features/conversations/message-queue";
+
+export const metadata = docsMetadata("runs");
+export default docsLayout("runs");
+
+You don't have to wait for the agent. While it works you can write the next message, change its direction or stop it.
+
+## Send while the agent works
+
+Choose what happens to your message with the switch beside the message box:
+
+| Choice | What happens |
+| --- | --- |
+| **After this** | The message waits and starts its own run when this one is done. This is the default. |
+| **Add to this work** | The agent reads it at its next step. Use it to correct something while it happens. |
+
+Waiting messages are listed above the box. You can edit, remove or reorder them, or press **Combine into one**. A conversation holds up to {MAX_QUEUED_MESSAGES}.
+
+If a run is stopped or fails, the queue pauses, so nothing builds on a broken result. Press **Send now** to go on.
+
+## Stop a run
+
+Press **Stop**, or press <Keys combo="esc" /> twice in the chat. Files that were already written stay as they are.
+
+To drop those changes as well, press **Stop & undo**. It stops the run and puts your files back to how they were before it.
+
+## Try again
+
+- **Retry** under the latest reply sends the same message once more.
+- To change direction, write a new message. The agent remembers the conversation.
+- If a long job stopped before the end, write "continue".
+
+## When it seems slow
+
+The first step of a new app can take a minute or two. After two quiet minutes the chat says that it is taking longer than usual. You can wait, or stop and try again. If a run makes no progress for 20 minutes, Codenaya ends it.
+
+**Reconnecting…** means that your browser lost the connection. The run goes on without you, and also when you close the tab.
+
+## When the agent gets stuck
+
+If the same error comes back again and again, the run ends with **The agent got stuck** and three ways on:
+
+- **Retry on** another model
+- **Diagnose in Ask / Plan mode**, which looks for the cause without changing files
+- **Restore to before this run**
+
+## Know when it is done
+
+Turn on **Completion sound** or **Browser notification** under **Settings**, **Appearance**. They tell you when a build is finished or when the agent needs your answer, while the tab is in the background. Both are off at first.

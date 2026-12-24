@@ -26,9 +26,11 @@ export type DocsSearchEntry = { slug: string; page: string; heading?: string; id
 const plainText = (mdx: string) =>
   mdx
     .replace(FENCE, "$1")
-    .replace(/^(import|export) .*$/gm, "")
+    .replace(/^(import|export|<DataTable) .*$/gm, "")
+    // A value from the code: its place stays visible in a search result.
+    .replace(/\{[^}]*\}/g, "…")
+    .replace(/<Keys combo="([^"]+)" \/>/g, (_, combo: string) => combo.replace("mod", "Ctrl").replaceAll("+", " "))
     .replace(/<\/?[A-Za-z][^>]*>/g, " ")
-    .replace(/\{[^}]*\}/g, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/^\s*(\||[-*]|\d+\.|#+)\s?/gm, " ")
     .replace(/[*`|]|---+/g, "")

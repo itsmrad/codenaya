@@ -1,0 +1,32 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { STARTER_TEMPLATES } from "@/features/templates/templates";
+
+export const metadata = docsMetadata("templates");
+export default docsLayout("templates");
+
+A template is a finished app that you copy into your account. It opens at once, runs in the preview and costs no credits, because the agent has nothing to build yet. Then you ask for the changes that make it yours.
+
+## Start from one
+
+1. Open the **Templates** tab on the dashboard. A new account shows the templates below the prompt box.
+2. Pick a card. Codenaya makes a project with the template's files and opens it.
+3. Describe your first change in the chat, such as the name, the colours or the text.
+
+You can also start from the [Showcase](/showcase). If you are signed out, you sign up first and the project is made right after.
+
+## What there is
+
+<DataTable head={["Template", "What is in it"]} rows={STARTER_TEMPLATES.map(({ title, description }) => [<strong>{title}</strong>, description])} />
+
+All of them are React apps built with Vite and Tailwind. They keep example data in the code or in the browser, so there is no database to set up.
+
+## Make it yours
+
+Good first messages for a template name what to replace:
+
+```prompt
+This is now a site for Oak & Rye, a small bakery in Leeds. Replace the name, the text and the example products.
+Use warm browns and cream. Keep the layout.
+```
+
+To connect a real database or sign-in later, read [Sign-in and saved data](/docs/accounts-and-data).

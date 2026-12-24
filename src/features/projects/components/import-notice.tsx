@@ -59,7 +59,7 @@ export function ImportNotice({ project, onAddVariables }: {
       {completed && names.some((name) => name.includes("SUPABASE")) && (
         <Button size="sm" variant="outline" onClick={() => openIntegrations("supabase")}>Supabase integration</Button>
       )}
-      <Link href="/docs#moving-projects" className="underline underline-offset-4">Import guide</Link>
+      <Link href="/docs/move-a-project" className="underline underline-offset-4">Import guide</Link>
       <Button size="sm" variant="ghost" onClick={dismiss}>Dismiss</Button>
     </div>
   );

@@ -1,0 +1,39 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { PROJECT_NAME_MAX_LENGTH } from "@/features/projects/utils/project-name";
+
+export const metadata = docsMetadata("projects");
+export default docsLayout("projects");
+
+Your projects are on the dashboard, newest edits first. Search and sorting appear when you have more than eight.
+
+## Rename, duplicate or archive
+
+Open the menu on a project's card.
+
+| Action | What it does |
+| --- | --- |
+| **Rename** | Changes the name, up to {PROJECT_NAME_MAX_LENGTH} characters. The files stay the same. |
+| **Duplicate** | Makes a copy with "(copy)" behind the name. |
+| **Archive** | Moves the project to the **Archived** tab. Nothing is lost, and **Restore** brings it back. |
+| **Delete** | Removes the project for good. |
+
+A copy has the files, instructions, design and skills. It has no chats, integrations or environment variables.
+
+<Warning>
+**Delete** removes the files, chats, environment variables and project skills. It can't be undone. Archive a project if you are not sure, or download a ZIP first.
+</Warning>
+
+## Conversations
+
+Each project can have many conversations. In the chat:
+
+- **New conversation** starts an empty one. The files stay, but the agent no longer has the old messages in mind.
+- **Past conversations** lists the older ones. You can search them by title.
+
+A conversation gets its title from your first message. You can't rename or delete a single one. They are removed with the project.
+
+Start a new conversation when you change the subject. Long ones cost more, because the agent reads the messages before yours each time.
+
+## Getting started list
+
+After your first project, the dashboard shows a list of five first steps. It goes away when all are done, or when you dismiss it.

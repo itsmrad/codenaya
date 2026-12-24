@@ -40,7 +40,7 @@ export const PublicShell = ({
         <LandingThemeScript />
         {!hero && !reading && (
           <Link
-            href="/docs"
+            href="/docs/own-key"
             className="group flex h-9 items-center justify-center gap-2 border-b border-border px-4 text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <span className="rounded bg-brand/15 px-1.5 py-0.5 text-xs text-brand-text">

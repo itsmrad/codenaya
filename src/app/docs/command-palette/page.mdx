@@ -1,0 +1,32 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+
+export const metadata = docsMetadata("command-palette");
+export default docsLayout("command-palette");
+
+The command palette opens anything by name: a project, a setting or an action of the project you are in.
+
+## Open it
+
+Press <Keys combo="mod+k" />. In the code editor that key is taken by quick edit, so press <Keys combo="mod+shift+p" /> there. You need to be signed in.
+
+Type a few letters, move with the arrow keys and press <Keys combo="enter" />.
+
+## What you can do
+
+| Group | Commands |
+| --- | --- |
+| This project | Show the code or the preview, hide the chat, start or find a conversation, open the version history, publish, export, and open integrations, skills or environment variables |
+| Create | New project, import from GitHub, start from a template |
+| Go to | Each settings page, the Showcase and these docs |
+| Projects | Every project by name |
+| Preferences | Switch between light and dark |
+| Help | The list of keyboard shortcuts |
+
+The first group appears only inside a project.
+
+## Find other things
+
+- **A project:** type its name in the palette, or use **Search projects** on the dashboard.
+- **A conversation:** open **Past conversations** in the chat. It searches titles, not messages.
+- **Text in a file:** press <Keys combo="mod+f" /> in the editor. It searches the open file.
+- **Text in the whole project:** ask the agent, such as "Where do we use the old logo?" In **Ask / Plan** mode it changes nothing.

@@ -1,6 +1,6 @@
 import type { MDXComponents } from "mdx/types";
 import Link from "next/link";
-import { isValidElement, type ComponentProps, type ReactNode } from "react";
+import { Fragment, isValidElement, type ComponentProps, type ReactNode } from "react";
 import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 
 import { CopyButton } from "@/app/docs/_shell/copy-button";
@@ -9,6 +9,7 @@ import { Keys } from "@/app/docs/_shell/keys";
 import { docsHref, docsPage } from "@/app/docs/_shell/pages";
 import { Glyph } from "@/components/glyph/glyph";
 import type { GlyphName } from "@/components/glyph/glyphs";
+import { SHORTCUTS, type ShortcutScope } from "@/lib/shortcuts";
 
 const textOf = (node: ReactNode): string => {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -101,15 +102,57 @@ const PageCards = ({ pages }: { pages: [slug: string, glyph: GlyphName][] }) => 
   </ul>
 );
 
+/** A table whose rows come from the app's own lists, which Markdown tables can't hold. */
+const DataTable = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => (
+  <Table>
+    <thead>
+      <tr>{head.map((cell) => <th key={cell}>{cell}</th>)}</tr>
+    </thead>
+    <tbody>
+      {rows.map((cells, row) => (
+        <tr key={row}>{cells.map((cell, column) => <td key={column}>{cell}</td>)}</tr>
+      ))}
+    </tbody>
+  </Table>
+);
+
+const ShortcutTable = ({ scope }: { scope: ShortcutScope }) => (
+  <Table>
+    <thead>
+      <tr>
+        <th>Action</th>
+        <th>Keys</th>
+      </tr>
+    </thead>
+    <tbody>
+      {SHORTCUTS.filter((shortcut) => shortcut.scope === scope).map(({ label, keys }) => (
+        <tr key={label}>
+          <td>{label}</td>
+          <td>
+            {keys.map((combo, index) => (
+              <Fragment key={combo.join("+")}>
+                {index > 0 && " or "}
+                <Keys combo={combo.join("+")} />
+              </Fragment>
+            ))}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </Table>
+);
+
 const components: MDXComponents = {
   h2: heading("h2"),
   h3: heading("h3"),
   a: Anchor,
   pre: Pre,
   table: Table,
+  DataTable,
   Keys,
   Note,
   PageCards,
+  ShortcutTable,
   Warning,
 };
 

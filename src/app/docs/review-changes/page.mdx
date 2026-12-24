@@ -1,0 +1,42 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { APPROVAL_TIMEOUT_MS } from "@/features/integrations/server/mcp/approval";
+
+export const metadata = docsMetadata("review-changes");
+export default docsLayout("review-changes");
+
+The agent changes your files without asking, because every run can be undone. It asks before it changes anything outside the project.
+
+## Look at the changes of a run
+
+Press **Review changes** under a reply. You see every file the run touched, with old and new lines.
+
+- To take back one file, press **Revert this file**.
+- To take back everything, press **Restore to before this run**.
+
+You can revert when no run is going. Pictures and very large files are listed without a comparison.
+
+## What the result says
+
+| Mark | Meaning |
+| --- | --- |
+| **Verified** | The agent checked its work and found no errors. |
+| **Unverified** | Files changed, but no check confirmed them. Look at the preview yourself. |
+| **Unresolved errors** | A check failed at the end. Ask the agent to fix it. |
+| **No changes** | No file was changed. |
+
+**Verified** means that the code holds together. It does not mean that the app does what you had in mind. Always click through it.
+
+## Approve an action in a connected service
+
+If you use [integrations](/docs/integrations), the agent can work in services such as a database. Before an action there that can change or delete data, it stops and asks in the chat. The card shows the service, the action and the exact input.
+
+- **Approve this run** allows this one action.
+- **Deny** refuses it. The agent is told and goes on without it.
+
+You have {APPROVAL_TIMEOUT_MS / 60_000} minutes. After that the request expires and nothing is run.
+
+<Warning>
+These actions touch your real data. Restoring a checkpoint does not undo them.
+</Warning>
+
+If you are on another page, **Needs you** in the header lists what is waiting, from all of your projects. The project's card on the dashboard shows the same mark.

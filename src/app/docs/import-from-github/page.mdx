@@ -1,0 +1,47 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { MAX_IMPORT_FILES, MAX_IMPORT_BYTES } from "@/features/projects/server/github-archive";
+import { MAX_TEXT_FILE_BYTES } from "@/features/projects/inngest/import-github-repo";
+
+export const metadata = docsMetadata("import-from-github");
+export default docsLayout("import-from-github");
+
+Import copies the files of a repository into a new project. Nothing is changed on GitHub.
+
+## Import a repository
+
+1. On the dashboard, choose **Import from GitHub** or press <Keys combo="mod+i" />.
+2. Paste the address, such as `https://github.com/owner/repo`.
+3. Codenaya takes the default branch. Press **Choose another** to pick a different one.
+4. Press **Import**. The project opens when its files are in.
+
+A public repository needs no GitHub account. For a private one, press **Connect GitHub** and link your account in Settings, then try again.
+
+## Limits
+
+| | |
+| --- | --- |
+| Size of the repository | {MAX_IMPORT_FILES.toLocaleString("en-US")} files and {MAX_IMPORT_BYTES / 1024 / 1024} MB. Larger ones are refused. |
+| Size of one text file | {MAX_TEXT_FILE_BYTES / 1024} KB. Larger ones are left out. |
+| Files with secrets | Real `.env` files are left out. `.env.example` and `.env.sample` are kept. |
+| Symbolic links | Left out. |
+| Imports at a time | One. The next one waits. |
+
+## After the import
+
+A notice at the top of the project tells you what Codenaya found.
+
+- **Missing variables.** If the code or the README names environment variables, press **Add variables**. The names are filled in, the values are yours to add.
+- **Files left out.** The notice lists what was skipped, so you can add it by hand.
+- **Supabase.** If the app uses it, the notice links to the integration.
+
+Then open the **Preview** tab. If the app does not start, see [Troubleshooting](/docs/troubleshooting#the-preview-does-not-start).
+
+## A link that opens your repository
+
+Anyone can open a public repository in Codenaya with one link:
+
+```text
+https://www.codenaya.tech/import?repo=owner/repo
+```
+
+The visitor signs in, sees the repository filled in and presses **Import**. After you export a project, **Copy README badge** in the **Export** menu gives you a button with this link.

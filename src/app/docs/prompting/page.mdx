@@ -1,0 +1,51 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
+import { MAX_SCRAPE_URLS } from "@/lib/scrape-limits";
+
+export const metadata = docsMetadata("prompting");
+export default docsLayout("prompting");
+
+Say what you want to see on the screen, who it is for, and what must not change. You don't need technical words.
+
+## The first message
+
+Name the goal, the main screens and what a user can do on each. Leave the small details for later.
+
+```prompt
+Build a booking page for a hair salon. Visitors pick a service, then a free time slot, then enter name and phone number.
+There is also an owner page that lists the bookings of the day.
+Keep the data in the browser for now. Calm, light design with large type.
+```
+
+If you care about the tools, name them: "Use React, Vite and Tailwind". Otherwise the agent chooses.
+
+A vague first message is fine too. For a new project, Codenaya may ask a few [setup questions](/docs/setup-questions) first.
+
+## The messages after that
+
+- **Ask for one thing at a time.** Small requests are faster, cost less and are easier to check.
+- **Name the place.** "On the owner page, sort the bookings by time" beats "sort the bookings". Or press **Select element** in the preview and click it.
+- **Say what is wrong and what you expected.** "The button does nothing. It should open the form."
+- **Say what to keep.** "Don't change the header."
+- **Paste the error.** Copy it whole, exactly as it appears.
+
+## Let Codenaya improve the text
+
+Write a rough idea and press **Enhance**. The text becomes a fuller description with pages, features, style and data. Nothing is sent. You can edit the new text or press **Undo** to get yours back. It takes up to 4,000 characters.
+
+## Add context
+
+| To show the agent | Do this |
+| --- | --- |
+| A picture or mockup | Attach it. See [Attachments and voice](/docs/attachments). |
+| A piece of code | Select it in the editor and press **Add to Chat**. |
+| A part of the app | Press **Select element** above the preview and click it. |
+| A web page | Paste its address. The agent can read up to {MAX_SCRAPE_URLS} public pages per request. |
+| Rules that always apply | Save them as [project instructions](/docs/instructions). |
+| A way of working | Type `/` and pick a [skill](/docs/skills). |
+
+## Limits
+
+A message can have {MAX_PROMPT_LENGTH.toLocaleString("en-US")} characters, attached code included.
+
+Never paste passwords or keys. Codenaya refuses to send a message that looks like it holds one. Use [environment variables](/docs/environment-variables) instead, and tell the agent the name of the variable.
