@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import Link from "next/link";
 import { Check, Minus } from "lucide-react";
 
@@ -31,9 +30,6 @@ export const metadata: Metadata = {
   description:
     "Start free, or go Pro for more credits. Bring your own key for unlimited runs on any plan.",
 };
-
-// Flags are read per request. Render the page then, instead of prerendering it.
-export const instant = false;
 
 const { free, pro } = PLANS;
 const topUp = `$${TOP_UP.priceUsd} for ${formatCredits(TOP_UP.credits)} credits`;
@@ -145,10 +141,9 @@ const ComparisonValue = ({ value }: { value: string | boolean }) => {
   return <>{value}</>;
 };
 
-// Public: signed-out visitors can see the plans. Flags are read per request, as on Settings > Billing.
-const PricingPage = async () => {
-  await connection();
-  // As Settings > Billing: both switches on.
+// Public: a static page, so signed-out visitors can see the plans.
+const PricingPage = () => {
+  // As Settings > Billing: both switches on. Read at build, like every static page's.
   const topUps = billingRolloutEnabled() && process.env.CODENAYA_BILLING_TOP_UPS_ENABLED === "true";
   return (
     <PublicShell>
