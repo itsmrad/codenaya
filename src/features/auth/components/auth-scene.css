@@ -9,7 +9,7 @@
   /* How far the ridge stands above the card's foot, and the sun's centre from the card's left edge. */
   --rise: 76px;
   --peek: -34px;
-  --grass: url("/landing/d1440-day-feet.webp");
+  --grass: url("/landing/auth-day-feet.webp");
   position: relative;
   isolation: isolate;
   overflow: clip;
@@ -22,7 +22,7 @@
   background: #3f9aee;
 }
 .dark .auth {
-  --grass: url("/landing/d1440-night-feet.webp");
+  --grass: url("/landing/auth-night-feet.webp");
   background: #0f1b3a;
 }
 
@@ -53,24 +53,25 @@
   image-rendering: pixelated;
   pointer-events: none;
 }
-/* The hero's own strip of grass, before the card's foot: its two ends, 47 dots high, meeting under the card. */
+/* The hero's own strip of grass, before the card's foot: its two ends, meeting under the card. Its roots and
+   ends thin out in the drawing's own dots, so nothing hangs under it. */
 .auth-stand::before,
 .auth-stand::after {
   content: "";
   position: absolute;
   z-index: 1;
-  top: calc(100% - 24px);
-  left: -84px;
+  top: calc(100% - 18 * var(--dot));
+  left: calc(-42 * var(--dot));
   right: 50%;
-  height: 94px;
-  background: var(--grass) calc(-590px * 2) calc(-722px * 2) / calc(1440px * 2) auto no-repeat;
+  height: calc(36 * var(--dot));
+  background: var(--grass) left / auto 100% no-repeat;
   image-rendering: pixelated;
   pointer-events: none;
 }
 .auth-stand::after {
-  right: -64px;
+  right: calc(-32 * var(--dot));
   left: 50%;
-  background-position-x: calc(100% + (1440px - 1168px) * 2);
+  background-position-x: right;
 }
 
 /* ---- The words ---- */
@@ -332,7 +333,8 @@
 /* As wide as the phone's drawing reaches. */
 @media (max-width: 555px) {
   .auth {
-    --grass: url("/landing/phone-day-feet.webp");
+    --grass: url("/landing/auth-phone-day-feet.webp");
+    --meadow: url("/landing/phone-day.webp");
     --pad: 12px;
     --card-w: 100%;
     --dot: 1px;
@@ -344,7 +346,8 @@
     padding-bottom: 60px;
   }
   .dark .auth {
-    --grass: url("/landing/phone-night-feet.webp");
+    --grass: url("/landing/auth-phone-night-feet.webp");
+    --meadow: url("/landing/phone-night.webp");
   }
   .auth-stand {
     align-self: start;
@@ -365,12 +368,25 @@
   }
   /* The phone's own strip, a dot a pixel, reaches both edges. */
   .auth-stand::before {
-    top: calc(100% - 14px);
+    top: calc(100% - 24px);
     left: -12px;
     right: -12px;
-    height: 76px;
-    background-position: -200px -1240px;
-    background-size: 780px auto;
+    height: 42px;
+  }
+  /* The same drawing's poppies along the page's foot, behind the card: a short card would leave bare green. */
+  .auth::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 440px;
+    background: var(--meadow) 0 -1200px / 780px auto no-repeat;
+    image-rendering: pixelated;
+    pointer-events: none;
+    -webkit-mask: linear-gradient(transparent, #000 110px);
+    mask: linear-gradient(transparent, #000 110px);
   }
   /* The sky is pale this close to the ridge: deeper blue from the page's top down to the sun, never over it. */
   .auth-stand::after {
