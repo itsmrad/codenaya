@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { inspect } from "node:util";
 
 import { convexTest, type TestConvex } from "convex-test";
+import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** E2B's side: a key opens the account it belongs to, and both accounts may use the same sandbox id. */
@@ -191,7 +192,8 @@ describe("finding a sandbox by its id", () => {
 
   it("doesn't know the user's own connection by another spelling of its id, which Convex accepts", async () => {
     mocks.convex = {
-      query: (ref: never, args: object) => t.query(ref, { ...args, connectionId: alices } as never),
+      query: (ref: typeof api.sandboxConnections.getSealed, args: FunctionArgs<typeof ref>) =>
+        t.query(ref, { ...args, connectionId: alices }),
       mutation: t.mutation,
     };
     mocks.auth.mockResolvedValue({ userId: ALICE, unauthorized: null });
@@ -356,9 +358,10 @@ describe("revoked runtimes on connected accounts", () => {
     ["E2B throttles us", () => { e2b.failures.set("key-a", new Error("429: slow down")); }],
     ["Convex can't give us the connection", () => {
       mocks.convex = {
-        query: async (ref: never, args: { connectionId?: string }) => {
+        query: async (ref: typeof api.sandboxConnections.getForCleanup, args: FunctionArgs<typeof ref>) => {
+          // The handles are still listed.
           if (args.connectionId) throw new Error("Convex unavailable");
-          return t.query(ref, args as never);
+          return t.query(ref, args);
         },
         mutation: t.mutation,
       };
