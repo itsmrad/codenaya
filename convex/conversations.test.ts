@@ -110,6 +110,12 @@ describe("a running reply's steps (runLive)", () => {
     // Unchanged results are not sent again, so a step costs only the live query.
     expect(await thread()).toEqual(before);
     expect(await state()).toEqual({ isRunning: true, byBot: false, firstBuild: false });
+    const botId = await t.run((ctx) => ctx.db.insert("bots", {
+      projectId, ownerId: "user_alice", name: "Tidy", instructions: "Tidy up", model: { modelId: "m" }, toolNames: [], skillKeys: [],
+      connectionIds: [], creditsPerRun: 5, creditsPerDay: 50, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+    }));
+    await t.run((ctx) => ctx.db.patch("conversations", conversationId, { botId }));
+    expect(await state()).toMatchObject({ isRunning: true, byBot: true });
     expect(await activeRun()).toEqual({ messageId, steps: [step], firstBuild: false });
 
     await t.mutation(api.system.updateMessageContent, { ...key, messageId, content: "Built" });
