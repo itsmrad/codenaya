@@ -271,13 +271,13 @@ export const ManageChatsDialog = ({ projectId, onClose, onSelect }: ManageChatsD
             <>
               <div className="flex min-h-8 items-center gap-3">
                 <Checkbox
-                  id="select-all-chats"
+                  aria-label="Select all"
                   checked={selected.length === shown.length ? true : selected.length > 0 ? "indeterminate" : false}
                   onCheckedChange={(checked) => select(shown.map(({ _id }) => _id), checked === true)}
                 />
-                <label htmlFor="select-all-chats" className="flex-1 text-sm text-muted-foreground">
+                <span className="flex-1 text-sm text-muted-foreground">
                   {selected.length > 0 ? `${selected.length} selected` : "Select all"}
-                </label>
+                </span>
                 {selected.length > 0 && (
                   <Button size="sm" variant="destructive" onClick={() => setDeleting(selected)}>
                     Delete selected
@@ -298,28 +298,30 @@ export const ManageChatsDialog = ({ projectId, onClose, onSelect }: ManageChatsD
           )}
         </DialogContent>
       </Dialog>
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="[overflow-wrap:anywhere]">
-              {deleting?.length === 1 ? `Delete “${deleting[0].title}”?` : `Delete ${deleting?.length ?? 0} chats?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              The messages and pictures are deleted for good. Your project&apos;s files and version
-              history stay. This can&apos;t be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className={buttonVariants({ variant: "destructive" })}
-              onClick={() => deleting && void deleteChats(deleting)}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {deleting && (
+        <AlertDialog open onOpenChange={(open) => !open && setDeleting(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="[overflow-wrap:anywhere]">
+                {deleting.length === 1 ? `Delete “${deleting[0].title}”?` : `Delete ${deleting.length} chats?`}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                The messages and pictures are deleted for good. Your project&apos;s files and version
+                history stay. This can&apos;t be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                className={buttonVariants({ variant: "destructive" })}
+                onClick={() => void deleteChats(deleting)}
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </>
   );
 };
