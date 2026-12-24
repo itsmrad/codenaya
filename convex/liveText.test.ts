@@ -242,6 +242,13 @@ describe("the ending", () => {
     expect(await s.rows()).toEqual([]);
   });
 
+  test("a very long plain reply that holds the text doesn't show it twice", async () => {
+    const s = await setup();
+    await s.write("It has a form.");
+    await s.end(`${"Built the page. ".repeat(2_500)}It has a form.`, { outcome: "error" });
+    expect(await s.message()).not.toHaveProperty("steps");
+  });
+
   test("text next to markup in a very long reply is not worth the time to clean", async () => {
     const s = await setup();
     await s.write("It has a form.");

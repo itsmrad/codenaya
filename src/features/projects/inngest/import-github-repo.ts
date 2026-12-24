@@ -39,6 +39,8 @@ interface ImportGithubRepoEvent {
   repo: string;
   projectId: Id<"projects">;
   userId: string;
+  /** Missing from events sent by app versions that did not include it. */
+  dispatchCheckId?: Id<"_scheduled_functions">;
 }
 
 export const importGithubRepo = inngest.createFunction(
@@ -65,7 +67,7 @@ export const importGithubRepo = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { owner, repo, projectId, userId } =
+    const { owner, repo, projectId, userId, dispatchCheckId } =
       event.data as ImportGithubRepoEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
@@ -92,6 +94,17 @@ export const importGithubRepo = inngest.createFunction(
     // One step: the archive can't be passed between steps (step output is
     // persisted), and a retry starts again from a clean project.
     const importInfo = await step.run("import-files", async () => {
+      // The job owns the end state from here, so end the stuck-import check: the
+      // route may not have. Before the first read below, or the check could still
+      // fire after it. A failed cancel must not fail the import.
+      if (dispatchCheckId) {
+        try {
+          await convex.mutation(api.projects.confirmImportDispatch, { internalKey, dispatchCheckId });
+        } catch (error) {
+          console.error("[github-import] Failed to cancel the dispatch check", error);
+        }
+      }
+
       // A lost Inngest reply can mark this project failed while the job still
       // runs. Stop before cleanup so a started import is left alone.
       if (await dispatchMarkedFailed()) return null;

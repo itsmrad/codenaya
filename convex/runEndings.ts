@@ -4,6 +4,7 @@ import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
+import { settleOpenCalls } from "./credits";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 
 /**
@@ -41,7 +42,7 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * the message with those still open closed, and stores the final status with
  * whatever `fields` the ending writes. Text a stopped or failed run left
  * unfinished becomes a step, never content, so it stays out of the next prompt.
- * A bot's run ends with its reply (ADR 0017).
+ * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
@@ -55,6 +56,8 @@ export async function endRun(
   // Before the patch: it only counts a reply that is still processing.
   await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
   if (botRun) await endBotRun(ctx, botRun, outcome);
+  // Before the live text goes: it says how much a stopped call had written.
+  await settleOpenCalls(ctx, message._id, outcome === "cancelled");
   const { live, steps } = await readRun(ctx, message);
   const text = await readLiveText(ctx, message._id);
   const partial = text && outcome !== "ok" ? partialTextStep(text, fields.content ?? "") : [];

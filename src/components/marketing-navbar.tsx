@@ -134,7 +134,7 @@ export const MarketingNavbar = ({
           {signedOut && (
             <>
               <Link href={SIGN_IN_URL} className={navLink}>
-                Log in
+                Sign in
               </Link>
               <Button asChild className={navButton}>
                 <Link href={SIGN_UP_URL}>Sign up</Link>
@@ -209,7 +209,7 @@ export const MarketingNavbar = ({
                   <>
                     <SheetClose asChild>
                       <Button asChild variant="outline" className="h-11 w-full rounded-md text-base">
-                        <Link href={SIGN_IN_URL}>Log in</Link>
+                        <Link href={SIGN_IN_URL}>Sign in</Link>
                       </Button>
                     </SheetClose>
                     <SheetClose asChild>

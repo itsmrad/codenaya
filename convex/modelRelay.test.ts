@@ -44,6 +44,7 @@ interface ProviderCall {
   fail: (error: Error) => void;
   stream: (status?: number) => void;
   send: (...events: (object | string)[]) => Promise<void>;
+  comment: (text: string) => Promise<void>;
   end: () => Promise<void>;
 }
 
@@ -70,6 +71,10 @@ const provide = (url: string, init: RequestInit) => {
         for (const event of sent) {
           controller.enqueue(new TextEncoder().encode(`data: ${typeof event === "string" ? event : JSON.stringify(event)}\n\n`));
         }
+        await flush();
+      },
+      comment: async (text) => {
+        controller.enqueue(new TextEncoder().encode(`: ${text}\n\n`));
         await flush();
       },
       end: async () => {
@@ -125,6 +130,7 @@ const replyOf = (content: string, usage: object = { usage: USAGE }) => ({
 });
 
 let logged: ReturnType<typeof vi.spyOn>[];
+let aborted: { mock: { contexts: unknown[] } };
 
 beforeEach(() => {
   calls = [];
@@ -136,9 +142,12 @@ beforeEach(() => {
     const set = globalThis[name] as (fn: () => void, ms?: number) => unknown;
     vi.stubGlobal(name, (fn: () => void, ms?: number) => set(AsyncLocalStorage.bind(fn), ms));
   }
+  aborted = vi.spyOn(AbortController.prototype, "abort");
   logged = (["log", "info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 });
 afterEach(() => {
+  // Convex's runtime ends the action when a request is aborted a second time.
+  expect(new Set(aborted.mock.contexts).size).toBe(aborted.mock.contexts.length);
   // Whatever a test did, neither the key nor a word of the request reaches the logs.
   const logs = JSON.stringify(logged.flatMap((spy) => spy.mock.calls));
   expect(logs).not.toContain(PROVIDER_KEY);
@@ -217,6 +226,36 @@ describe("what the relay refuses, before any provider call or slot", () => {
     next.call.fail(new Error("down"));
     await next.response;
   });
+});
+
+test("a claim that a later attempt or turn has passed pays for no call", async () => {
+  const s = await setup();
+  const write = (turn: number, attempt: number) =>
+    s.t.mutation(internal.liveText.write, { messageId: s.messageId, turn, attempt, start: 0, text: "" });
+  for (const { passed, claim } of [{ passed: [0, 1], claim: { attempt: 0 } }, { passed: [1, 0], claim: { attempt: 2 } }]) {
+    await write(passed[0], passed[1]);
+    const response = await s.post({ claim });
+    expect(response.status).toBe(RELAY_REFUSED_STATUS);
+    expect(await response.json()).toEqual({ error: { code: "relay_ended" } });
+  }
+  expect(calls).toEqual([]);
+  expect(await s.slots()).toEqual([]);
+});
+
+test("`room` counts the slots `open` counts, takes none, and answers only the internal key", async () => {
+  const s = await setup();
+  const room = (now = Date.now(), internalKey = INTERNAL_KEY) => s.t.query(api.modelRelay.room, { internalKey, now });
+  const expiresAt = Date.now() + SLOT_TTL_MS;
+  const take = (count: number) => s.t.run(async (ctx) => {
+    for (let i = 0; i < count; i++) await ctx.db.insert("relaySlots", { messageId: s.messageId, expiresAt });
+  });
+  await take(MAX_OPEN_RELAYS - 1);
+  expect(await room()).toBe(true);
+  expect(await s.slots()).toHaveLength(MAX_OPEN_RELAYS - 1);
+  await take(1);
+  expect(await room()).toBe(false);
+  expect(await room(expiresAt)).toBe(true);
+  await expect(room(expiresAt, "other")).rejects.toThrow("Invalid internal key");
 });
 
 describe("the provider call", () => {
@@ -378,6 +417,7 @@ describe("a failure after the 200", () => {
   test.each<{ name: string; code: string; final: boolean; act: (call: ProviderCall) => Promise<unknown> | void }>([
     { name: "a late 401", code: "401", final: true, act: (c) => c.answer(new Response(PROVIDER_KEY, { status: 401 })) },
     { name: "a late 400", code: "400", final: true, act: (c) => c.answer(new Response("", { status: 400 })) },
+    { name: "a late 422", code: "422", final: false, act: (c) => c.answer(new Response("", { status: 422 })) },
     { name: "a late 429", code: "429", final: false, act: (c) => c.answer(new Response("", { status: 429 })) },
     { name: "a late 500", code: "500", final: false, act: (c) => c.answer(new Response("", { status: 500 })) },
     { name: "a late dropped connection", code: "connection", final: false, act: (c) => c.fail(new Error(PROVIDER_KEY)) },
@@ -386,6 +426,9 @@ describe("a failure after the 200", () => {
     { name: "a 401 in the stream", code: "401", final: true, act: async (c) => { c.stream(); await c.send(openai({ code: 401 })); } },
     { name: "a 502 in the stream", code: "502", final: false, act: async (c) => { c.stream(); await c.send(openai({ code: 502 })); } },
     { name: "an invalid request in the stream", code: "provider_error", final: true, act: async (c) => { c.stream(); await c.send({ type: "error", ...openai({ type: "invalid_request_error" }) }); } },
+    ...["tool_use_failed", "json_validate_failed"].map((code) => (
+      { name: `${code} in the stream`, code: "provider_error", final: false, act: async (c: ProviderCall) => { c.stream(); await c.send(openai({ type: "invalid_request_error", code })); } }
+    )),
     { name: "an overload in the stream", code: "provider_error", final: false, act: async (c) => { c.stream(); await c.send({ type: "error", ...openai({ type: "overloaded_error" }) }); } },
     { name: "a reply too large to hold", code: "too_large", final: true, act: async (c) => { c.stream(); await c.send(chunk({ reasoning: "x".repeat(MAX_HELD_BYTES / 2) })); } },
   ])("$name: retry unless it would fail the same way ($code)", async ({ code, final, act }) => {
@@ -394,6 +437,13 @@ describe("a failure after the 200", () => {
     await vi.advanceTimersByTimeAsync(HEADERS_WAIT_MS);
     const answered = await response;
     expect(answered.status).toBe(200);
+    // Convex runs nothing after the body's end, so what is not done by then stays undone.
+    let slotsAtEnd: Promise<unknown[]> | undefined;
+    const close = ReadableStreamDefaultController.prototype.close;
+    vi.spyOn(ReadableStreamDefaultController.prototype, "close").mockImplementation(function (this: ReadableStreamDefaultController) {
+      slotsAtEnd = s.slots();
+      close.call(this);
+    });
     const text = answered.text();
     await act(call);
     const body = await text;
@@ -408,8 +458,7 @@ describe("a failure after the 200", () => {
       ["[model-relay] reply failed", { messageId: s.messageId, turn: 0, attempt: 0, code, final }],
     ]);
     expect(call.init.signal!.aborted).toBe(true);
-    // Freed before the body ended: Convex runs nothing after that.
-    expect(await s.slots()).toEqual([]);
+    expect(await slotsAtEnd).toEqual([]);
   });
 });
 
@@ -471,7 +520,7 @@ describe("while the reply is written", () => {
     await vi.waitFor(async () => expect(await s.slots()).toEqual([]));
   });
 
-  test("the run counts as alive while bytes arrive, and only then; the slot is kept either way", async () => {
+  test("the run counts as alive while events arrive, and only then; the slot is kept either way", async () => {
     const s = await setup();
     const { call, response } = await s.start();
     call.stream();
@@ -486,7 +535,12 @@ describe("while the reply is written", () => {
     const message = (await s.message())!;
     expect(Date.now() - lastRunActivity(message._creationTime, message.steps ?? [])).toBeLessThan(STALLED_RUN_MS);
 
-    await vi.advanceTimersByTimeAsync(4 * HEARTBEAT_MS);
+    // A model that hangs behind its provider's signs of life is left to the stalled-run checks.
+    for (let i = 0; i < (4 * HEARTBEAT_MS) / 15_000; i++) {
+      await call.comment("OPENROUTER PROCESSING");
+      await call.send({ type: "ping" });
+      await vi.advanceTimersByTimeAsync(15_000);
+    }
     expect((await beats())!.heartbeatAt - last).toBeLessThanOrEqual(HEARTBEAT_MS);
     const [slot] = await s.slots();
     expect(slot.expiresAt).toBeGreaterThan(Date.now());

@@ -1,21 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { formatDistanceToNow } from "date-fns";
+import { formatDistanceToNowStrict } from "date-fns";
 import { toast } from "sonner";
 import { FaGithub } from "react-icons/fa";
-import {
-  AlertCircleIcon,
-  ExternalLinkIcon,
-  GlobeIcon,
-  LinkIcon,
-  MoreHorizontalIcon,
-} from "lucide-react";
+import { ExternalLinkIcon, LinkIcon, MoreHorizontalIcon } from "lucide-react";
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { MENU_ITEM } from "@/components/menu-chrome";
-import { ProjectCover, getCoverHue, getInitials } from "@/components/project-cover";
+import { Glyph } from "@/components/glyph/glyph";
+import type { GlyphName } from "@/components/glyph/glyphs";
+import { ProjectCover } from "@/components/project-cover";
+import { cn } from "@/lib/utils";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
 import type { LastRunStatus, ProjectCardStatus } from "../utils/project-status";
@@ -23,58 +20,33 @@ import { DeleteProjectDialog, ProjectActionsMenu, RenameProjectDialog } from "./
 
 type CardProject = Doc<"projects"> & ProjectCardStatus;
 
-const base =
-  "flex items-center gap-1.5 rounded-full border border-border/60 bg-background/85 px-2 py-0.5 text-[11px] font-medium backdrop-blur-sm";
-
-const RUN_BADGES: Record<LastRunStatus, { label: string; dot: string; text?: string }> = {
-  running: { label: "Running", dot: "animate-pulse motion-reduce:animate-none bg-brand" },
-  failed: { label: "Run failed", dot: "bg-destructive", text: "text-destructive" },
-  done: { label: "Done", dot: "bg-success", text: "text-muted-foreground" },
+const RUN_MARKS: Record<LastRunStatus, { label: string; glyph: GlyphName; color: string }> = {
+  running: { label: "Running", glyph: "running", color: "text-brand-text" },
+  failed: { label: "Run failed", glyph: "failed", color: "text-destructive" },
+  done: { label: "Done", glyph: "done", color: "text-success" },
 };
 
-const RunBadge = ({ status }: { status: LastRunStatus }) => {
-  const { label, dot, text } = RUN_BADGES[status];
-  return (
-    <span className={`${base} ${text ?? ""}`}>
-      <span className={`size-1.5 rounded-full ${dot}`} />
-      {label}
-    </span>
-  );
-};
+const Mark = ({ glyph, color, children }: { glyph: GlyphName; color?: string; children: ReactNode }) => (
+  <span className={cn("flex shrink-0 items-center gap-1.5", color)}>
+    <Glyph name={glyph} size={15} animate={glyph === "running"} />
+    {children}
+  </span>
+);
 
-const StatusBadge = ({ project }: { project: Doc<"projects"> }) => {
-  if (project.importStatus === "importing") {
-    return (
-      <span className={base}>
-        <span className="size-1.5 animate-pulse rounded-full bg-brand" />
-        Importing…
-      </span>
-    );
-  }
-  if (project.importStatus === "failed") {
-    return (
-      <span className={`${base} text-destructive`}>
-        <AlertCircleIcon className="size-3" />
-        Import failed
-      </span>
-    );
-  }
-  if (project.importStatus === "completed" || project.exportStatus === "completed") {
-    return (
-      <span className={`${base} text-muted-foreground`}>
-        <FaGithub className="size-3" />
-        GitHub
-      </span>
-    );
-  }
-  return null;
+/** Only what the project's data says: an import under way or failed comes before its last run. */
+const Status = ({ project }: { project: CardProject }) => {
+  if (project.importStatus === "importing") return <Mark glyph="running" color="text-brand-text">Importing</Mark>;
+  if (project.importStatus === "failed") return <Mark glyph="failed" color="text-destructive">Import failed</Mark>;
+  if (!project.lastRun) return null;
+  const { label, glyph, color } = RUN_MARKS[project.lastRun];
+  return <Mark glyph={glyph} color={color}>{label}</Mark>;
 };
 
 /**
- * A project in the dashboard grid: a generated cover, name, last edit and
- * status. The menu holds link actions plus rename (in a dialog), duplicate and delete.
+ * A project in the dashboard grid: its cover, and under it (beside it on phones) the name,
+ * status and last edit. The menu holds link actions plus rename (in a dialog), duplicate and delete.
  */
-export const ProjectCard = ({ project }: { project: CardProject }) => {
+export const ProjectCard = ({ project, className }: { project: CardProject; className?: string }) => {
   const href = `/projects/${project._id}`;
   const [renameOpen, setRenameOpen] = useState(false);
   // Remounts the rename dialog per opening, so it starts from the current name.
@@ -91,46 +63,24 @@ export const ProjectCard = ({ project }: { project: CardProject }) => {
     }
   };
 
-  const body = (
-    <>
-      <div className="relative overflow-hidden rounded-md border border-border transition-colors duration-200 group-hover:border-brand/40">
-        <ProjectCover
-          seed={project._id}
-          className="aspect-16/10 w-full transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:group-hover:scale-100"
-        />
-        {/* Clear of the actions button at the top right. */}
-        <div className="absolute left-2.5 right-12 top-2.5 flex flex-wrap gap-1.5">
-          <StatusBadge project={project} />
-          {project.published && (
-            <span className={base}>
-              <GlobeIcon className="size-3 text-brand" />
-              Published
-            </span>
-          )}
-          {project.lastRun && <RunBadge status={project.lastRun} />}
-        </div>
-      </div>
-      <div className="flex items-center gap-2.5 pt-3">
-        <span
-          className="grid size-7 shrink-0 place-items-center rounded-md text-[10px] font-semibold text-white"
-          style={{ background: `oklch(0.6 0.15 ${getCoverHue(project._id)})` }}
-        >
-          {getInitials(project.name)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-foreground" title={project.name}>{project.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            Edited {formatDistanceToNow(project.updatedAt, { addSuffix: true })}
-          </p>
-        </div>
-      </div>
-    </>
-  );
-
   return (
-    <div className="group relative">
-      <Link href={href} className="block rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {body}
+    <div className={cn("group relative min-w-0", className)}>
+      <Link href={href} className="block rounded-xl outline-none max-sm:flex max-sm:items-center max-sm:gap-3.5 max-sm:pr-9 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
+        {/* The inner line keeps a night cover apart from the night page. */}
+        <div className="relative overflow-hidden rounded-xl shadow-card max-sm:w-24 max-sm:shrink-0 transition-[translate,box-shadow] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-float after:absolute after:inset-0 after:rounded-xl after:inset-ring after:inset-ring-foreground/10 motion-reduce:transition-none">
+          <ProjectCover seed={project._id} className="aspect-16/10" />
+        </div>
+        <div className="min-w-0 sm:mt-3">
+          <p className="line-clamp-2 break-words font-medium text-foreground" title={project.name}>{project.name}</p>
+          <div className="mt-0.5 flex items-center gap-x-3 text-[13px] text-muted-foreground max-sm:flex-wrap">
+            <Status project={project} />
+            {project.published && <Mark glyph="publish">Published</Mark>}
+            {(project.importStatus === "completed" || project.exportStatus === "completed") && (
+              <FaGithub role="img" aria-label="On GitHub" className="size-3.5 shrink-0" />
+            )}
+            <span className="truncate">{formatDistanceToNowStrict(project.updatedAt, { addSuffix: true })}</span>
+          </div>
+        </div>
       </Link>
 
       <ProjectActionsMenu
@@ -143,7 +93,7 @@ export const ProjectCard = ({ project }: { project: CardProject }) => {
         trigger={
           <button
             aria-label={`Actions for ${project.name}`}
-            className="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-md border border-border bg-background/85 data-[state=open]:border-brand/40 data-[state=open]:text-foreground text-muted-foreground opacity-0 backdrop-blur-sm transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="absolute top-2.5 right-2.5 grid size-8 place-items-center rounded-lg bg-card text-foreground opacity-0 shadow-card transition-opacity outline-none group-hover:opacity-100 hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:opacity-100 max-sm:top-1/2 max-sm:-right-3 max-sm:size-11 max-sm:-translate-y-1/2 max-sm:bg-transparent max-sm:opacity-100 max-sm:shadow-none [@media(hover:none)]:opacity-100"
           >
             <MoreHorizontalIcon className="size-4" />
           </button>

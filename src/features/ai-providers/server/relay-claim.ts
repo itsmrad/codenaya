@@ -22,7 +22,10 @@ export const RELAY_REFUSED_STATUS = 412;
  */
 export const RELAY_FAILED = "codenaya-relay-failed";
 
-/** How long a claim lasts: enough for Inngest to make the request, not for reuse. */
+/**
+ * How long a claim lasts: enough for Inngest to make the request. Within it, a claim works more
+ * than once and signs nothing of the body: whoever holds it and a provider key can repeat the call.
+ */
 export const RELAY_CLAIM_TTL_MS = 5 * 60_000;
 
 export interface RelayClaim {

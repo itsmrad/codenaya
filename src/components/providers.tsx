@@ -30,6 +30,8 @@ const clerkAppearance = {
   variables: {
     colorPrimary: "var(--primary)",
     colorPrimaryForeground: "var(--primary-foreground)",
+    // Clerk fills its fields with this; the theme's --input is our border ink, which looks disabled.
+    colorInput: "var(--card)",
     fontFamily: "var(--font-special-gothic)",
   },
   // Clerk also draws links, text buttons and the active nav item in
@@ -47,12 +49,19 @@ const clerkAppearance = {
 // Clerk's own subtitles ("Welcome back! Please sign in to continue") replaced
 // with plain, specific lines.
 const clerkLocalization = {
-  signIn: { start: { subtitle: "Use GitHub, Google or your email" } },
+  signIn: {
+    start: { subtitle: "Use GitHub, Google or your email" },
+    emailCode: { subtitle: "We sent you a code" },
+  },
   signUp: {
+    emailCode: { subtitle: "We sent you a code" },
     start: {
       subtitle: "Start free, or bring your own key",
       subtitleCombined: "Start free, or bring your own key",
     },
+  },
+  unstable__errors: {
+    form_identifier_not_found: "No account with this email. Check it, or sign up below.",
   },
 };
 
