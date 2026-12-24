@@ -63,17 +63,14 @@ export const metadata: Metadata = {
   title,
   description,
   applicationName: "Codenaya",
+  // No title or description below: each page's own fill the link preview.
   openGraph: {
     type: "website",
     siteName: "Codenaya",
-    title,
-    description,
     images: [ogImage],
   },
   twitter: {
     card: "summary_large_image",
-    title,
-    description,
     images: [ogImage],
   },
 };

@@ -73,7 +73,7 @@ const focusPrompt = (event: MouseEvent<HTMLDivElement>) => {
  * in its grass. The drawing is a still picture; after idle it comes alive at the
  * visitor's hour (land.js), except under reduced motion or Save-Data.
  */
-export const LandingHero = () => {
+export const LandingHero = ({ restrictFree }: { restrictFree?: boolean }) => {
   const { theme } = useLandingTheme();
   const reduceMotion = useHydratedReducedMotion();
   const example = useExample(!reduceMotion);
@@ -119,7 +119,7 @@ export const LandingHero = () => {
           <p className="land-say">
             Describe an app. An agent writes the code in a cloud sandbox, and you watch it run.
           </p>
-          <LandingPromptComposer placeholder={example} />
+          <LandingPromptComposer placeholder={example} restrictFree={restrictFree} />
         </div>
         <Still theme="light" layer="front" />
         <Still theme="dark" layer="front" />

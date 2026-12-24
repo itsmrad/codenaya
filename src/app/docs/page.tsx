@@ -301,8 +301,7 @@ const SECTIONS: { id: string; title: string; content: ReactNode }[] = [
         </p>
         <p>
           <strong>How many do I get?</strong> {free.name} includes{" "}
-          {formatCredits(free.monthlyCredits)} credits a month (up to{" "}
-          {formatCredits(free.dailyCreditCap ?? 0)} a day). {pro.name} includes{" "}
+          {formatCredits(free.monthlyCredits)} credits a month. {pro.name} includes{" "}
           {formatCredits(pro.monthlyCredits)} a month with no daily cap. See{" "}
           <Link href="/pricing">Pricing</Link>.
         </p>
