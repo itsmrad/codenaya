@@ -13,6 +13,7 @@ import {
   updateChatDraft,
 } from "../store/chat-drafts";
 import { clearAllChatDrafts } from "../store/clear-chat-drafts";
+import { createFakeIndexedDb } from "../store/fake-indexed-db";
 import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
@@ -882,6 +883,173 @@ describe("sending", () => {
   });
 });
 
+describe("attached pictures", () => {
+  let database: ReturnType<typeof createFakeIndexedDb>;
+  /** Answers the send itself; reading and uploading the pictures always work. */
+  let answer: ((response: Response) => Promise<void>) | undefined;
+  const refused = () => json({ error: "Too many requests." }, { status: 429 });
+  const chips = () =>
+    [...host.querySelectorAll('[data-testid="composer-attachments"] img')].map((image) => image.getAttribute("alt"));
+  const send = async (text: string) => {
+    await type(text);
+    await submit();
+  };
+  /** Pictures are read and uploaded before the message goes. */
+  const submit = async () => {
+    answer = undefined;
+    await pressEnter();
+    await vi.waitFor(async () => {
+      await settle();
+      expect(answer).toBeDefined();
+    });
+  };
+
+  beforeEach(async () => {
+    database = createFakeIndexedDb();
+    vi.stubGlobal("indexedDB", database);
+    chat.conversations = [
+      { _id: "c1", title: "Chat" },
+      { _id: "c2", title: "Other" },
+    ];
+    await render();
+    post.mockImplementation((request) =>
+      String(request?.url).includes("/api/messages")
+        ? new Promise((resolve) => {
+            answer = async (response) => {
+              await act(async () => resolve(response));
+              await settle();
+            };
+          })
+        : Promise.resolve(json({ storageId: "stored" })),
+    );
+  });
+
+  it("stay with their chat when another is opened, and are there on the way back", async () => {
+    await attachImage();
+    await openConversation("Other");
+    expect(chips()).toEqual([]);
+    await openConversation("Chat");
+    expect(chips()).toEqual(["shot.png"]);
+  });
+
+  it("stay with their chat when a new one is started", async () => {
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c3", title: "New conversation" }, ...chat.conversations!];
+      return "c3";
+    });
+    await attachImage();
+    await act(async () => button("New conversation")!.click());
+    await settle();
+    expect(chips()).toEqual([]);
+    expect(readChatDraft(DRAFT).imageIds).toHaveLength(1);
+    expect(readChatDraft(chatDraftKey("p1", "c3")).imageIds).toEqual([]);
+  });
+
+  it("come back from an earlier visit, and Send waits for them", async () => {
+    database.seed({ id: "saved", file: new File(["x"], "saved.png", { type: "image/png" }), savedAt: Date.now() });
+    database.held = true;
+    await act(async () => updateChatDraft(DRAFT, { text: "like this", imageIds: ["saved"] }));
+    expect(button("Send")!.disabled).toBe(true);
+    await act(async () => database.release());
+    await settle();
+    expect(chips()).toEqual(["saved.png"]);
+    expect(button("Send")!.disabled).toBe(false);
+  });
+
+  it("leave the box with the message and are deleted once it is sent", async () => {
+    await attachImage();
+    await settle();
+    expect(database.ids()).toHaveLength(1);
+    await send("like this");
+    expect(chips()).toEqual([]);
+    await answer!(json({ success: true }));
+    expect(chips()).toEqual([]);
+    expect(readChatDraft(DRAFT)).toEqual(EMPTY_DRAFT);
+    expect(database.ids()).toEqual([]);
+  });
+
+  it("come back with a refused message, and go with the next try", async () => {
+    await attachImage();
+    await send("like this");
+    await answer!(refused());
+    expect(chips()).toEqual(["shot.png"]);
+    expect(textarea().value).toBe("like this");
+    expect(database.ids()).toHaveLength(1);
+    await submit();
+    expect(await sentBody(post.mock.calls.length - 1)).toMatchObject({ message: "like this", images: ["stored"] });
+    await answer!(json({ success: true }));
+    expect(chips()).toEqual([]);
+  });
+
+  it("return to the chat they were sent from when the send fails after a switch", async () => {
+    await attachImage();
+    await send("like this");
+    await openConversation("Other");
+    await attachImage("other.png");
+    await answer!(refused());
+    expect(chips()).toEqual(["other.png"]);
+    await openConversation("Chat");
+    expect(chips()).toEqual(["shot.png"]);
+    expect(textarea().value).toBe("like this");
+  });
+
+  it("are in no box when the send succeeds after a switch", async () => {
+    await attachImage();
+    await send("like this");
+    await openConversation("Other");
+    await answer!(json({ success: true }));
+    expect(chips()).toEqual([]);
+    await openConversation("Chat");
+    expect(chips()).toEqual([]);
+    expect(database.ids()).toEqual([]);
+  });
+
+  it("don't stay in the box when the message is in the chat but its reply failed to start", async () => {
+    await attachImage();
+    await send("like this");
+    await answer!(json({ error: "The agent could not start.", code: "dispatch_failed" }, { status: 503 }));
+    expect(textarea().value).toBe("");
+    expect(chips()).toEqual([]);
+  });
+
+  it("follow a refused first message into the chat it created", async () => {
+    chat.conversations = [];
+    await render();
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await attachImage();
+    await send("first message");
+    await answer!(refused());
+    expect(chips()).toEqual(["shot.png"]);
+    expect(readChatDraft(NEW_DRAFT)).toEqual(EMPTY_DRAFT);
+    expect(readChatDraft(DRAFT)).toMatchObject({ text: "first message", imageIds: [expect.any(String)] });
+  });
+
+  it("don't come back when sign-out happens during the send", async () => {
+    await attachImage();
+    await send("like this");
+    await act(async () => clearAllChatDrafts());
+    await answer!(refused());
+    expect(chips()).toEqual([]);
+    expect(readChatDraft(DRAFT)).toEqual(EMPTY_DRAFT);
+    expect(database.ids()).toEqual([]);
+  });
+
+  it("can be more than fit after a refused message, which says how many to remove", async () => {
+    for (const name of ["1.png", "2.png", "3.png", "4.png"]) await attachImage(name);
+    await send("like these");
+    await attachImage("5.png");
+    await answer!(refused());
+    expect(chips()).toEqual(["1.png", "2.png", "3.png", "4.png", "5.png"]);
+    expect(host.textContent).toContain("A message can have 4 images. Remove 1 to send.");
+    expect(button("Send")!.disabled).toBe(true);
+    await act(async () => button("Remove 5.png")!.click());
+    expect(button("Send")!.disabled).toBe(false);
+  });
+});
+
 describe("a slow server", () => {
   /** Answers after `ms`, or fails when the browser gives up first, as fetch does. */
   const answerAfter = (ms: number) =>
@@ -1087,27 +1255,6 @@ describe("during a run", () => {
     await settle();
     expect(host.querySelector("[role=alert]")).toBeNull();
     expect(textarea().value).toBe("");
-  });
-
-  it("drops attached images when starting a new conversation, and says so", async () => {
-    chat.create.mockImplementationOnce(async () => {
-      chat.conversations = [
-        { _id: "c2", title: "New conversation" },
-        { _id: "c1", title: "Chat" },
-      ];
-      return "c2";
-    });
-    const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
-    await act(async () => {
-      Object.defineProperty(input, "files", { value: [file] });
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    expect(host.querySelector("[data-testid=composer-attachments]")).toBeTruthy();
-    await act(async () => button("New conversation")!.click());
-    await settle();
-    expect(host.querySelector("[data-testid=composer-attachments]")).toBeNull();
-    expect(toast.info.mock.calls.some(([message]) => String(message).toLowerCase().includes("image"))).toBe(true);
   });
 
   it("moves focus back to the textarea after dismissing a failed send", async () => {

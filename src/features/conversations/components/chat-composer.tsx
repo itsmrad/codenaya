@@ -11,7 +11,6 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
-  usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import {
   Tooltip,
@@ -36,6 +35,7 @@ import {
   updateChatDraft,
   useChatDraft,
 } from "../store/chat-drafts";
+import { useDraftImages } from "../store/draft-images";
 import type { VisionSwitch } from "../vision-switch";
 import { AgentModelSelect } from "./agent-model-select";
 import {
@@ -43,7 +43,6 @@ import {
   ComposerChips,
   ComposerImageNotes,
   TOOL_BUTTON,
-  useDraftImageCount,
 } from "./composer-attachments";
 import { ComposerTray } from "./composer-tray";
 import { DeliveryMenu } from "./delivery-menu";
@@ -57,7 +56,7 @@ interface ChatComposerProps {
   conversationId: Id<"conversations"> | null;
   /** False while "+ New conversation" is still creating, so a switch does not take the pending draft. */
   adoptNewDraft?: boolean;
-  /** Throws to keep the attached images. */
+  /** Throws when the message goes back in the box, images included. */
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
@@ -90,6 +89,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
   const { projectId, conversationId, notices, children, adoptNewDraft = true } = props;
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
+  const images = useDraftImages(draftKey);
   const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const slashMenu = useSkillSlashMenu(projectId, draft.text, setText);
@@ -126,6 +126,7 @@ export const ChatComposer = (props: ChatComposerProps) => {
           maxFiles={MAX_CHAT_IMAGES}
           maxFileSize={MAX_CHAT_IMAGE_BYTES}
           prepareFile={prepareChatImage}
+          fileState={[images.files, images.setFiles]}
           onError={({ code, files }) =>
             toast.error(
               code === "max_files"
@@ -134,16 +135,15 @@ export const ChatComposer = (props: ChatComposerProps) => {
             )
           }
         >
-          <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} textareaRef={textareaRef} slashMenu={slashMenu} fileMenu={fileMenu} />
+          <ComposerBox {...props} draftKey={draftKey} draft={draft} images={images} setText={setText} textareaRef={textareaRef} slashMenu={slashMenu} fileMenu={fileMenu} />
         </PromptInput>
       </div>
     </div>
   );
 };
 
-/** The box itself: attachments, text, and the row of actions. Inside PromptInput, which holds the images. */
+/** The box itself: attachments, text, and the row of actions. Inside PromptInput, which shows the images. */
 const ComposerBox = ({
-  projectId,
   sending,
   running,
   importing,
@@ -159,6 +159,7 @@ const ComposerBox = ({
   visionSwitch,
   draftKey,
   draft,
+  images,
   setText,
   textareaRef,
   slashMenu,
@@ -166,6 +167,7 @@ const ComposerBox = ({
 }: ChatComposerProps & {
   draftKey: string;
   draft: ReturnType<typeof useChatDraft>;
+  images: ReturnType<typeof useDraftImages>;
   setText: (text: string) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   slashMenu: ReturnType<typeof useSkillSlashMenu>;
@@ -173,10 +175,7 @@ const ComposerBox = ({
 }) => {
   const { text, contexts, elements } = draft;
   const enhancer = useEnhancePrompt(text, setText);
-  const imageCount = useDraftImageCount(
-    draftKey,
-    (previous) => previous === chatDraftKey(projectId, null),
-  );
+  const imageCount = images.files.length;
 
   // Browsers without `field-sizing` (older iOS) keep a textarea at its minimum height.
   useLayoutEffect(() => {
@@ -189,7 +188,7 @@ const ComposerBox = ({
   const steers = running && delivery === "steer";
   const queues = running || importing;
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
-  const preparing = usePromptInputAttachments().files.some((file) => file.prepare);
+  const preparing = images.files.some((file) => file.prepare);
 
   return (
     <>
@@ -200,7 +199,7 @@ const ComposerBox = ({
         <ComposerChips draftKey={draftKey} draft={draft} />
         <ComposerImageNotes
           draftKey={draftKey}
-          lostImages={draft.imageCount}
+          lostImages={images.lost}
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
           onSwitchModel={(choice) => {
@@ -269,7 +268,7 @@ const ComposerBox = ({
                   size="sm"
                   variant={running ? "ghost" : "default"}
                   disabled={
-                    enhancer.isEnhancing || sending || preparing || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                    enhancer.isEnhancing || sending || preparing || images.loading || waitingForMessages || isEmpty || imageCount > MAX_CHAT_IMAGES || (imageCount > 0 && !acceptsImages)
                   }
                   aria-label={steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
