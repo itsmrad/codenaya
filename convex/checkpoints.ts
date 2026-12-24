@@ -5,7 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { runWrittenPaths } from "../src/features/conversations/agent-steps";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { withoutPrivateFiles } from "./projectTransfer";
 import { validateInternalKey } from "./internalKey";
 import { verifyAuth } from "./auth";
@@ -19,7 +19,7 @@ import {
 } from "./fileContents";
 import { readRun } from "./messageSteps";
 import { deleteFileTree, findSibling, getOwnedFile, MAX_PROJECT_FILES } from "./files";
-import { releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
+import { deleteRows, readBatch, releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject } from "./projects";
 
 /**
@@ -41,8 +41,8 @@ export const MAX_BOT_CHECKPOINTS_PER_PROJECT = 5;
 const MAX_LABEL_LENGTH = 140;
 
 /**
- * Largest project snapshotted, so a snapshot plus the prune of an old one fit
- * in one transaction (#212). No snapshot holds more rows than this.
+ * Largest project snapshotted, so a snapshot fits in one transaction (#212).
+ * No snapshot holds more rows than this.
  */
 export const MAX_CHECKPOINT_FILES = 2000;
 
@@ -87,22 +87,40 @@ const checkpointRows = (ctx: QueryCtx, checkpointId: Id<"checkpoints">) =>
     .query("checkpointFiles")
     .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpointId));
 
-/** Deletes a checkpoint and any blob that only it was keeping alive. */
+/**
+ * Deletes a checkpoint. Its row goes now, so nothing can open, restore or remix
+ * it from here on; its files follow in batches, because a snapshot can hold as
+ * much text as the one the caller just took, and both don't fit in one transaction.
+ */
 export async function deleteCheckpoint(
   ctx: MutationCtx,
   checkpoint: Doc<"checkpoints">,
 ) {
-  // ponytail: a pre-#212 snapshot over the cap leaves its extra rows (and
-  // their blobs) to the project cascade; throwing here would fail every later
-  // snapshot of the project.
-  const rows = await checkpointRows(ctx, checkpoint._id).take(MAX_CHECKPOINT_FILES);
-  for (const row of rows) {
-    await ctx.db.delete("checkpointFiles", row._id);
-  }
   await ctx.db.delete("checkpoints", checkpoint._id);
-
-  await releaseBlobs(ctx, rows.map((row) => row.storageId));
+  await ctx.scheduler.runAfter(0, internal.checkpoints.deleteCheckpointFiles, {
+    checkpointId: checkpoint._id,
+  });
 }
+
+/**
+ * One bounded batch of a deleted checkpoint's files, and any blob that only
+ * they kept alive; reschedules itself until done. A checkpoint that still
+ * exists may be in use and is left alone.
+ */
+export const deleteCheckpointFiles = internalMutation({
+  args: { checkpointId: v.id("checkpoints") },
+  returns: v.null(),
+  handler: async (ctx, { checkpointId }) => {
+    if (await ctx.db.get("checkpoints", checkpointId)) return null;
+    const { rows, more } = await readBatch(checkpointRows(ctx, checkpointId));
+    await deleteRows(ctx, "checkpointFiles", rows);
+    await releaseBlobs(ctx, rows.map((row) => row.storageId));
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.checkpoints.deleteCheckpointFiles, { checkpointId });
+    }
+    return null;
+  },
+});
 
 /**
  * Snapshots the project's files before the run that writes `messageId`, or
@@ -549,7 +567,7 @@ const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
  * next run, or the live files when this is the latest run. Null when there
  * are too many files to diff.
  */
-async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
+export async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
   const written = await runTargets(ctx, checkpoint);
   const targets =
     only === undefined

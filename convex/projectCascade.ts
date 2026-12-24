@@ -67,7 +67,12 @@ export async function deleteStorageIfPresent(
   }
 }
 
-/** Whether any row still points at the blob. */
+/**
+ * Whether any row still points at the blob. A field that holds a storage id must
+ * be looked up here, or `maintenance.pruneUnusedUploads` deletes its blobs
+ * (`schema.test.ts` lists them). `images` on messages and queued messages needs
+ * no lookup: each id also has a `chatImages` row, which goes after them.
+ */
 async function isStorageReferenced(
   ctx: MutationCtx,
   storageId: Id<"_storage">,
@@ -227,6 +232,12 @@ export async function deleteProjectBatch(
     .query("agentTasks")
     .withIndex("by_project", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "agentTasks", agentTasks)) return false;
+
+  const runReports = await ctx.db
+    .query("runReports")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "runReports", runReports)) return false;
 
   const botRuns = await ctx.db
     .query("botRuns")

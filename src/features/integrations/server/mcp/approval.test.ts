@@ -159,21 +159,42 @@ describe("requestApproval", () => {
     expect(decision.approved).toBe(true);
   });
 
-  it("does not deny early when reads keep failing, up to the deadline", async () => {
+  it("throws instead of denying when the answer still cannot be read after the deadline", async () => {
+    // The user may have approved, and on a replay the call has already run.
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { transport, expired } = makeTransport({
-      readThrows: 1_000,
-    });
+    const { transport, expired, clock } = makeTransport({ readThrows: 1_000 });
+    const start = clock();
 
-    const decision = await requestApproval({
-      transport,
-      ...baseRequest,
-      timeoutMs: 10_000,
-    });
+    await expect(
+      requestApproval({ transport, ...baseRequest, timeoutMs: 10_000 }),
+    ).rejects.toThrow("transient read failure");
+    expect(clock() - start).toBeGreaterThanOrEqual(10_000);
+    expect(expired).toEqual([]);
+  });
 
-    expect(decision.approved).toBe(false);
-    expect(decision.reason).toMatch(/no answer within/);
-    expect(expired).toEqual(["approval_1"]);
+  it.each([
+    ["approved", { approved: true }],
+    ["denied", { approved: false, reason: "the user declined" }],
+  ] as const)("keeps an %s answer when a read fails on a replay after the deadline", async (status, expected) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { transport, expired } = makeTransport({ statuses: () => status });
+    const memo = new Map<string, unknown>();
+    const runner = {
+      run: async <T>(id: string, fn: () => Promise<T>) => {
+        if (!memo.has(id)) memo.set(id, await fn());
+        return memo.get(id) as T;
+      },
+      sleep: async () => {},
+    };
+    const ask = () => requestApproval({ transport, ...baseRequest, runner });
+    expect(await ask()).toMatchObject(expected);
+    expect([...memo.keys()]).toEqual(["approval:create", "approval:polls"]);
+
+    await transport.sleep(APPROVAL_TIMEOUT_MS);
+    vi.spyOn(transport, "read").mockRejectedValueOnce(new Error("transient read failure"));
+
+    expect(await ask()).toMatchObject(expected);
+    expect(expired).toEqual([]);
   });
 
   it("stores a redacted argument preview", async () => {

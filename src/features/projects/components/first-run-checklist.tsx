@@ -19,6 +19,7 @@ import {
   isFirstRunDismissed,
   type FirstRunStep,
 } from "../utils/first-run";
+import { githubLink } from "../utils/github-link";
 
 // The storage flags only change through this tab, so dismissing notifies here.
 const listeners = new Set<() => void>();
@@ -28,15 +29,18 @@ const subscribe = (listener: () => void) => {
 };
 
 interface FirstRunChecklistProps {
-  projects: Doc<"projects">[] | undefined;
+  projects: Doc<"projects">[];
+  /** Puts the user in the box where the first app is described. */
+  onCreate: () => void;
 }
 
 /**
  * "Get started" on the dashboard: five steps whose state comes from the
- * user's real data. Shown from the first project until every step is done or
- * the user dismisses it. It starts as one line that expands.
+ * user's real data. Shown from the first visit until every step is done or
+ * the user dismisses it. It starts as one line that expands; before the first
+ * project each step also says what it is for.
  */
-export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
+export const FirstRunChecklist = ({ projects, onCreate }: FirstRunChecklistProps) => {
   const { user } = useUser();
   const userId = user?.id;
   // Null on the server and until Clerk loads, so nothing flashes.
@@ -59,26 +63,54 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
   const skills = useQuery(api.skills.listLibrary, active ? {} : "skip");
   const published = useQuery(api.showcase.getMyPublished, active ? {} : "skip");
 
-  if (!active || !user || !projects?.length || !aiKeys || !skills || !published) return null;
+  if (!active || !user || !aiKeys || !skills || !published) return null;
 
+  const github = githubLink(user.externalAccounts);
   const progress = getFirstRunProgress({
     projects,
     published,
     aiKeyCount: aiKeys.length,
     skillCount: skills.length,
-    githubConnected: user.externalAccounts.some((account) => account.provider === "github"),
+    githubConnected: github.connected,
     previewOpened,
   });
   const doneCount = Object.values(progress).filter(Boolean).length;
   if (doneCount === Object.keys(progress).length) return null;
 
-  const latestProject = `/projects/${projects[0]._id}`;
-  const steps: { id: FirstRunStep; label: string; href: string }[] = [
-    { id: "createProject", label: "Create your first app", href: latestProject },
-    { id: "openPreview", label: "Open the preview", href: `${latestProject}?view=preview` },
-    { id: "connectGithub", label: "Connect GitHub", href: ACCOUNT_SETTINGS_URL },
-    { id: "addKeyOrSkill", label: "Add an AI key or a skill", href: AI_PROVIDERS_SETTINGS_URL },
-    { id: "ship", label: "Publish or export to GitHub", href: latestProject },
+  const firstVisit = projects.length === 0;
+  // Null before the first app: the steps that need one can't be taken yet.
+  const latestProject = firstVisit ? null : `/projects/${projects[0]._id}`;
+  const steps: { id: FirstRunStep; label: string; hint: string; href: string | null }[] = [
+    {
+      id: "createProject",
+      label: "Create your first app",
+      hint: "Describe it in one or two sentences, or pick a template below.",
+      href: latestProject,
+    },
+    {
+      id: "openPreview",
+      label: "Open the preview",
+      hint: "Your app runs here while you change it. It comes with your first app.",
+      href: latestProject && `${latestProject}?view=preview`,
+    },
+    {
+      id: "connectGithub",
+      label: "Connect GitHub",
+      hint: "Optional. For private repositories, and to save your code there.",
+      href: ACCOUNT_SETTINGS_URL,
+    },
+    {
+      id: "addKeyOrSkill",
+      label: "Add an AI key or a skill",
+      hint: "Optional. Use your own model account, or save instructions the agent follows.",
+      href: AI_PROVIDERS_SETTINGS_URL,
+    },
+    {
+      id: "ship",
+      label: "Publish or export to GitHub",
+      hint: "When your app is ready to show or to keep.",
+      href: latestProject,
+    },
   ];
 
   const line = (
@@ -114,14 +146,18 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
         </button>
       </div>
 
-      <ol className={cn("mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col", projects.length === 1 && "lg:flex-col")}>
+      <ol
+        className={firstVisit
+          ? "mt-3 -mx-3 grid gap-x-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+          : cn("mt-3 -ml-3 flex flex-wrap gap-x-2 max-sm:flex-col", projects.length === 1 && "lg:flex-col")}
+      >
         {steps.map((step) => {
           const done = progress[step.id];
           const content = (
             <>
               <Glyph name={done ? "done" : "open"} size={15} className={cn("shrink-0", done ? "text-success" : "text-muted-foreground")} />
               <span className={done ? "text-muted-foreground" : "text-foreground"}>{step.label}</span>
-              {!done && (
+              {!done && (step.href || step.id === "createProject") && (
                 <ChevronRightIcon
                   aria-hidden
                   className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
@@ -129,7 +165,10 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
               )}
             </>
           );
-          const className = "group flex h-11 items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors";
+          const className = "group flex h-11 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium transition-colors";
+          const problem = step.id === "connectGithub" ? github.problem : undefined;
+          const hint = done ? undefined : (problem ?? (firstVisit ? step.hint : undefined));
+          const hintId = hint && `first-run-${step.id}`;
 
           return (
             <li key={step.id} data-done={done}>
@@ -138,11 +177,18 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
                   {content}
                   <span className="sr-only">(done)</span>
                 </div>
-              ) : (
-                <Link href={step.href} className={cn(className, "hover:bg-muted")}>
+              ) : step.href ? (
+                <Link href={step.href} aria-describedby={hintId} className={cn(className, "hover:bg-muted")}>
                   {content}
                 </Link>
+              ) : step.id === "createProject" ? (
+                <button type="button" onClick={onCreate} aria-describedby={hintId} className={cn(className, "hover:bg-muted")}>
+                  {content}
+                </button>
+              ) : (
+                <div className={className}>{content}</div>
               )}
+              {hint && <p id={hintId} className="max-w-80 px-3 pb-3 text-[13px] text-pretty text-muted-foreground">{hint}</p>}
             </li>
           );
         })}
@@ -151,7 +197,7 @@ export const FirstRunChecklist = ({ projects }: FirstRunChecklistProps) => {
   );
 
   if (expanded) return list;
-  // Beside a lone project on wide screens the steps stand open; otherwise they are one line.
+  // On a first visit and beside a lone project the steps stand open on wide screens; otherwise they are one line.
   if (projects.length > 1) return line;
   return (
     <>
