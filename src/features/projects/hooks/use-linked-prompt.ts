@@ -8,7 +8,7 @@ import { MAX_LINKED_PROMPT_LENGTH, parseLinkedPrompt, savePendingLinkedPrompt, t
  * drop it once it was used. It only fills the box: the visitor presses Start.
  */
 export const useLinkedPrompt = (signedIn: boolean) => {
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState<string>();
 
   useEffect(() => {
     const linked = parseLinkedPrompt(window.location.search);
@@ -33,5 +33,5 @@ export const useLinkedPrompt = (signedIn: boolean) => {
     toast.info("This request came from a link. Read it before you press Start.", { id: "linked-prompt" });
   }, [signedIn]);
 
-  return [prompt, () => setPrompt("")] as const;
+  return [prompt, () => setPrompt(undefined)] as const;
 };

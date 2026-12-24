@@ -161,7 +161,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const lone = allProjects?.length === 1;
   const composer = (
     <PromptComposer
-      key={`${generation}:${linkedPrompt}`}
+      key={`${generation}:${linkedPrompt ?? ""}`}
       initialPrompt={handoff.draft?.prompt ?? linkedPrompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
