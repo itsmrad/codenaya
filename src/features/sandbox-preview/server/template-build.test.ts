@@ -437,6 +437,44 @@ describe("a crash never starts a second build", () => {
     builds.pop();
     await isBuiltOnce();
   });
+
+  /** An attempt that failed while its build goes on, and the ids it saved. */
+  const failedWhileBuilding = async () => {
+    await press();
+    intercept = (route, key) => (route.endsWith("/status") && made(START).length ? refusal(503, key) : undefined);
+    await runJob();
+    intercept = () => {};
+    const { name, templateId, buildId } = (await rowOf(alices))!.templateBuild!;
+    expect(buildId).toBe(templatesOn("e2b_key_a")[0][1].builds[0].id);
+    return { name, templateId, buildId };
+  };
+
+  it.each([
+    ["a proxy answers one request with a 403", () => {
+      let isFirst = true;
+      return (route: string) => {
+        if (!route.endsWith("/status") || !isFirst) return;
+        isFirst = false;
+        return new Response("<html>Forbidden</html>", { status: 403 });
+      };
+    }],
+    ["E2B refuses the whole account", () => (_route: string, key: string) => refusal(403, key)],
+  ])("and asking again keeps the running build when %s", async (_what, refuse) => {
+    const ids = await failedWhileBuilding();
+    intercept = refuse();
+    await press();
+    await runJob();
+    expect(await shown()).toEqual(failed("account_blocked"));
+    expect((await rowOf(alices))!.templateBuild).toMatchObject(ids);
+
+    intercept = () => {};
+    await press();
+    await runJob();
+    await isBuiltOnce();
+    expect((await rowOf(alices))!.template).toMatchObject(ids);
+    expect(made(CREATE)).toHaveLength(1);
+    expect(made(START)).toHaveLength(1);
+  });
 });
 
 describe("a template that isn't ours", () => {

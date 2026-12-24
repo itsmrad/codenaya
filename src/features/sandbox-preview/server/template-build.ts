@@ -146,10 +146,11 @@ const idsOf = ({ templateId, buildId }: Attempt["build"]): TemplateBuildRef => {
 };
 
 /** Whether the build taken over from an earlier attempt can still be used: with a new key, the account may be another. */
-const isUsable = async ({ templates }: ConnectedE2b, build: TemplateBuildRef) => {
-  const status = await templates.status(build).catch((error: unknown) => {
-    // How E2B answers for another account's template.
-    if (error instanceof SandboxAccountBlockedError) return "missing" as const;
+const isUsable = async ({ templates }: ConnectedE2b, build: Attempt["build"]) => {
+  const status = await templates.status(idsOf(build)).catch(async (error: unknown) => {
+    // How E2B answers for another account's template, but also for a blocked account, and a proxy
+    // for anything. Our build may be running then, so only an account without its name lacks it.
+    if (error instanceof SandboxAccountBlockedError && !(await templates.find(build.name))) return "missing" as const;
     throw error;
   });
   return status !== "missing" && status !== "error";
@@ -160,7 +161,7 @@ export const reserveTemplate = (job: TemplateBuildJob) =>
   runStep<StepResult>(job, async ({ account, build, save }) => {
     let { name } = build;
     if (build.buildId) {
-      if (await isUsable(account, idsOf(build))) return "done";
+      if (await isUsable(account, build)) return "done";
       name = newTemplateName();
       await save({ to: "renamed", name });
     }
