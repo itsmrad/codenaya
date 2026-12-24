@@ -5,6 +5,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
 import { LowCreditsNotice } from "./low-credits-notice";
 import type { ComposerMode } from "./plan-mode-toggle";
+import { QuestionPrompt } from "./question-prompt";
 
 interface ChatNoticesProps {
   projectId: Id<"projects">;
@@ -24,6 +25,7 @@ export const ChatNotices = ({ projectId, model, mode, continuingSwarm }: ChatNot
         message list can be scrolled away from the bottom, which would
         hide the prompt exactly when it matters. */}
     <ApprovalPrompt projectId={projectId} />
+    <QuestionPrompt projectId={projectId} />
     {/* Runs on the user's own key don't use credits. */}
     {(!model.keyId || continuingSwarm) && (
       <LowCreditsNotice modelId={model.modelId} swarmMode={mode === "swarm"} continuingSwarm={continuingSwarm} />
