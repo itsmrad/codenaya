@@ -294,6 +294,7 @@ export const failLostMessageRuns = internalMutation({
 
       await endRun(ctx, message, "error", {
         content: LOST_RUN_MESSAGE,
+        ending: "error",
         completedAt: lastActivity,
       });
       failed += 1;

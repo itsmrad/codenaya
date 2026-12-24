@@ -2,7 +2,7 @@ import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
 import { ConvexError, v } from "convex/values";
 
-import { runWrittenPaths } from "../src/features/conversations/agent-steps";
+import { FILE_WRITE_TOOLS, runWrittenPaths } from "../src/features/conversations/agent-steps";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -291,6 +291,37 @@ async function restoreCheckpoint(
   await applyTree(ctx, checkpoint.projectId, rows, new Map(rows.map((row) => [row.path, row.type])));
 }
 
+/** Tools that may have changed files, whatever their step says: a stopped write can have saved some. */
+const CHANGING_TOOLS: ReadonlySet<string> = new Set([...FILE_WRITE_TOOLS, "scaffoldViteApp", "delegateTasks"]);
+
+/**
+ * After a restore of `restored`: the runs whose changes it took back end as
+ * "undone", and those it brought back get the ending they had. What it replaces
+ * is kept on `undoId`, the snapshot from before it, for when that is restored.
+ */
+async function markUndoneRuns(ctx: MutationCtx, restored: Doc<"checkpoints">, undoId: Id<"checkpoints">) {
+  const since = await ctx.db
+    .query("checkpoints")
+    .withIndex("by_project", (q) => q.eq("projectId", restored.projectId).gte("_creationTime", restored._creationTime))
+    .order("desc")
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
+  const endings = new Map<Id<"messages">, Doc<"messages">["ending"]>();
+  // Newest first, so every restore since then is taken back, down to the endings of that moment.
+  for (const { messageId, ending } of since.flatMap(({ replacedEndings = [] }) => replacedEndings)) endings.set(messageId, ending);
+  for (const { messageId } of since) if (messageId) endings.set(messageId, "undone");
+
+  const replacedEndings: NonNullable<Doc<"checkpoints">["replacedEndings"]> = [];
+  for (const [messageId, ending] of endings) {
+    const message = await ctx.db.get("messages", messageId);
+    if (!message || message.ending === ending) continue;
+    // A run that only answered has nothing to undo.
+    if (ending === "undone" && !message.steps?.some(({ tool }) => tool && CHANGING_TOOLS.has(tool))) continue;
+    replacedEndings.push({ messageId, ending: message.ending });
+    await ctx.db.patch("messages", messageId, { ending });
+  }
+  if (replacedEndings.length > 0) await ctx.db.patch("checkpoints", undoId, { replacedEndings });
+}
+
 /** Refuse large snapshots whole, leaving room for configuration reads and writes. */
 const MAX_FORK_BYTES = 4 * 1024 * 1024;
 
@@ -391,6 +422,7 @@ export const restore = mutation({
       keep: checkpoint._id,
     });
     await restoreCheckpoint(ctx, checkpoint);
+    await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
     return undoCheckpointId;
   },
 });
@@ -420,6 +452,7 @@ export const restoreStoppedRun = mutation({
       keep: checkpoint._id,
     });
     await restoreCheckpoint(ctx, checkpoint);
+    await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
     return undoCheckpointId;
   },
 });
