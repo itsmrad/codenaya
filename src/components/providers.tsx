@@ -30,6 +30,8 @@ const clerkAppearance = {
   variables: {
     colorPrimary: "var(--primary)",
     colorPrimaryForeground: "var(--primary-foreground)",
+    // Clerk fills its fields with this; the theme's --input is our border ink, which looks disabled.
+    colorInput: "var(--card)",
     fontFamily: "var(--font-special-gothic)",
   },
   // Clerk also draws links, text buttons and the active nav item in
