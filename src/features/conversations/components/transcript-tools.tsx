@@ -8,8 +8,10 @@ import { isMacPlatform } from "@/lib/hooks/use-is-mac";
 import { isFindKey } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
+import type { Id } from "../../../../convex/_generated/dataModel";
 import type { ChatMessage } from "../hooks/use-conversations";
 import { useTranscriptScroll } from "../transcript-scroll";
+import { JumpToMessage } from "./jump-to-message";
 import { TranscriptFind } from "./transcript-find";
 
 const FLOATING =
@@ -25,9 +27,11 @@ const ALIGNED_PX = 2;
  * the chat, so a jump in one chat holds nothing in the next.
  */
 export const TranscriptTools = ({
-  messages = [],
+  conversationId,
+  messages,
   panelRef,
 }: {
+  conversationId: Id<"conversations"> | null;
   /** Without those sent into a run: they show in its reply, and are no stops. */
   messages: ChatMessage[] | undefined;
   /** The whole chat panel: the shortcut for Find works in all of it. */
@@ -67,7 +71,7 @@ export const TranscriptTools = ({
     () => true,
   );
 
-  const requests = messages.filter(({ role }) => role === "user").map(({ _id }) => _id as string);
+  const requests = (messages ?? []).filter(({ role }) => role === "user").map(({ _id }) => _id as string);
 
   const jump = (direction: "previous" | "next") => {
     const shown = [...(scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])];
@@ -87,6 +91,7 @@ export const TranscriptTools = ({
 
   return (
     <>
+      <JumpToMessage conversationId={conversationId} loaded={messages !== undefined} scrollTo={scrollTo} />
       {finding && <TranscriptFind scrollTo={scrollTo} onClose={closeFind} />}
       {/* A chat that fits has nowhere to go. */}
       {!(isAtTop && isAtBottom) && (

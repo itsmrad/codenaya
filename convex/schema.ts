@@ -816,8 +816,7 @@ export default defineSchema({
     .index("by_conversation", ["conversationId"])
     .index("by_conversationId_and_replacedAt", ["conversationId", "replacedAt"])
     .index("by_conversationId_and_role_and_replacedAt", ["conversationId", "role", "replacedAt"])
-    // Staged, so a deploy doesn't wait while it fills. Not usable in queries until `staged` is removed.
-    .searchIndex("search_content", { searchField: "content", filterFields: ["projectId", "replacedAt"], staged: true })
+    .searchIndex("search_content", { searchField: "content", filterFields: ["projectId", "replacedAt"] })
     .index("by_project_status", ["projectId", "status"])
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),

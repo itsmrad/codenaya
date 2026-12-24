@@ -4,7 +4,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -409,6 +409,69 @@ describe("tidying chats", () => {
     expect([await get(older), await get(botChat)]).toEqual([mine, bots]);
     await t.run((ctx) => ctx.db.delete("conversations", older));
     for (const call of calls(alice, older)) await expect(call()).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+  });
+});
+
+describe("searching messages", () => {
+  const setupSearch = async () => {
+    const { t, alice, bob } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const say = (content: string, fields: Partial<Doc<"messages">> = {}) =>
+      t.run((ctx) => ctx.db.insert("messages", { projectId, conversationId, role: "user", content, ...fields }));
+    const addChat = (fields: Partial<Doc<"conversations">>) =>
+      t.run((ctx) => ctx.db.insert("conversations", { projectId, title: "Other", updatedAt: 1, ...fields }));
+    const search = (text: string) => alice.query(api.conversations.searchMessages, { projectId, text });
+    return { t, alice, bob, projectId, conversationId, say, addChat, search };
+  };
+
+  test("finds a word in every own chat, archived ones too, and says where it is shown", async () => {
+    const { conversationId, say, addChat, search } = await setupSearch();
+    const reply = await say("Done", { role: "assistant" });
+    const steer = await say("Make the header green", { steeredInto: reply });
+    const archivedChat = await addChat({ title: "Old", archivedAt: 1 });
+    const old = await say("The header is blue", { conversationId: archivedChat, role: "assistant" });
+    await say("Something else");
+
+    const hits = await search(" header ");
+    expect(hits).toHaveLength(2);
+    expect(hits).toContainEqual(expect.objectContaining({
+      messageId: steer, shownIn: reply, conversationId, archived: false, role: "user", snippet: "Make the header green",
+    }));
+    expect(hits).toContainEqual(expect.objectContaining({
+      messageId: old, shownIn: old, conversationId: archivedChat, title: "Old", archived: true, role: "assistant",
+    }));
+    expect(await search("  ")).toEqual([]);
+  });
+
+  test("leaves out bots' chats, deleted chats, replaced messages and other projects", async () => {
+    const { t, projectId, say, addChat, search } = await setupSearch();
+    const botId = await t.run((ctx) => ctx.db.insert("bots", {
+      projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy", model: { modelId: "auto" }, toolNames: [],
+      skillKeys: [], connectionIds: [], creditsPerRun: 1, creditsPerDay: 1, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+    }));
+    await say("header", { conversationId: await addChat({ botId }) });
+    const deleted = await addChat({});
+    await say("header", { conversationId: deleted });
+    await t.run((ctx) => ctx.db.delete("conversations", deleted));
+    await say("header", { replacedAt: 1 });
+    const other = await seedProject(t);
+    await say("header", { projectId: other.projectId, conversationId: other.conversationId });
+
+    expect(await search("header")).toEqual([]);
+  });
+
+  test("gives at most 20 results", async () => {
+    const { say, search } = await setupSearch();
+    for (let index = 0; index < 25; index += 1) await say(`header ${index}`);
+    expect(await search("header")).toHaveLength(20);
+  });
+
+  test("another user, and nobody, is refused", async () => {
+    const { t, bob, projectId, say } = await setupSearch();
+    await say("header");
+    const args = { projectId, text: "header" };
+    await expect(bob.query(api.conversations.searchMessages, args)).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.query(api.conversations.searchMessages, args)).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
   });
 });
 

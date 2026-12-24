@@ -5,8 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Conversation, ConversationContent, type ConversationProps } from "@/components/ai-elements/conversation";
 
+import type { Id } from "../../../../convex/_generated/dataModel";
 import type { ChatMessage } from "../hooks/use-conversations";
+import { useChatStore } from "../store/use-chat-store";
 import { TranscriptTools } from "./transcript-tools";
+
+const info = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { info } }));
 
 /**
  * The real auto-scroll over a made-up layout: a 400 px high view on messages of
@@ -33,7 +38,7 @@ const settle = () => act(async () => void (await new Promise((resolve) => setTim
 /** Where a request is, measured from the top of the view. */
 const inView = (id: string) => topOf(id) - scrollTop;
 
-const render = (conversationId = "c1") =>
+const render = (conversationId = "c1", loaded = true) =>
   act(async () => {
     const messages = heights.map(([_id, role]) => ({ _id, role })) as ChatMessage[];
     root.render(
@@ -46,7 +51,12 @@ const render = (conversationId = "c1") =>
           null,
           messages.map(({ _id }) => createElement("div", { key: _id, "data-message-id": _id })),
         ),
-        createElement(TranscriptTools, { key: conversationId, messages, panelRef: { current: host } }),
+        createElement(TranscriptTools, {
+          key: conversationId,
+          conversationId: conversationId as Id<"conversations">,
+          messages: loaded ? messages : undefined,
+          panelRef: { current: host },
+        }),
       ),
     );
   });
@@ -139,6 +149,48 @@ const reachEnd = async () => {
   await settle();
   expect(atEnd()).toBe(true);
 };
+
+describe("opening a message found in the search", () => {
+  const pick = (conversationId: string, messageId: string) =>
+    act(async () => useChatStore.getState().setJumpTarget({
+      conversationId: conversationId as Id<"conversations">, messageId: messageId as Id<"messages">,
+    }));
+  beforeEach(() => info.mockClear());
+  afterEach(() => useChatStore.setState({ jumpTarget: null }));
+
+  it("goes to it in the open chat, and stays there while a run writes on", async () => {
+    await pick("c1", "a1");
+    await settle();
+    expect(inView("a1")).toBe(PADDING);
+    expect(useChatStore.getState().jumpTarget).toBeNull();
+    await resizeLast(900);
+    expect(inView("a1")).toBe(PADDING);
+  });
+
+  it("lets go when the reader goes to the end", async () => {
+    await pick("c1", "a1");
+    await settle();
+    await press("Scroll to bottom");
+    await reachEnd();
+  });
+
+  it("waits for another chat and its messages", async () => {
+    await pick("c2", "a1");
+    await render("c2", false);
+    await settle();
+    expect(atEnd()).toBe(true);
+    await render("c2");
+    await settle();
+    expect(inView("a1")).toBe(PADDING);
+  });
+
+  it("says so when it is too far back, and doesn't move", async () => {
+    await pick("c1", "gone");
+    await settle();
+    expect(info).toHaveBeenCalledOnce();
+    expect(atEnd()).toBe(true);
+  });
+});
 
 describe("jumping between requests", () => {
   it("goes to the one above and the one below, and says which", async () => {
