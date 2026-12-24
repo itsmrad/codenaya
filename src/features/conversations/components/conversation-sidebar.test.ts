@@ -38,7 +38,7 @@ const chat = vi.hoisted(() => {
     renders: 0,
     task: "",
     /** What the last reply was given. */
-    reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
+    reply: null as { onRetry: () => Promise<boolean>; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -941,6 +941,31 @@ describe("a slow server", () => {
 });
 
 describe("during a run", () => {
+  it("asks for a second Esc, except on a phone where the hint would cover the tabs", async () => {
+    vi.stubGlobal("innerWidth", 1280);
+    await startRun();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(toast).toHaveBeenCalledWith("Press Esc again to stop", expect.objectContaining({ id: "esc-to-stop" }));
+
+    chat.messages = history;
+    chat.projectRunning = false;
+    await render();
+
+    toast.mockClear();
+    vi.stubGlobal("innerWidth", 375);
+    await startRun();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(toast).not.toHaveBeenCalled();
+
+    chat.messages = history;
+    chat.projectRunning = false;
+    await render();
+  });
+
   it("keeps Stop focused while stopping, and ignores a second click", async () => {
     await startRun();
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, STOP_GRACE_MS + 50))));
@@ -1096,17 +1121,18 @@ describe("during a run", () => {
 });
 
 describe("a reply's own buttons", () => {
+  // `onRetry` ends with its send, so it is not awaited here.
   it("sends a retried prompt once, however often it is clicked", async () => {
     let answer: (response: Response) => void = () => {};
     post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
-    await act(async () => { chat.reply!.onRetry(); chat.reply!.onRetry(); });
-    await act(async () => chat.reply!.onRetry());
+    await act(async () => { void chat.reply!.onRetry(); void chat.reply!.onRetry(); });
+    await act(async () => void chat.reply!.onRetry());
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect((await sentBody()).message).toBe("message 198");
     await act(async () => answer(json({ success: true })));
     await settle();
-    await act(async () => chat.reply!.onRetry());
+    await act(async () => void chat.reply!.onRetry());
     await settle();
     expect(post).toHaveBeenCalledTimes(2);
   });

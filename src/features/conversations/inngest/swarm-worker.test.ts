@@ -103,6 +103,31 @@ describe("swarmWorker", () => {
     expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${NO_ANSWER_MESSAGE}` });
   });
 
+  it.each(["worker", "sub-orchestrator"])("can't delete as a supervised %s, and passes that on", async (role) => {
+    MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role });
+    MUTATIONS["agentTasks:createTasks"] = ({ tasks }) => (tasks as unknown[]).map((_, i) => `child_${i}`);
+    const plan = { tasks: ["a", "b"].map((id) => ({ id, title: id, brief: `Build ${id}.`, ownedPaths: [`src/pages/${id}.tsx`] })) };
+    const done = { status: "done", summary: "Built it.", writtenPaths: ["src/pages/a.tsx"] };
+    const start = (extra: object) => run(role === "worker"
+      ? [{ data: text("Built the home page.") }] : [{ data: toolCall("delegateTasks", plan) }, { data: text("Built it.") }], { ...extra }, [done, done]);
+    const seen = (outcome: Awaited<ReturnType<typeof start>>) => {
+      const body = outcome.inferenceBodies[0] as { messages: unknown[]; tools: Array<{ function: { name: string } }> };
+      return {
+        deletes: body.tools.some((tool) => tool.function.name === "deleteFiles"),
+        told: JSON.stringify(body.messages).includes("You can't delete files in this run"),
+        children: (outcome.invocations as Array<{ payload: { data: { supervised?: true } } }>).map(({ payload }) => payload.data.supervised),
+        repair: mocks.selfCheckWorker.mock.calls.at(-1)?.[0].supervised,
+      };
+    };
+    const children = (value?: true) => role === "worker" ? [] : [value, value];
+    try {
+      expect(seen(await start({}))).toEqual({ deletes: true, told: false, children: children(), repair: undefined });
+      expect(seen(await start({ supervised: true }))).toEqual({ deletes: false, told: true, children: children(true), repair: true });
+    } finally {
+      MUTATIONS["agentTasks:startTask"] = () => TASK;
+    }
+  });
+
   it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
     const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
 

@@ -331,7 +331,10 @@ export const ConversationSidebar = ({
       if (!inPanel) return;
       const press = pressEscape(event);
       if (press === "confirm") {
-        toast("Press Esc again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
+        // Phones have no Esc key, and the toast covers the bottom tabs.
+        if (window.innerWidth >= 768) {
+          toast("Press Esc again to stop", { id: ESC_TOAST_ID, duration: ESC_CONFIRM_MS });
+        }
       } else if (press === "stop") {
         toast.dismiss(ESC_TOAST_ID);
         void handleCancel("esc");
@@ -579,7 +582,7 @@ export const ConversationSidebar = ({
 
   const resendPrompt = async (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => {
     // One send at a time, as in handleSubmit: a double click would start a second paid run.
-    if (pending || sending.current) return;
+    if (pending || sending.current) return false;
     sending.current = true;
     setPending({
       text: prompt.content,
@@ -589,7 +592,7 @@ export const ConversationSidebar = ({
       waits: isProcessing || importing,
     });
     try {
-      await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
+      return (await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements)) === "sent";
     } finally {
       sending.current = false;
       setPending(null);

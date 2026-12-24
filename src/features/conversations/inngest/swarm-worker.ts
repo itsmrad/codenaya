@@ -29,6 +29,7 @@ import { createEmptyReplies } from "./lib/empty-reply";
 import { decodeJsonArgs, decodeToolCalls } from "./lib/json-args";
 import { guardOwnedPaths } from "./lib/ownership-guard";
 import { hitOutputLimit, markCutOffCalls, refuseCutOffCalls } from "./lib/output-limit";
+import { SUPERVISED_WORKER_NOTE } from "./lib/supervise";
 import { trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
@@ -58,6 +59,8 @@ export interface SwarmWorkerEvent {
   originalPrompt?: string;
   /** The project's instruction sections, already capped and marked; absent when there are none. */
   projectGuidance?: string;
+  /** The owner is asked before files are deleted, which only the orchestrator can do: this task can't delete. */
+  supervised?: boolean;
   /** 1 for the orchestrator's tasks (the default), 2 for a sub-orchestrator's. */
   depth?: number;
 }
@@ -113,7 +116,7 @@ export const swarmWorker = inngest.createFunction(
     },
   },
   async ({ event, step, runId, attempt }): Promise<SwarmWorkerResult> => {
-    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, design, siblingOwnedPaths, originalPrompt, projectGuidance = "", depth = 1 } = event.data as SwarmWorkerEvent;
+    const { parentMessageId, agentTaskId, projectId, ownerId, model, planOverview, design, siblingOwnedPaths, originalPrompt, projectGuidance = "", supervised, depth = 1 } = event.data as SwarmWorkerEvent;
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
     if (!internalKey) throw new NonRetriableError("CODENAYA_CONVEX_INTERNAL_KEY is not configured");
 
@@ -198,7 +201,7 @@ export const swarmWorker = inngest.createFunction(
     const options = { internalKey, projectId, messageId: parentMessageId, registry: createRegistryCheck() };
     const subOrchestrator = task.role === "sub-orchestrator" && depth < MAX_SWARM_DEPTH;
     // Shared by every worker of the run, so they share its cache; the task line goes after it.
-    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + projectGuidance, tree, planOverview, directionSection(design),
+    const sharedSystem = [CODING_AGENT_PROMPT_NO_SCAFFOLD, (subOrchestrator ? SWARM_SUBORCH_NOTE : SWARM_WORKER_NOTE) + (supervised ? SUPERVISED_WORKER_NOTE : "") + projectGuidance, tree, planOverview, directionSection(design),
       ...(originalPrompt ? [`## The user's original request (context, build only your task)\n${originalPrompt}`] : []), ""].join("\n\n");
     const uncachedModel = runModel.coding(0.3);
     const cachedModel = withPromptCache(uncachedModel, sharedSystem);
@@ -243,10 +246,10 @@ export const swarmWorker = inngest.createFunction(
       model: codingModel,
       tools: [
         createListFilesTool(options), createReadFilesTool(options), createSearchFilesTool(options),
-        ...[createWriteFilesTool(options), createEditFileTool(options), createDeleteFilesTool(options)]
+        ...[createWriteFilesTool(options), createEditFileTool(options), ...(supervised ? [] : [createDeleteFilesTool(options)])]
           .map(guardOwnedPaths(task.ownedPaths)),
         ...(subOrchestrator ? [createDelegateTasksTool({
-          internalKey, projectId, messageId: parentMessageId, ownerId, model, originalPrompt, projectGuidance,
+          internalKey, projectId, messageId: parentMessageId, ownerId, model, originalPrompt, projectGuidance, supervised,
           parent: { taskId: task.taskId, agentTaskId, ownedPaths: task.ownedPaths, depth }, writtenPaths: childWrites,
         })] : []),
       ].map(refuseCutOffCalls).map(decodeJsonArgs),
@@ -386,7 +389,7 @@ export const swarmWorker = inngest.createFunction(
       // step.invoke's timeout runs from this event; read only inside a memoized step.
       invokedAt: event.ts ?? Date.now(),
       timeoutMs: depth >= MAX_SWARM_DEPTH ? CHILD_WORKER_TIMEOUT_MS : subOrchestrator ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
-      model: codingModel, onEvent: (event) => recordSteps("worker-self-check", [selfCheckStep(event, Date.now())]),
+      model: codingModel, supervised, onEvent: (event) => recordSteps("worker-self-check", [selfCheckStep(event, Date.now())]),
       signal: AbortSignal.any([repairBudget.signal, gate.signal]),
       onResponse: async (raw) => {
         await recordUsage(raw, `worker-self-check-usage-${++repairTurn}`);

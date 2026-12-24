@@ -929,6 +929,13 @@ describe("repairTools", () => {
     expect(written).toEqual([]);
   });
 
+  it("can't delete in a supervised run, where nobody would ask the owner", () => {
+    const names = (supervised?: boolean) =>
+      repairTools({ projectId: "proj_1" as Id<"projects">, internalKey: "internal", name: "w", written: [], supervised }).map(({ name }) => name);
+    expect(names()).toContain("deleteFiles");
+    expect(names(true)).toEqual(names().filter((name) => name !== "deleteFiles"));
+  });
+
   it("checks JSON-string arrays against allowedPaths like real ones", async () => {
     convexFiles.clear();
     convexFiles.set("src/App.tsx", "app");

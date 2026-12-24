@@ -23,6 +23,7 @@ import { CommandExitError, type CommandResult, type Sandbox as E2bSandbox, Sandb
 import { getFunctionName } from "convex/server";
 
 import { BOOT_INSTALL_ENVS, DEV_COMMAND_ENV, DEV_START_COMMAND, READ_DEV_PGID_COMMAND, PROXY_TARGET_ENV, killProjectNodesCommand, killTreeCommand } from "@/features/sandbox-preview/server/dev-server";
+import { buildCommand } from "@/features/sandbox-preview/utils/build-command";
 import { createE2bProvider, fromE2bSandbox } from "@/features/sandbox-preview/server/provider/e2b";
 import { createProviderCooldown, createWithFailover } from "@/features/sandbox-preview/server/provider/failover";
 import type { SandboxPool } from "@/features/sandbox-preview/server/provider/registry";
@@ -41,7 +42,7 @@ import {
   STATIC_CHECKS_PASSED,
 } from "../../agent-steps";
 import { START_BUILD_ERROR, START_TYPE_ERROR } from "./start-build-output.fixture";
-import { buildCommand, checkProjectBuild, createCheckBuildTool, trimBuildOutput, warmSlow } from "./check-build";
+import { checkProjectBuild, createCheckBuildTool, trimBuildOutput, warmSlow } from "./check-build";
 import { brokenImagesWarning } from "./remote-images";
 import {
   NEXT16_MODULE_NOT_FOUND,
@@ -1529,6 +1530,24 @@ describe("checkBuild tool (#465)", () => {
     expect(await runTool([], withViolet, () => "habit tracker")).not.toContain("Warning:");
   });
 
+  it("asks for a design repair once per run, then lets the app pass", async () => {
+    const small = { path: "src/pages/home.tsx", content: 'export default () => <p className="text-xs">Hi</p>;' };
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), small]));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => "habit tracker" });
+    const check = (run: (name: string, fn: () => Promise<string>) => Promise<string>) =>
+      tool.handler({}, { step: { run } } as unknown as Parameters<typeof tool.handler>[1]);
+    const live = async (_name: string, fn: () => Promise<string>) => { fakeSandbox({ exitCode: 0 }, { exitCode: 0 }); return fn(); };
+
+    // The first result comes from the step's record, as on a replay.
+    const first = await createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => "habit tracker" })
+      .handler({}, { step: { run: live } } as unknown as Parameters<typeof tool.handler>[1]) as string;
+    expect(first).toMatch(/^Build verified\n/);
+    expect(first).toContain("- Text under 14px. Use text-sm or larger:\n  src/pages/home.tsx:1: ");
+    expect(await check(async () => first)).toBe(first);
+    expect(await check(live)).not.toContain("Design check:");
+  });
+
   it("skips the warm preview and redacts the output when the project has secrets", async () => {
     mocks.resolveEnv.mockResolvedValue({
       publicEntries: [],
@@ -1596,6 +1615,55 @@ describe("checkBuild tool (#465)", () => {
     expect(written).toContain("package.json");
     expect(written).not.toContain(".env.local");
     expect(written).not.toContain("CANARY_VALUE_123");
+  });
+
+  describe("with a saved setup", () => {
+    const withSetup = (settings: object, files = starter()) => () => mocks.query.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      if (name === "system:getEnvVarsForSandbox") return [];
+      return name === "system:getProjectById" ? { _id: "proj_1", settings } : rowsOf(files);
+    });
+    const other = [{ path: "package.json", content: "{}" }, { path: "server.js", content: "" }];
+
+    it("builds a framework it doesn't know with the saved commands, in a sandbox of its own", async () => {
+      const sandbox = fakeSandbox();
+      const result = await runTool([], withSetup({ installCommand: "pnpm install", buildCommand: "pnpm build", setBy: "agent" }, other));
+      expect(result?.split("\n")[0]).toBe(BUILD_VERIFIED);
+      // Types are only claimed when the command names tsc, and the app is not opened with a start command of ours.
+      expect(result?.split("\n").slice(1, 3)).toEqual([
+        "Checked: packages install, production build.",
+        "Not checked: types, whether the app opens, forms and clicks, other pages.",
+      ]);
+      expect(sandbox.commands.run.mock.calls.map(([command]) => command)).toEqual(["pnpm install", "pnpm build"]);
+      expect(e2b.list).not.toHaveBeenCalled();
+    });
+
+    it("builds a known one with the saved build command, and reports its errors", async () => {
+      const sandbox = fakeSandbox({ exitCode: 0 }, { exitCode: 1, stderr: "bad build" });
+      const result = await runTool([], withSetup({ buildCommand: "npm run build:prod", setBy: "user" }));
+      expect(result).toMatch(/^Error: Build failed[^]*bad build/);
+      expect(sandbox.commands.run.mock.calls[1][0]).toBe("npm run build:prod");
+    });
+
+    it("goes by the command that ran for what was checked, and claims no install when there was none", async () => {
+      const noTsconfig = starter().filter(({ path }) => !path.startsWith("tsconfig"));
+      const typed = fakeSandbox();
+      const checked = await runTool([], withSetup({ buildCommand: "npx tsc -b && npx vite build", setBy: "user" }, noTsconfig));
+      expect(checked?.split("\n")[1]).toBe("Checked: packages install, types, production build.");
+      expect(typed.commands.run.mock.calls.some(([command]) => isOpening(command))).toBe(false);
+
+      fakeSandbox();
+      const plain = await runTool([], withSetup({ buildCommand: "make", setBy: "user" }, [{ path: "Makefile", content: "" }]));
+      expect(plain?.split("\n")[1]).toBe("Checked: production build.");
+    });
+
+    it.each([
+      ["only a start command is saved", { devCommand: "node server.js", setBy: "user" }],
+      ["the override is from before automatic commands", { buildCommand: "old" }],
+    ])("still doesn't build an unknown framework when %s", async (_case, settings) => {
+      expect(await runTool([], withSetup(settings, other))).toContain(BUILD_NOT_CHECKED);
+      expect(e2b.create).not.toHaveBeenCalled();
+    });
   });
 
   it("looks for the owner's warm preview when the project has no variables", async () => {

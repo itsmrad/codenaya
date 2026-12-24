@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Allotment } from "allotment";
 import {
@@ -25,6 +26,8 @@ import {
   KeyRoundIcon,
   PowerOffIcon,
   EraserIcon,
+  PencilIcon,
+  WrenchIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -60,6 +63,7 @@ import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-c
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
+import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   MAX_ERROR_TEXT,
@@ -73,7 +77,7 @@ import {
   type AppError,
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
-import { selectedElementSchema } from "@/features/conversations/selected-elements";
+import { MAX_SELECTED_ELEMENTS, selectedElementSchema } from "@/features/conversations/selected-elements";
 import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
@@ -111,8 +115,9 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
-import { useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
+import { useRestartOnSetup } from "../hooks/use-restart-on-setup";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
 import { previewEngineUrl } from "../utils/preview-engine";
 import { useActiveRun, useRunState } from "@/features/conversations/hooks/use-conversations";
@@ -129,6 +134,16 @@ import {
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
+
+const PreviewNotes = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
+  { ssr: false },
+);
+
+const ProjectSetupDialog = dynamic(
+  () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
+  { ssr: false },
+);
 
 const subscribeOrigin = () => () => {};
 
@@ -151,13 +166,6 @@ const AUTO_FIX_WINDOW_MS = 2 * 60_000;
 const FIRST_BOOT_QUIET_MS = 2000;
 /** How long the preview has to say it cleared its saved data. */
 const CLEAR_DATA_TIMEOUT_MS = 5000;
-
-/** What the collapsed terminal shows until the engine writes its first line. */
-const stripPlaceholder = (building: boolean, isLoading: boolean) => {
-  if (building) return WAITING_FOR_BUILD;
-  if (isLoading) return "Starting...";
-  return "No output yet";
-};
 
 export const PreviewView = ({
   projectId,
@@ -217,9 +225,10 @@ export const PreviewView = ({
   // Both latched, and only once there is something to boot: a project without a
   // package.json reads as a first build on every run, and holding a booted
   // engine again would kill it.
+  const savedStart = activeSetup(useProject(projectId)?.settings)?.devCommand;
   const canBoot = useMemo(
-    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : []) !== "none",
-    [files],
+    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : [], savedStart) !== "none",
+    [files, savedStart],
   );
   const [bootReleased, setBootReleased] = useState(false);
   if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
@@ -238,6 +247,8 @@ export const PreviewView = ({
     enabled: activeEngine === "sandbox" && !holdSandbox && !needsSandboxReload,
     projectId,
   });
+  useRestartOnSetup(projectId, sandbox.restart);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   // WebContainer runs in this page, so it receives only variables already destined
   // for the client bundle. Secrets go to the E2B sandbox, which runs server-side.
@@ -257,6 +268,13 @@ export const PreviewView = ({
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
   const selecting = selectChosen && status === "running" && visible;
+  // One at a time: a click selects, draws, or uses the app.
+  const [notesOpen, setNotesOpen] = useState(false);
+  if (notesOpen && (status !== "running" || !visible || selecting)) setNotesOpen(false);
+  const toggleNotes = () => {
+    setSelectChosen(false);
+    setNotesOpen(!notesOpen);
+  };
   // A restart empties the output; forget the clear so the new run shows in
   // full even when it repeats the cleared lines (#480).
   if (clearedLogs && !terminalOutput.startsWith(clearedLogs)) setClearedLogs("");
@@ -341,7 +359,7 @@ export const PreviewView = ({
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
           if (!addChatElement(selectedElementSchema.parse(element))) {
-            toast.error("You can attach up to 3 elements");
+            toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
           }
           setSelectChosen(false);
           onElementPicked();
@@ -623,6 +641,8 @@ export const PreviewView = ({
     (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
       <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
+  // The preview waits for the agent's first files; the user sees a build, not an idle app.
+  const shownStatus = building && status === "idle" ? "building" : status;
   const stillBuilding =
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
@@ -652,12 +672,24 @@ export const PreviewView = ({
       zoom={zoom}
       restart={restart}
       errorKind={errorKind}
+      onOpenSetup={() => setSetupOpen(true)}
       onUseWebContainer={() => switchEngine("webcontainer")}
       canUseWebContainer={!sandboxOnly}
       agentWorking={Boolean(activeRun)}
       building={cover}
       stillBuilding={stillBuilding}
       failure={failure}
+      notes={notesOpen && previewUrl && !cover ? (
+        <PreviewNotes
+          key={previewKey}
+          frameRef={iframeRef}
+          previewUrl={previewUrl}
+          onClose={(added) => {
+            setNotesOpen(false);
+            if (added > 0) onElementPicked();
+          }}
+        />
+      ) : null}
     />
   );
 
@@ -707,6 +739,7 @@ export const PreviewView = ({
 
   return (
     <div className="h-full flex flex-col bg-background">
+      {setupOpen && <ProjectSetupDialog projectId={projectId} files={files} open onOpenChange={setSetupOpen} />}
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
@@ -777,6 +810,10 @@ export const PreviewView = ({
                   <RefreshCwIcon />
                   Restart {activeEngine}
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSetupOpen(true)}>
+                  <WrenchIcon />
+                  Install and start commands
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={status !== "running" || !previewUrl}
                   onSelect={clearDataAndReload}
@@ -811,6 +848,10 @@ export const PreviewView = ({
               {isMobile && (
                 <>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled={status !== "running"} onSelect={toggleNotes}>
+                    <PencilIcon />
+                    Add notes
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={toggleTerminal}>
                     <TerminalSquareIcon />
                     {showTerminal ? "Hide logs" : "Show logs"}
@@ -836,6 +877,20 @@ export const PreviewView = ({
           disabled={status !== "running"}
           onActiveChange={setSelectChosen}
         />
+        {!isMobile && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className={cn(PREVIEW_BAR_ICON, notesOpen && "bg-accent text-foreground dark:bg-accent")}
+            disabled={status !== "running"}
+            title={status === "running" ? "Draw on the app and add notes" : "Available once the preview is running"}
+            aria-label="Add notes"
+            aria-pressed={notesOpen}
+            onClick={toggleNotes}
+          >
+            <PencilIcon className="size-4" />
+          </Button>
+        )}
         {/* A phone-width panel is already a phone-sized frame. */}
         <div className="ml-3.5 hidden items-center gap-px @lg/ide:flex max-md:hidden">
           <PreviewDeviceToggle device={device} onChange={setDevice} />
@@ -894,7 +949,7 @@ export const PreviewView = ({
             <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
               {showTerminal && (
                 <PreviewPane
-                  status={status}
+                  status={shownStatus}
                   tab={paneTab}
                   onTabChange={setPaneTab}
                   onHide={toggleTerminal}
@@ -914,9 +969,9 @@ export const PreviewView = ({
         </div>
         {!showTerminal && (
           <PreviewTerminalStrip
-            status={status}
+            status={shownStatus}
             output={terminalOutput}
-            placeholder={stripPlaceholder(Boolean(building), isLoading)}
+            placeholder={isLoading ? "Starting..." : "No output yet"}
             onExpand={toggleTerminal}
           />
         )}
@@ -950,12 +1005,14 @@ const PreviewContent = ({
   zoom,
   restart,
   errorKind,
+  onOpenSetup,
   onUseWebContainer,
   canUseWebContainer,
   agentWorking,
   building,
   stillBuilding,
   failure,
+  notes,
 }: {
   projectId: string;
   onPreviewLoad: () => void;
@@ -976,6 +1033,7 @@ const PreviewContent = ({
   zoom: PreviewZoom;
   restart: () => void;
   errorKind: SandboxErrorKind | null;
+  onOpenSetup: () => void;
   onUseWebContainer: () => void;
   canUseWebContainer: boolean;
   /** Any message is processing: planning, chatting or writing code. */
@@ -986,6 +1044,8 @@ const PreviewContent = ({
   stillBuilding: string | null;
   /** `error` in plain words; null when its own title already says what to do. */
   failure: ReturnType<typeof startFailure> | null;
+  /** Laid over the running app while the user adds notes to it. */
+  notes: ReactNode;
 }) => (
   <div className="size-full overflow-hidden relative isolate">
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
@@ -1035,6 +1095,12 @@ const PreviewContent = ({
               <RefreshCwIcon className="size-4" />
               Retry
             </Button>
+            {failure && activeEngine === "sandbox" && (
+              <Button size="sm" variant="outline" onClick={onOpenSetup}>
+                <WrenchIcon className="size-4" />
+                Install and start commands
+              </Button>
+            )}
             {/* The in-browser engine would fail the same way. */}
             {canUseWebContainer && activeEngine === "sandbox" && error !== NOTHING_TO_PREVIEW && (
               <Button size="sm" onClick={onUseWebContainer}>
@@ -1105,6 +1171,8 @@ const PreviewContent = ({
         )}
       </PreviewFrame>
     )}
+
+    {notes}
 
     {errorBanner}
   </div>

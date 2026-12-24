@@ -492,6 +492,26 @@ describe("conversations.listRecent", () => {
     expect(listed[4]).toMatchObject({ running: false, paused: false });
   });
 
+  test("counts a question of the agent's own as one that needs the owner, until it is answered", async () => {
+    const { t, alice, bob } = setup();
+    // Older than the projects it reads, so only the question brings it in.
+    const shop = await addProject(t, "Shop", 0);
+    const asks = await addChat(t, shop, "Asks", 0);
+    const messageId = await addRun(t, shop, asks);
+    for (let n = 1; n <= 11; n++) await addChat(t, await addProject(t, `P${n}`, n), `Chat ${n}`, n);
+    const question = await t.run((ctx) =>
+      ctx.db.insert("runQuestions", {
+        projectId: shop, conversationId: asks, messageId, ownerId: ALICE, invocationId: "one", question: "Which database?",
+        options: [{ id: "sql", label: "Postgres" }], status: "pending", expiresAt: 5_000,
+      }),
+    );
+
+    expect((await alice.query(api.conversations.listRecent, {}))[0]).toMatchObject({ title: "Asks", approvalExpiresAt: 5_000 });
+    expect(await bob.query(api.conversations.listRecent, {})).toEqual([]);
+    await t.run((ctx) => ctx.db.patch("runQuestions", question, { status: "answered" }));
+    expect((await alice.query(api.conversations.listRecent, {})).map(({ title }) => title)).not.toContain("Asks");
+  });
+
   test("another user sees nothing of them, and a signed-out caller is refused", async () => {
     const { t, alice, bob } = setup();
     const shop = await addProject(t, "Shop", 10);

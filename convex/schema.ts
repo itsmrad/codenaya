@@ -330,6 +330,14 @@ export const shareOptionsValidator = v.object({
 /** The findings shown in a share review, plus explicit consent for a too-large project. */
 export const acceptedFindingsValidator = v.object({ ids: v.array(v.string()), tooLarge: v.boolean() });
 
+/** How a project is installed, started and built; absent fields are automatic. Checked by `validSetup`. */
+export const setupCommandsValidator = v.object({
+  installCommand: v.optional(v.string()),
+  devCommand: v.optional(v.string()),
+  buildCommand: v.optional(v.string()),
+  port: v.optional(v.number()),
+});
+
 /** A project's brand theme (#302). `font` is a `THEME_FONTS` id; colours are `#rrggbb`. */
 export const projectThemeValidator = v.object({
   primary: v.string(),
@@ -599,9 +607,11 @@ export default defineSchema({
     // Any later sync status (a cancel, a push, another pull) clears it.
     activePullCheckpointId: v.optional(v.id("checkpoints")),
     settings: v.optional(
-      v.object({
-        installCommand: v.optional(v.string()),
-        devCommand: v.optional(v.string()),
+      setupCommandsValidator.extend({
+        // Absent on overrides from before automatic commands (#872): those are ignored.
+        setBy: v.optional(v.union(v.literal("user"), v.literal("agent"))),
+        // When the project last started with exactly these commands.
+        workedAt: v.optional(v.number()),
       })
     ),
     // Always-on agent instructions from the owner (#299), at most
@@ -614,6 +624,8 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // The design kit picked for the first build. The run checks the name: kits come and go.
+    designKit: v.optional(v.string()),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
     // Absent means the owner's default connection, then Codenaya's account.
@@ -2078,4 +2090,18 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_pictureId", ["pictureId"])
     .index("by_userId_and_requestId", ["userId", "requestId"]),
+
+  /** A browser that shows alerts while Codenaya is closed (ADR 0021). Never logged: address and keys together let anyone alert it. */
+  pushSubscriptions: defineTable({
+    userId: v.string(),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    needsYou: v.boolean(),
+    finished: v.boolean(),
+    failed: v.boolean(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_endpoint", ["endpoint"]),
 });
