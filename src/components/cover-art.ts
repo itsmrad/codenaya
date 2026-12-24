@@ -34,7 +34,7 @@ const HOURS = {
   day: { sky: ["high", "sky", "haze", "star"], land: ["night", "grass", "meadow", "sun"], far: ["high", "sky", "haze"], cloud: ["sky", "haze", "star", "star"], crop: ["high", "sky", "haze"], disc: ["sun"] },
   gold: { sky: ["sun", "sun", "star"], land: ["night", "grass", "meadow", "sun"], far: ["high", "sky", "haze"], cloud: ["poppy", "rose", "star", "star"], crop: ["poppy", "poppy", "rose"], disc: ["poppy"] },
   dusk: { sky: ["high", "mauve", "rose", "sun"], land: ["deep", "night", "mauve", "rose"], far: ["night", "mauve", "rose"], cloud: ["mauve", "rose", "sun", "sun"], crop: ["high", "mauve", "rose"], disc: ["poppy"] },
-  night: { sky: ["deep", "night", "high"], land: ["deep", "grass", "sky", "sky"], far: ["night", "high", "sky"], cloud: ["night", "high", "sky", "haze"], crop: ["night", "high", "sky"], disc: ["star"] },
+  night: { sky: ["deep", "night", "high"], land: ["deep", "grass", "sky", "sky"], far: ["night", "high", "sky"], cloud: ["high", "sky", "haze"], crop: ["night", "high", "sky"], disc: ["star"] },
 } as const satisfies Record<string, Record<"sky" | "land" | "far" | "cloud" | "crop" | "disc", Ramp>>;
 
 const INK_NAMES = Object.keys(INKS) as Ink[];
@@ -279,10 +279,12 @@ const SCENES = {
     const [a, size] = [between(46, 90), between(20, 25)];
     const line: Line = (x) => 73 - 14 * Math.exp(-((x - a) ** 2) / 1800) + 2 * sin(x * 0.05);
     const foot = line(a);
+    // By night the dark inks are the sky's own, and the crown would float.
+    const trunk = hour === HOURS.night ? [["high"], 0] as const : [["deep", "night"], 0.4] as const;
     sky(p, 84, [a - between(40, 50), between(16, 30), between(8, 11)]);
     hill(p, line, 0.78, 0.3, 26);
     paint((x, y) => hypot((x - a - 13) / 17, (y - foot - 7 - (x - a) * 0.22) / 5) < 1 && [hour.land, 0.16]);
-    paint((x, y) => abs(x - a) < (y > foot ? 2.6 : 1.6) && [["deep", "night"], 0.4], a - 4, foot - size, a + 4, foot + 2);
+    paint((x, y) => abs(x - a) < (y > foot ? 2.6 : 1.6) && trunk, a - 4, foot - size, a + 4, foot + 2);
     const crown = foot - size * 1.4;
     const leaves = Array.from({ length: 22 }, (_, i) => {
       const [turn, out] = [i * 2.4 + between(-0.5, 0.5), sqrt(i / 22) * size * between(0.6, 0.76)];
