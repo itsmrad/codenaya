@@ -14,21 +14,23 @@ interface DeleteFilesToolOptions {
 }
 
 // `fileIds` is not offered to the model; it reads tool calls made before #292.
+// Nor is `approved`: a supervised run sets it to every path its owner agreed to.
 const paramsSchema = z
   .object({
     paths: z.array(z.string()).optional(),
     fileIds: z.array(z.string()).optional(),
+    approved: z.array(z.string()).optional(),
   })
   .refine(({ paths, fileIds }) => (paths ?? fileIds ?? []).length > 0, "Provide at least one path");
 
 type DeleteRef = { path?: string; fileId?: string };
 
 /** What a call names, or why it names nothing. */
-export const deleteRefs = (params: unknown): { refs: DeleteRef[] } | { error: string } => {
+export const deleteRefs = (params: unknown): { refs: DeleteRef[]; approved?: string[] } | { error: string } => {
   const parsed = paramsSchema.safeParse(params);
   if (!parsed.success) return { error: `Error: ${parsed.error.issues[0].message}` };
-  const { paths, fileIds } = parsed.data;
-  return { refs: paths ? paths.map((path) => ({ path })) : (fileIds ?? []).map((fileId) => ({ fileId })) };
+  const { paths, fileIds, approved } = parsed.data;
+  return { refs: paths ? paths.map((path) => ({ path })) : (fileIds ?? []).map((fileId) => ({ fileId })), approved };
 };
 
 /** Every file and folder `refs` name, or the error when any of them may not be deleted: one bad path deletes nothing. */
@@ -46,6 +48,14 @@ export const findDeletes = async (internalKey: string, projectId: Id<"projects">
     targets.push(found);
   }
   return { index, targets };
+};
+
+/** Everything that would go, a folder with a slash at its end and what is in it. */
+export const deletedPaths = ({ index, targets }: Extract<Awaited<ReturnType<typeof findDeletes>>, { targets: unknown }>) => {
+  const paths = targets.flatMap(({ file, path }) => file.type === "folder"
+    ? [`${path}/`, ...[...index.byPath].flatMap(([inside, entry]) => entry.file && inside.startsWith(`${path}/`) ? [inside] : [])]
+    : [path]);
+  return [...new Set(paths)].sort();
 };
 
 export const createDeleteFilesTool = ({
@@ -70,6 +80,11 @@ export const createDeleteFilesTool = ({
         return await toolStep?.run("delete-files", async () => {
           const found = await findDeletes(internalKey, projectId, named.refs);
           if ("error" in found) return found.error;
+          const { approved } = named;
+          const added = approved && deletedPaths(found).find((path) => !approved.includes(path));
+          if (added) {
+            return `Error: Nothing was deleted. The files changed while the user was asked, and "${added}" was not on the list they agreed to. Call deleteFiles again to ask about the new list.`;
+          }
 
           const results: string[] = [];
           for (const { file, path } of found.targets) {

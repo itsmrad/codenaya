@@ -29,6 +29,9 @@ let answers: Array<"yes" | "no" | undefined>;
 let rows: Map<string, Row>;
 let asked: Asked[];
 let failing: Set<string>;
+/** Runs when the owner is asked: what changes while the question is open. */
+let onAsk: () => void;
+let files: { _id: string; name: string; type: string; parentId?: string }[];
 
 const FILES = [
   { _id: "src", name: "src", type: "folder" },
@@ -43,7 +46,7 @@ const QUERIES: Record<string, (args: Record<string, unknown>) => unknown> = {
   "system:getRecentMessages": () => [],
   "system:getProjectById": () => ({ ownerId: "user_1", ...(askBefore ? { askBefore } : {}) }),
   "system:getProjectMcpConnections": () => [],
-  "system:getProjectFiles": () => FILES,
+  "system:getProjectFiles": () => files,
   "files:getBuildFiles": () => [],
   "system:getEnvVarsForSandbox": () => [],
   "system:getProjectSkills": () => [],
@@ -64,6 +67,7 @@ const MUTATIONS: Record<string, (args: Record<string, unknown>) => unknown> = {
     if (rows.has(id)) return null;
     const answer = answers[asked.length];
     asked.push(args as unknown as Asked);
+    onAsk();
     rows.set(id, {
       expiresAt: Number(args.expiresAt),
       ...(answer ? { status: "answered", answer: { optionId: answer } } : { status: "pending" }),
@@ -120,6 +124,8 @@ beforeEach(() => {
   rows = new Map();
   asked = [];
   failing = new Set();
+  onAsk = () => {};
+  files = FILES;
   const answer = (table: typeof QUERIES) => async (ref: never, args: never) => {
     const name = getFunctionName(ref);
     if (failing.has(name)) throw new Error("backend is down");
@@ -239,6 +245,22 @@ describe("a supervised run", () => {
 
     expect(asked.map(({ question }) => question)).toEqual(["Delete these 3 files and folders?"]);
     expect(called("system:deleteFile")).toHaveLength(1);
+  });
+
+  it("deletes nothing that was added while the owner was asked, and asks again", async () => {
+    askBefore = "deletes";
+    answers = ["yes", "yes"];
+    onAsk = () => { files = [...FILES, { _id: "mine", name: "mine.ts", type: "file", parentId: "old" }]; };
+    const outcome = await run([deleteOld, deleteOld, DONE]);
+
+    expect(toolResults(outcome)[0]).toContain('"src/old/mine.ts" was not on the list');
+    expect(asked.map(({ detail }) => detail)).toEqual([
+      "src/old/\nsrc/old/a.ts\nsrc/old/b.ts",
+      "src/old/\nsrc/old/a.ts\nsrc/old/b.ts\nsrc/old/mine.ts",
+    ]);
+    // Only the second call, after the second yes.
+    expect(called("system:deleteFile").map(({ fileId }) => fileId)).toEqual(["old"]);
+    expect(toolResults(outcome)[1]).toContain("successfully");
   });
 
   it("does not ask about a delete that can't work", async () => {

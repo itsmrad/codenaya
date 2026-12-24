@@ -7,7 +7,7 @@ import { describeToolCall } from "../../agent-steps";
 import { type RunQuestion, createWaitForAnswer } from "../../server/wait-for-answer";
 import { WRITE_TOOLS } from "../build-check-gate";
 import { MAX_RUN_INNGEST_STEPS } from "../constants";
-import { deleteRefs, findDeletes } from "../tools/delete-files";
+import { deleteRefs, deletedPaths, findDeletes } from "../tools/delete-files";
 import { SUPERVISION_REFUSAL } from "./json-args";
 
 /**
@@ -127,14 +127,11 @@ export const createSupervision = ({ askBefore, internalKey, projectId, messageId
         const found = await opts.step.run("list-files-to-delete", async () => {
           const deletes = await findDeletes(internalKey, projectId, named.refs);
           if ("error" in deletes) return { error: deletes.error };
-          const { index, targets } = deletes;
-          const paths = targets.flatMap(({ file, path }) => file.type === "folder"
-            ? [`${path}/`, ...[...index.byPath].flatMap(([inside, entry]) => entry.file && inside.startsWith(`${path}/`) ? [inside] : [])]
-            : [path]);
-          return { paths: [...new Set(paths)].sort() };
+          return { paths: deletedPaths(deletes) };
         });
         if (!("paths" in found)) return found.error;
-        return await askToDelete(opts.step, found.paths) ?? tool.handler(input, opts);
+        // The whole list, also when the card cut it: what was added since is asked about again.
+        return await askToDelete(opts.step, found.paths) ?? tool.handler({ ...params, approved: found.paths }, opts);
       }
 
       // Deciding to build without workers changes nothing.
