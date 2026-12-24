@@ -245,6 +245,17 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "botRuns", botRuns)) return false;
 
+  const { rows: botEvents } = await readBatch(ctx.db
+    .query("botEvents")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "botEvents", botEvents)) return false;
+
+  const botHooks = await ctx.db
+    .query("botHooks")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "botHooks", botHooks)) return false;
+
   const bots = await ctx.db
     .query("bots")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId))

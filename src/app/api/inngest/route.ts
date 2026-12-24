@@ -2,6 +2,7 @@ import { serve } from "inngest/next";
 
 import { inngest } from "@/inngest/client";
 import { swarmWorker } from "@/features/conversations/inngest/swarm-worker";
+import { startBotOnEvent } from "@/features/bots/inngest/start-bot-on-event";
 import { startDueBots } from "@/features/bots/inngest/start-due-bots";
 import { generateTitle } from "@/features/conversations/inngest/generate-title";
 import { processMessage } from "@/features/conversations/inngest/process-message";
@@ -32,5 +33,6 @@ export const { GET, POST, PUT } = serve({
     buildSandboxTemplate,
     rewrapEnvKeys,
     startDueBots,
+    startBotOnEvent,
   ],
 });
