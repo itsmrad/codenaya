@@ -21,6 +21,12 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
 });
 
+// A small orchestrator budget keeps the capped run fast; no other test here gets near it.
+vi.mock("./constants", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  MAX_SWARM_ORCHESTRATOR_STEPS: 12,
+}));
+
 vi.mock("@/features/integrations/server/mcp/build-agent-tools", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/integrations/server/mcp/build-agent-tools")>()),
   buildMcpAgentTools: mocks.mcp,
@@ -39,8 +45,9 @@ import { mergeMessageSteps } from "../../../../convex/messageSteps";
 import type { AgentStep } from "../agent-steps";
 import { swarmHeader, swarmSoloReason } from "../swarm-status";
 import { BUILD_NOT_BUILT_NOTE } from "./build-check-gate";
-import { SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
+import { MAX_SWARM_ORCHESTRATOR_STEPS, STEP_BUDGET_NOTE, SWARM_DELEGATE_NUDGE, SWARM_ORCHESTRATOR_NOTE, WRITE_BATCH_FILES } from "./constants";
 import { FOUNDATION_MAX_STEPS } from "../constants";
+import { MAX_FORCED_DELEGATIONS } from "./lib/swarm-run";
 import { drive, text, toolCall } from "./process-message.driver";
 
 let swarmEnabled: boolean;
@@ -119,6 +126,44 @@ beforeEach(() => {
 });
 
 describe("processMessage swarm mode", () => {
+  it("ends an orchestrator that never stops with a summary at its own, lower step limit", async () => {
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", PLAN) },
+      ...Array.from({ length: MAX_SWARM_ORCHESTRATOR_STEPS - 2 }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
+      { data: text("**What was built:** part of it.") },
+    ], [DONE, NAV_DONE]);
+
+    const requests = codingRequests(outcome.inferenceBodies);
+    expect(requests).toHaveLength(MAX_SWARM_ORCHESTRATOR_STEPS);
+    expect(requests.at(-1)?.messages.at(-1)).toEqual({ role: "user", content: STEP_BUDGET_NOTE });
+  });
+
+  it.each<[string, () => string, { data: ReturnType<typeof toolCall> }[], unknown[]]>([
+    ["the request is too small to split", () => "Fix the typo in the title", [], []],
+    ["swarm was switched off after the send", () => { swarmEnabled = false; return PIZZERIA; }, [], []],
+    ["no valid plan came back", () => PIZZERIA, [
+      ...Array.from({ length: FOUNDATION_MAX_STEPS }, (_, i) => ({ data: toolCall("listFiles", { foundation: i }) })),
+      ...Array.from({ length: MAX_FORCED_DELEGATIONS }, () => ({ data: toolCall("delegateTasks", { tasks: [] }) })),
+    ], []],
+    ["another swarm already runs", () => {
+      const createTasks = () => { throw new ConvexError({ code: "CONFLICT", message: "busy" }); };
+      mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "agentTasks:createTasks" ? createTasks() : MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+      return PIZZERIA;
+    }, [{ data: toolCall("delegateTasks", PLAN) }], []],
+    ["every worker failed", () => PIZZERIA, [{ data: toolCall("delegateTasks", PLAN) }], [TIMED_OUT, TIMED_OUT]],
+  ])("keeps a normal build's step limit when the run builds solo: %s", async (_, prompt, refused, workers) => {
+    const turns = MAX_SWARM_ORCHESTRATOR_STEPS + 2;
+    const outcome = await swarm([
+      ...refused,
+      ...Array.from({ length: turns - refused.length }, (_, turn) => ({ data: toolCall("listFiles", { turn }) })),
+      { data: text("Done.") },
+    ], workers, undefined, prompt());
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(codingRequests(outcome.inferenceBodies)).toHaveLength(turns + 1);
+    expect(JSON.stringify(outcome.inferenceBodies)).not.toContain(STEP_BUDGET_NOTE);
+  });
+
   it("hands every worker the project's instruction sections it built, and nothing when there are none", async () => {
     const turns = () => [
       { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },

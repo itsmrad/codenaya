@@ -548,6 +548,9 @@ export const TITLE_GENERATOR_SYSTEM_PROMPT =
 /** Model calls per run. The last one has tools off and writes the summary. */
 export const MAX_AGENT_STEPS = 100;
 
+/** The same for a swarm run's orchestrator when workers do most of the work (ADR 0013). */
+export const MAX_SWARM_ORCHESTRATOR_STEPS = 40;
+
 /**
  * Inngest steps after which a run writes its summary. Inngest fails a run at its 1,000th step, with no
  * retry and no reply. A turn takes about 7, and more for each further tool call. The rest is room for
