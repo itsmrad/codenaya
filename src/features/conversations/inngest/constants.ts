@@ -548,7 +548,7 @@ export const TITLE_GENERATOR_SYSTEM_PROMPT =
 /** Model calls per run. The last one has tools off and writes the summary. */
 export const MAX_AGENT_STEPS = 100;
 
-/** The same for a swarm run's orchestrator, whose workers do most of the work (ADR 0013). */
+/** The same for a swarm run's orchestrator when workers do most of the work (ADR 0013). */
 export const MAX_SWARM_ORCHESTRATOR_STEPS = 40;
 
 /**

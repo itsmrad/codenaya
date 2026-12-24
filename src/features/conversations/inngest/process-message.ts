@@ -11,7 +11,6 @@ import {
   TANSTACK_START_NOTE,
   BUILD_CHECK_RESERVE_INNGEST_STEPS,
   MAX_AGENT_STEPS,
-  MAX_SWARM_ORCHESTRATOR_STEPS,
   MAX_RUN_INNGEST_STEPS,
   STARTER_NOTES,
   STEP_BUDGET_NOTE,
@@ -1043,11 +1042,10 @@ export const processMessage = inngest.createFunction(
       model: forceToolCall(turnModel, "delegateTasks"),
     }), admittedMcpNames));
 
-    const maxSteps = mode === SWARM_MODE ? MAX_SWARM_ORCHESTRATOR_STEPS : MAX_AGENT_STEPS;
     const network = createNetwork({
       name: "codenaya-network",
       agents: [codingAgent, summaryAgent, delegateAgent],
-      maxIter: maxSteps,
+      maxIter: MAX_AGENT_STEPS,
       router: ({ network, callCount }) => {
         const { results } = network.state;
         const lastResult = results.at(-1);
@@ -1065,6 +1063,7 @@ export const processMessage = inngest.createFunction(
         }
 
         // callCount, not results: seeded history would count as steps.
+        const maxSteps = swarm.maxSteps();
         const lastStep = callCount >= maxSteps - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
 
         // A stuck run has had its summary turn.
