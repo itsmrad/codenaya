@@ -36,6 +36,7 @@ import { useProjectCommands } from "@/lib/command-palette";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
 
+import { useDownloadZip } from "../hooks/use-download-zip";
 import { useProject, useUnpushedRuns } from "../hooks/use-projects";
 import { GITHUB_NOT_LINKED, GITHUB_SYNC_BRANCH, GITHUB_SYNC_CONFLICT } from "../constants";
 import { githubReplyMessage } from "../utils/github-reply";
@@ -45,6 +46,7 @@ import {
   PullRequestDialog,
   PullRequestStatus,
   type PullRequestDraft,
+  WAITS,
 } from "./pull-request-dialog";
 import { DownloadZipButton } from "./download-zip-button";
 import { ReadmeBadgeSnippet } from "./readme-badge-snippet";
@@ -73,9 +75,6 @@ const PULL_WAITS: Record<Job, string> = {
   pullRequest: "Pull is paused: a pull request is in progress.",
   pull: "Pull is paused: a pull is already in progress.",
 };
-
-// aria-disabled, not disabled: a disabled button drops the keyboard, and its reason is never read.
-const WAITS = "aria-disabled:cursor-default aria-disabled:opacity-50";
 
 interface ExportPopoverProps {
   projectId: Id<"projects">;
@@ -129,6 +128,8 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
   };
 
   const gate = useSecurityGate(projectId);
+  // Held here, not in its button: the button goes when the panel closes, its scan must not.
+  const zip = useDownloadZip(projectId);
   const exportStatus = project?.exportStatus;
   const exportRepoUrl = project?.exportRepoUrl;
   const githubSync = project?.githubSync;
@@ -659,6 +660,15 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
     return <FaGithub className="size-3.5" />;
   };
 
+  // In the panel while it is open, and outside it once closed, so Escape during a
+  // scan can't swallow what the scan finds.
+  const scanDialogs = (
+    <>
+      <SecurityScanDialog pending={gate.pending} onDismiss={gate.dismiss} />
+      <SecurityScanDialog pending={zip.gate.pending} onDismiss={zip.gate.dismiss} />
+    </>
+  );
+
   const hasUnpushed = !!unpushed && unpushed.count > 0;
   const triggerLabel = hasUnpushed ? "Export (unpushed changes)" : "Export";
 
@@ -691,11 +701,12 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRef, registerC
         } : undefined}
       >
         {renderContent()}
-        <SecurityScanDialog pending={gate.pending} onDismiss={gate.dismiss} />
+        {open && scanDialogs}
         <div className="mt-4 border-t pt-4">
-          <DownloadZipButton projectId={projectId} />
+          <DownloadZipButton zip={zip} />
         </div>
       </PopoverContent>
+      {!open && scanDialogs}
       {githubSync && (
         <PullConflictDialog
           branch={githubSync.branch}
