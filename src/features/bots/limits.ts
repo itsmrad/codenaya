@@ -12,6 +12,16 @@ import { detectCredential } from "../integrations/credential-guard";
 export const MAX_BOT_DEPTH = 2;
 /** Runs in one chain, the first included. */
 export const MAX_RUNS_PER_CHAIN = 5;
+export const MIN_PIPELINE_STAGES = 2;
+export const MAX_PIPELINE_STAGES = 6;
+/** Runs in one go of a pipeline, those sent back included. A person starts each, so it may be longer than a chain. */
+export const MAX_RUNS_PER_PIPELINE = 12;
+/** What one stage should do, in the owner's words. */
+export const STAGE_INSTRUCTION_MAX_LENGTH = 1_000;
+export const MAX_PIPELINES_PER_PROJECT = 5;
+export const PIPELINE_RUNS_KEPT = 20;
+/** What the owner may tell the bot that starts when they approve a stage or send it back. */
+export const PIPELINE_NOTE_MAX_LENGTH = 500;
 export const MAX_PARALLEL_RUNS_PER_OWNER = 2;
 /** Per UTC day. */
 export const MAX_RUNS_PER_BOT_PER_DAY = 20;
@@ -99,6 +109,20 @@ export const READ_TOOLS: readonly string[] = ["listFiles", "readFiles", "searchF
 /** What a bot's whole reply is when it changed nothing and its owner needs to know nothing. */
 export const NOTHING_TO_REPORT = "Nothing to report.";
 export const saysNothingToReport = (reply: string) => /^nothing to report\.?$/i.test(reply.trim());
+
+/** Returns the first reason the pipeline is invalid, or null when it is valid. */
+export function validatePipeline({ name, stages }: { name: string; stages: readonly { instruction: string }[] }): string | null {
+  if (name.length < 1 || name.length > BOT_NAME_MAX_LENGTH) return `Pipeline name must be 1-${BOT_NAME_MAX_LENGTH} characters`;
+  if (stages.length < MIN_PIPELINE_STAGES || stages.length > MAX_PIPELINE_STAGES) {
+    return `A pipeline has ${MIN_PIPELINE_STAGES}-${MAX_PIPELINE_STAGES} stages`;
+  }
+  const wrong = stages.findIndex(({ instruction }) => instruction.length < 1 || instruction.length > STAGE_INSTRUCTION_MAX_LENGTH);
+  if (wrong >= 0) return `Say what stage ${wrong + 1} should do, in at most ${STAGE_INSTRUCTION_MAX_LENGTH.toLocaleString("en-US")} characters`;
+  if (detectCredential([name, ...stages.map(({ instruction }) => instruction)].join("\n")).detected) {
+    return "A pipeline can't hold passwords or keys. Remove the secret";
+  }
+  return null;
+}
 
 /** Returns the first reason the bot is invalid, or null when it is valid. */
 export function validateBot(bot: {
