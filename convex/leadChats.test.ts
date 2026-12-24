@@ -196,6 +196,18 @@ describe("the credit limit", () => {
     expect(await t.query(api.leadChats.forAgent, { internalKey, messageId: await reply(leadId) })).toMatchObject({ creditsLeft: 0 });
   });
 
+  test("counts what a run is charged after it ended, once", async () => {
+    const page = await started("Page");
+    const run = await begin(page);
+    await claim(run, page);
+    await spend(run, 3);
+    await finish(run);
+    await t.mutation(api.credits.recordRunUsage, {
+      internalKey, messageId: run, source: "platform", part: "title", inputTokens: 1, outputTokens: 1, costUsd: 1 / 150,
+    });
+    expect((await overview())?.creditsUsed).toBe(4);
+  });
+
   test("starts nothing once it is used up or the lead is deleted, but does not bind the user's own request", async () => {
     const page = await started("Page");
     await t.run((ctx) => ctx.db.patch("conversations", leadId, { lead: { maxChats: 2, started: 1, maxCredits: 10, creditsUsed: 10 } }));
