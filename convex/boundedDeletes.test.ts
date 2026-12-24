@@ -66,6 +66,9 @@ const HEAVY: Partial<Record<TableNames, (t: T, seed: Seed) => Promise<void>>> = 
         projectId, messageId, heartbeatAt: 0,
         steps: [{ id: "think", kind: "thinking", text: BIG, status: "done", startedAt: 0 }],
       })),
+  runText: (t, { projectId, messageId }) =>
+    seedMany(t, (ctx) =>
+      ctx.db.insert("runText", { projectId, messageId, turn: 1, attempt: 0, start: 0, text: BIG, updatedAt: 0 })),
   agentTasks: (t, { projectId, messageId }) =>
     seedMany(t, (ctx, i) =>
       ctx.db.insert("agentTasks", {

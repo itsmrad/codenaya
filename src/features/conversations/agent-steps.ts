@@ -324,8 +324,12 @@ export const toolResultRecipeIds = (content: unknown): string[] => {
   return typeof data === "string" ? recipeIdsIn(data) : [];
 };
 
-/** Cap for interim "thinking" text recorded alongside tool calls. */
-export const clampStepText = (text: string) => text.trim().slice(0, MAX_TEXT);
+/**
+ * Cap for interim "thinking" text recorded alongside tool calls. Half an emoji
+ * at the cut is dropped: Convex can't store one.
+ */
+export const clampStepText = (text: string) =>
+  text.trim().slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, "");
 
 // Raw special tokens and tool-call markup some models leak into text. A start
 // is all of it but its end; partial-text.ts holds back text that ends in one.

@@ -637,6 +637,24 @@ export default defineSchema({
     .index("by_messageId", ["messageId"])
     .index("by_projectId", ["projectId"]),
 
+  /**
+   * The text of a running reply's current turn, apart from `runLive` so a text
+   * write doesn't re-send the steps. One row per reply; `endRun` deletes it.
+   */
+  runText: defineTable({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    turn: v.number(),
+    attempt: v.number(),
+    // Characters dropped from the front: only the end of a long text is kept.
+    start: v.number(),
+    // Bounded: see MAX_LIVE_TEXT.
+    text: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
+
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
     // Lets a completed worker replay its result without permitting a fresh execution.
