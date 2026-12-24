@@ -103,18 +103,23 @@ describe("why a run ended", () => {
   const content = (t: TestConvex, messageId: Id<"messages">, fields: object) =>
     t.mutation(api.system.updateMessageContent, { internalKey: INTERNAL_KEY, messageId, content: "Reply", ...fields });
 
-  test("is stored on the reply, and changes neither its outcome nor its credits", async () => {
+  test("is stored on the reply, and changes neither its outcome nor what it was charged", async () => {
     const run = async (fields: object) => {
       const t = setup();
       const messageId = await seedReply(t);
+      await t.mutation(api.credits.recordRunUsage, {
+        internalKey: INTERNAL_KEY, messageId, source: "platform",
+        inputTokens: 1_000, outputTokens: 1_000, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0.1,
+      });
       await content(t, messageId, fields);
       const { ending, status } = (await get(t, messageId))!;
       return {
         ending, status,
-        events: (await t.run((ctx) => ctx.db.query("activationEvents").collect())).map(({ props }) => props),
-        accounts: await t.run((ctx) => ctx.db.query("creditAccounts").collect()),
+        events: (await t.run((ctx) => ctx.db.query("activationEvents").collect())).map((event) => ("props" in event ? event.props : event.name)),
+        charged: (await t.run((ctx) => ctx.db.query("creditAccounts").collect())).map(({ periodUsed }) => periodUsed),
       };
     };
+    expect((await run({})).charged).toEqual([expect.any(Number)]);
     for (const ending of ["step_limit", "cut_off", "credits"] as const) {
       expect(await run({ ending })).toEqual({ ...(await run({})), ending });
     }
