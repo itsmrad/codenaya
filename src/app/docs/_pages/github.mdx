@@ -34,6 +34,14 @@ You see the state, the checks, the comments and the changed files. You can answe
 
 Codenaya does all of this as your GitHub account, so the rules of the repository apply.
 
+## Fix failed checks
+
+If a check on GitHub fails for the last commit you sent, press **Fix the failed checks** in **Source control**. The end of the failed job's log goes to the agent as a chat message and costs credits like any other. Look at the fix, then push it.
+
+The agent can also do this by itself for the pull request you sent from the project. Choose **1 try per push** or **Up to 2 tries per push** under **Fix failed checks by itself**. It is off until you do. It waits for the checks for free, asks the agent if they fail and sends the fix to the same pull request. It never merges and never touches a pull request from a fork. If GitHub is set to merge when checks pass, the fix is merged too.
+
+It stops and says why when the tries are used up, when you have other new work in the project, or when you have too few credits.
+
 ## If both sides changed
 
 **Remote changed** means that there are new commits on GitHub and new edits here. Choose one:
