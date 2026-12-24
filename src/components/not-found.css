@@ -1,0 +1,34 @@
+/* Not-found pages reuse AuthScene. These rules only sit on those pages. */
+.auth-words .not-found-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 1.25em;
+}
+.auth-words .not-found-links a {
+  color: inherit;
+  font-size: 17px;
+  font-weight: 550;
+  letter-spacing: -0.015em;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.auth-words .not-found-links a:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.auth-ask .not-found-invite {
+  margin: 0 0 16px;
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+/* The app bar is 3.5rem; without this the scene's 100svh makes the page scroll. */
+.not-found-in-app .auth {
+  min-height: calc(100svh - 3.5rem);
+}
+

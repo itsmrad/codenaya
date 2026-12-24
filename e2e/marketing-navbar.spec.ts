@@ -57,8 +57,8 @@ test.describe("marketing navbar (signed out)", () => {
           firstBrandX ??= brand!.x;
           expect(brand!.x, `${path} logo position`).toBeCloseTo(firstBrandX, 0);
 
-          // The landing and auth pages run their picture under the header; their headline clears it.
-          const pictured = ["/", "/sign-in", "/sign-up"].includes(path);
+          // The landing, auth, docs and not-found pages run their picture under the header; their headline clears it.
+          const pictured = ["/", "/sign-in", "/sign-up", "/docs", "/this-page-does-not-exist", "/showcase/not-a-real-id"].includes(path);
           const content = page.locator(pictured ? "main h1" : "main").first();
           await expect(content).toBeVisible();
           expect((await content.boundingBox())!.y, `${path} content clears the header`).toBeGreaterThanOrEqual(
