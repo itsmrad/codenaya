@@ -65,8 +65,8 @@ export class App {
       }
     });
     await page.addInitScript((chosen) => localStorage.setItem("theme", chosen), theme);
-    // No network at all but the app itself.
-    await page.route((url) => url.hostname !== "localhost", (route) =>
+    // No network at all but the app itself. WebKit also asks here for a picked picture (`blob:`).
+    await page.route((url) => url.hostname !== "localhost" && url.protocol !== "blob:", (route) =>
       route.request().url().includes("/api/storage/")
         ? route.fulfill({ path: path.join(__dirname, "../public/og.png") })
         : route.abort());
@@ -122,6 +122,7 @@ export class App {
   /** Checks names, labels and contrast of what is on the screen, and takes a picture for the run's artifact. */
   async look(name: string, within = "body") {
     await this.shot(name);
+    if (await this.box.isVisible()) await this.expectSendInside();
     // The rules read the page, not the engine, so one browser is enough.
     if (this.page.context().browser()?.browserType().name() !== "chromium") return;
     const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -130,6 +131,15 @@ export class App {
       .disableRules(["aria-valid-attr-value", "scrollable-region-focusable"]).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
     await this.expectNoSidewaysScroll();
+  }
+
+  /** The message box's row of buttons ends inside the box. */
+  async expectSendInside() {
+    const over = await this.page.locator(".chat-composer [data-slot=input-group]").evaluate((box) => {
+      const edge = box.getBoundingClientRect().right;
+      return Math.max(...[...box.querySelectorAll("button")].map((button) => button.getBoundingClientRect().right - edge));
+    });
+    expect(over, "a button past the edge of the box").toBeLessThanOrEqual(0);
   }
 
   /** A picture for the run's artifact. */
