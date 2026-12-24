@@ -1,4 +1,5 @@
 import ky from "ky";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +45,6 @@ import type { GoalLimits } from "../goal";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { PastConversationsDialog } from "./past-conversations-dialog";
 import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
 import {
   appendChatDraftText,
@@ -86,12 +86,21 @@ import {
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
-import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
 import { CONTINUE_MESSAGE } from "../run-progress";
-import { RerunDialog } from "./rerun-dialog";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
+
+// Each its own chunk, for the first load budget.
+const PastConversationsDialog = dynamic(
+  () => import("./past-conversations-dialog").then((mod) => mod.PastConversationsDialog),
+  { ssr: false },
+);
+const GithubIssuesDialog = dynamic(
+  () => import("@/features/projects/components/github-issues-dialog").then((mod) => mod.GithubIssuesDialog),
+  { ssr: false },
+);
+const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });
 
 // One "Press Esc again" hint at a time.
 const ESC_TOAST_ID = "esc-to-stop";
