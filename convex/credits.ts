@@ -98,7 +98,7 @@ export const getForServer = query({
 });
 
 /** Adds `credits` to the user's month and day, resetting a period that has ended. */
-async function chargeAccount(ctx: MutationCtx, userId: string, credits: number, now: number) {
+export async function chargeAccount(ctx: MutationCtx, userId: string, credits: number, now: number) {
   const account = await accountFor(ctx, userId);
   const usage = currentUsage(account, now);
   const next = { ...usage, periodUsed: usage.periodUsed + credits, dayUsed: usage.dayUsed + credits };
