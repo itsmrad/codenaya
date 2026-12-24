@@ -210,6 +210,8 @@ describe("a bot's notes", () => {
   test("a run from before the notes were cleared can't bring them back, and the next one can save", async () => {
     const { t, alice, botId, save } = await running();
     expect(await save("Seen a.ts")).toBeNull();
+    // Within one millisecond the run can count as newer than the clearing.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await alice.mutation(api.bots.clearNotes, { botId });
     expect(await save("Seen a.ts")).toMatch(/owner cleared the notes/);
     expect(await getBot(t, botId)).not.toHaveProperty("notes");
