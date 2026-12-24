@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { readRun } from "./messageSteps";
+import { CASCADE_BATCH_SIZE, releaseStorageIfUnreferenced } from "./projectCascade";
 import { endRun } from "./runEndings";
 import {
   LOST_RUN_MESSAGE,
@@ -206,6 +207,53 @@ export const pruneOrphanedProjectConnections = internalMutation({
     }
 
     return { scanned: links.length, deleted };
+  },
+});
+
+/**
+ * How long an upload may stay unclaimed. A row takes its blob seconds after the
+ * upload; a day also covers a dialog left open and a job that retries.
+ */
+const UNUSED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How far back the daily run looks: a week of chances per upload, without
+ * reading every blob each day. Older blobs, from before this job, stay until
+ * someone runs it by hand with `{"after": 0}`.
+ */
+const UPLOAD_LOOKBACK_MS = 8 * 24 * 60 * 60 * 1000;
+
+/**
+ * Delete uploads that no row took: a closed tab, a failed import or a crashed
+ * copy leaves its blob behind. The same transaction checks for references and
+ * deletes, so a blob claimed meanwhile is kept.
+ */
+export const pruneUnusedUploads = internalMutation({
+  // Only uploads newer than `after` are read; each batch passes on where it ended.
+  args: { after: v.optional(v.number()) },
+  returns: v.object({ scanned: v.number() }),
+  handler: async (ctx, args): Promise<{ scanned: number }> => {
+    const now = Date.now();
+    const uploads = await ctx.db.system
+      .query("_storage")
+      .withIndex("by_creation_time", (q) =>
+        q
+          .gt("_creationTime", args.after ?? now - UPLOAD_LOOKBACK_MS)
+          .lte("_creationTime", now - UNUSED_UPLOAD_TTL_MS),
+      )
+      .take(CASCADE_BATCH_SIZE);
+
+    for (const upload of uploads) {
+      await releaseStorageIfUnreferenced(ctx, upload._id);
+    }
+
+    if (uploads.length === CASCADE_BATCH_SIZE) {
+      await ctx.scheduler.runAfter(0, internal.maintenance.pruneUnusedUploads, {
+        after: uploads[uploads.length - 1]._creationTime,
+      });
+    }
+
+    return { scanned: uploads.length };
   },
 });
 

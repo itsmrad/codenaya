@@ -27,9 +27,9 @@ const OverviewHeader = ({ description }: { description: string }) => (
   <header className="docs-sky">
     {(["day", "night"] as const).map((hour) => (
       <picture key={hour} className={hour === "day" ? "dark:hidden" : "hidden dark:block"}>
-        <source media="(width < 40rem)" srcSet={`/landing/phone-${hour}.webp`} />
+        <source media="(width < 40rem)" srcSet={`/landing/v2/phone-${hour}.webp`} />
         {/* A plain img: re-encoding would blur the drawing's dots. Lazy, so the hidden hour is not fetched. */}
-        <img src={`/landing/t1024-${hour}.webp`} alt="" loading="lazy" fetchPriority="high" />
+        <img src={`/landing/v2/t1024-${hour}.webp`} alt="" loading="lazy" fetchPriority="high" />
       </picture>
     ))}
     <h1>Docs</h1>
