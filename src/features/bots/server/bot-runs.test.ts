@@ -623,7 +623,7 @@ describe("starting a bot on its schedule", () => {
 
   // Auto's pool is one cheap model, at its spend limit, so Auto falls back to a model outside it.
   const FALLBACK = "anthropic/claude-sonnet-5.5";
-  it.each<[string, string, object, string, boolean]>([
+  it.each<[string, string, Record<string, unknown>, string, boolean]>([
     ["Auto", "costs more than the bot's limit", { pricing: { mode: "blended", usdPerMTok: 10 } }, "", true],
     ["Auto", "has no price", { pricing: undefined }, "", true],
     ["Auto", "has no price, with credit limits enforced", { pricing: undefined }, "true", true],
