@@ -16,6 +16,8 @@ const repoPath = (owner: string, repo: string) =>
 export type GithubBranchList = {
   defaultBranch: string;
   branches: string[];
+  /** True when GitHub has more branches than the three listed pages. */
+  truncated: boolean;
 };
 
 /**
@@ -41,6 +43,7 @@ export async function listGithubBranches(
   if (!defaultBranch) return null;
 
   const branches: string[] = [];
+  let truncated = false;
   for (let page = 1; page <= MAX_BRANCH_PAGES; page++) {
     const listRes = await fetch(
       `https://api.github.com${repoPath(owner, repo)}/branches?per_page=${BRANCH_PAGE_SIZE}&page=${page}`,
@@ -59,10 +62,11 @@ export async function listGithubBranches(
       if (name && !branches.includes(name)) branches.push(name);
     }
     if (pageData.length < BRANCH_PAGE_SIZE) break;
+    if (page === MAX_BRANCH_PAGES) truncated = true;
   }
 
   if (!branches.includes(defaultBranch)) branches.unshift(defaultBranch);
-  return { defaultBranch, branches };
+  return { defaultBranch, branches, truncated };
 }
 
 /** Whether `branch` is on the repo. `branch` must already have passed `parseGithubBranch`. */

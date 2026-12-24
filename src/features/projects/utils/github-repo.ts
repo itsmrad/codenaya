@@ -53,6 +53,22 @@ export const parseGithubBranch = (input: string): string | null => {
   return name;
 };
 
+/**
+ * Branch to send on import, or undefined so the job uses the default branch
+ * with no extra GitHub check. `chosen` is the picker's value; omit it while
+ * "Default branch" is still selected.
+ */
+export const importBranchToSend = (
+  chosen: string | undefined,
+  defaultBranch: string | undefined,
+): string | undefined => {
+  if (!chosen) return undefined;
+  const parsed = parseGithubBranch(chosen);
+  if (!parsed) return undefined;
+  if (defaultBranch && parsed === defaultBranch) return undefined;
+  return parsed;
+};
+
 /** The GitHub URL of a repo slug from `parseGithubRepo`. */
 export const githubRepoUrl = (slug: string) => `${GITHUB_URL_PREFIX}${slug}`;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { githubRepoUrl, parseGithubBranch, parseGithubRepo } from "./github-repo";
+import { githubRepoUrl, importBranchToSend, parseGithubBranch, parseGithubRepo } from "./github-repo";
 
 describe("parseGithubRepo", () => {
   it.each([
@@ -121,5 +121,17 @@ describe("parseGithubBranch", () => {
     `${"a".repeat(256)}`,
   ])("rejects %j", (input) => {
     expect(parseGithubBranch(input)).toBeNull();
+  });
+});
+
+describe("importBranchToSend", () => {
+  it("sends nothing while the default branch stays chosen", () => {
+    expect(importBranchToSend(undefined, undefined)).toBeUndefined();
+    expect(importBranchToSend("main", "main")).toBeUndefined();
+  });
+
+  it("sends a chosen branch that is not the default", () => {
+    expect(importBranchToSend("dev", "main")).toBe("dev");
+    expect(importBranchToSend("feat/x", undefined)).toBe("feat/x");
   });
 });

@@ -458,6 +458,17 @@ describe("POST /api/github/import with a branch", () => {
     mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
   });
 
+  it("without a branch, does not look the branch up", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await importPOST(post({ url: "https://github.com/acme/widgets" }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.inngestSend.mock.calls[0][0].data.branch).toBeUndefined();
+  });
+
   it("rejects a branch name that is not a GitHub branch", async () => {
     const res = await importPOST(post({ url: "https://github.com/acme/widgets", branch: "feat/../x" }));
 
@@ -532,6 +543,10 @@ describe("GET /api/github/import", () => {
     const res = await getBranches();
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ defaultBranch: "main", branches: ["main", "dev"] });
+    expect(await res.json()).toEqual({
+      defaultBranch: "main",
+      branches: ["main", "dev"],
+      truncated: false,
+    });
   });
 });

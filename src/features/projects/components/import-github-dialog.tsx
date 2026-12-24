@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import ky, { HTTPError } from "ky";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -29,7 +29,7 @@ import {
 
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { GITHUB_NOT_LINKED } from "../constants";
-import { parseGithubRepo } from "../utils/github-repo";
+import { importBranchToSend, parseGithubBranch, parseGithubRepo } from "../utils/github-repo";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -56,56 +56,74 @@ export const ImportGithubDialog = ({
   const [githubNotLinked, setGithubNotLinked] = useState(false);
   const [url, setUrl] = useState(defaultUrl);
   const [branches, setBranches] = useState<string[]>([]);
+  const [defaultBranch, setDefaultBranch] = useState<string>();
   const [branch, setBranch] = useState<string>();
+  const [typedBranch, setTypedBranch] = useState("");
+  const [truncated, setTruncated] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [loadingBranches, setLoadingBranches] = useState(false);
   const [branchError, setBranchError] = useState<string>();
   const slug = parseGithubRepo(url);
+  const branchFetch = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    if (open) setUrl(defaultUrl);
-  }, [open, defaultUrl]);
+  const resetBranchPicker = () => {
+    branchFetch.current?.abort();
+    branchFetch.current = null;
+    setBranches([]);
+    setDefaultBranch(undefined);
+    setBranch(undefined);
+    setTypedBranch("");
+    setTruncated(false);
+    setPickerOpen(false);
+    setLoadingBranches(false);
+    setBranchError(undefined);
+  };
 
-  useEffect(() => {
-    if (!open || !slug) {
+  const loadBranches = async () => {
+    if (!slug) return;
+    setPickerOpen(true);
+    setLoadingBranches(true);
+    setBranchError(undefined);
+    branchFetch.current?.abort();
+    const abort = new AbortController();
+    branchFetch.current = abort;
+    try {
+      const listed = await ky
+        .get("/api/github/import", {
+          searchParams: { url: slug },
+          timeout: SERVER_ROUTE_TIMEOUT_MS,
+          signal: abort.signal,
+        })
+        .json<{ defaultBranch: string; branches: string[]; truncated: boolean }>();
+      if (abort.signal.aborted) return;
+      setGithubNotLinked(false);
+      setBranches(listed.branches);
+      setDefaultBranch(listed.defaultBranch);
+      setBranch(listed.defaultBranch);
+      setTruncated(listed.truncated);
+    } catch (error) {
+      if (abort.signal.aborted) return;
       setBranches([]);
       setBranch(undefined);
-      setBranchError(undefined);
-      return;
-    }
-    const abort = new AbortController();
-    setBranchError(undefined);
-    ky.get("/api/github/import", {
-      searchParams: { url: slug },
-      timeout: SERVER_ROUTE_TIMEOUT_MS,
-      signal: abort.signal,
-    })
-      .json<{ defaultBranch: string; branches: string[] }>()
-      .then((listed) => {
-        setGithubNotLinked(false);
-        setBranches(listed.branches);
-        setBranch(listed.defaultBranch);
-      })
-      .catch(async (error) => {
-        if (abort.signal.aborted) return;
-        setBranches([]);
-        setBranch(undefined);
-        if (error instanceof HTTPError) {
-          const body = await error.response.json<{ code?: string }>().catch(() => null);
-          if (body?.code === GITHUB_NOT_LINKED) {
-            setGithubNotLinked(true);
-            return;
-          }
+      setDefaultBranch(undefined);
+      setTruncated(false);
+      if (error instanceof HTTPError) {
+        const body = await error.response.json<{ code?: string }>().catch(() => null);
+        if (body?.code === GITHUB_NOT_LINKED) {
+          setGithubNotLinked(true);
+          return;
         }
-        setBranchError("Couldn't load branches. Import still uses the default branch.");
-      });
-    return () => abort.abort();
-  }, [open, slug]);
+      }
+      setBranchError("Couldn't load branches. Import still uses the default branch.");
+    } finally {
+      if (!abort.signal.aborted) setLoadingBranches(false);
+    }
+  };
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setGithubNotLinked(false);
-      setBranches([]);
-      setBranch(undefined);
-      setBranchError(undefined);
+      resetBranchPicker();
     }
     onOpenChange(nextOpen);
   };
@@ -119,10 +137,16 @@ export const ImportGithubDialog = ({
     },
     onSubmit: async ({ value }) => {
       setGithubNotLinked(false);
+      const typed = typedBranch.trim();
+      if (typed && !parseGithubBranch(typed)) {
+        toast.error("Invalid branch name");
+        return;
+      }
+      const sendBranch = importBranchToSend(typed || branch, defaultBranch);
       try {
         const { projectId } = await ky
           .post("/api/github/import", {
-            json: { url: value.url, ...(branch && { branch }) },
+            json: { url: value.url, ...(sendBranch && { branch: sendBranch }) },
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ 
@@ -215,8 +239,11 @@ export const ImportGithubDialog = ({
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => {
-                        field.handleChange(e.target.value);
-                        setUrl(e.target.value);
+                        const next = e.target.value;
+                        field.handleChange(next);
+                        setUrl(next);
+                        // A new address must not keep the previous repo's branch.
+                        if (parseGithubRepo(next) !== slug) resetBranchPicker();
                       }}
                       aria-invalid={isInvalid}
                       inputMode="url"
@@ -230,23 +257,65 @@ export const ImportGithubDialog = ({
                 );
               }}
             </form.Field>
-            {slug && branches.length > 0 && branch && (
+            {slug && (
               <Field className="mt-4">
                 <FieldLabel htmlFor="import-branch" className="text-xs font-normal text-muted-foreground">
                   Branch
                 </FieldLabel>
-                <Select value={branch} onValueChange={setBranch}>
-                  <SelectTrigger id="import-branch" className="h-10 w-full rounded-md font-mono text-[13px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper" align="start" className="max-h-60 w-[var(--radix-select-trigger-width)]">
-                    {branches.map((name) => (
-                      <SelectItem key={name} value={name} className="font-mono text-[13px]">
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {!pickerOpen ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-[13px] text-foreground">Default branch</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-8 rounded-md"
+                      onClick={() => void loadBranches()}
+                    >
+                      Choose another
+                    </Button>
+                  </div>
+                ) : loadingBranches ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Loading branches...
+                  </p>
+                ) : branches.length > 0 && branch ? (
+                  <Select
+                    value={branch}
+                    onValueChange={(name) => {
+                      setBranch(name);
+                      setTypedBranch("");
+                    }}
+                  >
+                    <SelectTrigger id="import-branch" className="h-10 w-full rounded-md font-mono text-[13px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper" align="start" className="max-h-60 w-[var(--radix-select-trigger-width)]">
+                      {branches.map((name) => (
+                        <SelectItem key={name} value={name} className="font-mono text-[13px]">
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <p className="text-[13px] text-foreground">Default branch</p>
+                )}
+                {truncated && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      This repository has more branches than listed. Type a branch name to use one that isn&apos;t shown.
+                    </p>
+                    <Input
+                      id="import-branch-typed"
+                      value={typedBranch}
+                      onChange={(e) => setTypedBranch(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="branch-name"
+                      className="h-10 rounded-md font-mono text-[13px] focus-visible:border-brand/50 focus-visible:ring-4 focus-visible:ring-brand/10"
+                    />
+                  </div>
+                )}
               </Field>
             )}
             {branchError && (
