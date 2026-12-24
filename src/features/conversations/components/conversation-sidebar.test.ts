@@ -40,7 +40,7 @@ const chat = vi.hoisted(() => {
     renders: 0,
     task: "",
     /** What the last reply was given. */
-    reply: null as { onRetry: () => Promise<boolean>; onSuggestion: (line: string) => void } | null,
+    reply: null as { onRetry: () => Promise<boolean>; onRerun?: () => void; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -1349,6 +1349,36 @@ it("does not draw the messages again when a file is opened", async () => {
   const before = chat.renders;
   await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));
   expect(chat.renders).toBe(before);
+});
+
+describe("running the last request again", () => {
+  const runAgain = () => [...document.querySelectorAll("button")].find(({ textContent }) => textContent === "Run again");
+
+  it("sends it with what it replaces, and leaves the draft alone", async () => {
+    await type("not yet");
+    await act(async () => chat.reply!.onRerun!());
+    await act(async () => runAgain()!.click());
+    await settle();
+    expect(await sentBody()).toMatchObject({
+      message: "message 198", replace: { messageId: "m198", checkpointId: null, lastSeenId: "m199" },
+    });
+    expect(runAgain()).toBeUndefined();
+    expect(textarea().value).toBe("not yet");
+  });
+
+  it("keeps the window open and says why when the server refuses", async () => {
+    post.mockImplementation(async () => json({ error: "The chat changed.", code: "rerun_changed" }, { status: 409 }));
+    await act(async () => chat.reply!.onRerun!());
+    await act(async () => runAgain()!.click());
+    await settle();
+    expect(toast.error).toHaveBeenCalledWith("The chat changed.");
+    expect(runAgain()!.disabled).toBe(false);
+  });
+
+  it("is not offered during a run", async () => {
+    await startRun();
+    expect(chat.reply?.onRerun).toBeUndefined();
+  });
 });
 
 describe("the waiting messages", () => {
