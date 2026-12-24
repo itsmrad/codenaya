@@ -87,7 +87,7 @@ for (const theme of ["dark", "light"] as const) {
 
         expect(await contrastViolations(page)).toEqual([]);
       } finally {
-        await user.mutation(api.projects.remove, { id: projectId }).catch(() => {});
+        await user.mutation(api.projects.remove, { id: projectId });
         await ownerPage.close();
       }
     });
