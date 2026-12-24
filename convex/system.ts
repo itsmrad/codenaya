@@ -314,8 +314,8 @@ export const getRecentMessages = query({
     );
     const messages = await ctx.db
       .query("messages")
-      .withIndex("by_conversation", (q) =>
-        q.eq("conversationId", args.conversationId)
+      .withIndex("by_conversationId_and_replacedAt", (q) =>
+        q.eq("conversationId", args.conversationId).eq("replacedAt", undefined)
       )
       .order("desc")
       .take(limit);

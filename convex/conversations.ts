@@ -6,6 +6,7 @@ import { verifyAuth } from "./auth";
 import { withImageUrls } from "./chatImages";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
+import { validateInternalKey } from "./internalKey";
 import { readRun } from "./messageSteps";
 import { getOwnedProject } from "./projects";
 import { messageStepValidator } from "./schema";
@@ -15,6 +16,9 @@ const MAX_CONVERSATIONS_LISTED = 200;
 
 /** Newest messages shown in one conversation (#53). */
 const MAX_MESSAGES_LISTED = 500;
+
+/** Most requests `olderRequests` returns as agent context. */
+const MAX_OLDER_REQUESTS = 50;
 
 /** The conversation, when `ownerId` owns its project. */
 const getOwnedConversation = async (
@@ -101,13 +105,49 @@ export const getMessages = query({
 
     const messages = await ctx.db
       .query("messages")
-      .withIndex("by_conversation", (q) =>
-        q.eq("conversationId", args.conversationId)
+      .withIndex("by_conversationId_and_replacedAt", (q) =>
+        q.eq("conversationId", args.conversationId).eq("replacedAt", undefined)
       )
       .order("desc")
       .take(MAX_MESSAGES_LISTED);
 
     return await withImageUrls(ctx, inReadingOrder(messages.reverse()));
+  },
+});
+
+/**
+ * The user's newest requests created before `before`, oldest first, for the
+ * agent's memory of what its recent messages no longer hold. Replaced ones are left out.
+ */
+export const olderRequests = query({
+  args: {
+    internalKey: v.string(),
+    conversationId: v.id("conversations"),
+    before: v.number(),
+  },
+  returns: v.array(v.object({
+    _id: v.id("messages"),
+    _creationTime: v.number(),
+    content: v.string(),
+    steeredInto: v.optional(v.id("messages")),
+  })),
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+
+    const requests = await ctx.db
+      .query("messages")
+      .withIndex("by_conversationId_and_role_and_replacedAt", (q) =>
+        q
+          .eq("conversationId", args.conversationId)
+          .eq("role", "user")
+          .eq("replacedAt", undefined)
+          .lt("_creationTime", args.before)
+      )
+      .order("desc")
+      .take(MAX_OLDER_REQUESTS);
+    return requests
+      .reverse()
+      .map(({ _id, _creationTime, content, steeredInto }) => ({ _id, _creationTime, content, steeredInto }));
   },
 });
 
