@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 
+import { contextText, documentContext } from "./attached-documents";
+import { asQuote } from "./quote";
 import { MAX_REPLACED_MESSAGES, isRerunRefusal, rerunOf } from "./rerun";
+import { CONTINUE_MESSAGE } from "./run-progress";
 
 type Row = Parameters<typeof rerunOf>[0][number];
 const row = (_id: string, _creationTime: number, role: Row["role"], more: Partial<Row> = {}): Row =>
@@ -43,4 +46,18 @@ it("offers nothing for a reply, an added message, an unknown one, or one too far
 it("knows its refusals", () => {
   expect(isRerunRefusal("rerun_busy")).toBe(true);
   expect(isRerunRefusal(undefined)).toBe(false);
+});
+
+it("runs a Continue message again with what went along with it", () => {
+  const stopped = [
+    row("u1", 1, "user", { images: [image("p1")] }), row("a1", 2, "assistant"),
+    row("u2", 3, "user", { content: CONTINUE_MESSAGE, images: [image("p1")] }), row("a2", 4, "assistant"),
+  ];
+  expect(of("u2", stopped)).toMatchObject({ content: CONTINUE_MESSAGE, images: ["p1"], later: 0, replace: { checkpointId: "c2" } });
+});
+
+it("keeps a quote and a document whole next to what was added", () => {
+  const content = `${contextText(documentContext("a.csv", "a,b\n1,2\n"))}\n\n${asQuote("Blue")}\n\nUse it`;
+  const messages = chat.map((message) => (message._id === "u2" ? { ...message, content } : message));
+  expect(of("u2", messages)?.content).toBe(`${content}\n\nadded`);
 });
