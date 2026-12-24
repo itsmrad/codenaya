@@ -25,7 +25,8 @@ import { resetRateLimits } from "@/lib/rate-limit";
 import { api, internal } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
-import { FAILURES_TO_DISABLE } from "../limits";
+import { startDueBots } from "../inngest/start-due-bots";
+import { FAILURES_TO_DISABLE, MISSES_TO_STOP_SCHEDULE } from "../limits";
 import { startBotRun } from "./start-bot-run";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
@@ -516,5 +517,236 @@ describe("a user's message and a bot in one project", () => {
 });
 
 it("startBotRun throws NOT_FOUND for a bot that isn't the owner's", async () => {
-  await expect(startBotRun({ internalKey: KEY, botId, ownerId: BOB, dedupeKey: "k" })).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+  await expect(startBotRun({ internalKey: KEY, botId, ownerId: BOB, dedupeKey: "k", trigger: "manual" })).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+});
+
+describe("starting a bot on its schedule", () => {
+  const HOUR = 60 * 60_000;
+  const due = (more: object = {}) => patchBot({
+    schedule: { every: "hour", time: "00:00", timeZone: "UTC", misses: 0, nextRunAt: Date.now() - 1000, ...more },
+  });
+  const tick = (options: object = {}) => drive({}, [], undefined, {}, { fn: startDueBots, eventName: "inngest/scheduled.timer", ...options });
+  const schedule = async () => (await bot())!.schedule!;
+
+  it("starts the bot once, as a scheduled run, and moves on to its next time", async () => {
+    await due();
+    await Promise.all([tick(), tick()]);
+    await tick();
+    const [row, ...others] = await runs();
+    expect(others).toEqual([]);
+    expect(row).toMatchObject({ status: "running", trigger: "schedule", dedupeKey: expect.stringMatching(/^schedule:\d+$/) });
+    expect(events("message/sent")).toMatchObject([{ messageId: row.messageId, ownerId: ALICE }]);
+    expect((await schedule()).nextRunAt).toBeGreaterThan(Date.now());
+    expect((await bot())!.updatedAt).toBe(1);
+    await engine();
+    expect(await runs()).toMatchObject([{ status: "completed" }]);
+    expect((await rows("messages")).at(-1)).toMatchObject({ content: "Done." });
+  });
+
+  it.each(["botRuns:admitBotRun", "botRuns:openRun"])("a retry after a crash following %s goes on with that run", async (crash) => {
+    await due();
+    after[crash] = async () => { throw new Error("connection lost"); };
+    const first = await tick();
+    expect(events("message/sent")).toEqual([]);
+    // Inngest repeats the failed step with the claim it has stored.
+    const [claimId, claimed] = Object.entries(first.stepState)[0];
+    await tick({ initialStepState: { [claimId]: claimed }, attempt: 1 });
+    expect(await runs()).toHaveLength(1);
+    expect(events("message/sent")).toHaveLength(1);
+  });
+
+  it("a retry after the run ended, at its limit too, starts and records nothing", async () => {
+    await due();
+    const { stepState } = await tick();
+    const [claimId, claimed] = Object.entries(stepState)[0];
+    await engine([using(40_000), text("Summary.")]);
+    expect(await runs()).toMatchObject([{ status: "stopped", stoppedBy: "limit" }]);
+    send.mockClear();
+    const retry = await tick({ initialStepState: { [claimId]: claimed }, attempt: 1 });
+    expect(Object.values(retry.stepState).at(-1)).toMatchObject({ data: { runId: (await runs())[0]._id } });
+    expect(send).not.toHaveBeenCalled();
+    expect(await runs()).toHaveLength(1);
+    expect(await schedule()).toMatchObject({ misses: 1 });
+    expect((await schedule()).lastSkip).toBeUndefined();
+  });
+
+  it("skips a time that comes while the project is busy, and says so", async () => {
+    await message();
+    send.mockClear();
+    await due();
+    await tick();
+    expect(await runs()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+    expect(await schedule()).toMatchObject({ misses: 0, nextRunAt: expect.any(Number), lastSkip: { reason: "This project already has a run in progress." } });
+    // Not queued: the next tick has nothing to start.
+    await tick();
+    expect(await runs()).toEqual([]);
+  });
+
+  it("goes on after a refusal that passes, such as no credits", async () => {
+    await due();
+    await noCredits();
+    await tick();
+    expect(await runs()).toEqual([]);
+    expect(await schedule()).toMatchObject({ misses: 0, nextRunAt: expect.any(Number), lastSkip: { reason: expect.any(String) } });
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["its own key was deleted", async () => patchBot({ model: { keyId: await deletedKey(), ...MODEL } })],
+    ["its own key was rejected", async () => patchBot({ model: { keyId: await ownKey("invalid"), ...MODEL } })],
+    ["its key no longer has its model", async () => patchBot({ model: { keyId: await ownKey(), modelId: "gone" } })],
+    ["its platform model is gone", () => patchBot({ model: { modelId: "gone" } })],
+    ["its limit is too low for its model", () => patchBot({ creditsPerRun: 4 })],
+  ])("switches the schedule off at once, not the bot, when %s", async (_name, change) => {
+    await due();
+    await change();
+    await tick();
+    expect(await runs()).toEqual([]);
+    const { nextRunAt, offReason, lastSkip } = await schedule();
+    expect(nextRunAt).toBeUndefined();
+    expect(offReason).toEqual(expect.any(String));
+    expect(lastSkip?.reason).toBe(offReason);
+    expect(await bot()).toMatchObject({ enabled: true, updatedAt: 1 });
+  });
+
+  it("goes on when the account reads as Free, as it does until a renewal is booked", async () => {
+    vi.stubEnv("CODENAYA_BILLING_ENABLED", "true");
+    serveModels([platformModel("default"), platformModel(MODEL.modelId)]);
+    await due();
+    await tick();
+    expect(await runs()).toEqual([]);
+    const { nextRunAt, offReason, lastSkip } = await schedule();
+    expect(nextRunAt).toBeGreaterThan(Date.now());
+    expect(offReason).toBeUndefined();
+    expect(lastSkip?.reason).toContain("isn't available on your plan");
+  });
+
+  // Auto's pool is one cheap model, at its spend limit, so Auto falls back to a model outside it.
+  const FALLBACK = "anthropic/claude-sonnet-5.5";
+  it.each<[string, string, Record<string, unknown>, string, boolean]>([
+    ["Auto", "costs more than the bot's limit", { pricing: { mode: "blended", usdPerMTok: 10 } }, "", true],
+    ["Auto", "has no price", { pricing: undefined }, "", true],
+    ["Auto", "has no price, with credit limits enforced", { pricing: undefined }, "true", true],
+    ["a fixed model", "costs more than the bot's limit", { pricing: { mode: "blended", usdPerMTok: 10 } }, "", false],
+    ["a fixed model", "has no price", { pricing: undefined }, "", false],
+    ["a fixed model", "has no price, with credit limits enforced", { pricing: undefined }, "true", false],
+  ])("on %s that %s, goes on only if the pick was Auto's", async (pick, _name, fallback, enforced, goesOn) => {
+    vi.stubEnv("CREDIT_LIMITS_ENFORCED", enforced);
+    const models = [platformModel("cheap", { spendLimit: { perUserUsd: 0, resets: "daily" } }), platformModel(FALLBACK, fallback)];
+    serveModels(models, { "platformCatalog:getForServer": { models, defaultModelId: "cheap", utilityModelId: "cheap", autoModelIds: ["cheap"] } });
+    await patchBot({ model: { modelId: pick === "Auto" ? "auto" : FALLBACK } });
+    await due();
+    await tick();
+    expect(await runs()).toEqual([]);
+    const { nextRunAt, offReason, lastSkip } = await schedule();
+    expect(lastSkip?.reason).toMatch(/credits to start|price|Pricing/);
+    expect(nextRunAt !== undefined).toBe(goesOn);
+    expect(offReason).toBe(goesOn ? undefined : lastSkip?.reason);
+  });
+
+  it.each([["while Convex is down", 2], ["that failed once", 1]])("doesn't take a key lookup %s for a deleted key", async (_name, failures) => {
+    await patchBot({ model: { keyId: await ownKey(), ...MODEL } });
+    await due();
+    const answer = mocks.query.getMockImplementation()!;
+    let left = failures;
+    mocks.query.mockImplementation(async (ref: AnyRef, args: Record<string, unknown>) => {
+      if (getFunctionName(ref) === "system:getAiProviderKeyForUser" && left-- > 0) throw new Error("connection lost");
+      return answer(ref, args);
+    });
+    const [claimId, claimed] = Object.entries((await tick()).stepState)[0];
+    expect(await runs()).toEqual([]);
+    expect((await schedule()).nextRunAt).toBeGreaterThan(Date.now());
+    expect((await schedule()).offReason).toBeUndefined();
+    // Inngest repeats the step.
+    await tick({ initialStepState: { [claimId]: claimed }, attempt: 1 });
+    expect(await runs()).toMatchObject([{ status: "running", trigger: "schedule" }]);
+  });
+
+  it("a retry after the owner stopped the run neither counts nor switches the schedule off", async () => {
+    await due();
+    after["botRuns:admitBotRun"] = async () => { throw new Error("connection lost"); };
+    const [claimId, claimed] = Object.entries((await tick()).stepState)[0];
+    await due();
+    await stopBots(post({ scope: "all" }));
+    const retry = await tick({ initialStepState: { [claimId]: claimed }, attempt: 1 });
+    expect(Object.values(retry.stepState).at(-1)).toMatchObject({ data: { refused: "run_ended" } });
+    expect(await schedule()).toMatchObject({ misses: 0, nextRunAt: expect.any(Number) });
+    expect((await schedule()).lastSkip).toBeUndefined();
+    expect((await schedule()).offReason).toBeUndefined();
+  });
+
+  it("switches off after three starts that never reach the agent", async () => {
+    send.mockRejectedValue(new Error("down"));
+    for (let i = 1; i <= MISSES_TO_STOP_SCHEDULE; i++) {
+      await due({ misses: i - 1, nextRunAt: Date.now() - i * 1000 });
+      await tick();
+      if (i === MISSES_TO_STOP_SCHEDULE) break;
+      // The failed send counted; it is not a refusal that switches the schedule off.
+      expect(await schedule()).toMatchObject({ misses: i, nextRunAt: expect.any(Number) });
+      expect((await schedule()).offReason).toBeUndefined();
+    }
+    expect(await runs()).toHaveLength(MISSES_TO_STOP_SCHEDULE);
+    expect(await schedule()).toMatchObject({ misses: MISSES_TO_STOP_SCHEDULE, offReason: expect.any(String) });
+    expect((await schedule()).nextRunAt).toBeUndefined();
+    expect(await bot()).toMatchObject({ enabled: true, consecutiveFailures: 0 });
+  });
+
+  it("starts nothing when the schedule is switched off between the claim and the start", async () => {
+    await due();
+    after["botSchedules:claimDue"] = () => t.withIdentity({ subject: ALICE }).mutation(api.botSchedules.set, {
+      botId, on: false, schedule: { every: "hour", time: "00:00", timeZone: "UTC" },
+    });
+    await tick();
+    expect(await runs()).toEqual([]);
+    expect((await schedule()).lastSkip).toBeUndefined();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["the bot is deleted", () => deleteBot(new Request("http://localhost/api"), params())],
+    ["the project is deleted", () => t.withIdentity({ subject: ALICE }).mutation(api.projects.remove, { id: projectId })],
+    ["the account is deleted", () => t.mutation(internal.users.markDeleted, { clerkUserId: ALICE })],
+  ])("starts nothing when %s, before the claim or after it", async (_name, remove) => {
+    await due();
+    after["botSchedules:claimDue"] = remove;
+    expect((await tick()).finalType).toBe("function-resolved");
+    await tick();
+    expect(await runs()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing by itself on an account on hold, though its owner may on their own key", async () => {
+    await patchBot({ model: { keyId: await ownKey(), ...MODEL } });
+    await due();
+    await t.run((ctx) => ctx.db.insert("users", { clerkUserId: ALICE, updatedAt: 1 }));
+    await t.run((ctx) => ctx.db.insert("billingCustomers", {
+      mode: "test_mode", ownerTokenIdentifier: `clerk|${ALICE}`, userId: ALICE, creationState: "ready", hold: true,
+      generation: 0, inputRevision: 0, unresolvedReceipts: 0,
+    }));
+    await tick();
+    expect(await runs()).toEqual([]);
+    expect(await schedule()).toMatchObject({ nextRunAt: expect.any(Number), lastSkip: { reason: expect.stringContaining("on hold") } });
+    expect((await run()).status).toBe(200);
+  });
+
+  it("one bot that can't be started doesn't keep the others from it", async () => {
+    await due();
+    await t.run(async (ctx) => {
+      const copy: Partial<Doc<"bots">> = { ...(await ctx.db.get("bots", botId))! };
+      delete copy._id;
+      delete copy._creationTime;
+      const other = await ctx.db.insert("projects", { name: "Other", ownerId: ALICE, updatedAt: 1 });
+      await ctx.db.insert("bots", { ...(copy as Doc<"bots">), projectId: other });
+    });
+    failNext("botRuns:admitBotRun");
+    expect((await tick()).finalType).toBe("function-resolved");
+    expect(await runs()).toMatchObject([{ status: "running" }]);
+    expect((await runs())[0].botId).not.toBe(botId);
+    expect(await schedule()).toMatchObject({ lastSkip: { reason: "Codenaya couldn't start it." } });
+  });
+
+  it("starts nothing for a time that is long past", async () => {
+    await due({ nextRunAt: Date.now() - 5 * HOUR });
+    await tick();
+    expect(await runs()).toEqual([]);
+  });
 });

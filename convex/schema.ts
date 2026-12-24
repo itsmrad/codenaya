@@ -350,6 +350,17 @@ export const botFieldsValidator = v.object({
   enabled: v.boolean(),
 });
 
+/** When a bot starts by itself, as its owner sets it; rules in src/features/bots/schedule.ts. */
+export const botScheduleValidator = v.object({
+  every: v.union(v.literal("hour"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
+  time: v.string(),
+  weekday: v.optional(v.number()),
+  timeZone: v.string(),
+});
+
+/** What started a bot run. */
+export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"));
+
 /** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
 export const botRunStoppedByValidator = v.union(
   v.literal("owner"),
@@ -690,7 +701,19 @@ export default defineSchema({
     consecutiveFailures: v.number(),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
-  })).index("by_projectId", ["projectId"]),
+    schedule: v.optional(botScheduleValidator.extend({
+      // The next due time. Unset means the schedule is off.
+      nextRunAt: v.optional(v.number()),
+      // Scheduled runs in a row that didn't complete.
+      misses: v.number(),
+      // Why it switched itself off; unset when the owner did.
+      offReason: v.optional(v.string()),
+      // The last due time that started nothing, and why. Only the last one is kept.
+      lastSkip: v.optional(v.object({ at: v.number(), reason: v.string() })),
+    })),
+  }))
+    .index("by_projectId", ["projectId"])
+    .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
   /**
    * One row per admitted bot run: the limits are counted here and a run is
@@ -704,6 +727,8 @@ export default defineSchema({
     ownerId: v.string(),
     // One start per bot and key, however often it is retried.
     dedupeKey: v.string(),
+    // Unset on rows from before schedules, which were all started by hand.
+    trigger: v.optional(botRunTriggerValidator),
     // The run that handed work to this one, and the first run of the chain; both unset on that first run.
     parentRunId: v.optional(v.id("botRuns")),
     rootRunId: v.optional(v.id("botRuns")),
