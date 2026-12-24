@@ -50,6 +50,7 @@ import {
 } from './build-check-gate';
 import { repairBuild, repairOutcome } from './build-repair';
 import { STUCK_FALLBACK_REPLY, createLoopGuard, stuckNote } from './loop-detector';
+import { RECENT_MESSAGES, chatMemory, firstRecentRequest } from '../agent-memory';
 import type { AgentModelChoice } from '../agent-models';
 import {
   type RunModel,
@@ -419,13 +420,25 @@ export const processMessage = inngest.createFunction(
     };
 
     // Fetch recent messages for conversation context
-    const recentMessages = await step.run("get-recent-messages", async () => {
-      return await convex.query(api.system.getRecentMessages, {
+    const memory = await step.run("get-recent-messages", async () => {
+      const recent = await convex.query(api.system.getRecentMessages, {
         internalKey,
         conversationId,
-        limit: 10,
+        limit: RECENT_MESSAGES,
       });
+      // A shorter chat is all there.
+      const first = recent.length < RECENT_MESSAGES ? undefined : firstRecentRequest(recent);
+      const requests = first ? await convex
+        .query(api.conversations.olderRequests, { internalKey, conversationId, before: first._creationTime })
+        .catch((error) => {
+          // The run can do without them.
+          console.error("[process-message] older requests failed", error);
+          return [];
+        }) : [];
+      return chatMemory(recent, requests, conversation.contextStartsAt);
     });
+    // A run that started before there were older requests saved only the recent messages.
+    const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
 
     // Images and picked elements on the user message this run answers: the last one before it.
     const asked = recentMessages
@@ -452,7 +465,7 @@ export const processMessage = inngest.createFunction(
     );
 
     // Earlier turns go to the model as chat messages, never in the system prompt.
-    const earlierTurns = priorTurns(recentMessages, messageId);
+    const earlierTurns = priorTurns(recentMessages, messageId, Array.isArray(memory) ? [] : memory.older);
 
     // ─── MCP integrations ───
     //
