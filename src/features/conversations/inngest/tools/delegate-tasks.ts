@@ -8,6 +8,7 @@ import { getAppError } from "@/lib/convex-error";
 import { api } from "../../../../../convex/_generated/api";
 import type { Id } from "../../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../../agent-models";
+import { runWrittenPaths } from "../../agent-steps";
 import {
   CHILD_WORKER_TIMEOUT_MS, MAX_SWARM_AGENTS, MAX_SWARM_DEPTH, SUBORCH_TIMEOUT_MS, type SwarmPlan,
   WORKER_TIMEOUT_MS, capOriginalPrompt, swarmPlanSchema, validatePlan,
@@ -40,20 +41,33 @@ interface DelegateTasksToolOptions {
 
 type Task = SwarmPlan["tasks"][number];
 
-/** One task's section of the tool result, for the orchestrator to integrate. */
-const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>) => {
+/** A task the user stopped (`agentTasks.stopTask`), and what it wrote. */
+interface StoppedTask { taskId: string; title: string; writtenPaths: string[] }
+
+const LEAVE_STOPPED = "Do NOT build or finish that part yourself. Only keep the app building without it: remove or stub imports, routes and links to files that don't exist.";
+
+/** One task's section of the tool result, for the orchestrator to integrate. `rowId` is the task's id on the board. */
+const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>, stopped: StoppedTask[], rowId: string) => {
   const head = `## ${task.id}: ${task.title}`;
+  // The user's word, whatever the worker still returned.
+  const own = stopped.find(({ taskId }) => taskId === rowId);
+  if (own) {
+    const written = [...new Set([...(settled.status === "fulfilled" ? settled.value.writtenPaths : []), ...own.writtenPaths])];
+    return `${head} (stopped by the user)\nFiles written: ${written.join(", ") || "none"}\nThe user stopped this helper. ${LEAVE_STOPPED}`;
+  }
+  const workers = stopped.filter(({ taskId }) => taskId.startsWith(`${rowId}/`)).map(({ title }) => title);
+  const leave = workers.length ? `\nThe user stopped its helpers for: ${workers.join(", ")}. ${LEAVE_STOPPED}` : "";
   if (settled.status === "rejected" || settled.value.status === "error") {
     const reason = settled.status === "rejected"
       ? String((settled.reason as { message?: unknown })?.message ?? settled.reason)
       : settled.value.summary;
-    return `${head} (failed)\n${reason}\nFinish it yourself; it owned ${task.ownedPaths.join(", ")}.`;
+    return `${head} (failed)\n${reason}\nFinish it yourself; it owned ${task.ownedPaths.join(", ")}.${leave}`;
   }
   const { status, summary, writtenPaths, selfCheck } = settled.value;
   const files = writtenPaths.length ? writtenPaths.join(", ") : "none";
   const check = selfCheck ? `\nSelf-check (its files only, not the build): ${selfCheck}` : "";
   const finish = status === "unfinished" ? `\nFinish the rest yourself; it owned ${task.ownedPaths.join(", ")}.` : "";
-  return `${head} (${status})\nFiles written: ${files}${check}\n${summary}${finish}`;
+  return `${head} (${status})\nFiles written: ${files}${check}\n${summary}${finish}${leave}`;
 };
 
 /**
@@ -184,11 +198,15 @@ export const createDelegateTasksTool = ({
         });
       }
 
+      const stopped = await step.run("read-stopped-tasks", async (): Promise<StoppedTask[]> =>
+        (await convex.query(api.agentTasks.listStopped, { internalKey, messageId }))
+          .map(({ taskId, title, steps }) => ({ taskId, title, writtenPaths: runWrittenPaths(steps) })));
+
       const snapshotId = await foundation;
       if (snapshotId) await step.run("swarm-sandbox-cleanup", () => cleanupSwarmSandboxes({ messageId, snapshotId }));
 
       const reports = [
-        ...plan.tasks.map((task, i) => taskReport(task, settled[i])),
+        ...plan.tasks.map((task, i) => taskReport(task, settled[i], stopped, parent ? `${parent.taskId}/${task.id}` : task.id)),
         parent
           ? "Integrate now: apply the NEEDS: requests inside your owned paths, finish failed or unfinished tasks, and pass the rest on in your own NEEDS:."
           : "Integrate now: apply every NEEDS: request, finish failed or unfinished tasks, then run checkBuild.",
@@ -197,7 +215,8 @@ export const createDelegateTasksTool = ({
       // shortcut: a timed-out worker's partial writes are unknown here; the integrator rewrites its task.
       const wrote = settled.some((result) => result.status === "fulfilled" && result.value.writtenPaths.length > 0);
       state.workersWrote = wrote;
-      return wrote ? reports : `Error: No worker wrote any files; build these tasks yourself.\n\n${reports}`;
+      const except = stopped.length ? ", except what the user stopped" : "";
+      return wrote ? reports : `Error: No worker wrote any files; build these tasks yourself${except}.\n\n${reports}`;
     },
   });
 };

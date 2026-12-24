@@ -7,6 +7,7 @@ import { useFile, useFilePath } from "@/features/projects/hooks/use-files";
 import { FileEditor } from "./file-editor";
 import { FilePreview } from "./file-preview";
 import { type CommentTarget, LineComments } from "./line-comments";
+import { MarkdownEditor } from "./markdown-editor";
 import { previewKind, UNDISPLAYABLE } from "./preview-kind";
 import { getProjectSessions } from "../editor-session";
 import { EditorEmptyState } from "./editor-empty-state";
@@ -30,6 +31,7 @@ export const EditorView = ({ projectId }: { projectId: Id<"projects"> }) => {
   );
   const isActiveFileBinary = Boolean(activeFile && activeFile.storageId && !showPreview);
   const isActiveFileText = Boolean(activeFile && !activeFile.storageId && !showPreview);
+  const TextEditor = kind === "markdown" ? MarkdownEditor : FileEditor;
 
   return (
     <div className="h-full flex flex-col">
@@ -40,7 +42,7 @@ export const EditorView = ({ projectId }: { projectId: Id<"projects"> }) => {
       <div className="flex-1 min-h-0 bg-background">
         {(!activeTabId || activeFile === null) && <EditorEmptyState projectId={projectId} />}
         {isActiveFileText && activeFile && (
-          <FileEditor
+          <TextEditor
             key={activeFile._id}
             file={activeFile}
             sessions={sessions}

@@ -29,6 +29,8 @@ interface Props {
   onChange?: (value: string, previousValue: string) => void;
   /** Opens a comment on the selected lines of `content`. */
   onComment?: (content: string, lines: LineRange) => void;
+  /** The editor once it is there, for a toolbar outside it; null when it goes away. */
+  onView?: (view: EditorView | null) => void;
   /** Viewing only (a share link, #260): no edits and no AI actions, which act on the viewer's own project. */
   readOnly?: boolean;
 }
@@ -38,6 +40,7 @@ export const CodeEditor = ({
   initialValue = "",
   onChange,
   onComment,
+  onView,
   readOnly = false,
 }: Props) => {
   const editorRef = useRef<HTMLDivElement>(null);
@@ -47,6 +50,7 @@ export const CodeEditor = ({
   const eolRef = useRef("\n");
   const onChangeRef = useRef(onChange);
   const onCommentRef = useRef(onComment);
+  const onViewRef = useRef(onView);
   const [themeCompartment] = useState(() => new Compartment());
   const { resolvedTheme } = useTheme();
 
@@ -56,6 +60,7 @@ export const CodeEditor = ({
 
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
   useEffect(() => { onCommentRef.current = onComment; }, [onComment]);
+  useEffect(() => { onViewRef.current = onView; }, [onView]);
 
   useEffect(() => {
     if (!editorRef.current) return;
@@ -92,10 +97,12 @@ export const CodeEditor = ({
     });
 
     viewRef.current = view;
+    onViewRef.current?.(view);
 
     return () => {
       view.destroy();
       viewRef.current = null;
+      onViewRef.current?.(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initialValue and resolvedTheme only seed the new view
   }, [languageExtension]);

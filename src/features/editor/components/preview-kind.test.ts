@@ -11,12 +11,18 @@ describe("previewKind", () => {
     expect(previewKind("data.tsv")).toBe("table");
   });
 
+  it("opens Markdown documents formatted", () => {
+    expect(previewKind("README.md")).toBe("markdown");
+    expect(previewKind("notes.markdown")).toBe("markdown");
+    // JSX in it needs a build.
+    expect(previewKind("page.mdx")).toBeNull();
+  });
+
   it("leaves other files alone", () => {
     expect(previewKind("app.tsx")).toBeNull();
     expect(previewKind("song.mp3")).toBeNull();
     expect(previewKind("clip.mp4")).toBeNull();
     expect(previewKind("page.html")).toBeNull();
-    expect(previewKind("readme.md")).toBeNull();
   });
 });
 

@@ -9,6 +9,7 @@ import { SwarmBoard } from "./swarm-board";
 vi.mock("./agent-run", async (original) => ({ ...(await original<object>()), FileChip: ({ path, full }: { path: string; full?: boolean }) => (full ? path : path.split("/").pop()) }));
 // Closed rows render nothing on the server; their contents are under test too.
 vi.mock("@/components/ui/collapsible", async (original) => ({ ...(await original<object>()), CollapsibleContent: ({ children }: { children: ReactNode }) => children }));
+vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useMutation: () => async () => null }));
 vi.mock("@/hooks/use-now", () => ({ useNow: () => 1000 }));
 
 const message: Doc<"messages"> = {
@@ -17,10 +18,12 @@ const message: Doc<"messages"> = {
   role: "assistant", content: "", status: "processing", mode: "swarm",
 };
 const worker = (selfCheck?: string): SwarmTask => ({
+  _id: "row" as Id<"agentTasks">, brief: "Build the hero section with a photo.", ownedPaths: ["src/hero.tsx"],
   taskId: "hero", role: "worker", title: "Hero section", model: "Haiku 5.5",
   status: "done", steps: [], updatedAt: 1000, selfCheck,
 });
-const board = (tasks?: SwarmTask[]) => renderToStaticMarkup(createElement(SwarmBoard, { message, tasks }));
+const board = (tasks?: SwarmTask[], status = message.status) =>
+  renderToStaticMarkup(createElement(SwarmBoard, { message: { ...message, status }, tasks }));
 
 describe("SwarmBoard", () => {
   it("shows Planning for an empty processing orchestrator, including while workers load", () => {
@@ -45,6 +48,9 @@ describe("SwarmBoard", () => {
     const cut = board([{ ...worker("running"), status: "error" }]);
     expect(cut).toContain("Self-check skipped</span>");
     expect(cut).toContain("Self-check: skipped (stopped before it finished)");
+    const stopped = board([{ ...worker("running"), status: "error", stoppedByUser: true }]);
+    expect(stopped).toContain("Hero section, Stopped");
+    expect(stopped).toContain("Self-check: skipped (stopped before it finished)");
     expect(board([{ ...worker("running"), status: "running" }])).toContain("Self-check running</span>");
     expect(board([{ ...worker("scoped-ok"), role: "sub-orchestrator" }])).toContain("Self-check ok</span>");
   });
@@ -63,6 +69,31 @@ describe("SwarmBoard", () => {
   it.each([["error", "Failed writing"], ["done", "Stopped writing"]] as const)("closes the open step of a worker that ended as %s", (status, label) => {
     const step: SwarmTask["steps"][number] = { id: "s1", kind: "tool", tool: "writeFiles", status: "running", targets: ["src/hero.tsx"], startedAt: 0 };
     expect(board([{ ...worker(), status, steps: [step] }])).toContain(label);
+  });
+
+  it("shows a helper's task and its files, and none for the orchestrator", () => {
+    expect(board([worker()])).toContain("Build the hero section with a photo.");
+    expect(board([worker()])).toContain("src/hero.tsx");
+    expect(board([])).not.toContain("Its task");
+  });
+
+  it("shows a helper the user stopped as Stopped, not as an error", () => {
+    const step: SwarmTask["steps"][number] = { id: "s1", kind: "tool", tool: "writeFiles", status: "running", startedAt: 0 };
+    const html = board([{ ...worker(), status: "error", stoppedByUser: true, error: "You stopped this helper.", steps: [step] }]);
+    expect(html).toContain('aria-label="Worker: Hero section, Stopped"');
+    expect(html).toContain("Stopped writing");
+    expect(html).toContain("The step it is on still finishes.");
+    expect(html).not.toContain("text-destructive\">You stopped");
+  });
+
+  it.each([
+    ["running", "processing", "Stop this helper"], ["queued", "processing", "Stop this helper"], ["done", "processing", null],
+    ["error", "processing", null], ["done", "completed", "Repeat or correct"], ["error", "cancelled", "Repeat or correct"],
+  ] as const)("offers a %s helper of a %s run: %s", (status, parent, action) => {
+    const html = board([{ ...worker(), status }], parent);
+    for (const label of ["Stop this helper", "Repeat or correct"]) expect(html.includes(label)).toBe(label === action);
+    // Never a button inside the row's own button.
+    expect(html).not.toMatch(/<button(?:(?!<\/button>)[\s\S])*<button/);
   });
 
   it("leaves legacy workers without a self-check badge", () => {
