@@ -79,6 +79,10 @@ export default function NeedsYou() {
   const heard = useRef(new Set<string>());
   const content = useRef<HTMLDivElement>(null);
   const now = useExpiryClock(Boolean(rows?.length));
+  const rowsRef = useRef(rows);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
   // Leaving the page takes its header, and the list, with it.
   const open = openSlot !== null && slots.includes(openSlot);
@@ -128,7 +132,9 @@ export default function NeedsYou() {
           const slot = getNeedsYouSlots().find((node) => node.parentElement?.getClientRects().length);
           if (!slot) return router.push(`/projects/${projectId}`);
           // The click can beat the first look, and a list with nothing in it closes.
-          setOffChat(idsOutside(rows, shownInChat(rows)));
+          const current = rowsRef.current;
+          if (!current) return;
+          setOffChat(idsOutside(current, shownInChat(current)));
           setOpenSlot(slot);
         }),
     });
@@ -165,7 +171,7 @@ export default function NeedsYou() {
         side="bottom"
         align="end"
         aria-label="Needs you"
-        className="flex max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-1rem))] flex-col gap-4 overflow-y-auto p-2 motion-reduce:animate-none"
+        className="flex max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-1rem))] flex-col gap-4 overflow-y-auto p-2 [scrollbar-gutter:stable] motion-reduce:animate-none"
         // Following a card's link leaves the list behind.
         onClick={(event) => {
           if ((event.target as Element).closest("a")) setOpenSlot(null);

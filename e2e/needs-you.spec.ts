@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { ConvexHttpClient } from "convex/browser";
 
 import { api } from "../convex/_generated/api";
@@ -290,5 +290,57 @@ test.describe("needs you", () => {
     await expect.poll(async () => (await notes()).length).toBe(1);
     await expect(card(page, "delete_branch")).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
+  });
+
+  test("keeps Help, theme and the avatar on the project row while something waits", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    const { ask, blog, shop } = await seed(page);
+    await page.goto(`/projects/${shop.projectId}`);
+    await expect(page.getByRole("button", { name: "Publish" })).toBeVisible({ timeout: 60_000 });
+    await ask(blog, "create_issue");
+    await expect(entry(page)).toHaveAccessibleName("Needs you 1");
+
+    const fullyOnScreen = async (locator: Locator) => {
+      await expect(locator).toBeVisible();
+      const box = await locator.boundingBox();
+      const view = page.viewportSize()!;
+      expect(box).toBeTruthy();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(view.width + 0.5);
+    };
+    const headerFits = async () => {
+      await fullyOnScreen(page.getByRole("button", { name: "Help" }));
+      await fullyOnScreen(page.getByRole("button", { name: "Toggle theme" }));
+      await fullyOnScreen(page.locator("nav img").last());
+      await fullyOnScreen(entry(page));
+    };
+
+    for (const width of [1108, 1130]) {
+      await page.setViewportSize({ width, height: 900 });
+      await headerFits();
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(entry(page).locator("[data-label]")).toBeVisible();
+    await headerFits();
+
+    const sash = page.locator(".sash").first();
+    const sashBox = await sash.boundingBox();
+    const chat = await page.evaluate(
+      () => document.querySelector(".h-full.pr-1")?.parentElement?.getBoundingClientRect().width ?? 0,
+    );
+    await page.mouse.move(sashBox!.x + sashBox!.width / 2, sashBox!.y + sashBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sashBox!.x + sashBox!.width / 2 + (580 - chat), sashBox!.y + sashBox!.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.querySelector(".h-full.pr-1")?.parentElement?.getBoundingClientRect().width ?? 0),
+      )
+      .toBeGreaterThan(560);
+    await headerFits();
   });
 });

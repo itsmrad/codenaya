@@ -91,7 +91,7 @@ export default function RootLayout({
 }>) {
   const app = (
     <Providers>
-      {/* Before the pages, so the keyboard reaches a waiting question first. */}
+      {/* The entry sits in each header, in document order. */}
       <NeedsYouGate />
       {children}
       <Toaster />

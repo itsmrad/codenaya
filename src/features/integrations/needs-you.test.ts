@@ -79,6 +79,16 @@ describe("latchElsewhere", () => {
     const later = needsYouItems([], { ...nothing, held, outcomes, now: NOW + 120_000 });
     expect(states(later)).toEqual([["a", "Answered"]]);
     expect(later[0].note).not.toContain("Nothing ran");
+    expect(later[0].note).toBe("No longer waiting.");
+    expect(later[0].note).not.toContain("somewhere else");
+  });
+
+  test("an expired drop is not latched as answered somewhere else", () => {
+    const held = [row("a", { expiresAt: NOW })];
+    expect(latchElsewhere({}, { held, rows: [], now: NOW })).toEqual({});
+    const items = needsYouItems([], { ...nothing, held, now: NOW });
+    expect(states(items)).toEqual([["a", "Expired"]]);
+    expect(items[0].note).toBe("The agent stopped waiting. Nothing ran.");
   });
 
   test("leaves one that dropped after its deadline, and one already answered here", () => {
