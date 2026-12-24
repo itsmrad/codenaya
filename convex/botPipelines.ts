@@ -107,12 +107,12 @@ export const list = query({
     await getOwnedProject(ctx, projectId, subject);
     return await Promise.all((await ofProject(ctx, projectId)).map(async ({ _id, name, enabled, botIds }) => {
       const run = await runsOf(ctx, _id).first();
-      const { state, reason } = run ? await stateOf(ctx, run) : {};
+      const at = run && (await stateOf(ctx, run));
       return {
         _id, name, enabled,
         stages: await Promise.all(botIds.map(async (botId) => ({ botId, name: (await ctx.db.get("bots", botId))?.name ?? null }))),
-        run: run && state ? {
-          _id: run._id, state, reason,
+        run: run && at ? {
+          _id: run._id, state: at.state, reason: at.reason,
           stages: await Promise.all(run.stages.map(async (stage, i) => {
             const runId = run.runIds[i];
             return { ...stage, runId, conversationId: (runId && (await ctx.db.get("botRuns", runId))?.conversationId) || undefined };
