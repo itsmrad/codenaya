@@ -648,7 +648,7 @@ describe("POST /api/sandbox after ready (#492)", () => {
         asked.push(args);
         return { _id: "proj_1", ownerId: "user_1", settings: { installCommand: "pnpm install", devCommand: "pnpm dev", port: 5000, setBy: "user" } };
       });
-      const run = vi.fn(async (command: string, _options?: { envs?: Record<string, string> }) => ({
+      const run = vi.fn<(command: string, options?: { envs?: Record<string, string> }) => Promise<object>>(async (command) => ({
         exitCode: 0, stdout: command.startsWith("node -e ") ? "open" : "", stderr: "",
       }));
       mocks.sandboxConnect.mockResolvedValue({

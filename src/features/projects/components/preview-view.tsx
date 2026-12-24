@@ -63,6 +63,7 @@ import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-c
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
+import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   appErrorKey,
@@ -113,7 +114,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
-import { useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
 import { useRestartOnSetup } from "../hooks/use-restart-on-setup";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
@@ -226,9 +227,10 @@ export const PreviewView = ({
   // Both latched, and only once there is something to boot: a project without a
   // package.json reads as a first build on every run, and holding a booted
   // engine again would kill it.
+  const savedStart = activeSetup(useProject(projectId)?.settings)?.devCommand;
   const canBoot = useMemo(
-    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : []) !== "none",
-    [files],
+    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : [], savedStart) !== "none",
+    [files, savedStart],
   );
   const [bootReleased, setBootReleased] = useState(false);
   if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
