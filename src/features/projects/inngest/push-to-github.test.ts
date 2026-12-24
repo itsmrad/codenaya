@@ -148,6 +148,7 @@ function project(opts: {
   files: Record<string, string>;
   githubSync?: object;
   more?: boolean;
+  instructions?: string;
 }) {
   mocks.query.mockImplementation(async (ref, args) => {
     switch (getFunctionName(ref)) {
@@ -173,6 +174,8 @@ function project(opts: {
           content,
           storageUrl: null,
         }));
+      case "system:getProjectById":
+        return { instructions: opts.instructions };
     }
     throw new Error(`unexpected query ${getFunctionName(ref)}`);
   });
@@ -440,6 +443,18 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).resolves.toMatchObject({ commits: 0 });
     expect(gh.refs.get("main")).toBe(head);
     expect(mocks.github.updateRef).not.toHaveBeenCalled();
+  });
+
+  it("keeps the generated AGENTS.md that export added", async () => {
+    const gh = fakeGithub({ "index.html": "v1", "AGENTS.md": "Use green.\n" });
+    project({
+      runs: [],
+      files: { "index.html": "v1" },
+      instructions: "Use green.",
+    });
+
+    await expect(runJob()).resolves.toMatchObject({ commits: 0 });
+    expect(gh.log("main")).toEqual([]);
   });
 
   it("never deletes a binary it could not read", async () => {

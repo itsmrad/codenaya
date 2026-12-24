@@ -10,6 +10,7 @@ import { inngest } from "@/inngest/client";
 import { runVerdict } from "@/features/conversations/run-verdict";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { userError, userMessage } from "@/features/projects/server/user-error";
+import { getInstructionsExportFile } from "@/features/projects/instructions";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
 import { type ScanEnvVar, scanProject } from "@/features/security/scan-project";
 import { storedScanEnv } from "@/features/security/server/scan-stored-project";
@@ -270,11 +271,15 @@ async function buildCommits(
     if (plan.more || !next.checkpointId) break;
     snapshots.push({
       message: runMessage(run),
-      files: await convex.query(api.system.getCheckpointFilesWithUrls, {
+      files: await withInstructions(
         internalKey,
         projectId,
-        checkpointId: next.checkpointId,
-      }),
+        await convex.query(api.system.getCheckpointFilesWithUrls, {
+          internalKey,
+          projectId,
+          checkpointId: next.checkpointId,
+        }),
+      ),
     });
   }
 
@@ -588,9 +593,27 @@ export async function currentFiles(internalKey: string, projectId: Id<"projects"
     throw error;
   });
   const byId = new Map(files.map((file) => [file._id, file]));
-  return files
-    .filter((file) => file.type === "file")
-    .map((file) => ({ ...file, path: getFilePath(file, byId) }));
+  return await withInstructions(
+    internalKey,
+    projectId,
+    files
+      .filter((file) => file.type === "file")
+      .map((file) => ({ ...file, path: getFilePath(file, byId) })),
+  );
+}
+
+/** The generated AGENTS.md that export writes, when the project has no file of its own. */
+async function withInstructions(
+  internalKey: string,
+  projectId: Id<"projects">,
+  files: SnapshotFile[],
+) {
+  const project = await convex.query(api.system.getProjectById, { internalKey, projectId });
+  const extra = getInstructionsExportFile(
+    project?.instructions,
+    files.filter((file) => file.path).map((file) => file.path),
+  );
+  return extra ? [...files, extra] : files;
 }
 
 /** Whether the files or their names hold a secret. */
