@@ -15,7 +15,7 @@ import {
   stuckRunValidator,
   runModelValidator,
 } from "./schema";
-import { finishRun, runOfMessage } from "./botRunEnd";
+import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
@@ -65,6 +65,7 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
+import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
@@ -232,6 +233,10 @@ export const updateMessageStatus = mutation({
       // The first ending stands: a late Stop must not hide a finished reply.
       if (message.status === "processing") {
         await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
+      } else if (args.status === "cancelled") {
+        // Nor may that Stop let a bot's finished run start the next one.
+        const botRun = await runOfMessage(ctx, message._id);
+        if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
       }
       return;
     }

@@ -892,6 +892,52 @@ describe("handing work to another bot", () => {
     expect(await runs()).toMatchObject([{ status: "stopped", stoppedBy: "limit", handoff: { status: "refused" } }]);
   });
 
+  it("stops handing work to a bot that reaches its limit every time, until its owner saves it", async () => {
+    await patch(nextId, { creditsPerRun: 5 });
+    const chain = async (key: string) => {
+      await run(key);
+      const first = await engineOn([handOff(), ...asked]);
+      const child = (await runs()).at(-1)!;
+      if (child.trigger === "handoff" && child.status === "running") await engineOn([using(40_000), text("Half done.")]);
+      return JSON.stringify(first.inferenceBodies[0]).includes("handOff");
+    };
+    for (let i = 1; i <= MISSES_TO_STOP_SCHEDULE; i++) expect(await chain(`click-${i}`)).toBe(true);
+    const handedOver = async () => (await runs()).filter(({ trigger }) => trigger === "handoff");
+    expect((await handedOver()).map(({ status, stoppedBy }) => [status, stoppedBy])).toEqual(
+      Array(MISSES_TO_STOP_SCHEDULE).fill(["stopped", "limit"]));
+    expect(await chain("click-4")).toBe(false);
+    expect(await handedOver()).toHaveLength(MISSES_TO_STOP_SCHEDULE);
+    await t.withIdentity({ subject: ALICE }).mutation(api.bots.update, { botId: nextId, creditsPerRun: 20 });
+    expect(await chain("click-5")).toBe(true);
+    expect((await handedOver()).at(-1)).toMatchObject({ status: "completed" });
+  });
+
+  it("starts nothing late on files the user has worked on since", async () => {
+    await start();
+    // The start fails, and by its retry the user's message has its reply.
+    after["botHandoffs:toStart"] = async () => {
+      await message();
+      const reply = (await rows("messages")).at(-1)!;
+      await t.mutation(api.system.updateMessageContent, { internalKey: KEY, messageId: reply._id, content: "Changed." });
+    };
+    await engineOn([handOff(), ...asked]);
+    expect(await runs()).toHaveLength(1);
+    expect(await handoff()).toMatchObject({ status: "refused", reason: expect.stringContaining("sent a message") });
+  });
+
+  it("a Stop in the chat just as the run completes ends the hand-off", async () => {
+    await start();
+    // The route has read the processing message when the run completes.
+    after["system:getProcessingMessages"] = async () => {
+      const [{ messageId }] = await runs();
+      await t.mutation(api.system.updateMessageContent, { internalKey: KEY, messageId: messageId!, content: "Done." });
+    };
+    const [{ _id, messageId }] = await runs();
+    await t.mutation(api.botHandoffs.request, { internalKey: KEY, messageId: messageId!, botId: nextId, brief: BRIEF });
+    expect((await cancelMessages(post({ projectId }))).status).toBe(200);
+    expect(await runs()).toMatchObject([{ _id, status: "completed", handoff: { status: "refused" } }]);
+  });
+
   it.each(["botHandoffs:toStart", "botRuns:admitBotRun", "botRuns:openRun"])(
     "a retry after a crash following %s goes on with the same start", async (crash) => {
       await start();

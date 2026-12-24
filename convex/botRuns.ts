@@ -13,6 +13,7 @@ import { endRun as endMessage } from "./runEndings";
 import schema, { botFieldsValidator, botRunStoppedByValidator, botRunTriggerValidator, runModelValidator } from "./schema";
 import {
   DEDUPE_KEY_MAX_LENGTH,
+  handoffsPaused,
   MAX_BOT_DEPTH,
   MAX_PARALLEL_RUNS_PER_OWNER,
   MAX_RUNS_PER_BOT_PER_DAY,
@@ -108,6 +109,8 @@ export const admitBotRun = mutation({
         v.literal("bot_disabled"),
         v.literal("schedule_off"),
         v.literal("handoff_not_allowed"),
+        v.literal("handoff_paused"),
+        v.literal("newer_message"),
         v.literal("other_project"),
         v.literal("depth_limit"),
         v.literal("chain_limit"),
@@ -155,6 +158,7 @@ export const admitBotRun = mutation({
       if (parent.handoff?.status !== "waiting" || parent.handoff.botId !== botId || !from?.handoffBotIds?.includes(botId)) {
         return refuse("handoff_not_allowed");
       }
+      if (handoffsPaused(bot)) return refuse("handoff_paused");
     }
 
     if ((await runningOfOwner(ctx, ownerId)).length >= MAX_PARALLEL_RUNS_PER_OWNER) {
@@ -168,6 +172,7 @@ export const admitBotRun = mutation({
     if (processing || (await runningInProject(ctx, bot.projectId)).length > 0) {
       return refuse("project_busy");
     }
+    if (parent && (await userWroteSince(ctx, parent))) return refuse("newer_message");
 
     // Only runs that started count. Nothing is missed: this bot has no run in
     // progress (checked above), and one that ended can't start any more.
@@ -290,6 +295,23 @@ async function getOwnedRun(ctx: MutationCtx, runId: string, ownerId: string) {
   const run = id && (await ctx.db.get("botRuns", id));
   if (!run || run.ownerId !== ownerId) throw appError("NOT_FOUND", "Bot run not found");
   return run;
+}
+
+/**
+ * Whether the user has sent a chat message in the project since `run` was
+ * admitted. A hand-off waits minutes at most, and until a chat message turns up
+ * only bot runs have added rows, one at a time, so this reads few.
+ */
+async function userWroteSince(ctx: MutationCtx, run: Doc<"botRuns">) {
+  // A user's message has no status, and neither has a bot run's request.
+  const requests = ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) =>
+      q.eq("projectId", run.projectId).eq("status", undefined).gt("_creationTime", run._creationTime));
+  for await (const { conversationId } of requests) {
+    if (!(await ctx.db.get("conversations", conversationId))?.botId) return true;
+  }
+  return false;
 }
 
 /** Every run in `run`'s chain, the first one included. */

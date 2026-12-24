@@ -152,6 +152,8 @@ export const update = mutation({
     await ctx.db.patch("bots", botId, {
       ...fields,
       ...(switchedOn ? { consecutiveFailures: 0 } : {}),
+      // Any save: the owner may have raised the limit these runs ended at.
+      handoffMisses: undefined,
       // A time that passed while the bot was off must not start it now.
       ...(switchedOn && bot.schedule?.nextRunAt !== undefined
         ? { schedule: { ...bot.schedule, nextRunAt: nextRunAt(bot.schedule, now) } }

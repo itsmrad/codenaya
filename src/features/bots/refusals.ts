@@ -3,6 +3,7 @@ import {
   MAX_PARALLEL_RUNS_PER_OWNER,
   MAX_RUNS_PER_BOT_PER_DAY,
   MAX_RUNS_PER_CHAIN,
+  MISSES_TO_STOP_SCHEDULE,
 } from "./limits";
 
 /** Why `admitBotRun` refused a run: a code to branch on and what to tell the owner. */
@@ -11,6 +12,8 @@ export const BOT_REFUSALS = {
   bot_disabled: "This bot is switched off.",
   schedule_off: "This bot's schedule is switched off.",
   handoff_not_allowed: "The first bot may no longer hand work to this bot.",
+  handoff_paused: `This bot gets no more work from other bots, because ${MISSES_TO_STOP_SCHEDULE} handed-over runs in a row didn't finish. Save its settings, or run it by hand until it completes, to allow it again.`,
+  newer_message: "You sent a message in this project after the first bot started, so the next bot didn't start.",
   other_project: "Bots can only hand work to bots in the same project.",
   depth_limit: `Bots can hand work on at most ${MAX_BOT_DEPTH} times in a row.`,
   chain_limit: `A chain of bots can have at most ${MAX_RUNS_PER_CHAIN} runs.`,

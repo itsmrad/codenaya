@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { HANDOFF_BRIEF_MAX_LENGTH, MAX_BOT_DEPTH, RUN_START_TIMEOUT_MS } from "../src/features/bots/limits";
+import { HANDOFF_BRIEF_MAX_LENGTH, MAX_BOT_DEPTH, MISSES_TO_STOP_SCHEDULE, RUN_START_TIMEOUT_MS } from "../src/features/bots/limits";
 import { BOT_REFUSALS, HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -21,11 +21,11 @@ const FIELDS = {
 };
 
 /** Alice's bots A and B in one project; A may hand work to B, and A's run is going. */
-const setup = async () => {
-  const t = convexTest(schema, modules);
+const setup = async (t = convexTest(schema, modules), before?: (projectId: Id<"projects">) => Promise<void>) => {
   const alice = t.withIdentity({ subject: ALICE });
   const addProject = (ownerId = ALICE) => t.run((ctx) => ctx.db.insert("projects", { name: "App", ownerId, updatedAt: 1 }));
   const projectId = await addProject();
+  await before?.(projectId);
   const b = await alice.mutation(api.bots.create, { projectId, ...FIELDS, name: "B" });
   const a = await alice.mutation(api.bots.create, { projectId, ...FIELDS, name: "A", handoffBotIds: [b, b] });
   const admit = (botId: Id<"bots">, dedupeKey: string, parentRunId?: Id<"botRuns">, ownerId = ALICE) =>
@@ -253,5 +253,170 @@ describe("admission checks again", () => {
     const his = await t.withIdentity({ subject: BOB })
       .mutation(api.bots.create, { projectId: await addProject(BOB), ...FIELDS, name: "D" });
     await expect(admit(his, "x", runId, BOB)).rejects.toMatchObject(code("NOT_FOUND"));
+  });
+});
+
+describe("a bot that doesn't finish what it is handed", () => {
+  type End = "completed" | "failed" | "limit" | "unstarted" | "owner" | "user_message";
+  type Trigger = NonNullable<Doc<"botRuns">["trigger"]>;
+  /** A's run is over, and `work` gives B runs of its own, started by any trigger. */
+  const setupB = async () => {
+    const s = await setup();
+    const { t, b, runId, patchRun } = s;
+    await s.end();
+    let key = 0;
+    const admit = async (trigger: Trigger) => {
+      if (trigger === "schedule") {
+        await s.patchBot(b, { schedule: { every: "day", time: "13:00", timeZone: "UTC", misses: 0, nextRunAt: Date.now() + 1 } });
+      }
+      if (trigger === "handoff") await patchRun({ handoff: { botId: b, botName: "B", brief: "Go on", status: "waiting" } });
+      // The chain's own limit isn't what is tested here.
+      await t.run(async (ctx) => {
+        for (const run of await ctx.db.query("botRuns").collect()) if (run._id !== runId) await ctx.db.patch("botRuns", run._id, { rootRunId: undefined });
+      });
+      return await t.mutation(api.botRuns.admitBotRun, {
+        internalKey: KEY, botId: b, ownerId: ALICE, dedupeKey: `b-${key++}`, trigger, ...(trigger === "handoff" ? { parentRunId: runId } : {}),
+      });
+    };
+    const work = async (end: End, trigger: Trigger = "handoff") => {
+      const run = await admit(trigger);
+      if (!run.admitted) throw new Error(run.reason);
+      if (end !== "unstarted") await t.run((ctx) => ctx.db.patch("botRuns", run.runId, { startedAt: Date.now() }));
+      await t.mutation(api.botRuns.endRun, {
+        internalKey: KEY, runId: run.runId,
+        end: end === "completed" ? { status: "completed" }
+          : end === "failed" || end === "unstarted" ? { status: "failed", error: "boom" }
+            : { status: "stopped", stoppedBy: end },
+      });
+    };
+    const bot = () => s.alice.query(api.bots.get, { botId: b });
+    const misses = async () => (await bot()).handoffMisses ?? 0;
+    return { ...s, admit, work, bot, misses };
+  };
+  const LIMIT = MISSES_TO_STOP_SCHEDULE;
+
+  test.each<End[]>([["limit", "limit", "limit"], ["unstarted", "unstarted", "unstarted"], ["failed", "limit", "unstarted"]])(
+    "gets no more after three in a row: %s, %s, %s", async (...ends) => {
+      const { b, admit, work, bot, misses, ask, patchRun } = await setupB();
+      await patchRun({ depth: 0 });
+      for (const end of ends.slice(1)) await work(end);
+      expect(await misses()).toBe(LIMIT - 1);
+      await work(ends[0]);
+      expect(await bot()).toMatchObject({ enabled: true, handoffMisses: LIMIT });
+      expect(await admit("handoff")).toEqual({ admitted: false, reason: "handoff_paused", message: BOT_REFUSALS.handoff_paused });
+      // Its other starts go on.
+      await patchRun({ handoff: undefined, status: "running" });
+      expect(await ask(b)).toMatch(/isn't one of the bots/);
+      await patchRun({ status: "completed" });
+      await work("limit", "schedule");
+      await work("limit", "manual");
+      expect(await misses()).toBe(LIMIT);
+    });
+
+  test("isn't offered to other bots while hand-offs to it are paused", async () => {
+    const { b, policy, patchBot } = await setup();
+    await patchBot(b, { handoffMisses: LIMIT - 1 });
+    expect(await policy()).toHaveProperty("handoffBots");
+    await patchBot(b, { handoffMisses: LIMIT });
+    expect(await policy()).not.toHaveProperty("handoffBots");
+  });
+
+  test("a start that was admitted before the pause gets its run back", async () => {
+    const { b, ask, end, next, patchBot } = await setup();
+    await ask();
+    await end();
+    const started = await next();
+    await patchBot(b, { handoffMisses: LIMIT });
+    expect(await next()).toMatchObject({ existing: true, runId: started.admitted && started.runId });
+  });
+
+  test("stops by the owner or a message, and runs of another start that don't complete, count neither way", async () => {
+    const { work, misses } = await setupB();
+    await work("limit");
+    await work("limit");
+    for (const end of ["owner", "user_message"] as const) await work(end);
+    for (const trigger of ["manual", "schedule"] as const) for (const end of ["limit", "unstarted"] as const) await work(end, trigger);
+    expect(await misses()).toBe(LIMIT - 1);
+  });
+
+  test("a completed run starts the count again, unless its schedule started it", async () => {
+    const { work, misses, patchBot, b } = await setupB();
+    for (const trigger of ["handoff", "manual"] as const) {
+      await patchBot(b, { handoffMisses: LIMIT - 1 });
+      await work("completed", "schedule");
+      expect(await misses()).toBe(LIMIT - 1);
+      await work("completed", trigger);
+      expect(await misses()).toBe(0);
+    }
+  });
+
+  test("once paused, a completed run by hand or saving the bot lets it have work again", async () => {
+    const { alice, admit, work, misses, patchBot, b } = await setupB();
+    await patchBot(b, { handoffMisses: LIMIT });
+    await work("completed", "manual");
+    expect(await misses()).toBe(0);
+    await patchBot(b, { handoffMisses: LIMIT });
+    await alice.mutation(api.bots.update, { botId: b, creditsPerRun: 9 });
+    expect(await misses()).toBe(0);
+    expect(await admit("handoff")).toMatchObject({ admitted: true });
+  });
+});
+
+describe("a user between the two runs", () => {
+  const cancel = ({ t, messageId }: Awaited<ReturnType<typeof setup>>, status: "cancelled" | "completed" = "cancelled") =>
+    t.mutation(api.system.updateMessageStatus, { internalKey: KEY, messageId, status });
+
+  test("a Stop in the chat that lands just after the run completed ends the hand-off", async () => {
+    const s = await setup();
+    await s.ask();
+    await s.end();
+    await cancel(s, "completed");
+    expect((await s.run()).handoff).toMatchObject({ status: "waiting" });
+    await cancel(s);
+    expect(await s.run()).toMatchObject({ status: "completed", handoff: { status: "refused", reason: HANDOFF_ENDS.stopped } });
+    expect(await s.t.run((ctx) => ctx.db.get("messages", s.messageId))).toMatchObject({ status: "completed", content: "Done" });
+    expect(await s.next()).toMatchObject({ reason: "handoff_not_allowed" });
+  });
+
+  /** A chat message and its reply, which is over. */
+  const write = ({ t, projectId }: Awaited<ReturnType<typeof setup>>) => t.run(async (ctx) => {
+    const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
+    await ctx.db.insert("messages", { projectId, conversationId, role: "user", content: "Change it" });
+    await ctx.db.insert("messages", { projectId, conversationId, role: "assistant", content: "Changed", status: "completed" });
+  });
+
+  test("a chat message since the first run keeps the next bot from starting, also once its reply is over", async () => {
+    const s = await setup();
+    await s.ask();
+    await s.end();
+    vi.advanceTimersByTime(1_000);
+    await write(s);
+    expect(await s.next()).toEqual({ admitted: false, reason: "newer_message", message: BOT_REFUSALS.newer_message });
+  });
+
+  test("older messages, those of another project and other bots' runs don't", async () => {
+    const t = convexTest(schema, modules);
+    const s = await setup(t, async (projectId) => {
+      await write({ t, projectId } as Awaited<ReturnType<typeof setup>>);
+      vi.advanceTimersByTime(1_000);
+    });
+    await s.ask();
+    await s.end();
+    vi.advanceTimersByTime(1_000);
+    await write({ ...s, projectId: await s.addProject() });
+    const other = await s.alice.mutation(api.bots.create, { projectId: s.projectId, ...FIELDS, name: "C" });
+    const run = await s.admit(other, "c");
+    if (!run.admitted) throw new Error(run.reason);
+    await t.mutation(api.botRuns.openRun, { internalKey: KEY, runId: run.runId, runModel: { modelId: "m", label: "M" } });
+    await t.mutation(api.botRuns.stopRun, { internalKey: KEY, ownerId: ALICE, runId: run.runId });
+    expect(await s.next()).toMatchObject({ admitted: true });
+  });
+
+  test("a start by hand or on a schedule isn't held up by one", async () => {
+    const s = await setup();
+    await s.end();
+    vi.advanceTimersByTime(1_000);
+    await write(s);
+    expect(await s.admit(s.b, "by hand")).toMatchObject({ admitted: true });
   });
 });
