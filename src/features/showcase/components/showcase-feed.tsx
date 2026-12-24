@@ -88,6 +88,7 @@ export const ShowcaseFeed = () => {
           {/* Filter toggle */}
           <button
             onClick={() => setShowFilters(!showFilters)}
+            aria-expanded={showFilters}
             className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
               showFilters || hasActiveFilters
                 ? "border-brand/40 text-brand bg-brand/5"
