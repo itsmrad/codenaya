@@ -239,12 +239,14 @@ export const PublishDialog = ({
               {TECH_STACK_OPTIONS.map((tag) => (
                 <Badge
                   key={tag}
+                  asChild
                   variant={techStack.includes(tag) ? "default" : "outline"}
                   className="cursor-pointer text-[11px] px-2 py-0.5"
-                  onClick={() => toggleTag(techStack, setTechStack, tag)}
                 >
-                  {tag}
-                  {techStack.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  <button type="button" aria-pressed={techStack.includes(tag)} onClick={() => toggleTag(techStack, setTechStack, tag)}>
+                    {tag}
+                    {techStack.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  </button>
                 </Badge>
               ))}
             </div>
@@ -256,12 +258,14 @@ export const PublishDialog = ({
               {DESIGN_STYLE_OPTIONS.map((tag) => (
                 <Badge
                   key={tag}
+                  asChild
                   variant={designStyle.includes(tag) ? "default" : "outline"}
                   className="cursor-pointer text-[11px] px-2 py-0.5"
-                  onClick={() => toggleTag(designStyle, setDesignStyle, tag)}
                 >
-                  {tag}
-                  {designStyle.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  <button type="button" aria-pressed={designStyle.includes(tag)} onClick={() => toggleTag(designStyle, setDesignStyle, tag)}>
+                    {tag}
+                    {designStyle.includes(tag) && <XIcon className="size-2.5 ml-1" />}
+                  </button>
                 </Badge>
               ))}
             </div>
