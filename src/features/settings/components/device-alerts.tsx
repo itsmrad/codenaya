@@ -22,7 +22,7 @@ const DESCRIPTIONS: Record<AlertSupport, string> = {
 };
 
 const KINDS: { kind: AlertKind; label: string; description: string }[] = [
-  { kind: "needsYou", label: "Needs you", description: "The agent waits for your approval." },
+  { kind: "needsYou", label: "Needs you", description: "The agent waits for your approval or answer." },
   { kind: "finished", label: "Finished", description: "A run is done." },
   { kind: "failed", label: "Failed", description: "A run ended with an error." },
 ];
