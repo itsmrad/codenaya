@@ -108,7 +108,7 @@ test("changes nothing when the chat, the checkpoint or the request is not what t
   expect(await shown()).toHaveLength(4);
 });
 
-test("refuses another user, another chat and a bot's chat", async () => {
+test("refuses another user and another chat", async () => {
   const one = await run("one");
   const replace = { messageId: one.requestId, checkpointId: one.checkpointId, lastSeenId: one.messageId };
   await expect(send("again", { replace, ownerId: "user_stranger" })).rejects.toThrow("Unauthorized");
