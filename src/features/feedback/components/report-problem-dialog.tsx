@@ -108,6 +108,8 @@ const ReportForm = ({ isSending, onSendingChange, onDone }: ReportFormProps) => 
   const [error, setError] = useState<string | null>(null);
   // Kept so a retry after a rate limit does not upload the picture twice.
   const uploaded = useRef<{ file: File; storageId: string } | null>(null);
+  // One id per form, so a retry after a lost reply does not save a second report.
+  const requestId = useRef(crypto.randomUUID()).current;
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -162,7 +164,7 @@ const ReportForm = ({ isSending, onSendingChange, onDone }: ReportFormProps) => 
       const response = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, details, pictureId }),
+        body: JSON.stringify({ message, details, pictureId, requestId }),
       });
       if (!response.ok) {
         if (response.status !== 429) uploaded.current = null;

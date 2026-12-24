@@ -1,5 +1,5 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
@@ -10,7 +10,11 @@ import { validateInternalKey } from "./internalKey";
 import { getUnclaimedStorage } from "./projectCascade";
 import { feedbackDetailsValidator } from "./schema";
 import { MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/features/conversations/chat-images";
-import { MAX_REPORT_DETAIL_LENGTH, MAX_REPORT_MESSAGE_LENGTH } from "../src/features/feedback/report";
+import {
+  MAX_REPORT_DETAIL_LENGTH,
+  MAX_REPORT_MESSAGE_LENGTH,
+  MAX_REPORT_REQUEST_ID_LENGTH,
+} from "../src/features/feedback/report";
 
 /**
  * Problem reports sent from the user menu. Created only through /api/feedback,
@@ -47,17 +51,42 @@ export const create = mutation({
     message: v.string(),
     details: feedbackDetailsValidator,
     pictureId: v.optional(v.string()),
+    requestId: v.optional(v.string()),
   },
   returns: v.union(v.string(), v.null()),
-  handler: async (ctx, { internalKey, userId, message, details, pictureId }) => {
+  handler: async (ctx, { internalKey, userId, message, details, pictureId, requestId }) => {
     validateInternalKey(internalKey);
     await assertNotDeleted(ctx, userId);
     if (
       !message.trim() ||
       message.length > MAX_REPORT_MESSAGE_LENGTH ||
-      Object.values(details).some((value) => value.length > MAX_REPORT_DETAIL_LENGTH)
+      Object.values(details).some((value) => value.length > MAX_REPORT_DETAIL_LENGTH) ||
+      (requestId !== undefined && (requestId.length < 1 || requestId.length > MAX_REPORT_REQUEST_ID_LENGTH))
     ) {
       throw appError("INVALID_ARGUMENT", "The report is empty or too long");
+    }
+
+    // A retry after a lost reply: this form already saved a report.
+    if (requestId) {
+      const saved = await ctx.db
+        .query("feedbackReports")
+        .withIndex("by_userId_and_requestId", (q) => q.eq("userId", userId).eq("requestId", requestId))
+        .first();
+      if (saved) {
+        if (pictureId !== undefined) {
+          const spare = ctx.db.system.normalizeId("_storage", pictureId);
+          if (spare && spare !== saved.pictureId) {
+            try {
+              await getUnclaimedStorage(ctx, spare);
+              await ctx.storage.delete(spare);
+            } catch (error) {
+              // Claimed or missing: leave it. Same error for both (#211).
+              if (!(error instanceof ConvexError) || error.data.code !== "NOT_FOUND") throw error;
+            }
+          }
+        }
+        return null;
+      }
     }
 
     let picture: Id<"_storage"> | undefined;
@@ -79,7 +108,13 @@ export const create = mutation({
       picture = id;
     }
 
-    await ctx.db.insert("feedbackReports", { userId, message, details, pictureId: picture });
+    await ctx.db.insert("feedbackReports", {
+      userId,
+      message,
+      details,
+      pictureId: picture,
+      ...(requestId ? { requestId } : {}),
+    });
     return null;
   },
 });

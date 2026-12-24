@@ -31,6 +31,17 @@ describe("POST /api/feedback", () => {
     expect(mutation).toHaveBeenCalledWith(expect.anything(), { internalKey: "key", userId: "user_1", ...report });
   });
 
+  test("forwards the form's request id", async () => {
+    const requestId = "11111111-1111-4111-8111-111111111111";
+    expect((await post({ ...report, requestId })).status).toBe(200);
+    expect(mutation).toHaveBeenCalledWith(expect.anything(), {
+      internalKey: "key",
+      userId: "user_1",
+      ...report,
+      requestId,
+    });
+  });
+
   test("refuses empty text and unknown details", async () => {
     expect((await post({ message: " ", details: {} })).status).toBe(400);
     expect((await post({ message: "x", details: { cookie: "a" } })).status).toBe(400);

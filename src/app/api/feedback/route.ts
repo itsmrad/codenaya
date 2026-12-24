@@ -5,6 +5,7 @@ import {
   DETAIL_KEYS,
   MAX_REPORT_DETAIL_LENGTH,
   MAX_REPORT_MESSAGE_LENGTH,
+  MAX_REPORT_REQUEST_ID_LENGTH,
 } from "@/features/feedback/report";
 import { convex } from "@/lib/convex-client";
 import { parseJsonBody } from "@/lib/parse-json-body";
@@ -16,6 +17,7 @@ const requestSchema = z.object({
   message: z.string().trim().min(1).max(MAX_REPORT_MESSAGE_LENGTH),
   details: z.partialRecord(z.enum(DETAIL_KEYS), z.string().max(MAX_REPORT_DETAIL_LENGTH)),
   pictureId: z.string().max(100).optional(),
+  requestId: z.string().min(1).max(MAX_REPORT_REQUEST_ID_LENGTH).optional(),
 });
 
 /** POST /api/feedback: a problem report from the user menu. */

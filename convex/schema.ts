@@ -1750,7 +1750,9 @@ export default defineSchema({
     message: v.string(),
     details: feedbackDetailsValidator,
     pictureId: v.optional(v.id("_storage")),
+    requestId: v.optional(v.string()),
   })
     .index("by_userId", ["userId"])
-    .index("by_pictureId", ["pictureId"]),
+    .index("by_pictureId", ["pictureId"])
+    .index("by_userId_and_requestId", ["userId", "requestId"]),
 });

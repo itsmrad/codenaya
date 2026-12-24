@@ -81,9 +81,31 @@ test("a removed detail is not sent", async () => {
   await press("Remove Browser");
   await press("Send report");
 
-  expect(sentReport()).toEqual({ message: "Blank preview", details: expect.not.objectContaining({ browser: expect.anything() }) });
+  expect(sentReport()).toEqual({
+    message: "Blank preview",
+    details: expect.not.objectContaining({ browser: expect.anything() }),
+    requestId: expect.any(String),
+  });
   expect(sentReport().details).toHaveProperty("page");
   expect(dialog()).toBeNull();
+});
+
+test("a retry after a lost reply reuses the same request id", async () => {
+  request.mockImplementation(async (url) => {
+    if (url === "/api/feedback") throw new Error("offline");
+    return Response.json({ storageId: "s1" });
+  });
+  await fillIn("Blank preview");
+  await press("Send report");
+  const first = sentReport().requestId;
+  expect(first).toEqual(expect.any(String));
+
+  request.mockImplementation(async () => Response.json({ ok: true }));
+  await press("Send report");
+  const ids = request.mock.calls
+    .filter(([url]) => url === "/api/feedback")
+    .map(([, init]) => JSON.parse(init.body as string).requestId);
+  expect(ids).toEqual([first, first]);
 });
 
 test("closing hands focus back to the user menu", async () => {

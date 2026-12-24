@@ -33,7 +33,10 @@ function setup() {
       await ctx.db.patch(storageId as unknown as Id<"chatImages">, { contentType } as never);
       return storageId;
     });
-  const send = (userId: string, extra: { message?: string; pictureId?: string; internalKey?: string } = {}) =>
+  const send = (
+    userId: string,
+    extra: { message?: string; pictureId?: string; requestId?: string; internalKey?: string } = {},
+  ) =>
     t.mutation(api.feedback.create, {
       internalKey: INTERNAL_KEY,
       userId,
@@ -66,6 +69,30 @@ describe("feedback.create", () => {
     await expect(send(ALICE, { pictureId, message: "Another problem" })).rejects.toThrow("Upload not found");
     expect(await reports()).toHaveLength(1);
     expect(await stored(pictureId)).toBe(true);
+  });
+
+  test("a text-only retry with the same request id does not save a second report", async () => {
+    const { send, reports } = setup();
+    const requestId = "11111111-1111-4111-8111-111111111111";
+
+    await send(ALICE, { requestId });
+    expect(await send(ALICE, { requestId })).toBeNull();
+    expect(await reports()).toHaveLength(1);
+    await send(ALICE, { requestId: "22222222-2222-4222-8222-222222222222" });
+    expect(await reports()).toHaveLength(2);
+  });
+
+  test("a pictured retry with a new upload keeps one report and drops the spare", async () => {
+    const { send, reports, upload, stored } = setup();
+    const requestId = "11111111-1111-4111-8111-111111111111";
+    const pictureId = await upload("image/png");
+    const spare = await upload("image/png");
+
+    await send(ALICE, { requestId, pictureId });
+    expect(await send(ALICE, { requestId, pictureId: spare })).toBeNull();
+    expect(await reports()).toMatchObject([{ userId: ALICE, pictureId, requestId }]);
+    expect(await stored(pictureId)).toBe(true);
+    expect(await stored(spare)).toBe(false);
   });
 
   test("deletes an upload that is not an allowed picture", async () => {

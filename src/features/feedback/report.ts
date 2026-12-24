@@ -5,6 +5,7 @@
 
 export const MAX_REPORT_MESSAGE_LENGTH = 4000;
 export const MAX_REPORT_DETAIL_LENGTH = 500;
+export const MAX_REPORT_REQUEST_ID_LENGTH = 64;
 
 /** The only technical details a report can carry, in display order. */
 export const DETAIL_LABELS = {
