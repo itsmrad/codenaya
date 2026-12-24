@@ -230,6 +230,18 @@ describe("suggestion requests", () => {
     expect(view.state.field(suggestionState)).toBeNull();
   });
 
+  it("puts the cursor right after an accepted suggestion with CRLF line ends", async () => {
+    const view = openEditor("");
+    mockedFetcher.mockImplementation(async () => " = 1;\r\nlet y;");
+    typeAtEnd(view, "x");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+
+    const tab = view.state.facet(keymap).flat().find((binding) => binding.key === "Tab");
+    expect(tab?.run?.(view as never)).toBe(true);
+    expect(view.state.doc.toString()).toBe("x = 1;\nlet y;");
+    expect(view.state.selection.main.head).toBe(13);
+  });
+
   it.each([
     ["typing", (view: FakeView) => typeAtEnd(view, "y")],
     ["a cursor move", (view: FakeView) => view.dispatch({ selection: { anchor: 0 } })],
