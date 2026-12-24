@@ -24,7 +24,7 @@ import {
   DISPATCH_FAILED_ERROR,
   dispatchProcessMessageOrFail,
 } from "@/lib/message-processor";
-import { detectCredential } from "@/features/integrations/credential-guard";
+import { detectCredential, FIRST_PROMPT_KEY_REFUSAL } from "@/features/integrations/credential-guard";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
 import { promptFramework, STARTERS } from "@/features/conversations/inngest/starter-only";
 import { readTemplateSource } from "@/features/templates/server/template-source";
@@ -83,8 +83,7 @@ export async function POST(request: Request) {
   if (detectCredential(prompt).detected) {
     return NextResponse.json(
       {
-        error:
-          "Credentials cannot be sent in a project prompt. Create the project first, then use Integrations.",
+        error: FIRST_PROMPT_KEY_REFUSAL,
         code: "credential_detected",
       },
       { status: 422 },
