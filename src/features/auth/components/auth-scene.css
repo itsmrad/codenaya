@@ -1,0 +1,196 @@
+/* The auth pages: the landing page's land seen closer, two pixels a dot, with the sun coming up from behind
+   the card. Unlayered, so it wins over utility classes and over Clerk's own layer. */
+.auth {
+  /* The page's side padding (the navbar's), the card's width; the plate's size, its sun and its ridge, in dots. */
+  --pad: 3.61vw;
+  --card-w: 400px;
+  --dot: 2px;
+  --pw: 1440; --ph: 900; --sun: 1100; --ridge: 386;
+  /* How far the ridge stands above the card's foot, and the sun's centre from the card's left edge. */
+  --rise: 76px;
+  --peek: -34px;
+  --shade: #14603f;
+  --grass: url("/landing/d1440-day-feet.webp");
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--card-w);
+  column-gap: 200px;
+  align-items: start;
+  min-height: 100svh;
+  padding: clamp(104px, 15svh, 176px) var(--pad) clamp(76px, 12svh, 132px);
+  background: #3f9aee;
+}
+.dark .auth {
+  --shade: #0c2c38;
+  --grass: url("/landing/d1440-night-feet.webp");
+  background: #0f1b3a;
+}
+
+/* ---- The land ---- */
+
+.auth-stand {
+  position: relative;
+  align-self: end;
+  width: var(--card-w);
+}
+.auth-stand picture[data-hour="night"],
+.dark .auth-stand picture[data-hour="day"] {
+  display: none;
+}
+.dark .auth-stand picture[data-hour="night"] {
+  display: inline;
+}
+.auth-stand img {
+  position: absolute;
+  z-index: -2;
+  bottom: calc(var(--rise) - (var(--ph) - var(--ridge)) * var(--dot));
+  left: calc(var(--peek) - var(--sun) * var(--dot));
+  width: calc(var(--pw) * var(--dot));
+  max-width: none;
+  height: auto;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+/* The card's shadow falls down the hill as the cypresses' do, in the drawing's dots. */
+.auth-stand::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(100% - 14px);
+  left: 0;
+  width: 100%;
+  height: 104px;
+  transform: skewX(38deg);
+  transform-origin: top;
+  background: var(--shade);
+  -webkit-mask: conic-gradient(#000 25%, transparent 0 50%, #000 0 75%, transparent 0) 0 0 / 4px 4px;
+  mask: conic-gradient(#000 25%, transparent 0 50%, #000 0 75%, transparent 0) 0 0 / 4px 4px;
+}
+/* The hero's own strip of grass, before the card's foot. */
+.auth-stand::after {
+  content: "";
+  position: absolute;
+  bottom: -28px;
+  left: -60px;
+  right: -60px;
+  height: 56px;
+  background: var(--grass) calc(-640px * 2) calc(-722px * 2) / calc(var(--pw) * 2px) auto no-repeat;
+  image-rendering: pixelated;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 70px calc(100% - 70px), transparent);
+  mask: linear-gradient(90deg, transparent, #000 70px calc(100% - 70px), transparent);
+  pointer-events: none;
+}
+
+/* ---- The words ---- */
+
+.auth-words {
+  container-type: inline-size;
+}
+.auth-words h1 {
+  --size: 11.6cqw;
+  font-size: min(var(--size), 15svh, 132px);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  word-spacing: 0.05em;
+  margin-left: -0.04em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.auth-words h1[data-long="1"] {
+  --size: 9.4cqw;
+}
+.auth-words h1[data-long="2"] {
+  --size: 7.2cqw;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+}
+.auth-words p {
+  max-width: 26em;
+  margin-top: 1.1em;
+  font-size: clamp(17px, 1.4vw, 24px);
+  line-height: 1.4;
+  font-weight: 500;
+  text-wrap: pretty;
+}
+/* A saved prompt can only be read in the browser: our own line stays out of its way until then. */
+.auth-words [data-server][data-pending] {
+  visibility: hidden;
+}
+
+/* ---- The card ---- */
+
+.auth-wait {
+  display: grid;
+  align-content: center;
+  gap: 16px;
+  height: 456px;
+  padding: 40px 36px 72px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.auth-wait i {
+  height: 46px;
+  border-radius: 9px;
+  background: var(--secondary);
+}
+
+@media (max-width: 1180px) {
+  .auth {
+    --pad: 3.5vw;
+    --pw: 1024; --ph: 768; --sun: 808; --ridge: 310;
+    column-gap: 150px;
+  }
+}
+@media (max-width: 900px) {
+  .auth {
+    grid-template: auto 1fr / minmax(0, 1fr);
+    row-gap: 48px;
+    --peek: 436px;
+  }
+}
+@media (max-width: 700px) {
+  .auth {
+    --pad: 12px;
+    --card-w: 100%;
+    --dot: 1px;
+    --pw: 780; --ph: 1688;
+    grid-template-rows: minmax(clamp(120px, 23svh, 230px), auto) auto;
+    row-gap: 0;
+    padding-top: 74px;
+    padding-bottom: 60px;
+  }
+  .auth-stand {
+    align-self: start;
+  }
+  /* Here the ridge stands above the card's top, and half the sun over the screen's edge. */
+  .auth-stand img {
+    top: calc(-44px - 525px);
+    bottom: auto;
+    left: calc(100% - 543px);
+  }
+  .auth-words {
+    padding: 0 6px;
+  }
+  .auth-words h1 {
+    --size: 38px;
+    line-height: 1.02;
+  }
+  .auth-words h1[data-long="1"] {
+    --size: 31px;
+  }
+  .auth-words h1[data-long="2"] {
+    --size: 23px;
+  }
+  .auth-words p {
+    margin-top: 8px;
+    font-size: 16px;
+  }
+}
+@media (min-width: 2400px) {
+  .auth {
+    --dot: 3px;
+  }
+}
