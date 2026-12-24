@@ -475,6 +475,52 @@ describe("a crash never starts a second build", () => {
     expect(made(CREATE)).toHaveLength(1);
     expect(made(START)).toHaveLength(1);
   });
+
+  const EMPTY: [string, () => Response][] = [
+    ["an empty body", () => new Response(null, { status: 200, headers: { "Content-Length": "0" } })],
+    ["{}", () => answer(200, {})],
+  ];
+  it.each(EMPTY)("and asking again keeps the running build when its status is a 200 with %s", async (_what, empty) => {
+    const ids = await failedWhileBuilding();
+    let isFirst = true;
+    intercept = (route) => {
+      if (!route.endsWith("/status") || !isFirst) return;
+      isFirst = false;
+      return empty();
+    };
+    await press();
+    await runJob();
+    await isBuiltOnce();
+    expect((await rowOf(alices))!.template).toMatchObject(ids);
+    expect(made(START)).toHaveLength(1);
+  });
+
+  it.each(EMPTY)("and a build is still started when its status was a 200 with %s", async (_what, empty) => {
+    await press();
+    let isFirst = true;
+    intercept = (route) => {
+      if (!route.endsWith("/status") || !isFirst) return;
+      isFirst = false;
+      return empty();
+    };
+    await runJob();
+    expect(isFirst).toBe(false);
+    await isBuiltOnce();
+    expect(made(START)).toHaveLength(1);
+  });
+
+  it.each(EMPTY)("and a 200 with %s doesn't mean that its name is free", async (_what, empty) => {
+    const ids = await failedWhileBuilding();
+    intercept = (route, key) => {
+      if (route.endsWith("/status")) return refusal(403, key);
+      if (route.startsWith("GET /templates/aliases/")) return empty();
+    };
+    await press();
+    await runJob();
+    expect(await shown()).toEqual(failed("provider_unreachable"));
+    expect((await rowOf(alices))!.templateBuild).toMatchObject(ids);
+    expect(made(CREATE)).toHaveLength(1);
+  });
 });
 
 describe("a template that isn't ours", () => {

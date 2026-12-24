@@ -2,10 +2,15 @@ import { ApiClient, ConnectionConfig, type ConnectionOpts, SandboxNotFoundError 
 
 import { TEMPLATE_RESOURCES, e2bTemplate } from "../template-recipe";
 import type { Call } from "./e2b";
-import { SandboxNotFoundError, type TemplateBuilder } from "./types";
+import { SandboxNotFoundError, SandboxUnreachableError, type TemplateBuilder } from "./types";
 
 /** For one request; the SDK's own template calls have no limit. */
 const REQUEST_TIMEOUT_MS = 30_000;
+
+const BUILD_STATUSES = ["waiting", "building", "ready", "error"];
+
+/** For a 200 without what we asked for, which says nothing about the template. */
+const noAnswer = () => new SandboxUnreachableError("E2B's answer is incomplete");
 
 /**
  * Builds our template with a user's key. The requests are those of the SDK's
@@ -14,17 +19,17 @@ const REQUEST_TIMEOUT_MS = 30_000;
  * Only ids and a status leave this file, never E2B's build logs or its reasons for a failure.
  */
 export const templateBuilder = (connection: ConnectionOpts, call: Call): TemplateBuilder => {
-  /** The data of a response, or null for E2B's own "not found". `call` types any other failure, by its status. */
+  /** The data of a response, undefined when it is empty, or null for E2B's own "not found". `call` types any other failure, by its status. */
   const request = <T>(
     send: (api: ApiClient["api"], signal: AbortSignal | undefined) => Promise<{ data?: T; error?: unknown }>,
     notFound = [404],
-  ): Promise<T | null> =>
+  ): Promise<T | undefined | null> =>
     call(async () => {
       const config = new ConnectionConfig({ ...connection, requestTimeoutMs: REQUEST_TIMEOUT_MS });
       const { data, error } = await send(new ApiClient(config).api, config.getSignal());
       // Without a code of E2B's own the answer can be a proxy's, which says nothing about the template.
       if (notFound.includes((error as { code?: number } | undefined)?.code ?? 0)) throw new E2bNotFoundError("Template not found");
-      return data!;
+      return data;
     }, "sandbox").catch((error: unknown) => {
       if (error instanceof SandboxNotFoundError) return null;
       throw error;
@@ -33,7 +38,8 @@ export const templateBuilder = (connection: ConnectionOpts, call: Call): Templat
   return {
     find: async (name) => {
       const found = await request((api, signal) => api.GET("/templates/aliases/{alias}", { params: { path: { alias: name } }, signal }));
-      if (!found) return null;
+      if (found === null) return null;
+      if (!found?.templateID) throw noAnswer();
       const { templateID } = found;
       const template = await request((api, signal) => api.GET("/templates/{templateID}", { params: { path: { templateID } }, signal }));
       const newest = template?.builds.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -55,7 +61,9 @@ export const templateBuilder = (connection: ConnectionOpts, call: Call): Templat
         // E2B answers 400 for a build it doesn't have.
         [400, 404],
       );
-      return build?.status ?? "missing";
+      if (build === null) return "missing";
+      if (!build || !BUILD_STATUSES.includes(build.status)) throw noAnswer();
+      return build.status;
     },
   };
 };
