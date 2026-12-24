@@ -29,7 +29,8 @@ class FakeXhr {
 const setup = (ancestorOrigins = [IDE]) => {
   const listeners: [string, (event: unknown) => void][] = [];
   const emit = (type: string, event: unknown) => listeners.filter(([one]) => one === type).forEach(([, listener]) => listener(event));
-  const native = { log: vi.fn(() => "native"), info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+  const log = vi.fn((...args: unknown[]): unknown => (args.length ? "native" : undefined));
+  const native = { log, info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const fetched = vi.fn(function (this: unknown, ...args: unknown[]): Promise<unknown> {
     void args;
     return Promise.resolve({ status: 200 });
@@ -124,7 +125,7 @@ describe("when it reports", () => {
 describe("the console", () => {
   const written = (...args: unknown[]) => {
     const { win, command, texts } = setup();
-    win.console.log(...(args as []));
+    win.console.log(...args);
     command("inspect:on");
     return texts()[0];
   };
@@ -132,7 +133,7 @@ describe("the console", () => {
   it("passes every call on unchanged, with its own result", () => {
     const { win, native } = setup();
     const value = { a: 1 };
-    expect(win.console.log(...(["x", value] as unknown as []))).toBe("native");
+    expect(win.console.log("x", value)).toBe("native");
     expect(native.log).toHaveBeenCalledExactlyOnceWith("x", value);
     expect(native.log.mock.contexts[0]).toBe(win.console);
     win.console.error("bad", value);
@@ -157,7 +158,7 @@ describe("the console", () => {
 
   it("writes values as a console would", () => {
     class User { name = "Ada"; }
-    expect(written("hi", 1, true, null, undefined, 10n, Symbol("s"))).toBe("hi 1 true null undefined 10 Symbol(s)");
+    expect(written("hi", 1, true, null, undefined, BigInt(10), Symbol("s"))).toBe("hi 1 true null undefined 10 Symbol(s)");
     expect(written({ a: "x", b: [1, { c: 2 }] }, new User())).toBe('{a: "x", b: [1, {c: 2}]} User {name: "Ada"}');
     expect(written(new Map([[1, 2]]), new Date(NaN), () => 1)).toBe("Map(1) Invalid Date [function]");
     expect(written("%cVite%c %s took %d ms", "color:red", "", "build", 12, "extra")).toBe("Vite build took 12 ms extra");
@@ -185,7 +186,7 @@ describe("the console", () => {
   it("doesn't loop when reading a value logs again", () => {
     const { win, command, texts, native } = setup();
     const noisy = new Proxy({}, { ownKeys: () => { win.console.log(); return []; } });
-    win.console.log(...([noisy] as unknown as []));
+    win.console.log(noisy);
     command("inspect:on");
     expect(texts()).toHaveLength(1);
     expect(native.log).toHaveBeenCalledTimes(2);

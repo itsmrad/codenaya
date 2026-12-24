@@ -180,7 +180,7 @@ export function installPreviewInspector(
     }
   };
   (["log", "info", "warn", "error", "debug"] as const).forEach((level) => {
-    const original = win.console[level];
+    const original: (...args: unknown[]) => void = win.console[level];
     if (typeof original !== "function") return;
     win.console[level] = function (this: unknown, ...args: unknown[]) {
       note(level, args);
