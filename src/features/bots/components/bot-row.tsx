@@ -33,7 +33,8 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   const updateBot = useUpdateBot();
   const off = useBotsOff();
   const [press] = useState(() => createRunPress(bot._id));
-  const [starting, setStarting] = useState(false);
+  const [pressTry] = useState(() => createRunPress(bot._id, undefined, true));
+  const [starting, setStarting] = useState<"run" | "trial" | null>(null);
   // Kept with the bot's version, so editing or switching the bot clears it.
   const [refusal, setRefusal] = useState<{ reason: string; version: number } | null>(null);
   const reason = !off && refusal?.version === bot.updatedAt ? refusal.reason : null;
@@ -45,14 +46,17 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   const deleted = useRef(false);
   const autoDisabled = !bot.enabled && bot.consecutiveFailures >= FAILURES_TO_DISABLE;
 
-  const run = async () => {
+  const run = async (kind: "run" | "trial") => {
     if (off || starting) return;
-    setStarting(true);
+    setStarting(kind);
     setRefusal(null);
     const { lastRun } = bot;
-    const why = await press(lastRun?.status === "running" ? undefined : lastRun?.runId);
+    const why = await (kind === "run" ? press : pressTry)(lastRun?.status === "running" ? undefined : lastRun?.runId);
     if (why) setRefusal({ reason: why, version: bot.updatedAt });
-    setStarting(false);
+    else if (kind === "trial") {
+      toast.success(`Trying ${bot.name}. It only reads files. Open the chat of this run to see what it would do.`);
+    }
+    setStarting(null);
   };
 
   const setEnabled = async (enabled: boolean) => {
@@ -127,19 +131,32 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
           <Switch checked={bot.enabled} onCheckedChange={(on) => void setEnabled(on)} aria-label={`${bot.name} enabled`} />
           {bot.enabled ? "On" : "Off"}
         </label>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void run("trial")}
+            aria-disabled={off || starting !== null}
+            aria-describedby={off ? BOTS_OFF_ID : undefined}
+            aria-label={`Try ${bot.name} without changing anything`}
+            title="Runs once and only reads files. Uses credits like any run."
+            className="aria-disabled:opacity-50"
+          >
+            {starting === "trial" && <Spinner />}
+            Try
+          </Button>
           <Button
             ref={runButton}
             variant="outline"
             size="sm"
-            onClick={() => void run()}
+            onClick={() => void run("run")}
             // Not `disabled`: that would drop keyboard focus off the button.
-            aria-disabled={off || starting}
+            aria-disabled={off || starting !== null}
             aria-describedby={off ? BOTS_OFF_ID : undefined}
             aria-label={reason ? `Try again: ${bot.name}` : `Run ${bot.name}`}
             className="min-w-28 aria-disabled:opacity-50"
           >
-            {starting ? <Spinner /> : <PlayIcon aria-hidden="true" />}
+            {starting === "run" ? <Spinner /> : <PlayIcon aria-hidden="true" />}
             {reason ? "Try again" : "Run"}
           </Button>
           <BotNotes bot={bot} />

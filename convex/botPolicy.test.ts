@@ -70,6 +70,35 @@ describe("getForRun", () => {
     expect((await memoryOf({ toolNames: ["saveNotes"] })).memory).toMatchObject({ notes: "" });
   });
 
+  test("a trial only gets the picked tools that read, and can't save or hand on by itself", async () => {
+    const { t, read, botId, messageId, projectId } = await seed({
+      bot: { toolNames: ["readFiles", "editFile", "deleteFiles", "saveNotes"], notes: "Seen a.ts" },
+      run: { trial: true },
+    });
+    await t.run(async (ctx) => {
+      const userConnectionId = await ctx.db.insert("userConnections", {
+        userId: ALICE, providerId: "p", label: "L", authMode: "none", serverUrl: "https://example.com", status: "active",
+        credentialRef: "r", kekProvider: "local", kekKeyId: "k", wrappedDek: "d", ciphertext: "c", iv: "i", authTag: "a",
+        scopes: [], createdAt: 1, updatedAt: 1,
+      });
+      const connectionId = await ctx.db.insert("projectConnections", {
+        projectId, userConnectionId, ownerId: ALICE, enabled: true, readOnly: true, providerScope: {}, writeApproved: false,
+        createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.patch("bots", botId, { handoffBotIds: [botId], connectionIds: [connectionId] });
+    });
+    expect(await read()).toEqual({
+      allowed: true,
+      policy: {
+        name: "Tidy", instructions: "Tidy up", toolNames: ["readFiles"], skillKeys: ["builtin:x"], connectionIds: [],
+        reservedCredits: 5, trial: true,
+      },
+    });
+    const call = { internalKey: KEY, messageId };
+    expect(await t.mutation(api.bots.saveNotes, { ...call, notes: "New" })).toContain("trial");
+    expect(await t.mutation(api.botHandoffs.request, { ...call, botId, brief: "Go on" })).toContain("isn't one of the bots");
+  });
+
   test("refuses when bots are off, the bot is off, or the message asks for a swarm", async () => {
     expect(await (await seed({ bot: { enabled: false } })).read()).toEqual({ allowed: false, reason: BOT_REFUSALS.bot_disabled });
     expect(await (await seed({ message: { mode: "swarm" } })).read()).toMatchObject({ allowed: false, reason: expect.any(String) });
