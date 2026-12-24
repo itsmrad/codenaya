@@ -246,3 +246,33 @@ test("two accounts of one service", async ({ app }) => {
   await page.getByRole("button", { name: "Deny apply_migration" }).click();
   await expect(page.getByText(/Supabase 2 wants to run/)).toHaveCount(0);
 });
+
+test("FAST pick", async ({ app }) => {
+  const { page, t } = app;
+  await app.file("page.tsx", "export default function Page() { return null }");
+  app.routes["/api/projects/security-scan"] = () => ({ findings: [] });
+  await page.route("**/api/storage/upload**", async (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers });
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/png" })));
+    return route.fulfill({ headers, json: { storageId } });
+  });
+  await app.open();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Title")).toBeVisible();
+  await app.look("publish");
+  // Before the key is pressed: listened for in the same moment, Chromium misses it now and then.
+  const chooser = page.waitForEvent("filechooser");
+  await dialog.getByLabel("Description").focus();
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator("input[type=file]")).toBeFocused();
+  await app.look("publish-upload-focus");
+  await page.keyboard.press("Space");
+  await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
+  await expect(dialog.getByText("Uploaded")).toBeVisible();
+  await dialog.getByLabel("Category").click();
+  await page.getByRole("option", { name: "Blog" }).click();
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(dialog.getByLabel("Category")).toHaveText("Blog");
+});
