@@ -44,7 +44,7 @@ const chat = vi.hoisted(() => {
     /** The finished replies that were the latest one at some point. */
     latest: new Set<string>(),
     /** What the last reply was given. */
-    reply: null as { onRetry: () => Promise<boolean>; onRerun?: () => void; onSuggestion: (line: string) => void } | null,
+    reply: null as { onRetry: () => Promise<boolean>; onRerun?: () => void; onDiagnose: () => void; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
@@ -1773,6 +1773,20 @@ describe("lead chats", () => {
     chat.conversations = [{ _id: "c1", title: "Chat", lead }];
     await render();
   };
+
+  it("diagnoses a stuck run without changing the mode of the project's other chats", async () => {
+    chat.messages = [history[0], { ...history[1], stuck: { reason: "repeated-calls" } }];
+    chat.conversations = [{ _id: "c1", title: "Chat", lead: {} }];
+    await render();
+    await act(async () => chat.reply!.onDiagnose());
+    expect(textarea().value).toContain("The last run got stuck");
+    expect(useChatStore.getState().chosenModes.p1).toBeUndefined();
+    // Any other chat goes to Ask / Plan, as its switch shows.
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    await render();
+    await act(async () => chat.reply!.onDiagnose());
+    expect(useChatStore.getState().chosenModes.p1).toBe("plan");
+  });
 
   it("offers a new one in an empty chat, but not in a lead chat or before the project has files", async () => {
     await empty();

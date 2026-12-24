@@ -865,7 +865,8 @@ export const ConversationSidebar = ({
             setMode("build");
             return (await sendMessage(build)) === "sent";
           }}
-          onPlanMode={() => setMode("plan")}
+          // A lead chat always plans, and shows no switch for the mode the other chats use.
+          onPlanMode={() => !isLead && setMode("plan")}
         />
         {botChat ? (
           <BotChatNote onLeave={leaveBotChat}>{runRow}</BotChatNote>
