@@ -133,6 +133,8 @@ export const PublishDialog = ({
         acknowledgeSecretFindings,
       });
       toast.success("Published to showcase!");
+      // The entry owns the upload now; sending its id again is refused.
+      setPreviewImageId(null);
       onOpenChange(false);
     } catch (err: unknown) {
       // Too large for the server-side secret scan: the owner can still publish after confirming.
@@ -279,7 +281,7 @@ export const PublishDialog = ({
           <Button
             onClick={handleSubmit}
             disabled={
-              submitting || gate.checking || hasNoFiles || !title.trim() || !category
+              submitting || uploading || gate.checking || hasNoFiles || !title.trim() || !category
             }
           >
             {submitLabel}
