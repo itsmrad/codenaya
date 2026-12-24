@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
+import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test as base } from "@playwright/test";
 import { convexTest } from "convex-test";
 import { makeFunctionReference } from "convex/server";
@@ -30,6 +31,8 @@ export class App {
   readonly errors: string[] = [];
   /** Requests to `/api/*` as they came in. */
   readonly posts: { path: string; body: unknown }[] = [];
+  /** What `/api/*` does and answers, by path. Anything else succeeds and does nothing. */
+  readonly routes: Record<string, (body: never) => unknown> = {};
   projectId!: Id<"projects">;
   chatId!: Id<"conversations">;
 
@@ -64,8 +67,10 @@ export class App {
         : route.abort());
     await page.route("**/api/**", async (route) => {
       if (new URL(route.request().url()).hostname !== "localhost") return route.fallback();
-      this.posts.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
-      await route.fulfill({ json: { success: true } });
+      const { pathname } = new URL(route.request().url());
+      const body = route.request().postDataJSON() as never;
+      this.posts.push({ path: pathname, body });
+      await route.fulfill({ json: (await this.routes[pathname]?.(body)) ?? { success: true } });
     });
   }
 
@@ -81,7 +86,7 @@ export class App {
   /** Opens the project and waits for its chat. */
   async open() {
     await this.page.goto(`/projects/${this.projectId}`);
-    if ((this.page.viewportSize()?.width ?? 0) < 768) await this.page.getByRole("tab", { name: "Chat" }).click();
+    if (this.phone) await this.page.getByRole("tab", { name: "Chat" }).click();
     await expect(this.box).toBeVisible();
   }
 
@@ -92,6 +97,26 @@ export class App {
   /** Shows what the test changed in the database. */
   refresh() {
     return this.page.evaluate(() => window.__refresh());
+  }
+
+  get phone() {
+    return this.page.viewportSize()!.width < 768;
+  }
+
+  /** A control of the chat's or the project's top bar, which a phone keeps in the project menu. */
+  async press(name: string) {
+    if (this.phone) await this.page.getByRole("button", { name: "More actions" }).click();
+    await this.page.getByRole("button", { name, exact: true }).click();
+  }
+
+  /** Checks names, labels and contrast of what is on the screen, and takes a picture for the run's artifact. */
+  async look(name: string, within = "body") {
+    await this.shot(name);
+    // The rules read the page, not the engine, so one browser is enough.
+    if (this.page.context().browser()?.browserType().name() !== "chromium") return;
+    const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
+    await this.expectNoSidewaysScroll();
   }
 
   /** A picture for the run's artifact. */

@@ -1,4 +1,9 @@
-import { expect, test } from "./harness";
+import path from "node:path";
+
+import { api } from "../convex/_generated/api";
+import { ALICE, expect, KEY, test } from "./harness";
+
+const MODEL = { modelId: "gpt-5.6-luna", label: "GPT-5.6 Luna" };
 
 const README = "# Bakery\n\nRun it:\n\n```sh\nnpm install\nnpm run dev\n```\n\nThat is all.";
 const CHART = {
@@ -14,6 +19,264 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
   await app.open();
   await expect(app.page.getByText("Friday is the best day.")).toBeVisible();
   await expect(app.page.locator("figure").getByText("Visits per day")).toBeVisible();
-  await app.expectNoSidewaysScroll();
-  await app.shot("chat");
+  await app.look("chat");
+});
+
+test("the question card takes an answer", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Build the order form");
+  const messageId = await app.message("assistant", "", { status: "processing", runModel: MODEL });
+  const ask = (invocationId: string, asked: object) =>
+    app.t.mutation(api.runQuestions.create, { internalKey: KEY, messageId, invocationId, options: [], expiresAt: Date.now() + 600_000, question: "?", ...asked });
+  await ask("q1", {
+    question: "Where should the orders of the bakery go, and who gets told about a new one?",
+    detail: "The form needs a place to keep them.\nBoth ways work with what you have.",
+    options: [{ id: "a", label: "Keep them in the database and send an email to the owner for each new one" }, { id: "b", label: "Only an email" }],
+    allowText: true,
+  });
+  await app.open();
+  await expect(page.getByRole("button", { name: "Only an email" })).toBeVisible();
+  await app.look("question");
+  await page.getByRole("textbox", { name: "Your answer" }).fill("By phone");
+  await page.getByRole("button", { name: "Send answer" }).click();
+  await expect(page.getByRole("button", { name: "Only an email" })).toHaveCount(0);
+  await ask("q2", { question: "The form needs a key from your email service.", envVarName: "RESEND_API_KEY" });
+  await app.refresh();
+  await expect(page.getByRole("button", { name: "Not now" })).toBeVisible();
+  await app.look("question-key");
+});
+
+test("a goal with its limits", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Hello");
+  await app.message("assistant", "Hello, what do we build?");
+  await app.open();
+  const button = page.getByRole("button", { name: "Work until a goal is reached" });
+  await button.click();
+  await expect(page.getByLabel("Goal", { exact: true })).toBeFocused();
+  await app.look("goal-dialog");
+  await page.getByLabel("Most credits, all rounds together").fill("0");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByText("Write what should be true when the work is done.")).toBeVisible();
+  await app.look("goal-errors");
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  const goalId = await app.t.run((ctx) => ctx.db.insert("chatGoals", {
+    projectId: app.projectId, conversationId: app.chatId, ownerId: ALICE, text: "Every page works on a phone, the build has no errors, and the opening hours are right",
+    maxRounds: 5, maxCredits: 40, status: "active", round: 2, creditsUsed: 11.5, idleRounds: 0, updatedAt: Date.now(),
+  }));
+  await app.refresh();
+  await expect(page.getByRole("region", { name: "Goal" })).toBeVisible();
+  await app.look("goal-row");
+  await page.getByRole("button", { name: "Stop goal" }).click();
+  await expect(page.getByText("Goal stopped.")).toBeVisible();
+  expect((await app.t.run((ctx) => ctx.db.get("chatGoals", goalId)))?.status).toBe("stopped");
+  await app.look("goal-stopped");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(app.box).toBeFocused();
+});
+
+test("a lead chat, its limits and the way back", async ({ app }) => {
+  const { page } = app;
+  await app.file("App.tsx", "export {}");
+  await app.open();
+  await app.look("chat-empty");
+  const start = page.getByRole("button", { name: /lead chat/i }).first();
+  await start.click();
+  await app.look("lead-dialog");
+  await page.keyboard.press("Escape");
+  await expect(start).toBeFocused();
+  await start.click();
+  await page.getByRole("button", { name: "Create" }).click();
+  const list = page.getByRole("region", { name: "Chats of this lead" });
+  await expect(list).toBeVisible();
+  const lead = await app.t.run(async (ctx) => (await ctx.db.query("conversations").collect()).find((chat) => chat.lead)!);
+  await app.t.run((ctx) => ctx.db.patch("conversations", lead._id, { title: "Plan the whole bakery website with orders and a blog" }));
+  const messageId = await app.message("assistant", "", { conversationId: lead._id, status: "processing", runModel: MODEL });
+  for (const title of ["Order form with a basket and a thank-you page", "Blog"]) {
+    await app.t.mutation(api.leadChats.startChat, { internalKey: KEY, messageId, title, task: "Build it" });
+  }
+  await app.refresh();
+  await app.look("lead-list");
+  await list.getByRole("button", { name: "Change limits" }).click();
+  await page.getByLabel("Most chats it may start").fill("1");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("It started 2 already.")).toBeVisible();
+  await app.look("lead-limits");
+  await page.keyboard.press("Escape");
+  await expect(list.getByRole("button", { name: "Change limits" })).toBeFocused();
+  await list.getByRole("button", { name: /Order form/ }).click();
+  const back = page.getByRole("button", { name: /Started by the lead chat/ });
+  await expect(back).toBeVisible();
+  await app.look("lead-back");
+  await back.click();
+  await expect(list).toBeVisible();
+});
+
+test("find in the chat, typed right after the shortcut", async ({ app, browserName }) => {
+  const { page } = app;
+  for (let i = 0; i < 20; i++) {
+    await app.message("user", `Request ${i} about the bread`);
+    await app.message("assistant", `Answer ${i}. ${"More words about it. ".repeat(20)}`);
+  }
+  await app.open();
+  await app.box.click();
+  // Playwright's Safari says it is on a Mac.
+  await page.keyboard.press(browserName === "webkit" ? "Meta+f" : "Control+f");
+  await page.keyboard.type("bread");
+  const field = page.getByRole("textbox", { name: "Find in this chat" });
+  await expect(field).toHaveValue("bread");
+  await expect(app.box).toHaveValue("");
+  await expect(page.getByText(/ of 20$/)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await app.look("find");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(app.box).toBeFocused();
+  await app.look("find-closed");
+});
+
+test("run an earlier request again, and Continue", async ({ app }) => {
+  const { page } = app;
+  await app.file("Footer.tsx", "old");
+  await app.message("user", "Change the footer");
+  const reply = await app.message("assistant", "Done.");
+  await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId: reply, label: "Change the footer" });
+  await app.t.run(async (ctx) => {
+    const file = (await ctx.db.query("files").first())!;
+    const content = (await ctx.db.query("fileContents").first())!;
+    await ctx.db.patch("fileContents", content._id, { content: "new" });
+    await ctx.db.patch("files", file._id, { updatedAt: Date.now() });
+  });
+  await app.message("user", "Now the header");
+  await app.message("assistant", "I changed the header.", {
+    status: "cancelled",
+    steps: [{ id: "s", kind: "tool", tool: "updateFile", targets: ["Header.tsx"], status: "done", startedAt: Date.now() - 5_000, endedAt: Date.now() }],
+  });
+  await app.open();
+  await expect(page.getByRole("group", { name: "How this run ended" })).toBeVisible();
+  await app.look("ending");
+  const edit = page.getByRole("button", { name: "Edit and run again" }).first();
+  await edit.click();
+  await expect(page.getByRole("dialog")).toContainText("Changed back (1)");
+  await app.look("rerun");
+  await page.keyboard.press("Escape");
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await page.getByRole("textbox", { name: "Your request" }).fill("Change the footer again");
+  await page.getByRole("button", { name: "Run again", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(app.posts.find(({ path }) => path === "/api/messages")?.body).toMatchObject({ message: "Change the footer again", replace: {} });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect.poll(() => app.posts.filter(({ path }) => path === "/api/messages").length).toBe(2);
+});
+
+test("quote a part of an answer", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "What next?");
+  await app.message("assistant", "Add the opening hours first.");
+  await app.open();
+  await page.getByText("Add the opening hours first.").click({ clickCount: 3 });
+  const quote = page.getByRole("button", { name: "Quote" });
+  await expect(quote).toBeVisible();
+  await app.look("quote");
+  await quote.click();
+  await expect(app.box).toHaveValue("> Add the opening hours first.\n");
+  await expect(app.box).toBeFocused();
+  await page.keyboard.type("Yes");
+  await expect(app.box).toHaveValue("> Add the opening hours first.\nYes");
+});
+
+test("attach a picture and a file", async ({ app }) => {
+  const { page } = app;
+  await app.message("user", "Hello", { images: [await app.t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "image/png" })))] });
+  await app.message("assistant", "Hello");
+  await app.open();
+  await page.getByLabel("Message attachments").setInputFiles([
+    path.join(__dirname, "../public/og.png"),
+    { name: "README-with-a-rather-long-name-for-a-small-screen.md", mimeType: "text/markdown", buffer: Buffer.from(README) },
+  ]);
+  await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(2);
+  await app.look("attached");
+});
+
+test("the message box's menus", async ({ app }) => {
+  const { page, box } = app;
+  for (const name of ["Header.tsx", "Hero.tsx", "a-file-with-a-rather-long-name-for-a-small-screen-heading.tsx"]) await app.file(name, "export {}");
+  await app.open();
+  await box.fill("Change @he");
+  await box.press("End");
+  await page.keyboard.type("a");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await app.look("menu-files");
+  await box.fill("");
+  await page.keyboard.type("/");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await app.look("menu-skills");
+  await box.fill("");
+  await page.getByRole("combobox").first().click();
+  await app.look("menu-models");
+});
+
+test("Share, with the row that loads late", async ({ app }) => {
+  const { page } = app;
+  await app.t.run((ctx) => ctx.db.patch("projects", app.projectId, { shareToken: "a".repeat(32), shareEnabled: true, shareMode: "latest" }));
+  await app.open();
+  await app.press("Share");
+  await expect(page.getByRole("textbox", { name: "Share link" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await app.look("share");
+});
+
+test("version history and a restore", async ({ app }) => {
+  const { page } = app;
+  await app.file("Footer.tsx", "old");
+  await app.message("user", "Change the footer");
+  for (const label of ["Change the footer so that it shows the opening hours of every day", "Add a map"]) {
+    const messageId = await app.message("assistant", "Done.");
+    await app.t.mutation(api.system.createProjectCheckpoint, { internalKey: KEY, projectId: app.projectId, messageId, label });
+  }
+  await app.open();
+  await app.press("Version history");
+  await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(2);
+  await app.look("history");
+  await page.getByRole("button", { name: "Restore" }).first().click();
+  await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
+  await app.look("restore");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement?.tagName), "focus after Restore closes").not.toBe("BODY");
+});
+
+test("a bot pipeline that waits", async ({ app }) => {
+  const { page, t, alice } = app;
+  const fields = {
+    instructions: "Work", model: { modelId: "auto" }, toolNames: ["readFiles"], skillKeys: [], connectionIds: [],
+    creditsPerRun: 5, creditsPerDay: 1_000, enabled: true,
+  };
+  const bot = (name: string) => alice.mutation(api.bots.create, { projectId: app.projectId, ...fields, name });
+  const bots = [await bot("Writer of the weekly news"), await bot("Checker"), await bot("Polish")];
+  const pipelineId = await alice.mutation(api.botPipelines.create, {
+    projectId: app.projectId, name: "Release the weekly news of the bakery", stages: bots.map((botId, i) => ({ botId, instruction: `Task ${i + 1}` })),
+  });
+  await alice.mutation(api.botPipelines.update, { pipelineId, enabled: true });
+  const begun = await t.mutation(api.botPipelines.begin, { internalKey: KEY, ownerId: ALICE, pipelineId, requestId: "click" });
+  if ("refused" in begun) throw new Error(begun.refused);
+  const run = await t.mutation(api.botRuns.admitBotRun, {
+    internalKey: KEY, ownerId: ALICE, botId: begun.botId, pipelineRunId: begun.pipelineRunId, dedupeKey: "first", trigger: "manual",
+  });
+  if (!run.admitted) throw new Error(run.reason);
+  const opened = await t.mutation(api.botRuns.openRun, { internalKey: KEY, runId: run.runId, runModel: MODEL });
+  await t.mutation(api.system.updateMessageContent, { internalKey: KEY, messageId: opened!.messageId, content: "Done" });
+  await page.goto("/bots");
+  await expect(page.getByText("Waits for your approval")).toBeVisible();
+  await app.look("pipeline-waits");
+  await page.getByRole("button", { name: /^Send back/ }).click();
+  await expect(page.getByText("Say what should change.")).toBeVisible();
+  await expect(page.getByLabel("Note")).toBeFocused();
+  const edit = page.getByRole("button", { name: /^Edit Release/ });
+  await edit.click();
+  await app.look("pipeline-edit");
+  await page.keyboard.press("Escape");
+  await expect(edit).toBeFocused();
 });
