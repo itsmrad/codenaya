@@ -99,17 +99,24 @@ export async function killConnected(internalKey: string, { provider, account, na
   }
 }
 
-/** Stops all we started on the account, paused sandboxes too. Throws unless every one of them is gone. */
-async function stopEverything(row: Connection) {
+/** Stops all we started on the account, paused sandboxes too, and says why each of the others could not be. */
+async function stopStarted(row: Connection) {
   const provider = await openConnection(row);
   const timeout = sharedTimeout(STOP_ALL_TIMEOUT_MS);
   const ids = await provider.listStarted({ requestTimeoutMs: timeout() });
   const failures: unknown[] = [];
   for (let i = 0; i < ids.length; i += STOP_CONCURRENCY) {
-    const requestTimeoutMs = Math.min(timeout()!, KILL_TIMEOUT_MS);
-    const kills = await Promise.allSettled(ids.slice(i, i + STOP_CONCURRENCY).map((id) => provider.kill(id, { requestTimeoutMs })));
+    // Async, so that running out of time counts for each sandbox that is left.
+    const kills = await Promise.allSettled(ids.slice(i, i + STOP_CONCURRENCY).map(async (id) =>
+      provider.kill(id, { requestTimeoutMs: Math.min(timeout()!, KILL_TIMEOUT_MS) })));
     failures.push(...kills.flatMap((kill) => (kill.status === "rejected" ? [kill.reason] : [])));
   }
+  return failures;
+}
+
+/** Throws unless all we started on the account is gone. */
+async function stopEverything(row: Connection) {
+  const failures = await stopStarted(row);
   if (failures.length) throw failures[0];
 }
 
@@ -152,6 +159,24 @@ export async function sweepRemovedConnections(internalKey: string) {
     }
   }));
   return { removed: removed.filter(Boolean).length, waiting: removed.filter((isRemoved) => !isRemoved).length };
+}
+
+/**
+ * Takes the user's connection out of use and stops what runs there; the sweep then retries what
+ * is left and deletes the key. Safe to repeat, and works while users' accounts are off. Returns how
+ * many sandboxes could not be stopped, null when the account didn't even list them.
+ */
+export async function removeConnection(connection: { internalKey: string; userId: string; connectionId: string }) {
+  // Checks whose it is, which the read after it doesn't.
+  await convex.mutation(api.sandboxConnections.beginRemoval, connection);
+  try {
+    const { internalKey, connectionId } = connection;
+    const row = await convex.query(api.sandboxConnections.getForCleanup, { internalKey, connectionId });
+    return row ? (await stopStarted(row)).length : 0;
+  } catch (error) {
+    console.warn("[connected-accounts] Could not list what runs on a connection being removed", errorLabel(error));
+    return null;
+  }
 }
 
 /**

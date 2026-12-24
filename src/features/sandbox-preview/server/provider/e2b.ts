@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import {
+  type ApiClient,
   AuthenticationError,
   CommandExitError,
   RateLimitError,
@@ -121,6 +122,22 @@ const statusLogger = {
 };
 
 /**
+ * The SDK reads a 200 without a list (empty, or JSON null) as an empty list, which would pass for a
+ * good key or for nothing left to stop. For a user's request it counts as a gateway's failure.
+ */
+const listOnly = <P extends object>(pages: P): P => {
+  // The SDK keeps the response to itself. A mocked one has no client.
+  (pages as { client?: ApiClient }).client?.api.use({
+    onResponse: async ({ response }) => {
+      const request = failedRequest.getStore();
+      if (request && response.ok && !(await response.clone().text()).trimStart().startsWith("[")) request.status = 502;
+      return undefined;
+    },
+  });
+  return pages;
+};
+
+/**
  * The SDK reads these on every request, and no option turns them off: our token would go out
  * with the user's key, or their sandbox's traffic to our URL or to localhost.
  */
@@ -212,7 +229,7 @@ async function* everyPage<T>(
   do {
     const requestTimeoutMs = timeout();
     const page = await call(async () => {
-      const pages = open({ requestTimeoutMs, nextToken });
+      const pages = listOnly(open({ requestTimeoutMs, nextToken }));
       return { items: await pages.nextItems(), nextToken: pages.nextToken };
     });
     yield page.items;
@@ -263,7 +280,7 @@ const e2bProvider = ({ connection, call, imageFor, isSnapshot }: E2bAccount): Ta
     },
     list: async ({ metadata, limit, requestTimeoutMs }) => {
       const running = await call(() =>
-        E2bSandbox.list({ ...connection, requestTimeoutMs, limit, query: { metadata, state: ["running"] } }).nextItems(),
+        listOnly(E2bSandbox.list({ ...connection, requestTimeoutMs, limit, query: { metadata, state: ["running"] } })).nextItems(),
       );
       return running.map(({ sandboxId, metadata, endAt }) => ({ id: sandboxId, metadata, endAt }));
     },
@@ -349,4 +366,10 @@ const createUserE2bProvider = ({ apiKey: key, template }: UserE2bConnection): { 
 export const openUserE2bProvider = (connectionId: string, connection: UserE2bConnection): ConnectedE2b => {
   const { provider, templates } = createUserE2bProvider(connection);
   return { ...forAccount(provider, connectionId), templates };
+};
+
+/** Throws unless E2B takes the key: one free, read-only request, before there is a connection to open. */
+export const testE2bKey = async (apiKey: string, opts: RequestOptions) => {
+  // No `metadata`, not even an empty one: E2B refuses an empty filter with a 400.
+  await createUserE2bProvider({ apiKey }).provider.list({ limit: 1, ...opts });
 };

@@ -414,3 +414,35 @@ it("gives a message the live steps only when it is the running reply", () => {
 it("describes search patterns as labels rather than file paths (#296)", () => {
   expect(describeToolCall({ name: "searchFiles", input: { pattern: "src/component", pathGlob: "**/*.ts" } }, () => undefined)).toEqual(["src/component"]);
 });
+
+describe("stepsFromResponse", () => {
+  const text = (content: string) => ({ type: "text", role: "assistant", content });
+  const calls = { type: "tool_call", role: "assistant", stop_reason: "tool", tools: [{ type: "tool", id: "c1", name: "listFiles", input: {} }] };
+  const steps = (output: object[], reasoning?: string) =>
+    stepsFromResponse(
+      { output, raw: JSON.stringify({ choices: [{ message: { reasoning } }] }) } as Parameters<typeof stepsFromResponse>[0], 3, 7, pathOf,
+    );
+  const call = expect.objectContaining({ id: "c1", kind: "tool", status: "running" });
+
+  it("records a turn's words apart from its reasoning, both still as thinking steps", () => {
+    expect(steps([text("I will list the files."), calls], "Hm")).toEqual([
+      { id: "words-c1", kind: "thinking", words: true, text: "I will list the files.", status: "done", startedAt: 7 },
+      { id: "thinking-c1", kind: "thinking", text: "Hm", status: "done", startedAt: 7 },
+      call,
+    ]);
+    expect(steps([calls], "Hm").map(({ id }) => id)).toEqual(["thinking-c1", "c1"]);
+    expect(steps([calls])).toEqual([call]);
+  });
+
+  it("cleans the words like the reply, and leaves a final turn's to the reply", () => {
+    expect(steps([text(`<think>See ${ID_A}.\n\n<suggestions>\nAdd a form\n</suggestions>`), calls])[0].text).toBe("See src/App.jsx.");
+    expect(steps([text("Done.")])).toEqual([]);
+    expect(steps([text("Done.")], "Hm")).toMatchObject([{ id: "thinking-final-3", text: "Hm" }]);
+  });
+
+  it("keeps the two within one step's cap, words first", () => {
+    const [words, thought] = steps([text("w".repeat(1_500)), calls], "r".repeat(5_000));
+    expect([words.text?.length, thought.text?.length]).toEqual([1_500, 500]);
+    expect(steps([text("w".repeat(3_000)), calls], "Hm")).toHaveLength(2);
+  });
+});

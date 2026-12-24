@@ -35,7 +35,8 @@ Constraints:
   inference a `record-usage-N` step sends them to
   `credits.recordRunUsage`. The chat title is made by a function of its own (`generate-title`), so
   that no turn waits for it. It sends its usage once, and the row keeps that part in `title` and
-  adds it to the run's totals. A Stop doesn't cancel the title: a call that was made is charged. The mutation ignores totals that didn't grow and charges
+  adds it to the run's totals. A Stop doesn't cancel the title: a call that was made is charged.
+  The mutation ignores totals that didn't grow and charges
   the account only `creditsForCost(total) − creditsForCost(previous provider cost)`. A retried or
   replayed step is a no-op, and a failed one is caught up by the next, or by the
   `record-usage-final` step at the end of a finished run. A cancelled or failed run

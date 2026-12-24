@@ -517,6 +517,18 @@ describe("removing a connection", () => {
     expect(Date.now() - startedAt).toBe(60_000);
   });
 
+  it("is not held up by another user who keeps connecting and removing", async () => {
+    await beginRemoval(bobs, BOB);
+    for (let minute = 1; minute <= 30; minute++) {
+      for (let i = 0; i < 3; i++) await connect(ALICE, "key-a").then((id) => beginRemoval(id), () => {});
+      vi.advanceTimersByTime(MINUTE);
+      if (minute % 5 === 0) await sweepRemovedConnections(internalKey);
+    }
+    expect(await rowOf(bobs)).toBeNull();
+    // Alice's live one, and what of hers waits: at most 10 together.
+    expect((await t.run((ctx) => ctx.db.query("sandboxConnections").collect())).length).toBeLessThanOrEqual(10);
+  });
+
   it("covers a deleted account, and one user's dead key doesn't hold up another's", async () => {
     start("key-a", alices, "same");
     start("key-b", bobs, "same", BOB);

@@ -86,8 +86,9 @@ for (const theme of ["dark", "light"] as const) {
           projectId,
           title,
           description: "e2e text contrast showcase seed",
-          techStack: [],
-          designStyle: [],
+          // Tags, so their badges are checked too.
+          techStack: ["react"],
+          designStyle: ["minimal"],
           category: "tool",
         });
 

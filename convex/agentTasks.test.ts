@@ -181,14 +181,14 @@ describe("agentTasks", () => {
       .rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
   });
 
-  test("merges steps exactly like messages, retaining omitted fields and the latest 100", async () => {
+  test("merges steps exactly like messages, retaining omitted fields and the latest 140", async () => {
     const t = setup();
     const parent = await seedMessage(t);
     const [agentTaskId] = await create(t, parent);
     const batches = [
       [{ id: "first", kind: "tool" as const, tool: "write", targets: ["src/page.tsx"], startedAt: 10, status: "running" as const }],
       [{ id: "first", kind: "tool" as const, startedAt: 20, status: "done" as const, endedAt: 30 }],
-      Array.from({ length: 105 }, (_, i) => ({ id: `step-${i}`, kind: "thinking" as const, startedAt: i + 40, status: "done" as const })),
+      Array.from({ length: 145 }, (_, i) => ({ id: `step-${i}`, kind: "thinking" as const, startedAt: i + 40, status: "done" as const })),
     ];
     for (const steps of batches) {
       await t.mutation(api.agentTasks.upsertTaskSteps, { internalKey: INTERNAL_KEY, agentTaskId, steps });
@@ -200,9 +200,9 @@ describe("agentTasks", () => {
       }
     }
     const [row] = await get(t, parent.messageId);
-    expect(row.steps).toHaveLength(100);
+    expect(row.steps).toHaveLength(140);
     expect(row.steps[0].id).toBe("step-5");
-    expect(row.steps.at(-1)?.id).toBe("step-104");
+    expect(row.steps.at(-1)?.id).toBe("step-144");
     await t.mutation(api.agentTasks.upsertTaskSteps, { internalKey: INTERNAL_KEY, agentTaskId, steps: row.steps });
     expect((await get(t, parent.messageId))[0].steps).toEqual(row.steps);
     expect((await get(t, parent.messageId))[0].updatedAt).toBe(1000);

@@ -16,8 +16,11 @@ import schema, { keyStatusValidator, sandboxChoiceValidator, sealedKeyFields } f
  * internal key and the user whose connection it must be.
  */
 
-/** Connections a user can have; ones being removed don't count. */
+/** Connections a user can have; ones being removed count only towards `MAX_WITH_REMOVALS`. */
 export const MAX_SANDBOX_CONNECTIONS = 5;
+
+/** With the ones being removed, so that nobody can fill the sweep's queue for everyone else. */
+const MAX_WITH_REMOVALS = 10;
 
 /** Connections being removed that one sweep takes. */
 const REMOVAL_BATCH = 10;
@@ -97,9 +100,12 @@ export async function markConnectionsRemoving(ctx: MutationCtx, userId: string, 
   }
 }
 
-/** The connection stops working now. The sweep stops its sandboxes, then deletes it. */
+/**
+ * The connection stops working now. The sweep stops its sandboxes, then deletes it. `sweptAt`
+ * puts it behind the rows already waiting, tried or not: a flood of removals can't pass them.
+ */
 const markRemoving = (ctx: MutationCtx, row: Doc<"sandboxConnections">, now: number) =>
-  ctx.db.patch("sandboxConnections", row._id, { removingAt: now, sweptAt: 0, isDefault: false, updatedAt: now });
+  ctx.db.patch("sandboxConnections", row._id, { removingAt: now, sweptAt: now, isDefault: false, updatedAt: now });
 
 /**
  * What is left of the templates when the key changes. The new key may open another account,
@@ -182,8 +188,16 @@ export const create = mutation({
       .unique();
     if (user?.deletedAt !== undefined) throw appError("NOT_FOUND", "User not found");
 
-    if ((await getLiveConnections(ctx, args.userId)).length >= MAX_SANDBOX_CONNECTIONS) {
+    // Live ones come first in the index.
+    const rows = await ctx.db
+      .query("sandboxConnections")
+      .withIndex("by_userId_and_removingAt", (q) => q.eq("userId", args.userId))
+      .take(MAX_WITH_REMOVALS);
+    if (rows.filter(({ removingAt }) => removingAt === undefined).length >= MAX_SANDBOX_CONNECTIONS) {
       throw appError("LIMIT_EXCEEDED", `You can connect up to ${MAX_SANDBOX_CONNECTIONS} sandbox accounts`);
+    }
+    if (rows.length >= MAX_WITH_REMOVALS) {
+      throw appError("LIMIT_EXCEEDED", "Removed sandbox accounts are still being cleaned up", { reason: "removals_pending" });
     }
 
     const now = Date.now();
@@ -401,7 +415,7 @@ export const updateTemplateBuild = mutation({
     if (!current || current.row.secretRef !== secretRef) return false;
 
     const { row, build } = current;
-    const save = (fields: Pick<Partial<Doc<"sandboxConnections">>, "template" | "templateBuild">) =>
+    const save = (fields: Pick<Partial<Doc<"sandboxConnections">>, "template" | "templateBuild" | "status" | "errorCode">) =>
       ctx.db.patch("sandboxConnections", row._id, { ...fields, updatedAt: Date.now() });
     const noIds = { templateId: undefined, buildId: undefined };
     switch (change.to) {
@@ -419,11 +433,15 @@ export const updateTemplateBuild = mutation({
       case "ready": {
         const { name, templateId, buildId, recipeVersion } = build;
         if (!templateId || !buildId) throw appError("CONFLICT", "The template was not created");
-        await save({ template: { name, templateId, buildId, recipeVersion }, templateBuild: undefined });
+        // The key just built and ran it, whatever an earlier answer said about the key.
+        await save({ template: { name, templateId, buildId, recipeVersion }, templateBuild: undefined, status: "active", errorCode: undefined });
         break;
       }
       case "failed":
-        await save({ templateBuild: { ...build, ...(change.isBuildOver && noIds), state: "failed", errorCode: change.errorCode } });
+        await save({
+          templateBuild: { ...build, ...(change.isBuildOver && noIds), state: "failed", errorCode: change.errorCode },
+          ...(change.errorCode === "key_rejected" && { status: "invalid", errorCode: change.errorCode }),
+        });
         break;
     }
     return true;
@@ -478,8 +496,8 @@ export const beginRemoval = mutation({
 });
 
 /**
- * The next connections to clean up, any user's, longest untried first: those whose
- * sandboxes can't be stopped must not hold up the others.
+ * The next connections to clean up, any user's, longest waiting first since its last try
+ * or, before that, its removal: those whose sandboxes can't be stopped must not hold up the others.
  */
 export const claimRemovals = mutation({
   args: { internalKey: v.string() },

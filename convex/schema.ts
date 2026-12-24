@@ -26,6 +26,9 @@ export const messageStepValidator = v.object({
   endedAt: v.optional(v.number()),
   // Known-error recipes matched in the tool's error output (#334).
   recipeIds: v.optional(v.array(v.string())),
+  // A "thinking" step that holds the agent's own words to the user, not its
+  // reasoning. Absent on steps recorded before the two were told apart.
+  words: v.optional(v.literal(true)),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -1143,7 +1146,7 @@ export default defineSchema({
     // says nothing about sandboxes started with the old one.
     keyChangedAt: v.optional(v.number()),
     removingAt: v.optional(v.number()),
-    // Set with `removingAt`: when the sweep last tried this row, 0 before the first time.
+    // Set with `removingAt`: when the sweep last tried this row, or its removal began (0 in older rows).
     sweptAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
