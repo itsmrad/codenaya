@@ -1,7 +1,7 @@
 import { HTTPError } from "ky";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { createRunPress, stopAllBotRuns, stopBotRun } from "./requests";
+import { createPipelinePress, createRunPress, stopAllBotRuns, stopBotRun } from "./requests";
 
 const post = vi.hoisted(() => vi.fn());
 vi.mock("ky", async (original) => ({ ...(await original<typeof import("ky")>()), default: { post } }));
@@ -68,6 +68,18 @@ test("a retry answered with a run that had already ended says so", async () => {
   );
   post.mockReturnValueOnce(answered("run2"));
   expect(await run("run1")).toBeNull();
+  expect(sentIds()).toEqual(["id1", "id1", "id2"]);
+});
+
+test("a pipeline's Start follows the same rule", async () => {
+  const start = createPipelinePress("p1", () => `id${++ids}`);
+  post.mockReturnValueOnce(failed(new TypeError("offline")));
+  await start();
+  post.mockReturnValueOnce(refusal({ error: "Could not start", code: "dispatch_failed" }));
+  expect(await start("r1")).toBe("Could not start");
+  post.mockReturnValueOnce(answered("r2"));
+  expect(await start("r1")).toBeNull();
+  expect(post).toHaveBeenLastCalledWith("/api/bots/pipelines/p1/run", expect.anything());
   expect(sentIds()).toEqual(["id1", "id1", "id2"]);
 });
 

@@ -27,7 +27,7 @@ import {
   BOT_NAME_MAX_LENGTH, MAX_PIPELINES_PER_PROJECT, MAX_PIPELINE_STAGES, MIN_PIPELINE_STAGES, PIPELINE_NOTE_MAX_LENGTH,
   STAGE_INSTRUCTION_MAX_LENGTH, validatePipeline,
 } from "../limits";
-import { decidePipelineStage, requestError, startPipeline, stopBotRun } from "../requests";
+import { createPipelinePress, decidePipelineStage, requestError, stopBotRun } from "../requests";
 import { BOTS_OFF_ID, focusHeading } from "./bot-look";
 import { OpenChat } from "./open-chat";
 
@@ -210,8 +210,7 @@ const PipelineRow = ({ projectId, pipeline, onEdit }: { projectId: Id<"projects"
   const remove = useRemovePipeline();
   const [starting, setStarting] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
-  // Kept while a press got no answer, so pressing again can't start it twice.
-  const requestId = useRef<string | null>(null);
+  const [press] = useState(() => createPipelinePress(pipelineId));
   const going = run?.state === "starting" || run?.state === "running" || run?.state === "waiting";
   const blocked = off || !enabled || going || starting;
 
@@ -219,13 +218,8 @@ const PipelineRow = ({ projectId, pipeline, onEdit }: { projectId: Id<"projects"
     if (blocked) return;
     setStarting(true);
     setReason(null);
-    requestId.current ??= crypto.randomUUID();
-    try {
-      await startPipeline(pipelineId, requestId.current);
-      requestId.current = null;
-    } catch (error) {
-      setReason(await requestError(error));
-    }
+    // Not blocked, so the run on screen is over.
+    setReason(await press(run?._id));
     setStarting(false);
   };
 

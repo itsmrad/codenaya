@@ -27,7 +27,8 @@ beforeEach(() => {
 it("starts the first bot for the signed-in user, whatever the body says", async () => {
   harness.mutation.mockResolvedValue({ pipelineRunId: "r1", botId: "b1" });
   harness.startBotRun.mockResolvedValue({ started: true });
-  expect((await pressStart()).status).toBe(200);
+  const response = await pressStart();
+  expect([response.status, await response.json()]).toEqual([200, { runId: "r1" }]);
   expect(harness.mutation.mock.calls[0][1]).toEqual({ internalKey: "key", ownerId: "alice", pipelineId: "p1", requestId: "click" });
   expect(harness.startBotRun).toHaveBeenCalledWith({
     internalKey: "key", ownerId: "alice", botId: "b1", pipelineRunId: "r1", dedupeKey: "pipeline:r1", trigger: "manual",
@@ -44,7 +45,9 @@ it("forgets a run whose first bot was refused, and says why", async () => {
 
 it("starts no bot when the pipeline itself refuses", async () => {
   harness.mutation.mockResolvedValue({ refused: "This pipeline is switched off." });
-  expect((await pressStart()).status).toBe(409);
+  const response = await pressStart();
+  // Without a code the browser would send the same request id again.
+  expect([response.status, await response.json()]).toEqual([409, { error: "This pipeline is switched off.", code: "pipeline_refused" }]);
   expect(harness.startBotRun).not.toHaveBeenCalled();
 });
 

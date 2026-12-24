@@ -26,12 +26,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ pip
   try {
     const { pipelineId } = await params;
     const begun = await convex.mutation(api.botPipelines.begin, { internalKey, ownerId, pipelineId, requestId: data.requestId });
-    if ("refused" in begun) return NextResponse.json({ error: begun.refused }, { status: 409 });
+    if ("refused" in begun) return NextResponse.json({ error: begun.refused, code: "pipeline_refused" }, { status: 409 });
     const { pipelineRunId, botId } = begun;
     const start = await startBotRun({
       internalKey, ownerId, botId, pipelineRunId, dedupeKey: `pipeline:${pipelineRunId}`, trigger: "manual",
     });
-    if (start.started) return NextResponse.json({ success: true });
+    if (start.started) return NextResponse.json({ runId: pipelineRunId });
     await convex.mutation(api.botPipelines.discard, { internalKey, pipelineRunId });
     return NextResponse.json({ error: start.error, code: start.code }, { status: start.status });
   } catch (error) {

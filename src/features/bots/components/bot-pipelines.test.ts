@@ -11,7 +11,7 @@ const harness = vi.hoisted(() => ({
   update: vi.fn(async () => null),
   remove: vi.fn(async () => null),
   end: vi.fn(async () => null),
-  start: vi.fn(async () => {}),
+  start: vi.fn(async (): Promise<string | null> => null),
   decide: vi.fn(async () => {}),
   push: vi.fn(),
   stop: vi.fn(async () => {}),
@@ -26,7 +26,7 @@ vi.mock("../hooks/use-pipelines", () => ({
   useEndPipelineRun: () => harness.end,
 }));
 vi.mock("../requests", () => ({
-  startPipeline: harness.start, decidePipelineStage: harness.decide, stopBotRun: harness.stop,
+  createPipelinePress: () => harness.start, decidePipelineStage: harness.decide, stopBotRun: harness.stop,
   requestError: async () => "This project already has a run in progress.",
 }));
 
@@ -80,17 +80,17 @@ it("starts only when it is on and nothing of it is going", async () => {
   expect(harness.start).not.toHaveBeenCalled();
   await show([pipeline("completed")]);
   await click("Start Release");
-  expect(harness.start).toHaveBeenCalledTimes(1);
+  // The run on screen, so an answer with it is not taken for a new start.
+  expect(harness.start.mock.calls).toEqual([["r1"]]);
 });
 
-it("keeps the request id after a failed press, and says why it failed", async () => {
-  harness.start.mockRejectedValueOnce(new Error("lost"));
+it("says why a press failed, until the next one starts it", async () => {
+  harness.start.mockResolvedValueOnce("This project already has a run in progress.");
   await show([pipeline()]);
   await click("Start Release");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("already has a run");
   await click("Start Release");
-  const [first, second] = harness.start.mock.calls as unknown as [string, string][];
-  expect(second).toEqual(first);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("waits for the owner, who approves the stage they looked at or ends the run", async () => {
