@@ -13,19 +13,22 @@ export const FILES_ONLY_SCOPE: BuildCheckScope = {
 };
 
 /** The scope of a check whose production build passed. `opened`: how far the first page got, null when it was not seen. */
-export const builtScope = ({ types, opened, hasEnvVars }: {
+export const builtScope = ({ installs, types, opened, hasEnvVars }: {
+  /** False for a project without packages. */
+  installs: boolean;
   types: boolean;
   opened: "browser" | "answer" | null;
   /** The project has variables, which the check never gets. */
   hasEnvVars: boolean;
 }): BuildCheckScope => ({
   checked: [
-    "packages install",
+    ...(installs ? ["packages install"] : []),
     ...(types ? ["types"] : []),
     "production build",
     ...(opened === "browser" ? ["first page opens"] : opened === "answer" ? ["first page responds"] : []),
   ],
   notChecked: [
+    ...(installs ? [] : ["packages install"]),
     ...(types ? [] : ["types"]),
     ...(opened === null ? ["whether the app opens"] : opened === "answer" ? ["errors in the browser"] : []),
     ...NEVER_CHECKED,

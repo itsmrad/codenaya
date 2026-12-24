@@ -50,6 +50,14 @@ The preview can run in two places. Pick one under **Refresh options**, the arrow
 You can have {MAX_LIVE_SANDBOXES} cloud previews running at once. To start another one, close one of them or wait until it ends.
 </Note>
 
+## Change how the project starts
+
+Codenaya works out how to install and start a project. If that doesn't fit an imported project, open **Refresh options** and choose **Install and start commands**. You can set the install, start and build commands and the port. A field you leave empty stays automatic, and **Use automatic** clears them all. Saving starts the preview again.
+
+You can also ask the agent to find the commands. It tries them in a separate sandbox, up to 3 times in a run, and saves them only after the app started. It never replaces commands you set yourself. The project's environment variables are not set in that sandbox, so an app that needs them to start can't be tested this way.
+
+The commands run in the cloud sandbox, not in the in-browser preview. The port can't be 4000, which the preview uses itself. Don't put keys or passwords in a command. Add them under **Environment variables**.
+
 ## Clear saved data
 
 Apps often keep data in the browser, such as a sign-in or a draft. To see your app as a first-time visitor does, open **Refresh options** and choose **Clear saved data and reload**.
@@ -85,4 +93,4 @@ If the app breaks, a message over the preview names the error.
 | **Cloud sandbox isn't available** | Press **Use in-browser preview** to go on in your browser. |
 | **Preview ended** | The hour is over or the sandbox stopped. Your files are saved. Press **Restart preview**. |
 
-A project needs a `package.json` with a dev script, or an `index.html`, to have a preview.
+A project needs a `package.json` with a dev script, an `index.html`, or a start command you saved, to have a preview.

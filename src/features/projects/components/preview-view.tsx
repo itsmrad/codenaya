@@ -27,6 +27,7 @@ import {
   PowerOffIcon,
   EraserIcon,
   PencilIcon,
+  WrenchIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -62,6 +63,7 @@ import { detectFrameworkFromFiles } from "@/features/sandbox-preview/utils/dev-c
 import { needsSandbox } from "@/features/sandbox-preview/utils/framework";
 import type { BootHistory, BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
 import { NOTHING_TO_PREVIEW, bootPlan } from "@/features/sandbox-preview/utils/boot-plan";
+import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { startFailure } from "@/features/sandbox-preview/utils/start-failure";
 import {
   MAX_ERROR_TEXT,
@@ -113,8 +115,9 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 
-import { useRecordFirstPreviewShown } from "../hooks/use-projects";
+import { useProject, useRecordFirstPreviewShown } from "../hooks/use-projects";
 import { useFilesWithContent } from "../hooks/use-files";
+import { useRestartOnSetup } from "../hooks/use-restart-on-setup";
 import { isPreviewOnScreen, markPreviewOpened } from "../utils/first-run";
 import { previewEngineUrl } from "../utils/preview-engine";
 import { useActiveRun, useRunState } from "@/features/conversations/hooks/use-conversations";
@@ -134,6 +137,11 @@ import { Id } from "../../../../convex/_generated/dataModel";
 
 const PreviewNotes = dynamic(
   () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
+  { ssr: false },
+);
+
+const ProjectSetupDialog = dynamic(
+  () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
   { ssr: false },
 );
 
@@ -217,9 +225,10 @@ export const PreviewView = ({
   // Both latched, and only once there is something to boot: a project without a
   // package.json reads as a first build on every run, and holding a booted
   // engine again would kill it.
+  const savedStart = activeSetup(useProject(projectId)?.settings)?.devCommand;
   const canBoot = useMemo(
-    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : []) !== "none",
-    [files],
+    () => bootPlan(files ? buildFlatFileList(files).map((file) => file.path) : [], savedStart) !== "none",
+    [files, savedStart],
   );
   const [bootReleased, setBootReleased] = useState(false);
   if (!bootReleased && activeRun !== undefined && !firstBuild && canBoot) setBootReleased(true);
@@ -238,6 +247,8 @@ export const PreviewView = ({
     enabled: activeEngine === "sandbox" && !holdSandbox && !needsSandboxReload,
     projectId,
   });
+  useRestartOnSetup(projectId, sandbox.restart);
+  const [setupOpen, setSetupOpen] = useState(false);
 
   // WebContainer runs in this page, so it receives only variables already destined
   // for the client bundle. Secrets go to the E2B sandbox, which runs server-side.
@@ -661,6 +672,7 @@ export const PreviewView = ({
       zoom={zoom}
       restart={restart}
       errorKind={errorKind}
+      onOpenSetup={() => setSetupOpen(true)}
       onUseWebContainer={() => switchEngine("webcontainer")}
       canUseWebContainer={!sandboxOnly}
       agentWorking={Boolean(activeRun)}
@@ -727,6 +739,7 @@ export const PreviewView = ({
 
   return (
     <div className="h-full flex flex-col bg-background">
+      {setupOpen && <ProjectSetupDialog projectId={projectId} files={files} open onOpenChange={setSetupOpen} />}
       {/* Secrets are withheld from WebContainer because it boots in this page, so
           anything mounted there is readable by the end user. Saying so explicitly
           beats letting the generated app fail with a confusing runtime error the
@@ -796,6 +809,10 @@ export const PreviewView = ({
                 >
                   <RefreshCwIcon />
                   Restart {activeEngine}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSetupOpen(true)}>
+                  <WrenchIcon />
+                  Install and start commands
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={status !== "running" || !previewUrl}
@@ -988,6 +1005,7 @@ const PreviewContent = ({
   zoom,
   restart,
   errorKind,
+  onOpenSetup,
   onUseWebContainer,
   canUseWebContainer,
   agentWorking,
@@ -1015,6 +1033,7 @@ const PreviewContent = ({
   zoom: PreviewZoom;
   restart: () => void;
   errorKind: SandboxErrorKind | null;
+  onOpenSetup: () => void;
   onUseWebContainer: () => void;
   canUseWebContainer: boolean;
   /** Any message is processing: planning, chatting or writing code. */
@@ -1076,6 +1095,12 @@ const PreviewContent = ({
               <RefreshCwIcon className="size-4" />
               Retry
             </Button>
+            {failure && activeEngine === "sandbox" && (
+              <Button size="sm" variant="outline" onClick={onOpenSetup}>
+                <WrenchIcon className="size-4" />
+                Install and start commands
+              </Button>
+            )}
             {/* The in-browser engine would fail the same way. */}
             {canUseWebContainer && activeEngine === "sandbox" && error !== NOTHING_TO_PREVIEW && (
               <Button size="sm" onClick={onUseWebContainer}>

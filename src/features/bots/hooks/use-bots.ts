@@ -17,4 +17,5 @@ export const useUpdateBot = () => useMutation(api.bots.update);
 export const useClearBotNotes = () => useMutation(api.bots.clearNotes);
 export const useBotEvents = (botId: Id<"bots">) => useQuery(api.botEvents.view, { botId });
 export const useRemoveBotHook = () => useMutation(api.botEvents.removeHook);
+export const useCloseSuggestion = () => useMutation(api.bots.closeSuggestion);
 export const useSetBotSchedule = () => useMutation(api.botSchedules.set);
