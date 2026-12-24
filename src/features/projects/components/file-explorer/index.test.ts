@@ -25,7 +25,9 @@ it("keeps all explorer header actions visible without hover", () => {
   const actions = html.match(/<div data-explorer-actions="true" class="([^"]*)">([\s\S]*?)<\/div>/);
 
   expect(actions?.[1]).toContain("[@media(hover:none)]:absolute");
-  expect(actions?.[2]).toContain("[@media(hover:none)]:inline-flex");
+  // Upload shrinks at rest only where a pointer can hover, and never leaves the accessibility tree.
+  expect(actions?.[2]).toContain("[@media(hover:hover)]:w-px");
+  expect(actions?.[2]).not.toMatch(/[ :"]hidden[ "]/);
   for (const label of ["Upload files", "Create file", "Create folder", "Collapse all"]) {
     expect(actions?.[2]).toContain(`aria-label="${label}"`);
   }
