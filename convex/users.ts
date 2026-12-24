@@ -15,11 +15,13 @@ import {
   deleteProjectBatch,
   deleteRows,
   deleteShowcaseBatch,
+  hideShowcaseEntries,
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
 import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
+import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { normalizeWaitlistEmail } from "./waitlist";
 import { markConnectionsRemoving } from "./sandboxConnections";
@@ -216,18 +218,9 @@ async function hideProjects(
       await bumpEnvGeneration(ctx, project._id);
       // `markDeleted` stopped the owner's runs, but one may have started here since.
       await stopProjectBotRuns(ctx, project._id);
+      await stopProjectReplies(ctx, project._id);
     }
-    for (const status of ["published", "unlisted"] as const) {
-      const entry = await ctx.db
-        .query("showcaseProjects")
-        .withIndex("by_projectId_and_status", (q) =>
-          q.eq("projectId", project._id).eq("status", status),
-        )
-        .first();
-      if (entry) {
-        await ctx.db.patch("showcaseProjects", entry._id, { status: "removed", updatedAt: now });
-      }
-    }
+    await hideShowcaseEntries(ctx, project._id);
   }
   return page.isDone ? null : page.continueCursor;
 }

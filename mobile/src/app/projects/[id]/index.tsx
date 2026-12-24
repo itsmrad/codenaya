@@ -48,6 +48,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import { useAgentModel } from "@/lib/agent-model";
 import { api } from "@/lib/api";
 import { chatDraftKey } from "@/lib/chat-drafts";
+import { lastReplyId, retryRequest } from "@/lib/chat-reply";
 import { useUploadChatImages } from "@/lib/chat-images";
 import { useSandbox } from "@/lib/sandbox";
 import { takeFirstMessage } from "@/lib/create-project";
@@ -176,14 +177,27 @@ export default function ProjectChat() {
     conversations === undefined || (Boolean(conversationId) && messages === undefined);
 
   /** Sends to the active conversation, creating one first if there is none. */
-  const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {
+  const sendMessage = async (
+    text: string,
+    images?: string[],
+    mode?: MessageMode,
+    again?: Pick<NonNullable<ReturnType<typeof retryRequest>>, "elements" | "delivery">,
+  ) => {
     if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
     const { saved, error } = sendOutcome(
       await postApi(
         "/api/messages",
-        { conversationId: targetId, message: text, model: agent.model, images, mode },
+        {
+          conversationId: targetId,
+          message: text,
+          model: agent.model,
+          images,
+          mode,
+          elements: again?.elements,
+          delivery: again?.delivery,
+        },
         getToken,
       ).catch(() => undefined),
     );
@@ -255,6 +269,7 @@ export default function ProjectChat() {
 
   const ordered = [...(messages ?? [])].reverse();
   const lastId = messages?.at(-1)?._id;
+  const latestReplyId = lastReplyId(messages ?? []);
 
   return (
     <Animated.View style={[styles.flex, bottom]}>
@@ -331,7 +346,7 @@ export default function ProjectChat() {
                   </View>
                 )
               }
-              renderItem={({ item, index }) => {
+              renderItem={({ item }) => {
                 if (item.role === "user") {
                   return (
                     <UserMessage
@@ -347,13 +362,15 @@ export default function ProjectChat() {
                 return (
                   <AssistantMessage
                     message={item}
-                    isLast={item._id === lastId}
+                    isLast={item._id === lastId || item._id === latestReplyId}
+                    lead={Boolean(conversation?.lead)}
                     pathOf={pathOf}
                     onOpenFile={openFile}
                     onRetry={() => {
-                      // The prompt before this reply, resent as-is in the reply's mode.
-                      const prompt = ordered.slice(index + 1).find((message) => message.role === "user" && !message.steeredInto);
-                      if (prompt) sendMessage(prompt.content, prompt.images, item.mode).then(report, unreachable);
+                      // Resent as it was, in the reply's mode.
+                      const prompt = retryRequest(messages ?? [], item._id);
+                      if (!prompt) return;
+                      sendMessage(prompt.content, prompt.images, item.mode, prompt).then(report, unreachable);
                     }}
                     onBuildPlan={() => {
                       setPlanMode(false);

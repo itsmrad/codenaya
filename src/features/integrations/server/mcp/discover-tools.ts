@@ -21,6 +21,8 @@
  * established connection should stop the tool being offered until re-approved.
  */
 
+import { createHash } from "node:crypto";
+
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -87,9 +89,16 @@ export interface DiscoveryFailure {
  * colliding, and tells the model which service it is talking to. The separator is
  * a double underscore so it survives providers that restrict tool names to
  * `[A-Za-z0-9_-]`.
+ *
+ * Model providers refuse a whole request over one tool name with other characters
+ * or more than 64 of them. Such a name is made to fit, with a hash of the full
+ * name that keeps it unique and the same on every replay.
  */
 export function qualifyToolName(namespace: string, toolName: string): string {
-  return `${namespace}__${toolName}`;
+  const name = `${namespace}__${toolName}`;
+  if (/^[\w-]{1,64}$/.test(name)) return name;
+  const hash = createHash("sha256").update(name).digest("hex").slice(0, 8);
+  return `${name.replace(/[^\w-]/g, "_").slice(0, 55)}_${hash}`;
 }
 
 /**

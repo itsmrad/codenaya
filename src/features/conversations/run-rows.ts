@@ -9,6 +9,7 @@ import {
   PARTIAL_STEP,
   TURN_HEARTBEAT_ID,
   closeOpenSteps,
+  toolLabels,
   unfinishedLabel,
   unfinishedStep,
 } from "./agent-steps";
@@ -29,54 +30,6 @@ export type RunRow =
   | { kind: "added"; key: string }
   /** What a live run does now, null between steps. One key, so the next step updates it in place. */
   | { kind: "current"; key: "current"; line: StepLine | null };
-
-interface ToolLabels {
-  running: string;
-  done: string;
-  /** Consecutive finished calls collapse into one line. */
-  mergeable?: boolean;
-}
-
-const TOOL_LABELS: Record<string, ToolLabels> = {
-  searchFiles: { running: "Searching for", done: "Searched for" },
-  readFiles: { running: "Reading", done: "Read", mergeable: true },
-  listFiles: { running: "Listing files", done: "Listed files", mergeable: true },
-  writeFiles: { running: "Writing", done: "Wrote" },
-  createFiles: { running: "Creating", done: "Created" },
-  createImage: { running: "Creating picture", done: "Created picture" },
-  createFolder: { running: "Creating folder", done: "Created folder" },
-  scaffoldViteApp: { running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
-  updateFile: { running: "Editing", done: "Edited" },
-  editFile: { running: "Editing", done: "Edited" },
-  renameFile: { running: "Renaming", done: "Renamed" },
-  deleteFiles: { running: "Deleting", done: "Deleted" },
-  scrapeUrls: { running: "Fetching", done: "Fetched" },
-  // Removed tool, kept so older runs still render; their steps record the key only.
-  setEnvVar: { running: "Setting env", done: "Set env" },
-  setEnvVarFromRef: { running: "Setting env", done: "Set env" },
-  requestEnvVar: { running: "Asking for", done: "Asked for" },
-  loadSkill: { running: "Loading skill", done: "Used skill" },
-  delegateTasks: { running: "Delegating", done: "Delegated" },
-  askUser: { running: "Waiting for your answer", done: "Asked you" },
-  startChats: { running: "Starting chats", done: "Started chats" },
-  readChats: { running: "Looking at the chats", done: "Looked at the chats" },
-  tellMeWhen: { running: "Setting up the wait", done: "Set up the wait" },
-  reportGoal: { running: "Checking the goal", done: "Checked the goal" },
-  handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
-  saveNotes: { running: "Saving notes", done: "Saved notes" },
-  suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
-  checkBuild: { running: "Checking build", done: "Checked build" },
-  trySetup: { running: "Trying the install and start commands", done: "Tried the install and start commands" },
-};
-
-const toolLabels = (tool = ""): ToolLabels => {
-  if (TOOL_LABELS[tool]) return TOOL_LABELS[tool];
-  if (tool.includes("__")) {
-    const provider = tool.slice(0, tool.indexOf("__"));
-    return { running: `Calling ${provider}`, done: `Called ${provider}` };
-  }
-  return { running: `Running ${tool}`, done: `Ran ${tool}` };
-};
 
 export const basename = (path: string) => path.split("/").pop() || path;
 

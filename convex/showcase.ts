@@ -16,10 +16,10 @@ import { scanProject } from "../src/features/security/scan-project";
 
 // ─── Queries ───
 
-type ShowcaseSort = "newest" | "upvotes" | "imports";
+type ShowcaseSort = "newest" | "upvotes" | "imports" | "picks";
 type ShowcaseTags = { techStack?: string[]; designStyle?: string[] };
 
-/** Published projects, highest `sortBy` value first, optionally in one category. */
+/** Published projects, highest `sortBy` value first, optionally in one category. "picks" is the featured ones, newest first. */
 const publishedInOrder = (ctx: QueryCtx, sortBy: ShowcaseSort, category?: string) => {
   const table = ctx.db.query("showcaseProjects");
   if (category) {
@@ -28,6 +28,13 @@ const publishedInOrder = (ctx: QueryCtx, sortBy: ShowcaseSort, category?: string
       upvotes: "by_status_and_category_and_upvotes",
       imports: "by_status_and_category_and_importCount",
     } as const;
+    if (sortBy === "picks") {
+      return table
+        .withIndex("by_status_and_category_and_featured_and_publishedAt", (q) =>
+          q.eq("status", "published").eq("category", category).eq("featured", true)
+        )
+        .order("desc");
+    }
     return table
       .withIndex(index[sortBy], (q) =>
         q.eq("status", "published").eq("category", category)
@@ -39,6 +46,11 @@ const publishedInOrder = (ctx: QueryCtx, sortBy: ShowcaseSort, category?: string
     upvotes: "by_status_and_upvotes",
     imports: "by_status_and_importCount",
   } as const;
+  if (sortBy === "picks") {
+    return table
+      .withIndex("by_status_and_featured_and_publishedAt", (q) => q.eq("status", "published").eq("featured", true))
+      .order("desc");
+  }
   return table
     .withIndex(index[sortBy], (q) => q.eq("status", "published"))
     .order("desc");
@@ -161,13 +173,20 @@ export const getTopCreators = query({
   },
 });
 
+/** Whether anything is featured, so the feed only offers "Staff picks" when it has some. */
+export const hasStaffPicks = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => Boolean(await publishedInOrder(ctx, "picks").first()),
+});
+
 export const list = query({
   args: {
     paginationOpts: paginationOptsValidator,
     ...feedFilterArgs,
     now: v.optional(v.number()),
     sortBy: v.optional(
-      v.union(v.literal("newest"), v.literal("upvotes"), v.literal("imports"), v.literal("week"))
+      v.union(v.literal("newest"), v.literal("upvotes"), v.literal("imports"), v.literal("week"), v.literal("picks"))
     ),
   },
   returns: paginationResultValidator(publicEntryValidator),

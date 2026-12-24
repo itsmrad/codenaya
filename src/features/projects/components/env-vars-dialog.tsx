@@ -385,6 +385,8 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                   onClick={() => {
                     form.setFieldValue("key", envVar.key);
                     form.setFieldValue("value", envVar.value ?? "");
+                    // The form is below the list: without this nothing seems to happen.
+                    document.getElementById("env-var-value")?.focus();
                   }}
                 >
                   <PencilIcon className="size-3.5" />

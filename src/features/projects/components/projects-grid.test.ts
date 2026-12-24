@@ -68,3 +68,10 @@ it("drops a search when the list gets too short for one", async () => {
   await show(8);
   expect(names()).toHaveLength(8);
 });
+
+it("says there are no projects, not that a search found none, when all are put away", async () => {
+  await show(0);
+  expect(host.textContent).toContain("No projects here");
+  expect(host.textContent).not.toContain("No projects match");
+  expect(host.querySelector("button")).toBeNull();
+});

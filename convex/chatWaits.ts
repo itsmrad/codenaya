@@ -131,6 +131,8 @@ export const forLook = query({
     target: chatWaitTargetValidator, startedAt: v.number(),
     /** For "bot_event": one has come since. */
     eventCame: v.boolean(),
+    /** For "bot_event": the bot or its web address was deleted, so none can come. */
+    gone: v.boolean(),
   })),
   handler: async (ctx, { internalKey, waitId }) => {
     validateInternalKey(internalKey);
@@ -141,7 +143,11 @@ export const forLook = query({
       .query("botEvents")
       .withIndex("by_botId", (q) => q.eq("botId", target.botId).gt("_creationTime", startedAt))
       .first());
-    return { projectId, ownerId, until, target, startedAt, eventCame: Boolean(event) };
+    const gone = target.kind === "bot_event" && (await ctx.db
+      .query("botHooks")
+      .withIndex("by_botId", (q) => q.eq("botId", target.botId))
+      .unique()) === null;
+    return { projectId, ownerId, until, target, startedAt, eventCame: Boolean(event), gone };
   },
 });
 

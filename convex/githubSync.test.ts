@@ -289,6 +289,11 @@ describe("fixing failed checks by itself", () => {
     // A newer chat that was put away is passed over.
     await t.run((ctx) => ctx.db.insert("conversations", { projectId, title: "Old", updatedAt: 1, archivedAt: 1 }));
     expect(await t.query(api.githubSync.fixContext, { internalKey: INTERNAL_KEY, projectId })).toMatchObject({ conversationId });
+    // So is a lead chat, whose runs only plan.
+    await t.run((ctx) => ctx.db.insert("conversations", {
+      projectId, title: "Lead", updatedAt: 1, lead: { maxChats: 2, started: 0, maxCredits: 10, creditsUsed: 0 },
+    }));
+    expect(await t.query(api.githubSync.fixContext, { internalKey: INTERNAL_KEY, projectId })).toMatchObject({ conversationId });
     await expect(alice.query(api.githubSync.fixContext, { internalKey: "wrong", projectId })).rejects.toThrow();
     await expect(alice.mutation(api.githubSync.noteFixFailedChecks, { ...args, internalKey: "wrong" })).rejects.toThrow();
   });

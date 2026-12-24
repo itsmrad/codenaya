@@ -309,6 +309,9 @@ async function addRunUsage(
     // A goal's round is counted as it ends (`endGoalRound`). This came later, e.g. the chat's title.
     const goal = message.goalId && message.status !== "processing" && (await ctx.db.get("chatGoals", message.goalId));
     if (goal) await ctx.db.patch("chatGoals", goal._id, { creditsUsed: goal.creditsUsed + added });
+    // The same for a lead's task, which `countLeadCredits` counts as it ends.
+    const lead = message.leadId && message.status !== "processing" && (await ctx.db.get("conversations", message.leadId))?.lead;
+    if (lead) await ctx.db.patch("conversations", message.leadId!, { lead: { ...lead, creditsUsed: lead.creditsUsed + added } });
   }
   // Promo runs cost us too; the user's own key doesn't. shortcut: the run's
   // total includes its title on the utility model, a small overcount.

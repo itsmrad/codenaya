@@ -23,6 +23,7 @@ vi.mock("@/features/ai-providers/server/test-connection", async (original) => ({
 }));
 vi.mock("./build-repair", async (original) => ({ ...(await original<object>()), repairBuild: mocks.repairBuild }));
 
+import { TODO_PROMPT } from "./tools/update-todos";
 import { BOT_ADMISSION } from "@/features/ai-providers/server/active-platform.mock";
 import { buildIntegrationsPromptSection } from "@/features/integrations/server/mcp/build-agent-tools";
 import { buildProjectInstructionsSection } from "@/features/projects/instructions";
@@ -124,7 +125,7 @@ describe("a run without a policy", () => {
     expect(toolNames(body)).toEqual([
       "listFiles", "readFiles", "searchFiles", "writeFiles", "updateFile", "editFile", "createFiles", "createFolder",
       "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "trySetup", "scrapeUrls", "setEnvVarFromRef", "requestEnvVar", "loadSkill",
-      "supabase__list_tables",
+      "supabase__list_tables", "updateTodos",
     ]);
     const skills = [skill("seo"), skill("ads")];
     expect(system(body)).toBe([
@@ -135,6 +136,7 @@ describe("a run without a policy", () => {
       buildIntegrationsPromptSection(["Supabase (read-only): supabase__list_tables"], []),
       envVarsPromptSection(["API_URL"], true),
       buildProjectTreePromptSection(FILES as never),
+      TODO_PROMPT,
     ].join(""));
     expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);
     expect([...called(mocks.query), ...called(mocks.mutation)].filter((name) => /^bot|claimExecution/.test(name))).toEqual([]);

@@ -86,6 +86,7 @@ describe("processMessage in plan mode", () => {
       ["listFiles", "loadSkill", "readFiles", "searchFiles", "scrapeUrls"].sort(),
     );
     expect(String(body.messages[0].content)).toContain("## Ask / Plan mode");
+    expect(String(body.messages[0].content)).not.toContain("updateTodos");
     expect(mutationNames()).not.toContain("system:createProjectCheckpoint");
     expect(mocks.mutation).toHaveBeenCalledWith(
       expect.anything(),
@@ -99,7 +100,8 @@ describe("processMessage in plan mode", () => {
     ]);
 
     const body = codingRequest(outcome.inferenceBodies);
-    expect(toolNames(body)).toEqual(expect.arrayContaining(WRITE_TOOLS));
+    expect(toolNames(body)).toEqual(expect.arrayContaining([...WRITE_TOOLS, "updateTodos"]));
+    expect(String(body.messages[0].content)).toContain("call updateTodos");
     // Values are entered by the owner in the Environment Variables panel, never by the agent.
     expect(toolNames(body)).not.toContain("setEnvVar");
     expect(String(body.messages[0].content)).not.toContain("## Ask / Plan mode");

@@ -27,49 +27,34 @@ import {
 import { useConnectionLost } from "@/components/connection-banner";
 import { monoLabel } from "@/components/grid";
 import { fadeUp, staggerDelay } from "@/lib/motion";
-import { type AgentStep, BUILD_VERIFIED, changedCount, closeOpenSteps, formatDuration, unfinishedLabel, unfinishedStep } from "@/lib/shared";
+import { type AgentStep, BUILD_VERIFIED, changedCount, closeOpenSteps, formatDuration, toolLabels, unfinishedLabel, unfinishedStep } from "@/lib/shared";
 import { type Colors, font, useColors } from "@/lib/theme";
 
-// ponytail: labels and row merging are ported from the web's agent-run.tsx
-// (a web component, so it can't be imported). Move them into agent-steps.ts
-// if the two drift.
+// ponytail: row merging is ported from the web's run-rows.ts, which the app
+// can't bundle. The labels are shared (`toolLabels`); only the icons are here.
 
-interface ToolMeta {
-  icon: LucideIcon;
-  running: string;
-  done: string;
-  /** Consecutive finished calls collapse into one row. */
-  mergeable?: boolean;
-}
-
-const TOOL_META: Record<string, ToolMeta> = {
-  readFiles: { icon: FileSearch, running: "Reading", done: "Read", mergeable: true },
-  listFiles: { icon: FolderOpen, running: "Listing files", done: "Listed files", mergeable: true },
-  writeFiles: { icon: FilePlus2, running: "Writing", done: "Wrote" },
-  createFiles: { icon: FilePlus2, running: "Creating", done: "Created" },
-  createImage: { icon: ImagePlus, running: "Creating picture", done: "Created picture" },
-  createFolder: { icon: FolderPlus, running: "Creating folder", done: "Created folder" },
-  scaffoldViteApp: { icon: FolderPlus, running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
-  updateFile: { icon: FilePen, running: "Editing", done: "Edited" },
-  editFile: { icon: FilePen, running: "Editing", done: "Edited" },
-  renameFile: { icon: FileSymlink, running: "Renaming", done: "Renamed" },
-  deleteFiles: { icon: FileX2, running: "Deleting", done: "Deleted" },
-  scrapeUrls: { icon: Globe, running: "Fetching", done: "Fetched" },
-  // Removed tool, kept so older runs still render; their steps record the key only.
-  setEnvVar: { icon: KeyRound, running: "Setting env", done: "Set env" },
-  setEnvVarFromRef: { icon: KeyRound, running: "Setting env", done: "Set env" },
-  loadSkill: { icon: BookOpen, running: "Loading skill", done: "Used skill" },
-  checkBuild: { icon: Terminal, running: "Checking build", done: "Checked build" },
+const TOOL_ICONS: Record<string, LucideIcon> = {
+  searchFiles: FileSearch,
+  readFiles: FileSearch,
+  listFiles: FolderOpen,
+  writeFiles: FilePlus2,
+  createFiles: FilePlus2,
+  createImage: ImagePlus,
+  createFolder: FolderPlus,
+  scaffoldViteApp: FolderPlus,
+  updateFile: FilePen,
+  editFile: FilePen,
+  renameFile: FileSymlink,
+  deleteFiles: FileX2,
+  scrapeUrls: Globe,
+  setEnvVar: KeyRound,
+  setEnvVarFromRef: KeyRound,
+  requestEnvVar: KeyRound,
+  loadSkill: BookOpen,
+  checkBuild: Terminal,
 };
 
-const toolMeta = (tool = ""): ToolMeta => {
-  if (TOOL_META[tool]) return TOOL_META[tool];
-  if (tool.includes("__")) {
-    const provider = tool.slice(0, tool.indexOf("__"));
-    return { icon: Plug, running: `Calling ${provider}`, done: `Called ${provider}` };
-  }
-  return { icon: Wrench, running: `Running ${tool}`, done: `Ran ${tool}` };
-};
+const toolMeta = (tool = "") => ({ icon: TOOL_ICONS[tool] ?? (tool.includes("__") ? Plug : Wrench), ...toolLabels(tool) });
 
 const basename = (path: string) => path.split("/").pop() || path;
 
@@ -87,7 +72,8 @@ const toRows = (steps: AgentStep[]): Row[] => {
     const merge =
       previous &&
       previous.step.kind === step.kind &&
-      (step.kind === "thinking" ||
+      // What the agent told the user stays apart from its reasoning, and each time it spoke.
+      ((step.kind === "thinking" && !step.words && !previous.step.words) ||
         (previous.step.tool === step.tool &&
           toolMeta(step.tool).mergeable &&
           previous.step.status === "done" &&
@@ -116,6 +102,8 @@ const rowLabel = (row: Row, live: boolean) => {
     : unfinished
       ? unfinishedLabel(unfinished, meta.running)
       : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
+  // Its targets are the tasks' own sentences: counted, not quoted.
+  if (row.step.tool === "delegateTasks") return `${verb} ${row.targets.length} ${row.targets.length === 1 ? "task" : "tasks"}`;
   if (row.step.tool === "readFiles" && row.targets.length > 1) {
     return `${verb} ${row.targets.length} files`;
   }
@@ -126,7 +114,7 @@ const rowLabel = (row: Row, live: boolean) => {
 const liveStepLabel = (rows: Row[]) => {
   const current = [...rows].reverse().find((row) => row.step.status === "running");
   return current
-    ? `${rowLabel(current, true)}${current.targets[0] ? ` ${basename(current.targets[0])}` : ""}…`
+    ? `${rowLabel(current, true)}${current.targets[0] && current.step.tool !== "delegateTasks" ? ` ${basename(current.targets[0])}` : ""}…`
     : "Thinking…";
 };
 
@@ -252,6 +240,13 @@ function StepRow({
 }) {
   const [errorOpen, setErrorOpen] = useState(false);
   const entering = entryIndex === undefined ? undefined : fadeUp({ delay: staggerDelay(entryIndex, 60) });
+  if (row.step.words) {
+    return (
+      <Animated.View entering={entering} style={[styles.step, { borderColor: c.border }]}>
+        <Text style={[styles.words, { color: c.foreground }]}>{row.step.text}</Text>
+      </Animated.View>
+    );
+  }
   if (row.step.kind === "thinking") {
     return row.step.text ? (
       <Animated.View entering={entering} style={[styles.step, { borderColor: c.border }]}>
@@ -290,7 +285,7 @@ function StepRow({
         ) : (
           <Text style={[styles.rowText, { color: failed ? c.destructive : c.foreground }]} numberOfLines={1}>
             {rowLabel(row, running)}
-            {row.targets[0] && <Text style={styles.target}>{` ${basename(row.targets[0])}`}</Text>}
+            {row.targets[0] && row.step.tool !== "delegateTasks" && <Text style={styles.target}>{` ${basename(row.targets[0])}`}</Text>}
           </Text>
         )}
         {running ? (
@@ -446,6 +441,7 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   liveLine: { flexDirection: "row", alignItems: "center", gap: 10 },
   step: { borderTopWidth: 1 },
+  words: { fontSize: 14, lineHeight: 21, fontFamily: font.regular, paddingHorizontal: 14, paddingVertical: 11 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 11 },
   rowText: { flex: 1, fontSize: 13, fontFamily: font.regular },
   target: { fontFamily: font.mono, fontSize: 12.5 },

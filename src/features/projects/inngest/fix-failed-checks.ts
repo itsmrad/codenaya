@@ -106,7 +106,7 @@ const note = (projectId: Id<"projects">, text: string) =>
 async function followed({ projectId, number, headSha }: WatchChecksEvent) {
   const project = await convex.query(api.system.getProjectById, { internalKey: requireInternalKey(), projectId });
   const sync = project?.githubSync;
-  if (!project?.fixFailedChecks || project.deletingAt !== undefined || !sync) return null;
+  if (!project?.fixFailedChecks || project.deletingAt !== undefined || project.archivedAt !== undefined || !sync) return null;
   if (sync.pullRequest?.number !== number || sync.pullRequest.headSha !== headSha) return null;
   return { sync, limit: project.fixFailedChecks.tries, syncing: project.exportStatus === "exporting" };
 }

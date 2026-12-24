@@ -447,6 +447,10 @@ export const combine = mutation({
   handler: async (ctx, { conversationId }) => {
     const waiting = (await ownedWaiting(ctx, conversationId)).filter(({ steer, goalId }) => !steer && !goalId);
     if (waiting.length < 2) return null;
+    // The task counts toward its lead's credit limit, which a swarm's run isn't held to.
+    if (waiting.some(({ leadId }) => leadId) && waiting.some(({ mode }) => mode === "swarm")) {
+      throw appError("INVALID_ARGUMENT", "A task from a lead chat can't be combined with a swarm message.");
+    }
     const [first, ...rest] = waiting;
     const { model, mode } = waiting[waiting.length - 1];
     const content = combineTexts(waiting.map((row) => row.content));

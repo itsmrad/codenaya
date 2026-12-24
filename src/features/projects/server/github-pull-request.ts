@@ -110,6 +110,8 @@ async function settlePullRequest(octokit: Octokit, sync: GithubSync): Promise<Gi
     branch: sync.branch,
     lastSyncedSha: exact ?? record.headSha,
     lastSyncedAt: record.headAt,
+    // Runs since then can still be ones to send in one commit.
+    ...(sync.picked ? { picked: true } : {}),
   };
 }
 

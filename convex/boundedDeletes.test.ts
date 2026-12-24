@@ -183,6 +183,36 @@ describe("deletes of rows that carry large text", () => {
     expect(await filesOf(next)).toBe(FILES);
   });
 
+  test("a file can be deleted, replaced and refused for transfer in a project with more text than one read holds", async () => {
+    const { t, alice } = setup();
+    const seed = await seedProject(t);
+    await seedContentFiles(t, seed);
+    const name = "notes.txt";
+    const add = () => t.run(async (ctx) => {
+      const fileId = await ctx.db.insert("files", { projectId: seed.projectId, name, type: "file", updatedAt: 0 });
+      await ctx.db.insert("fileContents", { fileId, projectId: seed.projectId, content: "old" });
+      return fileId;
+    });
+
+    // Too big for a checkpoint, so without an undo.
+    const deleted = await add();
+    expect(await alice.mutation(api.checkpoints.deleteFileWithUndo, { id: deleted })).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get("files", deleted))).toBeNull();
+
+    const kept = await add();
+    const replace = async (withoutUndo?: boolean) => {
+      const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["new"])));
+      return await alice.mutation(internal.fileUploads.commitUpload, {
+        projectId: seed.projectId, name, storageId, content: "new", onConflict: "replace", withoutUndo,
+      });
+    };
+    expect(await replace()).toEqual({ status: "conflict", name, canUndo: false });
+    expect(await replace(true)).toMatchObject({ status: "saved", fileId: kept, undoCheckpointId: null });
+
+    await expect(t.query(api.files.getTransferFiles, { internalKey: INTERNAL_KEY, projectId: seed.projectId }))
+      .rejects.toMatchObject({ data: { code: "LIMIT_EXCEEDED" } });
+  });
+
   test("the daily audit prune clears more than one batch", async () => {
     const { t } = setup();
     const { projectId } = await seedProject(t);

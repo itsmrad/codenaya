@@ -8,6 +8,11 @@ export const billingOperatorAuditValidator = v.object({
   evidence: v.optional(v.string()),
 });
 
+export const todoValidator = v.object({
+  title: v.string(),
+  status: v.union(v.literal("pending"), v.literal("in_progress"), v.literal("done")),
+});
+
 /**
  * One row of an agent run, recorded for display only (the chat panel's
  * "Worked for Xs" block). `targets` are human-readable paths, URLs or env keys,
@@ -375,7 +380,8 @@ export const githubSyncValidator = v.object({
   // by a job that then stopped is found by its branch. Never beside `pullRequest`.
   opening: v.optional(v.object(sentCommitFields)),
   // Set once only picked files were pushed: the times above stayed as they
-  // were, since the runs after them still hold unsent changes.
+  // were, since the runs after them still hold unsent changes. Also once the
+  // second repository was removed: the next push is one commit (ADR 0022).
   picked: v.optional(v.boolean()),
 });
 
@@ -807,6 +813,8 @@ export default defineSchema({
     workflowRunId: v.optional(v.string()),
     // Agent activity for the chat panel. Bounded: see MAX_MESSAGE_STEPS.
     steps: v.optional(v.array(messageStepValidator)),
+    // Assistant messages only: the run's task checklist. Bounded: see run-todos.ts.
+    todos: v.optional(v.array(todoValidator)),
     // When the run stopped (completed or cancelled), for "Worked for Xs".
     completedAt: v.optional(v.number()),
     // Assistant messages only: the model the run used.
@@ -1273,6 +1281,7 @@ export default defineSchema({
     .index("by_status_and_category_and_publishedAt", ["status", "category", "publishedAt"])
     .index("by_status_and_category_and_upvotes", ["status", "category", "upvotes"])
     .index("by_status_and_category_and_importCount", ["status", "category", "importCount"])
+    .index("by_status_and_category_and_featured_and_publishedAt", ["status", "category", "featured", "publishedAt"])
     .searchIndex("search_title", {
       searchField: "title",
       filterFields: ["status", "category"],

@@ -1,7 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 
 import type { api as generatedApi } from "../../../convex/_generated/api";
-import { getProvider } from "./shared";
 
 /** One waiting approval, as `listOwnPendingApprovals` returns it. */
 export type WaitingApproval = FunctionReturnType<typeof generatedApi.integrations.listOwnPendingApprovals>[number];
@@ -12,11 +11,12 @@ export type WaitingRow = WaitingApproval | WaitingQuestion;
 
 export const isQuestion = (row: WaitingRow): row is WaitingQuestion => "question" in row;
 
-export const providerName = (providerId: string) => getProvider(providerId)?.displayName ?? providerId;
+/** The service, with the account's label when it has its own. */
+export const providerName = (row: WaitingApproval) => row.providerName ?? row.providerId;
 
 /** Same question line as the web's needs-you card. */
 export const needsYouQuestion = (row: WaitingRow) =>
-  isQuestion(row) ? row.question : `${providerName(row.providerId)} wants to run ${row.toolName}`;
+  isQuestion(row) ? row.question : `${providerName(row)} wants to run ${row.toolName}`;
 
 /** "14:05", in the phone's own time format: when the agent stops waiting. */
 export const formatDeadline = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

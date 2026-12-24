@@ -135,6 +135,17 @@ export async function releaseStorageIfUnreferenced(
   }
 }
 
+/** Unpublishes a project that is being deleted (status "removed", like `showcase.unpublish`): its batches can take a while. */
+export async function hideShowcaseEntries(ctx: MutationCtx, projectId: Id<"projects">) {
+  for (const status of ["published", "unlisted"] as const) {
+    const entry = await ctx.db
+      .query("showcaseProjects")
+      .withIndex("by_projectId_and_status", (q) => q.eq("projectId", projectId).eq("status", status))
+      .first();
+    if (entry) await ctx.db.patch("showcaseProjects", entry._id, { status: "removed", updatedAt: Date.now() });
+  }
+}
+
 /**
  * One batch of a showcase entry's teardown: votes, views, imports, events, then the entry
  * and its preview image. Returns `true` once the entry is gone.

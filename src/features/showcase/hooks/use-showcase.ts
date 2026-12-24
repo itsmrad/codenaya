@@ -3,7 +3,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
-export type ShowcaseSort = "newest" | "upvotes" | "imports" | "week";
+export type ShowcaseSort = "newest" | "upvotes" | "imports" | "week" | "picks";
 
 export type ShowcaseFilters = {
   category?: string;
@@ -62,6 +62,8 @@ export const useShowcaseRankingTime = (enabled: boolean) => {
 /** Skipped unless the weekly view is open: each run reads up to 500 events. */
 export const useShowcaseTopCreators = (now: number | undefined, enabled: boolean) =>
   useQuery(api.showcase.getTopCreators, enabled && now !== undefined ? { now, limit: 5 } : "skip");
+
+export const useHasStaffPicks = () => useQuery(api.showcase.hasStaffPicks);
 
 export const useShowcaseById = (id: Id<"showcaseProjects"> | undefined) => {
   return useQuery(api.showcase.getById, id ? { id } : "skip");
