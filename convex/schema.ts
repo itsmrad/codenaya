@@ -1779,6 +1779,42 @@ export default defineSchema({
     .index("by_email", ["email"])
     .index("by_userId", ["userId"]),
 
+  /** A user's Slack account, which can start work in one of their projects. One row per user. */
+  chatAppLinks: defineTable({
+    userId: v.string(),
+    // The one-time connect code, until it is used.
+    codeHash: v.optional(v.string()),
+    codeExpiresAt: v.optional(v.number()),
+    // Set once a code was typed in Slack.
+    teamId: v.optional(v.string()),
+    teamName: v.optional(v.string()),
+    slackUserId: v.optional(v.string()),
+    slackUserName: v.optional(v.string()),
+    // Where requests go. None: they are refused.
+    projectId: v.optional(v.id("projects")),
+    dailyLimit: v.number(),
+    // Requests taken on `day`, a UTC date.
+    day: v.optional(v.string()),
+    used: v.optional(v.number()),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_codeHash", ["codeHash"])
+    .index("by_teamId_and_slackUserId", ["teamId", "slackUserId"])
+    .index("by_projectId", ["projectId"]),
+
+  /** A Slack command and where its answer goes. Deleted after 30 minutes, when Slack takes no more answers. */
+  chatAppRequests: defineTable({
+    userId: v.string(),
+    requestHash: v.string(),
+    conversationId: v.id("conversations"),
+    // Lets anyone answer in the person's Slack: cleared once used, never logged.
+    responseUrl: v.optional(v.string()),
+    projectUrl: v.string(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_requestHash", ["requestHash"])
+    .index("by_conversationId", ["conversationId"]),
+
   /** Problem reports from the user menu. Deleted with the user, pictures too. */
   feedbackReports: defineTable({
     userId: v.string(),
