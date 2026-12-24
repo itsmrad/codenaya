@@ -45,7 +45,6 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import {
   type AgentStep,
   BUILD_VERIFIED,
-  FILE_WRITE_TOOLS,
   STALLED_RUN_MS,
   closeOpenSteps,
   fixedBuildErrors,
@@ -55,8 +54,8 @@ import {
   runWrittenPaths,
 } from "../agent-steps";
 import { useRunChanges } from "../hooks/use-checkpoints";
-import { useActiveRun, useLiveReply } from "../hooks/use-conversations";
-import { type RunRow, type StepLine, basename, changedFiles, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
+import { useActiveRun, useLiveReply, useLiveText } from "../hooks/use-conversations";
+import { type RunRow, type StepLine, basename, changedCount, changedFiles, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
 import { LineDelta, RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
 import { LoaderGrid } from "./run-loader";
@@ -535,7 +534,32 @@ interface AgentRunProps {
   revertDisabled?: boolean;
   /** The run's message, for its cost once it finishes (#526). */
   messageId?: Id<"messages">;
+  /** With `messageId`, says when a live run is writing its text. */
+  projectId?: Id<"projects">;
 }
+
+/**
+ * What a live run is doing. Apart from the card, so text being written, which
+ * changes several times a second, re-renders only this.
+ */
+const LiveLabel = ({
+  line,
+  reply,
+}: {
+  line: StepLine | null;
+  reply: { projectId: Id<"projects">; messageId: Id<"messages"> } | null;
+}) => {
+  const writing = Boolean(useLiveText(line ? null : reply)?.text);
+  const reduceMotion = useReducedMotion();
+  const label = !line && writing ? "Writing the reply…" : currentLabel(line);
+  return reduceMotion ? (
+    <span className="min-w-0 truncate text-muted-foreground">{label}</span>
+  ) : (
+    <Shimmer as="span" duration={1.4} className="min-w-0 truncate">
+      {label}
+    </Shimmer>
+  );
+};
 
 /**
  * One assistant turn's agent activity: a single collapsible block, live while
@@ -556,6 +580,7 @@ export const AgentRun = ({
   stoppingAndUndoing,
   revertDisabled = false,
   messageId,
+  projectId,
 }: AgentRunProps) => {
   const live = status === "processing" && !stalled;
   // Replies stored before endings closed their steps can still have open ones.
@@ -563,7 +588,6 @@ export const AgentRun = ({
   const [open, setOpen] = useState(live);
   const toggled = useRef(false);
   const now = useNow(live);
-  const reduceMotion = useReducedMotion();
   // Mounted mid-run: it settles in front of the user, so the summary and
   // changed files animate in. A finished run loaded from history doesn't.
   const [startedLive] = useState(live);
@@ -592,12 +616,6 @@ export const AgentRun = ({
   const fixed = fixedBuildErrors(toolSteps);
   const errors =
     toolSteps.filter(failedStep).length - fixed;
-  const changed = new Set(
-    toolSteps
-      .filter((step) => FILE_WRITE_TOOLS.has(step.tool ?? "") && step.status === "done")
-      .map((step) => step.targets?.[0])
-      .filter(Boolean),
-  ).size;
   const endedAt = completedAt ?? toolSteps.at(-1)?.endedAt;
   const written = status === "completed" ? changedFiles(toolSteps) : [];
   // Deletes count here though they have no chip, so a delete-only run can be reviewed.
@@ -606,11 +624,10 @@ export const AgentRun = ({
   const result = useRunChanges(wrote ? checkpointId : null);
   const changes = result instanceof Error ? undefined : result;
   const delta = changes ? totalDelta(changes) : undefined;
-  const filesChanged = changes?.length ?? changed;
+  const filesChanged = changes?.length ?? changedCount(toolSteps);
   const settle =
     startedLive && "animate-in fade-in-0 duration-300 motion-reduce:animate-none";
 
-  const liveLabel = currentLabel(current?.line ?? null);
   // A run that ended on a broken preview doesn't get the success state.
   const previewNote = previewErrorsNote(status, stalled, previewErrors?.count ?? 0);
   const hint = live ? runWaitHint({ startedAt, steps, now }) : undefined;
@@ -644,13 +661,10 @@ export const AgentRun = ({
           {live ? (
             <>
               <LoaderGrid />
-              {reduceMotion ? (
-                <span className="min-w-0 truncate text-muted-foreground">{liveLabel}</span>
-              ) : (
-                <Shimmer as="span" duration={1.4} className="min-w-0 truncate">
-                  {liveLabel}
-                </Shimmer>
-              )}
+              <LiveLabel
+                line={current?.line ?? null}
+                reply={projectId && messageId ? { projectId, messageId } : null}
+              />
               <span className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {model && (
                   <span className="hidden max-w-48 truncate @sm:inline" title={model}>
@@ -662,11 +676,11 @@ export const AgentRun = ({
             </>
           ) : (
             <>
-              {errors > 0 || stalled || status === "cancelled" || previewNote ? (
+              {errors > 0 || stalled || failed || status === "cancelled" || previewNote ? (
                 <CircleAlertIcon
                   className={cn(
                     "size-3.5 shrink-0",
-                    errors > 0 || stalled || previewNote ? "text-destructive" : "text-muted-foreground",
+                    errors > 0 || stalled || failed || previewNote ? "text-destructive" : "text-muted-foreground",
                     settle,
                   )}
                 />
@@ -676,10 +690,12 @@ export const AgentRun = ({
               <span className={cn("shrink-0 text-foreground/80", settle)}>
                 {stalled
                   ? "Stopped responding"
-                  : previewNote
-                  ? "Finished"
                   : status === "cancelled"
                   ? `Stopped after ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
+                  : failed
+                  ? `Failed${endedAt ? ` after ${formatDuration(endedAt - startedAt)}` : ""}`
+                  : previewNote
+                  ? "Finished"
                   : endedAt
                     ? `Worked for ${formatDuration(endedAt - startedAt)}`
                     : "Worked"}

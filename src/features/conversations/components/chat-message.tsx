@@ -318,6 +318,7 @@ export const AssistantMessage = ({
       checkpointId={checkpointId}
       revertDisabled={revertDisabled}
       messageId={message._id}
+      projectId={message.projectId}
     />
   );
 
@@ -386,6 +387,9 @@ export const AssistantMessage = ({
           text={keptText || (status === "completed" ? content : "")}
           className={cn(settle)}
         />
+      )}
+      {status === "cancelled" && keptText && (
+        <p className="text-xs text-muted-foreground">The run was stopped here.</p>
       )}
       {/* Apart from the text the run left: code or bold text left open there must not run on into this. */}
       {status === "completed" && keptText && content && (

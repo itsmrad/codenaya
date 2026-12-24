@@ -124,15 +124,19 @@ const toLines = (steps: AgentStep[]) => {
   return lines;
 };
 
+/** How many files finished steps wrote, renamed or deleted. */
+export const changedCount = (steps: AgentStep[]) =>
+  new Set(
+    steps
+      .filter((step) => step.status === "done" && FILE_WRITE_TOOLS.has(step.tool ?? ""))
+      .flatMap((step) => (step.tool === "renameFile" ? (step.targets ?? []).slice(0, 1) : step.targets ?? [])),
+  ).size;
+
 /** What a stretch of work came to, e.g. "Changed 2 files, read 5 files, 1 other step · 12s". */
 const workSummary = (steps: AgentStep[]) => {
   const tools = steps.filter((step) => step.kind === "tool");
   const done = tools.filter((step) => step.status === "done");
-  const changed = new Set(
-    done
-      .filter((step) => FILE_WRITE_TOOLS.has(step.tool ?? ""))
-      .flatMap((step) => (step.tool === "renameFile" ? (step.targets ?? []).slice(0, 1) : step.targets ?? [])),
-  ).size;
+  const changed = changedCount(tools);
   const read = new Set(done.filter((step) => step.tool === "readFiles").flatMap((step) => step.targets ?? [])).size;
   const other = done.filter((step) => step.tool !== "readFiles" && !FILE_WRITE_TOOLS.has(step.tool ?? "")).length;
   const failed = tools.filter(failedStep).length;

@@ -7,6 +7,12 @@ import { AgentRun, AgentRunLog } from "./agent-run";
 
 // The run diff loads from Convex; the header under test doesn't need it.
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
+// So does the text a live run writes.
+const liveText = vi.hoisted((): { current: { text: string } | null } => ({ current: null }));
+vi.mock("../hooks/use-conversations", async (original) => ({
+  ...(await original<object>()),
+  useLiveText: (reply: object | null) => (reply ? liveText.current : undefined),
+}));
 
 const step = (id: string, tool: string, status: AgentStep["status"], extra: Partial<AgentStep> = {}): AgentStep => ({
   id,
@@ -18,8 +24,8 @@ const step = (id: string, tool: string, status: AgentStep["status"], extra: Part
   ...extra,
 });
 
-const header = (steps: AgentStep[]) =>
-  renderToStaticMarkup(createElement(AgentRun, { steps, status: "completed", startedAt: 0, completedAt: 1_000 }));
+const header = (steps: AgentStep[], props: Partial<Parameters<typeof AgentRun>[0]> = {}) =>
+  renderToStaticMarkup(createElement(AgentRun, { steps, status: "completed", startedAt: 0, completedAt: 1_000, ...props }));
 
 describe("AgentRun header", () => {
   it("reports a fixed build instead of counting its failed checks as errors", () => {
@@ -38,6 +44,25 @@ describe("AgentRun header", () => {
     const html = header([step("a", "checkBuild", "error", { error: "Error: Build failed." })]);
     expect(html).not.toContain("Fixed");
     expect(html).toContain("1 error");
+  });
+
+  it("never reads as a success when the run failed, also with no failed step", () => {
+    const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] })];
+    expect(header(steps)).toMatch(/lucide-circle-check.*Worked for 1s/);
+    for (const previewErrors of [undefined, { count: 1, fix: null }]) {
+      const html = header(steps, { failed: true, previewErrors });
+      expect(html).toContain("Failed after 1s");
+      expect(html).toContain("lucide-circle-alert");
+      expect(html).not.toMatch(/lucide-circle-check|Worked|Finished/);
+    }
+  });
+
+  it("counts every file a call changed, a renamed one once", () => {
+    expect(header([
+      step("a", "createFiles", "done", { targets: ["a.ts", "b.ts"] }),
+      step("b", "updateFile", "done", { targets: ["a.ts"] }),
+      step("c", "renameFile", "done", { targets: ["old.ts", "new.ts"] }),
+    ])).toContain("3 files changed");
   });
 });
 
@@ -59,6 +84,18 @@ describe("AgentRun while live", () => {
     const html = live([], 5_000);
     expect(html).toContain("Thinking…");
     expect(html).toContain('<p role="status" class="sr-only"></p>');
+  });
+
+  it("says that it is writing while text comes in, but names a running step first", () => {
+    const ids = { messageId: "m1", projectId: "p1" } as Partial<Parameters<typeof AgentRun>[0]>;
+    const label = (steps: AgentStep[], text: string) => {
+      liveText.current = { text };
+      return renderToStaticMarkup(createElement(AgentRun, { steps, status: "processing", startedAt: Date.now(), ...ids }));
+    };
+    expect(label([], "I built")).toContain("Writing the reply…");
+    expect(label([], "")).toContain("Thinking…");
+    expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain("Reading a.ts…");
+    liveText.current = null;
   });
 
   it("explains a long first step under the row", () => {
