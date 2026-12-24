@@ -7,7 +7,16 @@ import "./closing.css";
 const QUESTIONS = [
   {
     q: "What do I need to install?",
-    a: "Nothing. Each project runs in a cloud sandbox with a live preview and a terminal. All you need is a browser, on a computer or a phone.",
+    a: "Nothing. Your app runs online, with a live preview and a terminal. A browser is enough, on a computer or a phone.",
+  },
+  {
+    q: "What does it cost?",
+    a: (
+      <>
+        You can start free, with credits included every month. A run on your own key uses none of them: you pay your
+        provider instead. <Link href="/pricing">See the plans</Link>.
+      </>
+    ),
   },
   {
     q: "What can it build?",
@@ -40,8 +49,7 @@ export const LandingFaq = () => (
         <span>you start</span>
       </h2>
       <p className="faq-more">
-        The <Link href="/docs">docs</Link> say more, and the <Link href="/showcase">showcase</Link> has what people
-        built and shared.
+        The <Link href="/docs">docs</Link> say more.
       </p>
     </div>
     <div>
@@ -49,6 +57,7 @@ export const LandingFaq = () => (
         <details key={q} open={i === 0}>
           <summary>
             {q}
+            {"\u2060"}
             <ChevronDown aria-hidden />
           </summary>
           <p>{a}</p>

@@ -3,6 +3,7 @@
 import { Component, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "convex/react";
+import { ArrowRight } from "lucide-react";
 
 import { api } from "../../../convex/_generated/api";
 
@@ -42,17 +43,22 @@ export const CommunityStrip = () => {
 
   return (
     <section className="built" aria-labelledby="built-title">
-      <h2 id="built-title" className="section-title">
-        Built with Codenaya
-      </h2>
+      <div className="built-head">
+        <h2 id="built-title" className="section-title">
+          Built with Codenaya
+        </h2>
+        <Link href="/showcase">All projects</Link>
+      </div>
       <ul>
         {projects.map((project) => (
           <li key={project._id}>
             <Link href={`/showcase/${project._id}`}>
               <img src={project.previewUrl!} alt="" loading="lazy" decoding="async" />
-              <p>
-                <b>{project.title}</b> by {project.ownerName}
+              <p className="built-name">
+                <b>{project.title}</b>
+                <ArrowRight aria-hidden />
               </p>
+              <p>by {project.ownerName}</p>
             </Link>
           </li>
         ))}

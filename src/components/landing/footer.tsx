@@ -73,7 +73,10 @@ export const LandingFooter = ({ night = false }: { night?: boolean }) => (
         </div>
         <nav
           aria-label="Footer"
-          className="grid w-full gap-x-16 gap-y-9 text-base min-[700px]:w-auto min-[700px]:grid-cols-[repeat(3,auto)] lg:gap-x-24"
+          className={cn(
+            "grid w-full gap-x-16 gap-y-9 text-base min-[700px]:w-auto min-[700px]:grid-cols-[repeat(3,auto)] lg:gap-x-24",
+            night && "close-nav",
+          )}
         >
           {FOOTER_COLUMNS.map((column) => (
             <div key={column.title}>

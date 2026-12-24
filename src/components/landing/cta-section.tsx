@@ -10,8 +10,7 @@ import "./closing.css";
 export const LandingCTA = () => (
   <section className="close" aria-labelledby="close-title">
     <picture>
-      <source media="(max-width: 780px)" srcSet="/landing/phone-night.webp" />
-      <source media="(max-width: 1300px)" srcSet="/landing/t1024-night.webp" />
+      <source media="(max-width: 1600px)" srcSet="/landing/t1024-night.webp" />
       {/* A plain img: re-encoding would blur the drawing's dots. */}
       <img src="/landing/d1440-night.webp" alt="" loading="lazy" decoding="async" />
     </picture>

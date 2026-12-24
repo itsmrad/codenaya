@@ -5,6 +5,9 @@
 .faq {
   padding: clamp(64px, 7.6vw, 128px) clamp(18px, 3.6vw, 62px);
 }
+.built {
+  padding-bottom: clamp(104px, 7.6vw, 128px);
+}
 .built + .faq {
   padding-top: 0;
 }
@@ -19,12 +22,20 @@
 
 /* ---- Built with Codenaya ---- */
 
-/* One large picture and two beside it. The extra 41px is what a caption and the row gap add to the two,
+.built-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px 40px;
+  font-size: clamp(17px, 1.4vw, 22px);
+}
+/* One large picture and two beside it. The extra 53px is what a caption and the row gap add to the two,
    so all three keep a screen's shape and end on one line. */
 .built ul {
   --gap: clamp(20px, 2.4vw, 40px);
   display: grid;
-  grid-template-columns: calc((100% - var(--gap)) * 2 / 3 + 41px) minmax(0, 1fr);
+  grid-template-columns: calc((100% - var(--gap)) * 2 / 3 + 53px) minmax(0, 1fr);
   gap: 40px var(--gap);
   margin-top: clamp(36px, 4.4vw, 76px);
 }
@@ -49,27 +60,40 @@
 }
 .built li p {
   overflow: hidden;
-  margin-top: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-foreground);
   font-size: 16px;
   line-height: 24px;
 }
-.built li b {
-  margin-right: 0.4em;
+.built .built-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
   color: var(--foreground);
+}
+.built li b {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
+}
+.built li svg {
+  flex: none;
+  width: 17px;
+  color: var(--muted-foreground);
 }
 .built li a:hover b {
   text-decoration: underline 0.08em;
   text-underline-offset: 0.2em;
 }
-.faq-more a {
+.built-head a,
+.faq p a {
   text-decoration: underline 1px;
   text-underline-offset: 0.2em;
 }
-.faq-more a:hover {
+.built-head a:hover,
+.faq p a:hover {
   text-decoration-thickness: 2px;
 }
 
@@ -87,16 +111,13 @@
   text-wrap: pretty;
 }
 .faq summary {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 20px;
   padding: 0.42em 0;
   cursor: pointer;
   font-size: clamp(23px, 2.35vw, 40px);
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.03em;
+  text-wrap: balance;
   list-style: none;
 }
 .faq summary::-webkit-details-marker {
@@ -107,9 +128,9 @@
   text-underline-offset: 0.18em;
 }
 .faq summary svg {
-  flex: none;
-  align-self: center;
+  display: inline;
   width: 22px;
+  margin-left: 0.4em;
   color: var(--muted-foreground);
   transition: rotate 0.16s ease-out;
 }
@@ -131,7 +152,8 @@
 /* ---- Say the word ---- */
 
 /* The hero's meadow at night, twice as close: its drawing at two pixels a dot, from its lower left corner.
-   Each screen shape has its own drawing (cta-section.tsx). All end in the ink the footer is set in. */
+   Up to 1600px it is the hero's middle drawing (cta-section.tsx), whose river and lavender both fit; phones
+   see it at one pixel a dot, with the words in the sky. Both drawings end in the ink the footer is set in. */
 .close {
   position: relative;
   isolation: isolate;
@@ -182,13 +204,25 @@
   outline-color: #ffffff;
 }
 
-@media (max-width: 1300px) {
+/* The footer's columns (footer.tsx) start where the words do: 3.557 is the headline's width in its own size. */
+@media (min-width: 1024px) {
+  .close-nav {
+    justify-content: space-between;
+    column-gap: 0;
+    width: calc(3.557 * clamp(48px, 8.4vw, 160px) + max(0px, (100vw - 1440px) * 0.4));
+  }
+}
+@media (max-width: 1600px) {
   .close img {
     width: 2048px;
     height: 1536px;
   }
 }
 @media (max-width: 960px) {
+  /* Six dots over: a firefly sat against the button on an 820px tablet. */
+  .close img {
+    left: -12px;
+  }
   .close-words {
     top: 150px;
   }
@@ -200,16 +234,17 @@
   }
 }
 @media (max-width: 780px) {
+  /* The small line stays between the lowest stars and the hills, at any headline size. */
   .close {
-    height: max(700px, 480px + 40vw);
+    height: min(768px, 602px + 1.92 * var(--title));
   }
-  /* The phone's own drawing has two pixels to a dot already. */
   .close img {
-    width: 780px;
-    height: 1688px;
+    left: 0;
+    width: 1024px;
+    height: 768px;
   }
   .close-words {
-    top: 72px;
+    top: 56px;
     left: clamp(18px, 3.6vw, 62px);
     right: auto;
   }

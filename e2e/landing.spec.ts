@@ -216,7 +216,7 @@ test.describe("the end of the landing page", () => {
   test("opens an answer from the keyboard", async ({ page }) => {
     await page.goto("/");
     const faq = page.getByRole("region", { name: "Before you start" });
-    await expect(faq.getByText("Each project runs in a cloud sandbox with a live preview and a terminal.")).toBeVisible();
+    await expect(faq.getByText("Your app runs online, with a live preview and a terminal.")).toBeVisible();
     const answer = faq.getByText("A skill is a SKILL.md with your instructions.");
     await expect(answer).toBeHidden();
     await faq.locator("summary", { hasText: "Can I teach it how I work?" }).focus();
