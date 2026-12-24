@@ -7,7 +7,9 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 
 vi.mock("convex/react", async (original) => ({
   ...(await original<object>()),
+  useConvex: () => ({ subscribeToConnectionState: () => () => {}, connectionState: () => ({ isWebSocketConnected: true }) }),
   useQuery: () => undefined,
+  useQueries: () => ({}),
   useMutation: () => () => undefined,
 }));
 vi.mock("next/link", () => ({
@@ -31,6 +33,7 @@ import { PLATFORM_UNAVAILABLE_MESSAGE, platformCreditRefusal } from "@/features/
 import { LOST_RUN_MESSAGE } from "../agent-steps";
 import {
   AGENT_FAILURE_MESSAGE,
+  AI_NOT_CONFIGURED_MESSAGE,
   BUILD_FAILED_NOTE,
   BUILD_NOT_BUILT_NOTE,
   BUILD_UNVERIFIED_NOTE,
@@ -116,6 +119,7 @@ const rows: Row[] = [
   { name: "credits ran out", ending: "credits", content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}`, says: OUT_OF_CREDITS_REPLY, button: "Get credits", href: "/settings/billing", keeps: "Half of it." },
   { name: "on hold", ending: "account", content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), says: PLATFORM_UNAVAILABLE_MESSAGE, button: "Open billing", href: "/settings/billing" },
   { name: "own key", ending: "key", content: keyFailureMessage("Your Work key was rejected by the provider."), says: "Your Work key was rejected by the provider. Your request was not sent", button: "Open AI providers", href: "/settings/ai-providers" },
+  { name: "the platform's key", ending: "key", content: AI_NOT_CONFIGURED_MESSAGE, says: AI_NOT_CONFIGURED_MESSAGE, button: "Open AI providers", href: "/settings/ai-providers" },
   { name: "model not allowed", ending: "refused", content: refusedRunReply("This model isn't available on your plan. Pick another model or use your own key."), says: "isn't available on your plan", button: "Pick another model" },
   { name: "pictures", ending: "refused", content: RUN_IMAGES_REFUSED_MESSAGE, says: "can't take images anymore", button: "Pick another model" },
   { name: "build failed", ending: "build_failed", content: `I built it.\n\n${BUILD_FAILED_NOTE}`, says: "The build still has errors", button: "Fix the build", keeps: "I built it." },
@@ -220,7 +224,7 @@ describe("its button", () => {
     { ending: "build_failed", note: BUILD_FAILED_NOTE, message: "Fix the build errors." },
     { ending: "build_unverified", note: BUILD_UNVERIFIED_NOTE, message: "Check the build." },
   ] as const)("asks the agent once: $message", async ({ ending, note, message }) => {
-    const queued = vi.spyOn(useChatStore.getState(), "queueMessage");
+    const queued = vi.spyOn(useChatStore.getState(), "queueMessage").mockClear();
     await show({ ending, content: `Done.\n\n${note}` });
     await click(action());
     await click(action());
@@ -230,7 +234,7 @@ describe("its button", () => {
     await act(async () => finishQueuedMessage("sent"));
     await click(action());
     expect(useChatStore.getState().queuedMessage).toBeNull();
-    expect(queued.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(queued).toHaveBeenCalledTimes(1);
     expect(onRetry).not.toHaveBeenCalled();
   });
 
