@@ -63,10 +63,10 @@ main {
   color: #eef3ff;
   transition: background-color 0.9s ease-out;
 }
-main:has(.land-scene[data-hour="dawn"]) .watch {
+main:where(:has(.land-scene[data-hour="dawn"])) .watch {
   --ink: #132248;
 }
-main:has(.land-scene[data-hour="dusk"]) .watch {
+main:where(:has(.land-scene[data-hour="dusk"])) .watch {
   --ink: #1d1a42;
 }
 /* Dark theme: the page's near-black, and the window in three close steps of it. */
