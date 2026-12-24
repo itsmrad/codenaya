@@ -59,7 +59,7 @@ export function LineUp({ days }: { days: { name: string; acts: Act[] }[] }) {
             <button key={id} aria-pressed={on} onClick={() => setMine(on ? mine.filter((other) => other !== id) : [...mine, id])}
               className={cn("flex min-h-44 flex-col justify-between p-5 text-left text-field-foreground md:min-h-58", PRESS, FIELDS[index % FIELDS.length], SPANS[index % SPANS.length])}>
               <span className="flex justify-between gap-3 text-lg font-bold"><span>{time}, {stage}</span><span>{on ? "On my list" : "Add"}</span></span>
-              <strong className={cn("leading-[0.9] font-black tracking-tight", index === 0 ? "text-[clamp(48px,7vw,104px)]" : "text-[clamp(32px,3.4vw,50px)]")}>{name}</strong>
+              <strong className={cn(index === 0 ? "text-[clamp(48px,7vw,104px)]" : "text-[clamp(32px,3.4vw,50px)]", "leading-[0.9] font-black tracking-tight")}>{name}</strong>
             </button>
           );
         })}

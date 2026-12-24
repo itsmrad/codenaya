@@ -98,6 +98,9 @@ In every look:
 - Space fits the use: rows of 36-44px in tools for experts, wide space in shops and sites.
 - Steps and jobs show their state as a marker (tick, spinner, empty ring, cross), a word and a time; long output is split into sections that open and close.
 - Draw the subject's own things as flat SVG shapes; stock icons only for controls.
+- A demo on a landing page plays by itself, step by step, once it is seen. A click takes over, it has a Pause button, and it holds still with reduced motion.
+- One corner style per app: with round buttons, every frame, table and picture is round too. Text edited in place gets no box on focus, only a thin underline or the caret.
+- A big text or prompt box gets no coloured frame when clicked: its ground changes a little in tone and the cursor shows (outline: 3px solid transparent stays, for high contrast mode). Small form fields and buttons keep a visible keyboard focus. A box or control on a picture or drawing takes the picture's own colours and light, never plain black or white with an outline.
 - The add control stands where the new item will appear. A sidebar collapses, by a full row at its very bottom, and remembers it. Theme switch: one sun or moon icon button in apps people work in, none on news, hotel, shop or event sites.
 - "Like <brand>" means its structure and feel, with own colours, name and one own idea.
 - On a 390px phone nothing scrolls sideways, the brand is never clipped and button labels never wrap. Balance headline lines (text-wrap). Disabled controls stay readable; selects and time fields leave room for their arrow.
