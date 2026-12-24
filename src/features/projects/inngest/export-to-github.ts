@@ -177,12 +177,14 @@ export const exportToGithub = inngest.createFunction(
     // Wait for GitHub to initialize the repo (auto_init is async on GitHub's side)
     await step.sleep("wait-for-repo-init", "3s");
 
+    const branch = repo.default_branch || "main";
+
     // Get the initial commit SHA (we need this as parent for our commit)
     const initialCommitSha = await step.run("get-initial-commit", async () => {
       const { data: ref } = await octokit.rest.git.getRef({
         owner: user.login,
         repo: repoName,
-        ref: "heads/main",
+        ref: `heads/${branch}`,
       });
       return ref.object.sha;
     });
@@ -251,12 +253,12 @@ export const exportToGithub = inngest.createFunction(
       };
     });
 
-    // Fast-forward main to our commit, which builds on the auto_init one
+    // Fast-forward the default branch to our commit, which builds on the auto_init one
     await step.run("update-branch-ref", async () => {
       return await octokit.rest.git.updateRef({
         owner: user.login,
         repo: repoName,
-        ref: "heads/main",
+        ref: `heads/${branch}`,
         sha: commit.sha,
       });
     });
@@ -269,7 +271,7 @@ export const exportToGithub = inngest.createFunction(
         projectId,
         githubSync: {
           repo: repo.full_name,
-          branch: "main",
+          branch,
           lastSyncedSha: commit.sha,
           lastSyncedAt: commit.lastSyncedAt,
         },
