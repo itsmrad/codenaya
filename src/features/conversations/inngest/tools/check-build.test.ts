@@ -1527,7 +1527,7 @@ describe("checkBuild tool (#465)", () => {
     const results: string[] = [];
     for (let check = 0; check < 4; check++) {
       fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
-      results.push(await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1]));
+      results.push(String(await tool.handler({ tryOut: [{ action: "click", target: "Add" }] }, { step } as unknown as Parameters<typeof tool.handler>[1])));
     }
     expect(results.map((result) => result.includes("this run used its 3"))).toEqual([false, false, false, true]);
     expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
