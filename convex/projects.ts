@@ -491,6 +491,10 @@ export const forkFromCheckpoint = mutation({
       updatedAt: Date.now(),
     });
     await countProjectBuilt(ctx);
+    await recordProjectEvent(ctx, newProjectId, {
+      name: "project_created",
+      props: { source: "duplicate" },
+    });
     await copyCheckpointFiles(ctx, checkpointId, newProjectId);
     await copyProjectConfiguration(ctx, source._id, newProjectId);
     return newProjectId;
@@ -640,6 +644,10 @@ export const remixShared = mutation({
     }
     const id = await ctx.db.insert("projects", { name: `${project.name} (imported)`, ownerId: identity.subject, updatedAt: Date.now() });
     await countProjectBuilt(ctx);
+    await recordProjectEvent(ctx, id, {
+      name: "project_created",
+      props: { source: "remix" },
+    });
     await copyCheckpointFiles(ctx, project.shareCheckpointId, id);
     return id;
   },
