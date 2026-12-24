@@ -1,8 +1,7 @@
 import { buildPathIndex } from "@/features/conversations/agent-steps";
 import { isSafeProjectPath } from "@/features/conversations/inngest/tools/check-build";
-import { convex } from "@/lib/convex-client";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
-import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { COPY_BINARIES_MS, copyBinaries } from "../utils/copy-binaries";
 import { WORK_DIR } from "./project-sandbox";
@@ -21,7 +20,7 @@ export const writeProjectBinaries = async (
   paths?: string[],
 ): Promise<string[]> => {
   const only = paths && new Set(paths);
-  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+  const rows = await readBuildFiles(internalKey, projectId);
   const pathOf = buildPathIndex(rows);
   const binaries = rows.flatMap((row) => {
     const path = row.type === "file" ? pathOf(row._id) : undefined;

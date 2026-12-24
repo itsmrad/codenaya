@@ -542,6 +542,14 @@ describe("sandbox binary files", () => {
   });
 });
 
+it("says that a project is too large when the host refuses the request", async () => {
+  render().restart();
+  vi.mocked(fetch).mockResolvedValueOnce(new Response("Request Entity Too Large", { status: 413 }));
+  render();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(render().error).toContain("too much text for a cloud preview");
+});
+
 describe("a preview that ended", () => {
   const HOUR = 3_600_000;
   const gone = async () => Response.json({ error: "Sandbox not found", code: "sandbox_gone" }, { status: 404 });

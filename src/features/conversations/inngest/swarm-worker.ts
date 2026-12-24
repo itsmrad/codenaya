@@ -10,6 +10,7 @@ import { ModelChoiceError, ProviderKeyError, resolveRunModel } from "@/features/
 import { InferenceGateMiddleware, createInferenceGate } from "@/features/ai-providers/server/inference-gate";
 import { withoutToolCalls, withPromptCache, withRequestSeen } from "@/features/ai-providers/server/agentkit-model";
 import { costUsd, creditLimitsEnforced, creditsForCost, estimateCall, textTokens, usageOfResponse } from "@/features/billing/credits";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
@@ -306,7 +307,7 @@ export const swarmWorker = inngest.createFunction(
             staticChecked = true;
             const problems = await step.run("worker-static-check", async () => {
               try {
-                const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+                const rows = await readBuildFiles(internalKey, projectId);
                 const pathOf = buildPathIndex(rows);
                 const paths = new Set<string>();
                 const files: { path: string; content: string }[] = [];

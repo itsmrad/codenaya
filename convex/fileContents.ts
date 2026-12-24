@@ -8,6 +8,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { appError } from "./errors";
+import schema from "./schema";
 
 /**
  * Text files keep their content in `fileContents`, not in `files` (#412).
@@ -100,6 +101,50 @@ export const withContents = async <T extends Doc<"files">>(
           : file.content),
     })),
   );
+};
+
+/** A file with its text and a binary's URL, as sent to a build, the preview or an export. */
+export const transferFileValidator = v.object({
+  ...schema.tables.files.validator.fields,
+  _id: v.id("files"),
+  _creationTime: v.number(),
+  storageUrl: v.union(v.string(), v.null()),
+});
+
+/** Text read for one part of a project, far below a transaction's 16 MiB: a part also reads the project's file list. */
+const PART_BYTES = 4 * 1024 * 1024;
+const PART_ROWS = 1000;
+
+/** One part of a project's files, for one too large for `withContents`. Put together by `readAllFiles`. */
+export const filesPartValidator = v.object({
+  /** Every file without its text, in the first part only. */
+  files: v.array(transferFileValidator),
+  texts: v.array(v.object({ fileId: v.id("files"), content: v.string() })),
+  /** The next part's cursor; null after the last one. */
+  next: v.union(v.string(), v.null()),
+});
+
+/** The part at `cursor`, null for the first. Only of `files`: what the caller may send, by the same rules in each part. */
+export const filesPart = async (
+  ctx: QueryCtx,
+  projectId: Id<"projects">,
+  files: Doc<"files">[],
+  cursor: string | null,
+) => {
+  const rows = await ctx.db
+    .query("fileContents")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .paginate({ cursor, numItems: PART_ROWS, maximumBytesRead: PART_BYTES });
+  const sent = new Set(files.map(({ _id }) => _id));
+  return {
+    files: cursor === null
+      ? await Promise.all(files.map(async (file) => ({
+          ...file, storageUrl: file.storageId ? await ctx.storage.getUrl(file.storageId) : null,
+        })))
+      : [],
+    texts: rows.page.flatMap(({ fileId, content }) => (sent.has(fileId) ? [{ fileId, content }] : [])),
+    next: rows.isDone ? null : rows.continueCursor,
+  };
 };
 
 /** Drops the legacy field from list results, so they read the same before and after the backfill. */

@@ -184,7 +184,10 @@ export const useSandbox = ({
           if (!response.ok) {
             const errorBody = await response.json().catch(() => null);
             throw new SandboxStartError(
-              errorBody?.error || `Failed to create sandbox (${response.status})`,
+              errorBody?.error || (response.status === 413
+                // The host's own answer: it takes no request over 4.5 MB.
+                ? "This project has too much text for a cloud preview, which takes about 4 MB. Remove large or generated text files, then try again."
+                : `Failed to create sandbox (${response.status})`),
               classifySandboxError({
                 code: errorBody?.code,
                 status: response.status,
