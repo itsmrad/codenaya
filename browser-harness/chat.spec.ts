@@ -228,7 +228,7 @@ test("Share, with the row that loads late", async ({ app }) => {
   await app.open();
   await app.press("Share");
   await expect(page.getByRole("textbox", { name: "Share link" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Vercel/ })).toBeVisible();
+  await expect(page.getByText("Your own web address")).toBeVisible();
   await app.look("share");
 });
 
