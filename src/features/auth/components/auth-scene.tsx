@@ -5,7 +5,7 @@ import "./auth-scene.css";
 /** One hour of the landing page's still land, in auth-scene.css's screen shapes; lazy, so the hidden theme's drawing is never fetched. */
 const Land = ({ hour }: { hour: "day" | "night" }) => (
   <picture data-hour={hour}>
-    <source media="(max-width: 700px)" srcSet={`/landing/phone-${hour}.webp`} />
+    <source media="(max-width: 555px)" srcSet={`/landing/phone-${hour}.webp`} />
     <source
       media="(max-width: 900px), (max-width: 2000px) and (max-height: 839px)"
       srcSet={`/landing/t1024-${hour}.webp`}

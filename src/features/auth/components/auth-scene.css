@@ -305,7 +305,8 @@
     --size: 5.8cqw;
   }
 }
-@media (max-width: 700px) {
+/* As wide as the phone's drawing reaches. */
+@media (max-width: 555px) {
   .auth {
     --grass: url("/landing/phone-day-feet.webp");
     --pad: 12px;
@@ -367,7 +368,7 @@
     padding: 26px 22px calc(var(--foot) + 22px);
   }
   .auth-words {
-    padding: 0 34px 40px 6px; /* clear of the moon and the ridge */
+    padding: 0 38px 40px 6px; /* clear of the moon and the ridge */
   }
   .auth-words h1 {
     --size: min(9.4vw, 38px);
@@ -377,7 +378,7 @@
     --size: 31px;
   }
   .auth-words h1[data-long="2"] {
-    --size: 21.5px;
+    --size: 20.8px;
     text-wrap: wrap;
   }
   .auth-words p {
