@@ -114,7 +114,7 @@ export const list = query({
         run: run && at ? {
           _id: run._id, state: at.state, reason: at.reason,
           stages: await Promise.all(run.stages.map(async (stage, i) => {
-            const runId = run.runIds[i];
+            const runId = run.runIds.at(i);
             return { ...stage, runId, conversationId: (runId && (await ctx.db.get("botRuns", runId))?.conversationId) || undefined };
           })),
         } : null,

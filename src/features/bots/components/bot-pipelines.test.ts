@@ -37,7 +37,10 @@ const pipeline = (state?: NonNullable<PipelineView["run"]>["state"], more: { ena
   _id: id<"botPipelines">("p1"), name: "Release", enabled: more.enabled ?? true, stages,
   run: state ? {
     _id: id<"botPipelineRuns">("r1"), state, reason: more.reason,
-    stages: [{ ...stages[0], runId: id<"botRuns">("run1") }, stages[1]],
+    stages: [
+      { ...stages[0], runId: id<"botRuns">("run1"), conversationId: undefined },
+      { ...stages[1], runId: undefined, conversationId: undefined },
+    ],
   } : null,
 });
 
