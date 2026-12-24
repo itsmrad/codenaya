@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { PLATFORM_PROVIDER_IDS } from "../src/features/ai-providers/platform";
 import { AI_PROVIDERS } from "../src/features/ai-providers/registry";
+import { FAKE_PROVIDER_PATH, FAKE_TOKEN_HEADER, fakeToken, isFakeKey } from "../src/features/ai-providers/server/fake-provider";
 import {
   MAX_REQUEST_BYTES,
   RELAY_CLAIM_HEADER,
@@ -143,8 +144,11 @@ async function providerCall(request: Request, { provider, format }: RelayClaim) 
     return null;
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  // THROWAWAY BRANCH, never merge: the test key's calls go to `fakeProvider.ts`.
+  const fake = isFakeKey(headers[keyHeader]);
+  if (fake) headers[FAKE_TOKEN_HEADER] = await fakeToken(process.env.CODENAYA_CONVEX_INTERNAL_KEY!);
   return {
-    url: `${AI_PROVIDERS[provider].baseUrl}${path}`,
+    url: `${fake ? `${process.env.CONVEX_SITE_URL}${FAKE_PROVIDER_PATH}` : AI_PROVIDERS[provider].baseUrl}${path}`,
     init: { method: "POST", headers, body: JSON.stringify({ ...body, ...streaming }), redirect: "manual" as const },
   };
 }

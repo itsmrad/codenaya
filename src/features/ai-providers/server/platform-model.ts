@@ -7,7 +7,10 @@ import {
   envCatalog,
   platformProviderId,
 } from "../platform";
+import { createHmac } from "node:crypto";
+
 import { buildAgentKitModel } from "./agentkit-model";
+import { FAKE_PROVIDER_KEY, FAKE_PROVIDER_PATH, FAKE_TOKEN_HEADER, FAKE_TOKEN_PURPOSE } from "./fake-provider";
 import { buildAiSdkModel } from "./ai-sdk-model";
 import { api } from "../../../../convex/_generated/api";
 import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/conversations/failed-run-reply";
@@ -65,6 +68,8 @@ export function readPlatformApiKey(provider: PlatformProviderId): string {
         "to the deployment environment.",
     );
   }
+  // THROWAWAY BRANCH, never merge: no real provider can be called with a platform key.
+  if (apiKey !== FAKE_PROVIDER_KEY) throw new Error("This test branch only takes the fake provider key");
   return apiKey;
 }
 
@@ -79,12 +84,24 @@ export function platformAgentModel(
   providerModelId: string,
   temperature?: number,
 ) {
-  return buildAgentKitModel({
+  const model = buildAgentKitModel({
     provider,
     apiKey: readPlatformApiKey(provider),
     model: providerModelId,
     temperature,
   });
+  // THROWAWAY BRANCH, never merge: a direct call goes to the fake provider too. A relayed one gets its address in Convex.
+  const onCall = model.onCall as ((adapter: unknown, body: unknown) => void) | undefined;
+  return {
+    ...model,
+    onCall(adapter: { url?: unknown; headers?: Record<string, string> }, body: unknown) {
+      onCall?.(adapter, body);
+      const path = provider === "anthropic" ? "/messages" : "/chat/completions";
+      adapter.url = new URL(`${FAKE_PROVIDER_PATH}${path}`, process.env.NEXT_PUBLIC_CONVEX_SITE_URL);
+      const token = createHmac("sha256", process.env.CODENAYA_CONVEX_INTERNAL_KEY!).update(FAKE_TOKEN_PURPOSE).digest("hex");
+      adapter.headers = { ...adapter.headers, [FAKE_TOKEN_HEADER]: token };
+    },
+  } as unknown as typeof model;
 }
 
 /**

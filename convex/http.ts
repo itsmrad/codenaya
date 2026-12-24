@@ -5,6 +5,8 @@ import { MODEL_RELAY_PATH } from "../src/features/ai-providers/server/relay-clai
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { receiveDodoWebhook } from "./billingWebhook";
+import { FAKE_PROVIDER_PATH } from "../src/features/ai-providers/server/fake-provider";
+import { fakeModelCall } from "./fakeProvider";
 import { relayModelCall } from "./modelRelay";
 
 const http = httpRouter();
@@ -134,5 +136,8 @@ http.route({ path: "/billing/webhook", method: "POST", handler: receiveDodoWebho
 
 // Streams a model reply for the run; see convex/modelRelay.ts.
 http.route({ path: MODEL_RELAY_PATH, method: "POST", handler: relayModelCall });
+
+// THROWAWAY BRANCH, never merge.
+http.route({ pathPrefix: `${FAKE_PROVIDER_PATH}/`, method: "POST", handler: fakeModelCall });
 
 export default http;
