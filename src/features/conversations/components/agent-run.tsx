@@ -565,7 +565,9 @@ export const AgentRun = ({
   // Collapse shortly after the run ends, unless the user took control.
   useEffect(() => {
     if (live || toggled.current) return;
-    const timer = setTimeout(() => setOpen(false), 600);
+    const timer = setTimeout(() => {
+      if (!toggled.current) setOpen(false);
+    }, 600);
     return () => clearTimeout(timer);
   }, [live]);
 
