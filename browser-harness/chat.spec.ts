@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { api } from "../convex/_generated/api";
+import { contextText } from "../src/features/conversations/attached-documents";
 import { ALICE, expect, KEY, test } from "./harness";
 
 const MODEL = { modelId: "gpt-5.6-luna", label: "GPT-5.6 Luna" };
@@ -210,6 +211,43 @@ test("attach a picture and a file", async ({ app }) => {
   ]);
   await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(2);
   await app.look("attached");
+});
+
+test("attached files of a waiting message, and of one that runs again", async ({ app }) => {
+  const { page } = app;
+  const file = (name: string) => contextText({ id: name, fileName: name, content: README, startLine: 1, endLine: 1, document: true });
+  const attached = `${file("README.md")}\n\n${file("notes-with-a-rather-long-name-for-a-small-screen.md")}`;
+  await app.message("user", `${attached}\n\nUse these files for the text of the page`);
+  const reply = await app.message("assistant", "Done.");
+  await app.open();
+  await page.getByRole("button", { name: "Edit and run again" }).click();
+  const request = page.getByRole("textbox", { name: "Your request" });
+  await expect(request).toHaveValue("Use these files for the text of the page");
+  await app.look("rerun-files");
+  await request.fill("Use the first");
+  await page.getByRole("button", { name: "Run again", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(app.posts.find(({ path }) => path === "/api/messages")?.body).toMatchObject({ message: `${attached}\n\nUse the first` });
+
+  await app.t.run(async (ctx) => {
+    await ctx.db.patch("messages", reply, { status: "processing", runModel: MODEL });
+    await ctx.db.insert("queuedMessages", {
+      projectId: app.projectId, conversationId: app.chatId, content: `${attached}\n\nUse these files next`, position: 1, version: 0,
+    });
+  });
+  await page.reload();
+  await app.open();
+  const waiting = page.getByRole("region", { name: "Waiting messages" });
+  await expect(waiting.getByText("Use these files next")).toBeVisible();
+  await expect(waiting).not.toContainText("untrusted");
+  await app.look("queue-files");
+  await waiting.getByRole("button", { name: "Edit queued message" }).click();
+  await expect(waiting.getByRole("textbox")).toHaveValue("Use these files next");
+  await app.look("queue-files-edit");
+  await waiting.getByRole("textbox").fill("Use both");
+  await waiting.getByRole("button", { name: "Save" }).click();
+  await expect(waiting.getByText("Use both")).toBeVisible();
+  expect((await app.t.run((ctx) => ctx.db.query("queuedMessages").first()))?.content).toBe(`${attached}\n\nUse both`);
 });
 
 test("the message box's menus", async ({ app }) => {

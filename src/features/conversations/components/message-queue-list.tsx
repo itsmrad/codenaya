@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDownIcon, ArrowUpIcon, ListEndIcon, ListPlusIcon, MoreHorizontalIcon, PencilIcon, XIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, FileTextIcon, ListEndIcon, ListPlusIcon, MoreHorizontalIcon, PencilIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,10 @@ import { getAppError } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { splitAttached } from "../attached-documents";
 import { type QueuedMessage, sendQueuedNow, useQueueActions } from "../hooks/use-message-queue";
+import { userMessageBlocks } from "../user-message";
+import { AttachedNames } from "./attached-names";
 import { ROW, ROW_BUTTON, ROW_ICON_BUTTON } from "./composer-tray";
 
 const failed = (error: unknown) =>
@@ -27,6 +30,24 @@ const extras = ({ imageCount, elementCount, mode }: QueuedMessage) =>
   [mode === "plan" ? "Plan" : mode === "swarm" ? "Swarm" : null, count(imageCount, "image"), count(elementCount, "element")]
     .filter(Boolean)
     .join(", ");
+
+/** A message on one line: its files by name, then the rest. */
+const MessageLine = ({ content }: { content: string }) => {
+  const blocks = userMessageBlocks(content);
+  const files = blocks.flatMap((block) => (block.kind === "file" ? [block.name] : [])).join(", ");
+  const text = files ? blocks.flatMap((block) => (block.kind === "file" ? [] : [block.text])).join(" ") : content;
+  return (
+    <>
+      {files && (
+        <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+          <FileTextIcon className="size-3.5 shrink-0" aria-hidden />
+          <span className="truncate" title={files}>{files}</span>
+        </span>
+      )}
+      {text && <span className="min-w-0 truncate" title={text}>{text}</span>}
+    </>
+  );
+};
 
 /** The messages that wait for the run or the import to end, or for the run's next step (ADR 0020), above the composer. */
 export const MessageQueueList = ({
@@ -155,7 +176,7 @@ export const MessageQueueList = ({
                 <ListEndIcon className="size-4 shrink-0 text-brand" aria-hidden />
               )}
               <span className="flex min-w-24 flex-1 items-center gap-2">
-                <span className="truncate" title={message.content}>{message.content}</span>
+                <MessageLine content={message.content} />
                 {extras(message) && <span className="shrink-0 text-xs text-muted-foreground">{extras(message)}</span>}
                 {message.steer && <span className="shrink-0 text-xs text-muted-foreground">Read at the next step</span>}
               </span>
@@ -232,7 +253,7 @@ export const MessageQueueList = ({
         {adding && (
           <li className={cn(ROW, "text-muted-foreground")}>
             <ListEndIcon className="size-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{adding}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-2"><MessageLine content={adding} /></span>
           </li>
         )}
       </ol>
@@ -252,12 +273,13 @@ const EditRow = ({
   onClose: () => void;
   onLost: (text: string) => void;
 }) => {
-  const [text, setText] = useState(content);
+  const [{ names, words, join }] = useState(() => splitAttached(content));
+  const [text, setText] = useState(words);
   const [saving, setSaving] = useState(false);
   const unsaved = useRef<string | null>(null);
   const lost = useRef(onLost);
   useEffect(() => {
-    unsaved.current = text !== content ? text : null;
+    unsaved.current = text !== words ? join(text) : null;
     lost.current = onLost;
   });
   useEffect(() => () => {
@@ -272,7 +294,7 @@ const EditRow = ({
     if (saving) return;
     setSaving(true);
     try {
-      await onSave(text);
+      await onSave(join(text));
       close();
     } catch (error) {
       failed(error);
@@ -282,6 +304,7 @@ const EditRow = ({
 
   return (
     <div className="space-y-2 p-2">
+      <AttachedNames names={names} />
       <Textarea
         autoFocus
         aria-label="Edit queued message"

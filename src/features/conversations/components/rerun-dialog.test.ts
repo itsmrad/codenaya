@@ -119,6 +119,20 @@ it("sends a quote and an attached document as they were", async () => {
   expect(onRun.mock.calls[0][1]).toBe(content);
 });
 
+it("lets the user edit their own words beside the attached files, which go back unchanged", async () => {
+  const attached = [
+    contextText(documentContext("notes.md", "# Notes\n```ts\nconst a = 1;\n```\n")),
+    contextText({ id: "c", fileName: "a.ts", content: "let b;", startLine: 1, endLine: 1 }),
+  ].join("\n\n");
+  await show({ ...request, content: `/review ${attached}\n\nUse it` });
+  expect(box().value).toBe("/review Use it");
+  expect([...dialog()!.querySelectorAll("li")].map(({ textContent }) => textContent)).toEqual(["notes.md", "a.ts (Lines 1-1)"]);
+  expect(dialog()!.textContent).not.toContain("untrusted");
+  await type("/review Use only the code");
+  await click("Run again");
+  expect(onRun.mock.calls[0][1]).toBe(`/review ${attached}\n\nUse only the code`);
+});
+
 it("is closed without a request, and by Cancel", async () => {
   await show(null);
   expect(dialog()).toBeNull();
