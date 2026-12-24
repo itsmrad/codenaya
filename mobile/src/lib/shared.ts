@@ -8,6 +8,7 @@ export {
   buildPathIndex,
   closeOpenSteps,
   sanitizeAgentText,
+  toolLabels,
   unfinishedLabel,
   unfinishedStep,
   withLiveSteps,
@@ -18,7 +19,7 @@ export {
   isChatImageType,
 } from "../../../src/features/conversations/chat-images";
 export { MAX_ANSWER_LENGTH } from "../../../src/features/conversations/run-questions";
-export { PLAN_MODE, buildPlanMessage } from "../../../src/features/conversations/plan-mode";
+export { PLAN_MODE, buildPlanMessage, isPlanReply } from "../../../src/features/conversations/plan-mode";
 export type { AgentModelChoice } from "../../../src/features/conversations/agent-models";
 export { envCatalog, platformProviderId, resolveCatalogModel } from "../../../src/features/ai-providers/platform";
 export { type CatalogModel, pickableModels } from "../../../src/features/ai-providers/catalog";
