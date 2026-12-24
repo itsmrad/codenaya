@@ -1,3 +1,4 @@
+import dynamic from "next/dynamic";
 import { type ReactElement, type ReactNode, type RefObject, useState } from "react";
 
 import {
@@ -29,7 +30,9 @@ import { openModelPicker } from "./agent-model-select";
 import { MemoryDivider } from "./chat-memory";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { TranscriptTools } from "./transcript-tools";
-import { QuoteSelection } from "./quote-selection";
+
+// Its own chunk, for the first load budget: it shows nothing until text is selected.
+const QuoteSelection = dynamic(() => import("./quote-selection").then((mod) => mod.QuoteSelection), { ssr: false });
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -119,6 +122,9 @@ export const ChatTranscript = ({
     setDismissedProposalId(messageId);
   };
 
+  // Questions asked beside a run stand under its reply, which stays the latest one of the work (ADR 0024).
+  const lastReplyId = messages?.findLast(({ role, aside }) => role === "assistant" && !aside)?._id;
+
   const allMessages = useMessages(conversationId);
   const addedTo = (replyId: Id<"messages">) => {
     const added = allMessages?.filter(({ steeredInto }) => steeredInto === replyId);
@@ -134,12 +140,13 @@ export const ChatTranscript = ({
   /** Opens the request at `index`, unless too much came after it. */
   const rerunAt = (index: number) => {
     const request = messages?.[index];
-    return onRerun && request?.role === "user" && messages!.length - index <= MAX_REPLACED_MESSAGES
+    return onRerun && request?.role === "user" && !request.aside && messages!.length - index <= MAX_REPLACED_MESSAGES
       ? () => onRerun(request._id)
       : undefined;
   };
 
   const contextStartsAt = useConversation(conversationId)?.contextStartsAt;
+  const isForgotten = ({ _creationTime }: ChatMessage) => contextStartsAt !== undefined && _creationTime < contextStartsAt;
   /** Puts the line where the agent's memory was cleared between the messages, or after all of them. */
   const withMemoryLine = (nodes: ReactElement[] | undefined) => {
     if (!nodes || !messages || !conversationId || contextStartsAt === undefined) return nodes;
@@ -194,14 +201,15 @@ export const ChatTranscript = ({
                   key={message._id}
                   message={message}
                   added={addedTo(message._id)}
-                  isLast={messageIndex === messages.length - 1}
+                  isLast={messageIndex === messages.length - 1 || message._id === lastReplyId}
                   pathOf={pathOf}
                   onOpenFile={onOpenFile}
                   {...(botChat ? {} : {
-                    onRetry: () => resend.onRetry(message),
+                    onRetry: () => resend.onRetry(message, isForgotten(message)),
                     onContinue: () => resend.onContinue(message),
                     continueDisabled: busy,
                     credits: resend.creditsFor(message),
+                    forgotten: isForgotten(message),
                     onRerun: rerunAt(messageIndex - 1),
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,

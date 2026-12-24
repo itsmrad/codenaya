@@ -15,6 +15,9 @@ export const DEFAULT_REPLY_MESSAGE =
 /** Stands in for the reply of an earlier request that was stopped or failed. A record of what its run did may follow. */
 export const UNFINISHED_REPLY = "(This request was stopped or failed before it finished; no reply was given.)";
 
+/** Stands in for the reply that is being written, for the question asked beside its run (ADR 0024). */
+export const RUNNING_REPLY = "(Work on this request is going on right now, in another run. It has no reply yet.)";
+
 /** Opens the list of requests from before the turns a run reads whole. */
 export const OLDER_REQUESTS_NOTE =
   "My older requests in this chat, oldest first, long ones cut short. Each is done, stopped or replaced by a later one: don't do them again. " +
@@ -29,6 +32,8 @@ interface StoredMessage {
   status?: "processing" | "completed" | "cancelled";
   /** The reply whose run read this message on the way. */
   steeredInto?: string;
+  /** Asked, or answered, beside a run. */
+  aside?: boolean;
   steps?: AgentStep[];
   stuck?: StuckRun;
   ending?: RunEnding;
@@ -53,7 +58,8 @@ const replyText = (reply?: StoredMessage) => {
  * cancelled, failed, or is still running becomes UNFINISHED_REPLY: the request
  * is kept (a "continue" after a stopped first build needs it), but the model
  * never reads failure text as its own answer. What a run that ended early got
- * done follows its reply. Attached images are not resent.
+ * done follows its reply. A question asked beside a run is left out without its
+ * answer: it is no work to go on with. Attached images are not resent.
  * `older` requests come first, as one turn that says they are over.
  */
 export function priorTurns(
@@ -77,10 +83,13 @@ export function priorTurns(
   return [...memory, ...before.flatMap((asked, i): TextMessage[] => {
     if (asked.role !== "user" || asked.steeredInto) return [];
     const reply = before[i + 1];
+    if (asked.aside && !(reply && usableReply(reply))) return [];
+    // Only an answer beside a run has a run going before it.
+    const running = reply?.status === "processing" && messages[end]?.aside;
     const steers = reply ? before.filter(({ steeredInto }) => steeredInto === reply._id) : [];
     return [
       { type: "text", role: "user", content: [asked, ...steers].map(({ content }) => content.trim() || "(images only)").join("\n\n") },
-      { type: "text", role: "assistant", content: replyText(reply) },
+      { type: "text", role: "assistant", content: running ? RUNNING_REPLY : replyText(reply) },
     ];
   })];
 }

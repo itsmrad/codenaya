@@ -34,7 +34,7 @@ const requestSchema = z.object({
   mode: z.enum([PLAN_MODE, SWARM_MODE]).optional(),
   // A fix request ("Fix with AI" #223, loop-breaker retry #306): Auto routes it to the fix model.
   source: z.literal("fix").optional(),
-  // During this chat's run: read by it at its next turn, or sent after it. Without it, after (ADR 0020).
+  // During this chat's run: read by it at its next turn, answered beside it (ADR 0024), or sent after it. Without it, after (ADR 0020).
   delivery: z.enum(DELIVERIES).optional(),
   // Work until a goal is reached: `message` is the goal, and these are the user's limits.
   goal: z.object({ maxRounds: z.number(), maxCredits: z.number() }).refine(areGoalLimits).optional(),
@@ -42,8 +42,9 @@ const requestSchema = z.object({
   replace: z.object({ messageId: z.string(), checkpointId: z.string().nullable(), lastSeenId: z.string() }).optional(),
 }).refine(({ goal, message, mode, images, elements, delivery, replace }) =>
   // Build only, and nothing the next rounds wouldn't have.
-  !goal || (message.trim() !== "" && message.length <= MAX_GOAL_LENGTH && !mode && !images?.length && !elements?.length && delivery !== "steer" && !replace),
-  { path: ["goal"] });
+  !goal || (message.trim() !== "" && message.length <= MAX_GOAL_LENGTH && !mode && !images?.length && !elements?.length && (delivery ?? "after") === "after" && !replace),
+  { path: ["goal"] },
+).refine(({ delivery, replace }) => delivery !== "aside" || !replace, { path: ["replace"] });
 
 export async function POST(request: Request) {
   const { userId, unauthorized } = await requireUserId();

@@ -150,6 +150,8 @@ describe("a goal", () => {
     expect(outcome.inferenceBodies).toHaveLength(2);
     expect(await goals()).toMatchObject([{ status: "stopped", endReason: GOAL_STOPS.credits, creditsUsed: 12 }]);
     expect((await messages()).at(-1)!.content).toContain(GOAL_LIMIT_REPLY);
+    // Not "credits": the account still has some.
+    expect((await messages()).at(-1)!.ending).toBe("run_limit");
     expect(rounds()).toHaveLength(2);
   });
 

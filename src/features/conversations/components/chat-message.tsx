@@ -246,6 +246,8 @@ interface AssistantMessageProps {
   continueDisabled?: boolean;
   /** Whether a run that ended without credits can go on now. */
   credits?: RunCredits;
+  /** The agent's memory was cleared after this reply. */
+  forgotten?: boolean;
   /** Opens the last request to run it again in place, on another model. */
   onRerun?: () => void;
   /** Opens the model picker, for a run whose model was refused. */
@@ -276,6 +278,7 @@ export const AssistantMessage = ({
   onContinue,
   continueDisabled,
   credits,
+  forgotten,
   onRerun,
   onPickModel,
   onRestore,
@@ -300,7 +303,7 @@ export const AssistantMessage = ({
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
   // It takes what it says out of the reply's text.
-  const ending = isLast && onRetry ? endingCard(message, content, credits) : null;
+  const ending = isLast && onRetry ? endingCard(message, content, credits, forgotten) : null;
   const replyText = ending?.rest ?? content;
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
@@ -383,7 +386,7 @@ export const AssistantMessage = ({
       model={message.runModel?.label}
       failed={Boolean(message.stuck) || isFailedRunReply(message.content)}
       onOpenFile={onOpenFile}
-      previewErrors={isLast ? { ...previewErrors, sending: fixSending } : undefined}
+      previewErrors={isLast && !message.aside ? { ...previewErrors, sending: fixSending } : undefined}
       outcome={outcome}
       checkpointId={checkpointId}
       revertDisabled={revertDisabled}

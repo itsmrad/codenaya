@@ -800,6 +800,8 @@ export default defineSchema({
     elements: v.optional(v.array(selectedElementValidator)),
     // User messages only: sent during this reply's run, which read it on the way (ADR 0020).
     steeredInto: v.optional(v.id("messages")),
+    // Both messages of a question asked beside the chat's run. Its reply only reads and is no run of the project (ADR 0024).
+    aside: v.optional(v.literal(true)),
     // Assistant messages only: an explicit plan or swarm run.
     mode: v.optional(v.union(v.literal("plan"), v.literal("swarm"))),
     // Assistant messages only: the run was stopped going in circles (#306).
@@ -905,6 +907,8 @@ export default defineSchema({
     buildFailed: v.optional(v.boolean()),
     // What the agent said about the goal in that reply's run.
     report: v.optional(v.object({ messageId: v.id("messages"), met: v.boolean(), remaining: v.string() })),
+    // Names of the environment variables its rounds asked the user for. A later round doesn't ask again.
+    askedEnvVars: v.optional(v.array(v.string())),
     updatedAt: v.number(),
   })
     .index("by_conversationId", ["conversationId"])

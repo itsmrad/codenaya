@@ -45,6 +45,7 @@ interface RerunMessage {
   elements?: SelectedElement[];
   mode?: MessageMode;
   steeredInto?: string;
+  goalId?: string;
 }
 
 /**
@@ -73,6 +74,10 @@ export function rerunOf(
     images,
     elements,
     mode: reply?.mode,
+    replyId: reply?._id,
+    /** It started a goal, which running it again does not. */
+    startedGoal: reply?.goalId !== undefined &&
+      !messages.some(({ goalId, _creationTime }) => goalId === reply.goalId && _creationTime < reply._creationTime),
     /** Requests after this one, which leave the chat with it. */
     later: rows.filter(({ role, steeredInto }) => role === "user" && !steeredInto).length - 1,
     replace: {
