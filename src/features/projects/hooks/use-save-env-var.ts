@@ -3,6 +3,7 @@ import ky, { HTTPError } from "ky";
 import { publicValueSecretRule } from "@/features/integrations/credential-guard";
 import { classifyEnvKey } from "@/features/integrations/env-keys";
 import { useSetPublicEnvVar } from "@/features/integrations/hooks/use-integrations";
+import { convexErrorMessage } from "@/lib/convex-error";
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -31,7 +32,8 @@ export function publicSecretError(key: string, value: string): string | undefine
 }
 
 export async function saveErrorMessage(error: unknown, key: string): Promise<string> {
-  let message = `Unable to save ${key}`;
+  // A public variable is refused by Convex itself, a secret by the route.
+  let message = convexErrorMessage(error, `Unable to save ${key}`);
   if (error instanceof HTTPError) {
     const body = await error.response
       .json<{ error?: string }>()
