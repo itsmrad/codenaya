@@ -22,8 +22,7 @@ const same = (given: string, expected: string) => {
 export async function newHookSecret(kind: HookCheck["kind"]): Promise<{ secret: string; check: HookCheck }> {
   const secret = `cnb_${randomBytes(32).toString("base64url")}`;
   if (kind === "bearer") return { secret, check: { kind, secretHash: sha256(secret) } };
-  const { fingerprint: _fingerprint, ...sealed } = await sealProviderKey(secret, "botHooks");
-  return { secret, check: { kind, ...sealed } };
+  return { secret, check: { kind, ...(await sealProviderKey(secret, "botHooks")) } };
 }
 
 /** Whether the request carries the secret, or a signature of its body made with it. */
