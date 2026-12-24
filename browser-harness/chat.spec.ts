@@ -46,15 +46,18 @@ test("a wide code block and table scroll with the keyboard", async ({ app, brows
   await expect(app.page.locator("[data-streamdown=code-block-body]", { hasText: "npm run dev" })).not.toHaveAttribute("tabindex");
   // Safari's Tab key leaves out the buttons, so the way there starts at the block before it.
   const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
-  await app.page.getByRole("button", { name: "Copy Code" }).last().focus();
+  const copy = app.page.getByRole("button", { name: "Copy Code" }).last();
+  await copy.focus();
   for (const [name, wide] of [["code", code], ["table", table]] as const) {
     await expect(async () => {
+      // Streamdown replaces a code block once its highlighter has loaded, and the focus in it is gone.
+      if (await app.page.evaluate(() => document.activeElement === document.body)) await copy.focus();
       if (!(await wide.evaluate((box) => box === document.activeElement))) await app.page.keyboard.press(tab);
       await expect(wide).toBeFocused({ timeout: 200 });
+      expect(await wide.evaluate((box) => getComputedStyle(box).outlineStyle), "focus ring").toBe("solid");
+      await app.page.keyboard.press("ArrowRight");
+      await expect.poll(() => wide.evaluate((box) => box.scrollLeft), { timeout: 1000 }).toBeGreaterThan(0);
     }).toPass({ timeout: 10_000 });
-    expect(await wide.evaluate((box) => getComputedStyle(box).outlineStyle), "focus ring").toBe("solid");
-    await app.page.keyboard.press("ArrowRight");
-    await expect.poll(() => wide.evaluate((box) => box.scrollLeft)).toBeGreaterThan(0);
     await app.look(`wide-${name}`);
   }
 });
