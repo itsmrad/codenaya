@@ -1914,8 +1914,8 @@ export const getProjectById = query({
   },
 });
 
-/** Convex's clock, for a sync point compared with run `_creationTime`. */
-export const convexNow = query({
+/** Convex's clock, for a sync point compared with run `_creationTime`. A mutation, so the time is not cached. */
+export const convexNow = mutation({
   args: { internalKey: v.string() },
   returns: v.number(),
   handler: async (ctx, args) => {

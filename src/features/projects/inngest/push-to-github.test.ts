@@ -448,7 +448,7 @@ describe("pushToGithub (#343)", () => {
     await expect(runJob()).resolves.toMatchObject({ commits: 0 });
     expect(gh.refs.get("main")).toBe(head);
     expect(mocks.github.updateRef).not.toHaveBeenCalled();
-    expect(savedSync()).toBeUndefined();
+    expect(savedSync()).toEqual({ ...LINKED, lastSyncedSha: head, lastSyncedAt: PLAN_AT });
   });
 
   it("does not record a sync branch when the remote moved and nothing was committed", async () => {

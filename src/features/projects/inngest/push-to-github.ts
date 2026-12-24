@@ -368,7 +368,12 @@ async function pushCommits(
 
     if (committed > 0) {
       await moveBranch(octokit, owner, repo, target, head);
+    }
 
+    // Skip only when the target branch is not on GitHub yet: saving then would
+    // name a sync branch that was never created. An existing branch still needs
+    // the new sync time, or runs that ended with no file change stay unpushed.
+    if (committed > 0 || target.exists) {
       // shortcut: a crash between moving the branch and saving it here makes the
       // retry see a moved branch and repeat the commits on the sync branch; move
       // both into one idempotent step if that ever shows up.

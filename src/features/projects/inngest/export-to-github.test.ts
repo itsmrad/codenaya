@@ -113,13 +113,15 @@ const resetGithub = () => {
   mocks.createBlob.mockImplementation(async ({ content }) => ({ data: { sha: `sha:${content}` } }));
   mocks.createTree.mockResolvedValue({ data: { sha: "tree" } });
   mocks.createCommit.mockResolvedValue({ data: { sha: "commit" } });
+  mocks.mutation.mockImplementation(async (ref) =>
+    getFunctionName(ref) === "system:convexNow" ? 9000 : undefined,
+  );
 };
 
 const projectFiles = (files: ProjectFile[], instructions?: string) =>
   mocks.query.mockImplementation(async (ref) => {
     const name = getFunctionName(ref);
     if (name === "system:getProjectById") return { instructions };
-    if (name === "system:convexNow") return 9000;
     return files.map((file) => ({ updatedAt: 100, ...file }));
   });
 

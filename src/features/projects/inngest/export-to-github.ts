@@ -193,7 +193,7 @@ export const exportToGithub = inngest.createFunction(
     // never leaves it. A retry makes new objects; the old ones are unreferenced.
     const commit = await step.run("commit-files", async () => {
       // Read the clock before the files: an edit-only run does not bump files.updatedAt.
-      const lastSyncedAt = await convex.query(api.system.convexNow, { internalKey });
+      const lastSyncedAt = await convex.mutation(api.system.convexNow, { internalKey });
       const { filePaths, fileEntries } = await readExportFiles(internalKey, projectId);
 
       // The project instructions ship as AGENTS.md when set (#299)
