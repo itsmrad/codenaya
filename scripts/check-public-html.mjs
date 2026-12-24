@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Public pages whose prerendered HTML must include an h1 outside scripts. */
+/** Public pages whose prerendered HTML must show an h1 before any JS runs. */
 export const PUBLIC_HTML_PAGES = [
   { route: "/pricing", file: "pricing.html" },
   { route: "/docs", file: "docs.html" },
@@ -19,8 +19,26 @@ export function htmlOutsideScripts(html) {
   return html.replace(SCRIPT_RE, "");
 }
 
-export function h1TextOutsideScripts(html) {
-  const match = htmlOutsideScripts(html).match(H1_RE);
+/** Drops the `<div hidden>` blocks React streams in and only reveals with JS. */
+export function visibleHtml(html) {
+  let rest = htmlOutsideScripts(html);
+  for (let start; (start = rest.search(/<div hidden\b/i)) !== -1; ) {
+    let depth = 0;
+    let end = rest.length;
+    for (const tag of rest.slice(start).matchAll(/<div\b|<\/div>/gi)) {
+      depth += tag[0] === "</div>" ? -1 : 1;
+      if (depth === 0) {
+        end = start + tag.index + tag[0].length;
+        break;
+      }
+    }
+    rest = rest.slice(0, start) + rest.slice(end);
+  }
+  return rest;
+}
+
+export function visibleH1Text(html) {
+  const match = visibleHtml(html).match(H1_RE);
   if (!match) return "";
   return match[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 }
@@ -36,8 +54,8 @@ export function checkPublicHtml(appDir) {
       failures.push(`${page.route}: missing ${page.file}`);
       continue;
     }
-    const h1 = h1TextOutsideScripts(html);
-    if (!h1) failures.push(`${page.route}: no <h1> text outside <script>`);
+    const h1 = visibleH1Text(html);
+    if (!h1) failures.push(`${page.route}: no <h1> text visible without JS`);
   }
   return failures;
 }

@@ -85,23 +85,37 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const app = (
+    <Providers>
+      {children}
+      <Toaster />
+      <ShortcutsDialog />
+      {/* Reads the pathname, unknown while prerendering dynamic routes. A boundary around
+          the pages would hide their HTML until JS runs, so keep it to this dialog. */}
+      <Suspense fallback={null}>
+        <SetupQuestionsDialog />
+      </Suspense>
+      {/* Read at build on static pages, which keeps them static; the send routes read it per request. */}
+      <CommandPalette restrictFree={billingRolloutEnabled()} />
+    </Providers>
+  );
+
   return (
     <html lang="en" suppressHydrationWarning>
       <body
         className={`${specialGothic.variable} ${plexMono.variable} ${nerdMono.variable} font-sans antialiased`}
       >
-        {/* Clerk's keyless mode (no publishable key) reads route segments in
-            ClerkProvider, which Cache Components requires under <Suspense>. */}
-        <Suspense fallback={<AuthLoadingView />}>
-          <Providers>
-            {children}
-            <Toaster />
-            <ShortcutsDialog />
-            <SetupQuestionsDialog />
-            {/* Read at build on static pages, which keeps them static; the send routes read it per request. */}
-            <CommandPalette restrictFree={billingRolloutEnabled()} />
-          </Providers>
-        </Suspense>
+        {/* Entrance animations start at opacity 0 in the HTML; without JS nothing would fade them in. */}
+        <noscript>
+          <style>{`[style*="opacity:0;"],[style$="opacity:0"]{opacity:1!important}`}</style>
+        </noscript>
+        {/* Clerk's keyless mode (dev without a publishable key) reads route segments
+            in ClerkProvider, which Cache Components requires under <Suspense>. */}
+        {process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? (
+          app
+        ) : (
+          <Suspense fallback={<AuthLoadingView />}>{app}</Suspense>
+        )}
         {/* Outside production it loads a cross-origin debug script that the
             webcontainer COEP blocks, flaking console-error checks. */}
         {process.env.NODE_ENV === "production" && <Analytics />}
