@@ -363,6 +363,9 @@ export const githubSyncValidator = v.object({
   // Saved before a new pull request's branch is created, so one that was opened
   // by a job that then stopped is found by its branch. Never beside `pullRequest`.
   opening: v.optional(v.object(sentCommitFields)),
+  // Set once only picked files were pushed: the times above stayed as they
+  // were, since the runs after them still hold unsent changes.
+  picked: v.optional(v.boolean()),
 });
 
 export const importInfoValidator = v.object({
