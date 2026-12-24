@@ -52,7 +52,7 @@ it("announces the start steps but not the ticking seconds", async () => {
     return region.textContent;
   };
   const show = (phase: "install" | "start") =>
-    act(async () => root.render(createElement(PreviewBootSteps, { phase, log: "" })));
+    act(async () => root.render(createElement(PreviewBootSteps, { projectId: "p1", phase, log: "" })));
 
   await show("install");
   await act(async () => vi.advanceTimersByTime(1_000));

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { Allotment } from "allotment";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -9,23 +10,15 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronDownIcon,
   CircleHelpIcon,
-  ClockArrowUpIcon,
   CloudCheckIcon,
   CodeIcon,
-  DownloadIcon,
-  EyeIcon,
   HistoryIcon,
-  LayoutGridIcon,
   LoaderIcon,
-  MessageSquareIcon,
   MessageSquareWarningIcon,
   MoreHorizontalIcon,
   MoonIcon,
   PanelLeftOpenIcon,
-  GraduationCapIcon,
-  PlugIcon,
   PlusIcon,
-  RocketIcon,
   SettingsIcon,
   Share2Icon,
   SunIcon,
@@ -37,6 +30,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
 import { CodenayaLogo } from "@/components/codenaya-logo";
+import { CoverLandscape } from "@/components/cover-landscape";
+import { Glyph } from "@/components/glyph/glyph";
 import { HelpMenu } from "@/components/help-menu";
 import { UserMenu } from "@/components/user-menu";
 import { NeedsYouSlot } from "@/features/integrations/components/needs-you-slot";
@@ -65,7 +60,9 @@ import { ACCOUNT_SETTINGS_URL } from "@/features/settings/nav";
 import { FileExplorer } from "./file-explorer";
 import { UploadConflictDialog, UploadProgressPanel } from "./file-explorer/upload-panel";
 import { SourceControlPane } from "./source-control-pane";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, underlineTabClassName } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { ExportPopover } from "./export-popover";
 import { PreviewView } from "./preview-view";
@@ -105,16 +102,18 @@ const EditorView = dynamic(
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 800;
-const DEFAULT_SIDEBAR_WIDTH = 350;
-const DEFAULT_MAIN_SIZE = 1000;
+const DEFAULT_SIDEBAR_WIDTH = 232;
+const DEFAULT_MAIN_SIZE = 808;
+/** On phones the explorer stands above the editor. */
+const STACKED_SIZES = [316, 414];
 
 const noopSubscribe = () => () => {};
 
 const VIEW_TABS = [
-  { view: "chat", label: "Chat", icon: MessageSquareIcon },
-  { view: "board", label: "Board", icon: LayoutGridIcon },
-  { view: "editor", label: "Code", icon: CodeIcon },
-  { view: "preview", label: "Preview", icon: EyeIcon },
+  { view: "chat", label: "Chat", glyph: "needsYou" },
+  { view: "board", label: "Board", glyph: "swarm" },
+  { view: "editor", label: "Code", glyph: "files" },
+  { view: "preview", label: "Preview", glyph: "preview" },
 ] as const;
 
 const Tab = ({
@@ -125,25 +124,47 @@ const Tab = ({
   label: string;
   isActive: boolean;
   onClick: () => void;
-}) => {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={isActive}
-      onClick={onClick}
-      className={cn(
-        "flex items-center justify-center px-3 py-1 cursor-pointer transition-all duration-200 select-none",
-        "rounded-md text-xs font-medium",
-        isActive
-          ? "bg-background text-foreground shadow-sm ring-1 ring-border/60"
-          : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
-      )}
-    >
-      {label}
-    </button>
-  );
+}) => (
+  <button
+    type="button"
+    role="tab"
+    aria-selected={isActive}
+    onClick={onClick}
+    className={cn(underlineTabClassName, "text-[15px]")}
+  >
+    {label}
+  </button>
+);
+
+/**
+ * The arrow keys select a tab by moving focus to it. Focus that comes back from a closed dialog must
+ * not select: it would undo "Show source control" from the command palette.
+ */
+const keepTabOnReturn = (event: FocusEvent<HTMLButtonElement>) => {
+  if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) event.preventDefault();
 };
+
+/** The quiet actions of the top bar: plain words. */
+const WORD = "flex h-8 items-center rounded-sm px-[9px] text-[13.5px] font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted data-[state=open]:text-foreground";
+const MENU_ROW = "h-9 justify-start gap-2.5 px-2.5 text-[13.5px] [&_svg]:text-muted-foreground";
+const SHEET_ROW = "h-11 justify-start gap-3.5 rounded-[10px] px-3 text-[15px] has-[>svg]:px-3 [&_svg]:text-muted-foreground [&_svg:not([class*='size-'])]:size-5";
+const SHEET_LINE = "mx-3 my-1.5 w-auto!";
+/** The one strong button of the bar; sun yellow by night, as on the landing page. */
+const PUBLISH = "gap-[7px] rounded-sm text-[13.5px] font-semibold dark:bg-scene-sun dark:text-scene-night dark:hover:bg-scene-sun/90";
+/**
+ * Integrations, Skills and Export are words where there is room and one menu where there is not, so
+ * the project's name can be read at every width. "Needs you" and the board's extra controls take
+ * room of their own.
+ */
+const roomFor = (wide: boolean) => wide
+  ? {
+      words: "hidden @min-[62rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[64.5rem]/ide:hidden",
+      menu: "@min-[62rem]/ide:hidden [nav:has([data-needs-you])_&]:@max-[64.5rem]/ide:grid",
+    }
+  : {
+      words: "hidden @min-[65rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[78rem]/ide:hidden",
+      menu: "@min-[65rem]/ide:hidden [nav:has([data-needs-you])_&]:@max-[78rem]/ide:grid",
+    };
 
 export const ProjectIdView = ({
   projectId,
@@ -278,12 +299,26 @@ export const ProjectIdView = ({
   const [actionsOpen, setActionsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
+  /** The same menu's trigger on laptops. */
+  const moreTrigger = useRef<HTMLButtonElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
   const commands = useCommandPalette((state) => state.commands);
   const closeForAction = (action: () => void) => {
     pendingAction.current = action;
     setActionsOpen(false);
+    setMoreOpen(false);
   };
+  const runPendingAction = (event: Event, trigger: HTMLButtonElement | null) => {
+    const action = pendingAction.current;
+    if (!action) return;
+    // Return focus before the next dialog takes it (#317).
+    event.preventDefault();
+    pendingAction.current = null;
+    trigger?.focus();
+    action();
+  };
+  const room = roomFor(mode === "ide");
   const { openIntegrations } = useProjectIntegrations();
   const showcaseId = useIsProjectPublished(projectId);
   const rename = useProjectRename(project);
@@ -293,11 +328,13 @@ export const ProjectIdView = ({
   const { isHidden: isChatHidden, setHidden: setChatHidden } = useChatPanelStore();
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
+  const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
   const themeToggle = (
     <Button
       variant="ghost"
       size="icon-sm"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      className="rounded-sm text-muted-foreground"
+      onClick={toggleTheme}
       aria-label="Toggle theme"
       title="Toggle theme"
     >
@@ -375,49 +412,40 @@ export const ProjectIdView = ({
           onDeleting={() => router.replace("/")}
         />
       )}
-    <div className="@container/ide h-full flex flex-col gap-2">
+    <div className="@container/ide h-full flex flex-col">
       {project && <ImportNotice project={project} onAddVariables={() => setEnvVarsOpen(true)} />}
-      {/* ─── Unified Navbar ─── */}
-      <nav className="shrink-0 h-11 flex items-center gap-1.5 px-2 @3xl:gap-3 @3xl:px-3 rounded-xl bg-card border border-border/60 shadow-card">
-        {/* Left: Brand + Project Name + Save */}
-        <div className="flex items-center gap-1.5 @3xl:gap-2.5 min-w-0 flex-1 max-w-[60%] @3xl:max-w-none">
-          {/* Brings back the desktop chat panel after "Toggle chat panel". */}
-          {!isCompact && isChatHidden && (
-            <button
-              onClick={() => setChatHidden(false)}
-              aria-label="Show chat panel"
-              title="Show chat panel"
-              className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-            >
-              <PanelLeftOpenIcon aria-hidden="true" className="size-4" />
-            </button>
-          )}
-          {/* Brand */}
-          <Link href="/" className="flex items-center gap-2 shrink-0 group">
-            <CodenayaLogo
-              size={18}
-              className="transition-transform duration-200 group-hover:rotate-12"
-            />
-            {/* Gives its room to the "Needs you" entry: the row has none to spare. */}
-            <span className="text-xs font-semibold tracking-tight text-foreground hidden @2xl:inline [nav:has([data-needs-you])_&]:@max-6xl:hidden">
-              codenaya
-            </span>
+      {/* ─── Top bar ─── */}
+      <nav className="shrink-0 h-14 @min-[48.5rem]/ide:h-13 flex items-center border-b bg-background pr-1 @min-[48.5rem]/ide:pr-3.5">
+        {/* The logo stands above the chat, and here while the chat is not beside the work. */}
+        {!isMobile && (isCompact || isChatHidden) && (
+          <Link href="/" className="grid h-full w-11 shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <CodenayaLogo size={22} />
           </Link>
-
-          {/* Separator */}
-          <div className="hidden @3xl:block w-px h-4 bg-border/50 shrink-0" />
-
-          {/* Project Name */}
+        )}
+        {/* Brings back the desktop chat panel after "Toggle chat panel". */}
+        {!isCompact && isChatHidden && (
+          <button
+            onClick={() => setChatHidden(false)}
+            aria-label="Show chat panel"
+            title="Show chat panel"
+            className="mr-2 grid size-8 shrink-0 place-items-center rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          >
+            <PanelLeftOpenIcon aria-hidden="true" className="size-4" />
+          </button>
+        )}
+        <CoverLandscape seed={projectId} edge="right" className="h-full w-19 shrink-0 @min-[56rem]/ide:w-32" />
+        <div className="ml-1 flex min-w-0 flex-1 items-center @min-[48.5rem]/ide:flex-initial">
           {rename.isRenaming ? (
             <input
               {...rename.inputProps}
               type="text"
-              className="min-w-0 @3xl:min-w-32 flex-1 @3xl:flex-none text-xs bg-transparent text-foreground outline-none focus:ring-1 focus:ring-brand/40 aria-invalid:ring-destructive focus:ring-inset rounded px-1 py-0.5 font-medium max-w-none @3xl:max-w-44 truncate"
+              className="h-8 w-full min-w-0 @min-[48.5rem]/ide:w-52 rounded-md bg-transparent px-1 text-base font-semibold tracking-[-0.01em] text-foreground outline-none ring-inset focus:ring-1 focus:ring-ring aria-invalid:ring-destructive"
             />
           ) : (
             <button
               onClick={rename.start}
-              className="min-w-0 text-xs font-medium text-foreground/80 hover:text-foreground truncate max-w-none @3xl:max-w-44 transition-colors"
+              title={project?.name}
+              className="min-w-0 truncate rounded-md text-left text-base leading-8 font-semibold tracking-[-0.01em] text-foreground outline-none ring-inset focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11"
             >
               {project?.name ?? "Loading..."}
             </button>
@@ -432,27 +460,26 @@ export const ProjectIdView = ({
                 <button
                   aria-label="Project actions"
                   title="Project actions"
-                  className="-ml-1.5 hidden @3xl:grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                  className="hidden @min-[48.5rem]/ide:grid h-8 w-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 >
-                  <ChevronDownIcon className="size-3.5" />
+                  <ChevronDownIcon className="size-[15px]" />
                 </button>
               }
             />
           )}
 
-          {/* Save status */}
+          {/* Save status. Phones keep the room for the name, and so does "Needs you". */}
           {project?.importStatus === "importing" ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <LoaderIcon className="hidden @3xl:block size-3 text-muted-foreground animate-spin shrink-0" />
+                <LoaderIcon className="ml-1 hidden @min-[48.5rem]/ide:block size-3.5 text-muted-foreground animate-spin shrink-0" />
               </TooltipTrigger>
               <TooltipContent>Importing...</TooltipContent>
             </Tooltip>
           ) : (
-            // Hidden on phones so the project name keeps its room.
             <Tooltip>
               <TooltipTrigger asChild>
-                <CloudCheckIcon className="hidden @md:block size-3 text-muted-foreground/60 shrink-0" />
+                <CloudCheckIcon className="ml-0.5 hidden @min-[56rem]/ide:block size-3.5 text-muted-foreground shrink-0 [nav:has([data-needs-you])_&]:@max-[70rem]/ide:hidden" />
               </TooltipTrigger>
               <TooltipContent>
                 Saved{" "}
@@ -464,14 +491,10 @@ export const ProjectIdView = ({
           )}
         </div>
 
-        {/* Center: view tabs (phones use the bottom tab bar; desktops keep
+        {/* View tabs (phones use the bottom tab bar; desktops keep
             the chat beside them, so they only switch Code / Preview) */}
         {!isMobile && viewTabs.length > 1 && (
-          <div
-            role="tablist"
-            aria-label="Workspace views"
-            className="flex items-center p-0.5 bg-muted/40 rounded-lg border border-border/40"
-          >
+          <div role="tablist" aria-label="Workspace views" className="ml-3 flex shrink-0 self-stretch">
             {viewTabs.map(({ view, label }) => (
               <Tab
                 key={view}
@@ -483,135 +506,142 @@ export const ProjectIdView = ({
           </div>
         )}
 
-        {/* Desktop actions keep their existing layout. */}
-        <div className="hidden @3xl:flex items-center gap-1.5 shrink-0">
+        <div className="ml-auto hidden @min-[48.5rem]/ide:flex items-center shrink-0 pl-2">
           {mode !== "ide" && (
-            <button
-              onClick={openCode}
-              aria-label="Open code for this session"
-              title="Open code for this session"
-              className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
-            >
-              <CodeIcon aria-hidden="true" className="size-3.5" />
-              <span className="hidden @3xl:inline">Open code</span>
+            <button onClick={openCode} aria-label="Open code for this session" title="Open code for this session" className={WORD}>
+              Open code
             </button>
           )}
+          <div className={room.words}>
+            <button onClick={() => openIntegrations()} className={WORD}>Integrations</button>
+            <button onClick={() => setSkillsDialogOpen(true)} className={WORD}>Skills</button>
+            <ExportPopover projectId={projectId} fallbackAnchorRefs={[moreTrigger, actionsTrigger]} className={WORD} />
+          </div>
+          <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+            <PopoverTrigger asChild>
+              <button
+                ref={moreTrigger}
+                aria-label="More actions"
+                title="More actions"
+                className={cn("grid size-8 place-items-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground", room.menu)}
+              >
+                <MoreHorizontalIcon aria-hidden="true" className="size-4" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              className="flex w-60 flex-col p-1.5"
+              onCloseAutoFocus={(event) => runPendingAction(event, moreTrigger.current)}
+            >
+              <Button variant="ghost" className={MENU_ROW} onClick={() => closeForAction(openIntegrations)}>
+                <Glyph name="connections" /> Integrations
+              </Button>
+              <Button variant="ghost" className={MENU_ROW} onClick={() => closeForAction(() => setSkillsDialogOpen(true))}>
+                <Glyph name="skills" /> Skills
+              </Button>
+              <ExportPopover projectId={projectId} registerCommands={false} trigger={
+                <Button variant="ghost" className={MENU_ROW}><Glyph name="github" /> Export</Button>
+              } />
+            </PopoverContent>
+          </Popover>
+          <SharePopover projectId={projectId} className={WORD} />
           {showcaseId && (
             <PublishedMenu
               showcaseId={showcaseId}
-              className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
+              className="mr-2 ml-2.5 flex h-8 items-center gap-[7px] rounded-sm border border-input px-3 text-[13.5px] font-semibold transition-colors hover:bg-muted"
             />
           )}
           {showcaseId === null && (
-            <button
-              onClick={() => setPublishDialogOpen(true)}
-              aria-label="Publish"
-              title="Publish"
-              className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
-            >
-              <RocketIcon aria-hidden="true" className="size-3.5" />
-              <span className="hidden @3xl:inline">Publish</span>
-            </button>
-          )}
-          <button
-            onClick={() => openIntegrations()}
-            aria-label="Integrations"
-            title="Integrations"
-            className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
-          >
-            <PlugIcon aria-hidden="true" className="size-3.5" />
-            <span className="hidden @3xl:inline [nav:has([data-needs-you])_&]:@max-[53rem]/ide:hidden">Integrations</span>
-          </button>
-          <button
-            onClick={() => setSkillsDialogOpen(true)}
-            aria-label="Skills"
-            title="Skills"
-            className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
-          >
-            <GraduationCapIcon aria-hidden="true" className="size-3.5" />
-            <span className="hidden @3xl:inline [nav:has([data-needs-you])_&]:@max-[53rem]/ide:hidden">Skills</span>
-          </button>
-          <ExportPopover projectId={projectId} fallbackAnchorRef={actionsTrigger} />
-          <SharePopover projectId={projectId} />
-          <NeedsYouSlot bar="project" />
-          {themeToggle}
-          <HelpMenu className="size-8" />
-          <div className="w-px h-4 bg-border/40" />
-          <UserMenu avatarClassName="size-6" />
-        </div>
-        <div className={cn("ml-auto flex items-center gap-1.5 shrink-0 @3xl:hidden", rename.isRenaming && "hidden")}>
-          {showcaseId === null && (
-            <Button size="sm" className="rounded-full" onClick={() => setPublishDialogOpen(true)}>
+            <Button size="sm" className={cn(PUBLISH, "mr-2 ml-2.5 has-[>svg]:pr-[13px] has-[>svg]:pl-[11px]")} onClick={() => setPublishDialogOpen(true)}>
+              <Glyph name="publish" size={15} />
               Publish
             </Button>
           )}
           <NeedsYouSlot bar="project" />
           {themeToggle}
+          <HelpMenu className="size-8" />
+          <span className="ml-1.5 flex"><UserMenu avatarClassName="size-7" /></span>
+        </div>
+        <div className={cn("ml-auto flex items-center shrink-0 pl-2 @min-[48.5rem]/ide:hidden", rename.isRenaming && "hidden")}>
+          <NeedsYouSlot bar="project" />
+          {/* 36 px to look at, 44 px to hit. */}
+          {showcaseId === null && (
+            <Button size="sm" className={cn(PUBLISH, "relative mr-0.5 ml-1 h-9 pr-[13px] pl-[11px] before:absolute before:-inset-y-1 before:inset-x-0")} onClick={() => setPublishDialogOpen(true)}>
+              Publish
+            </Button>
+          )}
           <Sheet open={actionsOpen} onOpenChange={setActionsOpen}>
             <SheetTrigger asChild>
-              <Button ref={actionsTrigger} variant="ghost" size="icon-sm" aria-label="More actions">
+              <Button ref={actionsTrigger} variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="More actions">
                 <MoreHorizontalIcon aria-hidden="true" />
               </Button>
             </SheetTrigger>
             <SheetContent
               side="bottom"
               className="max-h-[85dvh] overflow-y-auto gap-0 rounded-t-xl pb-[max(1rem,env(safe-area-inset-bottom))]"
-              onCloseAutoFocus={(event) => {
-                const action = pendingAction.current;
-                if (!action) return;
-                // Return focus before the next dialog takes it (#317).
-                event.preventDefault();
-                pendingAction.current = null;
-                actionsTrigger.current?.focus();
-                action();
-              }}
+              onCloseAutoFocus={(event) => runPendingAction(event, actionsTrigger.current)}
             >
               <SheetHeader>
-                <SheetTitle>Project menu</SheetTitle>
+                <SheetTitle className="text-xl tracking-[-0.02em]">Project menu</SheetTitle>
                 <SheetDescription className="break-words">{project?.name}</SheetDescription>
               </SheetHeader>
-              <div className="flex flex-col gap-1 px-4">
-                <Button variant="ghost" className="h-11 justify-start" onClick={() => closeForAction(openIntegrations)}>
-                  <PlugIcon aria-hidden="true" /> Integrations
+              <div className="flex flex-col px-2">
+                <Button variant="ghost" className={SHEET_ROW} asChild>
+                  <Link href="/"><CodenayaLogo size={20} decorative /> All projects</Link>
                 </Button>
-                <Button variant="ghost" className="h-11 justify-start" onClick={() => closeForAction(() => setSkillsDialogOpen(true))}>
-                  <GraduationCapIcon aria-hidden="true" /> Skills
+                <Separator className={SHEET_LINE} />
+                <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(openIntegrations)}>
+                  <Glyph name="connections" size={20} /> Integrations
+                </Button>
+                <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(() => setSkillsDialogOpen(true))}>
+                  <Glyph name="skills" size={20} /> Skills
                 </Button>
                 <ExportPopover projectId={projectId} registerCommands={false} trigger={
-                  <Button variant="ghost" className="h-11 justify-start"><DownloadIcon aria-hidden="true" /> Export</Button>
+                  <Button variant="ghost" className={SHEET_ROW}><Glyph name="github" size={20} /> Export</Button>
                 } />
+                <Button variant="ghost" className={SHEET_ROW} disabled={!commands["version-history"]} onClick={() => closeForAction(() => commands["version-history"]?.())}>
+                  <Glyph name="checkpoint" size={20} /> Version history
+                </Button>
+                {mode !== "ide" && (
+                  <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(openCode)}>
+                    <CodeIcon aria-hidden="true" /> Open code for this session
+                  </Button>
+                )}
+                <Separator className={SHEET_LINE} />
+                <SharePopover projectId={projectId} trigger={<Button variant="ghost" className={SHEET_ROW}><Share2Icon aria-hidden="true" /> Share</Button>} />
+                {showcaseId && (
+                  <PublishedMenu showcaseId={showcaseId} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
+                )}
                 {([
-                  ["version-history", "Version history", ClockArrowUpIcon],
                   ["past-conversations", "Past conversations", HistoryIcon],
                   ["new-conversation", "New conversation", PlusIcon],
                 ] as const).map(([id, label, Icon]) => (
-                  <Button key={id} variant="ghost" className="h-11 justify-start" disabled={!commands[id]} onClick={() => closeForAction(() => commands[id]?.())}>
+                  <Button key={id} variant="ghost" className={SHEET_ROW} disabled={!commands[id]} onClick={() => closeForAction(() => commands[id]?.())}>
                     <Icon aria-hidden="true" /> {label}
                   </Button>
                 ))}
-                <HelpMenu trigger={<Button variant="ghost" className="h-11 justify-start"><CircleHelpIcon aria-hidden="true" /> Help</Button>} />
-                <Button variant="ghost" className="h-11 justify-start" asChild>
-                  <Link href={ACCOUNT_SETTINGS_URL}><UserIcon aria-hidden="true" /> Account</Link>
-                </Button>
-                <Button variant="ghost" className="h-11 justify-start" onClick={() => closeForAction(() => setReportOpen(true))}>
-                  <MessageSquareWarningIcon aria-hidden="true" /> Report a problem
-                </Button>
-                <SharePopover projectId={projectId} trigger={<Button variant="ghost" className="h-11 justify-start"><Share2Icon aria-hidden="true" /> Share</Button>} />
-                {showcaseId && (
-                  <PublishedMenu showcaseId={showcaseId} trigger={<Button variant="ghost" className="h-11 justify-start"><RocketIcon aria-hidden="true" /> Showcase</Button>} />
-                )}
+                <Separator className={SHEET_LINE} />
                 {project && (
                   <ProjectActionsMenu project={project}
                     onRename={() => closeForAction(rename.start)}
                     onDelete={() => closeForAction(() => setDeleteOpen(true))}
-                    trigger={<Button variant="ghost" className="h-11 justify-start"><SettingsIcon aria-hidden="true" /> Project actions</Button>}
+                    trigger={<Button variant="ghost" className={SHEET_ROW}><SettingsIcon aria-hidden="true" /> Project actions</Button>}
                   />
                 )}
-                {mode !== "ide" && (
-                  <Button variant="ghost" className="h-11 justify-start" onClick={() => closeForAction(openCode)}>
-                    <CodeIcon aria-hidden="true" /> Open code for this session
-                  </Button>
-                )}
+                <Button variant="ghost" className={SHEET_ROW} aria-label="Toggle theme" onClick={toggleTheme}>
+                  <MoonIcon aria-hidden="true" className="dark:hidden" />
+                  <SunIcon aria-hidden="true" className="hidden dark:block" />
+                  Theme
+                  <span className="ml-auto font-normal text-muted-foreground dark:hidden">Day</span>
+                  <span className="ml-auto hidden font-normal text-muted-foreground dark:inline">Night</span>
+                </Button>
+                <HelpMenu trigger={<Button variant="ghost" className={SHEET_ROW}><CircleHelpIcon aria-hidden="true" /> Help</Button>} />
+                <Button variant="ghost" className={SHEET_ROW} asChild>
+                  <Link href={ACCOUNT_SETTINGS_URL}><UserIcon aria-hidden="true" /> Account</Link>
+                </Button>
+                <Button variant="ghost" className={SHEET_ROW} onClick={() => closeForAction(() => setReportOpen(true))}>
+                  <MessageSquareWarningIcon aria-hidden="true" /> Report a problem
+                </Button>
               </div>
             </SheetContent>
           </Sheet>
@@ -627,7 +657,7 @@ export const ProjectIdView = ({
               activeView !== "chat" && "invisible"
             )}
           >
-            <div className="h-full rounded-xl bg-card border border-border/60 shadow-card flex flex-col overflow-hidden relative">
+            <div className="h-full bg-sidebar flex flex-col overflow-hidden relative">
               <ConversationSidebar projectId={projectId} actionsInSheet />
             </div>
           </div>
@@ -635,7 +665,7 @@ export const ProjectIdView = ({
         {mode === "ide" && (
         <div
           className={cn(
-            "absolute inset-0 flex gap-2 transition-none",
+            "absolute inset-0 flex transition-none",
             activeView !== "editor" && "invisible"
           )}
         >
@@ -643,43 +673,39 @@ export const ProjectIdView = ({
           <Allotment
             key={isMobile ? "stacked" : "side-by-side"}
             vertical={isMobile}
-            defaultSizes={[DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]}
+            defaultSizes={isMobile ? STACKED_SIZES : [DEFAULT_SIDEBAR_WIDTH, DEFAULT_MAIN_SIZE]}
           >
             <Allotment.Pane
               snap
               minSize={MIN_SIDEBAR_WIDTH}
               maxSize={MAX_SIDEBAR_WIDTH}
-              preferredSize={DEFAULT_SIDEBAR_WIDTH}
+              preferredSize={isMobile ? STACKED_SIZES[0] : DEFAULT_SIDEBAR_WIDTH}
             >
-              <div className={cn("h-full box-border", isMobile ? "pb-1" : "pr-1")}>
-                <div className="h-full rounded-xl bg-card border border-border/60 shadow-card overflow-hidden flex flex-col">
-                  <Tabs value={explorerView} onValueChange={setExplorerView} className="min-h-0 flex-1 gap-0">
-                    <TabsList aria-label="Explorer views" className="m-1 h-8 w-auto shrink-0">
-                      <TabsTrigger value="files" className="text-xs">Files</TabsTrigger>
-                      <TabsTrigger value="source-control" className="text-xs">Source control</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="files" className="flex min-h-0 flex-col border-t">
-                      <FileExplorer projectId={projectId} upload={uploads.upload} />
-                    </TabsContent>
-                    <TabsContent value="source-control" className="flex min-h-0 flex-col border-t">
-                      {activeView === "editor" && <SourceControlPane projectId={projectId} project={project} disabled={activeRun !== null} />}
-                    </TabsContent>
-                  </Tabs>
-                  {uploads.rows && (
-                    <UploadProgressPanel
-                      rows={uploads.rows}
-                      onCancel={uploads.cancel}
-                      onDismiss={() => uploads.setRows(null)}
-                    />
-                  )}
-                </div>
+              <div className={cn("h-full bg-background overflow-hidden flex flex-col", isMobile ? "border-b" : "border-r")}>
+                <Tabs value={explorerView} onValueChange={setExplorerView} className="min-h-0 flex-1 gap-0">
+                  <TabsPrimitive.List aria-label="Explorer views" className="flex h-11 shrink-0 border-b px-[7px] md:h-[37px]">
+                    <TabsPrimitive.Trigger value="files" onFocus={keepTabOnReturn} className={cn(underlineTabClassName, "text-[13.5px]")}>Files</TabsPrimitive.Trigger>
+                    <TabsPrimitive.Trigger value="source-control" onFocus={keepTabOnReturn} className={cn(underlineTabClassName, "text-[13.5px]")}>Source control</TabsPrimitive.Trigger>
+                  </TabsPrimitive.List>
+                  <TabsContent value="files" className="flex min-h-0 flex-col">
+                    <FileExplorer projectId={projectId} upload={uploads.upload} />
+                  </TabsContent>
+                  <TabsContent value="source-control" className="flex min-h-0 flex-col">
+                    {activeView === "editor" && <SourceControlPane projectId={projectId} project={project} disabled={activeRun !== null} />}
+                  </TabsContent>
+                </Tabs>
+                {uploads.rows && (
+                  <UploadProgressPanel
+                    rows={uploads.rows}
+                    onCancel={uploads.cancel}
+                    onDismiss={() => uploads.setRows(null)}
+                  />
+                )}
               </div>
             </Allotment.Pane>
             <Allotment.Pane>
-              <div className={cn("h-full box-border", isMobile ? "pt-1" : "pl-1")}>
-                <div className="h-full rounded-xl bg-card border border-border/60 shadow-card overflow-hidden flex flex-col relative">
-                  <EditorView projectId={projectId} />
-                </div>
+              <div className="h-full bg-background overflow-hidden flex flex-col relative">
+                <EditorView projectId={projectId} />
               </div>
             </Allotment.Pane>
           </Allotment>
@@ -719,25 +745,20 @@ export const ProjectIdView = ({
           role="tablist"
           aria-label="Workspace views"
           className={cn(
-            "shrink-0 grid gap-1 p-1 mb-[env(safe-area-inset-bottom)] rounded-xl bg-card border border-border/60 shadow-card",
+            "shrink-0 grid border-t bg-background pb-[env(safe-area-inset-bottom)]",
             viewTabs.length === 2 ? "grid-cols-2" : "grid-cols-3"
           )}
         >
-          {viewTabs.map(({ view, label, icon: Icon }) => (
+          {viewTabs.map(({ view, label, glyph }) => (
             <button
               key={view}
               type="button"
               role="tab"
               aria-selected={activeView === view}
               onClick={() => selectView(view)}
-              className={cn(
-                "flex h-11 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition-colors select-none",
-                activeView === view
-                  ? "bg-muted text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
+              className="relative flex h-[57px] flex-col items-center justify-center gap-[5px] text-xs font-medium text-muted-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring before:absolute before:-top-px before:h-0.5 before:w-11 aria-selected:font-semibold aria-selected:text-foreground aria-selected:before:bg-foreground"
             >
-              <Icon aria-hidden="true" className="size-4" />
+              <Glyph name={glyph} size={20} />
               {label}
             </button>
           ))}

@@ -62,7 +62,7 @@ export function IDESidebar({ projectId }: { projectId: Id<"projects"> }) {
 
 ## Indentation constants
 
-`constants.ts` exports `BASE_PADDING = 12`, `LEVEL_PADDING = 12`, and a helper `getItemPadding(level, isFile)` that adds an extra 16 px for files (since they skip the chevron). Import these if you need to match the tree's indentation in a custom row component.
+`constants.ts` exports `BASE_PADDING = 8`, `LEVEL_PADDING = 14`, and a helper `getItemPadding(level, isFile)` that adds an extra 19 px for files (since they skip the chevron). `ROW` holds the classes of one line. Import these if you need to match the tree's indentation in a custom row component.
 
 ## Known limitations
 
