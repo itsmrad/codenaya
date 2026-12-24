@@ -190,8 +190,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - Env: `CODENAYA_LOCAL_KEK` (or `CODENAYA_KEK_PROVIDER=gcp-kms` + `CODENAYA_GCP_KMS_KEY`),
   `INTEGRATIONS_REDIRECT_URI`. Unit-tested (crypto, OAuth, URL guards, approval); live
   providers not verified.
-- Gap: custom MCP servers have no destructive-tool list, so none of their tools ask for
-  approval (`server/mcp/resolve-servers.ts`).
+- Custom MCP servers are untrusted, so every one of their tools asks for approval
+  (`requiresApproval` in `server/mcp/discover-tools.ts`).
 - E2E: none for connect or approval (#236).
 
 **F13. Project environment variables**: Works
