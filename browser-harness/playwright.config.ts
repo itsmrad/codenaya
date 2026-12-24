@@ -9,6 +9,7 @@ export default defineConfig({
   outputDir: "./results",
   fullyParallel: true,
   forbidOnly: true,
+  workers: 4,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   reporter: [["list"], ["github"]],

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { api } from "../convex/_generated/api";
@@ -193,7 +194,7 @@ test("attach a picture and a file", async ({ app }) => {
   await app.message("assistant", "Hello");
   await app.open();
   await page.getByLabel("Message attachments").setInputFiles([
-    path.join(__dirname, "../public/og.png"),
+    { name: "shop.png", mimeType: "image/png", buffer: readFileSync(path.join(__dirname, "../public/og.png")) },
     { name: "README-with-a-rather-long-name-for-a-small-screen.md", mimeType: "text/markdown", buffer: Buffer.from(README) },
   ]);
   await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(2);

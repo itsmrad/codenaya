@@ -51,8 +51,8 @@ export class App {
     page.on("pageerror", (error) => this.errors.push(`uncaught: ${error.message}`));
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
       try {
-        const ref = makeFunctionReference<never>(name);
-        return { value: await (alice[kind] as (ref: never, args: unknown) => Promise<unknown>)(ref, args) };
+        const run = alice[kind] as (ref: unknown, args: unknown) => Promise<unknown>;
+        return { value: await run(makeFunctionReference(name), args) };
       } catch (error) {
         const { message, data } = error as Error & { data?: Value };
         // convex-test hands a ConvexError's data on as a string, as the server does.
