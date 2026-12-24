@@ -27,3 +27,6 @@ export const IMPORT_DISPATCH_FAILED =
 // Only runs when neither the route nor the job confirmed the dispatch. Inngest may still have
 // the event queued, and a queued import has no files, so leave it time to start.
 export const IMPORT_STUCK_CHECK_MS = 60 * 60 * 1000;
+
+/** Error code of the issues route when it has no repository to read issues from. */
+export const NO_GITHUB_REPOSITORY = "no_github_repository";
