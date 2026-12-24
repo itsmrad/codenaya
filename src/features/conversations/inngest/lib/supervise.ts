@@ -133,7 +133,7 @@ export const createSupervision = ({ askBefore, internalKey, projectId, messageId
             : [path]);
           return { paths: [...new Set(paths)].sort() };
         });
-        if ("error" in found) return found.error;
+        if (!("paths" in found)) return found.error;
         return await askToDelete(opts.step, found.paths) ?? tool.handler(input, opts);
       }
 
