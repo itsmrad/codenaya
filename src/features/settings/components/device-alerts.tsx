@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useBuildSignalPreferences } from "@/hooks/use-build-signals";
 import { alertSupport, loadDeviceAlerts, saveDeviceAlerts, stopDeviceAlerts, type AlertSupport } from "@/lib/push/device";
-import type { AlertKind, DeviceAlerts as Alerts } from "@/lib/push/rules";
+import type { DeviceAlerts as Alerts } from "@/lib/push/rules";
 
 const DESCRIPTIONS: Record<AlertSupport, string> = {
   ok: "Off until you turn them on. Your browser asks for permission first. While they are on, they replace the browser notification above.",
@@ -21,9 +21,9 @@ const DESCRIPTIONS: Record<AlertSupport, string> = {
     "This browser can't show alerts while Codenaya is closed. Try a current version of Chrome, Edge, Firefox or Safari, outside a private window.",
 };
 
-const KINDS: { kind: AlertKind; label: string; description: string }[] = [
+const KINDS: { kind: keyof Alerts; label: string; description: string }[] = [
   { kind: "needsYou", label: "Needs you", description: "The agent waits for your approval or answer." },
-  { kind: "finished", label: "Finished", description: "A run is done." },
+  { kind: "finished", label: "Finished", description: "A run is done, or a wait you asked for is over." },
   { kind: "failed", label: "Failed", description: "A run ended with an error." },
 ];
 

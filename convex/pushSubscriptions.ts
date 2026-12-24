@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import {
+  alertChoice,
   type AlertKind,
   type DeviceAlerts,
   isAuthSecret,
@@ -32,7 +33,7 @@ const MAX_DEVICES = 10;
 const DELIVER_WITHIN_MS = 24 * 60 * 60 * 1000;
 
 const alertFields = { needsYou: v.boolean(), finished: v.boolean(), failed: v.boolean() };
-export const alertKindValidator = v.union(v.literal("needsYou"), v.literal("finished"), v.literal("failed"));
+export const alertKindValidator = v.union(v.literal("needsYou"), v.literal("finished"), v.literal("failed"), v.literal("waitOver"));
 
 /** The key pair this deployment signs with, or null: then alerts are off everywhere. */
 export function readPushKeys() {
@@ -137,7 +138,7 @@ export async function scheduleAlert(
     const project = await ctx.db.get("projects", projectId);
     if (!project || project.deletingAt !== undefined) return;
     const devices = await devicesOf(ctx, project.ownerId);
-    if (!devices.some((device) => device[kind])) return;
+    if (!devices.some((device) => device[alertChoice(kind)])) return;
     await ctx.scheduler.runAfter(0, internal.pushSend.send, { userId: project.ownerId, projectId, kind, expiresAt });
   } catch (error) {
     console.error("[push] alert not scheduled:", error instanceof Error ? error.name : "unknown error");
@@ -152,7 +153,7 @@ export const targets = internalQuery({
   ),
   handler: async (ctx, { userId, kind }) =>
     (await devicesOf(ctx, userId))
-      .filter((device) => device[kind])
+      .filter((device) => device[alertChoice(kind)])
       .map(({ _id: id, endpoint, p256dh, auth }) => ({ id, endpoint, p256dh, auth })),
 });
 

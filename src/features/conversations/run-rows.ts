@@ -57,6 +57,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   loadSkill: { running: "Loading skill", done: "Used skill" },
   delegateTasks: { running: "Delegating", done: "Delegated" },
   askUser: { running: "Waiting for your answer", done: "Asked you" },
+  tellMeWhen: { running: "Setting up the wait", done: "Set up the wait" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
   saveNotes: { running: "Saving notes", done: "Saved notes" },
   suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
