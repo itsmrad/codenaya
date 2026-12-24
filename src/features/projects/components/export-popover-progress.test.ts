@@ -205,3 +205,16 @@ test("Try again hands the keyboard to the pull request button", async () => {
   await press("Try again");
   expect(document.activeElement).toBe(button("Preparing pull request..."));
 });
+
+test("the dialog's create button keeps the keyboard while it sends, and sends once", async () => {
+  replies[DRAFT] = { title: "Title", body: "Body" };
+  await open();
+  await press("Open pull request");
+  await press("Create pull request");
+  const sending = button("Sending...");
+  expect(sending.disabled).toBe(false);
+  expect(waits(sending)).toBe(true);
+  expect(document.activeElement).toBe(sending);
+  await press("Sending...");
+  expect(harness.post.mock.calls.filter(([url]) => url === PUSH)).toHaveLength(1);
+});

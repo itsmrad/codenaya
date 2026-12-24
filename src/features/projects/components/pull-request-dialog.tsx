@@ -140,7 +140,7 @@ const PullRequestForm = ({
       className="min-w-0 space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit({ ...draft, title: title.trim(), body });
+        if (!sending) onSubmit({ ...draft, title: title.trim(), body });
       }}
     >
       <Field>
@@ -177,7 +177,13 @@ const PullRequestForm = ({
         <Button type="button" variant="outline" disabled={sending} onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={sending || !title.trim()}>
+        {/* aria-disabled while sending: a disabled button would drop the keyboard, also when the send fails. */}
+        <Button
+          type="submit"
+          disabled={!title.trim()}
+          aria-disabled={sending}
+          className="aria-disabled:cursor-default aria-disabled:opacity-50"
+        >
           {sending ? "Sending..." : "Create pull request"}
         </Button>
       </DialogFooter>
