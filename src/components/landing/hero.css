@@ -19,16 +19,13 @@
   --edge: #1c5cc8;
   --card: #fbfdff;
   --ring: #1c5cc8;
-  --front: url("/landing/hero-front-day.webp");
   height: calc((var(--ph) + var(--down)) * var(--k));
 }
 .land-scene[data-hour="dawn"] {
   --ink: #132248;
-  --front: url("/landing/hero-front-dawn.webp");
 }
 .land-scene[data-hour="dusk"] {
   --ink: #1d1a42;
-  --front: url("/landing/hero-front-dusk.webp");
 }
 .dark .land-scene:not(:where(.dark .light *)) {
   --ink: var(--background);
@@ -38,7 +35,6 @@
   --ring: #ffd83d;
   --primary: #ffd83d;
   --primary-foreground: #0b1220;
-  --front: url("/landing/hero-front-night.webp");
 }
 .land-scene .scene-art {
   bottom: 0;
@@ -91,19 +87,6 @@
   right: 0;
   top: 0;
 }
-/* The grass that stands before the box: its own drawing, laid where the land's grass ends. */
-.land-composer::after {
-  --up: 76; --left: 16; --fw: 1210; --fh: 106;
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: calc(100% - var(--up) * var(--k));
-  left: calc(var(--left) * var(--k) * -1);
-  width: calc(var(--fw) * var(--k));
-  height: calc(var(--fh) * var(--k));
-  background: var(--front) 0 0 / 100% 100% no-repeat;
-  pointer-events: none;
-}
 .land-say {
   max-width: 19em;
   margin: 0 auto calc(26 * var(--k));
@@ -122,11 +105,11 @@
   padding: 6px 16px 34px;
   border: 0;
   border-radius: 12px;
-  box-shadow: none;
+  box-shadow: var(--lift);
 }
 /* At night the box is nearly as dark as the hill behind it. */
 .dark .land-composer .composer-window:not(:where(.dark .light *)) {
-  box-shadow: 0 0 0 1px var(--edge);
+  box-shadow: 0 0 0 1px var(--edge), var(--lift);
 }
 .land-composer .composer-window:has(textarea:focus) {
   outline: 3px solid var(--ring);
@@ -149,7 +132,16 @@
 .land-composer textarea:not(:placeholder-shown) {
   padding-right: 32px; /* room for Clear */
 }
+/* An example never makes the box grow: that would push the sentence over it off the meadow. */
+.land-composer textarea:placeholder-shown {
+  flex: none;
+  field-sizing: fixed;
+  height: 0; /* the least height is the height */
+}
 .land-composer textarea::placeholder {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: color-mix(in srgb, var(--foreground) 62%, transparent);
 }
 .land-composer [data-slot="input-group-addon"] {
@@ -318,23 +310,10 @@
   .land-scene {
     --pw: 780; --ph: 1688; --dw: 780; --ox: 0; --down: 40;
     --F: 148; --B1: 260; --B2: 388; --B3: 516; --x: 36; --cx: 24; --cy: 1284; --cw: 732;
-    --front: url("/landing/hero-phone-front-day.webp");
-  }
-  .land-scene[data-hour="dawn"] {
-    --front: url("/landing/hero-phone-front-dawn.webp");
-  }
-  .land-scene[data-hour="dusk"] {
-    --front: url("/landing/hero-phone-front-dusk.webp");
-  }
-  .dark .land-scene:not(:where(.dark .light *)) {
-    --front: url("/landing/hero-phone-front-night.webp");
   }
   .land-title i {
     display: block;
     margin-top: calc((var(--B3) - var(--B2)) * var(--k) - 1em);
-  }
-  .land-composer::after {
-    --up: 48; --left: 24; --fw: 780; --fh: 64;
   }
   .land-say {
     font-size: max(14px, calc(30 * var(--k)));

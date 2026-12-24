@@ -15,6 +15,9 @@ export const useMessages = (conversationId: Id<"conversations"> | null) => {
   );
 };
 
+/** A message as the chat reads it, with its images' URLs. */
+export type ChatMessage = NonNullable<ReturnType<typeof useMessages>>[number];
+
 export const useConversations = (projectId: Id<"projects">) => {
   return useQuery(api.conversations.getByProject, { projectId });
 };

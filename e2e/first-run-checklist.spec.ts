@@ -38,9 +38,11 @@ test.describe("first-run checklist", () => {
     const client = await openDashboard(page);
     let id: Id<"projects"> | undefined;
     if ((await client.query(api.projects.get, {})).length === 0) {
-      // No steps before there is a project; the first one brings them.
+      // The steps stand there from the first visit, and the first one leads to the box.
       await expect(page.getByRole("region", { name: "Start from a template" })).toBeVisible();
-      await expect(checklistPill(page).or(page.getByRole("region", { name: "Get started" }))).toHaveCount(0);
+      const steps = await expandChecklist(page);
+      await steps.getByRole("button", { name: "Create your first app" }).click();
+      await expect(page.getByRole("textbox", { name: "Describe what you want to build" })).toBeFocused();
       id = await client.mutation(api.projects.create, { name: "e2e first-run" });
       await expect(page.getByRole("tab", { name: "Projects" })).toBeVisible();
     }

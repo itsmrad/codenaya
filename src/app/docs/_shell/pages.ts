@@ -145,7 +145,7 @@ export const DOCS_GROUPS: { title: string; pages: DocsPage[] }[] = [
         title: "Download a ZIP",
         description: "Take every file with you and run the app on your own computer.",
       },
-      { slug: "share-links", title: "Share links", description: "Show the running app to someone without an account." },
+      { slug: "share-links", title: "Share links", description: "Show the running app to someone, or put it on its own address." },
       {
         slug: "showcase",
         title: "Showcase and Remix",

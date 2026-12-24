@@ -3,6 +3,7 @@ import { Octokit, RequestError } from "octokit";
 import { NextResponse } from "next/server";
 
 import { requireUserId } from "@/features/auth/server/require-user-id";
+import { readCommitChecks } from "@/features/projects/server/github-checks";
 import { githubFailure } from "@/features/projects/server/github-failure";
 import {
   getGithubToken,
@@ -21,11 +22,16 @@ import {
   rateLimitedResponse,
 } from "@/lib/rate-limit";
 
-const requestSchema = z.object({ projectId: z.string() });
+const requestSchema = z.object({
+  projectId: z.string(),
+  // Left out for the commit last sent.
+  sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
+});
 
 /**
  * POST /api/github/checks: whether GitHub's automatic checks passed for the
- * last commit sent to the linked repository, as `GithubChecks`. Reads only.
+ * last commit sent to the linked repository, or for `sha` there, as
+ * `GithubChecks`. Reads only.
  */
 export async function POST(request: Request) {
   const { userId, unauthorized } = await requireUserId();
@@ -59,14 +65,9 @@ export async function POST(request: Request) {
 
   // By default Octokit waits out a rate limit, up to an hour, before it answers.
   const octokit = new Octokit({ auth: token, throttle: { enabled: false }, retry: { enabled: false } });
-  const [owner, repo] = sync.repo.split("/");
-  const sha = lastPushedSha(sync);
-  const commit = { owner, repo, ref: sha, per_page: 100 };
+  const sha = data.sha ?? lastPushedSha(sync);
   try {
-    const [runs, statuses] = await Promise.all([
-      octokit.paginate(octokit.rest.checks.listForRef, commit),
-      octokit.paginate("GET /repos/{owner}/{repo}/commits/{ref}/status", commit, ({ data }) => data.statuses),
-    ]);
+    const { runs, statuses } = await readCommitChecks(octokit, sync.repo, sha);
     return NextResponse.json(
       summarizeChecks(runs, statuses, commitChecksUrl(sync.repo, sha))
     );

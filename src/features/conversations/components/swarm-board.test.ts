@@ -31,7 +31,7 @@ describe("SwarmBoard", () => {
 
   it.each([
     ["scoped-ok", "ok"], ["scoped-failed (2 in owned files)", "failed"],
-    ["skipped (cost budget)", "skipped"], ["running", "running"],
+    ["skipped (cost budget)", "skipped"],
   ])("shows the %s badge and preserves its explanation", (value, label) => {
     const html = board([worker(value)]);
     expect(html).toContain(`Self-check ${label}</span>`);
@@ -39,6 +39,14 @@ describe("SwarmBoard", () => {
     expect(html).toContain(`aria-label="Worker: Hero section, Done, self-check ${label}"`);
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("focus-visible:ring-ring");
+  });
+
+  it("shows why a worker that ended mid-check has no result, and a lead's own check", () => {
+    const cut = board([{ ...worker("running"), status: "error" }]);
+    expect(cut).toContain("Self-check skipped</span>");
+    expect(cut).toContain("Self-check: skipped (stopped before it finished)");
+    expect(board([{ ...worker("running"), status: "running" }])).toContain("Self-check running</span>");
+    expect(board([{ ...worker("scoped-ok"), role: "sub-orchestrator" }])).toContain("Self-check ok</span>");
   });
 
   it.each(["queued", "running"] as const)("ticks a %s worker's clock from updatedAt before startedAt is written", (status) => {

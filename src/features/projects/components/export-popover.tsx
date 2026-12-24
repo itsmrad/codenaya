@@ -48,6 +48,7 @@ import {
   type PullRequestDraft,
   WAITS,
 } from "./pull-request-dialog";
+import { PullRequestReviewButton } from "./pull-request-review-button";
 import { DownloadZipButton } from "./download-zip-button";
 import { ReadmeBadgeSnippet } from "./readme-badge-snippet";
 
@@ -523,6 +524,7 @@ export const ExportPopover = ({ projectId, trigger, fallbackAnchorRefs, classNam
                 {PULL_WAITS[working]}
               </p>
             )}
+            <PullRequestReviewButton projectId={projectId} number={pullRequest?.number} className="w-full" />
             <Button size="sm" variant="outline" className="w-full" asChild>
               <Link href={repoUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLinkIcon className="size-4 mr-1" />
