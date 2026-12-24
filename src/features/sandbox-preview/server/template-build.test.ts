@@ -148,7 +148,7 @@ const templatesOn = (key: string) => [...accounts.get(key)!.templates];
 // ─── Inngest ───
 
 const job = buildSandboxTemplate as unknown as {
-  config: { onFailure(context: unknown): Promise<void> };
+  config: { concurrency: unknown; onFailure(context: unknown): Promise<void> };
   handler(context: unknown): Promise<unknown>;
 };
 /** All that Inngest stores: events, results and errors. */
@@ -352,6 +352,13 @@ describe("building the template in the user's account", () => {
     }
     expect(requests).toEqual([]);
     expect((await shown()).build?.state).toBe("building");
+  });
+
+  it("takes one of Inngest's slots per user, whatever number of connections they have", async () => {
+    expect(job.config.concurrency).toEqual([{ key: "event.data.userId", limit: 1 }]);
+    await press();
+    await press(await connect(ALICE, "e2b_key_c"));
+    expect(mocks.send.mock.calls.map(([{ data }]) => data.userId)).toEqual([ALICE, ALICE]);
   });
 
   it("can be asked for again when the job could not be sent", async () => {

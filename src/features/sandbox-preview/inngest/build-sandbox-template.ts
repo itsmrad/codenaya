@@ -13,7 +13,8 @@ export const buildSandboxTemplate = inngest.createFunction(
   {
     id: "build-sandbox-template",
     triggers: [{ event: TEMPLATE_BUILD_EVENT }],
-    concurrency: [{ key: "event.data.connectionId", limit: 1 }],
+    // Per user, not per connection: one user's connections must not hold every slot of the plan.
+    concurrency: [{ key: "event.data.userId", limit: 1 }],
     onFailure: async ({ event, error, step }) => {
       const job = event.data.event.data as TemplateBuildJob;
       await step.run("record-failure", () => failTemplateBuild(job, error.message));
