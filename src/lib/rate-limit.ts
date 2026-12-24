@@ -295,6 +295,13 @@ export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** Listing branches for the import picker is a GitHub read, not an import. */
+export const GITHUB_BRANCHES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-branches",
+  limit: 20,
+  windowMs: 60_000,
+};
+
 /** Listing the platform provider's models is one outbound request; admin only. */
 export const ADMIN_MODELS_FETCH_RATE_LIMIT: RateLimitConfig = {
   scope: "admin-models-fetch",

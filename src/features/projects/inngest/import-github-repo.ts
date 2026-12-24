@@ -5,8 +5,10 @@ import { NonRetriableError } from "inngest";
 import { convex } from "@/lib/convex-client";
 import { inngest } from "@/inngest/client";
 import { getJobGithubToken } from "@/features/projects/server/github-token";
+import { githubBranchExists } from "@/features/projects/server/github-branches";
 import { readRepoArchive } from "@/features/projects/server/github-archive";
 import { userError, userMessage } from "@/features/projects/server/user-error";
+import { parseGithubBranch } from "@/features/projects/utils/github-repo";
 import { planFolderCreation, splitPath } from "@/features/projects/utils/github-tree";
 import { inspectImportedProject, isRealEnvFile } from "@/features/projects/utils/inspect-imported-project";
 import {
@@ -41,6 +43,8 @@ interface ImportGithubRepoEvent {
   userId: string;
   /** Missing from events sent by app versions that did not include it. */
   dispatchCheckId?: Id<"_scheduled_functions">;
+  /** Missing: GitHub's default branch, as older app versions imported. */
+  branch?: string;
 }
 
 export const importGithubRepo = inngest.createFunction(
@@ -67,7 +71,7 @@ export const importGithubRepo = inngest.createFunction(
     },
   },
   async ({ event, step }) => {
-    const { owner, repo, projectId, userId, dispatchCheckId } =
+    const { owner, repo, projectId, userId, dispatchCheckId, branch: rawBranch } =
       event.data as ImportGithubRepoEvent;
 
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
@@ -78,6 +82,13 @@ export const importGithubRepo = inngest.createFunction(
     // No linked account: the route checked the repo is public, so read it
     // unauthenticated (#364).
     const githubToken = await getJobGithubToken({ internalKey, userId, projectId });
+
+    let branch: string | undefined;
+    if (rawBranch !== undefined) {
+      const parsed = parseGithubBranch(rawBranch);
+      if (!parsed) throw userError("Invalid branch name");
+      branch = parsed;
+    }
 
     const dispatchMarkedFailed = async () => {
       const project = await convex.query(api.system.getOwnedProject, {
@@ -118,7 +129,13 @@ export const importGithubRepo = inngest.createFunction(
         }));
       }
 
-      const { folders, files } = await readRepoArchive(owner, repo, githubToken, undefined, isRealEnvFile);
+      if (branch && !(await githubBranchExists(owner, repo, githubToken, branch))) {
+        throw userError(
+          `That branch is gone from ${owner}/${repo}. Pick another branch and import again.`,
+        );
+      }
+
+      const { folders, files } = await readRepoArchive(owner, repo, githubToken, branch, isRealEnvFile);
 
       // Recheck after the download: the route may have marked dispatch failed
       // while the archive was in flight. shortcut: a mark between this check

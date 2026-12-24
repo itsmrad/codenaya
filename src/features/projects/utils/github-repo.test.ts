@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { githubRepoUrl, parseGithubRepo } from "./github-repo";
+import { githubRepoUrl, parseGithubBranch, parseGithubRepo } from "./github-repo";
 
 describe("parseGithubRepo", () => {
   it.each([
@@ -89,5 +89,37 @@ describe("parseGithubRepo", () => {
 
   it("round-trips through githubRepoUrl", () => {
     expect(parseGithubRepo(githubRepoUrl("octocat/Hello-World"))).toBe("octocat/Hello-World");
+  });
+});
+
+describe("parseGithubBranch", () => {
+  it.each(["main", "feat/pick-import", "release-1.2", "  canary  "])("accepts %j", (input) => {
+    expect(parseGithubBranch(input)).toBe(input.trim());
+  });
+
+  it.each([
+    "",
+    "@",
+    "/main",
+    "main/",
+    "main.",
+    "feat//x",
+    "feat/../x",
+    "feat@{1}",
+    "feat\\x",
+    "feat x",
+    "feat~1",
+    "feat^1",
+    "feat:x",
+    "feat?x",
+    "feat*x",
+    "feat[x",
+    ".hidden",
+    "feat/.hidden",
+    "feat.lock",
+    "feat/x.lock",
+    `${"a".repeat(256)}`,
+  ])("rejects %j", (input) => {
+    expect(parseGithubBranch(input)).toBeNull();
   });
 });

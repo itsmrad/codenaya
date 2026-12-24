@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ky, { HTTPError } from "ky";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -19,6 +19,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { GITHUB_NOT_LINKED } from "../constants";
@@ -47,10 +54,58 @@ export const ImportGithubDialog = ({
 }: ImportGithubDialogProps) => {
   const router = useRouter();
   const [githubNotLinked, setGithubNotLinked] = useState(false);
+  const [url, setUrl] = useState(defaultUrl);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [branch, setBranch] = useState<string>();
+  const [branchError, setBranchError] = useState<string>();
+  const slug = parseGithubRepo(url);
+
+  useEffect(() => {
+    if (open) setUrl(defaultUrl);
+  }, [open, defaultUrl]);
+
+  useEffect(() => {
+    if (!open || !slug) {
+      setBranches([]);
+      setBranch(undefined);
+      setBranchError(undefined);
+      return;
+    }
+    const abort = new AbortController();
+    setBranchError(undefined);
+    ky.get("/api/github/import", {
+      searchParams: { url: slug },
+      timeout: SERVER_ROUTE_TIMEOUT_MS,
+      signal: abort.signal,
+    })
+      .json<{ defaultBranch: string; branches: string[] }>()
+      .then((listed) => {
+        setGithubNotLinked(false);
+        setBranches(listed.branches);
+        setBranch(listed.defaultBranch);
+      })
+      .catch(async (error) => {
+        if (abort.signal.aborted) return;
+        setBranches([]);
+        setBranch(undefined);
+        if (error instanceof HTTPError) {
+          const body = await error.response.json<{ code?: string }>().catch(() => null);
+          if (body?.code === GITHUB_NOT_LINKED) {
+            setGithubNotLinked(true);
+            return;
+          }
+        }
+        setBranchError("Couldn't load branches. Import still uses the default branch.");
+      });
+    return () => abort.abort();
+  }, [open, slug]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setGithubNotLinked(false);
+      setBranches([]);
+      setBranch(undefined);
+      setBranchError(undefined);
     }
     onOpenChange(nextOpen);
   };
@@ -67,7 +122,7 @@ export const ImportGithubDialog = ({
       try {
         const { projectId } = await ky
           .post("/api/github/import", {
-            json: { url: value.url },
+            json: { url: value.url, ...(branch && { branch }) },
             timeout: SERVER_ROUTE_TIMEOUT_MS,
           })
           .json<{ 
@@ -97,6 +152,10 @@ export const ImportGithubDialog = ({
             onOpenChange(false);
             form.reset();
             router.push(`/projects/${body.projectId}`);
+            return;
+          }
+          if (body?.error) {
+            toast.error(body.error);
             return;
           }
         }
@@ -155,7 +214,10 @@ export const ImportGithubDialog = ({
                       name={field.name}
                       value={field.state.value}
                       onBlur={field.handleBlur}
-                      onChange={(e) => field.handleChange(e.target.value)}
+                      onChange={(e) => {
+                        field.handleChange(e.target.value);
+                        setUrl(e.target.value);
+                      }}
                       aria-invalid={isInvalid}
                       inputMode="url"
                       autoComplete="off"
@@ -168,6 +230,30 @@ export const ImportGithubDialog = ({
                 );
               }}
             </form.Field>
+            {slug && branches.length > 0 && branch && (
+              <Field className="mt-4">
+                <FieldLabel htmlFor="import-branch" className="text-xs font-normal text-muted-foreground">
+                  Branch
+                </FieldLabel>
+                <Select value={branch} onValueChange={setBranch}>
+                  <SelectTrigger id="import-branch" className="h-10 w-full rounded-md font-mono text-[13px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="start" className="max-h-60 w-[var(--radix-select-trigger-width)]">
+                    {branches.map((name) => (
+                      <SelectItem key={name} value={name} className="font-mono text-[13px]">
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            {branchError && (
+              <p role="status" className="mt-3 text-xs text-muted-foreground">
+                {branchError}
+              </p>
+            )}
             {githubNotLinked && (
               <div className="mt-4">
                 <GithubNotLinkedAlert description="This repository is private or doesn't exist. Public repositories import without GitHub; connect GitHub to import private ones." />

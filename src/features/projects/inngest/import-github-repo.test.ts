@@ -119,6 +119,35 @@ describe("importGithubRepo", () => {
     });
   });
 
+  it("imports a chosen branch from an encoded tarball URL", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).includes("/branches/")) return new Response("", { status: 200 });
+      return new Response(
+        tarball([
+          { path: "", type: "Directory" },
+          { path: "README.md", body: "# hi" },
+        ]),
+      );
+    });
+
+    await expect(runJob({ branch: "feat/x" })).resolves.toMatchObject({ success: true });
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://api.github.com/repos/octocat/Hello-World/branches/feat%2Fx",
+      "https://api.github.com/repos/octocat/Hello-World/tarball/feat%2Fx",
+    ]);
+  });
+
+  it("fails with a clear message when the chosen branch is gone", async () => {
+    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
+
+    await expect(runJob({ branch: "gone" })).rejects.toMatchObject({
+      name: "NonRetriableError",
+      message: expect.stringContaining("That branch is gone from octocat/Hello-World."),
+    });
+    expect(created("README.md")).toEqual([]);
+  });
+
   it("imports a public repo from one unauthenticated archive request (#364)", async () => {
     await expect(runJob()).resolves.toMatchObject({ success: true });
 
