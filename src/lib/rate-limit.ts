@@ -295,6 +295,13 @@ export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
+/** The task picker asks once when it opens, then once per pause while the user types a search. */
+export const GITHUB_ISSUES_RATE_LIMIT: RateLimitConfig = {
+  scope: "github-issues",
+  limit: 30,
+  windowMs: 60_000,
+};
+
 /** Each call creates a project and an import job (#242). */
 export const GITHUB_IMPORT_RATE_LIMIT: RateLimitConfig = {
   scope: "github-import",
