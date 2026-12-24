@@ -21,6 +21,9 @@ const MAX_CLEANED = 32_000;
  */
 const MAX_APPROVALS_CLOSED = 20;
 
+/** Most questions `endRun` deletes: a run has 750 steps (`MAX_RUN_INNGEST_STEPS`) and each question takes at least three. */
+const MAX_QUESTIONS_DELETED = 250;
+
 /**
  * The step that keeps the text a run left unfinished, or none when the ended
  * reply already shows it. A run that answered can still end as an error
@@ -52,7 +55,8 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * unfinished becomes a step, never content, so it stays out of the next prompt.
  * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * After a person's run that did not succeed, the messages waiting for it wait for the person (ADR 0020).
- * An approval it still waited for expires, so nobody is asked about a run that is over.
+ * An approval it still waited for expires, so nobody is asked about a run that is over. Its questions go,
+ * because the run keeps the answers itself (`wait-for-answer.ts`).
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
@@ -95,6 +99,11 @@ export async function endRun(
     if (approval.status !== "pending") continue;
     await ctx.db.patch("mcpApprovals", approval._id, { status: "expired", resolvedAt: Date.now() });
   }
+  const questions = await ctx.db
+    .query("runQuestions")
+    .withIndex("by_messageId_and_invocationId", (q) => q.eq("messageId", message._id))
+    .take(MAX_QUESTIONS_DELETED);
+  for (const question of questions) await ctx.db.delete("runQuestions", question._id);
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
 }
