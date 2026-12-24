@@ -1,7 +1,8 @@
 "use client";
 
-import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
+import { CodeBlock, type CustomRendererProps } from "streamdown";
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,18 @@ const replyComponents = {
 // Constant, like the theme: a new object re-renders every table and code block on each write.
 const REPLY_CONTROLS: ComponentProps<typeof MessageResponse>["controls"] = { code: { copy: true, download: false } };
 const REPLY_THEME: ComponentProps<typeof MessageResponse>["shikiTheme"] = ["one-dark-pro", "one-light"];
+
+const ChartData = ({ code }: CustomRendererProps) => <CodeBlock code={code} language="json" />;
+// Loaded by the first reply with a chart. When that fails, the chart's data shows.
+const ChatChart = lazy(() =>
+  import("./chat-chart").then(
+    (mod) => ({ default: mod.ChatChart }),
+    () => ({ default: ChartData }),
+  ),
+);
+const REPLY_PLUGINS: ComponentProps<typeof MessageResponse>["plugins"] = {
+  renderers: [{ language: "chart", component: ChatChart }],
+};
 
 /**
  * A reply's text: what the agent writes while it runs, then the reply itself,
@@ -86,6 +99,7 @@ export const ReplyText = ({
         controls={REPLY_CONTROLS}
         shikiTheme={REPLY_THEME}
         components={replyComponents}
+        plugins={REPLY_PLUGINS}
       >
         {markdown}
       </MessageResponse>
