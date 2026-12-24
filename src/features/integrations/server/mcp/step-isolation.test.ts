@@ -127,9 +127,12 @@ function createApprovalStore(
     statusAfterReads?: number;
     startPending?: boolean;
     timeoutMs?: number;
+    /** The first read after the remote call fails. */
+    failReadAfterCall?: boolean;
   } = {},
 ) {
   const { statusAfterReads = 0, startPending = false, timeoutMs } = options;
+  let failNext = options.failReadAfterCall ?? false;
 
   const rows = new Map<
     string,
@@ -168,6 +171,10 @@ function createApprovalStore(
         },
         async read(approvalId) {
           reads += 1;
+          if (failNext && mocks.callMcpTool.mock.calls.length > 0) {
+            failNext = false;
+            throw new Error("transient read failure");
+          }
           const row = rows.get(approvalId);
           if (!row) return null;
           if (startPending && reads > statusAfterReads) {
@@ -779,6 +786,26 @@ describe("mutating tools fail closed", () => {
     expect(store.inserts).toHaveLength(1);
     expect(audit.rows).toHaveLength(1);
   });
+});
+
+it("does not report a finished migration as denied when a later read fails", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const model = scriptModel([
+    toolCallResponse("call_1", "supabase__apply_migration", MIGRATION_ARGS),
+    textResponse("Created the router_models table."),
+  ]);
+  // The deadline has passed by the time of the replay.
+  const store = createApprovalStore({ timeoutMs: 0, failReadAfterCall: true });
+  const audit = createAuditCollector();
+
+  const outcome = await drive(
+    buildProcessMessageLike({ approvalGate: store.gate, audit: audit.sink }),
+    model,
+  );
+
+  expect(outcome.finalType).toBe("function-resolved");
+  expect(mocks.callMcpTool).toHaveBeenCalledTimes(1);
+  expect(audit.rows.map((row) => row.status)).toEqual(["ok"]);
 });
 
 /** Narrow the mock's recorded arguments to the shape the assertions want. */

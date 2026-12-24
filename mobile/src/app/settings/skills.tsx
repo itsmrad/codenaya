@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button, Field } from "@/components/form";
 import { LabelStrip, monoLabel } from "@/components/grid";
-import { ChevronRight, Copy, Download, Eye, Pencil, Plus, Search, Sparkles } from "@/components/icons";
+import { ChevronRight, Copy, Download, Eye, Pencil, Plus, ScrollText, Search } from "@/components/icons";
 import { Sheet, SheetRow } from "@/components/sheet";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/format";
@@ -175,7 +175,7 @@ export default function SkillsSettings() {
               style={({ pressed }) => [styles.row, { borderColor: c.border }, pressed && { backgroundColor: c.muted }]}
             >
               <View style={[styles.tile, { borderColor: c.border, backgroundColor: c.background }]}>
-                <Sparkles size={18} color={c.brandText} />
+                <ScrollText size={18} color={c.brandText} />
               </View>
               <View style={styles.flex}>
                 <Text style={[styles.name, { color: c.foreground }]} numberOfLines={1}>

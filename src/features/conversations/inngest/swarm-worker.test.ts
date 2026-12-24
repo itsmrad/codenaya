@@ -34,6 +34,7 @@ import { createAgent } from "@inngest/agent-kit";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
+import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
 import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -94,6 +95,14 @@ beforeEach(() => {
 });
 
 describe("swarmWorker", () => {
+  it("stops after two replies in a row with nothing in them, and says so", async () => {
+    const empty = { choices: [{ message: { role: "assistant", content: null }, finish_reason: "length" }] };
+    const outcome = await run([{ data: toolCall("listFiles") }, { data: empty }]);
+
+    expect(outcome.inferenceBodies).toHaveLength(3);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${NO_ANSWER_MESSAGE}` });
+  });
+
   it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
     const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
 
