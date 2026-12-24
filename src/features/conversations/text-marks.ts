@@ -9,7 +9,7 @@ export const MAX_MARKED_LENGTH = 20_000;
 
 // A code block (one not closed yet runs to the end), code in a line, bold, and the bullet or number of a list line.
 const MARKS =
-  /(?<code>^```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]+`)|(?<bold>\*\*(?=[^\s*])[^*\n]*[^\s*]\*\*)|(?<list>^[ \t]*(?:[-*+]|\d{1,3}[.)])(?=[ \t]))/gm;
+  /(^```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]+`)|(\*\*(?=[^\s*])[^*\n]*[^\s*]\*\*)|(^[ \t]*(?:[-*+]|\d{1,3}[.)])(?=[ \t]))/gm;
 
 /**
  * Cuts a message into plain and marked pieces, for the layer behind the chat
@@ -21,7 +21,7 @@ export const textMarks = (text: string): TextMark[] | null => {
   let end = 0;
   for (const match of text.matchAll(MARKS)) {
     if (match.index > end) pieces.push({ text: text.slice(end, match.index) });
-    const { code, bold } = match.groups!;
+    const [, code, bold] = match;
     pieces.push({ text: match[0], kind: code !== undefined ? "code" : bold !== undefined ? "bold" : "list" });
     end = match.index + match[0].length;
   }
