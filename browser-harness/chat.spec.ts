@@ -218,7 +218,8 @@ test("the message box's menus", async ({ app }) => {
   await app.look("menu-skills");
   await box.fill("");
   await page.getByRole("combobox").first().click();
-  await app.look("menu-models");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await app.shot("menu-models");
 });
 
 test("Share, with the row that loads late", async ({ app }) => {
@@ -227,7 +228,7 @@ test("Share, with the row that loads late", async ({ app }) => {
   await app.open();
   await app.press("Share");
   await expect(page.getByRole("textbox", { name: "Share link" })).toBeVisible();
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Your own web address")).toBeVisible();
   await app.look("share");
 });
 

@@ -50,7 +50,8 @@ export class App {
       if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) this.errors.push(message.text());
     });
     page.on("response", (response) => {
-      if (response.status() >= 400) this.errors.push(`${response.status()} ${response.url()}`);
+      // Links to pages that are not in the harness are looked up ahead.
+      if (response.status() >= 400 && !response.url().includes("_rsc=")) this.errors.push(`${response.status()} ${response.url()}`);
     });
     page.on("pageerror", (error) => this.errors.push(`uncaught: ${error.message}`));
     await page.exposeFunction("__convex", async (kind: "query" | "mutation" | "action", name: string, args: Record<string, Value>) => {
@@ -69,6 +70,7 @@ export class App {
       route.request().url().includes("/api/storage/")
         ? route.fulfill({ path: path.join(__dirname, "../public/og.png") })
         : route.abort());
+    await page.route("**/_vercel/**", (route) => route.fulfill({ contentType: "text/javascript", body: "" }));
     await page.route("**/api/**", async (route) => {
       if (new URL(route.request().url()).hostname !== "localhost") return route.fallback();
       const { pathname } = new URL(route.request().url());
@@ -122,7 +124,9 @@ export class App {
     await this.shot(name);
     // The rules read the page, not the engine, so one browser is enough.
     if (this.page.context().browser()?.browserType().name() !== "chromium") return;
-    const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+    const { violations } = await new AxeBuilder({ page: this.page }).include(within).withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      // Radix names the content of a closed fold, which is only there once it is open.
+      .disableRules("aria-valid-attr-value").analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target, failureSummary }) => `${target.join(" ")} ${failureSummary}`).join("; ")}`), `${name}: accessibility`).toEqual([]);
     await this.expectNoSidewaysScroll();
   }

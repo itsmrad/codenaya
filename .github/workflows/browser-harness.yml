@@ -15,9 +15,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  browsers:
+  screens:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
     env:
       NEXT_TELEMETRY_DISABLED: 1
     steps:
@@ -30,7 +34,7 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
-      - run: npx playwright install --with-deps chromium webkit firefox
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
 
       - name: Build
         run: npx next build browser-harness --webpack
@@ -39,12 +43,12 @@ jobs:
           NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
 
-      - run: npx playwright test -c browser-harness
+      - run: npx playwright test -c browser-harness --project='${{ matrix.browser }}-*'
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: browser-harness
+          name: screens-${{ matrix.browser }}
           path: |
             browser-harness/shots
             browser-harness/results
