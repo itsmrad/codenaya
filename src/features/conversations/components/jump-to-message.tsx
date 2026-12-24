@@ -6,35 +6,36 @@ import { useStickToBottomContext } from "use-stick-to-bottom";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { useChatStore } from "../store/use-chat-store";
+import type { useTranscriptScroll } from "../transcript-scroll";
 
 /**
  * Scrolls the open chat to the message picked in the search, once its messages
- * are drawn. Renders nothing; inside `Conversation`, whose scroll it stops.
+ * are drawn. Renders nothing.
  */
 export const JumpToMessage = ({
   conversationId,
   loaded,
+  scrollTo,
 }: {
   conversationId: Id<"conversations"> | null;
   loaded: boolean;
+  scrollTo: ReturnType<typeof useTranscriptScroll>["scrollTo"];
 }) => {
   const target = useChatStore((state) => state.jumpTarget);
   const setJumpTarget = useChatStore((state) => state.setJumpTarget);
-  const { stopScroll } = useStickToBottomContext();
+  const { scrollRef } = useStickToBottomContext();
 
   useEffect(() => {
     if (!loaded || !target || target.conversationId !== conversationId) return;
     setJumpTarget(null);
-    const message = document.getElementById(target.messageId);
+    const message = scrollRef.current?.querySelector(`[data-message-id="${target.messageId}"]`);
     if (!message) {
       toast.info("That message is too far back to show. The chat shows its newest messages.");
       return;
     }
-    // Else the chat keeps following its end.
-    stopScroll();
-    message.scrollIntoView({ block: "start" });
+    scrollTo(message);
     message.animate?.([{ backgroundColor: "var(--accent)" }, { backgroundColor: "transparent" }], 2000);
-  }, [target, conversationId, loaded, setJumpTarget, stopScroll]);
+  }, [target, conversationId, loaded, setJumpTarget, scrollRef, scrollTo]);
 
   return null;
 };

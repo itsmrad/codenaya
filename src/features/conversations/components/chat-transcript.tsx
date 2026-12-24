@@ -3,7 +3,6 @@ import { type ReactNode, type RefObject, useState } from "react";
 import {
   Conversation,
   ConversationContent,
-  ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import { useCommandPalette } from "@/lib/command-palette";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
@@ -27,7 +26,7 @@ import { appendChatDraftText } from "../store/chat-drafts";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { openModelPicker } from "./agent-model-select";
 import { AssistantMessage, UserMessage } from "./chat-message";
-import { JumpToMessage } from "./jump-to-message";
+import { TranscriptTools } from "./transcript-tools";
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -127,13 +126,12 @@ export const ChatTranscript = ({
     <>
       {emptyState || (
         <Conversation className="flex-1">
-          <JumpToMessage conversationId={conversationId} loaded={messages !== undefined} />
           <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
             {messages?.map((message, messageIndex) =>
               message.role === "user" ? (
                 <UserMessage
                   key={message._id}
-                  id={message._id}
+                  messageId={message._id}
                   content={message.content}
                   imageUrls={message.imageUrls}
                   elements={message.elements}
@@ -209,10 +207,7 @@ export const ChatTranscript = ({
               />
             )}
           </ConversationContent>
-          <ConversationScrollButton
-            aria-label="Scroll to bottom"
-            className="bottom-3 size-8 border-border bg-background/90 shadow-sm backdrop-blur transition-opacity duration-150 dark:bg-background/90"
-          />
+          <TranscriptTools key={conversationId} conversationId={conversationId} messages={messages} panelRef={panelRef} />
         </Conversation>
       )}
       <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
