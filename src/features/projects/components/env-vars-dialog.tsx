@@ -482,6 +482,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                       </Badge>
                       <Button
                         size="sm"
+                        className="pointer-coarse:h-11"
                         variant="ghost"
                         aria-label={`Remove ${row.key || `row ${index + 1}`}`}
                         onClick={() => removeDraft(index)}
@@ -494,6 +495,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
                         <p className="text-xs text-muted-foreground">several lines</p>
                         <Button
                           size="sm"
+                          className="pointer-coarse:h-11"
                           variant="ghost"
                           aria-label={`Replace value for ${row.key || `row ${index + 1}`}`}
                           onClick={() => {
@@ -535,7 +537,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
               <Button
                 type="button"
                 size="sm"
-                className="flex-1"
+                className="pointer-coarse:h-11 flex-1"
                 disabled={pasteBlocked || savingPaste}
                 onClick={() => void saveDraftRows()}
               >
@@ -544,6 +546,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
               <Button
                 type="button"
                 size="sm"
+                className="pointer-coarse:h-11"
                 variant="ghost"
                 disabled={savingPaste}
                 onClick={() => setDraftRows(null)}
@@ -640,7 +643,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
               <Button
                 type="submit"
                 size="sm"
-                className="w-full"
+                className="pointer-coarse:h-11 w-full"
                 disabled={!canSubmit || isSubmitting}
               >
                 {isSubmitting ? "Saving..." : "Save Variable"}
