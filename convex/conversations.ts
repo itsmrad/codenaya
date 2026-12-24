@@ -13,6 +13,7 @@ import { CASCADE_BATCH_BYTES, CASCADE_BATCH_SIZE, deleteRows, readBatch, release
 import { getOwnedProject } from "./projects";
 import schema, { messageStepValidator } from "./schema";
 import { waitingInProject } from "./waitingMessages";
+import { MAX_OLDER_REQUESTS } from "../src/features/conversations/agent-memory";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { MAX_RECENT_CHATS, orderRecentChats, recentChatStatus } from "../src/features/conversations/recent-chats";
 
@@ -21,9 +22,6 @@ const MAX_CONVERSATIONS_LISTED = 200;
 
 /** Newest messages shown in one conversation (#53). */
 const MAX_MESSAGES_LISTED = 500;
-
-/** Most requests `olderRequests` returns as agent context. */
-const MAX_OLDER_REQUESTS = 50;
 
 /** Last edited projects `listRecent` reads, and those of them it takes chats from. */
 const MAX_RECENT_PROJECTS_READ = 30;
@@ -132,6 +130,25 @@ export const setArchived = mutation({
     const { projectId } = await requireOwnChat(ctx, id);
     if (archived) await assertNoRunIn(ctx, projectId, new Set([id]), "archiving its chat");
     await ctx.db.patch("conversations", id, { archivedAt: archived ? Date.now() : undefined });
+    return null;
+  },
+});
+
+/**
+ * `fresh`: the agent reads nothing sent so far, though it stays in the chat.
+ * Otherwise it reads the whole chat again.
+ */
+export const setFreshStart = mutation({
+  args: { id: v.id("conversations"), fresh: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, fresh }) => {
+    const { projectId } = await requireOwnChat(ctx, id);
+    await assertNoRunIn(ctx, projectId, new Set([id]), "changing its memory");
+    const last = fresh
+      ? await ctx.db.query("messages").withIndex("by_conversation", (q) => q.eq("conversationId", id)).order("desc").first()
+      : null;
+    // Just after the last message: a run reads what was created from here on.
+    await ctx.db.patch("conversations", id, { contextStartsAt: last ? last._creationTime + 0.001 : undefined });
     return null;
   },
 });

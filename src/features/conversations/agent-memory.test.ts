@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_OLDER_REQUEST_CHARS, MAX_OLDER_REQUESTS_CHARS, chatMemory } from "./agent-memory";
+import { MAX_OLDER_REQUEST_CHARS, MAX_OLDER_REQUESTS, MAX_OLDER_REQUESTS_CHARS, chatMemory, firstRecentRequest, memoryCount, RECENT_MESSAGES } from "./agent-memory";
 
 let time = 0;
 const user = (content: string, steeredInto?: string) =>
@@ -51,5 +51,37 @@ describe("chatMemory", () => {
     const { recent: whole, older } = chatMemory(recent, old, old[1]._creationTime);
     expect(whole).toEqual(recent);
     expect(contents(older)).toEqual(["Make it blue"]);
+  });
+});
+
+describe("memoryCount", () => {
+  const turns = (count: number, content = "Do it") => Array.from({ length: count }, () => [user(content), reply()]).flat();
+
+  it("counts a short chat as known in full, without what was added to a run", () => {
+    expect(memoryCount([])).toEqual({ whole: 0, short: 0, total: 0 });
+    expect(memoryCount([...turns(2), user("Also blue", "a1")])).toEqual({ whole: 2, short: 0, total: 2 });
+  });
+
+  it("agrees with what the next run is given", () => {
+    for (const chat of [turns(4), turns(5), turns(23), turns(80), turns(30, "x".repeat(400))]) {
+      // As get-recent-messages does it, once the next request is there.
+      const rows = [...chat, user("Next"), reply()];
+      const recent = rows.slice(-RECENT_MESSAGES);
+      const first = firstRecentRequest(recent)!;
+      const requests = rows.filter((row) => row.role === "user" && row._creationTime < first._creationTime).slice(-MAX_OLDER_REQUESTS);
+      const memory = chatMemory(recent, requests);
+      expect(memoryCount(chat)).toEqual({
+        whole: memory.recent.filter(({ role }) => role === "user").length - 1,
+        short: memory.older.length,
+        total: chat.length / 2,
+      });
+    }
+  });
+
+  it("knows nothing from before a clear, and again what came after it", () => {
+    const chat = turns(6);
+    const clearedAt = chat.at(-1)!._creationTime + 0.001;
+    expect(memoryCount(chat, clearedAt)).toEqual({ whole: 0, short: 0, total: 6 });
+    expect(memoryCount([...chat, ...turns(1)], clearedAt)).toEqual({ whole: 1, short: 0, total: 7 });
   });
 });
