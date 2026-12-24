@@ -60,7 +60,7 @@ import { forgetDraftImages, leavingDraftImages } from "../store/draft-images";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
-import { GoalDialog, GoalRow } from "./chat-goal";
+import { GoalRow } from "./chat-goal";
 import { ChatNotices } from "./chat-notices";
 import { ChatTranscript, type PendingMessage } from "./chat-transcript";
 import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
@@ -101,6 +101,7 @@ const GithubIssuesDialog = dynamic(
   { ssr: false },
 );
 const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });
+const GoalDialog = dynamic(() => import("./goal-dialog").then((mod) => mod.GoalDialog), { ssr: false });
 
 // One "Press Esc again" hint at a time.
 const ESC_TOAST_ID = "esc-to-stop";
