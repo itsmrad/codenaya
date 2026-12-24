@@ -19,7 +19,7 @@ const NOTES: Record<Outcome, string> = {
   approved: "You approved it. The agent will run it now.",
   denied: "You denied it. Nothing ran.",
   expired: "The agent stopped waiting. Nothing ran.",
-  elsewhere: "No longer waiting: it was answered somewhere else.",
+  elsewhere: "No longer waiting.",
 };
 
 export const providerName = (providerId: string) => getProvider(providerId)?.displayName ?? providerId;

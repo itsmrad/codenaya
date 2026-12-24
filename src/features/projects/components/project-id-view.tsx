@@ -501,7 +501,7 @@ export const ProjectIdView = ({
             className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
           >
             <PlugIcon aria-hidden="true" className="size-3.5" />
-            <span className="hidden @3xl:inline">Integrations</span>
+            <span className="hidden @3xl:inline [nav:has([data-needs-you])_&]:@max-[53rem]/ide:hidden">Integrations</span>
           </button>
           <button
             onClick={() => setSkillsDialogOpen(true)}
@@ -510,7 +510,7 @@ export const ProjectIdView = ({
             className="flex items-center gap-1.5 h-8 px-2 @3xl:px-3 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
           >
             <SparklesIcon aria-hidden="true" className="size-3.5" />
-            <span className="hidden @3xl:inline">Skills</span>
+            <span className="hidden @3xl:inline [nav:has([data-needs-you])_&]:@max-[53rem]/ide:hidden">Skills</span>
           </button>
           <ExportPopover projectId={projectId} fallbackAnchorRef={actionsTrigger} />
           <SharePopover projectId={projectId} />
