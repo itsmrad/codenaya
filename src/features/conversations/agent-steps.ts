@@ -390,17 +390,18 @@ export const sanitizeAgentText = (
     .trim();
 
 /**
- * A run with no recorded progress for this long offers the user a retry (#493).
- * Progress is only recorded between model calls, so this must stay well above
- * one model turn (several minutes on a large write).
+ * Quiet for this long, a run reads as stopped in clients from before this rule
+ * was dropped (open tabs, installed phone apps), and their next message cancels
+ * it. Current clients never call a run stopped because of a clock: nothing is
+ * recorded while a model thinks or an approval waits. The server's heartbeats
+ * stay well under it for the old ones (#493).
  */
 export const STALLED_RUN_MS = 10 * 60_000;
 
 /**
  * A run with no recorded progress for this long is presumed lost (its worker
  * died or the backend dropped it) and is failed server-side, so a reload no
- * longer shows it as running. Twice the stall, so the cron never fails a run
- * the user is still being told to wait for.
+ * longer shows it as running.
  */
 export const LOST_RUN_MS = 2 * STALLED_RUN_MS;
 
@@ -411,8 +412,8 @@ export const PARTIAL_STEP = "partial-";
 export const TURN_HEARTBEAT_ID = "turn-heartbeat";
 
 /**
- * The heartbeat recorded as each model turn starts, so a long turn is not
- * mistaken for a stall. One step per run: the upsert keeps its first
+ * The heartbeat recorded as each model turn starts, so old clients do not
+ * call a quiet run stopped. One step per run: the upsert keeps its first
  * `startedAt`, and `endedAt` carries the latest turn start.
  */
 export const turnHeartbeat = (now: number): AgentStep => ({
@@ -437,23 +438,21 @@ export const lastRunActivity = (startedAt: number, steps: AgentStep[]) =>
  */
 export const previewErrorsNote = (
   status: "processing" | "completed" | "cancelled",
-  stalled: boolean,
   previewErrors: number,
 ) =>
-  status === "completed" && !stalled && previewErrors > 0
+  status === "completed" && previewErrors > 0
     ? `preview has ${previewErrors} ${previewErrors === 1 ? "error" : "errors"}`
     : null;
 
 /** A live run with no step yet gets a planning hint after this long (#478). */
 export const FIRST_STEP_HINT_MS = 20_000;
 
-/** A live run with no progress for this long is called slow, ahead of the stall. */
+/** A live run with no progress for this long is called slow. */
 export const SLOW_RUN_MS = 2 * 60_000;
 
 /**
  * A short, time-based status line for a live run that has gone quiet (#478),
- * or undefined while it is making progress. Past `STALLED_RUN_MS` the run row
- * reports the stall itself.
+ * or undefined while it is making progress.
  */
 export const runWaitHint = ({
   startedAt,

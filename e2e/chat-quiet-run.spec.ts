@@ -7,15 +7,15 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
 import { userConvexClient } from "./convex-client";
 
-// Regression for #142: a run lost after dispatch kept a live "Thinking…"
-// timer, Stop in the composer and a locked model switcher, forever.
-test.describe("chat when an agent run stops responding", () => {
+// Nothing is recorded while a model thinks, so a quiet run is a live run: a new
+// message waits for it instead of cancelling it. A lost connection says so.
+test.describe("chat when an agent run goes quiet", () => {
   test.skip(
     !hasClerkCredentials() || !hasInternalKey(),
     "Needs CLERK_SECRET_KEY, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY and CODENAYA_CONVEX_INTERNAL_KEY",
   );
 
-  test("shows the run as stalled and gives the composer back", async ({ page }) => {
+  test("keeps the run after 11 quiet minutes, and says Reconnecting while offline", async ({ page, context }) => {
     test.setTimeout(180_000);
     const errors = collectConsoleErrors(page);
     const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY!;
@@ -27,12 +27,12 @@ test.describe("chat when an agent run stops responding", () => {
     // project another spec's newer conversation could become the active one.
     const user = await userConvexClient(page);
     const project = await user.mutation(api.projects.create, {
-      name: `e2e-stalled-run-${Date.now()}`,
+      name: `e2e-quiet-run-${Date.now()}`,
     });
     const system = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
     const conversationId = await user.mutation(api.conversations.create, {
       projectId: project,
-      title: `Stalled run check ${Date.now()}`,
+      title: `Quiet run check ${Date.now()}`,
     });
     const create = (role: "user" | "assistant", content: string) =>
       system.mutation(api.system.createMessage, {
@@ -56,39 +56,45 @@ test.describe("chat when an agent run stops responding", () => {
     });
 
     try {
-      // Fake timers from the start, so the stall deadline can be jumped to.
+      // Fake timers from the start, so the 11 minutes can be jumped over.
       await page.clock.install();
       await page.goto(`/projects/${project}?engine=webcontainer`);
       await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
       const composer = page.getByPlaceholder("Describe a change or ask a question…");
-      const modelSwitcher = page.getByRole("combobox", { name: "Agent model" });
+      const run = page.locator('[data-run-status="running"]');
+      const stop = page.getByRole("button", { name: "Stop", exact: true });
+      const reconnecting = run.getByRole("button").getByText("Reconnecting…");
+      await expect(run).toBeVisible({ timeout: 60_000 });
+      await expect(stop).toBeVisible();
 
-      await expect(page.locator('[data-run-status="running"]')).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-      // The composer stays usable during a run so a follow-up can be queued (#257).
-      await expect(composer).toBeEnabled();
-      await composer.fill("Add a footer");
-      await expect(page.getByRole("button", { name: "Queue message" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-      await composer.fill("");
-
-      // Past the stall threshold with no new steps.
       await page.clock.fastForward("11:00");
+      await expect(run.getByText("Taking longer than usual")).toBeVisible();
+      await expect(page.getByText(/Stopped responding|Taking too long/)).toHaveCount(0);
+      await expect(stop).toBeVisible();
 
-      const run = page.locator('[data-run-status="stalled"]');
+      // A message sent now is queued (#257); the run goes on.
+      let sends = 0;
+      page.on("request", (request) => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === "/api/messages") sends += 1;
+      });
+      await composer.fill("Add a footer");
+      await composer.press("Enter");
+      await expect(page.getByRole("status").filter({ hasText: "Queued" })).toBeVisible();
+      expect(sends).toBe(0);
+
+      await expect(reconnecting).toHaveCount(0);
+      await context.setOffline(true);
+      await expect(reconnecting).toBeVisible({ timeout: 10_000 });
+      await page.clock.fastForward("11:00");
+      await expect(reconnecting).toBeVisible();
+      await expect(page.getByText(/Stopped responding|Taking too long|Taking longer/)).toHaveCount(0);
+
+      await context.setOffline(false);
+      await expect(reconnecting).toHaveCount(0, { timeout: 5_000 });
       await expect(run).toBeVisible();
-      await expect(run.getByText("Stopped responding")).toBeVisible();
-      await expect(run.getByText("Thinking…")).toHaveCount(0);
-      await expect(page.getByText("Taking too long")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Stop and retry" })).toBeVisible();
-
-      // Retry is the only action: the composer offers Send, not Stop.
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-      await expect(composer).toBeEnabled();
-      await expect(modelSwitcher).toBeEnabled();
-      await composer.fill("Try again");
-      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+      expect(sends).toBe(0);
     } finally {
+      await context.setOffline(false);
       await system.mutation(api.system.updateMessageStatus, {
         internalKey,
         messageId: runId,
@@ -97,7 +103,7 @@ test.describe("chat when an agent run stops responding", () => {
       await user.mutation(api.projects.remove, { id: project }).catch(() => {});
     }
 
-    // The WebContainer preview iframe serves the generated app, not ours.
-    expect(errors.filter((error) => !error.includes("webcontainer-api.io"))).toEqual([]);
+    // The WebContainer preview iframe serves the generated app, not ours. Requests fail while offline.
+    expect(errors.filter((error) => !/webcontainer-api\.io|ERR_INTERNET_DISCONNECTED|WebSocket/.test(error))).toEqual([]);
   });
 });

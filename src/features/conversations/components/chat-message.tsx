@@ -37,7 +37,7 @@ import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
 import { splitKeptText } from "../run-rows";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
-import { AgentRun, useRunStalled } from "./agent-run";
+import { AgentRun } from "./agent-run";
 import { ForkCheckpointButton } from "./checkpoint-dialogs";
 import { PlanEditor } from "./plan-editor";
 import { ReplyText } from "./reply-text";
@@ -243,8 +243,7 @@ export const AssistantMessage = ({
   stoppingAndUndoing,
   revertDisabled,
 }: AssistantMessageProps) => {
-  const live = useLiveReply(saved);
-  const message = live ?? saved;
+  const message = useLiveReply(saved) ?? saved;
   const [copied, setCopied] = useState(false);
   // The plan's Markdown while the user edits it; null when not editing.
   const [planDraft, setPlanDraft] = useState<string | null>(null);
@@ -257,10 +256,6 @@ export const AssistantMessage = ({
   const { steps, keptText } = splitKeptText(message.steps ?? []);
   const verdict = runVerdict(message);
   const content = sanitizeAgentText(message.content, pathOf);
-  // Safety net for a run that died without reporting back (e.g. the worker
-  // crashed): after a long silence, offer a retry instead of a bare spinner.
-  // The server fails such a run for good after LOST_RUN_MS.
-  const stalled = useRunStalled(live);
   const previewErrors = usePreviewErrors();
   const fixSending = useChatSendBlock(message.projectId) !== null;
   // Seen running: the reply settles in once it completes. A reply loaded
@@ -309,7 +304,6 @@ export const AssistantMessage = ({
       startedAt={message._creationTime}
       completedAt={message.completedAt}
       model={message.runModel?.label}
-      stalled={stalled}
       failed={Boolean(message.stuck) || isFailedRunReply(message.content)}
       onOpenFile={onOpenFile}
       previewErrors={isLast ? { ...previewErrors, sending: fixSending } : undefined}
@@ -329,18 +323,6 @@ export const AssistantMessage = ({
           {run || undefined}
         </SwarmBoard>
       ) : run}
-      {stalled && isLast && onRetry && (
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-5.5 items-center rounded-full bg-destructive/10 px-2 text-[11.5px] text-destructive">
-            Taking too long
-          </span>
-          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-            <RotateCcwIcon className="size-3.5" />
-            {/* Says what it does: sending stops the run that is still processing (#493). */}
-            Stop and retry
-          </Button>
-        </div>
-      )}
       {status === "cancelled" && steps.length === 0 && (
         <p className="text-sm text-muted-foreground">Request cancelled</p>
       )}

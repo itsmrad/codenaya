@@ -149,6 +149,7 @@ export function ModelSheet({ agent, visible, onClose }: { agent: AgentModel; vis
  */
 export function ChatComposer({
   running,
+  waiting,
   agent,
   planMode,
   onPlanModeChange,
@@ -158,6 +159,8 @@ export function ChatComposer({
   onFocusChange,
 }: {
   running: boolean;
+  /** Messages of this conversation are not in yet: Send stays off, Stop stays hidden. */
+  waiting?: boolean;
   agent: AgentModel;
   planMode: boolean;
   onPlanModeChange: (planMode: boolean) => void;
@@ -197,6 +200,7 @@ export function ChatComposer({
   };
 
   const press = async () => {
+    if (waiting) return;
     if (!running && images.length > 0 && !agent.acceptsImages) {
       setError("This model can't read images. Pick a vision model to send them.");
       return;
@@ -227,7 +231,7 @@ export function ChatComposer({
     setSheet(undefined);
   };
 
-  const enabled = !busy && (running || text.trim().length > 0);
+  const enabled = !busy && !waiting && (running || text.trim().length > 0);
   const modelName = agent.label.split(" · ").pop() ?? agent.label;
 
   return (

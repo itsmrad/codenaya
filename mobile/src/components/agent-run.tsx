@@ -23,6 +23,7 @@ import {
   Terminal,
   Wrench,
 } from "@/components/icons";
+import { useConnectionLost } from "@/components/connection-banner";
 import { monoLabel } from "@/components/grid";
 import { fadeUp, staggerDelay } from "@/lib/motion";
 import { type AgentStep, BUILD_VERIFIED, closeOpenSteps, formatDuration, unfinishedLabel, unfinishedStep } from "@/lib/shared";
@@ -154,6 +155,7 @@ function LiveDot({ c }: { c: Colors }) {
  * text library a soft pulse at the same pace stands in.
  */
 function LiveLabel({ text, c }: { text: string; c: Colors }) {
+  const reconnecting = useConnectionLost();
   const reduceMotion = useReducedMotion();
   return (
     <Animated.Text
@@ -170,7 +172,7 @@ function LiveLabel({ text, c }: { text: string; c: Colors }) {
         },
       ]}
     >
-      {text}
+      {reconnecting ? "Reconnecting…" : text}
     </Animated.Text>
   );
 }
@@ -322,20 +324,17 @@ function StepRow({
 export function AgentRun({
   steps: recordedSteps,
   status,
-  stalled = false,
   defaultOpen,
   onOpenFile,
 }: {
   steps: AgentStep[];
   status: "processing" | "completed" | "cancelled";
-  /** Processing, but silent for too long (see useRunStalled). */
-  stalled?: boolean;
   /** Open once the run ends: a run watched live stays open, history starts closed. */
   defaultOpen?: boolean;
   onOpenFile?: (path: string) => void;
 }) {
   const c = useColors();
-  const live = status === "processing" && !stalled;
+  const live = status === "processing";
   // Replies stored before endings closed their steps can still have open ones.
   const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, false);
   const [open, setOpen] = useState(defaultOpen ?? false);
@@ -390,18 +389,16 @@ export function AgentRun({
           <Animated.View entering={startedLive ? FadeIn.duration(300) : undefined} style={styles.summary}>
             <View style={[styles.bar, { backgroundColor: c.brand }]} />
             <Text style={[monoLabel, styles.flex, { color: c.mutedForeground }]}>[ Run ]</Text>
-            {stalled || errors > 0 || status === "cancelled" ? (
+            {errors > 0 || status === "cancelled" ? (
               <>
-                <CircleAlert size={13} color={status === "cancelled" && !stalled ? c.mutedForeground : c.destructive} />
+                <CircleAlert size={13} color={status === "cancelled" ? c.mutedForeground : c.destructive} />
                 <Text
-                  style={[monoLabel, { color: status === "cancelled" && !stalled ? c.mutedForeground : c.destructive }]}
+                  style={[monoLabel, { color: status === "cancelled" ? c.mutedForeground : c.destructive }]}
                   numberOfLines={1}
                 >
-                  {stalled
-                    ? "Stopped responding"
-                    : status === "cancelled"
-                      ? `Stopped · ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
-                      : `${errors} ${errors === 1 ? "error" : "errors"}`}
+                  {status === "cancelled"
+                    ? `Stopped · ${toolSteps.length} ${toolSteps.length === 1 ? "step" : "steps"}`
+                    : `${errors} ${errors === 1 ? "error" : "errors"}`}
                 </Text>
               </>
             ) : verified ? (

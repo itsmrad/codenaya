@@ -31,6 +31,7 @@ import { useEnabledSkillNames } from "@/features/skills/components/skill-slash-m
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import {
+  useActiveRun,
   useConversation,
   useConversations,
   useCreateConversation,
@@ -79,7 +80,6 @@ import { buildPathIndex, stuckFilePath } from "../agent-steps";
 import { AssistantMessage, UserMessage } from "./chat-message";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { composerSubmitAction, followUpAction } from "../follow-up";
-import { RunStallWatch } from "./agent-run";
 import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
@@ -105,6 +105,16 @@ const ESC_TOAST_ID = "esc-to-stop";
 interface ConversationSidebarProps {
   projectId: Id<"projects">;
   actionsInSheet?: boolean;
+};
+
+/**
+ * Loads the run's live steps along with the messages, and renders nothing, so
+ * steps recorded before the page opened don't animate in as new ones. Apart
+ * from the chat panel, so a step doesn't re-render every message.
+ */
+const LiveStepsPreload = ({ projectId }: { projectId: Id<"projects"> }) => {
+  useActiveRun(projectId);
+  return null;
 };
 
 export const ConversationSidebar = ({
@@ -195,6 +205,12 @@ export const ConversationSidebar = ({
   const followUp = useFollowUp(draftKey);
   const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
+  // List still loading, or an existing conversation's messages not in yet: a send
+  // would open a new conversation or cancel a live run. An empty loaded list (`[]`)
+  // has nothing to wait for. A failed query throws rather than staying undefined.
+  const waitingForMessages =
+    conversations === undefined ||
+    (Boolean(activeConversationId) && conversationMessages === undefined);
   // For a send in flight, whose closure still holds the messages from when it began.
   const latestMessages = useRef(conversationMessages);
   useEffect(() => {
@@ -265,14 +281,12 @@ export const ConversationSidebar = ({
     useCommandPalette.getState().commands["show-code"]?.();
   };
 
-  // Check if any message is currently processing. A stalled run doesn't
-  // count: the composer offers Send (which clears it) rather than Stop.
+  // A run counts as running until the server says it ended, however quiet it is:
+  // a send would cancel it.
   const processingMessage = conversationMessages?.findLast(
     (msg) => msg.status === "processing"
   );
-  const [stalledId, setStalledId] = useState<Id<"messages">>();
-  const stalled = processingMessage !== undefined && processingMessage._id === stalledId;
-  const isProcessing = Boolean(processingMessage) && !stalled;
+  const isProcessing = Boolean(processingMessage);
 
   // Reset when Send turns into Stop, for the Stop grace period.
   const pressStopRef = useRef(pressToStop(0));
@@ -423,6 +437,7 @@ export const ConversationSidebar = ({
 
     if (detectCredential(text).detected) return fail(CREDENTIAL_FAILURE);
     if (!navigator.onLine) return fail(OFFLINE_FAILURE);
+    if (waitingForMessages) return "blocked";
 
     if (!conversationId) {
       conversationId = await handleCreateConversation();
@@ -490,6 +505,7 @@ export const ConversationSidebar = ({
       queuedMessage.sending ||
       pending ||
       isProcessing ||
+      waitingForMessages ||
       conversations === undefined
     ) {
       return;
@@ -512,7 +528,7 @@ export const ConversationSidebar = ({
     }).catch(() => toast.error("Message failed to send"));
     // sendMessage is recreated every render; the queued message is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queuedMessage, pending, isProcessing, conversations, projectId]);
+  }, [queuedMessage, pending, isProcessing, waitingForMessages, conversations, projectId]);
 
   // A follow-up typed during a run (#257) goes out once that run completes,
   // after any message queued from outside the chat, leaving the draft alone.
@@ -538,8 +554,7 @@ export const ConversationSidebar = ({
     followUpAction(
       followUp,
       conversationMessages,
-      Boolean(pending || isProcessing || queuedMessage),
-      stalled ? processingMessage?._id : undefined,
+      Boolean(pending || isProcessing || waitingForMessages || queuedMessage),
     );
   useEffect(() => {
     if (!followUpNext || followUpNext === "wait") return;
@@ -562,6 +577,8 @@ export const ConversationSidebar = ({
       toast.info("Wait until the new conversation is ready.");
       throw new Error("New conversation not ready");
     }
+    // Keep the typed text: PromptInput clears the box when submit returns.
+    if (waitingForMessages) throw new Error("Messages not loaded");
     // During a run, a submit only queues one follow-up for when it ends
     // (#257); stopping is the Stop button's or Esc's job.
     const action = composerSubmitAction({
@@ -726,7 +743,7 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
-      <RunStallWatch projectId={projectId} run={processingMessage} onChange={setStalledId} />
+      <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
         <div className="h-8.75 flex items-center justify-between border-b">
           <div className="text-sm font-medium truncate pl-3">
@@ -877,6 +894,7 @@ export const ConversationSidebar = ({
           onSubmit={handleSubmit}
           sending={pending !== null}
           running={isProcessing}
+          waitingForMessages={waitingForMessages}
           mode={mode}
           onModeChange={setMode}
           swarmEnabled={swarmEnabled}
@@ -925,8 +943,15 @@ export const ConversationSidebar = ({
           {followUp && (
             <QueuedRow
               followUp={followUp}
-              confirmLabel={isOwnFollowUp(followUp) ? undefined : isProcessing ? "Keep queued" : "Send now"}
+              confirmLabel={
+                isOwnFollowUp(followUp) || waitingForMessages
+                  ? undefined
+                  : isProcessing
+                    ? "Keep queued"
+                    : "Send now"
+              }
               onConfirm={() => {
+                if (waitingForMessages) return;
                 if (isProcessing && processingMessage) {
                   setFollowUp(draftKey, { ...followUp, afterMessageId: processingMessage._id });
                 } else if (!pending) {

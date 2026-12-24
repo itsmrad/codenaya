@@ -22,7 +22,7 @@ import { ChatComposer } from "@/components/chat-composer";
 import { FilesPane } from "@/components/files-pane";
 import { PreviewPane } from "@/components/preview-pane";
 import { ChatEmptyState } from "@/components/chat-empty-state";
-import { AssistantMessage, UserMessage, useRunStalled } from "@/components/chat-message";
+import { AssistantMessage, UserMessage } from "@/components/chat-message";
 import { GithubExportSheet } from "@/components/github-export-sheet";
 import { GitHubIcon } from "@/components/github-icon";
 import { DotGrid, HeaderFrame, monoLabel } from "@/components/grid";
@@ -103,7 +103,7 @@ export default function ProjectChat() {
   const conversationId = selectedId ?? conversations?.[0]?._id;
   const conversation = conversations?.find((item) => item._id === conversationId);
   const savedMessages = useQuery(api.conversations.getMessages, conversationId ? { conversationId } : "skip");
-  // Loading until the running reply's steps are in too, or a long run would read as stalled.
+  // Loading until the running reply's steps are in too, so it never shows without them.
   const activeRun = useQuery(api.conversations.getActiveRun, { projectId });
   const messages = useMemo(
     () => (activeRun === undefined ? undefined : savedMessages?.map((message) => withLiveSteps(message, activeRun))),
@@ -161,13 +161,16 @@ export default function ProjectChat() {
     [checkpoints],
   );
 
-  // A stalled run doesn't count: the composer offers Send (which clears it).
-  const processing = messages?.findLast((message) => message.status === "processing");
-  const stalled = useRunStalled(processing);
-  const running = Boolean(processing) && !stalled;
+  // However quiet it is, until the server says it ended: a send would cancel it.
+  const running = Boolean(messages?.some((message) => message.status === "processing"));
+  // List still loading, or this conversation's messages not in yet: do not send, and do not show Stop.
+  // An empty loaded list (`[]`) has nothing to wait for; sending there still works.
+  const waitingForMessages =
+    conversations === undefined || (Boolean(conversationId) && messages === undefined);
 
   /** Sends to the active conversation, creating one first if there is none. */
   const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
     const { ok, data } = await postApi(
@@ -179,6 +182,7 @@ export default function ProjectChat() {
   };
 
   const send = async (text: string, images: ImagePickerAsset[]) => {
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     setPending({ text, imageUrls: images.map((image) => image.uri) });
     try {
       const uploaded = images.length ? await uploadImages(images) : { ids: [] };
@@ -196,11 +200,12 @@ export default function ProjectChat() {
 
   // A dashboard prompt with images: sent here, where images upload to the project.
   useEffect(() => {
+    if (waitingForMessages) return;
     const first = takeFirstMessage(projectId);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- dispatch the pending prompt once when navigation opens the project
     if (first) send(first.text, first.images).then(report, unreachable);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the project opens
-  }, [projectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the conversation's messages are in
+  }, [projectId, waitingForMessages]);
 
   const stop = async () => {
     const failed = () => toast.error("Couldn't stop the run. Try again.");
@@ -350,6 +355,7 @@ export default function ProjectChat() {
           <View style={{ backgroundColor: c.background }}>
             <ChatComposer
               running={running}
+              waiting={waitingForMessages}
               agent={agent}
               planMode={planMode}
               onPlanModeChange={setPlanMode}

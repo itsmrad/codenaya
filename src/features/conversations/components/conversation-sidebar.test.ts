@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { LOST_RUN_MESSAGE } from "../agent-steps";
 import {
   EMPTY_DRAFT,
   addChatContext,
@@ -31,10 +32,12 @@ const chat = vi.hoisted(() => {
   });
   return {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
-    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[],
+    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
     renders: 0,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
+    messagesFailed: false,
+    activeRun: vi.fn<(projectId: string | null) => null>(() => null),
   };
 });
 
@@ -51,11 +54,14 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage: Message };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: () => chat.conversations[0],
+  useConversation: () => chat.conversations?.[0],
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
-  useMessages: (id: string | null) => (id && chat.messagesReady ? chat.messages : undefined),
-  useActiveRun: () => null,
+  useMessages: (id: string | null) => {
+    if (id && chat.messagesFailed) throw new Error("messages query failed");
+    return id && chat.messagesReady ? chat.messages : undefined;
+  },
+  useActiveRun: chat.activeRun,
   useLiveReply: (message: unknown) => message,
 }));
 vi.mock("convex/react", async (original) => ({
@@ -86,7 +92,7 @@ vi.mock("./past-conversations-dialog", () => ({
       ? createElement(
           "div",
           null,
-          ...chat.conversations.map((conversation) =>
+          ...(chat.conversations ?? []).map((conversation) =>
             createElement("button", { key: conversation._id, onClick: () => onSelect(conversation._id) }, conversation.title),
           ),
         )
@@ -132,6 +138,7 @@ beforeEach(async () => {
   chat.messages = history;
   chat.conversations = [{ _id: "c1", title: "Chat" }];
   chat.messagesReady = true;
+  chat.messagesFailed = false;
   toast.mockClear();
   toast.error.mockClear();
   toast.warning.mockClear();
@@ -149,8 +156,8 @@ afterEach(async () => {
 });
 
 /** A run in progress, as the last message. */
-const startRun = async () => {
-  chat.messages = [...history, { ...history[1], _id: "run", _creationTime: Date.now(), content: "", status: "processing" }];
+const startRun = async (startedAt = Date.now()) => {
+  chat.messages = [...history, { ...history[1], _id: "run", _creationTime: startedAt, content: "", status: "processing" }];
   await render();
 };
 const pressEnter = () =>
@@ -270,26 +277,151 @@ describe("sending", () => {
     expect(host.querySelector("[role=alert]")).toBeNull();
   });
 
-  it("does not treat an older identical message as arrived before messages have loaded", async () => {
+  it("does not send while an existing conversation's messages are still loading", async () => {
     chat.messagesReady = false;
-    chat.messages = [];
     await render();
-    let reject!: (error: Error) => void;
-    post.mockImplementation(
-      () =>
-        new Promise((_, fail) => {
-          reject = fail;
-        }),
-    );
+    await type("make it blue");
+    expect(button("Send")!.disabled).toBe(true);
+    await pressEnter();
+    await act(async () => button("Send")!.click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("make it blue");
+    expect(button("Stop")).toBeNull();
+  });
+
+  it("loads a run's live steps without waiting for the messages, so old steps don't animate in", async () => {
+    chat.messagesReady = false;
+    chat.activeRun.mockClear();
+    await act(async () => root.render(null));
+    await render();
+    expect(chat.activeRun).toHaveBeenCalledWith("p1");
+  });
+
+  it("sends once those messages arrive and no run is going", async () => {
+    chat.messagesReady = false;
+    await render();
     await type("make it blue");
     await pressEnter();
+    expect(post).not.toHaveBeenCalled();
     chat.messagesReady = true;
-    chat.messages = [...history, { ...history[0], _id: "older", content: "make it blue" }];
     await render();
-    await act(async () => reject(new TypeError("Failed to fetch")));
+    await pressEnter();
     await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("make it blue");
+  });
+
+  it("queues once those messages arrive and a run is still going", async () => {
+    chat.messagesReady = false;
+    await render();
+    await type("add a footer");
+    await pressEnter();
+    expect(post).not.toHaveBeenCalled();
+    chat.messages = [...history, { ...history[1], _id: "run", content: "", status: "processing" }];
+    chat.messagesReady = true;
+    await render();
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "add a footer", afterMessageId: "run" });
+  });
+
+  it("does not Send now a restored queue while messages are still loading", async () => {
+    chat.messagesReady = false;
+    await act(async () => {
+      setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> });
+      const { followUp } = readChatDraft(DRAFT);
+      updateChatDraft(DRAFT, { followUp: { ...followUp!, owner: "the page before the reload" } });
+    });
+    await render();
+    await settle();
+    expect([...host.querySelectorAll("button")].some((element) => element.textContent === "Send now")).toBe(false);
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp?.text).toBe("Add a footer");
+    chat.messagesReady = true;
+    chat.messages = [...history, { ...history[1], _id: "run", content: "Done.", status: "completed" }];
+    await render();
+    await settle();
+    const sendNow = [...host.querySelectorAll("button")].find((element) => element.textContent === "Send now")!;
+    await act(async () => sendNow.click());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("Add a footer");
+  });
+
+  it("does not auto-send a follow-up while messages are still loading", async () => {
+    chat.messagesReady = false;
+    await act(async () => setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> }));
+    await render();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp?.text).toBe("Add a footer");
+    chat.messages = [...history, { ...history[1], _id: "run", content: "Done.", status: "completed" }];
+    chat.messagesReady = true;
+    await render();
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("Add a footer");
+  });
+
+  it("does not send or create a conversation while the conversation list is still loading", async () => {
+    chat.conversations = undefined;
+    chat.create.mockClear();
+    await render();
+    await type("make it blue");
+    expect(button("Send")!.disabled).toBe(true);
+    await pressEnter();
+    await act(async () => button("Send")!.click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(chat.create).not.toHaveBeenCalled();
     expect(textarea().value).toBe("make it blue");
-    expect(host.querySelector("[role=alert]")!.textContent).toContain("may already be sent");
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    chat.messages = [...history, { ...history[1], _id: "run", content: "", status: "processing" }];
+    await render();
+    expect(textarea().value).toBe("make it blue");
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "make it blue", afterMessageId: "run" });
+  });
+
+  it("sends when the conversation list has loaded empty", async () => {
+    chat.conversations = [];
+    chat.messagesReady = false;
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(button("Send")!.disabled).toBe(false);
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
+  });
+
+  it("sends when there is no conversation yet, so the skipped messages query does not lock the box", async () => {
+    chat.conversations = [];
+    chat.messagesReady = false;
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(button("Send")!.disabled).toBe(false);
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
+  });
+
+  it("does not sit on a locked box when the messages query fails", async () => {
+    chat.messagesFailed = true;
+    await expect(render()).rejects.toThrow("messages query failed");
   });
 
   it("counts a 500 as sent when the message is already in the chat", async () => {
@@ -417,6 +549,17 @@ describe("sending", () => {
     expect(textarea().value).toBe("");
     await act(async () => release());
     await settle();
+  });
+
+  it("queues a message during a run that has been quiet for 11 minutes, and leaves Stop in place", async () => {
+    await startRun(Date.now() - 11 * 60_000);
+    await type("add a footer");
+    await pressEnter();
+    await settle();
+    // Any send would cancel the run.
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "add a footer", afterMessageId: "run" });
+    expect(button("Stop")).toBeTruthy();
   });
 
   it("says why Enter does nothing while a send is still waiting and no run has started", async () => {
@@ -843,6 +986,23 @@ describe("during a run", () => {
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect((await sentBody()).message).toBe("Add a footer");
+  });
+
+  it("hands a queued message back when the lost-run sweep ends the run", async () => {
+    await startRun();
+    await type("why is it slow?");
+    await pressEnter();
+    await settle();
+    expect(readChatDraft(DRAFT).followUp?.text).toBe("why is it slow?");
+    chat.messages = chat.messages.map((message) =>
+      message._id === "run" ? { ...message, status: "completed", content: LOST_RUN_MESSAGE } : message,
+    );
+    await render();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    expect(textarea().value).toBe("why is it slow?");
+    expect(toast.info).toHaveBeenCalled();
   });
 
   it("hands a queued message back when the run is stopped", async () => {

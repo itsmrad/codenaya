@@ -14,7 +14,7 @@ beforeEach(() => useQuery.mockReset());
 
 it("adds the live steps to a running reply, and waits for them", () => {
   const running = message({ status: "processing" });
-  // Loading: undefined, so a long run is not taken for a stalled one.
+  // Loading: undefined, not a run without steps.
   expect(useLiveReply(running)).toBeUndefined();
   useQuery.mockReturnValue({ messageId: "m1", steps, firstBuild: false });
   expect(useLiveReply(running)).toEqual({ ...running, steps });

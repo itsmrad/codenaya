@@ -58,6 +58,8 @@ interface ChatComposerProps {
   sending: boolean;
   /** A run is going: a submit queues one follow-up instead (#257). */
   running: boolean;
+  /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
+  waitingForMessages?: boolean;
   mode: ComposerMode;
   onModeChange: (mode: ComposerMode) => void;
   swarmEnabled: boolean;
@@ -152,6 +154,7 @@ const ComposerBox = ({
   projectId,
   sending,
   running,
+  waitingForMessages,
   mode,
   onModeChange,
   onModelChange,
@@ -255,7 +258,7 @@ const ComposerBox = ({
                   enhancer.isEnhancing ||
                   (running
                     ? Boolean(followUp) || !text.trim()
-                    : sending || isEmpty || (imageCount > 0 && !acceptsImages))
+                    : sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages))
                 }
                 aria-label={running ? "Queue message" : "Send"}
                 className={cn(

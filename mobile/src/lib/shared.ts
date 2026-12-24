@@ -3,10 +3,8 @@
 export {
   type AgentStep,
   BUILD_VERIFIED,
-  STALLED_RUN_MS,
   buildPathIndex,
   closeOpenSteps,
-  lastRunActivity,
   sanitizeAgentText,
   unfinishedLabel,
   unfinishedStep,
