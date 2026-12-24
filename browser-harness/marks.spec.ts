@@ -119,6 +119,7 @@ const onlyMarks = async (app: App, name: string) => {
   // WebKit shades the whole height of a line, not only the text's own: up to the next line's letters, never on them.
   const line = await box.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
   const lineText = Math.max(0, ...[...marked.code, ...marked.bold].map(({ top, bottom }) => bottom - top));
+  let [up, down, side] = [0, 0, 0];
   let outside = 0;
   let code = 0;
   let codeArea = 0;
@@ -129,12 +130,17 @@ const onlyMarks = async (app: App, name: string) => {
       rects.some((r) => x >= r.left - side && x <= r.right + side && y >= r.top - above && y <= r.bottom + above);
     const differs = Math.abs(value - plain.data[i]) > 1;
     if (differs && !within([...marked.code, ...marked.bold], 4, Math.max(4, line - lineText))) outside++;
+    if (differs) {
+      const over = [...marked.code, ...marked.bold].map((r) => ({ u: Math.max(0, r.top - y), d: Math.max(0, y - r.bottom), s: Math.max(0, r.left - x, x - r.right) }))
+        .sort((a, b) => a.u + a.d + a.s - b.u - b.d - b.s)[0];
+      if (over) { up = Math.max(up, over.u); down = Math.max(down, over.d); side = Math.max(side, over.s); }
+    }
     if (within(marked.code, -1)) {
       codeArea++;
       if (differs) code++;
     }
   });
-  console.log(`ONLY ${test.info().project.name} | ${name} | outside ${outside}, code ${code} of ${codeArea}`);
+  console.log(`ONLY ${test.info().project.name} | ${name} | outside ${outside}, line ${line} text ${lineText} up ${up} down ${down} side ${side}, code ${code} of ${codeArea}`);
   // The edge of a letter may differ by a few pixels. A word marked by mistake is hundreds.
   expect.soft(outside, `${name}: marked where nothing is to mark`).toBeLessThan(20);
   if (codeArea) expect.soft(code / codeArea, `${name}: code is shaded`).toBeGreaterThan(0.6);
