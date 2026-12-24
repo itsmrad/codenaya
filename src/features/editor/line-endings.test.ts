@@ -1,4 +1,4 @@
-import { EditorState } from "@codemirror/state";
+import { type ChangeSpec, EditorState } from "@codemirror/state";
 import { expect, test } from "vitest";
 
 import { applyChanges, lineEnding, toLf } from "./line-endings";
@@ -11,7 +11,7 @@ test("the ending a file uses most is the one new lines get", () => {
   expect(lineEnding("a\rb\r")).toBe("\r");
 });
 
-const edit = (raw: string, changes: Parameters<EditorState["update"]>[0]["changes"], eol = lineEnding(raw)) => {
+const edit = (raw: string, changes: ChangeSpec, eol = lineEnding(raw)) => {
   const tr = EditorState.create({ doc: raw }).update({ changes });
   const next = applyChanges(raw, tr.changes, eol);
   expect(toLf(next)).toBe(tr.state.doc.toString());
