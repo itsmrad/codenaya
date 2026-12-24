@@ -1,4 +1,5 @@
 import ky from "ky";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +9,7 @@ import type { FileUIPart } from "ai";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
+import { useOpenedOnce } from "@/hooks/use-opened-once";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
 import { cn } from "@/lib/utils";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
@@ -44,7 +46,6 @@ import type { GoalLimits } from "../goal";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
-import { PastConversationsDialog } from "./past-conversations-dialog";
 import { type SendResult, sendQueuedMessage, useChatStore } from "../store/use-chat-store";
 import {
   appendChatDraftText,
@@ -86,11 +87,20 @@ import {
   RestoreCheckpointDialog,
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
-import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
-import { RerunDialog } from "./rerun-dialog";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
+
+// These stay out of the project page until they are opened.
+const PastConversationsDialog = dynamic(
+  () => import("./past-conversations-dialog").then((mod) => mod.PastConversationsDialog),
+  { ssr: false },
+);
+const GithubIssuesDialog = dynamic(
+  () => import("@/features/projects/components/github-issues-dialog").then((mod) => mod.GithubIssuesDialog),
+  { ssr: false },
+);
+const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });
 
 // One "Press Esc again" hint at a time.
 const ESC_TOAST_ID = "esc-to-stop";
@@ -149,7 +159,9 @@ export const ConversationSidebar = ({
     setPastConversationsOpen
   ] = useState(false);
 
+  const pastConversationsOpened = useOpenedOnce(pastConversationsOpen);
   const [tasksOpen, setTasksOpen] = useState(false);
+  const tasksOpened = useOpenedOnce(tasksOpen);
   const [checkpointHistoryOpen, setCheckpointHistoryOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
   const checkpoints = useCheckpoints(projectId);
@@ -644,6 +656,7 @@ export const ConversationSidebar = ({
       ? rerunOf(allMessages, requestId, (replyId) => checkpointByMessage.get(replyId as Id<"messages">)?._id)
       : null;
   const rerun = rerunId ? findRerun(rerunId) : null;
+  const rerunOpened = useOpenedOnce(rerun !== null);
 
   /** Sends a request in the place of the old one. False when nothing was sent, so the dialog keeps the text. */
   const runAgain = async ({ images, elements, mode, replace }: Rerun, text: string, model: AgentModelChoice) => {
@@ -692,19 +705,23 @@ export const ConversationSidebar = ({
 
   return (
     <>
-      <PastConversationsDialog
-        projectId={projectId}
-        open={pastConversationsOpen}
-        onOpenChange={setPastConversationsOpen}
-        onSelect={(id) => selectConversation(projectId, id)}
-      />
-      <GithubIssuesDialog
-        key={projectId}
-        projectId={projectId}
-        open={tasksOpen}
-        onOpenChange={setTasksOpen}
-        onPick={(request) => void startFromTask(request)}
-      />
+      {pastConversationsOpened && (
+        <PastConversationsDialog
+          projectId={projectId}
+          open={pastConversationsOpen}
+          onOpenChange={setPastConversationsOpen}
+          onSelect={(id) => selectConversation(projectId, id)}
+        />
+      )}
+      {tasksOpened && (
+        <GithubIssuesDialog
+          key={projectId}
+          projectId={projectId}
+          open={tasksOpen}
+          onOpenChange={setTasksOpen}
+          onPick={(request) => void startFromTask(request)}
+        />
+      )}
       <CheckpointHistoryDialog
         checkpoints={checkpoints}
         open={checkpointHistoryOpen}
@@ -720,13 +737,15 @@ export const ConversationSidebar = ({
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
-      <RerunDialog
-        rerun={rerun}
-        model={agentModel}
-        busy={projectRunning || importing || (pending !== null && pending.userCount !== -1)}
-        onClose={() => setRerunId(null)}
-        onRun={runAgain}
-      />
+      {rerunOpened && (
+        <RerunDialog
+          rerun={rerun}
+          model={agentModel}
+          busy={projectRunning || importing || (pending !== null && pending.userCount !== -1)}
+          onClose={() => setRerunId(null)}
+          onRun={runAgain}
+        />
+      )}
       <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
         {/* As high as the top bar beside it, so one line runs under both. */}
