@@ -1,3 +1,4 @@
+import { MAX_LINKED_PROMPT_LENGTH } from "@/features/projects/utils/linked-prompt";
 import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 import { MAX_SCRAPE_URLS } from "@/lib/scrape-limits";
 
@@ -44,6 +45,16 @@ Name a style ("editorial", "neo-brutalist"), a reference, exact colours, and wha
 | A web page | Paste its address. The agent can read up to {MAX_SCRAPE_URLS} public pages per request. |
 | Rules that always apply | Save them as [project instructions](/docs/instructions). |
 | A way of working | Type `/` and pick a [skill](/docs/skills). |
+
+## A link that fills in a request
+
+You can share a link that opens Codenaya with a request already typed:
+
+```text
+https://www.codenaya.tech/?prompt=Build%20a%20booking%20page%20for%20a%20hair%20salon
+```
+
+The link only fills in the box. Nothing starts until the visitor reads the request and presses **Start**. It is still there after signing in. Such a request is plain text with up to {MAX_LINKED_PROMPT_LENGTH.toLocaleString("en-US")} characters, and spaces and special characters must be encoded as in the example.
 
 ## Limits
 
