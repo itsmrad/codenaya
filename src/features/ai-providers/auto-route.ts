@@ -1,5 +1,6 @@
 import { minRunCredits } from "../billing/credits";
 import { buildPlanMessage } from "../conversations/plan-mode";
+import { withoutQuotes } from "../conversations/quote";
 import { type ModelPricing, type PublicCatalogModel, blendedUsdPerMTok, pickableModels } from "./catalog";
 
 /**
@@ -53,7 +54,8 @@ export function classifyRun({
   if (hasImages) return "vision";
   if (source === "fix") return "fix";
   if (firstBuild || message.startsWith(buildPlanMessage(""))) return "build";
-  return message.length < EDIT_MAX_CHARS ? "edit" : "build";
+  // A quoted part of an answer says nothing about how much there is to do.
+  return withoutQuotes(message).length < EDIT_MAX_CHARS ? "edit" : "build";
 }
 
 /**

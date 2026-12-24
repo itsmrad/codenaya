@@ -27,6 +27,7 @@ import { appendChatDraftText } from "../store/chat-drafts";
 import { parseSuggestion, type SuggestionAction } from "../suggestions";
 import { openModelPicker } from "./agent-model-select";
 import { AssistantMessage, UserMessage } from "./chat-message";
+import { QuoteSelection } from "./quote-selection";
 
 /** A message being sent, shown until its saved copy arrives. */
 export interface PendingMessage {
@@ -212,6 +213,7 @@ export const ChatTranscript = ({
           />
         </Conversation>
       )}
+      {!botChat && <QuoteSelection panelRef={panelRef} draftKey={draftKey} />}
       <ProjectNoteDialog projectId={projectId} draft={noteDraft} onDraftChange={setNoteDraft} />
     </>
   );
