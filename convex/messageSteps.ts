@@ -1,5 +1,5 @@
 import type { Infer } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import type { messageStepValidator } from "./schema";
 
@@ -18,6 +18,13 @@ export async function readRun(ctx: QueryCtx, message: Doc<"messages">) {
     .unique();
   return { live, steps: live?.steps ?? message.steps };
 }
+
+/** The text a running reply is writing, if any. */
+export const readLiveText = (ctx: QueryCtx, messageId: Id<"messages">) =>
+  ctx.db
+    .query("runText")
+    .withIndex("by_messageId", (q) => q.eq("messageId", messageId))
+    .unique();
 
 /** Merge by tool call id, preserving omitted fields and the original start. */
 export function mergeMessageSteps(existing: MessageStep[], incoming: MessageStep[]): MessageStep[] {

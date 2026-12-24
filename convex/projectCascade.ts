@@ -247,6 +247,11 @@ export async function deleteProjectBatch(
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
   if (await deleteRows(ctx, "runLive", liveRuns)) return false;
 
+  const { rows: liveTexts } = await readBatch(ctx.db
+    .query("runText")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId)));
+  if (await deleteRows(ctx, "runText", liveTexts)) return false;
+
   const chatImages = await ctx.db
     .query("chatImages")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
