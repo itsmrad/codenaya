@@ -10,9 +10,10 @@ import { AgentRun } from "@/components/agent-run";
 import { monoLabel } from "@/components/grid";
 import { BookOpen, Check, Copy, Hammer, ListChecks, RotateCcw, Undo2 } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { canBuildPlan } from "@/lib/chat-reply";
 import { timeAgo } from "@/lib/format";
 import { fadeUp } from "@/lib/motion";
-import { formatDuration, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
+import { formatDuration, isPlanReply, sanitizeAgentText, splitSlashSkills } from "@/lib/shared";
 import { type Colors, font, radius, useColors } from "@/lib/theme";
 
 /**
@@ -163,6 +164,7 @@ export function AssistantMessage({
   onRetry,
   onRestore,
   onBuildPlan,
+  lead = false,
 }: {
   message: Doc<"messages">;
   isLast: boolean;
@@ -172,6 +174,8 @@ export function AssistantMessage({
   /** Set when a checkpoint was taken before this run. */
   onRestore?: () => void;
   onBuildPlan?: () => void;
+  /** A lead chat's reply: its plan is not built from here. */
+  lead?: boolean;
 }) {
   const c = useColors();
   const status = message.status ?? "completed";
@@ -181,7 +185,7 @@ export function AssistantMessage({
   // Seen running: the reply types out once it completes. History stays still.
   const [startedProcessing] = useState(status === "processing");
   const shown = useTypewriter(content, startedProcessing && !reduceMotion);
-  const isPlan = message.mode === "plan";
+  const isPlan = message.mode === "plan" && isPlanReply(content);
   // The run's label already reads "Codenaya · model" (or the key's provider), as on the web.
   const meta = [
     message.runModel?.label ?? "Codenaya",
@@ -230,7 +234,7 @@ export function AssistantMessage({
             </View>
           )}
           <Reply content={shown} />
-          {isPlan && isLast && onBuildPlan && (
+          {isLast && onBuildPlan && canBuildPlan(message, lead) && (
             <Pressable onPress={onBuildPlan} style={[styles.build, { backgroundColor: c.brand }]}>
               <Hammer size={14} color={c.brandForeground} />
               <Text style={[monoLabel, styles.buildText, { color: c.brandForeground }]}>Build this plan</Text>
