@@ -31,7 +31,7 @@ export const PlanModeToggle = ({
   /** Off: the Swarm option is hidden (the SWARM_ENABLED kill switch). */
   swarm?: boolean;
   disabled?: boolean;
-  /** sm: short labels, for the project composer's toolbar. */
+  /** default: equal parts of the full width. sm: short labels, for the project composer's toolbar. */
   size?: "default" | "sm";
 }) => (
   <RadioGroup
@@ -42,7 +42,7 @@ export const PlanModeToggle = ({
     orientation="horizontal"
     className={cn(
       "flex shrink-0",
-      size === "sm" ? "gap-0.5" : "items-center rounded-lg bg-secondary p-0.5",
+      size === "sm" ? "gap-0.5" : "w-full gap-0.5 *:[button]:min-w-0 *:[button]:flex-1",
     )}
   >
     <span role="status" aria-label="Message mode" aria-live="polite" className="sr-only">
@@ -73,17 +73,11 @@ export const PlanModeToggle = ({
               <PromptInputButton
                 size="sm"
                 className={cn(
-                  "h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:h-11 pointer-coarse:h-11 @max-[340px]:px-2",
-                  mode === value &&
-                    "bg-card text-foreground shadow-card hover:bg-card dark:bg-accent dark:hover:bg-accent",
+                  "h-8 rounded-sm px-1 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground max-md:h-11 pointer-coarse:h-11",
+                  mode === value && "bg-accent font-semibold text-foreground hover:bg-accent dark:hover:bg-accent",
                 )}
               >
-                {label === short ? label : (
-                  <>
-                    <span className="hidden @[380px]:inline">{label}</span>
-                    <span className="@[380px]:hidden">{short}</span>
-                  </>
-                )}
+                <span className="truncate">{label}</span>
               </PromptInputButton>
             )}
           </TooltipTrigger>

@@ -29,7 +29,7 @@ import type { VisionSwitch } from "../vision-switch";
 
 /** An icon button in the composer: 36 px with a mouse, 44 px where a finger is likely. */
 export const TOOL_BUTTON =
-  "size-9 rounded-lg text-muted-foreground hover:text-foreground max-md:size-11 pointer-coarse:size-11";
+  "size-8 rounded-sm text-muted-foreground hover:text-foreground max-md:h-11 max-md:w-10 pointer-coarse:h-11 pointer-coarse:w-10";
 
 export const ComposerAttachButton = () => {
   const { openFileDialog } = usePromptInputAttachments();
@@ -42,7 +42,7 @@ export const ComposerAttachButton = () => {
           className={TOOL_BUTTON}
           onClick={openFileDialog}
         >
-          <ImagePlusIcon className="size-4.5" />
+          <ImagePlusIcon className="size-4" />
         </PromptInputButton>
       </TooltipTrigger>
       <TooltipContent>Attach images</TooltipContent>

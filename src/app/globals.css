@@ -390,7 +390,7 @@ html.lenis, html.lenis body {
 /* Chat composer: one solid raised box, with a clear focus ring. Unlayered so it
    overrides the shared InputGroup's utility classes. */
 .chat-composer [data-slot="input-group"] {
-  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
+  @apply rounded-2xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
 }
 .chat-composer [data-slot="input-group"]:has(textarea:focus) {
   @apply border-ring ring-[3px] ring-ring/20;
