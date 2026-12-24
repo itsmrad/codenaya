@@ -241,3 +241,24 @@ test("running the lead's request again holds back the chats it started that stil
   });
   expect((await overview())?.chats).toMatchObject([{ title: "Page", state: "paused" }]);
 });
+
+test("a waiting task can't be combined with the owner's swarm message, whose run has no limit", async () => {
+  const chatId = await t.run(async (ctx) => {
+    const conversationId = await ctx.db.insert("conversations", { projectId, title: "Shop", updatedAt: 1, startedBy: leadId });
+    const row = { projectId, conversationId, version: 0 };
+    await ctx.db.insert("queuedMessages", { ...row, content: "Build the shop", position: 1, leadId });
+    await ctx.db.insert("queuedMessages", { ...row, content: "And a blog", position: 2, mode: "swarm" });
+    await ctx.db.insert("queuedMessages", { ...row, content: "Use green", position: 3 });
+    return conversationId;
+  });
+  const combine = () => as(ALICE).mutation(api.messageQueue.combine, { conversationId: chatId });
+  const waiting = () => t.run(async (ctx) => (await ctx.db.query("queuedMessages").collect()).map(({ content }) => content));
+  await expect(combine()).rejects.toThrow("can't be combined with a swarm message");
+  expect(await waiting()).toEqual(["Build the shop", "And a blog", "Use green"]);
+
+  await t.run(async (ctx) => {
+    for await (const row of ctx.db.query("queuedMessages")) if (row.mode) await ctx.db.patch("queuedMessages", row._id, { mode: undefined });
+  });
+  await combine();
+  expect(await waiting()).toHaveLength(1);
+});
