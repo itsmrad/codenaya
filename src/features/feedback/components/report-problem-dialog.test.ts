@@ -14,7 +14,9 @@ vi.mock("@clerk/nextjs", async () => {
   type Props = { children?: React.ReactNode; label?: string; onClick?: () => void };
   const UserButton = ({ children }: Props) => h("div", null, h("button", null, "Avatar"), children);
   UserButton.MenuItems = ({ children }: Props) => h("div", null, children);
-  UserButton.Link = () => null;
+  UserButton.Link = function Link() {
+    return null;
+  };
   UserButton.Action = ({ label, onClick }: Props) => h("button", { onClick }, label);
   return { UserButton };
 });
