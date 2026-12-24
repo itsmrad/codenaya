@@ -4,6 +4,7 @@ import { formatDuration } from "@/lib/format-duration";
 import { useNow } from "@/hooks/use-now";
 
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ChevronRightIcon } from "lucide-react";
 
 import { MessageResponse } from "@/components/ai-elements/message";
@@ -15,6 +16,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { useOpenedOnce } from "@/hooks/use-opened-once";
 import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -32,12 +34,15 @@ import { useRunChanges } from "../hooks/use-checkpoints";
 import { useLiveText } from "../hooks/use-conversations";
 import { useReconnecting } from "../hooks/use-reconnecting";
 import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
-import { RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
-import { RunReviewDialog } from "./run-review-dialog";
-import { RunTourDialog } from "./run-tour-dialog";
+import { totalDelta } from "./run-delta";
 
 export { liveStepLabel } from "../run-rows";
+
+// These stay out of the page until they are opened.
+const RunDiffDialog = dynamic(() => import("./run-diff-dialog").then((mod) => mod.RunDiffDialog), { ssr: false });
+const RunReviewDialog = dynamic(() => import("./run-review-dialog").then((mod) => mod.RunReviewDialog), { ssr: false });
+const RunTourDialog = dynamic(() => import("./run-tour-dialog").then((mod) => mod.RunTourDialog), { ssr: false });
 
 /**
  * The agent speaks from a margin: a glyph stands there for what is done, failed or live,
@@ -564,6 +569,7 @@ export const AgentRun = ({
   // Deletes count here though they have no chip, so a delete-only run can be reviewed.
   const wrote = status === "completed" && runWrittenPaths(toolSteps).length > 0;
   const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewOpened = useOpenedOnce(reviewOpen);
   const [report, setReport] = useState<"tour" | "review" | null>(null);
   const result = useRunChanges(wrote ? checkpointId : null);
   const changes = result instanceof Error ? undefined : result;
@@ -762,7 +768,7 @@ export const AgentRun = ({
       {report === "review" && messageId && projectId && (
         <RunReviewDialog messageId={messageId} projectId={projectId} onClose={() => setReport(null)} onOpenFile={onOpenFile} />
       )}
-      {checkpointId && (
+      {checkpointId && reviewOpened && (
         <RunDiffDialog
           projectId={projectId}
           checkpointId={checkpointId}
