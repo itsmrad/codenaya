@@ -200,7 +200,7 @@ export const PublishDialog = ({
               Preview Screenshot
             </Label>
             <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border/50 bg-muted/30 text-xs text-muted-foreground hover:bg-muted/50 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-ring">
+              <label className="relative flex items-center gap-2 px-3 py-2 rounded-lg border border-border/50 bg-muted/30 text-xs text-muted-foreground hover:bg-muted/50 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-ring">
                 <UploadIcon className="size-3.5" />
                 {previewImageId ? "Replace" : "Upload"}
                 <input
