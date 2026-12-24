@@ -283,8 +283,8 @@ describe("the pictures of a deleted chat", () => {
     const own: Id<"_storage">[] = [];
     for (let i = 0; i < CASCADE_BATCH_SIZE + 10; i++) own.push(await picture());
     await t.run(async (ctx) => {
-      for (let i = 0; i < own.length; i += 4) await message(ctx, chat, { images: own.slice(i, i + 4) });
       await message(ctx, chat, { images: [shared] });
+      for (let i = 0; i < own.length; i += 4) await message(ctx, chat, { images: own.slice(i, i + 4) });
       // More than a page of requests before the one that shows it.
       for (let i = 0; i < CASCADE_BATCH_SIZE + 10; i++) await message(ctx, other);
       await message(ctx, other, { images: [shared] });
