@@ -6,7 +6,9 @@ import {
   BookOpenIcon,
   CheckIcon,
   BookmarkPlusIcon,
+  ChevronRightIcon,
   CopyIcon,
+  FileTextIcon,
   HammerIcon,
   PencilIcon,
   Repeat2Icon,
@@ -121,7 +123,10 @@ export const UserMessage = ({
     const others = names.filter((name) => !skillNames?.has(name));
     return { skills, text: others.map((name) => `/${name} `).join("") + rest };
   }, [content, skillNames]);
-  const blocks = useMemo(() => userMessageBlocks(text), [text]);
+  const { files, blocks } = useMemo(() => {
+    const all = userMessageBlocks(text);
+    return { files: all.filter((block) => block.kind === "file"), blocks: all.filter((block) => block.kind !== "file") };
+  }, [text]);
 
   useEffect(() => {
     const el = textRef.current;
@@ -142,7 +147,24 @@ export const UserMessage = ({
       {imageUrls.length > 0 && (
         <MessagePictures urls={imageUrls} label="Attached image" className="mb-1.5 justify-end" />
       )}
-      {(content.trim() || skills.length > 0) && (
+      {files.map((file, index) => (
+        <details key={index} data-message-text className="group/file mb-1.5 max-w-full min-w-0 rounded-md border bg-muted/50 text-xs open:w-full">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2 py-1.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-10 [&::-webkit-details-marker]:hidden">
+            <FileTextIcon className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate" title={file.name}>{file.name}</span>
+            <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open/file:rotate-90 motion-reduce:transition-none" aria-hidden />
+          </summary>
+          <pre
+            tabIndex={0}
+            role="region"
+            aria-label={file.name}
+            className="max-h-80 overflow-auto border-t px-2 py-1.5 font-mono text-xs/5 whitespace-pre-wrap [overflow-wrap:anywhere] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {file.text}
+          </pre>
+        </details>
+      ))}
+      {((files.length ? blocks.length > 0 : content.trim()) || skills.length > 0) && (
         <div
           ref={textRef}
           data-message-text

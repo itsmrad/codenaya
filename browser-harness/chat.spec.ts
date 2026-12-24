@@ -21,6 +21,11 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
   await expect(app.page.getByText("Friday is the best day.")).toBeVisible();
   await expect(app.page.locator("figcaption")).toBeVisible();
   await app.look("chat");
+  const file = app.page.locator("details", { hasText: "README.md" });
+  await expect(file.locator("pre")).toBeHidden();
+  await file.locator("summary").click();
+  await expect(file.locator("pre")).toHaveText(README);
+  await app.look("chat-file");
 });
 
 test("the question card takes an answer", async ({ app }) => {
