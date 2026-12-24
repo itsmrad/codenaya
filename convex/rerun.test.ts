@@ -3,7 +3,9 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { priorTurns } from "../src/features/conversations/inngest/lib/conversation-history";
 import { MAX_REPLACED_MESSAGES } from "../src/features/conversations/rerun";
+import { CONTINUE_MESSAGE } from "../src/features/conversations/run-progress";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { createCheckpoint } from "./checkpoints";
@@ -146,4 +148,33 @@ test("an undone first build is due again, and a later memory cut goes", async ()
   await send("again", { replace });
   expect((await t.run((ctx) => ctx.db.get("projects", projectId)))!.firstBuildPending).toBe(true);
   expect((await t.run((ctx) => ctx.db.get("conversations", chatId)))!.contextStartsAt).toBeUndefined();
+});
+
+test("a memory cleared before the request stays cleared", async () => {
+  await run("one");
+  vi.advanceTimersByTime(1000);
+  await t.withIdentity({ subject: OWNER }).mutation(api.conversations.setFreshStart, { id: chatId, fresh: true });
+  const cut = (await t.run((ctx) => ctx.db.get("conversations", chatId)))!.contextStartsAt!;
+  vi.advanceTimersByTime(1000);
+  const two = await run("two");
+  await send("two again", { replace: { messageId: two.requestId, checkpointId: two.checkpointId, lastSeenId: two.messageId } });
+  expect((await t.run((ctx) => ctx.db.get("conversations", chatId)))!.contextStartsAt).toBe(cut);
+});
+
+test("a Continue run again still reads what the stopped run got done", async () => {
+  const stopped = await run("one");
+  await t.run((ctx) => ctx.db.patch("messages", stopped.messageId, {
+    status: "cancelled",
+    steps: [{ id: "s1", kind: "tool", tool: "updateFile", targets: ["a.txt"], status: "done", startedAt: 1 }],
+  }));
+  const next = await run(CONTINUE_MESSAGE);
+  const sent = await send(CONTINUE_MESSAGE, {
+    replace: { messageId: next.requestId, checkpointId: next.checkpointId, lastSeenId: next.messageId },
+  });
+  if (sent.state !== "started") throw new Error(sent.state);
+  expect(await fileText()).toBe("one");
+  const recent = await t.query(api.system.getRecentMessages, { internalKey, conversationId: chatId });
+  const turns = priorTurns(recent, sent.messageId);
+  expect(turns).toHaveLength(2);
+  expect(turns[1].content).toContain("Files it changed: a.txt");
 });
