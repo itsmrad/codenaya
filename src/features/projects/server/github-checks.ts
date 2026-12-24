@@ -123,8 +123,9 @@ export async function failedChecksPrompt(
   }
   const values = await convex
     .query(api.system.getEnvVarsForSandbox, { internalKey, projectId })
-    .then((records) => resolveProjectEnv(records))
-    .then(secretValuesFrom, () => null);
+    // A server that can store no secrets has no key to open them with either.
+    .then(async (records) => (records.length === 0 ? [] : secretValuesFrom(await resolveProjectEnv(records))))
+    .catch(() => null);
   const output = hideSecrets(visibleText(parts.join("\n\n")), values).replaceAll("```", "'''");
 
   return `The checks on GitHub failed for the last commit this project sent (${sha.slice(0, 7)}). Find the cause in the code and fix it. If the code can't fix it, say why and change nothing.
