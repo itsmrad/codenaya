@@ -972,6 +972,77 @@ describe("during a run", () => {
     expect(host.querySelector("[data-added=s1]")).toBeTruthy();
   });
 
+  describe("with a question asked beside it (ADR 0021)", () => {
+    const question = { ...history[0], _id: "q", content: "Why?", aside: true };
+    const answer = (status: string) => ({ ...history[1], _id: "answer", content: "", mode: "plan", aside: true, status });
+    const stops = () => post.mock.calls.filter(([request]) => String(request.url).includes("/api/messages/cancel"));
+
+    it("sends it as picked and shows it in the chat, not as waiting", async () => {
+      await startRun();
+      const choose = async (name: string) => {
+        await act(async () => { button("When to send during a run")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+        await act(async () => document.querySelector<HTMLElement>(`[role=menuitemradio][aria-label="${name}"]`)!.click());
+      };
+      await choose("Ask now");
+      expect(button("Ask now")!.textContent).toBe("Ask");
+      let release!: () => void;
+      post.mockImplementation(() => new Promise((resolve) => { release = () => resolve(json({ success: true })); }));
+      await type("why is it slow?");
+      await pressEnter();
+      expect((await sentBody()).delivery).toBe("aside");
+      expect(host.querySelector("[aria-label='Waiting messages']")).toBeNull();
+      await act(async () => release());
+      await settle();
+      // The choice is remembered beyond this test.
+      await choose("After this");
+    });
+
+    it("puts the text back with the reason when one is being answered", async () => {
+      await startRun();
+      post.mockImplementation(async () => json({ error: "An answer is already being written.", code: "already_answering" }, { status: 409 }));
+      await type("and why?");
+      await pressEnter();
+      await settle();
+      expect(textarea().value).toBe("and why?");
+      expect(host.querySelector("[role=alert]")!.textContent).toContain("already being written");
+    });
+
+    it("keeps the run's own state while an answer is open or done", async () => {
+      await startRun();
+      const run = chat.messages.at(-1)!;
+      for (const status of ["processing", "completed"]) {
+        chat.messages = [...history, run, question, answer(status)];
+        await render();
+        expect(button("Stop")).toBeTruthy();
+        expect(button("When to send during a run")).toBeTruthy();
+      }
+    });
+
+    it("can stop an answer that outlives the run, while a message is sent as usual", async () => {
+      await startRun();
+      const done = { ...chat.messages.at(-1)!, content: "Built it.", status: "completed" };
+      chat.messages = [...history, done, question, answer("processing")];
+      await render();
+      expect(button("When to send during a run")).toBeNull();
+      expect(button("Send")).toBeTruthy();
+      expect(button("Stop")).toBeTruthy();
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+      await act(async () => button("Stop")!.click());
+      await settle();
+      expect(stops()).toHaveLength(1);
+      vi.mocked(Date.now).mockRestore();
+    });
+
+    it("asks a failed one again beside the run", async () => {
+      await startRun();
+      chat.messages = [...chat.messages, question, answer("completed")];
+      await render();
+      await act(async () => chat.reply!.onRetry());
+      await settle();
+      expect(await sentBody()).toMatchObject({ message: "Why?", mode: "plan", delivery: "aside" });
+    });
+  });
+
   it("puts a message back in the box when too many wait", async () => {
     await startRun();
     post.mockImplementation(async () => json({ error: "10 messages are already waiting.", code: "queue_full" }, { status: 409 }));

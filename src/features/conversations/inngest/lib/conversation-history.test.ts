@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LOST_RUN_MESSAGE } from "../../agent-steps";
 import { refusedRunReply } from "../../failed-run-reply";
 import { keyFailureMessage } from "@/features/ai-providers/server/resolve-run-model";
-import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, UNFINISHED_REPLY, priorTurns } from "./conversation-history";
+import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, RUNNING_REPLY, UNFINISHED_REPLY, priorTurns } from "./conversation-history";
 
 import { AI_NOT_CONFIGURED_MESSAGE } from "@/features/ai-providers/server/platform-model";
 import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
@@ -54,6 +54,28 @@ describe("priorTurns", () => {
     expect(priorTurns([user("Build a todo app"), first, steer, user("Next")], "current")).toEqual(expected);
     // Its own request was too long ago to be read: nothing is left to answer.
     expect(priorTurns([first, steer, user("Next")], "current")).toEqual([]);
+  });
+
+  it("tells a question asked beside a run what goes on, and later runs only what was answered", () => {
+    const build = reply("", "processing");
+    const question = { ...user("Why?"), aside: true };
+    const answer = { ...reply("", "processing"), aside: true };
+    const steer = { ...user("Use blue"), steeredInto: build._id };
+    const running = [
+      { type: "text", role: "user", content: "Build a shop\n\nUse blue" },
+      { type: "text", role: "assistant", content: RUNNING_REPLY },
+    ];
+    expect(priorTurns([user("Build a shop"), build, steer, question, answer], answer._id)).toEqual(running);
+
+    const now = reply("", "processing");
+    const later = (theirs: Status, content = "") => priorTurns(
+      [user("Build a shop"), { ...build, content: "Built.", status: "completed" }, question, { ...answer, content, status: theirs }, user("Next"), now],
+      now._id,
+    ).map(({ content }) => content);
+    expect(later("completed", "Because.")).toEqual(["Build a shop", "Built.", "Why?", "Because."]);
+    // No work to go on with.
+    expect(later("cancelled")).toEqual(["Build a shop", "Built."]);
+    expect(later("processing")).toEqual(["Build a shop", "Built."]);
   });
 
   it("returns earlier turns in order, without the request this run answers", () => {

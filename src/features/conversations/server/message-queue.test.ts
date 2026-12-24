@@ -14,12 +14,14 @@ vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query, mutation: 
 import { POST as stop } from "@/app/api/messages/cancel/route";
 import { POST as sendNow } from "@/app/api/messages/queued/route";
 import { POST as sendMessage } from "@/app/api/messages/route";
+import { currentUsage } from "@/features/billing/credits";
 import { inngest } from "@/inngest/client";
 import { AGENT_MESSAGE_RATE_LIMIT, checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import schema from "../../../../convex/schema";
 import { STEER_NOTE } from "../inngest/constants";
+import { RUNNING_REPLY } from "../inngest/lib/conversation-history";
 import { drive, text, toolCall } from "../inngest/process-message.driver";
 
 const modules = import.meta.glob("../../../../convex/**/*.ts");
@@ -298,5 +300,101 @@ describe("Stop and Send now", () => {
     vi.stubEnv("OPENROUTER_API_KEY", "");
     await now(queuedId);
     expect((await waiting()).map(({ paused }) => paused)).toEqual([error, undefined]);
+  });
+});
+
+describe("a question asked beside the run (ADR 0021)", () => {
+  type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
+  const ask = (message: string, more: object = {}) => send(message, chatId, { delivery: "aside", ...more });
+  /** The first request of a run that has tools. */
+  const asked = (outcome: Awaited<ReturnType<typeof run>>) => (outcome.inferenceBodies as Body[]).find(({ tools }) => tools?.length)!;
+
+  it("is answered with read tools only, and the run goes on and reports at its end", async () => {
+    await t.run((ctx) => ctx.db.patch("conversations", chatId, { title: "New conversation" }));
+    const first = await send("Build a shop");
+    const firstEvent = events("message/sent")[0];
+    await send("After this");
+    const { messageId } = await ask("Which pages are there?", { mode: "swarm" });
+    expect(messageId).toBeTruthy();
+    expect(events("message/sent").at(-1)).toMatchObject({ message: "Which pages are there?", mode: "plan", ownerId: OWNER });
+    expect((await running()).map(({ _id }) => _id)).toEqual([first.messageId, messageId]);
+
+    const outcome = await run([{ data: text("Two so far.") }]);
+    const { messages: told, tools } = asked(outcome);
+    expect(tools!.map(({ function: { name } }) => name).sort()).toEqual(["listFiles", "readFiles", "scrapeUrls", "searchFiles"]);
+    expect(String(told[0].content)).toContain("## Answer beside the work");
+    expect(String(told[0].content)).not.toContain("## Ask / Plan mode");
+    // It knows what is being worked on, and that this is not done or failed.
+    expect(told.slice(1).map(({ content }) => content)).toEqual(["Build a shop", RUNNING_REPLY, "Which pages are there?"]);
+    // Neither a checkpoint, a title nor the next message comes of it.
+    expect(await t.run((ctx) => ctx.db.query("checkpoints").collect())).toEqual([]);
+    expect(events("message/sent")).toHaveLength(2);
+    expect((await messages()).at(-1)).toMatchObject({ _id: messageId, content: "Two so far.", status: "completed" });
+    expect((await running()).map(({ _id }) => _id)).toEqual([first.messageId]);
+
+    // The run it stood beside has its own request, and starts what waits.
+    const { model, message, ...ids } = firstEvent;
+    const built = await drive(model as never, answer as never, message as string, ids);
+    expect(asked(built).messages.filter(({ role }) => role === "user").map(({ content }) => String(content))).toEqual([expect.stringContaining("Build a shop")]);
+    expect(events("message/sent").at(-1)).toMatchObject({ message: "After this" });
+    // Which reads the pair like any other.
+    const next = asked(await run(answer)).messages.slice(1).map(({ content }) => content);
+    expect(next).toEqual(["Build a shop", "Done.", "Which pages are there?", "Two so far.", "After this"]);
+  });
+
+  it("still knows the request after many questions", async () => {
+    await send("Build a shop");
+    for (let i = 0; i < 6; i++) {
+      resetRateLimits();
+      await ask(`Question ${i}`);
+      if (i < 5) await run(answer);
+    }
+    expect(asked(await run(answer)).messages.slice(1, 3).map(({ content }) => content)).toEqual(["Build a shop", RUNNING_REPLY]);
+  });
+
+  it("is refused while another is answered, and leaves nothing behind", async () => {
+    await send("First");
+    await ask("Why?");
+    const response = await sendMessage(post({ conversationId: chatId, message: "And how?", model: MODEL, delivery: "aside" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "already_answering", error: expect.stringContaining("already being written") });
+    expect(await messages()).toHaveLength(4);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it.each([
+    ["the model's access", () => vi.stubEnv("OPENROUTER_API_KEY", ""), "Why?", 503],
+    ["the credits", async () => {
+      vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
+      await t.run((ctx) => ctx.db.insert("creditAccounts", { userId: OWNER, plan: "free", ...currentUsage(null, Date.now()), periodUsed: 1e6 }));
+    }, "Why?", 402],
+    ["the rate limit", () => { for (let i = 0; i < 10; i++) checkRateLimit(OWNER, AGENT_MESSAGE_RATE_LIMIT); }, "Why?", 429],
+    ["a credential", () => {}, `ghp_${"a1B2".repeat(9)}`, 422],
+    ["the owner", () => { mocks.auth.mockResolvedValue({ userId: "user_stranger" }); }, "Why?", 404],
+  ])("doesn't get past %s", async (_name, change, message, status) => {
+    await send("First");
+    await change();
+    const response = await sendMessage(post({ conversationId: chatId, message, model: MODEL, delivery: "aside" }));
+    expect(response.status).toBe(status);
+    expect(await messages()).toHaveLength(2);
+  });
+
+  it("ends with the run on Stop, and alone it holds nothing up", async () => {
+    const first = await send("First");
+    await send("Second");
+    const { messageId } = await ask("Why?");
+    await stop(post({ projectId, source: "button" }));
+    expect(await running()).toEqual([]);
+    expect(events("message/cancel").map((data) => data.messageId).sort()).toEqual([first.messageId, messageId].sort());
+    expect(await waiting()).toMatchObject([{ content: "Second", paused: expect.stringContaining("You stopped") }]);
+  });
+
+  it("stopped just after the run ended, what would start next still pauses", async () => {
+    const { messageId } = await send("First");
+    await ask("Why?");
+    await send("Second");
+    await t.run((ctx) => ctx.db.patch("messages", messageId!, { status: "completed" }));
+    await stop(post({ projectId, source: "button" }));
+    expect(await waiting()).toMatchObject([{ paused: expect.stringContaining("You stopped") }]);
   });
 });
