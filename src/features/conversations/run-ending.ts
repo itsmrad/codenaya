@@ -8,6 +8,7 @@ import {
   BUILD_NOT_BUILT_NOTE,
   BUILD_UNVERIFIED_NOTE,
   KEY_FAILURE_SUFFIX,
+  OLD_BUILD_FAILED_NOTE,
   OUT_OF_CREDITS_REPLY,
   RUN_IMAGES_REFUSED_MESSAGE,
   isFailedRunReply,
@@ -40,7 +41,7 @@ export const endingOfReply = (content: string): RunEnding | undefined => {
   if (isFailedRunReply(content)) return refusalEnding(content);
   // A note about the build may follow it.
   if (content.includes(OUT_OF_CREDITS_REPLY)) return "credits";
-  if (content.endsWith(BUILD_FAILED_NOTE)) return "build_failed";
+  if (content.endsWith(BUILD_FAILED_NOTE) || content.endsWith(OLD_BUILD_FAILED_NOTE)) return "build_failed";
   if (content.endsWith(BUILD_UNVERIFIED_NOTE) || content.endsWith(BUILD_NOT_BUILT_NOTE)) return "build_unverified";
   return undefined;
 };
