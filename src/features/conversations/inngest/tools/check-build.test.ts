@@ -55,7 +55,8 @@ import {
   NEXT_TYPE_ERROR,
 } from "./next-build-output.fixture";
 
-const starter = () => VITE_REACT_STARTER.map((file) => ({ ...file }));
+// Without its lint config, so the tests of the build see only the build's commands; lint has its own below.
+const starter = () => VITE_REACT_STARTER.filter((file) => file.path !== "eslint.config.js").map((file) => ({ ...file }));
 const check = (files = starter(), apiKey: string | null = "e2b_key") =>
   checkProjectBuild({
     files,
@@ -1886,5 +1887,44 @@ describe("checkProjectBuild on any provider", () => {
     expect(made.kill).toHaveBeenCalledTimes(1);
     expect(primary.kill).not.toHaveBeenCalled();
     expect(cooldown.isCoolingDown("e2b")).toBe(true);
+  });
+});
+
+describe("checkBuild's lint (#336)", () => {
+  const eslint = (...messages: object[]) => ({
+    exitCode: 0,
+    stdout: JSON.stringify([{ filePath: "/home/user/app/src/App.tsx", messages }]),
+  });
+  const respond = (answer: Answer) => {
+    const sandbox = sandboxWith((command) => (command.includes("eslint") ? answer : undefined));
+    e2b.create.mockResolvedValue(sandbox);
+    return sandbox;
+  };
+
+  it("fails on a broken Hook rule, with where it is", async () => {
+    respond({ ...eslint({ ruleId: "react-hooks/rules-of-hooks", line: 4, column: 3, message: "Hook is called conditionally." }), exitCode: 1 });
+    const result = await check([...VITE_REACT_STARTER]);
+    expect(result).toMatch(/^Error: /);
+    expect(result).toContain("src/App.tsx(4,3): react-hooks/rules-of-hooks: Hook is called conditionally.");
+  });
+
+  it("only notes every other finding", async () => {
+    respond({ ...eslint({ ruleId: "jsx-a11y/alt-text", line: 2, column: 1, message: "img needs alt." }), exitCode: 1 });
+    const result = await check([...VITE_REACT_STARTER]);
+    expect(result.startsWith(BUILD_VERIFIED)).toBe(true);
+    expect(result).toContain("Lint notes (these do not fail the check):\nsrc/App.tsx(2,1): jsx-a11y/alt-text: img needs alt.");
+  });
+
+  it("says nothing when lint can't run", async () => {
+    respond({ exitCode: 127, stderr: "eslint: not found" });
+    const result = await check([...VITE_REACT_STARTER]);
+    expect(result.startsWith(BUILD_VERIFIED)).toBe(true);
+    expect(result).not.toContain("Lint");
+  });
+
+  it("leaves a project without a lint config alone", async () => {
+    const sandbox = respond({ exitCode: 0 });
+    await check();
+    expect(sandbox.commands.run.mock.calls.some(([command]) => command.includes("eslint"))).toBe(false);
   });
 });
