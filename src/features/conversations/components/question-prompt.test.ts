@@ -8,12 +8,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApprovalPrompt } from "@/features/integrations/components/approval-prompt";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { DEFAULT_AGENT_MODEL_ID } from "../agent-models";
+import { ChatNotices } from "./chat-notices";
 import { QuestionPrompt } from "./question-prompt";
 
 const NOW = 1_000_000;
 const PROJECT = "p1" as Id<"projects">;
 const data = vi.hoisted(() => ({ questions: [] as unknown, approvals: [] as unknown[], answer: vi.fn(), toast: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: data.toast, success: vi.fn() } }));
+vi.mock("@/features/billing/components/free-limits-note", () => ({ FreeLimitsNote: () => null }));
 vi.mock("convex/react", () => ({
   useQueries: () => ({ waiting: data.questions }),
   useQuery: () => data.approvals,
@@ -116,6 +119,20 @@ describe("QuestionPrompt", () => {
     await render();
     expect(host.innerHTML).toBe("");
   });
+});
+
+test("the chat loads the card with this project's first question", async () => {
+  const notices = createElement(ChatNotices, {
+    projectId: PROJECT, conversationId: null, model: { modelId: DEFAULT_AGENT_MODEL_ID, keyId: "k1" },
+    mode: "build", continuingSwarm: false,
+  });
+  data.questions = [question({ projectId: "p2" })];
+  await render(notices);
+  expect(host.querySelector("[role=region]")).toBeNull();
+
+  data.questions = [question()];
+  await render(createElement("div", null, notices));
+  await vi.waitFor(() => expect(host.querySelector("[role=region]")?.textContent).toContain("Which database?"));
 });
 
 test("an approval keeps its card", async () => {
