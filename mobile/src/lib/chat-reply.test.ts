@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type ChatReply, canBuildPlan, lastReplyId, retryRequest } from "./chat-reply";
+import { type ChatReply, canBuildPlan, lastReplyId, replyParts, retryRequest } from "./chat-reply";
 
 const message = (_id: string, role: "user" | "assistant", more: Partial<ChatReply> = {}) =>
   ({ _id, role, content: _id, ...more }) as ChatReply;
@@ -33,5 +33,20 @@ describe("a question asked beside a run", () => {
   it("is retried as a question beside the run", () => {
     expect(retryRequest(chat, "answer" as ChatReply["_id"])).toMatchObject({ content: "question", delivery: "aside" });
     expect(retryRequest(chat, "reply" as ChatReply["_id"])).toMatchObject({ content: "ask", delivery: undefined });
+  });
+});
+
+describe("a stopped reply that had started writing", () => {
+  const step = (id: string, words?: true) => ({ id, kind: "thinking" as const, words, text: id, status: "done" as const, startedAt: 0 });
+  const stopped = (steps: ChatReply["steps"]) => message("a", "assistant", { status: "cancelled", steps });
+
+  it("keeps its text out of the folded run, and says it was stopped there", () => {
+    expect(replyParts(stopped([step("thinking-1"), step("partial-2", true)]))).toEqual({
+      steps: [step("thinking-1")],
+      keptText: "partial-2",
+      note: "The run was stopped here.",
+    });
+    expect(replyParts(stopped([])).note).toBe("Request cancelled");
+    expect(replyParts(stopped([step("thinking-1")])).note).toBeUndefined();
   });
 });

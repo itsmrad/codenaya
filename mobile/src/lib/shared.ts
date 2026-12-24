@@ -8,6 +8,7 @@ export {
   buildPathIndex,
   closeOpenSteps,
   sanitizeAgentText,
+  splitKeptText,
   toolLabels,
   unfinishedLabel,
   unfinishedStep,

@@ -58,6 +58,18 @@ export const toolLabels = (tool = ""): ToolLabels => {
   return { running: `Running ${tool}`, done: `Ran ${tool}` };
 };
 
+/**
+ * The text an ended run left unfinished, which stays in place as the reply it
+ * was becoming, and the steps before it. Replies stored without the mark keep
+ * it as a row.
+ */
+export const splitKeptText = (steps: AgentStep[]) => {
+  const last = steps.at(-1);
+  return last?.words && last.id.startsWith(PARTIAL_STEP)
+    ? { steps: steps.slice(0, -1), keptText: last.text ?? "" }
+    : { steps, keptText: "" };
+};
+
 /** Why a run was stopped as stuck (#306, see `stuckRunValidator`). */
 export type StuckRun = Infer<typeof stuckRunValidator>;
 

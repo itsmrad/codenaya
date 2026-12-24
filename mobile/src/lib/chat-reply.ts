@@ -1,5 +1,5 @@
 import type { Doc } from "../../../convex/_generated/dataModel";
-import { isPlanReply } from "./shared";
+import { isPlanReply, splitKeptText } from "./shared";
 
 export type ChatReply = Doc<"messages">;
 
@@ -23,4 +23,12 @@ export const retryRequest = (messages: ChatReply[], replyId: ChatReply["_id"]) =
       delivery: prompt.aside ? ("aside" as const) : undefined,
     }
   );
+};
+
+/** As on the web: the text an ended run left unfinished stands where the reply would, not in the run. */
+export const replyParts = (message: ChatReply) => {
+  const { steps, keptText } = splitKeptText(message.steps ?? []);
+  const note =
+    message.status !== "cancelled" ? undefined : keptText ? "The run was stopped here." : steps.length === 0 ? "Request cancelled" : undefined;
+  return { steps, keptText, note };
 };
