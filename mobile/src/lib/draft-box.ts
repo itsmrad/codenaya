@@ -82,6 +82,7 @@ export const createDraftBox = (notice: (message?: string) => void) => {
         if (mine !== turn) return;
         loaded = true;
         put(mergeSavedAndTyped({ text: saved.text, images: saved.images }, draft));
+        save();
         if (saved.missingImages) notice("Add the picture again.");
       });
     },
