@@ -69,12 +69,14 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
   }
 }
 
-/** One gate for all of a run's agents: a refusal also stops its summary, title and repairs. */
-export function createInferenceGate({ messageId, agentTaskId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+/** One gate for all of a run's agents: a refusal also stops its summary and repairs. The title has its own. */
+export function createInferenceGate({ messageId, agentTaskId, part, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
   /** The swarm worker's own task. */
   agentTaskId?: Id<"agentTasks">;
+  /** The title's own gate: a completed reply doesn't refuse it, only a stopped one. */
+  part?: "title";
   /** One more reason the run may have to end, asked right before every inference (a bot's run). */
   refusalOf?: () => Promise<string | null>;
 }) {
@@ -103,7 +105,7 @@ export function createInferenceGate({ messageId, agentTaskId, refusalOf, ...args
     }
     // Last, so a stored call is one that is made. A refused one still asks whether the reply runs.
     const { running } = await confirmed(() => convex.mutation(api.credits.startModelCall, {
-      internalKey: args.internalKey, messageId, agentTaskId, call: stop.signal.aborted ? undefined : call,
+      internalKey: args.internalKey, messageId, agentTaskId, part, call: stop.signal.aborted ? undefined : call,
     }));
     if (!running) {
       ended = true;

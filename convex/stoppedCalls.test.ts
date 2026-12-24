@@ -271,6 +271,15 @@ describe("nothing is charged", () => {
     expect(await start(t, messageId)).toEqual({ running: false });
     expect(await openCalls(t)).toEqual([]);
   });
+
+  test("for a title: a finished reply lets it go on, a stopped one refuses it", async () => {
+    const t = setup();
+    const startTitle = async (status: Doc<"messages">["status"]) =>
+      t.mutation(api.credits.startModelCall, { internalKey: INTERNAL_KEY, messageId: await seedReply(t, { status }), part: "title" });
+    expect(await startTitle("completed")).toEqual({ running: true });
+    expect(await startTitle("cancelled")).toEqual({ running: false });
+    expect(await openCalls(t)).toEqual([]);
+  });
 });
 
 test("the title's usage leaves the coding call open, and its small share is absorbed", async () => {

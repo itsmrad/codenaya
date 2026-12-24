@@ -53,11 +53,11 @@ export const generateTitle = inngest.createFunction(
       (await convex.query(api.system.getConversationById, { internalKey, conversationId }))?.title === DEFAULT_CONVERSATION_TITLE);
     if (!untitled) return;
 
+    // In the body, never in a step: it holds the user's decrypted key. Outside the `try`, so a failed read is retried.
+    const runModel = await resolveRunModel({ internalKey, projectId, choice: model });
     try {
-      // In the body, never in a step: it holds the user's decrypted key.
-      const runModel = await resolveRunModel({ internalKey, projectId, choice: model });
       const { source, title: pricing } = runModel.metering;
-      const gate = createInferenceGate({ internalKey, projectId, messageId, source });
+      const gate = createInferenceGate({ internalKey, projectId, messageId, source, part: "title" });
       const titleAgent = createAgent({ name: "title-generator", system: TITLE_GENERATOR_SYSTEM_PROMPT, model: runModel.title(0) });
       const { output, raw } = await gate.run(() => titleAgent.run(request, { step }));
 
