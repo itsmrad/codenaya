@@ -53,7 +53,7 @@ test("the dashboard with projects", async ({ app }) => {
 
   await page.getByRole("button", { name: "Actions for Blog" }).click();
   await expect(page.getByRole("menuitem", { name: "Duplicate" })).toBeVisible();
-  await app.look("dashboard-menu");
+  await app.look("dashboard-menu", "[role=menu]");
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
   await app.look("dashboard-rename");
@@ -141,8 +141,10 @@ test("publish to the showcase, with the upload from the keyboard", async ({ app 
   await page.keyboard.press("Space");
   await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
   await expect(dialog.getByText("Uploaded")).toBeVisible();
-  await dialog.getByLabel("Category").click();
-  await page.getByRole("option", { name: "Blog" }).click();
+  // With the keyboard: the list ignores a mouse that presses within the moment it opens, as only a test does.
+  await dialog.getByLabel("Category").press("Enter");
+  await page.getByRole("option", { name: "Blog" }).press("Enter");
+  await expect(dialog.getByLabel("Category")).toHaveText("Blog");
   await dialog.getByRole("button", { name: "react", exact: true }).click();
   await app.look("publish-filled");
   await dialog.getByRole("button", { name: "Publish", exact: true }).click();
