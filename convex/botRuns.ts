@@ -98,6 +98,8 @@ export const admitBotRun = mutation({
     parentRunId: v.optional(v.id("botRuns")),
     /** Only by hand: the bot reads and changes nothing. */
     trial: v.optional(v.literal(true)),
+    /** Only for the first stage of a pipeline; the next ones have it from the run before them. */
+    pipelineRunId: v.optional(v.id("botPipelineRuns")),
   },
   returns: v.union(
     schema.tables.botRuns.validator.pick("status", "stoppedBy", "error", "reservedCredits").extend({
@@ -167,11 +169,19 @@ export const admitBotRun = mutation({
       // A stop or the timeout may have ended the hand-off, and its owner may have withdrawn the
       // permission. A parent that is still running is refused below: it keeps the project busy.
       const from = await ctx.db.get("bots", parent.botId);
-      if (parent.handoff?.status !== "waiting" || parent.handoff.botId !== botId || !from?.handoffBotIds?.includes(botId)) {
+      // The owner's approval of this very step stands above what the bot may do by itself.
+      const allowed = parent.handoff?.approvedAt !== undefined || from?.handoffBotIds?.includes(botId);
+      if (parent.handoff?.status !== "waiting" || parent.handoff.botId !== botId || !allowed) {
         return refuse("handoff_not_allowed");
       }
       if (handoffsPaused(bot)) return refuse("handoff_paused");
     }
+    const pipelineRunId = parent ? parent.pipelineRunId : args.pipelineRunId;
+    const pipelineRun = pipelineRunId && (await ctx.db.get("botPipelineRuns", pipelineRunId));
+    // Ended or deleted meanwhile, or not the stage that is next.
+    if (pipelineRunId && (
+      pipelineRun?.ownerId !== ownerId || pipelineRun.endedAt !== undefined || pipelineRun.stages[pipelineRun.runIds.length]?.botId !== botId
+    )) return refuse("chain_stopped");
 
     if ((await runningOfOwner(ctx, ownerId)).length >= MAX_PARALLEL_RUNS_PER_OWNER) {
       return refuse("owner_busy");
@@ -186,7 +196,7 @@ export const admitBotRun = mutation({
     }
     // The user's message comes first, also when it waited for the run that just ended.
     if (await goingOn(ctx, bot.projectId).first()) return refuse(parent ? "newer_message" : "project_busy");
-    if (parent && (await userWroteSince(ctx, parent))) return refuse("newer_message");
+    if (parent && (await userWroteSince(ctx, parent.projectId, parent.handoff?.approvedAt ?? parent._creationTime))) return refuse("newer_message");
 
     // The check before a scheduled run: no model, so a skip costs nothing.
     const files = bot.schedule?.onlyIfChanged ? await filesState(ctx, bot.projectId) : undefined;
@@ -223,7 +233,9 @@ export const admitBotRun = mutation({
       ...(trial ? { trial } : {}),
       ...(suggests ? { suggests } : {}),
       ...(files !== undefined ? { filesState: files } : {}),
+      ...(pipelineRunId ? { pipelineRunId } : {}),
     });
+    if (pipelineRun) await ctx.db.patch("botPipelineRuns", pipelineRun._id, { runIds: [...pipelineRun.runIds, runId] });
     if (parent?.handoff) await ctx.db.patch("botRuns", parent._id, { handoff: { ...parent.handoff, status: "started", runId } });
     // A starter that dies before the run has a message would block the project for good.
     await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botRuns.closeUnstarted, { runId });
@@ -349,16 +361,16 @@ async function getOwnedRun(ctx: MutationCtx, runId: string, ownerId: string) {
 }
 
 /**
- * Whether the user has sent a chat message in the project since `run` was
- * admitted. A hand-off waits minutes at most, and until a chat message turns up
+ * Whether the user has sent a chat message in the project since a hand-off's
+ * run was admitted, or since the owner approved it. A hand-off waits minutes at most, and until a chat message turns up
  * only bot runs have added rows, one at a time, so this reads few.
  */
-async function userWroteSince(ctx: MutationCtx, run: Doc<"botRuns">) {
+async function userWroteSince(ctx: MutationCtx, projectId: Id<"projects">, since: number) {
   // A user's message has no status, and neither has a bot run's request.
   const requests = ctx.db
     .query("messages")
     .withIndex("by_project_status", (q) =>
-      q.eq("projectId", run.projectId).eq("status", undefined).gt("_creationTime", run._creationTime));
+      q.eq("projectId", projectId).eq("status", undefined).gt("_creationTime", since));
   for await (const { conversationId } of requests) {
     if (!(await ctx.db.get("conversations", conversationId))?.botId) return true;
   }

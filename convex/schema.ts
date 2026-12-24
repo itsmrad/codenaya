@@ -443,6 +443,8 @@ export const botHandoffValidator = v.object({
   runId: v.optional(v.id("botRuns")),
   // Why it started nothing, for the owner to read.
   reason: v.optional(v.string()),
+  // Set when the owner approved it as the next stage of a pipeline, not the bot.
+  approvedAt: v.optional(v.number()),
 });
 
 /** How the last publish of a project to its owner's host went. */
@@ -1045,6 +1047,34 @@ export default defineSchema({
     .index("by_ownerId", ["ownerId"])
     .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
+  /** Bots of a project that work one after the other, with the owner's approval between them (ADR 0017). */
+  botPipelines: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    name: v.string(),
+    // The stages in order; two to `MAX_PIPELINE_STAGES`.
+    botIds: v.array(v.id("bots")),
+    enabled: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_projectId", ["projectId"]),
+
+  /** One start of a pipeline. Where it stands follows from its last run (`botPipelines.stateOf`). */
+  botPipelineRuns: defineTable({
+    pipelineId: v.id("botPipelines"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // As they were at the start.
+    stages: v.array(v.object({ botId: v.id("bots"), name: v.string() })),
+    // The run of each stage that started.
+    runIds: v.array(v.id("botRuns")),
+    // One per click on Start.
+    requestId: v.string(),
+    // When the owner ended it instead of approving the next stage.
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_pipelineId", ["pipelineId"])
+    .index("by_projectId", ["projectId"]),
+
   /**
    * One row per admitted bot run: the limits are counted here and a run is
    * stopped here. The run itself is an ordinary assistant message. Rows outlive
@@ -1091,6 +1121,8 @@ export default defineSchema({
     filesState: v.optional(v.string()),
     // It changed nothing and said there was nothing to report.
     nothingToReport: v.optional(v.literal(true)),
+    // A stage of that pipeline run.
+    pipelineRunId: v.optional(v.id("botPipelineRuns")),
   })
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])

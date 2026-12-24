@@ -12,6 +12,12 @@ import { detectCredential } from "../integrations/credential-guard";
 export const MAX_BOT_DEPTH = 2;
 /** Runs in one chain, the first included. */
 export const MAX_RUNS_PER_CHAIN = 5;
+/** A pipeline is one chain of hand-offs, so it can't be longer than one. */
+export const MAX_PIPELINE_STAGES = MAX_BOT_DEPTH + 1;
+export const MAX_PIPELINES_PER_PROJECT = 5;
+export const PIPELINE_RUNS_KEPT = 20;
+/** What the owner may add for the next bot when they approve a stage. */
+export const PIPELINE_NOTE_MAX_LENGTH = 500;
 export const MAX_PARALLEL_RUNS_PER_OWNER = 2;
 /** Per UTC day. */
 export const MAX_RUNS_PER_BOT_PER_DAY = 20;
@@ -99,6 +105,13 @@ export const READ_TOOLS: readonly string[] = ["listFiles", "readFiles", "searchF
 /** What a bot's whole reply is when it changed nothing and its owner needs to know nothing. */
 export const NOTHING_TO_REPORT = "Nothing to report.";
 export const saysNothingToReport = (reply: string) => /^nothing to report\.?$/i.test(reply.trim());
+
+/** Returns the first reason the pipeline is invalid, or null when it is valid. */
+export function validatePipeline({ name, botIds }: { name: string; botIds: readonly string[] }): string | null {
+  if (name.length < 1 || name.length > BOT_NAME_MAX_LENGTH) return `Pipeline name must be 1-${BOT_NAME_MAX_LENGTH} characters`;
+  if (botIds.length < 2 || botIds.length > MAX_PIPELINE_STAGES) return `A pipeline has 2-${MAX_PIPELINE_STAGES} stages`;
+  return null;
+}
 
 /** Returns the first reason the bot is invalid, or null when it is valid. */
 export function validateBot(bot: {
