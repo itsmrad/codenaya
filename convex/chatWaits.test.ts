@@ -176,6 +176,17 @@ test("what can be waited for follows the project, and a bot's address only while
 });
 
 test.each([
+  { name: "the bot", remove: (botId: Id<"bots">) => t.mutation(api.bots.remove, { internalKey, ownerId: ALICE, botId }) },
+  { name: "its web address", remove: (botId: Id<"bots">) => as(ALICE).mutation(api.botEvents.removeHook, { botId }) },
+])("a wait for a bot's event has nothing to wait for once $name is deleted", async ({ remove }) => {
+  const botId = await addBot("Tidy");
+  const waitId = await started({ kind: "bot_event" });
+  expect(await look(waitId)).toMatchObject({ gone: false });
+  await remove(botId);
+  expect(await look(waitId)).toMatchObject({ gone: true });
+});
+
+test.each([
   { name: "one that wants finished", finished: true, kinds: ["waitOver"] },
   { name: "one that doesn't", finished: false, kinds: [] },
 ])("alerts a device once: $name", async ({ finished, kinds }) => {

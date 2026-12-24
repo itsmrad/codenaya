@@ -20,6 +20,7 @@ import {
 import { recordSignedUp } from "./activationEvents";
 import { markBillingDeleted } from "./billingDeletion";
 import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
+import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
 import { normalizeWaitlistEmail } from "./waitlist";
 import { markConnectionsRemoving } from "./sandboxConnections";
@@ -216,6 +217,7 @@ async function hideProjects(
       await bumpEnvGeneration(ctx, project._id);
       // `markDeleted` stopped the owner's runs, but one may have started here since.
       await stopProjectBotRuns(ctx, project._id);
+      await stopProjectReplies(ctx, project._id);
     }
     for (const status of ["published", "unlisted"] as const) {
       const entry = await ctx.db
