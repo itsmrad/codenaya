@@ -71,7 +71,7 @@ export const ProjectCard = ({ project, className }: { project: CardProject; clas
           <ProjectCover seed={project._id} className="aspect-16/10" />
         </div>
         <div className="min-w-0 sm:mt-3">
-          <p className="truncate font-medium text-foreground" title={project.name}>{project.name}</p>
+          <p className="line-clamp-2 break-words font-medium text-foreground" title={project.name}>{project.name}</p>
           <div className="mt-0.5 flex items-center gap-x-3 text-[13px] text-muted-foreground max-sm:flex-wrap">
             <Status project={project} />
             {project.published && <Mark glyph="publish">Published</Mark>}
