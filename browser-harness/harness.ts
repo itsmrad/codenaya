@@ -65,8 +65,8 @@ export class App {
       }
     });
     await page.addInitScript((chosen) => localStorage.setItem("theme", chosen), theme);
-    // No network at all but the app itself.
-    await page.route((url) => url.hostname !== "localhost", (route) =>
+    // No network at all but the app itself. WebKit also asks here for a picked picture (`blob:`).
+    await page.route((url) => url.hostname !== "localhost" && url.protocol !== "blob:", (route) =>
       route.request().url().includes("/api/storage/")
         ? route.fulfill({ path: path.join(__dirname, "../public/og.png") })
         : route.abort());
