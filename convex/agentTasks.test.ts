@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { LOST_RUN_MS, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { RUN_ENDED_TASK_ERROR } from "./agentTasks";
+import { RUN_ENDED_TASK_ERROR, STOPPED_TASK_ERROR } from "./agentTasks";
 import { deleteProjectBatch, CASCADE_BATCH_SIZE } from "./projectCascade";
 import { MAX_MESSAGE_STEPS, mergeMessageSteps } from "./messageSteps";
 import schema from "./schema";
@@ -148,6 +148,81 @@ describe("agentTasks", () => {
       { taskId: "big/b", status: "error", error: "Parent sub-orchestrator failed.", endedAt: 3000 },
       { taskId: "big/c", status: "error", error: "Parent sub-orchestrator failed.", endedAt: 3000 },
     ]);
+  });
+
+  const stopAs = (t: TestConvex, subject: string, agentTaskId: string) =>
+    t.withIdentity({ subject }).mutation(api.agentTasks.stopTask, { agentTaskId });
+
+  test("the owner stops one task; its sibling runs on, and nothing the worker sends later undoes it", async () => {
+    const t = setup();
+    const parent = await seedMessage(t);
+    const [agentTaskId, siblingId] = await create(t, parent, [task("a"), task("b")]);
+    const call = (id: Id<"agentTasks">) =>
+      t.mutation(api.credits.startModelCall, { internalKey: INTERNAL_KEY, messageId: parent.messageId, agentTaskId: id });
+    await t.mutation(api.agentTasks.startTask, { internalKey: INTERNAL_KEY, agentTaskId, parentMessageId: parent.messageId, projectId: parent.projectId });
+    expect(await call(agentTaskId)).toEqual({ running: true });
+    vi.setSystemTime(2000);
+    await stopAs(t, ALICE, agentTaskId);
+    expect(await call(agentTaskId)).toEqual({ running: false });
+    expect(await call(siblingId)).toEqual({ running: true });
+
+    // The step it was on still finishes: what it wrote belongs on the board and in the report.
+    const step = { id: "w", kind: "tool" as const, tool: "writeFiles", targets: ["src/page.tsx"], startedAt: 10, status: "done" as const };
+    await t.mutation(api.agentTasks.upsertTaskSteps, { internalKey: INTERNAL_KEY, agentTaskId, steps: [step] });
+    vi.setSystemTime(3000);
+    await t.mutation(api.agentTasks.finishTask, { internalKey: INTERNAL_KEY, agentTaskId, status: "done", summary: "Built it" });
+    await stopAs(t, ALICE, agentTaskId);
+    const [stopped, sibling] = await get(t, parent.messageId);
+    expect(stopped).toMatchObject({ status: "error", stoppedByUser: true, error: STOPPED_TASK_ERROR, startedAt: 1000, endedAt: 2000, steps: [step] });
+    expect(stopped.summary).toBeUndefined();
+    expect(sibling).toMatchObject({ status: "queued" });
+    expect(sibling.stoppedByUser).toBeUndefined();
+    expect(await t.query(api.agentTasks.listStopped, { internalKey: INTERNAL_KEY, messageId: parent.messageId }))
+      .toEqual([{ taskId: "a", title: "Build UI", steps: [step] }]);
+    await expect(t.query(api.agentTasks.listStopped, { internalKey: "wrong", messageId: parent.messageId }))
+      .rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+  });
+
+  test("another user can't stop a task, and foreign, malformed, deleted and signed-out calls learn nothing", async () => {
+    const t = setup();
+    const parent = await seedMessage(t);
+    const [agentTaskId, goneId] = await create(t, parent, [task("a"), task("gone")]);
+    await t.run((ctx) => ctx.db.delete("agentTasks", goneId));
+    const refusals = await Promise.all([[BOB, agentTaskId], [ALICE, "nonsense"], [ALICE, goneId]]
+      .map(([subject, id]) => stopAs(t, subject, id).catch((error) => error.data)));
+    expect(refusals).toEqual(Array(3).fill({ code: "NOT_FOUND", message: "Task not found" }));
+    await expect(t.mutation(api.agentTasks.stopTask, { agentTaskId })).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+    expect((await get(t, parent.messageId))[0]).toMatchObject({ status: "queued" });
+  });
+
+  test("a finished task, or one whose run has ended, isn't marked stopped", async () => {
+    const t = setup();
+    const parent = await seedMessage(t);
+    const [doneId, openId] = await create(t, parent, [task("a"), task("b")]);
+    await t.mutation(api.agentTasks.finishTask, { internalKey: INTERNAL_KEY, agentTaskId: doneId, status: "done", summary: "ok" });
+    await stopAs(t, ALICE, doneId);
+    await t.run((ctx) => ctx.db.patch("messages", parent.messageId, { status: "cancelled" }));
+    await stopAs(t, ALICE, openId);
+    const rows = await get(t, parent.messageId);
+    expect(rows.map(({ status }) => status)).toEqual(["done", "queued"]);
+    expect(rows.some((row) => row.stoppedByUser)).toBe(false);
+  });
+
+  test("stopping a lead stops its unfinished workers, and the ones it was about to create", async () => {
+    vi.stubEnv("SWARM_PLATFORM_MAX_DEPTH", "2");
+    const t = setup();
+    const parent = await seedMessage(t);
+    const child = (id: string) => ({ ...task(`big/${id}`), parentTaskId: "big" });
+    const [leadId] = await create(t, parent, [{ ...task("big"), role: "sub-orchestrator" as const }, task("other")]);
+    const [doneId] = await create(t, parent, [child("a"), child("b")]);
+    await t.mutation(api.agentTasks.finishTask, { internalKey: INTERNAL_KEY, agentTaskId: doneId, status: "done" });
+    await stopAs(t, ALICE, leadId);
+    const [lateId] = await create(t, parent, [child("late")]);
+    expect((await get(t, parent.messageId)).map(({ taskId, status, stoppedByUser }) => [taskId, status, stoppedByUser])).toEqual([
+      ["big", "error", true], ["other", "queued", undefined], ["big/a", "done", undefined], ["big/b", "error", true], ["big/late", "error", true],
+    ]);
+    expect(await t.mutation(api.agentTasks.startTask, { internalKey: INTERNAL_KEY, agentTaskId: lateId, parentMessageId: parent.messageId, projectId: parent.projectId }))
+      .toMatchObject({ status: "error" });
   });
 
   test("a finished task keeps its steps, and finishing an unstarted one sets startedAt", async () => {

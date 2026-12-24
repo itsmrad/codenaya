@@ -29,12 +29,14 @@ const ROLE_LABELS = { orchestrator: "Orchestrator", worker: "Worker", "sub-orche
 const PARENT_STATUS = { processing: "running", completed: "done", cancelled: "cancelled" } as const;
 
 const SwarmRow = ({
-  task, parent, now, onOpenFile, defaultOpen, nested, children,
+  task, helper, parent, now, onOpenFile, defaultOpen, nested, children,
 }: {
-  task: Omit<SwarmTask, "role" | "status"> & {
+  task: Omit<SwarmTask, "role" | "status" | "_id" | "brief" | "ownedPaths"> & {
     role: SwarmTask["role"] | "orchestrator";
     status: SwarmTask["status"] | "cancelled";
   };
+  /** The stored task; unset for the orchestrator, whose row is the run itself. */
+  helper?: SwarmTask;
   parent: Doc<"messages">;
   now: number;
   onOpenFile?: (path: string) => void;
@@ -44,11 +46,6 @@ const SwarmRow = ({
   children?: ReactNode;
 }) => {
   const status = task.stoppedByUser ? "stopped" : swarmTaskStatus(task.status, parent.status ?? "completed");
-  // The orchestrator's row is the run itself: no brief, and the chat's own Stop.
-  const { _id, brief, ownedPaths, role: taskRole, status: taskStatus } = task;
-  const helper = _id && brief !== undefined && ownedPaths && taskRole !== "orchestrator" && taskStatus !== "cancelled"
-    ? { _id, brief, ownedPaths, role: taskRole, status: taskStatus, title: task.title, stoppedByUser: task.stoppedByUser }
-    : undefined;
   const paths = runWrittenPaths(task.steps);
   const startedAt = swarmRowStart(task, status);
   const end = task.endedAt ?? (status === "running" || status === "queued" ? now : parent.completedAt ?? task.updatedAt);
@@ -127,10 +124,10 @@ export const SwarmBoard = ({ message, tasks, onOpenFile, children }: {
         <li><SwarmRow task={orchestrator} parent={message} now={now} onOpenFile={onOpenFile} defaultOpen>{children}</SwarmRow></li>
         {groupSwarmTasks(tasks ?? []).map(({ task, children: workers }) => (
           <li key={task.taskId}>
-            <SwarmRow task={task} parent={message} now={now} onOpenFile={onOpenFile} />
+            <SwarmRow task={task} helper={task} parent={message} now={now} onOpenFile={onOpenFile} />
             {workers.length > 0 && (
               <ul role="list" aria-label={`${task.title} workers`} className="mb-2 ml-[19px] mr-2 min-w-0 list-none space-y-0.5 border-l border-border pl-1">
-                {workers.map((worker) => <li key={worker.taskId}><SwarmRow task={worker} parent={message} now={now} onOpenFile={onOpenFile} nested /></li>)}
+                {workers.map((worker) => <li key={worker.taskId}><SwarmRow task={worker} helper={worker} parent={message} now={now} onOpenFile={onOpenFile} nested /></li>)}
               </ul>
             )}
           </li>

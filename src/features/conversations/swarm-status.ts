@@ -5,7 +5,8 @@ import type { AgentStep } from "./agent-steps";
 export type SwarmTask = Pick<
   Doc<"agentTasks">,
   "taskId" | "parentTaskId" | "role" | "title" | "model" | "status" | "steps" | "summary" | "error" | "startedAt" | "endedAt" | "updatedAt" | "selfCheck"
-> & Partial<Pick<Doc<"agentTasks">, "_id" | "brief" | "ownedPaths" | "stoppedByUser">>;
+  | "_id" | "brief" | "ownedPaths" | "stoppedByUser"
+>;
 
 /** Depth-2 children follow their lead; incomplete subscriptions never hide orphan rows. */
 export const groupSwarmTasks = (tasks: SwarmTask[]) => {

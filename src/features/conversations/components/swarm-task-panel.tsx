@@ -22,15 +22,14 @@ import { useStopAgentTask } from "../hooks/use-agent-tasks";
 import { useChatSendBlock, useQueueChatMessage } from "../hooks/use-queue-chat-message";
 import { MAX_CORRECTION_CHARS, repeatTaskMessage } from "../repeat-task";
 import { useChatStore } from "../store/use-chat-store";
+import type { SwarmTask } from "../swarm-status";
 import { FileChip } from "./agent-run";
-
-type HelperTask = Pick<Doc<"agentTasks">, "_id" | "role" | "title" | "brief" | "ownedPaths" | "status" | "stoppedByUser">;
 
 /** An owned path can be a folder, which the editor can't open. */
 const isFilePath = (path: string) => /\.[^/]+$/.test(path);
 
 /** The task a helper was given and the files it owned, in its opened board row. */
-export const SwarmTaskBrief = ({ task, onOpenFile }: { task: HelperTask; onOpenFile?: (path: string) => void }) => {
+export const SwarmTaskBrief = ({ task, onOpenFile }: { task: SwarmTask; onOpenFile?: (path: string) => void }) => {
   const [expanded, setExpanded] = useState(false);
   // About three lines in a narrow chat.
   const long = task.brief.length > 120 || task.brief.split("\n").length > 3;
@@ -62,7 +61,7 @@ export const SwarmTaskBrief = ({ task, onOpenFile }: { task: HelperTask; onOpenF
   );
 };
 
-const StopTask = ({ task }: { task: HelperTask }) => {
+const StopTask = ({ task }: { task: SwarmTask }) => {
   const stopTask = useStopAgentTask();
   const [stopping, setStopping] = useState(false);
   const stop = async () => {
@@ -88,7 +87,7 @@ const StopTask = ({ task }: { task: HelperTask }) => {
   );
 };
 
-const RepeatTask = ({ task, message }: { task: HelperTask; message: Doc<"messages"> }) => {
+const RepeatTask = ({ task, message }: { task: SwarmTask; message: Doc<"messages"> }) => {
   const [open, setOpen] = useState(false);
   const [change, setChange] = useState("");
   const queueChatMessage = useQueueChatMessage();
@@ -147,7 +146,7 @@ const RepeatTask = ({ task, message }: { task: HelperTask; message: Doc<"message
 };
 
 /** What the user can do with one helper: stop it during the run, repeat or correct its part afterwards. */
-export const SwarmTaskActions = ({ task, message }: { task: HelperTask; message: Doc<"messages"> }) => {
+export const SwarmTaskActions = ({ task, message }: { task: SwarmTask; message: Doc<"messages"> }) => {
   const live = message.status === "processing";
   const unfinished = task.status === "queued" || task.status === "running";
   if (live && !unfinished) {
