@@ -18,13 +18,14 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { isPrivatePath } from "../../../../convex/projectTransfer";
 import { GITHUB_SYNC_BRANCH } from "../constants";
-import { changedFiles, pullRequestBody, pullRequestTitle } from "../pull-request";
+import { PR_TEXT_HOLDS_SECRET, changedFiles, pullRequestBody, pullRequestTitle } from "../pull-request";
 import {
   type GithubSync,
   type PreparedPullRequest,
   assertCanOpenPullRequest,
   branchHead,
   explainGithubError,
+  isNotThereYet,
   nothingToSend,
   publishPullRequest,
   readGithubSync,
@@ -344,27 +345,33 @@ async function pushCommits(
   }
   const [owner, repo] = sync.repo.split("/");
 
-  const target = await pushTarget(octokit, owner, repo, sync);
-  const current = await currentFiles(internalKey, projectId);
-  const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, current, target.parent);
+  try {
+    const target = await pushTarget(octokit, owner, repo, sync);
+    const current = await currentFiles(internalKey, projectId);
+    const { head, committed } = await buildCommits(octokit, internalKey, projectId, plan, current, target.parent);
 
-  if (committed > 0) {
-    await moveBranch(octokit, owner, repo, target, head);
+    if (committed > 0) {
+      await moveBranch(octokit, owner, repo, target, head);
+    }
+
+    // shortcut: a crash between moving the branch and saving it here makes the
+    // retry see a moved branch and repeat the commits on the sync branch; move
+    // both into one idempotent step if that ever shows up.
+    await convex.mutation(api.system.setGithubSync, {
+      internalKey,
+      projectId,
+      githubSync:
+        target.branch === sync.branch
+          ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
+          : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
+    });
+
+    return { repo: sync.repo, branch: target.branch, commits: committed };
+  } catch (error) {
+    // The branch moved meanwhile: a retry sends the push to the sync branch.
+    if (error instanceof RequestError && error.status === 422) throw error;
+    throw explainGithubError(error, sync.repo);
   }
-
-  // shortcut: a crash between moving the branch and saving it here makes the
-  // retry see a moved branch and repeat the commits on the sync branch; move
-  // both into one idempotent step if that ever shows up.
-  await convex.mutation(api.system.setGithubSync, {
-    internalKey,
-    projectId,
-    githubSync:
-      target.branch === sync.branch
-        ? { repo: sync.repo, branch: sync.branch, lastSyncedSha: head, lastSyncedAt: plan.planAt }
-        : { ...sync, opening: undefined, syncBranchSha: head, syncBranchAt: plan.planAt },
-  });
-
-  return { repo: sync.repo, branch: target.branch, commits: committed };
 }
 
 /**
@@ -505,12 +512,9 @@ function assertNoSecrets(
   env: ScanEnvVar[]
 ) {
   if (textHoldsSecret(`${title}\n${body}`, env)) {
-    throw userError(
-      "The pull request title or description contains what looks like a secret. Remove it, then try again."
-    );
+    throw userError(PR_TEXT_HOLDS_SECRET);
   }
-  const names = files.map(({ path }) => path).join("\n");
-  if (!acknowledged && (holdsSecrets(files, env) || textHoldsSecret(names, env))) {
+  if (!acknowledged && holdsSecrets(files, env)) {
     throw userError(
       "The secret check found possible secrets in this project, so nothing was sent. Remove them, then try again."
     );
@@ -557,7 +561,7 @@ async function moveBranch(
       return;
     } catch (error) {
       // Left over from an earlier divergence: fast-forward it below.
-      if (!(error instanceof RequestError && error.status === 422)) throw error;
+      if (!(error instanceof RequestError && error.status === 422) || isNotThereYet(error)) throw error;
     }
   }
   try {
@@ -565,7 +569,12 @@ async function moveBranch(
   } catch (error) {
     // Not a fast-forward. Retrying re-reads the branch: a linked branch that
     // moved sends the push to the sync branch instead.
-    if (error instanceof RequestError && error.status === 422 && target.branch === GITHUB_SYNC_BRANCH) {
+    if (
+      error instanceof RequestError &&
+      error.status === 422 &&
+      !isNotThereYet(error) &&
+      target.branch === GITHUB_SYNC_BRANCH
+    ) {
       throw userError(SYNC_BRANCH_MOVED);
     }
     throw error;
@@ -584,7 +593,10 @@ export async function currentFiles(internalKey: string, projectId: Id<"projects"
     .map((file) => ({ ...file, path: getFilePath(file, byId) }));
 }
 
-const holdsSecrets = (files: SnapshotFile[], env: ScanEnvVar[]) => scanProject(files, env).length > 0;
+/** Whether the files or their names hold a secret. */
+const holdsSecrets = (files: SnapshotFile[], env: ScanEnvVar[]) =>
+  scanProject(files, env).length > 0 ||
+  textHoldsSecret(files.map(({ path }) => path).join("\n"), env);
 
 type PlannedRun = { prompt: string; summary: string };
 

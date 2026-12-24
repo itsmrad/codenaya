@@ -32,7 +32,7 @@ export const PlanModeToggle = ({
   /** Off: the Swarm option is hidden (the SWARM_ENABLED kill switch). */
   swarm?: boolean;
   disabled?: boolean;
-  /** sm: full-height mono cells with short labels, for the project composer's toolbar. */
+  /** sm: full-height cells with short labels, for the project composer's toolbar. */
   size?: "default" | "sm";
 }) => (
   <RadioGroup
@@ -43,7 +43,7 @@ export const PlanModeToggle = ({
     orientation="horizontal"
     className={cn(
       "flex shrink-0",
-      size === "sm" ? "h-full items-stretch" : "items-center gap-0.5 rounded-lg border border-border p-0.5",
+      size === "sm" ? "h-full items-stretch" : "items-center rounded-lg bg-secondary p-0.5",
     )}
   >
     <span role="status" aria-label="Message mode" aria-live="polite" className="sr-only">
@@ -62,16 +62,28 @@ export const PlanModeToggle = ({
             {size === "sm" ? (
               <PromptInputButton
                 variant={mode === value ? "secondary" : "ghost"}
-                className="h-full gap-1.5 rounded-none font-mono text-[10px] uppercase tracking-[0.12em] focus-visible:ring-inset has-[>svg]:px-2.5"
+                className="h-full gap-1.5 rounded-none text-xs font-medium focus-visible:ring-inset has-[>svg]:px-2.5"
               >
                 <Icon className="size-3.5" />
                 {/* Icon only until the composer (@container) has room beside the model name. */}
                 <span className="hidden @[700px]:inline">{short}</span>
               </PromptInputButton>
             ) : (
-              <PromptInputButton variant={mode === value ? "secondary" : "ghost"} className="h-7 rounded-md px-1.5">
-                <Icon className="size-3.5" />
-                <span className="hidden @[560px]:inline">{label}</span>
+              // Words, not icons: the mode decides what the message does.
+              <PromptInputButton
+                size="sm"
+                className={cn(
+                  "h-7 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:text-foreground max-md:h-11 pointer-coarse:h-11 @max-[340px]:px-2",
+                  mode === value &&
+                    "bg-card text-foreground shadow-card hover:bg-card dark:bg-accent dark:hover:bg-accent",
+                )}
+              >
+                {label === short ? label : (
+                  <>
+                    <span className="hidden @[380px]:inline">{label}</span>
+                    <span className="@[380px]:hidden">{short}</span>
+                  </>
+                )}
               </PromptInputButton>
             )}
           </TooltipTrigger>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useReducedMotion } from "motion/react";
 import {
   ArrowUpIcon,
@@ -44,8 +44,9 @@ const PLACEHOLDER_IDEAS = [
 /**
  * Types the placeholder ideas out one after another. Callers pause it while
  * the box is focused or has text, and when the user prefers reduced motion.
+ * It also rests while the box is off screen: every letter renders the composer.
  */
-const useTypedPlaceholder = (enabled: boolean) => {
+const useTypedPlaceholder = (enabled: boolean, box: RefObject<HTMLTextAreaElement | null>) => {
   const [text, setText] = useState(PLACEHOLDER_PREFIX + PLACEHOLDER_IDEAS[0]);
 
   useEffect(() => {
@@ -53,7 +54,11 @@ const useTypedPlaceholder = (enabled: boolean) => {
     let idea = 0;
     let length = 0;
     let pause = 0;
+    let onScreen = true;
+    const watch = new IntersectionObserver(([entry]) => { onScreen = entry.isIntersecting; });
+    if (box.current) watch.observe(box.current);
     const id = window.setInterval(() => {
+      if (!onScreen) return;
       const target = PLACEHOLDER_IDEAS[idea];
       if (length < target.length) {
         length += 1;
@@ -66,8 +71,11 @@ const useTypedPlaceholder = (enabled: boolean) => {
       }
       setText(PLACEHOLDER_PREFIX + PLACEHOLDER_IDEAS[idea].slice(0, length));
     }, 60);
-    return () => window.clearInterval(id);
-  }, [enabled]);
+    return () => {
+      window.clearInterval(id);
+      watch.disconnect();
+    };
+  }, [enabled, box]);
 
   return text;
 };
@@ -134,6 +142,8 @@ interface PromptComposerProps {
   showEnhance?: boolean;
   /** Extra toolbar items, e.g. the landing page's signed-out model picker. */
   tools?: ReactNode;
+  /** Shown instead of the ideas that type themselves out. */
+  placeholder?: string;
   autoFocus?: boolean;
   className?: string;
 }
@@ -141,7 +151,7 @@ interface PromptComposerProps {
 /**
  * The "describe what to build" box, as a window on the page grid: a label
  * strip, the prompt, and a toolbar of cells (Enhance, the mode, the model; then a
- * character count, Clear and Build). Used by the dashboard hero, the new-project dialog and the
+ * character count, Clear and Start). Used by the dashboard hero, the new-project dialog and the
  * landing page.
  */
 export const PromptComposer = ({
@@ -153,6 +163,7 @@ export const PromptComposer = ({
   showModelSelect = true,
   showEnhance = true,
   tools,
+  placeholder,
   autoFocus,
   className,
 }: PromptComposerProps) => {
@@ -162,7 +173,7 @@ export const PromptComposer = ({
   const enhancer = useEnhancePrompt(input, setInput);
   const isBusy = isSubmitting || enhancer.isEnhancing;
   const reduceMotion = useReducedMotion();
-  const placeholder = useTypedPlaceholder(!reduceMotion && !input && !isFocused);
+  const typed = useTypedPlaceholder(!placeholder && !reduceMotion && !input && !isFocused, textareaRef);
   const [chosenMode, setMode] = useState<ComposerMode>(initialMode);
   const swarmEnabled = useSwarmEnabled();
   // Swarm switched off mid-draft falls back to Build, as in the chat.
@@ -180,7 +191,7 @@ export const PromptComposer = ({
 
   return (
     // A window on the page grid: `+` marks on its corners, a label strip,
-    // the prompt, and a toolbar of cells ending in the Build cell.
+    // the prompt, and a toolbar of cells ending in the Start cell.
     // @container: the mode toggle shows its labels once the box is wide enough.
     <div className={cn("group/composer @container isolate w-full text-left", className)}>
       <div className="relative">
@@ -196,7 +207,7 @@ export const PromptComposer = ({
             <span>{isSubmitting ? "Creating project…" : "New project"}</span>
             <span className="flex items-center gap-2 max-sm:hidden">
               <span className={cn("size-1.5 rounded-full bg-brand", isBusy ? "animate-ping" : "animate-pulse")} />
-              ↵ Build · ⇧↵ New line
+              ↵ Start · ⇧↵ New line
             </span>
           </div>
 
@@ -205,7 +216,7 @@ export const PromptComposer = ({
               <PromptInputTextarea
                 ref={textareaRef}
                 aria-label="Describe what you want to build"
-                placeholder={placeholder}
+                placeholder={placeholder ?? typed}
                 className="min-h-24 px-5 pt-4 pb-3 text-[15px]/7 placeholder:text-muted-foreground/55"
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(event) => {
@@ -256,7 +267,7 @@ export const PromptComposer = ({
                 {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}
               </PromptInputTools>
 
-              {/* shrink-0: the tools give way first, so Build never leaves the frame. */}
+              {/* shrink-0: the tools give way first, so Start never leaves the frame. */}
               <div data-testid="prompt-composer-actions" className="flex shrink-0 items-stretch">
                 {input && (
                   <span
@@ -281,10 +292,10 @@ export const PromptComposer = ({
                 </button>
                 <PromptInputSubmit
                   disabled={!input.trim() || isBusy}
-                  aria-label="Create project"
+                  aria-label={isSubmitting ? "Starting" : "Start"}
                   className="h-full w-auto gap-2 rounded-none rounded-br-[5px] border-l border-border px-4 text-xs disabled:bg-muted/60 disabled:text-muted-foreground disabled:opacity-100 has-[>svg]:px-4"
                 >
-                  <span className="max-sm:hidden">{isSubmitting ? "Building" : "Build"}</span>
+                  <span className="max-sm:hidden">{isSubmitting ? "Starting" : "Start"}</span>
                   {isSubmitting ? (
                     <Loader2Icon className="size-3.5 animate-spin" />
                   ) : (

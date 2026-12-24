@@ -20,6 +20,17 @@ const SLASH_QUERY = new RegExp(
   `^\\s*(?:/[a-z0-9-]+\\s+){0,${MAX_SLASH_SKILLS - 1}}/([a-z0-9-]*)$`,
 );
 
+const useEnabledSkills = (projectId: Id<"projects">) => {
+  const projectSkills = useProjectSkills(projectId);
+  return useMemo(() => projectSkills?.filter((skill) => skill.enabled) ?? [], [projectSkills]);
+};
+
+/** Names a sent message may show as a skill chip. */
+export const useEnabledSkillNames = (projectId: Id<"projects">) => {
+  const enabledSkills = useEnabledSkills(projectId);
+  return useMemo(() => new Set(enabledSkills.map((skill) => skill.name)), [enabledSkills]);
+};
+
 /**
  * State for the composer's `/` skills picker: the project's enabled skills
  * matching the `/query` at the end of the input's leading slash tokens, and a
@@ -30,15 +41,7 @@ export const useSkillSlashMenu = (
   input: string,
   setInput: (value: string) => void,
 ) => {
-  const projectSkills = useProjectSkills(projectId);
-  const enabledSkills = useMemo(
-    () => projectSkills?.filter((skill) => skill.enabled) ?? [],
-    [projectSkills],
-  );
-  const skillNames = useMemo(
-    () => new Set(enabledSkills.map((skill) => skill.name)),
-    [enabledSkills],
-  );
+  const enabledSkills = useEnabledSkills(projectId);
   const [active, setActive] = useState("");
   // The input as it was when Esc closed the menu; typing reopens it.
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
@@ -89,7 +92,7 @@ export const useSkillSlashMenu = (
     event.preventDefault();
   };
 
-  return { open, items, activeName, setActive, select, onKeyDown, skillNames };
+  return { open, items, activeName, setActive, select, onKeyDown };
 };
 
 interface SkillSlashMenuProps {
@@ -113,7 +116,7 @@ export const SkillSlashMenu = ({
     value={activeName}
     onValueChange={onActiveChange}
     shouldFilter={false}
-    className="absolute inset-x-3 bottom-full z-20 mb-2 h-auto w-auto origin-bottom animate-in rounded-lg bg-popover p-1 shadow-md ring-1 ring-border fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none dark:shadow-none"
+    className="absolute inset-x-0 bottom-full z-20 mb-2 h-auto w-auto origin-bottom animate-in rounded-xl bg-popover p-1 shadow-float ring-1 ring-border fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none"
   >
     <CommandList label="Skills">
       <CommandGroup heading="Skills" className="p-0">
@@ -124,10 +127,10 @@ export const SkillSlashMenu = ({
             onSelect={onSelect}
             // Keep focus in the textarea.
             onMouseDown={(event) => event.preventDefault()}
-            className="h-9 rounded-[6px] px-2"
+            className="h-9 rounded-[6px] px-2 max-md:h-11 pointer-coarse:h-11"
           >
             <BookOpenIcon />
-            <span className="shrink-0 text-[12.5px] font-medium">/{skill.name}</span>
+            <span className="shrink-0 text-[13px] font-medium">/{skill.name}</span>
             <span className="truncate text-xs text-muted-foreground">
               {skill.description}
             </span>
@@ -135,7 +138,7 @@ export const SkillSlashMenu = ({
         ))}
       </CommandGroup>
     </CommandList>
-    <p className="border-t border-border px-2 pt-1.5 pb-1 text-[11px] text-muted-foreground">
+    <p className="border-t border-border px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
       Type to search skills
     </p>
   </Command>

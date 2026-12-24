@@ -66,7 +66,7 @@ test.describe("queued follow-up", () => {
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeEnabled();
 
     // Edit puts it back in the composer; queue it again, changed.
-    await queued.getByRole("button", { name: "Edit queued message" }).click();
+    await page.getByRole("button", { name: "Edit queued message" }).click();
     await expect(queued).toBeHidden();
     await expect(composer).toHaveValue("Add a footer");
     await composer.fill("Add a footer with links");
@@ -92,8 +92,10 @@ test.describe("queued follow-up", () => {
     // Remove drops it without sending.
     const removed = await seedLiveRun(page, projectId);
     await expect(page.locator('[data-run-status="running"]')).toBeVisible({ timeout: 60_000 });
+    // Drafts are per conversation, so this new one starts empty.
+    await composer.fill("Then a pricing table");
     await composer.press("Enter");
-    await queued.getByRole("button", { name: "Remove queued message" }).click();
+    await page.getByRole("button", { name: "Remove queued message" }).click();
     await expect(queued).toBeHidden();
     await removed.complete();
     await expect(page.locator('[data-run-status="running"]')).toBeHidden();

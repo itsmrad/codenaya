@@ -134,6 +134,30 @@ describe("a tool call whose arguments parse to null", () => {
   });
 });
 
+const rawArgsCall = (name: string, args: string) => ({
+  choices: [{
+    message: {
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: `call_${name}`, type: "function", function: { name, arguments: args } }],
+    },
+    finish_reason: "tool_calls",
+  }],
+});
+
+describe("a tool call whose arguments parse to a scalar", () => {
+  it.each(["5", "true"])("refuses an MCP tool called with %s and keeps the run going", async (raw) => {
+    connectMcp();
+    mocks.mcp.mockResolvedValue(mcpTools(["mcp_existing"]));
+    const outcome = await drive(MODEL, [{ data: rawArgsCall("mcp_existing", raw) }, { data: text("Done.") }]);
+
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: true } });
+    expect(mocks.executeMcp).not.toHaveBeenCalled();
+    expect(toolResult(outcome.inferenceBodies[1] as ChatBody)).toContain("arguments must be an object");
+    expect(mutationArgs("system:updateMessageContent")).toEqual([expect.objectContaining({ content: "Done." })]);
+  });
+});
+
 const mcpTools = (names: string[]) => ({
   tools: names.map((name) => createTool({ name, description: name, parameters: z.object({}), handler: mocks.executeMcp })),
   connectedSummaries: [], connectedServices: [], warnings: [], baselinesToRecord: [], reauthConnectionIds: [],

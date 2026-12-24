@@ -22,7 +22,10 @@ export const useHydratedReducedMotion = () =>
     () => false,
   );
 
-/** Fades and lifts its children in the first time they scroll into view. */
+/**
+ * Fades and lifts its children in the first time they scroll into view. Not for
+ * the first screen: its content would stay invisible until hydration.
+ */
 export const Reveal = ({
   children,
   delay = 0,

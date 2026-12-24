@@ -1,12 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
-import { motion, useScroll, useTransform } from "motion/react";
+import { motion, useMotionValueEvent, useScroll, useTransform } from "motion/react";
 import { Menu } from "lucide-react";
-import { FaGithub } from "react-icons/fa";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -35,8 +34,10 @@ const NAV_LINKS = [
 const isActive = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`);
 
-const cell = "flex h-full items-center border-border";
-const navButton = "h-9 rounded-md px-4 text-sm font-medium";
+/** Plain ink links; a line draws itself under the one you point at. */
+const navLink =
+  "flex items-center gap-2 rounded-sm bg-[linear-gradient(currentColor,currentColor)] bg-[length:0_2px] bg-[position:0_88%] bg-no-repeat py-1.5 text-base font-medium text-foreground outline-none transition-[background-size] duration-200 ease-out hover:bg-[length:100%_2px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-transparent motion-reduce:transition-none";
+const navButton = "h-10 rounded-sm px-4 text-base font-medium";
 
 /** The current section is marked with the accent: a 6px dot, as status is elsewhere. */
 const ActiveDot = () => <span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full bg-brand" />;
@@ -46,36 +47,49 @@ const Brand = () => (
     href="/"
     className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >
-    <CodenayaLogo size={22} />
-    <span className="text-[15px] font-semibold tracking-tight text-foreground">codenaya</span>
+    <CodenayaLogo size={26} />
+    <span className="text-[21px] font-semibold tracking-[-0.02em] text-foreground">codenaya</span>
   </Link>
 );
 
 /**
  * The one header for every public page: Showcase, Pricing, Docs, plus auth
- * actions. `themeToggle` is the landing page's own theme switch, shown in a
- * cell of its own. `menuClassName` carries the landing theme into the phone
- * menu, which is portaled outside the page's themed wrapper.
+ * actions. `themeToggle` is the landing page's own theme switch.
+ * `menuClassName` carries the landing theme into the phone menu, which is
+ * portaled outside the page's themed wrapper. `overScene` lays the bar on the
+ * landing hero's sky until the page scrolls.
  */
 export const MarketingNavbar = ({
   themeToggle,
   menuClassName,
+  overScene = false,
 }: {
   themeToggle?: ReactNode;
   menuClassName?: string;
+  overScene?: boolean;
 }) => {
   const pathname = usePathname();
   const { isSignedIn } = useAuth();
   const { scrollY, scrollYProgress } = useScroll();
   // Hidden at the top, so a page too short to scroll never shows a full line.
   const progressOpacity = useTransform(scrollY, [0, 1], [0, 1]);
+  const [scrolled, setScrolled] = useState(false);
+  useMotionValueEvent(scrollY, "change", (y) => setScrolled(y > 8));
+  const onSky = overScene && !scrolled;
+  // Only signed-out visitors get the scene, so its links need not wait for Clerk.
+  const signedOut = isSignedIn === false || (overScene && isSignedIn === undefined);
 
   return (
-    <motion.header
-      initial={{ y: -8, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-      className="sticky top-0 z-50 border-b border-border bg-background/80 backdrop-blur-xl backdrop-saturate-150"
+    <header
+      className={cn(
+        "top-0 z-50 border-b",
+        overScene ? "fixed inset-x-0 transition-[padding,background-color] duration-200 motion-reduce:transition-none" : "sticky",
+        onSky
+          ? "border-transparent pt-1 [--ring:var(--foreground)] min-[701px]:pt-3"
+          : "border-border bg-background/80 backdrop-blur-xl backdrop-saturate-150",
+        // The scene's greens would tint the glass.
+        overScene && scrolled && "bg-background/95",
+      )}
     >
       {/* A hairline under the bar that fills as the page scrolls. */}
       <motion.div
@@ -83,25 +97,19 @@ export const MarketingNavbar = ({
         style={{ scaleX: scrollYProgress, opacity: progressOpacity }}
         className="absolute inset-x-0 -bottom-px h-px origin-left bg-brand"
       />
-      {/* Cells on the same 1200px frame as the landing page's grid */}
-      <nav aria-label="Main" className="mx-auto flex h-14 max-w-[1200px] items-stretch border-x border-border">
-        <div className={cn(cell, "px-5 md:border-r")}>
-          <Brand />
-        </div>
+      {/* The side padding is the headline's left edge in the landing hero (hero.css). */}
+      <nav
+        aria-label="Main"
+        className="flex h-14 items-center gap-6 px-[18px] min-[701px]:px-[3.5vw] lg:gap-[30px] min-[1181px]:px-[3.61vw] [@media(min-width:1181px)_and_(min-aspect-ratio:5/3)]:px-[3.25vw]"
+      >
+        <Brand />
 
-        <ul className="hidden md:flex items-stretch">
+        <ul className="hidden items-center gap-6 md:flex lg:ml-3.5 lg:gap-[30px]">
           {NAV_LINKS.map(({ href, label }) => {
             const active = isActive(pathname, href);
             return (
-              <li key={href} className={cn(cell, "border-r")}>
-                <Link
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex h-full items-center gap-2 px-5 text-xs transition-colors duration-150 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                    active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
+              <li key={href}>
+                <Link href={href} aria-current={active ? "page" : undefined} className={navLink}>
                   {active && <ActiveDot />}
                   {label}
                 </Link>
@@ -110,47 +118,39 @@ export const MarketingNavbar = ({
           })}
         </ul>
 
-        {themeToggle && <div className={cn(cell, "ml-auto border-l max-md:hidden")}>{themeToggle}</div>}
-        <div className={cn("hidden md:flex items-stretch", !themeToggle && "ml-auto")}>
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(
-              cell,
-              "gap-2 border-l px-5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
-            )}
-          >
-            <FaGithub className="size-4" /> GitHub
+        <div className="ml-auto hidden items-center gap-6 md:flex lg:gap-[30px]">
+          {themeToggle && <div className="-mr-2">{themeToggle}</div>}
+          <a href={GITHUB_REPO_URL} target="_blank" rel="noopener noreferrer" className={navLink}>
+            GitHub
           </a>
           {isSignedIn === true && (
-            <div className={cn(cell, "gap-3 border-l px-4")}>
+            <>
               <Button asChild className={navButton}>
                 <Link href="/">Dashboard</Link>
               </Button>
               <UserMenu avatarClassName="size-7" />
-            </div>
+            </>
           )}
-          {isSignedIn === false && (
+          {signedOut && (
             <>
-              <Link
-                href={SIGN_IN_URL}
-                className={cn(cell, "border-l px-5 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground")}
-              >
+              <Link href={SIGN_IN_URL} className={navLink}>
                 Log in
               </Link>
-              <div className={cn(cell, "border-l px-3")}>
-                <Button asChild className={navButton}>
-                  <Link href={SIGN_UP_URL}>Sign up</Link>
-                </Button>
-              </div>
+              <Button asChild className={navButton}>
+                <Link href={SIGN_UP_URL}>Sign up</Link>
+              </Button>
             </>
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-1 pr-2 md:hidden">
-          {themeToggle && <div className="h-10">{themeToggle}</div>}
+        <div className="-mr-2 ml-auto flex items-center gap-1 md:hidden">
+          {themeToggle}
           {isSignedIn === true && <UserMenu avatarClassName="size-7" />}
+          {signedOut && (
+            <Button asChild className={navButton}>
+              <Link href={SIGN_UP_URL}>Sign up</Link>
+            </Button>
+          )}
           <Sheet>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="Toggle menu" className="rounded-md">
@@ -205,7 +205,7 @@ export const MarketingNavbar = ({
                     </Button>
                   </SheetClose>
                 )}
-                {isSignedIn === false && (
+                {signedOut && (
                   <>
                     <SheetClose asChild>
                       <Button asChild variant="outline" className="h-11 w-full rounded-md text-base">
@@ -224,6 +224,6 @@ export const MarketingNavbar = ({
           </Sheet>
         </div>
       </nav>
-    </motion.header>
+    </header>
   );
 };

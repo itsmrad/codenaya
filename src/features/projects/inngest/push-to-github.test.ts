@@ -343,6 +343,49 @@ describe("pushToGithub (#343)", () => {
     ]);
   });
 
+  it("keeps a secret in a file name an earlier run made and a later one renamed out of history", async () => {
+    const name = `ghp_${"aB3dE6gH9jK2mN5pQ8sT1vW4"}.txt`;
+    const gh = fakeGithub({ "index.html": "v1" });
+    project({
+      runs: [
+        { prompt: "Make a file", summary: "", checkpointId: null },
+        { prompt: "Rename it", summary: "", checkpointId: "cp2" },
+      ],
+      checkpoints: { cp2: { "index.html": "v1", [name]: "x" } },
+      files: { "index.html": "v1", "notes.txt": "x" },
+    });
+
+    await runJob();
+
+    expect(gh.log("main")).toEqual([
+      {
+        message: expect.stringMatching(/^Changes from 2 agent runs/),
+        files: { "index.html": gh.sha("v1"), "notes.txt": gh.sha("x") },
+      },
+    ]);
+    expect(JSON.stringify(vi.mocked(mocks.github.createTree).mock.calls)).not.toContain(name);
+  });
+
+  it.each(["createRef", "updateRef"])(
+    "retries when GitHub does not know the new commit yet in %s on the sync branch",
+    async (call) => {
+      const gh = fakeGithub({ "index.html": "v1" });
+      gh.pushElsewhere("main");
+      let githubSync: object = LINKED;
+      if (call === "updateRef") {
+        gh.refs.set("codenaya-sync", "c0");
+        githubSync = { ...LINKED, syncBranchSha: "c0", syncBranchAt: 100 };
+      }
+      project({ runs: [{ prompt: "Edit", summary: "", checkpointId: null }], files: { "index.html": "v2" }, githubSync });
+      vi.mocked(mocks.github[call]).mockImplementationOnce(() => {
+        throw new RequestError("Object does not exist", 422, {} as never);
+      });
+
+      await expect(runJob()).rejects.toMatchObject({ name: "Error", message: "Object does not exist" });
+      await expect(runJob()).resolves.toMatchObject({ branch: "codenaya-sync", commits: 1 });
+    },
+  );
+
   describe("a secret in a prompt or summary", () => {
     const key = `ghp_${"aB3dE6gH9jK2mN5pQ8sT1vW4"}`;
     const messages = (gh: ReturnType<typeof fakeGithub>) => gh.log("main").map((commit) => commit.message);

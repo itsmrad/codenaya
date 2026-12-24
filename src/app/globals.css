@@ -387,13 +387,13 @@ html.lenis, html.lenis body {
   @apply mb-0;
 }
 
-/* Chat composer: raised rounded box with a soft focus ring. Unlayered so it
+/* Chat composer: one solid raised box, with a clear focus ring. Unlayered so it
    overrides the shared InputGroup's utility classes. */
 .chat-composer [data-slot="input-group"] {
-  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 dark:bg-card;
+  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
 }
-.chat-composer [data-slot="input-group"]:focus-within {
-  @apply border-ring/40 ring-2 ring-ring/15;
+.chat-composer [data-slot="input-group"]:has(textarea:focus) {
+  @apply border-ring ring-[3px] ring-ring/20;
 }
 .chat-composer [data-slot="input-group-control"] {
   @apply resize-none bg-transparent outline-none dark:bg-transparent;
@@ -431,7 +431,7 @@ html.lenis, html.lenis body {
     color-mix(in oklab, var(--brand) 70%, transparent) 62%,
     transparent 78%
   );
-  animation: composer-orbit 4s linear infinite;
+  animation: composer-orbit 4s linear infinite paused;
 }
 /* The orbiting light: a 1.5px ring over the border. */
 .composer-orbit::before {
@@ -449,6 +449,11 @@ html.lenis, html.lenis body {
   z-index: -1;
   border-radius: 1rem;
   filter: blur(22px);
+}
+/* An invisible light would still restyle the page on every frame. */
+.composer-orbit:focus-within::before,
+.composer-orbit:focus-within::after {
+  animation-play-state: running;
 }
 .composer-orbit:focus-within::before {
   opacity: 1;
