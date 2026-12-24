@@ -41,7 +41,7 @@ import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
 import { contextText } from "../attached-documents";
 import type { Delivery } from "../message-queue";
 import { useChatGoal } from "../hooks/use-chat-goal";
-import type { GoalLimits } from "../goal";
+import type { goalShown, GoalLimits } from "../goal";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -911,8 +911,7 @@ export const ConversationSidebar = ({
           )}
           {runRow}
           {/* Once it ended, until the user dismisses it or writes something new. */}
-          {goal && goal._id !== dismissedGoal && (goal.status === "active" ||
-            !conversationMessages?.some(({ role, _creationTime }) => role === "user" && _creationTime > goal.updatedAt)) && (
+          {goal && goal._id !== dismissedGoal && goalShown(goal, conversationMessages) && (
             <GoalRow
               key={goal._id}
               goal={goal}
