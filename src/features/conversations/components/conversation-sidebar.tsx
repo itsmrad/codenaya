@@ -2,7 +2,7 @@ import ky from "ky";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
+import { ClockArrowUpIcon, HistoryIcon, ListXIcon, PlusIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
@@ -32,6 +32,7 @@ import {
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
+import { useQuietChat } from "../hooks/use-quiet-chat";
 import { useOpenChat } from "../hooks/use-open-chat";
 import { useResend } from "../hooks/use-resend";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
@@ -361,6 +362,7 @@ export const ConversationSidebar = ({
     requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
   };
 
+  const { quiet, toggleQuiet } = useQuietChat();
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
@@ -368,6 +370,7 @@ export const ConversationSidebar = ({
     "start-from-task": () => setTasksOpen(true),
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
+    "quiet-chat": toggleQuiet,
   });
 
   /**
@@ -671,6 +674,17 @@ export const ConversationSidebar = ({
             {activeConversation?.title ?? DEFAULT_CONVERSATION_TITLE}
           </div>
           <div className={actionsInSheet ? "hidden @3xl/ide:flex items-center" : "flex items-center"}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Hide technical steps"
+              aria-pressed={quiet}
+              title={quiet ? "Show technical steps" : "Hide technical steps"}
+              className="rounded-sm text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+              onClick={toggleQuiet}
+            >
+              <ListXIcon className="size-4" />
+            </Button>
             <Button
               size="icon-sm"
               variant="ghost"

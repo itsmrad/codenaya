@@ -640,6 +640,10 @@ export const ProjectIdView = ({
                     <Icon aria-hidden="true" /> {label}
                   </Button>
                 ))}
+                <Button variant="ghost" className={SHEET_ROW} aria-pressed={quiet} disabled={!commands["quiet-chat"]} onClick={() => commands["quiet-chat"]?.()}>
+                  <ListXIcon aria-hidden="true" /> Hide technical steps
+                  <span aria-hidden="true" className="ml-auto font-normal text-muted-foreground">{quiet ? "On" : "Off"}</span>
+                </Button>
                 <Separator className={SHEET_LINE} />
                 {project && (
                   <ProjectActionsMenu project={project}

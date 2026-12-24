@@ -223,6 +223,14 @@ export const rows = (
   return result;
 };
 
+/** The rows a quiet chat keeps: no finished work, but every step that failed, each on its own. */
+export const quietRows = (all: RunRow[]): RunRow[] =>
+  all.flatMap((row) =>
+    row.kind === "work"
+      ? row.lines.filter((line) => failedStep(line.step)).map((line) => ({ ...row, key: line.key, lines: [line] }))
+      : [row],
+  );
+
 /** What a live run is doing right now, e.g. "Creating page.tsx…". */
 export const liveStepLabel = (steps: AgentStep[]) => {
   const current = rows({ steps }, true).at(-1);

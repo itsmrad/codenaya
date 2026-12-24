@@ -32,8 +32,9 @@ import {
 import { type BuildCheckScope, lastCheckScope } from "../build-check-scope";
 import { useRunChanges } from "../hooks/use-checkpoints";
 import { useLiveText } from "../hooks/use-conversations";
+import { useQuietChat } from "../hooks/use-quiet-chat";
 import { useReconnecting } from "../hooks/use-reconnecting";
-import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
+import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, quietRows, rows } from "../run-rows";
 import { RunCost } from "./run-cost";
 import { totalDelta } from "./run-delta";
 
@@ -549,7 +550,9 @@ export const AgentRun = ({
     return () => clearTimeout(timer);
   }, [live]);
 
-  const all = rows({ steps, added }, live);
+  const { quiet } = useQuietChat();
+  const recorded = rows({ steps, added }, live);
+  const all = quiet ? quietRows(recorded) : recorded;
   // The header shows the current step.
   const current = all.find((row) => row.kind === "current");
   const list = all.filter((row) => row !== current);
@@ -592,6 +595,8 @@ export const AgentRun = ({
   ].filter(Boolean).join(", ") || stepCount;
   const scope = status === "completed" ? lastCheckScope(toolSteps) : undefined;
   const broken = errors > 0 || failed || Boolean(previewNote);
+  // A run that went well has nothing to say in a quiet chat but its reply.
+  const hidden = quiet && status === "completed" && !broken;
   // How long the current step has gone on; between steps, since the last one ended.
   const since = current?.line?.step.startedAt ?? steps.findLast((step) => step.endedAt)?.endedAt ?? startedAt;
 
@@ -606,7 +611,7 @@ export const AgentRun = ({
       className="@container flex w-full flex-col"
     >
       {/* A live run reads downwards, so what it does now stands under its steps. */}
-      <div className={cn("relative flex items-center gap-2", live && "order-1", live && open && list.length > 0 && "mt-5.5")}>
+      {!hidden && <div className={cn("relative flex items-center gap-2", live && "order-1", live && open && list.length > 0 && "mt-5.5")}>
         {live ? (
           <MarkGlyph name={reconnecting ? "waiting" : liveGlyph(current?.line?.step.tool)} animate className="text-brand-text" />
         ) : (
@@ -687,7 +692,7 @@ export const AgentRun = ({
             Fix
           </Button>
         )}
-      </div>
+      </div>}
       {/* A quiet run says so honestly instead of looking frozen (#478). The
           live region stays mounted while the run is live, so screen readers
           announce the hint, or a lost connection, when it appears. */}
@@ -704,7 +709,7 @@ export const AgentRun = ({
           {reconnecting ? "Reconnecting…" : hint}
         </p>
       )}
-      {list.length > 0 && (
+      {!hidden && list.length > 0 && (
         // As wide as the margin, so the fold's clipping keeps the glyphs in it.
         <CollapsibleContent
           className={cn(
@@ -732,14 +737,14 @@ export const AgentRun = ({
           </div>
         </CollapsibleContent>
       )}
-      {!open && added.length > 0 && (
+      {(hidden || !open) && added.length > 0 && (
         <div className="mt-2.25 space-y-2">
           {added.map(({ id, node }) => <Fragment key={id}>{node}</Fragment>)}
         </div>
       )}
       {(wrote || outcome) && (
         <ChangedFiles
-          paths={written}
+          paths={quiet ? [] : written}
           animate={startedLive}
           onOpenFile={onOpenFile}
           delta={delta}

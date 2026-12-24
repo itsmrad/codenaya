@@ -17,6 +17,7 @@ export const PROJECT_COMMANDS = [
   { id: "start-from-task", label: "Start from a task" },
   { id: "past-conversations", label: "Past conversations" },
   { id: "version-history", label: "Version history" },
+  { id: "quiet-chat", label: "Show or hide technical steps" },
   { id: "publish", label: "Publish" },
   { id: "download-zip", label: "Export ZIP" },
   { id: "export-github", label: "Export to GitHub" },
