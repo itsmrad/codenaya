@@ -101,6 +101,20 @@ export const runOrThrow = async (sandbox: Sandbox, command: string, opts?: RunOp
   return result;
 };
 
+/**
+ * For several requests that share one `requestTimeoutMs`: each call gives what is left of it,
+ * and throws once nothing is. 0 and undefined set no shared limit and are passed on as they are.
+ */
+export const sharedTimeout = (requestTimeoutMs?: number) => {
+  const deadline = Date.now() + (requestTimeoutMs ?? 0);
+  return () => {
+    if (!requestTimeoutMs) return requestTimeoutMs;
+    const left = deadline - Date.now();
+    if (left <= 0) throw new SandboxTimeoutError(`request timed out after ${requestTimeoutMs} ms`);
+    return left;
+  };
+};
+
 /** Rejects with a SandboxTimeoutError after `ms`. The underlying request is not aborted. */
 export const withDeadline = <T>(promise: Promise<T>, ms: number, what = "request"): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;

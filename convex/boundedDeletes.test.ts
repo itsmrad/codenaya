@@ -60,6 +60,12 @@ const HEAVY: Partial<Record<TableNames, (t: T, seed: Seed) => Promise<void>>> = 
       ctx.db.insert("checkpointFiles", { projectId, checkpointId, path: `big${i}.json`, type: "file", content: BIG })),
   messages: (t, { projectId, conversationId }) =>
     seedMany(t, (ctx) => ctx.db.insert("messages", { projectId, conversationId, role: "assistant", content: BIG })),
+  runLive: (t, { projectId, messageId }) =>
+    seedMany(t, (ctx) =>
+      ctx.db.insert("runLive", {
+        projectId, messageId, heartbeatAt: 0,
+        steps: [{ id: "think", kind: "thinking", text: BIG, status: "done", startedAt: 0 }],
+      })),
   agentTasks: (t, { projectId, messageId }) =>
     seedMany(t, (ctx, i) =>
       ctx.db.insert("agentTasks", {

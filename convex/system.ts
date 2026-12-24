@@ -15,13 +15,14 @@ import {
   stuckRunValidator,
   runModelValidator,
 } from "./schema";
+import { finishRun, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps } from "./messageSteps";
+import { mergeMessageSteps, readRun } from "./messageSteps";
 import {
   deleteRows,
   getUnclaimedStorage,
@@ -64,7 +65,12 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
-import { lockedPathMessage } from "../src/features/conversations/agent-steps";
+import {
+  STALLED_RUN_MS,
+  lastRunActivity,
+  lockedPathMessage,
+  turnHeartbeat,
+} from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -160,6 +166,8 @@ export const updateMessageContent = mutation({
     suggestions: v.optional(v.array(v.string())),
     /** The run completed the project's first build (#341). */
     firstBuild: v.optional(v.boolean()),
+    /** A credit or token limit ended this bot's run (ADR 0017). */
+    stoppedByLimit: v.optional(v.literal(true)),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
@@ -167,6 +175,10 @@ export const updateMessageContent = mutation({
     if (!message) throw appError("NOT_FOUND", "Message not found");
     // The first ending stands: a late reply or failure must not replace it.
     if (message.status !== "processing") return;
+
+    // The bot's run first, so it records this reason and not its message's outcome.
+    const botRun = args.stoppedByLimit && (await runOfMessage(ctx, message._id));
+    if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
 
     // A run the loop guard stopped (#452) did not succeed either.
     await endRun(ctx, message, args.outcome ?? (args.stuck ? "error" : "ok"), {
@@ -198,9 +210,26 @@ export const upsertMessageSteps = mutation({
       return null;
     }
 
-    await ctx.db.patch("messages", args.messageId, {
-      steps: mergeMessageSteps(message.steps ?? [], args.steps),
-    });
+    const { live, steps } = await readRun(ctx, message);
+    const now = Date.now();
+    const progress = {
+      steps: mergeMessageSteps(steps ?? [], args.steps),
+      heartbeatAt: now,
+    };
+    if (live) {
+      await ctx.db.patch("runLive", live._id, progress);
+    } else {
+      await ctx.db.insert("runLive", { messageId: message._id, projectId: message.projectId, ...progress });
+    }
+    // For clients from before `runLive` (open tabs, installed phone apps): they
+    // read only the message, and would call a long run stalled and let a send
+    // cancel it. Remove once they are gone.
+    const saved = message.steps ?? [];
+    if (now - lastRunActivity(message._creationTime, saved) > STALLED_RUN_MS / 3) {
+      await ctx.db.patch("messages", message._id, {
+        steps: mergeMessageSteps(saved, [turnHeartbeat(now)]),
+      });
+    }
     return null;
   },
 });

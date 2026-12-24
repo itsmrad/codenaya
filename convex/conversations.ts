@@ -4,8 +4,11 @@ import { mutation, query, type QueryCtx } from "./_generated/server";
 
 import { verifyAuth } from "./auth";
 import { withImageUrls } from "./chatImages";
+import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
+import { readRun } from "./messageSteps";
 import { getOwnedProject } from "./projects";
+import { messageStepValidator } from "./schema";
 
 /** Newest conversations listed per project (#53). */
 const MAX_CONVERSATIONS_LISTED = 200;
@@ -98,15 +101,23 @@ export const getMessages = query({
 });
 
 /**
- * The project's in-flight agent run, or null when none is running. The preview
- * reads it to hold off booting a sandbox while the first build is still being
- * written. `firstBuild`: the project was seeded at creation and no run has
- * written files yet (#338), which package.json can't tell.
+ * The project's in-flight agent run with its live steps, or null when none is
+ * running. Re-sent on every step, so a reader that only needs to know whether a
+ * run is going uses `getRunState`. `firstBuild`: the project was seeded at
+ * creation and no run has written files yet (#338), which package.json can't tell.
  */
 export const getActiveRun = query({
   args: {
     projectId: v.id("projects"),
   },
+  returns: v.union(
+    v.object({
+      messageId: v.id("messages"),
+      steps: v.array(messageStepValidator),
+      firstBuild: v.boolean(),
+    }),
+    v.null(),
+  ),
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
 
@@ -119,9 +130,25 @@ export const getActiveRun = query({
       )
       .order("desc")
       .first();
+    if (!message) return null;
 
-    return message
-      ? { steps: message.steps ?? [], firstBuild: project.firstBuildPending === true }
-      : null;
+    const { steps = [] } = await readRun(ctx, message);
+    return { messageId: message._id, steps, firstBuild: project.firstBuildPending === true };
+  },
+});
+
+/** Whether a run is going, and whether the first build is pending, for the IDE shell. Steps don't change it. */
+export const getRunState = query({
+  args: {
+    projectId: v.id("projects"),
+  },
+  returns: v.object({ isRunning: v.boolean(), firstBuild: v.boolean() }),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const project = await getOwnedProject(ctx, args.projectId, identity.subject);
+    return {
+      isRunning: (await runningAgent(ctx, project._id)) !== null,
+      firstBuild: project.firstBuildPending === true,
+    };
   },
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const e2b = vi.hoisted(() => ({
-  create: vi.fn(), list: vi.fn(), connect: vi.fn(), kill: vi.fn(), deleteSnapshot: vi.fn(),
+  create: vi.fn(), list: vi.fn(), connect: vi.fn(), kill: vi.fn(), createSnapshot: vi.fn(), deleteSnapshot: vi.fn(),
 }));
 const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), verifyAndFix: vi.fn() }));
 
@@ -31,7 +31,6 @@ const fakeSandbox = () => ({
   getInfo: vi.fn(async () => ({ envdVersion: "0.5.2" })),
   files: { makeDir: vi.fn(async () => true), write: vi.fn(async () => ({})) },
   commands: { run: vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" })) },
-  createSnapshot: vi.fn(async () => ({ snapshotId: "snap" })),
   kill: vi.fn(async () => true),
 });
 const running = (...purposes: (string | undefined)[]) => ({
@@ -60,6 +59,7 @@ beforeEach(() => {
     getFunctionName(ref) === "agentTasks:claimSelfCheck" ? { seedSnapshotId: "snap" } : null);
   e2b.list.mockReturnValue(running());
   e2b.kill.mockResolvedValue(true);
+  e2b.createSnapshot.mockResolvedValue({ snapshotId: "snap" });
   e2b.deleteSnapshot.mockResolvedValue(undefined);
   mocks.verifyAndFix.mockResolvedValue({ ok: false, status: "scoped-ok", errors: [], filesChanged: [], attempts: 0 });
 });
@@ -85,7 +85,8 @@ describe("swarm sandboxes", () => {
       metadata: { projectId: "p1", messageId: "m1", purpose: "swarm-foundation" }, timeoutMs: 5 * 60_000,
     });
     expect(sandbox.commands.run).toHaveBeenCalledWith(expect.stringMatching(/^npm install/), expect.anything());
-    expect(sandbox.createSnapshot).toHaveBeenCalledTimes(1);
+    expect(e2b.createSnapshot).toHaveBeenCalledTimes(1);
+    expect(e2b.createSnapshot).toHaveBeenCalledWith("sbx", { apiKey: "e2b_key", requestTimeoutMs: expect.any(Number) });
     expect(sandbox.kill).toHaveBeenCalledTimes(1);
     expect(mutated("agentTasks:setSeedSnapshot")).toEqual([{ internalKey: "key", messageId: "m1", snapshotId: "snap" }]);
   });
@@ -110,7 +111,7 @@ describe("swarm sandboxes", () => {
     sandbox.getInfo.mockResolvedValue({ envdVersion: "0.4.9" });
     e2b.create.mockResolvedValue(sandbox);
     expect(await seedSwarmSnapshot(ids)).toBeNull();
-    expect(sandbox.createSnapshot).not.toHaveBeenCalled();
+    expect(e2b.createSnapshot).not.toHaveBeenCalled();
     expect(sandbox.kill).toHaveBeenCalledTimes(1);
   });
 

@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
-import type { Id } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import {
   type AgentStep,
   BUILD_VERIFIED,
@@ -56,6 +56,7 @@ import {
   unfinishedStep,
 } from "../agent-steps";
 import { useRunChanges } from "../hooks/use-checkpoints";
+import { useActiveRun, useLiveReply } from "../hooks/use-conversations";
 import { LineDelta, RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
 import { LoaderGrid } from "./run-loader";
@@ -413,6 +414,26 @@ export const useRunStalled = (run: RunProgress | undefined) => {
     return () => clearTimeout(timer);
   }, [deadline]);
   return deadline !== undefined && now >= deadline;
+};
+
+/**
+ * Reports the id of a run that has stalled, or undefined, and renders nothing.
+ * Apart from the chat panel, so a step doesn't re-render every message. Mounted
+ * between runs too: a new reply then has its live steps at once.
+ */
+export const RunStallWatch = ({
+  projectId,
+  run,
+  onChange,
+}: {
+  projectId: Id<"projects">;
+  run: Doc<"messages"> | undefined;
+  onChange: (stalledId: Id<"messages"> | undefined) => void;
+}) => {
+  useActiveRun(projectId);
+  const stalledId = useRunStalled(useLiveReply(run)) ? run?._id : undefined;
+  useEffect(() => onChange(stalledId), [stalledId, onChange]);
+  return null;
 };
 
 const LIVE_ROWS = 4;

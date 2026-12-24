@@ -112,6 +112,7 @@
 		"convex": "^1.31.2",
 		"date-fns": "^4.1.0",
 		"e2b": "^2.19.2",
+		"eventsource-parser": "^3.0.8",
 		"google-auth-library": "^10.6.2",
 		"inngest": "^4.2.4",
 		"isbinaryfile": "^5.0.7",
