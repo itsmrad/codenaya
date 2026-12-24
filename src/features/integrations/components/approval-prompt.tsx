@@ -12,7 +12,7 @@ import {
   usePendingApprovals,
   useResolveApproval,
 } from "../hooks/use-integrations";
-import { getProvider } from "../catalog";
+import { providerName as nameOf } from "../provider-names";
 import { PromptCard } from "./prompt-card";
 import { Id } from "../../../../convex/_generated/dataModel";
 
@@ -86,7 +86,7 @@ const ApprovalCard = ({ approval, now }: ApprovalCardProps) => {
   >(null);
   const [expiredError, setExpiredError] = React.useState(false);
 
-  const providerName = getProvider(approval.providerId)?.displayName ?? approval.providerId;
+  const providerName = nameOf(approval.providerId) ?? approval.providerId;
 
   const isExpired = approval.expiresAt <= now || expiredError;
   const isBusy = decisionInFlight !== null;
