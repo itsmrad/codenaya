@@ -4,7 +4,7 @@ import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 
-export interface ComposerMenuItem {
+interface ComposerMenuItem {
   key: string;
   value: string;
   label: string;
