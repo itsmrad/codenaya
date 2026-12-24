@@ -12,7 +12,7 @@ import { asks } from "./banned-styles";
 
 const UI_FILE = /^src\/.+\.(?:[cm]?[jt]sx|css)$/;
 /** Files the starter brings, shadcn's parts among them, keep their sizes. */
-const VENDORED = /^src\/components\/(?:ui\/|error-boundary\.tsx$)/;
+const VENDORED = /^src\/(?:components\/(?:ui\/|error-boundary\.tsx$)|routes\/__root\.tsx$)/;
 const THEME_FILE = /^src\/(?:index|globals|app\/globals|styles\/(?:app|globals))\.css$/;
 const MAX_LINES = 8;
 const MIN_PX = 14;
