@@ -59,10 +59,10 @@ function tarball(entries: Entry[]) {
 
 const fetchMock = vi.fn();
 
-const runJob = () =>
+const runJob = (data = {}) =>
   (importGithubRepo as unknown as (ctx: unknown) => Promise<unknown>)({
     event: {
-      data: { owner: "octocat", repo: "Hello-World", projectId: "p1", userId: "user_1" },
+      data: { owner: "octocat", repo: "Hello-World", projectId: "p1", userId: "user_1", ...data },
     },
     step: { run: (_name: string, fn: () => unknown) => fn() },
   });
@@ -497,5 +497,67 @@ describe("importGithubRepo", () => {
     });
 
     await expect(runJob()).resolves.toMatchObject({ success: true, projectId: "p1" });
+  });
+
+  describe("when the route never cancelled the stuck-import check", () => {
+    const importing = { _id: "p1", ownerId: "user_1", importStatus: "importing" };
+    const withCheck = { dispatchCheckId: "check_1" };
+    const cancels = () => mocks.mutation.mock.calls.filter(([, args]) => args.dispatchCheckId);
+
+    // The check comes due right after the job's first look at the import status
+    // (the read before that one is the GitHub token lookup).
+    beforeEach(() => {
+      let reads = 0;
+      let pending = true;
+      let fired = false;
+      vi.mocked(convex.query).mockImplementation(async () => {
+        const project = fired
+          ? { ...importing, importStatus: "failed", importError: IMPORT_DISPATCH_FAILED }
+          : importing;
+        if (++reads >= 2 && pending) fired = true;
+        return project;
+      });
+      mocks.mutation.mockImplementation(async (_fn, args) => {
+        if (args.dispatchCheckId) {
+          pending = false;
+          return null;
+        }
+        if (args.status) return fired ? "refused" : null;
+        return args.name ? `id:${args.name}` : { deleted: 0, done: true };
+      });
+    });
+
+    it("finishes an import that is still downloading when the check comes due", async () => {
+      await expect(runJob(withCheck)).resolves.toMatchObject({ success: true });
+      expect(created("README.md")).toHaveLength(1);
+      expect(cancels()).toEqual([
+        [expect.anything(), { internalKey: "test-key", dispatchCheckId: "check_1" }],
+      ]);
+    });
+
+    it("completes a repository that has no files", async () => {
+      fetchMock.mockResolvedValue(new Response(tarball([{ path: "", type: "Directory" }])));
+
+      await expect(runJob(withCheck)).resolves.toMatchObject({ success: true });
+      expect(completed()).toBeDefined();
+    });
+  });
+
+  it("still imports when the stuck-import check cannot be cancelled", async () => {
+    vi.mocked(convex.query).mockResolvedValue({ _id: "p1", ownerId: "user_1", importStatus: "importing" });
+    mocks.mutation.mockImplementation(async (_fn, args) => {
+      if (args.dispatchCheckId) throw new Error("already completed");
+      return args.name ? `id:${args.name}` : { deleted: 0, done: true };
+    });
+
+    await expect(runJob({ dispatchCheckId: "check_1" })).resolves.toMatchObject({ success: true });
+    expect(created("README.md")).toHaveLength(1);
+  });
+
+  it("imports an event sent before events carried the check's id", async () => {
+    vi.mocked(convex.query).mockResolvedValue({ _id: "p1", ownerId: "user_1", importStatus: "importing" });
+
+    await expect(runJob()).resolves.toMatchObject({ success: true });
+    expect(mocks.mutation.mock.calls.some(([, args]) => "dispatchCheckId" in args)).toBe(false);
   });
 });

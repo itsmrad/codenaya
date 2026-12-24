@@ -30,7 +30,7 @@ test.describe("landing page", () => {
         await page.getByRole("button", { name: "Toggle menu" }).click();
       }
       await expect(
-        page.getByRole("link", { name: "Log in" }).first(),
+        page.getByRole("link", { name: "Sign in" }).first(),
       ).toBeVisible();
 
       const overflow = await page.evaluate(
@@ -284,7 +284,7 @@ test.describe("landing hero picture", () => {
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Your words, up and running" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
     await expect(page.getByRole("heading", { level: 2, name: "Your model, your key" })).toBeVisible();

@@ -19,12 +19,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement, mocks.reply) } };
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
-import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { AGENT_FAILURE_MESSAGE } from "../failed-run-reply";
 import { processMessage } from "./process-message";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -112,14 +111,12 @@ describe("access before each new inference", () => {
     expect(mocks.entitlement).not.toHaveBeenCalled();
   });
 
-  it("refuses the title and the coding call alike", async () => {
-    state.title = DEFAULT_CONVERSATION_TITLE;
+  it("refuses the first coding call", async () => {
     mocks.entitlement.mockReturnValueOnce(view("pro")).mockReturnValue(HOLD);
     const outcome = await drive({ modelId: "big" }, TURNS);
 
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(mutationArgs("system:updateConversationTitle")).toEqual([]);
     expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
   });
 
@@ -140,6 +137,35 @@ describe("access before each new inference", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
     expect(reply()).toMatchObject({ content, outcome: "error" });
+  });
+});
+
+describe("what a call costs if the user stops it", () => {
+  type Started = { call?: { source: string; inputTokens: number; cacheReadTokens: number; inputUsd: number; before: { costUsd: number } } };
+  const started = () => mocks.reply.mock.calls.map(([args]) => args as Started);
+
+  it("is stored before each coding call, and closed by its usage", async () => {
+    await drive({ modelId: "big" }, TURNS);
+
+    const coding = started().map(({ call }) => call!);
+    expect(coding).toHaveLength(2);
+    for (const call of coding) {
+      expect(call.source).toBe("platform");
+      expect(call.inputTokens).toBeGreaterThan(1_000);
+      expect(call.inputUsd).toBeCloseTo((call.inputTokens * 10) / 1e6, 10);
+    }
+    // The totals before each call: nothing, then the first call's $0.02.
+    expect(coding[0].before.costUsd).toBe(0);
+    expect(coding[1].before.costUsd).toBeCloseTo(0.02, 10);
+    for (const { endsCall } of mutationArgs("credits:recordRunUsage")) expect(endsCall).toBe(true);
+  });
+
+  it("still counts the cached prompt after an answer that reports no usage", async () => {
+    mocks.catalog.mockReturnValue({ ...CATALOG, models: [...CATALOG.models, model("anthropic/claude-x")] });
+    await drive({ modelId: "anthropic/claude-x" }, [{ data: toolCall("listFiles") }, TURNS[1]]);
+    const cached = started().map(({ call }) => call!.cacheReadTokens);
+    expect(cached.length).toBeGreaterThan(1);
+    for (const tokens of cached) expect(tokens).toBeGreaterThan(1_000);
   });
 });
 
@@ -166,8 +192,7 @@ describe("a reply that already ended", () => {
     expect(mutationArgs("system:updateMessageContent")).toEqual([]);
   });
 
-  it("starts neither the title nor the coding call", async () => {
-    state.title = DEFAULT_CONVERSATION_TITLE;
+  it("starts no coding call", async () => {
     mocks.reply.mockReturnValue({ status: "cancelled" });
     const outcome = await drive({ modelId: "big" }, TURNS);
 

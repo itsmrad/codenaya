@@ -27,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ bot
 
   try {
     const { botId } = await params;
-    const start = await startBotRun({ internalKey, botId, ownerId, dedupeKey: `manual:${data.requestId}` });
+    const start = await startBotRun({ internalKey, botId, ownerId, dedupeKey: `manual:${data.requestId}`, trigger: "manual" });
     return start.started
       ? NextResponse.json({ success: true, runId: start.runId, messageId: start.messageId })
       : NextResponse.json({ error: start.error, code: start.code }, { status: start.status });

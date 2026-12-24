@@ -42,6 +42,10 @@ interface Assembly {
   onData(data: Fields): void;
   /** The whole reply, or undefined while its finishing event is missing. */
   result(): Fields | undefined;
+  /** The text for the user so far, without reasoning and tool calls. */
+  text(): string;
+  /** Whether the provider reported what the reply used. */
+  hasUsage(): boolean;
 }
 
 const byIndex = <T>(items: Map<number, T>) => [...items].sort(([a], [b]) => a - b).map(([, item]) => item);
@@ -166,6 +170,8 @@ function openAiAssembly(keep: Keep): Assembly {
         ...(usage ? { usage } : {}),
       };
     },
+    text: () => (choices.get(0)?.message.content as string | null | undefined) ?? "",
+    hasUsage: () => Boolean(usage),
   };
 }
 
@@ -227,6 +233,9 @@ function anthropicAssembly(keep: Keep): Assembly {
         usage,
       };
     },
+    // Joined as the run records them (`onResponse` in process-message.ts).
+    text: () => byIndex(blocks).flatMap(({ fields }) => (fields.type === "text" ? [fields.text] : [])).join("\n\n"),
+    hasUsage: () => Object.keys(usage).length > 0,
   };
 }
 
@@ -259,6 +268,8 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   /** Characters read since the last whole event: what the parser may be holding. */
   let pending = 0;
   let ended = false;
+  /** Events that carried more than a sign of life. */
+  let events = 0;
   let failure: StreamAssemblyError | undefined;
 
   const checkSize = () => {
@@ -276,6 +287,7 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
       pending = 0;
       const parsed = data === "[DONE]" ? { done: true } : (JSON.parse(data) as Fields);
       if (parsed.error) throw providerFailure(parsed.error);
+      if (parsed.type !== "ping") events += 1;
       assembly.onData(parsed);
     },
   });
@@ -300,7 +312,14 @@ export function createStreamAssembler(format: StreamFormat, maxHeldBytes = MAX_H
   };
 
   return {
-    push: (bytes: Uint8Array) => guarded(() => feed(decoder.decode(bytes, { stream: true }))),
+    text: assembly.text,
+    hasUsage: assembly.hasUsage,
+    /** True when the bytes completed an event other than a ping. */
+    push: (bytes: Uint8Array) => guarded(() => {
+      const before = events;
+      feed(decoder.decode(bytes, { stream: true }));
+      return events > before;
+    }),
     finish: () => guarded(() => {
       ended = true;
       // Completes a last event sent without its line endings.

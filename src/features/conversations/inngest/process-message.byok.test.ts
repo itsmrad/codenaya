@@ -84,7 +84,6 @@ describe("processMessage on the user's key", () => {
   it("runs on the user's provider and never persists the key in a step result", async () => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
     const outcome = await drive({ keyId: "key_1", modelId: "gpt-6.1-sol" }, [
-      { data: text("Listing files") },
       { data: text("Here are your files.") },
     ]);
 
@@ -102,7 +101,6 @@ describe("processMessage on the user's key", () => {
     expect(mutations()).toEqual(
       expect.arrayContaining([
         ["system:markAiProviderKeyUsed", { internalKey: "ik", keyId: "key_1" }],
-        ["system:updateConversationTitle", expect.objectContaining({ title: "Listing files" })],
         ["system:updateMessageContent", expect.objectContaining({ content: "Here are your files." })],
       ]),
     );
@@ -118,14 +116,13 @@ describe("processMessage on the user's key", () => {
     const thinking = { type: "thinking", thinking: "", signature: "sig" };
 
     const outcome = await drive({ keyId: "key_1", modelId: "claude-opus-5-5" }, [
-      claude({ type: "text", text: "Listing files" }),
       claude(thinking, { type: "tool_use", id: "t1", name: "listFiles", input: {} }),
       claude(thinking, thinking, { type: "text", text: "Here are your files." }),
     ]);
 
     expect(outcome.finalType).toBe("function-resolved");
-    // Title, tool call, then the answer after the tool result.
-    expect(outcome.inferenceUrls).toEqual(Array(3).fill("https://api.anthropic.com/v1/messages"));
+    // Tool call, then the answer after the tool result.
+    expect(outcome.inferenceUrls).toEqual(Array(2).fill("https://api.anthropic.com/v1/messages"));
     expect(mutations()).toEqual(
       expect.arrayContaining([
         ["system:updateMessageContent", expect.objectContaining({ content: "Here are your files." })],
@@ -231,7 +228,6 @@ describe("processMessage on the user's key", () => {
     });
 
     const outcome = await drive({ keyId: "key_1", modelId: "gpt-6.1-sol" }, [
-      { data: text("Title") },
       { data: text("Done.") },
     ]);
 
@@ -263,7 +259,6 @@ describe("processMessage on the user's key", () => {
 
   it("keeps platform runs on OpenRouter", async () => {
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: text("Title") },
       { data: text("Done.") },
     ]);
 

@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertModelChoice } from "./aiProviders";
 import { verifyAuth } from "./auth";
@@ -13,6 +13,7 @@ import { getOwnedProject } from "./projects";
 import schema, { botFieldsValidator } from "./schema";
 import { resolveProjectSkills } from "./skills";
 import { MAX_BOTS_PER_PROJECT, validateBot } from "../src/features/bots/limits";
+import { nextRunAt } from "../src/features/bots/schedule";
 
 /** The bots an owner sets up in a project (ADR 0017). Their runs are in `botRuns.ts`. */
 
@@ -29,6 +30,13 @@ export async function getOwnedBot(ctx: QueryCtx | MutationCtx, botId: string, ow
   return { bot, project: await getOwnedProject(ctx, bot.projectId, ownerId) };
 }
 
+/** Oldest first. */
+const botsOfProject = (ctx: QueryCtx | MutationCtx, projectId: Id<"projects">) =>
+  ctx.db
+    .query("bots")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(MAX_BOTS_PER_PROJECT);
+
 type BotFields = typeof botFieldsValidator.type;
 
 /** `fields`, trimmed and without repeated names, or an error naming what is wrong. */
@@ -40,17 +48,19 @@ function parseFields(fields: BotFields): BotFields {
     toolNames: [...new Set(fields.toolNames)],
     skillKeys: [...new Set(fields.skillKeys)],
     connectionIds: [...new Set(fields.connectionIds)],
+    handoffBotIds: fields.handoffBotIds && [...new Set(fields.handoffBotIds)],
   };
   const error = validateBot(parsed);
   if (error) throw appError("INVALID_ARGUMENT", error);
   return parsed;
 }
 
-/** Refuses a model, skill or connection the project's owner can't use there. */
+/** Refuses a model, skill, connection or bot the project's owner can't use there. `self`: the bot being changed. */
 async function assertPicks(
   ctx: MutationCtx,
   project: Doc<"projects">,
-  picks: Partial<Pick<BotFields, "model" | "skillKeys" | "connectionIds">>,
+  picks: Partial<Pick<BotFields, "model" | "skillKeys" | "connectionIds" | "handoffBotIds">>,
+  self?: Id<"bots">,
 ) {
   if (picks.model) await assertModelChoice(ctx, picks.model, project.ownerId);
   if (picks.skillKeys?.length) {
@@ -69,6 +79,12 @@ async function assertPicks(
       throw appError("INVALID_ARGUMENT", "A selected connection isn't linked to this project");
     }
   }
+  if (picks.handoffBotIds?.length) {
+    const others = (await botsOfProject(ctx, project._id)).filter((bot) => bot._id !== self);
+    if (picks.handoffBotIds.some((id) => !others.some((bot) => bot._id === id))) {
+      throw appError("INVALID_ARGUMENT", "A bot can only hand work to other bots in this project");
+    }
+  }
 }
 
 /** The project's bots, oldest first. */
@@ -78,10 +94,7 @@ export const list = query({
   handler: async (ctx, { projectId }) => {
     const identity = await verifyAuth(ctx);
     await getOwnedProject(ctx, projectId, identity.subject);
-    return await ctx.db
-      .query("bots")
-      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
-      .take(MAX_BOTS_PER_PROJECT);
+    return await botsOfProject(ctx, projectId);
   },
 });
 
@@ -103,11 +116,7 @@ export const create = mutation({
     const fields = parseFields(input);
     await assertPicks(ctx, project, fields);
 
-    const existing = await ctx.db
-      .query("bots")
-      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
-      .take(MAX_BOTS_PER_PROJECT);
-    if (existing.length === MAX_BOTS_PER_PROJECT) {
+    if ((await botsOfProject(ctx, projectId)).length === MAX_BOTS_PER_PROJECT) {
       throw appError("LIMIT_EXCEEDED", `A project can have at most ${MAX_BOTS_PER_PROJECT} bots`);
     }
 
@@ -123,7 +132,7 @@ export const create = mutation({
 
 /**
  * Changes the given fields. Only the picks being changed are checked against
- * the project, so a skill or connection removed since doesn't block a rename.
+ * the project, so a skill, connection or bot removed since doesn't block a rename.
  */
 export const update = mutation({
   args: botFieldsValidator.partial().extend({ botId: v.id("bots") }).fields,
@@ -131,17 +140,25 @@ export const update = mutation({
   handler: async (ctx, { botId, ...changes }) => {
     const identity = await verifyAuth(ctx);
     const { bot, project } = await getOwnedBot(ctx, botId, identity.subject);
-    const { name, mark, instructions, model, toolNames, skillKeys, connectionIds, creditsPerRun, creditsPerDay, enabled } = bot;
+    const { name, mark, instructions, model, toolNames, skillKeys, connectionIds, handoffBotIds, creditsPerRun, creditsPerDay, enabled } = bot;
     const fields = parseFields({
-      name, mark, instructions, model, toolNames, skillKeys, connectionIds, creditsPerRun, creditsPerDay, enabled,
+      name, mark, instructions, model, toolNames, skillKeys, connectionIds, handoffBotIds, creditsPerRun, creditsPerDay, enabled,
       ...changes,
     });
-    await assertPicks(ctx, project, changes);
+    await assertPicks(ctx, project, changes, botId);
 
+    const now = Date.now();
+    const switchedOn = fields.enabled && !bot.enabled;
     await ctx.db.patch("bots", botId, {
       ...fields,
-      ...(fields.enabled && !bot.enabled ? { consecutiveFailures: 0 } : {}),
-      updatedAt: Date.now(),
+      ...(switchedOn ? { consecutiveFailures: 0 } : {}),
+      // Any save: the owner may have raised the limit these runs ended at.
+      handoffMisses: undefined,
+      // A time that passed while the bot was off must not start it now.
+      ...(switchedOn && bot.schedule?.nextRunAt !== undefined
+        ? { schedule: { ...bot.schedule, nextRunAt: nextRunAt(bot.schedule, now) } }
+        : {}),
+      updatedAt: now,
     });
     return null;
   },

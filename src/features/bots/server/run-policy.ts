@@ -9,6 +9,7 @@ import { convex } from "@/lib/convex-client";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { BOT_TOOLS, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { HAND_OFF_TOOL } from "./hand-off";
 
 /**
  * What a bot's run may do (ADR 0017). `processMessage` loads the policy once
@@ -24,6 +25,8 @@ export interface BotRunPolicy {
   connectionIds: readonly string[];
   /** The run's credit limit, as admitted. */
   reservedCredits: number;
+  /** The bots it may hand work to; unset when there are none. */
+  handoffBots?: readonly { botId: Id<"bots">; name: string }[];
 }
 
 type Policy = BotRunPolicy | undefined;
@@ -32,11 +35,18 @@ const READ_TOOLS: ReadonlySet<string> = new Set(["listFiles", "readFiles", "sear
 /** The tools the build repair after a run uses (`repairTools`). */
 export const REPAIR_TOOLS = ["readFiles", "writeFiles", "editFile", "deleteFiles"] as const;
 
-/** The built-in tools this bot gets: the owner's picks, and the build check once it may edit files. */
-const builtInTools = ({ toolNames }: BotRunPolicy) => {
+/**
+ * The built-in tools this bot gets: the owner's picks, the build check once it
+ * may edit files, and the hand-off once it has a bot to hand work to.
+ */
+const builtInTools = ({ toolNames, handoffBots }: BotRunPolicy) => {
   // Checked again here: a stored name may have left BOT_TOOLS since.
   const picked = toolNames.filter((name) => BOT_TOOLS.has(name));
-  return picked.some((name) => !READ_TOOLS.has(name)) ? [...picked, "checkBuild"] : picked;
+  return [
+    ...picked,
+    ...(picked.some((name) => !READ_TOOLS.has(name)) ? ["checkBuild"] : []),
+    ...(handoffBots ? [HAND_OFF_TOOL] : []),
+  ];
 };
 
 /**

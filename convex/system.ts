@@ -15,14 +15,14 @@ import {
   stuckRunValidator,
   runModelValidator,
 } from "./schema";
-import { finishRun, runOfMessage } from "./botRunEnd";
+import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
 import { appError } from "./errors";
 import { assertRunWriting } from "./runWrites";
 import { validateInternalKey } from "./internalKey";
-import { mergeMessageSteps, readRun } from "./messageSteps";
+import { endLiveTurn, recordProgress } from "./messageSteps";
 import {
   deleteRows,
   getUnclaimedStorage,
@@ -65,12 +65,9 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
-import {
-  STALLED_RUN_MS,
-  lastRunActivity,
-  lockedPathMessage,
-  turnHeartbeat,
-} from "../src/features/conversations/agent-steps";
+import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
+import { HANDOFF_ENDS } from "../src/features/bots/refusals";
+import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -200,6 +197,8 @@ export const upsertMessageSteps = mutation({
     internalKey: v.string(),
     messageId: v.id("messages"),
     steps: v.array(messageStepValidator),
+    /** The model turn whose text these steps hold; its live text goes. */
+    endedTurn: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -210,26 +209,8 @@ export const upsertMessageSteps = mutation({
       return null;
     }
 
-    const { live, steps } = await readRun(ctx, message);
-    const now = Date.now();
-    const progress = {
-      steps: mergeMessageSteps(steps ?? [], args.steps),
-      heartbeatAt: now,
-    };
-    if (live) {
-      await ctx.db.patch("runLive", live._id, progress);
-    } else {
-      await ctx.db.insert("runLive", { messageId: message._id, projectId: message.projectId, ...progress });
-    }
-    // For clients from before `runLive` (open tabs, installed phone apps): they
-    // read only the message, and would call a long run stalled and let a send
-    // cancel it. Remove once they are gone.
-    const saved = message.steps ?? [];
-    if (now - lastRunActivity(message._creationTime, saved) > STALLED_RUN_MS / 3) {
-      await ctx.db.patch("messages", message._id, {
-        steps: mergeMessageSteps(saved, [turnHeartbeat(now)]),
-      });
-    }
+    await recordProgress(ctx, message, args.steps);
+    if (args.endedTurn !== undefined) await endLiveTurn(ctx, message, args.endedTurn);
     return null;
   },
 });
@@ -254,6 +235,10 @@ export const updateMessageStatus = mutation({
       // The first ending stands: a late Stop must not hide a finished reply.
       if (message.status === "processing") {
         await endRun(ctx, message, args.status === "cancelled" ? "cancelled" : "ok");
+      } else if (args.status === "cancelled") {
+        // Nor may that Stop let a bot's finished run start the next one.
+        const botRun = await runOfMessage(ctx, message._id);
+        if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
       }
       return;
     }
@@ -328,6 +313,9 @@ export const updateConversationTitle = mutation({
    handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
 
+    // Only a chat nobody has named yet.
+    const untitled = await ctx.db.get("conversations", args.conversationId);
+    if (untitled?.title !== DEFAULT_CONVERSATION_TITLE) return;
     await ctx.db.patch("conversations", args.conversationId, {
       title: args.title,
       updatedAt: Date.now(),

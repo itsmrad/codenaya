@@ -1,5 +1,6 @@
 /** What the bot editor holds, and what of it gets saved. */
 import type { BotView } from "./components/bot-row";
+import type { BotSchedule } from "./schedule";
 
 export interface BotForm {
   mark: string;
@@ -9,12 +10,13 @@ export interface BotForm {
   toolNames: string[];
   skillKeys: string[];
   connectionIds: BotView["connectionIds"];
+  handoffBotIds: NonNullable<BotView["handoffBotIds"]>;
   creditsPerRun: string;
   creditsPerDay: string;
   enabled: boolean;
 }
 
-/** A new bot: no tool, skill or connection until the owner ticks it. */
+/** A new bot: no tool, skill, connection or hand-off until the owner ticks it. */
 export const emptyForm = (mark: string, model: BotForm["model"]): BotForm => ({
   mark,
   name: "",
@@ -23,6 +25,7 @@ export const emptyForm = (mark: string, model: BotForm["model"]): BotForm => ({
   toolNames: [],
   skillKeys: [],
   connectionIds: [],
+  handoffBotIds: [],
   creditsPerRun: "",
   creditsPerDay: "",
   enabled: true,
@@ -36,6 +39,7 @@ export const formOfBot = (bot: BotView, mark: string): BotForm => ({
   toolNames: bot.toolNames,
   skillKeys: bot.skillKeys,
   connectionIds: bot.connectionIds,
+  handoffBotIds: bot.handoffBotIds ?? [],
   creditsPerRun: String(bot.creditsPerRun),
   creditsPerDay: String(bot.creditsPerDay),
   enabled: bot.enabled,
@@ -60,4 +64,31 @@ export function changedFields(before: BotForm, after: BotForm): Partial<ReturnTy
   return Object.fromEntries(
     Object.entries(toFields(after)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(old[key])),
   );
+}
+
+/** The editor's schedule fields. It saves apart from the bot, with `botSchedules.set`. */
+export type ScheduleForm = Required<BotSchedule> & { on: boolean };
+
+export const scheduleFormOf = (schedule: BotView["schedule"]): ScheduleForm => ({
+  on: schedule?.nextRunAt !== undefined,
+  every: schedule?.every ?? "day",
+  time: schedule?.time ?? "09:00",
+  weekday: schedule?.weekday ?? 1,
+  timeZone: schedule?.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
+
+/** The server takes a weekday for "week" only. */
+export const toSchedule = ({ every, time, weekday, timeZone }: ScheduleForm): BotSchedule => ({
+  every,
+  time,
+  timeZone,
+  ...(every === "week" ? { weekday } : {}),
+});
+
+const scheduleArgs = (form: ScheduleForm) => ({ on: form.on, schedule: toSchedule(form) });
+
+/** What a save has to send, or null. Off keeps the times it had, as its fields are hidden. */
+export function changedSchedule(before: ScheduleForm, after: ScheduleForm) {
+  const args = scheduleArgs(after.on ? after : { ...before, on: false });
+  return JSON.stringify(args) === JSON.stringify(scheduleArgs(before)) ? null : args;
 }

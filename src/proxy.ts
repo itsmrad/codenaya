@@ -11,11 +11,23 @@ import { SIGN_IN_URL, SIGN_UP_URL } from '@/features/auth/constants';
 
 const isAdminPage = createRouteMatcher(['/admin(.*)']);
 
+/** `src/app/landing`: the prerendered home page of signed-out visitors, only ever shown at `/`. */
+const LANDING_PATH = '/landing';
+
 // Routes are protected where they read data (`auth.protect()` in pages,
 // `requireUserId()` in route handlers), not here. The URLs tell
 // `auth.protect()` where to send signed-out visitors.
 export default clerkMiddleware(
   async (auth, request) => {
+    if (request.nextUrl.pathname === LANDING_PATH) return NextResponse.redirect(new URL('/', request.url), 308);
+    // Page loads only: the router keeps what its own fetches return, and a kept landing page would outlive a sign-in.
+    const isHomeLoad = request.nextUrl.pathname === '/' && request.headers.get('accept')?.includes('text/html');
+    if (isHomeLoad && !(await auth()).userId) {
+      // Prerendered pages are cacheable by default, but who is asking decides what `/` answers.
+      return NextResponse.rewrite(new URL(LANDING_PATH, request.url), {
+        headers: { 'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate' },
+      });
+    }
     const legacyShare = /^\/s\/([^/]+)\/?$/.exec(request.nextUrl.pathname);
     if (legacyShare) return NextResponse.redirect(new URL(`/preview/${encodeURIComponent(legacyShare[1])}`, request.url), 308);
     const previewMatch = /^\/preview\/([^/]+)\/?$/.exec(request.nextUrl.pathname);

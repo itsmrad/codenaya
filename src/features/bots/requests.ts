@@ -11,37 +11,45 @@ async function failure(error: unknown) {
   const body = await error.response
     .json<{ error?: string; code?: string }>()
     .catch(() => ({ error: undefined, code: undefined }));
-  return { error: body.error ?? FALLBACK, code: body.code };
+  // A crashed or timed-out route can answer with an object here, which a row can't render.
+  return { error: typeof body.error === "string" ? body.error : FALLBACK, code: body.code };
 }
 
 export const requestError = async (error: unknown) => (await failure(error)).error;
 
-/** Codes that say the run made for this request id is over, so asking with it again can't start one. */
-const RUN_OVER = new Set(["run_ended", "dispatch_failed"]);
+const ALREADY_RAN = "Your earlier press had already started a run, and it has ended. Try again to start a new one.";
 
 /**
- * The Run button of one bot. A press has one request id; pressing again after a
- * refusal or a lost answer sends the same one, so it can't start a second run.
- * Resolves with why it didn't start, or null when it did.
+ * The Run button of one bot. A press has one request id, and it is sent again
+ * only while the run may exist unseen: after no answer, or one without a code.
+ * Every code means the run is over or none was written. Resolves with what to
+ * tell the owner, or null when a run started. `endedRunId` is the bot's last run
+ * if it was over at the press, so the route answering with it started nothing.
  */
 export function createRunPress(botId: string, newId: () => string = () => crypto.randomUUID()) {
   let requestId: string | undefined;
-  return async (): Promise<string | null> => {
+  return async (endedRunId?: string): Promise<string | null> => {
     requestId ??= newId();
     try {
-      await ky.post(`/api/bots/${botId}/run`, { json: { requestId }, timeout: TIMEOUT });
+      const { runId } = await ky
+        .post(`/api/bots/${botId}/run`, { json: { requestId }, timeout: TIMEOUT })
+        .json<{ runId: string }>();
+      requestId = undefined;
+      return runId === endedRunId ? ALREADY_RAN : null;
     } catch (error) {
       const { error: reason, code } = await failure(error);
-      if (code && RUN_OVER.has(code)) requestId = undefined;
+      if (code) requestId = undefined;
       return reason;
     }
-    requestId = undefined;
-    return null;
   };
 }
 
 export const stopBotRun = (runId: string) =>
   ky.post("/api/bots/stop", { json: { scope: "run", runId }, timeout: TIMEOUT });
+
+/** Also ends a hand-off that waits after its run completed. */
+export const stopBotChain = (runId: string) =>
+  ky.post("/api/bots/stop", { json: { scope: "chain", runId }, timeout: TIMEOUT });
 
 export const stopAllBotRuns = () => ky.post("/api/bots/stop", { json: { scope: "all" }, timeout: TIMEOUT });
 

@@ -4,22 +4,23 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { recordRunStarted } from "./activationEvents";
-import { closeRun, finishRun, runOfMessage, stoppedRunValidator, stoppedRunsValidator } from "./botRunEnd";
+import { closeRun, finishRun, refuseHandoff, runOfMessage, stoppedRunValidator, stoppedRunsValidator } from "./botRunEnd";
 import { getOwnedBot } from "./bots";
 import { creditsOfRun } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { endRun as endMessage } from "./runEndings";
-import schema, { botFieldsValidator, botRunStoppedByValidator, runModelValidator } from "./schema";
+import schema, { botFieldsValidator, botRunStoppedByValidator, botRunTriggerValidator, runModelValidator } from "./schema";
 import {
   DEDUPE_KEY_MAX_LENGTH,
+  handoffsPaused,
   MAX_BOT_DEPTH,
   MAX_PARALLEL_RUNS_PER_OWNER,
   MAX_RUNS_PER_BOT_PER_DAY,
   MAX_RUNS_PER_CHAIN,
   RUN_START_TIMEOUT_MS,
 } from "../src/features/bots/limits";
-import { BOT_REFUSALS, type BotRefusal } from "../src/features/bots/refusals";
+import { BOT_REFUSALS, HANDOFF_ENDS, type BotRefusal } from "../src/features/bots/refusals";
 
 /**
  * The bookkeeping of bot runs (ADR 0017). `admitBotRun` is the only way a run
@@ -87,11 +88,13 @@ export const admitBotRun = mutation({
     botId: v.string(),
     ownerId: v.string(),
     dedupeKey: v.string(),
-    /** The run handing work to this one. */
+    /** Unset from an app older than schedules: by hand. */
+    trigger: v.optional(botRunTriggerValidator),
+    /** The run handing work to this one; it must have asked for this bot. */
     parentRunId: v.optional(v.id("botRuns")),
   },
   returns: v.union(
-    schema.tables.botRuns.validator.pick("status", "error", "reservedCredits").extend({
+    schema.tables.botRuns.validator.pick("status", "stoppedBy", "error", "reservedCredits").extend({
       admitted: v.literal(true),
       runId: v.id("botRuns"),
       existing: v.boolean(),
@@ -104,6 +107,10 @@ export const admitBotRun = mutation({
       reason: v.union(
         v.literal("bots_off"),
         v.literal("bot_disabled"),
+        v.literal("schedule_off"),
+        v.literal("handoff_not_allowed"),
+        v.literal("handoff_paused"),
+        v.literal("newer_message"),
         v.literal("other_project"),
         v.literal("depth_limit"),
         v.literal("chain_limit"),
@@ -116,7 +123,7 @@ export const admitBotRun = mutation({
       message: v.string(),
     }),
   ),
-  handler: async (ctx, { internalKey, ownerId, dedupeKey, parentRunId, ...args }) => {
+  handler: async (ctx, { internalKey, ownerId, dedupeKey, trigger, parentRunId, ...args }) => {
     validateInternalKey(internalKey);
     const { bot } = await getOwnedBot(ctx, args.botId, ownerId);
     const botId = bot._id;
@@ -127,13 +134,15 @@ export const admitBotRun = mutation({
     // First, so a retry gets its run back whatever has changed since.
     const existing = await runOfKey(ctx, botId, dedupeKey);
     if (existing) {
-      const { _id: runId, status, error, reservedCredits } = existing;
+      const { _id: runId, status, stoppedBy, error, reservedCredits } = existing;
       const opened = await openedRun(ctx, existing);
-      return { admitted: true as const, runId, existing: true, status, error, reservedCredits, opened, model: bot.model };
+      return { admitted: true as const, runId, existing: true, status, stoppedBy, error, reservedCredits, opened, model: bot.model };
     }
 
     if (!botsEnabled()) return refuse("bots_off");
     if (!bot.enabled) return refuse("bot_disabled");
+    // It may have been switched off since the tick claimed this due time.
+    if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 
     const parent = parentRunId && (await getOwnedRun(ctx, parentRunId, ownerId));
     const depth = parent ? parent.depth + 1 : 0;
@@ -143,6 +152,13 @@ export const admitBotRun = mutation({
       if (chain.some((run) => run.status === "stopped")) return refuse("chain_stopped");
       if (depth > MAX_BOT_DEPTH) return refuse("depth_limit");
       if (chain.length >= MAX_RUNS_PER_CHAIN) return refuse("chain_limit");
+      // A stop or the timeout may have ended the hand-off, and its owner may have withdrawn the
+      // permission. A parent that is still running is refused below: it keeps the project busy.
+      const from = await ctx.db.get("bots", parent.botId);
+      if (parent.handoff?.status !== "waiting" || parent.handoff.botId !== botId || !from?.handoffBotIds?.includes(botId)) {
+        return refuse("handoff_not_allowed");
+      }
+      if (handoffsPaused(bot)) return refuse("handoff_paused");
     }
 
     if ((await runningOfOwner(ctx, ownerId)).length >= MAX_PARALLEL_RUNS_PER_OWNER) {
@@ -156,6 +172,7 @@ export const admitBotRun = mutation({
     if (processing || (await runningInProject(ctx, bot.projectId)).length > 0) {
       return refuse("project_busy");
     }
+    if (parent && (await userWroteSince(ctx, parent))) return refuse("newer_message");
 
     // Only runs that started count. Nothing is missed: this bot has no run in
     // progress (checked above), and one that ended can't start any more.
@@ -179,11 +196,13 @@ export const admitBotRun = mutation({
       projectId: bot.projectId,
       ownerId,
       dedupeKey,
+      trigger: trigger ?? "manual",
       ...(parent ? { parentRunId: parent._id, rootRunId: parent.rootRunId ?? parent._id } : {}),
       depth,
       status: "running",
       reservedCredits: bot.creditsPerRun,
     });
+    if (parent?.handoff) await ctx.db.patch("botRuns", parent._id, { handoff: { ...parent.handoff, status: "started", runId } });
     // A starter that dies before the run has a message would block the project for good.
     await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botRuns.closeUnstarted, { runId });
     return {
@@ -278,6 +297,23 @@ async function getOwnedRun(ctx: MutationCtx, runId: string, ownerId: string) {
   return run;
 }
 
+/**
+ * Whether the user has sent a chat message in the project since `run` was
+ * admitted. A hand-off waits minutes at most, and until a chat message turns up
+ * only bot runs have added rows, one at a time, so this reads few.
+ */
+async function userWroteSince(ctx: MutationCtx, run: Doc<"botRuns">) {
+  // A user's message has no status, and neither has a bot run's request.
+  const requests = ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) =>
+      q.eq("projectId", run.projectId).eq("status", undefined).gt("_creationTime", run._creationTime));
+  for await (const { conversationId } of requests) {
+    if (!(await ctx.db.get("conversations", conversationId))?.botId) return true;
+  }
+  return false;
+}
+
 /** Every run in `run`'s chain, the first one included. */
 async function chainOf(ctx: MutationCtx, run: Doc<"botRuns">) {
   const rootId = run.rootRunId ?? run._id;
@@ -305,6 +341,7 @@ export const runningInProject = (ctx: QueryCtx | MutationCtx, projectId: Id<"pro
 
 /**
  * Stops the runs that are still going, cancels their messages and returns them.
+ * A run that is over but whose hand-off still waits starts no other.
  * The caller then tells Inngest (`cancelStoppedRuns`); without that the run
  * still ends at its next model call.
  */
@@ -315,6 +352,7 @@ async function stopRuns(
 ) {
   const stopped: (typeof stoppedRunValidator.type)[] = [];
   for (const run of runs) {
+    if (run.status !== "running") await refuseHandoff(ctx, run, HANDOFF_ENDS.stopped);
     if (!(await closeRun(ctx, run, { status: "stopped", stoppedBy }))) continue;
     const message = run.messageId && (await ctx.db.get("messages", run.messageId));
     if (message?.status === "processing") await endMessage(ctx, message, "cancelled");
@@ -330,8 +368,14 @@ export const stopProjectBotRuns = async (ctx: MutationCtx, projectId: Id<"projec
 export const stopRunsOfBot = async (ctx: MutationCtx, bot: Doc<"bots">) =>
   stopRuns(ctx, (await runningInProject(ctx, bot.projectId)).filter((run) => run.botId === bot._id));
 
-export const stopOwnerBotRuns = async (ctx: MutationCtx, ownerId: string) =>
-  stopRuns(ctx, await runningOfOwner(ctx, ownerId));
+export async function stopOwnerBotRuns(ctx: MutationCtx, ownerId: string) {
+  // Few: a hand-off waits while its run goes on and at most RUN_START_TIMEOUT_MS after it.
+  const waiting = await ctx.db
+    .query("botRuns")
+    .withIndex("by_ownerId_and_handoff_status", (q) => q.eq("ownerId", ownerId).eq("handoff.status", "waiting"))
+    .collect();
+  return await stopRuns(ctx, [...(await runningOfOwner(ctx, ownerId)), ...waiting.filter((run) => run.status !== "running")]);
+}
 
 /** Ends one run from the server; see `finishRun`. */
 export const endRun = mutation({
@@ -378,7 +422,7 @@ export const stopRun = mutation({
   },
 });
 
-/** Stops every run in the chain `runId` belongs to. */
+/** Stops every run in the chain `runId` belongs to, and a hand-off waiting between two of them. */
 export const stopChain = mutation({
   args: { internalKey: v.string(), ownerId: v.string(), runId: v.string() },
   returns: stoppedRunsValidator,
@@ -388,7 +432,7 @@ export const stopChain = mutation({
   },
 });
 
-/** Stops all of the owner's bot runs, in every project. */
+/** Stops all of the owner's bot runs and waiting hand-offs, in every project. */
 export const stopAll = mutation({
   args: { internalKey: v.string(), ownerId: v.string() },
   returns: stoppedRunsValidator,

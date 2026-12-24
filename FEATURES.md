@@ -30,7 +30,8 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 **F1. Sign in / sign out**: Works
 - Steps: signed-out `/` → landing page → Log in / Sign up (Clerk `<SignIn/>`, `<SignUp/>`) →
   land on the dashboard (or on `redirect_url`). Sign out from the user menu.
-- Code: `src/app/page.tsx`, `src/app/(auth)/*`, `src/components/landing/*`,
+- Code: `src/app/page.tsx`, `src/app/landing/page.tsx` (what `src/proxy.ts` serves at `/` when signed
+  out), `src/app/(auth)/*`, `src/components/landing/*`,
   `src/components/user-menu.tsx`, `features/auth/*` (`ConvexAuthBoundary`,
   `useEnsureCurrentUser` → `users.ensureCurrent`), `convex/auth.ts` (`verifyAuth`),
   `convex/http.ts` (`/clerk-users-webhook`).
@@ -38,7 +39,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 
 **F2. Projects dashboard and command palette**: Works
 - Steps: signed-in `/` → "What will you build?" composer → projects grid (search, sort by
-  Last edited / Newest / Name) → starter templates → trending showcase rail. Cmd+K opens the
+  Last edited / Newest / Name); Templates and Community are tabs (`/?tab=`). Cmd+K opens the
   project palette, Cmd+I opens GitHub import, Cmd+J opens New project.
 - Code: `projects-view.tsx` (shortcuts), `prompt-composer.tsx`, `projects-grid.tsx`,
   `project-card.tsx`, `projects-command-dialog.tsx`, `showcase/components/community-rail.tsx`;
@@ -319,7 +320,7 @@ Open bugs only. Gaps found in code without an issue are listed on the flow itsel
 - E2E: `shortcuts-dialog.spec.ts`, `docs-help.spec.ts`.
 
 **F27. First-run checklist**: Works
-- Steps: dashboard "Get started with Codenaya" card with five steps (create an app, open the
+- Steps: from the first project on, a dashboard "Get started" line that opens to five steps (create an app, open the
   preview, connect GitHub, add an AI key or a skill, publish or export) → hides when done or
   dismissed.
 - Code: `first-run-checklist.tsx`, `utils/first-run.ts`.

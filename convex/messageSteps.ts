@@ -1,10 +1,13 @@
 import type { Infer } from "convex/values";
+import { STALLED_RUN_MS, lastRunActivity, turnHeartbeat } from "../src/features/conversations/agent-steps";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { messageStepValidator } from "./schema";
 
-// Keeps each agent's step trail and document bounded on long runs.
-export const MAX_MESSAGE_STEPS = 100;
+// Keeps each agent's step trail and document bounded on long runs. A run's diff
+// reads the files it wrote from here, so a turn's own words, a step of their
+// own, must not push older tool steps out: 100, and one for each of 40 turns.
+export const MAX_MESSAGE_STEPS = 140;
 type MessageStep = Infer<typeof messageStepValidator>;
 
 /**
@@ -25,6 +28,53 @@ export const readLiveText = (ctx: QueryCtx, messageId: Id<"messages">) =>
     .query("runText")
     .withIndex("by_messageId", (q) => q.eq("messageId", messageId))
     .unique();
+
+/** Puts the text of a new turn or attempt in place of `row`. A new row, so its creation time is when that began. */
+export async function replaceLiveText(
+  ctx: MutationCtx,
+  { _id: messageId, projectId }: Doc<"messages">,
+  row: Doc<"runText"> | null,
+  text: Pick<Doc<"runText">, "turn" | "attempt" | "start" | "text">,
+) {
+  if (row) await ctx.db.delete("runText", row._id);
+  await ctx.db.insert("runText", { messageId, projectId, ...text, updatedAt: Date.now() });
+}
+
+/**
+ * Moves the live text on to the turn after `turn`, whose text the caller records
+ * as a step. A late write of that turn is then refused, and a repeated or late
+ * record leaves the next turn's text alone. Attempts count from 0, so any
+ * attempt of the next turn is newer than this row.
+ */
+export async function endLiveTurn(ctx: MutationCtx, message: Doc<"messages">, turn: number) {
+  const row = await readLiveText(ctx, message._id);
+  if (row && row.turn > turn) return;
+  await replaceLiveText(ctx, message, row, { turn: turn + 1, attempt: -1, start: 0, text: "" });
+}
+
+/** Adds steps to a running reply's live row, which also shows the run is alive. */
+export async function recordProgress(ctx: MutationCtx, message: Doc<"messages">, incoming: MessageStep[]) {
+  const { live, steps } = await readRun(ctx, message);
+  const now = Date.now();
+  const progress = {
+    steps: mergeMessageSteps(steps ?? [], incoming),
+    heartbeatAt: now,
+  };
+  if (live) {
+    await ctx.db.patch("runLive", live._id, progress);
+  } else {
+    await ctx.db.insert("runLive", { messageId: message._id, projectId: message.projectId, ...progress });
+  }
+  // For clients from before `runLive` (open tabs, installed phone apps): they
+  // read only the message, and would call a long run stalled and let a send
+  // cancel it. Remove once they are gone.
+  const saved = message.steps ?? [];
+  if (now - lastRunActivity(message._creationTime, saved) > STALLED_RUN_MS / 3) {
+    await ctx.db.patch("messages", message._id, {
+      steps: mergeMessageSteps(saved, [turnHeartbeat(now)]),
+    });
+  }
+}
 
 /** Merge by tool call id, preserving omitted fields and the original start. */
 export function mergeMessageSteps(existing: MessageStep[], incoming: MessageStep[]): MessageStep[] {

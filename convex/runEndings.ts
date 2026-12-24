@@ -1,27 +1,36 @@
-import { type AgentStep, clampStepText, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
+import { type AgentStep, PARTIAL_STEP, clampStepText, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
+import { settleOpenCalls } from "./credits";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
+
+/**
+ * Longest reply `partialTextStep` cleans. Unclosed markup repeated by a looping
+ * model takes the cleaner quadratic time: 0.1 s at this length, 0.4 s at twice
+ * it, and a mutation may use 1 s.
+ */
+const MAX_CLEANED = 32_000;
 
 /**
  * The step that keeps the text a run left unfinished, or none when the ended
  * reply already shows it. A run that answered can still end as an error
- * (stuck, build not verified): then the text is its content.
+ * (stuck, build not verified): then the text is its content. A turn recorded
+ * with its tool calls left no text here (`endLiveTurn`).
  */
-function partialTextStep(text: Doc<"runText">, steps: AgentStep[], content: string): AgentStep[] {
-  // A turn with tool calls is recorded once it is over, its text under the first
-  // call's id. A call from before this text began belongs to an earlier turn.
-  const recorded = steps.some(
-    (step) => step.startedAt >= text._creationTime && steps.some(({ id }) => id === `thinking-${step.id}`),
-  );
-  if (recorded || sanitizeAgentText(content).includes(text.text.trim())) return [];
+function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
+  const shown = text.text.trim();
+  if (content.includes(shown)) return [];
+  // shortcut: a longer reply that holds markup shows this text twice, clean only the part around it if that is ever seen.
+  if (content.length <= MAX_CLEANED && sanitizeAgentText(content).includes(shown)) return [];
   return [{
-    id: `partial-${text.turn}`,
+    id: `${PARTIAL_STEP}${text.turn}`,
     kind: "thinking",
-    text: clampStepText(text.text),
+    words: true,
+    // Only the end of a long text is stored, and it says so.
+    text: clampStepText(text.start > 0 ? `…${text.text}` : text.text),
     status: "done",
     startedAt: text._creationTime,
   }];
@@ -33,7 +42,7 @@ function partialTextStep(text: Doc<"runText">, steps: AgentStep[], content: stri
  * the message with those still open closed, and stores the final status with
  * whatever `fields` the ending writes. Text a stopped or failed run left
  * unfinished becomes a step, never content, so it stays out of the next prompt.
- * A bot's run ends with its reply (ADR 0017).
+ * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * The first ending stands: callers skip a reply that is no longer processing.
  */
 export async function endRun(
@@ -47,9 +56,11 @@ export async function endRun(
   // Before the patch: it only counts a reply that is still processing.
   await recordRunFinished(ctx, message, outcome, { byBot: botRun !== null });
   if (botRun) await endBotRun(ctx, botRun, outcome);
+  // Before the live text goes: it says how much a stopped call had written.
+  await settleOpenCalls(ctx, message._id, outcome === "cancelled");
   const { live, steps } = await readRun(ctx, message);
   const text = await readLiveText(ctx, message._id);
-  const partial = text && outcome !== "ok" ? partialTextStep(text, steps ?? [], fields.content ?? "") : [];
+  const partial = text && outcome !== "ok" ? partialTextStep(text, fields.content ?? "") : [];
   await ctx.db.patch("messages", message._id, {
     ...fields,
     status: outcome === "cancelled" ? "cancelled" : "completed",

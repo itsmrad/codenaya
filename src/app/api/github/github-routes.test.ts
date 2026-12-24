@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   createProject: vi.fn(),
   query: vi.fn(),
   inngestSend: vi.fn(),
+  after: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -19,6 +20,10 @@ vi.mock("@/lib/convex-client", () => ({
 }));
 vi.mock("@/inngest/client", () => ({
   inngest: { send: mocks.inngestSend },
+}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: mocks.after,
 }));
 
 import { POST as importPOST } from "./import/route";
@@ -45,6 +50,9 @@ const CREATED = { projectId: "p1", dispatchCheckId: "check_1" };
 
 const cancelledChecks = () =>
   mocks.createProject.mock.calls.flatMap(([, args]) => args.dispatchCheckId ?? []);
+
+/** Runs what the route left for after the response. */
+const finishAfterResponse = () => Promise.all(mocks.after.mock.calls.map(([task]) => task()));
 
 const LINKED = {
   repo: "octocat/widgets",
@@ -355,22 +363,27 @@ describe("POST /api/github/import when Inngest accepts the event but the reply i
     });
 
     const res = await importRepo();
+    await finishAfterResponse();
 
     expect(res.status).toBe(502);
     await expect(res.json()).resolves.toMatchObject({
       code: "dispatch_failed",
       projectId: "p1",
     });
+    // The check is all that ends this project if Inngest never got the event.
+    expect(cancelledChecks()).toEqual([]);
   });
 
   it("cancels the stuck-import check only once the import is known to have started", async () => {
     await importRepo();
+    await finishAfterResponse();
     expect(cancelledChecks()).toEqual([]);
 
     mocks.createProject.mockImplementation(async (_fn, args) =>
       args.name ? CREATED : { started: true },
     );
     await importRepo();
+    await finishAfterResponse();
     expect(cancelledChecks()).toEqual(["check_1"]);
   });
 
@@ -378,7 +391,32 @@ describe("POST /api/github/import when Inngest accepts the event but the reply i
     mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
 
     expect((await importRepo()).status).toBe(200);
+    await finishAfterResponse();
     expect(cancelledChecks()).toEqual(["check_1"]);
+  });
+
+  it.each([
+    ["Inngest accepted the event", () => mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] })],
+    ["the job already started", () => mocks.inngestSend.mockRejectedValue(new Error("reply lost"))],
+  ])("answers without waiting for a hanging cancel when %s", async (_case, arrange) => {
+    arrange();
+    mocks.createProject.mockImplementation(async (_fn, args) => {
+      if (args.name) return CREATED;
+      return args.dispatchCheckId ? new Promise(() => {}) : { started: true };
+    });
+
+    const res = await importRepo();
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ success: true, projectId: "p1" });
+  }, 1_000);
+
+  it("gives the job the check's id, so the job can cancel it", async () => {
+    mocks.inngestSend.mockResolvedValue({ ids: ["evt_1"] });
+
+    await importRepo();
+
+    expect(mocks.inngestSend.mock.calls[0][0].data).toMatchObject({ dispatchCheckId: "check_1" });
   });
 
   it("still succeeds when the accepted import's check cannot be cancelled", async () => {
@@ -389,6 +427,7 @@ describe("POST /api/github/import when Inngest accepts the event but the reply i
     });
 
     const res = await importRepo();
+    await finishAfterResponse();
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ success: true, projectId: "p1" });

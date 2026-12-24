@@ -5,11 +5,12 @@ import { query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { botsEnabled } from "./botRuns";
 import schema from "./schema";
+import { BOT_MARKS } from "../src/components/glyph/glyphs";
 import { MAX_BOTS_PER_PROJECT, MAX_PARALLEL_RUNS_PER_OWNER } from "../src/features/bots/limits";
 
 /**
  * What the bots page reads (ADR 0017). Read only, the signed-in user's own rows
- * only, and nothing at all while bots are switched off.
+ * only. Switching bots off hides none of them: the owner can still stop, edit and delete.
  */
 
 /** As many projects as the dashboard lists. */
@@ -22,11 +23,20 @@ const RUN_STATUSES = ["running", "completed", "failed", "stopped"] as const;
 
 const statusValidator = schema.tables.botRuns.validator.fields.status;
 
-/** Whether the deployment has bots switched on: the entry point and the page wait for a yes. */
-export const enabled = query({
+/** What the menu link and the page wait for: null is no page. Asked on every page, so one row at most. */
+export const pageState = query({
   args: {},
-  returns: v.boolean(),
-  handler: async (ctx) => botsEnabled() && (await ctx.auth.getUserIdentity()) !== null,
+  returns: v.union(v.null(), v.literal("on"), v.literal("off")),
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    if (botsEnabled()) return "on";
+    const own = await ctx.db
+      .query("bots")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", identity.subject))
+      .first();
+    return own ? "off" : null;
+  },
 });
 
 /** A bot's newest run. A run that never started has no `startedAt`, so it sits apart in the index. */
@@ -44,13 +54,13 @@ async function lastRunOf(ctx: QueryCtx, botId: Id<"bots">) {
     started && unstarted
       ? started._creationTime > unstarted._creationTime ? started : unstarted
       : (started ?? unstarted);
-  return run ? { status: run.status, at: run.startedAt ?? run._creationTime } : null;
+  return run ? { runId: run._id, status: run.status, at: run.startedAt ?? run._creationTime } : null;
 }
 
 const botViewValidator = schema.tables.bots.validator.extend({
   _id: v.id("bots"),
   _creationTime: v.number(),
-  lastRun: v.union(v.null(), v.object({ status: statusValidator, at: v.number() })),
+  lastRun: v.union(v.null(), v.object({ runId: v.id("botRuns"), status: statusValidator, at: v.number() })),
 });
 
 /** The user's projects, newest first, and the bots in them. */
@@ -63,8 +73,6 @@ export const list = query({
   }),
   handler: async (ctx) => {
     const { subject } = await verifyAuth(ctx);
-    if (!botsEnabled()) return { projects: [], bots: [], truncated: false };
-
     const projects = (
       await ctx.db
         .query("projects")
@@ -103,7 +111,7 @@ export const runs = query({
   returns: v.object({
     runs: v.array(
       schema.tables.botRuns.validator
-        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt")
+        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt", "trigger", "handoff")
         .extend({
           _id: v.id("botRuns"),
           _creationTime: v.number(),
@@ -111,14 +119,14 @@ export const runs = query({
           projectName: v.union(v.null(), v.string()),
           /** Absent once the bot is deleted. */
           mark: v.optional(v.string()),
+          /** The name of the bot that handed this run its work. */
+          sentBy: v.optional(v.string()),
         }),
     ),
     olderThan: v.union(v.null(), v.number()),
   }),
   handler: async (ctx, { before = Number.MAX_SAFE_INTEGER }) => {
     const { subject } = await verifyAuth(ctx);
-    if (!botsEnabled()) return { runs: [], olderThan: null };
-
     const perStatus = await Promise.all(
       RUN_STATUSES.map((status) =>
         ctx.db
@@ -141,18 +149,28 @@ export const runs = query({
         const mine = project?.ownerId === subject && project.deletingAt === undefined;
         projects.set(projectId, mine ? project.name : null);
       }
-      if (!marks.has(botId)) marks.set(botId, (await ctx.db.get("bots", botId))?.mark);
+      if (!marks.has(botId)) {
+        const bot = await ctx.db.get("bots", botId);
+        // A bot saved without a mark wears the first one; only a deleted bot has none.
+        marks.set(botId, bot ? (bot.mark ?? BOT_MARKS[0]) : undefined);
+      }
     }
 
     return {
-      runs: page.map((run) => {
-        const { _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt } = run;
-        return {
-          _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt,
-          projectName: projects.get(projectId) ?? null,
-          mark: marks.get(run.botId),
-        };
-      }),
+      runs: await Promise.all(
+        page.map(async (run) => {
+          const { _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger } = run;
+          // Admission only chains runs of one owner and project.
+          const sender = run.parentRunId && (await ctx.db.get("botRuns", run.parentRunId));
+          return {
+            _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger,
+            handoff: run.handoff,
+            sentBy: sender?.botName,
+            projectName: projects.get(projectId) ?? null,
+            mark: marks.get(run.botId),
+          };
+        }),
+      ),
       olderThan: rows.length > RUNS_PAGE_SIZE ? page[page.length - 1]._creationTime : null,
     };
   },
@@ -164,7 +182,6 @@ export const runningCount = query({
   returns: v.number(),
   handler: async (ctx) => {
     const { subject } = await verifyAuth(ctx);
-    if (!botsEnabled()) return 0;
     // Admission never lets an owner have more.
     const running = await ctx.db
       .query("botRuns")

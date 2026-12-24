@@ -2,6 +2,8 @@ import { serve } from "inngest/next";
 
 import { inngest } from "@/inngest/client";
 import { swarmWorker } from "@/features/conversations/inngest/swarm-worker";
+import { startDueBots } from "@/features/bots/inngest/start-due-bots";
+import { generateTitle } from "@/features/conversations/inngest/generate-title";
 import { processMessage } from "@/features/conversations/inngest/process-message";
 import { stopRepairSandboxes } from "@/features/conversations/inngest/stop-repair-sandboxes";
 import { importGithubRepo } from "@/features/projects/inngest/import-github-repo";
@@ -17,6 +19,7 @@ export const { GET, POST, PUT } = serve({
   client: inngest,
   functions: [
     processMessage,
+    generateTitle,
     stopRepairSandboxes,
     swarmWorker,
     importGithubRepo,
@@ -26,5 +29,6 @@ export const { GET, POST, PUT } = serve({
     sweepRevokedRuntimes,
     buildSandboxTemplate,
     rewrapEnvKeys,
+    startDueBots,
   ],
 });

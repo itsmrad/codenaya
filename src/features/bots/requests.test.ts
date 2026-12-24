@@ -6,8 +6,11 @@ import { createRunPress, stopAllBotRuns, stopBotRun } from "./requests";
 const post = vi.hoisted(() => vi.fn());
 vi.mock("ky", async (original) => ({ ...(await original<typeof import("ky")>()), default: { post } }));
 
+/** What `ky.post(...)` hands back: the body is read with `.json()`. */
+const answered = (runId: string) => ({ json: async () => ({ runId }) });
+const failed = (error: Error) => ({ json: () => Promise.reject(error) });
 const refusal = (body: { error: string; code?: string }, status = 409) =>
-  new HTTPError(Response.json(body, { status }), new Request("http://app/api"), {} as never);
+  failed(new HTTPError(Response.json(body, { status }), new Request("http://app/api"), {} as never));
 
 const sentIds = () => post.mock.calls.map((call) => call[1].json.requestId);
 let ids = 0;
@@ -18,30 +21,52 @@ beforeEach(() => {
   post.mockReset();
 });
 
-test("a refused start says why, and trying again sends the same request id", async () => {
+test("with no coded answer the run may exist, so trying again sends the same request id", async () => {
   const run = press();
-  post.mockRejectedValueOnce(refusal({ error: "This project already has a run in progress.", code: "project_busy" }));
-  expect(await run()).toBe("This project already has a run in progress.");
+  post.mockReturnValueOnce(failed(new TypeError("offline")));
+  expect(await run()).toBe("Something went wrong. Please try again.");
   expect(post).toHaveBeenLastCalledWith("/api/bots/bot1/run", expect.anything());
 
-  post.mockRejectedValueOnce(new TypeError("offline")); // no answer: the run may exist
-  expect(await run()).toBe("Something went wrong. Please try again.");
-  post.mockResolvedValueOnce({});
+  post.mockReturnValueOnce(refusal({ error: "Too many requests." }, 429));
+  expect(await run()).toBe("Too many requests.");
+  post.mockReturnValueOnce(answered("run1"));
   expect(await run()).toBeNull();
   expect(sentIds()).toEqual(["id1", "id1", "id1"]);
 
-  post.mockResolvedValueOnce({});
+  post.mockReturnValueOnce(answered("run2"));
   await run(); // a new press is a new run
   expect(sentIds().at(-1)).toBe("id2");
 });
 
-test.each(["run_ended", "dispatch_failed"])("after %s the next press asks for a new run", async (code) => {
+// A code means the run is over, or none was written.
+test.each(["project_busy", "run_ended", "dispatch_failed", "bot_key_invalid"])(
+  "after %s the next press asks for a new run",
+  async (code) => {
+    const run = press();
+    post.mockReturnValueOnce(refusal({ error: "No", code }));
+    post.mockReturnValueOnce(answered("run1"));
+    expect(await run()).toBe("No");
+    await run();
+    expect(sentIds()).toEqual(["id1", "id2"]);
+  },
+);
+
+test("a retry answered with a run that had already ended says so", async () => {
   const run = press();
-  post.mockRejectedValueOnce(refusal({ error: "No", code }));
-  post.mockResolvedValueOnce({});
-  await run();
-  await run();
-  expect(sentIds()).toEqual(["id1", "id2"]);
+  post.mockReturnValueOnce(failed(new TypeError("offline")));
+  await run("run0");
+  post.mockReturnValueOnce(answered("run1")); // the lost press's run, over by now
+  expect(await run("run1")).toBe(
+    "Your earlier press had already started a run, and it has ended. Try again to start a new one.",
+  );
+  post.mockReturnValueOnce(answered("run2"));
+  expect(await run("run1")).toBeNull();
+  expect(sentIds()).toEqual(["id1", "id1", "id2"]);
+});
+
+test("an error that isn't text is not shown as one", async () => {
+  post.mockReturnValueOnce(refusal({ error: { code: "504" } } as never, 504));
+  expect(await press()()).toBe("Something went wrong. Please try again.");
 });
 
 test("stops go to the stop route", async () => {

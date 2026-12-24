@@ -1,9 +1,13 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { botRunStoppedByValidator } from "./schema";
-import { FAILURES_TO_DISABLE, RUN_ERROR_MAX_LENGTH } from "../src/features/bots/limits";
+import {
+  FAILURES_TO_DISABLE, MISSES_TO_STOP_SCHEDULE, RUN_ERROR_MAX_LENGTH, RUN_START_TIMEOUT_MS,
+} from "../src/features/bots/limits";
+import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 
 /** How a bot run ends (ADR 0017): on its own, or with its message. */
 
@@ -17,17 +21,32 @@ export type RunEnd =
 export const stoppedRunValidator = v.object({ runId: v.id("botRuns"), messageId: v.optional(v.id("messages")) });
 export const stoppedRunsValidator = v.array(stoppedRunValidator);
 
-/** The one place a run leaves "running". False when it had already ended: the first end wins. */
+/** Ends the run's hand-off if it is still waiting, so nothing starts from it any more. */
+export async function refuseHandoff(ctx: MutationCtx, { _id, handoff }: Doc<"botRuns">, reason: string) {
+  if (handoff?.status !== "waiting") return;
+  await ctx.db.patch("botRuns", _id, {
+    handoff: { ...handoff, status: "refused", reason: reason.slice(0, RUN_ERROR_MAX_LENGTH) },
+  });
+}
+
+/**
+ * The one place a run leaves "running". False when it had already ended: the first end wins.
+ * Only a completed run hands work on, and only for as long as a start may take.
+ */
 export async function closeRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd) {
   if (run.status !== "running") return false;
   await ctx.db.patch("botRuns", run._id, { ...end, endedAt: Date.now() });
+  if (end.status !== "completed") await refuseHandoff(ctx, run, HANDOFF_ENDS.incomplete);
+  else if (run.handoff) await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botHandoffs.expire, { runId: run._id });
   return true;
 }
 
 /**
  * Ends one run, read in the same transaction. Returns whether this call ended
  * it. Failures in a row switch the bot off; a run that was stopped or never
- * started counts neither way.
+ * started counts neither way. A bot's schedule is stricter, because nobody
+ * watches it: any of its runs that didn't complete counts, unless its owner stopped it.
+ * Runs handed over by another bot are counted like that too, on their own.
  */
 export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunEnd): Promise<boolean> {
   const ended = await closeRun(
@@ -35,15 +54,34 @@ export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunE
     run,
     end.status === "failed" ? { ...end, error: end.error.slice(0, RUN_ERROR_MAX_LENGTH) } : end,
   );
-  if (!ended || end.status === "stopped" || run.startedAt === undefined) return ended;
+  if (!ended) return false;
   const bot = await ctx.db.get("bots", run.botId);
   if (!bot) return true;
 
-  const consecutiveFailures = end.status === "failed" ? bot.consecutiveFailures + 1 : 0;
-  await ctx.db.patch("bots", bot._id, {
-    consecutiveFailures,
-    ...(consecutiveFailures >= FAILURES_TO_DISABLE ? { enabled: false } : {}),
-  });
+  const started = run.startedAt !== undefined;
+  if (started && end.status !== "stopped") {
+    const consecutiveFailures = end.status === "failed" ? bot.consecutiveFailures + 1 : 0;
+    await ctx.db.patch("bots", bot._id, {
+      consecutiveFailures,
+      ...(consecutiveFailures >= FAILURES_TO_DISABLE ? { enabled: false } : {}),
+    });
+  }
+
+  const { schedule } = bot;
+  const completed = started && end.status === "completed";
+  const stoppedByOwner = end.status === "stopped" && end.stoppedBy !== "limit";
+  if (run.trigger === "schedule" && schedule?.nextRunAt !== undefined && !stoppedByOwner) {
+    const misses = completed ? 0 : schedule.misses + 1;
+    await ctx.db.patch("bots", bot._id, {
+      schedule: misses < MISSES_TO_STOP_SCHEDULE
+        ? { ...schedule, misses }
+        : { ...schedule, misses, nextRunAt: undefined, offReason: `${misses} scheduled runs in a row didn't finish.` },
+    });
+  }
+  // A completed scheduled run says nothing here: it would hide that the handed-over ones never finish.
+  if (completed ? run.trigger !== "schedule" : run.trigger === "handoff" && !stoppedByOwner) {
+    await ctx.db.patch("bots", bot._id, { handoffMisses: completed ? undefined : (bot.handoffMisses ?? 0) + 1 });
+  }
   return true;
 }
 

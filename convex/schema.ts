@@ -26,6 +26,9 @@ export const messageStepValidator = v.object({
   endedAt: v.optional(v.number()),
   // Known-error recipes matched in the tool's error output (#334).
   recipeIds: v.optional(v.array(v.string())),
+  // A "thinking" step that holds the agent's own words to the user, not its
+  // reasoning. Absent on steps recorded before the two were told apart.
+  words: v.optional(v.literal(true)),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
@@ -203,6 +206,26 @@ export const billingResourceIdsValidator = v.object({
 /** Who pays for a run (ADR 0011). Only "platform" runs cost credits. */
 export const runSourceValidator = v.union(v.literal("platform"), v.literal("promo"), v.literal("byok"));
 
+/** What is known about a model call before its answer, at the route's price. */
+export const openModelCallValidator = v.object({
+  source: runSourceValidator,
+  // The model that runs, when it differs from the one the message or task names.
+  modelId: v.optional(v.string()),
+  model: v.optional(v.string()),
+  inputTokens: v.number(),
+  cacheReadTokens: v.number(),
+  inputUsd: v.number(),
+  outputUsdPerMTok: v.number(),
+  // The run's totals before this call: the ledger can already hold the call itself.
+  before: v.object({
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    cacheReadTokens: v.number(),
+    cacheWriteTokens: v.number(),
+    costUsd: v.number(),
+  }),
+});
+
 /** Workspace layouts (#524); "board" is the agent board (#525), shown only while swarm is on. */
 export const workspaceModeValidator = v.union(v.literal("ide"), v.literal("chat"), v.literal("board"));
 
@@ -345,10 +368,23 @@ export const botFieldsValidator = v.object({
   toolNames: v.array(v.string()),
   skillKeys: v.array(v.string()),
   connectionIds: v.array(v.id("projectConnections")),
+  /** The bots of the same project it may hand work to; unset means none. */
+  handoffBotIds: v.optional(v.array(v.id("bots"))),
   creditsPerRun: v.number(),
   creditsPerDay: v.number(),
   enabled: v.boolean(),
 });
+
+/** When a bot starts by itself, as its owner sets it; rules in src/features/bots/schedule.ts. */
+export const botScheduleValidator = v.object({
+  every: v.union(v.literal("hour"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
+  time: v.string(),
+  weekday: v.optional(v.number()),
+  timeZone: v.string(),
+});
+
+/** What started a bot run. */
+export const botRunTriggerValidator = v.union(v.literal("manual"), v.literal("schedule"), v.literal("handoff"));
 
 /** Who stopped a bot run: its owner, a message sent in the project, or a limit. */
 export const botRunStoppedByValidator = v.union(
@@ -356,6 +392,19 @@ export const botRunStoppedByValidator = v.union(
   v.literal("user_message"),
   v.literal("limit"),
 );
+
+/** Work a bot run asked to hand to another bot. "waiting" until that bot's run is admitted or the hand-off is over. */
+export const botHandoffValidator = v.object({
+  botId: v.id("bots"),
+  botName: v.string(),
+  // The first bot's words: data for the next one, never its owner's request.
+  brief: v.string(),
+  status: v.union(v.literal("waiting"), v.literal("started"), v.literal("refused")),
+  // The run it started.
+  runId: v.optional(v.id("botRuns")),
+  // Why it started nothing, for the owner to read.
+  reason: v.optional(v.string()),
+});
 
 /** A sealed API key as `sealProviderKey` returns it: one bundle, always written together. */
 export const sealedKeyFields = {
@@ -664,6 +713,28 @@ export default defineSchema({
     .index("by_messageId", ["messageId"])
     .index("by_projectId", ["projectId"]),
 
+  /**
+   * The model call a platform or promo run has started and not recorded yet: one
+   * row per run, one per swarm worker. What `endRun` charges when a Stop lands on it.
+   */
+  openModelCalls: defineTable(openModelCallValidator.extend({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    agentTaskId: v.optional(v.id("agentTasks")),
+    startedAt: v.number(),
+  }))
+    .index("by_messageId_and_agentTaskId", ["messageId", "agentTaskId"])
+    .index("by_projectId", ["projectId"]),
+
+  /**
+   * One row per open request of the model relay (`modelRelay.ts`), which caps them.
+   * A relay that died leaves its row, which stops counting once it expires.
+   */
+  relaySlots: defineTable({
+    messageId: v.id("messages"),
+    expiresAt: v.number(),
+  }).index("by_expiresAt", ["expiresAt"]),
+
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
     // Lets a completed worker replay its result without permitting a fresh execution.
@@ -697,9 +768,25 @@ export default defineSchema({
     ownerId: v.string(),
     // Back to 0 after a completed run, and when the owner switches the bot on again.
     consecutiveFailures: v.number(),
+    // Runs in a row that another bot handed over and that didn't complete; enough of
+    // them pause hand-offs to this bot (`handoffsPaused`). Unset counts as 0.
+    handoffMisses: v.optional(v.number()),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
-  })).index("by_projectId", ["projectId"]),
+    schedule: v.optional(botScheduleValidator.extend({
+      // The next due time. Unset means the schedule is off.
+      nextRunAt: v.optional(v.number()),
+      // Scheduled runs in a row that didn't complete.
+      misses: v.number(),
+      // Why it switched itself off; unset when the owner did.
+      offReason: v.optional(v.string()),
+      // The last due time that started nothing, and why. Only the last one is kept.
+      lastSkip: v.optional(v.object({ at: v.number(), reason: v.string() })),
+    })),
+  }))
+    .index("by_projectId", ["projectId"])
+    .index("by_ownerId", ["ownerId"])
+    .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
   /**
    * One row per admitted bot run: the limits are counted here and a run is
@@ -713,9 +800,13 @@ export default defineSchema({
     ownerId: v.string(),
     // One start per bot and key, however often it is retried.
     dedupeKey: v.string(),
+    // Unset on rows from before schedules, which were all started by hand.
+    trigger: v.optional(botRunTriggerValidator),
     // The run that handed work to this one, and the first run of the chain; both unset on that first run.
     parentRunId: v.optional(v.id("botRuns")),
     rootRunId: v.optional(v.id("botRuns")),
+    // What this run hands on; at most one.
+    handoff: v.optional(botHandoffValidator),
     depth: v.number(),
     // "running" from admission on; the other three are final.
     status: v.union(
@@ -739,6 +830,7 @@ export default defineSchema({
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])
     .index("by_ownerId_and_status", ["ownerId", "status"])
+    .index("by_ownerId_and_handoff_status", ["ownerId", "handoff.status"])
     .index("by_projectId_and_status", ["projectId", "status"])
     .index("by_rootRunId", ["rootRunId"])
     .index("by_conversationId", ["conversationId"])
@@ -1311,6 +1403,14 @@ export default defineSchema({
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
     costUsd: v.number(),
+    /** The chat title's part of the totals above. The run doesn't know it: its own totals never hold it. */
+    title: v.optional(v.object({
+      inputTokens: v.number(),
+      outputTokens: v.number(),
+      cacheReadTokens: v.optional(v.number()),
+      cacheWriteTokens: v.optional(v.number()),
+      costUsd: v.number(),
+    })),
     credits: v.number(),
     updatedAt: v.number(),
   })

@@ -26,37 +26,33 @@ export const CommunityRail = () => {
     <section aria-labelledby="community-heading">
       <ShowcaseDetailDialog open={detailOpen} onOpenChange={setDetailOpen} project={selected} />
 
-      <div className="flex items-end justify-between gap-4 px-6 pt-10 pb-6 md:px-8">
+      <div className="mb-4 flex items-end justify-between gap-4">
         <div>
-          <h2 id="community-heading" className="text-3xl font-semibold tracking-[-0.035em]">
-            From the <span className="text-brand">community</span>
+          <h2 id="community-heading" className="text-xl font-semibold tracking-[-0.02em]">
+            From the community
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">Apps people built with Codenaya</p>
         </div>
         <Link
           href="/showcase"
-          className="group flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          className="group flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           Browse all
           <ArrowRightIcon className="size-3.5 transition-transform group-hover:translate-x-0.5" />
         </Link>
       </div>
 
-      {/* Cells on shared borders: the grid runs 1px past its frame, so the outer edges fall on the page's lines. */}
-      <div className="overflow-hidden border-t border-border">
-        <div className="-mr-px -mb-px grid sm:grid-cols-2 lg:grid-cols-4">
-          {trending.map((project) => (
-            <div key={project._id} className="border-r border-b border-border p-4 md:p-5">
-              <ShowcaseCard
-                project={project as ShowcaseProject}
-                onClick={() => {
-                  setSelected(project as ShowcaseProject);
-                  setDetailOpen(true);
-                }}
-              />
-            </div>
-          ))}
-        </div>
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        {trending.map((project) => (
+          <ShowcaseCard
+            key={project._id}
+            project={project as ShowcaseProject}
+            onClick={() => {
+              setSelected(project as ShowcaseProject);
+              setDetailOpen(true);
+            }}
+          />
+        ))}
       </div>
     </section>
   );

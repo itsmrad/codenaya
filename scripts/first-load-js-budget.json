@@ -2,6 +2,7 @@
   "shared": 433,
   "routes": {
     "/": 583,
+    "/landing": 458,
     "/docs": 445,
     "/privacy": 440,
     "/settings/skills": 467,

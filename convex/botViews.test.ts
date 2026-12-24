@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { RUNS_PAGE_SIZE } from "./botViews";
+import { MAX_BOTS_LISTED, RUNS_PAGE_SIZE } from "./botViews";
 import schema from "./schema";
+import { MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
 
 const modules = import.meta.glob("./**/*.ts");
 const ALICE = "user_alice";
@@ -74,7 +75,7 @@ describe("ownership", () => {
     await expect(t.query(api.botViews.list)).rejects.toThrow();
     await expect(t.query(api.botViews.runs, {})).rejects.toThrow();
     await expect(t.query(api.botViews.runningCount)).rejects.toThrow();
-    expect(await t.query(api.botViews.enabled)).toBe(false);
+    expect(await t.query(api.botViews.pageState)).toBeNull();
   });
 
   test("a project that moved to someone else keeps its name to itself", async () => {
@@ -88,19 +89,27 @@ describe("ownership", () => {
   });
 });
 
-test.each(["false", ""])("with BOTS_ENABLED=%j there is nothing to see", async (value) => {
-  const { t, alice } = setup();
+test.each(["false", ""])("with BOTS_ENABLED=%j an owner with bots keeps the page and reads only their own", async (value) => {
+  const { t, alice, bob } = setup();
   await addRun(t, await addBot(t), { status: "running" });
+  await addRun(t, await addBot(t, BOB, "Theirs"), { ownerId: BOB, botName: "Theirs", status: "running" });
   vi.stubEnv("BOTS_ENABLED", value);
 
-  expect(await alice.query(api.botViews.enabled)).toBe(false);
-  expect(await alice.query(api.botViews.list)).toEqual({ projects: [], bots: [], truncated: false });
-  expect(await alice.query(api.botViews.runs, {})).toEqual({ runs: [], olderThan: null });
-  expect(await alice.query(api.botViews.runningCount)).toBe(0);
+  expect(await alice.query(api.botViews.pageState)).toBe("off");
+  const page = await alice.query(api.botViews.list);
+  expect(page.bots.map((bot) => bot.name)).toEqual(["Tidy"]);
+  expect(page.projects.map((project) => project.name)).toEqual(["Tidy app"]);
+  expect((await alice.query(api.botViews.runs, {})).runs.map((run) => run.botName)).toEqual(["Tidy"]);
+  expect(await alice.query(api.botViews.runningCount)).toBe(1);
+  expect((await bob.query(api.botViews.list)).bots.map((bot) => bot.name)).toEqual(["Theirs"]);
+
+  // Other people's bots give nobody else a page.
+  expect(await t.withIdentity({ subject: "user_carol" }).query(api.botViews.pageState)).toBeNull();
+  expect(await t.query(api.botViews.pageState)).toBeNull();
 });
 
-test("the switch query says yes when bots are on", async () => {
-  expect(await setup().alice.query(api.botViews.enabled)).toBe(true);
+test("with bots on, every signed-in user has the page", async () => {
+  expect(await setup().alice.query(api.botViews.pageState)).toBe("on");
 });
 
 test("runs page newest first across statuses, with none lost or repeated", async () => {
@@ -138,6 +147,27 @@ test("a run carries its project's name and its bot's mark, also after the bot is
   expect(run.mark).toBeUndefined();
 });
 
+test("a run says what started it", async () => {
+  const { t, alice } = setup();
+  const mine = await addBot(t);
+  await addRun(t, mine, { trigger: "schedule" });
+  expect((await alice.query(api.botViews.runs, {})).runs[0].trigger).toBe("schedule");
+});
+
+test("a run carries what it hands on, and a handed-over one the bot that sent it", async () => {
+  const { t, alice } = setup();
+  const mine = await addBot(t);
+  const handoff = { botId: mine.botId, botName: "Review", brief: "Check it", status: "refused" as const, reason: "No" };
+  const parentRunId = await addRun(t, mine, { handoff });
+  later();
+  await addRun(t, mine, { trigger: "handoff", parentRunId, botName: "Review" });
+
+  const [second, first] = (await alice.query(api.botViews.runs, {})).runs;
+  expect(second.sentBy).toBe("Tidy");
+  expect(first.handoff).toEqual(handoff);
+  expect(first.sentBy).toBeUndefined();
+});
+
 test("a bot's last run is its newest, started or not", async () => {
   const { t, alice } = setup();
   const bot = await addBot(t);
@@ -150,6 +180,43 @@ test("a bot's last run is its newest, started or not", async () => {
   expect(await lastRun()).toMatchObject({ status: "failed" });
 
   later();
-  await addRun(t, bot, { status: "running", startedAt: Date.now() });
-  expect(await lastRun()).toEqual({ status: "running", at: Date.now() });
+  const runId = await addRun(t, bot, { status: "running", startedAt: Date.now() });
+  expect(await lastRun()).toEqual({ runId, status: "running", at: Date.now() });
+});
+
+test("a project being deleted is left out, and its runs lose its name", async () => {
+  const { t, alice } = setup();
+  const bot = await addBot(t);
+  await addRun(t, bot);
+  await t.run((ctx) => ctx.db.patch("projects", bot.projectId, { deletingAt: Date.now() }));
+
+  expect(await alice.query(api.botViews.list)).toEqual({ projects: [], bots: [], truncated: false });
+  expect((await alice.query(api.botViews.runs, {})).runs[0].projectName).toBeNull();
+});
+
+test("a bot saved without a mark keeps the first one on its runs", async () => {
+  const { t, alice } = setup();
+  const bot = await addBot(t);
+  await addRun(t, bot);
+  await t.run((ctx) => ctx.db.patch("bots", bot.botId, { mark: undefined }));
+  expect((await alice.query(api.botViews.runs, {})).runs[0].mark).toBe("bird");
+});
+
+test("bots past the listed limit are left out, and the page is told", async () => {
+  const { t, alice } = setup();
+  await t.run(async (ctx) => {
+    for (let n = 0; n <= MAX_BOTS_LISTED; n += MAX_BOTS_PER_PROJECT) {
+      const projectId = await ctx.db.insert("projects", { name: `app ${n}`, ownerId: ALICE, updatedAt: 1 });
+      for (let i = 0; i < MAX_BOTS_PER_PROJECT && n + i <= MAX_BOTS_LISTED; i++) {
+        await ctx.db.insert("bots", {
+          projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" },
+          toolNames: [], skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 100,
+          enabled: true, consecutiveFailures: 0, updatedAt: 1,
+        });
+      }
+    }
+  });
+  const page = await alice.query(api.botViews.list);
+  expect(page.bots).toHaveLength(MAX_BOTS_LISTED);
+  expect(page.truncated).toBe(true);
 });

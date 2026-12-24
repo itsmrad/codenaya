@@ -12,6 +12,9 @@ import { inngest } from "@/inngest/client";
 
 import { processMessage } from "./process-message";
 
+// No event leaves a test. One that looks at them spies on it.
+inngest.send = async () => ({ ids: [] });
+
 export const text = (content: string) => ({
   choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }],
 });
@@ -31,11 +34,8 @@ export const toolCall = (name: string, args: Record<string, unknown> = {}) => ({
   ],
 });
 
-/**
- * One inference result: memoized data, or a failed AI gateway step. A `held`
- * one resolves only once nothing else can run, so it finishes after the rest.
- */
-export type Inference = ({ data: unknown } | { error: unknown }) & { held?: boolean };
+/** One inference result: memoized data, or a failed AI gateway step. */
+export type Inference = { data: unknown } | { error: unknown };
 
 export interface Outcome {
   finalType: string;
@@ -43,12 +43,12 @@ export interface Outcome {
   stepState: Record<string, unknown>;
   /** URLs the AI gateway was asked to call. */
   inferenceUrls: string[];
+  /** The headers given with them, without the key's (Inngest adds it). */
+  inferenceHeaders: Array<Record<string, string>>;
   /** The request bodies sent with them. */
   inferenceBodies: unknown[];
   /** Which function invocation found each one: equal means requested together. */
   inferenceRequests: number[];
-  /** Which invocation's result resolved each one (undefined: never). */
-  inferenceResolvedAt: Array<number | undefined>;
   /** What the function returned. */
   data?: unknown;
   /** Whether Inngest would retry a run that threw. */
@@ -90,19 +90,19 @@ export async function drive(
   const stepState: Record<string, unknown> = { ...initialStepState };
   const order: string[] = Object.keys(initialStepState);
   const inferenceUrls: string[] = [];
+  const inferenceHeaders: Outcome["inferenceHeaders"] = [];
   const inferenceBodies: unknown[] = [];
   const inferenceRequests: number[] = [];
   const assigned = new Map<string, number>();
   let invoked = 0;
   const invocations: unknown[] = [];
-  const inferenceResolvedAt: Array<number | undefined> = [];
   const outcome = (finalType: string): Outcome => ({
     finalType,
     stepState,
     inferenceUrls,
+    inferenceHeaders,
     inferenceBodies,
     inferenceRequests,
-    inferenceResolvedAt,
     invocations,
   });
 
@@ -157,13 +157,15 @@ export async function drive(
       for (const found of gateways) {
         if (assigned.has(found.id)) continue;
         assigned.set(found.id, inferenceRequests.length);
-        inferenceResolvedAt.push(undefined);
-        inferenceUrls.push(found.opts?.url ?? "");
+        // Serialized, as Inngest gets them.
+        const { url = "", headers = {} } = JSON.parse(JSON.stringify(found.opts ?? {}));
+        inferenceUrls.push(url);
+        inferenceHeaders.push(headers);
         inferenceBodies.push(found.opts?.body);
         inferenceRequests.push(request);
       }
       // Parallel step.run calls come back planned; like the platform, ask for
-      // one at a time (the title runs alongside the coding agent, #338).
+      // one at a time.
       const planned = result.steps.find((found) => found.op === "StepPlanned");
       if (planned) {
         requestedRunStep = planned.id;
@@ -185,14 +187,12 @@ export async function drive(
 
       const inferenceOf = (id: string) =>
         inferences[Math.min(assigned.get(id)!, inferences.length - 1)];
-      const ready = gateways.filter((found) => !inferenceOf(found.id).held);
-      for (const found of ready.length > 0 ? ready : gateways) {
+      for (const found of gateways) {
         const inference = inferenceOf(found.id);
         stepState[found.id] = {
           id: found.id,
           ...("data" in inference ? { data: inference.data } : { error: inference.error }),
         };
-        inferenceResolvedAt[assigned.get(found.id)!] = request;
         order.push(found.id);
       }
       continue;

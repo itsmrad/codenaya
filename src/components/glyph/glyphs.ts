@@ -87,6 +87,7 @@ export const GLYPHS = {
       ["...#.", "....#", ".....", "....#", "...#."],
     ],
   },
+  open: { label: "To do", still: 0, frames: [["#####", "#...#", "#...#", "#...#", "#####"]] },
   stopped: { label: "Stopped", still: 0, frames: [[".....", ".###.", ".###.", ".###.", "....."]] },
   thinking: {
     label: "Thinking",
