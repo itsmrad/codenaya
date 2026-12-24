@@ -2,6 +2,9 @@ import sharp from "sharp";
 
 import { type App, expect, test } from "./harness";
 
+// Many screenshots each.
+test.describe.configure({ timeout: 240_000 });
+
 const LONG = "Change the `OpeningHours` part of the **footer on every page** so that it wraps at the right words and nothing moves, also with a much longer line than the box can hold, `like this one` and **that one here**.";
 const TEXTS: Record<string, string> = {
   short: "- Make `App` **bigger**",
