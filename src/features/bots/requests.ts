@@ -11,7 +11,8 @@ async function failure(error: unknown) {
   const body = await error.response
     .json<{ error?: string; code?: string }>()
     .catch(() => ({ error: undefined, code: undefined }));
-  return { error: body.error ?? FALLBACK, code: body.code };
+  // A crashed or timed-out route can answer with an object here, which a row can't render.
+  return { error: typeof body.error === "string" ? body.error : FALLBACK, code: body.code };
 }
 
 export const requestError = async (error: unknown) => (await failure(error)).error;

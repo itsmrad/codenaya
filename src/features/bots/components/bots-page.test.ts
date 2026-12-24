@@ -18,7 +18,7 @@ const harness = vi.hoisted(() => ({
   /** Run pages by their `before`; a missing one is still loading. */
   pages: new Map<number | undefined, unknown>(),
   keys: [] as unknown[],
-  press: vi.fn(async (): Promise<string | null> => null),
+  press: vi.fn(async (_endedRunId?: string): Promise<string | null> => null),
   stop: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
   remove: vi.fn(async () => {}),
@@ -40,12 +40,15 @@ vi.mock("../requests", () => ({
   deleteBot: harness.remove,
   requestError: async () => "",
 }));
-const platform = { models: [{ id: "auto", name: "Auto" }], defaultModelId: "auto", lockedModelIds: [], promoModelIds: [] };
+const platform = vi.hoisted(() => ({
+  current: undefined as undefined | { models: { id: string; name: string }[]; defaultModelId: string; lockedModelIds: string[] },
+}));
+const catalog = { models: [{ id: "auto", name: "Auto" }], defaultModelId: "auto", lockedModelIds: ["locked"], promoModelIds: [] };
 vi.mock("@/features/ai-providers/hooks/use-ai-providers", () => ({
   useAiPreferences: () => undefined,
   useAiProviderKeys: () => harness.keys,
-  usePlatformModels: () => platform,
-  usePlatformModelsOrCatalog: () => platform,
+  usePlatformModels: () => platform.current,
+  usePlatformModelsOrCatalog: () => platform.current ?? catalog,
 }));
 vi.mock("@/features/conversations/components/agent-model-select", () => ({ AgentModelSelect: () => null }));
 vi.mock("./bot-picks", () => ({ CheckList: () => null, ProjectPicks: () => null }));
@@ -97,11 +100,14 @@ const press = async (name: string) => {
   });
   await settle();
 };
+/** The dialog's confirm button has the same name as its trigger. */
+const confirmStopAll = () => [...document.querySelectorAll('[role="alertdialog"] button')].at(-1) as HTMLButtonElement;
 const text = () => document.body.textContent ?? "";
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(harness, { enabled: true, bots: [bot()], running: 0, keys: [] });
+  platform.current = catalog;
   harness.pages = new Map([[undefined, { runs: [], olderThan: null }]]);
   harness.press.mockClear();
   host = document.body.appendChild(document.createElement("div"));
@@ -141,6 +147,7 @@ test("on the owner's own key the limit is told in tokens, not credits", async ()
 
   await press("Edit Tidy");
   expect(text()).toContain(`With your own key, a run stops at about ${tokens} tokens.`);
+  expect(text()).toContain("how many runs a day it gets, 20 at most");
 });
 
 test("on credits the row says its numbers are limits", async () => {
@@ -155,10 +162,86 @@ test.each([
   harness.bots = [bot({ model: model as BotView["model"] })];
   await draw();
   await press("Edit Tidy");
-  const group = [...document.querySelectorAll("fieldset")].find(
-    (element) => element.querySelector("legend")?.textContent === "Model",
-  );
+  const group = modelGroup();
   expect(group?.textContent).toContain(name);
+  // Told to a screen reader on the group, since the picker itself has no value to read.
+  expect(document.getElementById(group?.getAttribute("aria-describedby") ?? "")?.textContent).toContain(name);
+});
+
+const modelGroup = () =>
+  [...document.querySelectorAll("fieldset")].find((element) => element.querySelector("legend")?.textContent === "Model");
+
+test.each([
+  ["a locked model, which the picker explains", { modelId: "locked" }, {}],
+  ["Auto, even when the list leaves it out", { modelId: "auto" }, { platform: { ...catalog, models: [{ id: "other", name: "Other" }], defaultModelId: "other" } }],
+  ["a list still loading", { modelId: "old-model" }, { platform: undefined }],
+  ["keys still loading", { keyId: "k1", modelId: "m1" }, { keys: undefined }],
+])("no model is called gone for %s", async (_name, model, state: { platform?: typeof catalog; keys?: unknown }) => {
+  if ("platform" in state) platform.current = state.platform;
+  if ("keys" in state) harness.keys = state.keys as unknown[];
+  harness.bots = [bot({ model: model as BotView["model"] })];
+  await draw();
+  await press("Edit Tidy");
+  expect(modelGroup()?.textContent).not.toContain("Unavailable model");
+  expect(modelGroup()?.getAttribute("aria-describedby")).toBeNull();
+});
+
+test("a running last run is not passed to the press as an ended one", async () => {
+  harness.bots = [bot({ lastRun: { runId: "r9", status: "running", at: 1 } as BotView["lastRun"] })];
+  await draw();
+  await press("Run Tidy");
+  expect(harness.press).toHaveBeenCalledWith(undefined);
+});
+
+test("cancelling a delete or Stop all hands focus back to its button", async () => {
+  harness.running = 1;
+  await draw();
+  await press("Delete Tidy");
+  await press("Cancel");
+  expect(document.activeElement).toBe(button("Delete Tidy"));
+  await press("Stop all");
+  await press("Keep running");
+  expect(document.activeElement).toBe(button("Stop all"));
+});
+
+test("a failed delete or Stop all leaves focus where the action is", async () => {
+  harness.running = 1;
+  harness.remove.mockRejectedValueOnce(new Error("no"));
+  harness.stopAll.mockRejectedValueOnce(new Error("no"));
+  await draw();
+  await press("Delete Tidy");
+  await press("Delete bot");
+  expect(document.activeElement).toBe(button("Delete Tidy"));
+  await press("Stop all");
+  await act(async () => confirmStopAll().click());
+  await settle();
+  expect(document.activeElement).toBe(button("Stop all"));
+});
+
+test("a dialog whose bot or runs vanish leaves focus on the heading", async () => {
+  await draw();
+  await press("Delete Tidy");
+  harness.bots = [];
+  await draw();
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector("h1"));
+
+  harness.running = 1;
+  await draw();
+  await press("Stop all");
+  harness.running = 0;
+  await draw();
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector("h1"));
+});
+
+test("discarding the edits hands focus back to what opened the editor", async () => {
+  await draw();
+  await press("Edit Tidy");
+  await act(async () => document.getElementById("bot-enabled")?.click());
+  await press("Cancel");
+  await press("Discard");
+  expect(document.activeElement).toBe(button("Edit Tidy"));
 });
 
 test("closing the editor hands focus back to what opened it", async () => {
@@ -195,13 +278,22 @@ test("after deleting, focus goes to the heading", async () => {
   expect(document.activeElement).toBe(document.querySelector("h1"));
 });
 
+test("an answer that comes after the dialog closed moves focus too", async () => {
+  let answer = () => {};
+  harness.remove.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+  await draw();
+  await press("Delete Tidy");
+  await press("Delete bot");
+  expect(document.activeElement).toBe(button("Delete Tidy"));
+  await act(async () => answer());
+  expect(document.activeElement).toBe(document.querySelector("h1"));
+});
+
 test("after Stop all, focus goes to the heading", async () => {
   harness.running = 2;
   await draw();
   await press("Stop all");
-  // The dialog's confirm button has the same name as its trigger.
-  const confirm = [...document.querySelectorAll('[role="alertdialog"] button')].at(-1) as HTMLButtonElement;
-  await act(async () => confirm.click());
+  await act(async () => confirmStopAll().click());
   await settle();
   expect(harness.stopAll).toHaveBeenCalled();
   expect(document.activeElement).toBe(document.querySelector("h1"));

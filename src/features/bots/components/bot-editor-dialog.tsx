@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { AUTO_MODEL_ID } from "@/features/ai-providers/auto-route";
 import { useAiProviderKeys, usePlatformModels } from "@/features/ai-providers/hooks/use-ai-providers";
 import { keyModels } from "@/features/ai-providers/registry";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
@@ -31,6 +32,7 @@ import {
   BOT_NAME_MAX_LENGTH,
   BOT_TOOLS,
   MAX_OWN_KEY_TOKENS_PER_RUN,
+  MAX_RUNS_PER_BOT_PER_DAY,
   validateBot,
 } from "../limits";
 import { focusHeading, markOf } from "./bot-look";
@@ -120,8 +122,9 @@ function useGoneModel({ keyId, modelId }: BotForm["model"]) {
     if (keys && !key) return "Deleted API key";
     return key && !keyModels(key).some((model) => model.id === modelId) ? `Unavailable model: ${modelId}` : null;
   }
+  // Auto is always there: the server runs it on the default even when the list leaves it out.
   const listed =
-    !platform || platform.lockedModelIds.includes(modelId) || platform.models.some((model) => model.id === modelId);
+    modelId === AUTO_MODEL_ID || !platform || platform.lockedModelIds.includes(modelId) || platform.models.some((model) => model.id === modelId);
   return listed ? null : `Unavailable model: ${modelId}`;
 }
 
@@ -258,7 +261,7 @@ export const BotEditorForm = ({
         </FieldDescription>
       </Field>
 
-      <FieldSet className="gap-0">
+      <FieldSet className="gap-0" aria-describedby={goneModel ? "bot-model-gone" : undefined}>
         <FieldLegend variant="label">Model</FieldLegend>
         <div className="relative">
           <AgentModelSelect
@@ -274,7 +277,11 @@ export const BotEditorForm = ({
             </span>
           )}
         </div>
-        {goneModel && <FieldDescription className="mt-1.5">Pick another model for this bot.</FieldDescription>}
+        {goneModel && (
+          <FieldDescription id="bot-model-gone" className="mt-1.5">
+            <span className="sr-only">{goneModel}. </span>Pick another model for this bot.
+          </FieldDescription>
+        )}
       </FieldSet>
 
       <FieldSet className="gap-2">
@@ -300,7 +307,7 @@ export const BotEditorForm = ({
         <FieldLegend variant="label" className="mb-0">Credit limits</FieldLegend>
         <FieldDescription>
           {form.model.keyId
-            ? `With your own key, a run stops at about ${MAX_OWN_KEY_TOKENS_PER_RUN.toLocaleString("en-US")} tokens. These credit numbers only set how many runs a day it gets.`
+            ? `With your own key, a run stops at about ${MAX_OWN_KEY_TOKENS_PER_RUN.toLocaleString("en-US")} tokens. These credit numbers only set how many runs a day it gets, ${MAX_RUNS_PER_BOT_PER_DAY} at most.`
             : "A run stops at about its limit: the last step, the summary and the title can go a little over."}
         </FieldDescription>
         <div className="grid gap-3 sm:grid-cols-2">
