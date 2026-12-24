@@ -24,6 +24,7 @@ import { exists, remove, runOrThrow } from "@/features/sandbox-preview/server/pr
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
 import type { Framework } from "@/features/sandbox-preview/utils/framework";
 import { convex } from "@/lib/convex-client";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -479,7 +480,7 @@ const mirror = async (
   { projectId, internalKey }: { projectId: Id<"projects">; internalKey: string },
   paths: string[],
 ) => {
-  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+  const rows = await readBuildFiles(internalKey, projectId);
   const pathOf = buildPathIndex(rows);
   const byPath = new Map(rows.map((row) => [pathOf(row._id), row]));
   const opts = { requestTimeoutMs: SHORT_CALL_MS };

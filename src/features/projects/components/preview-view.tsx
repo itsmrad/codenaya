@@ -187,7 +187,9 @@ export const PreviewView = ({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   
-  const files = useFilesWithContent(projectId);
+  const loaded = useFilesWithContent(projectId);
+  const refused = typeof loaded === "string" ? loaded : null;
+  const files = typeof loaded === "string" ? undefined : loaded;
   const [terminalChoice, setTerminalChoice] = usePreviewTerminal();
   // "Show logs" means the logs, so each opening starts there.
   const [paneTab, setPaneTab] = useState<PreviewPaneTab>("logs");
@@ -262,7 +264,8 @@ export const PreviewView = ({
   });
 
   const activeInstance = activeEngine === "sandbox" ? sandbox : webcontainer;
-  const { status, previewUrl, error, restart, terminalOutput } = activeInstance;
+  const { status, previewUrl, restart, terminalOutput } = activeInstance;
+  const error = refused ?? activeInstance.error;
   const addressUrl = previewAddressUrl(origin, projectId, activeEngine, previewUrl);
   // Select mode (#227) is off whenever the app isn't running, so a restart never leaves it on.
   const [selectChosen, setSelectChosen] = useState(false);
@@ -664,7 +667,7 @@ export const PreviewView = ({
     : building ?? (pendingRunReload && hasAppError && !ended ? <PreviewBuilding projectId={projectId} steps={[]} /> : null);
   // Config, limit and account failures already say what to do under their own titles.
   const failure =
-    error && (errorKind ?? "transient") === "transient"
+    error && !refused && (errorKind ?? "transient") === "transient"
       ? startFailure({ error, phase: activeEngine === "sandbox" ? bootPhase : null, log: terminalOutput })
       : null;
   const content = (
@@ -688,7 +691,7 @@ export const PreviewView = ({
       errorKind={errorKind}
       onOpenSetup={() => setSetupOpen(true)}
       onUseWebContainer={() => switchEngine("webcontainer")}
-      canUseWebContainer={!sandboxOnly}
+      canUseWebContainer={!sandboxOnly && !refused}
       agentWorking={Boolean(activeRun)}
       building={cover}
       stillBuilding={stillBuilding}

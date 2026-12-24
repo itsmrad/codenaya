@@ -27,6 +27,7 @@ import { type SandboxPool, getSandboxPool } from "@/features/sandbox-preview/ser
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
 import { activeSetup } from "@/features/sandbox-preview/utils/project-setup";
 import { convex } from "@/lib/convex-client";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { api } from "../../../../convex/_generated/api";
 import { withoutSecretFiles } from "../../../../convex/secretFiles";
@@ -87,7 +88,7 @@ const provision = async (
   pool: SandboxPool,
   { projectId, internalKey, runId }: Pick<VerifyAndFixOptions, "projectId" | "internalKey" | "runId">,
 ) => {
-  const rows = await convex.query(api.files.getBuildFiles, { internalKey, projectId });
+  const rows = await readBuildFiles(internalKey, projectId);
   const pathOf = buildPathIndex(rows);
   const all: ProjectFile[] = [];
   const allUploads: Array<{ path: string; url: string }> = [];

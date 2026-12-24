@@ -57,6 +57,7 @@ import { activeSetup, needsInstall, type SetupCommands } from "@/features/sandbo
 import { convex } from "@/lib/convex-client";
 import { errorLabel } from "@/lib/convex-error";
 import { uploadBlob } from "@/lib/upload-blob";
+import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { bannedStyles, bannedStylesWarning } from "./banned-styles";
 import type { DesignKitName } from "../../design-kits";
@@ -717,7 +718,7 @@ export const checkProjectBuild = async ({
 export const readCheckInput = async (projectId: Id<"projects">, internalKey: string) => {
   // The metadata list has no text since #412; this one carries it.
   const [rows, project, envVars] = await Promise.all([
-    convex.query(api.files.getBuildFiles, { internalKey, projectId }),
+    readBuildFiles(internalKey, projectId),
     convex.query(api.system.getProjectById, { internalKey, projectId }),
     // Null when unknown; the check then builds cold, where no variables are written.
     convex.query(api.system.getEnvVarsForSandbox, { internalKey, projectId }).catch((error) => {

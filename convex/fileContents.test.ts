@@ -1,8 +1,10 @@
 // @vitest-environment edge-runtime
 /// <reference types="vite/client" />
+import type { FunctionReturnType } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { readAllFiles } from "../src/features/projects/utils/read-all-files";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { withContents } from "./fileContents";
@@ -257,4 +259,61 @@ describe("fileContents (#412)", () => {
     }
     await expect(bob.query(api.files.getFilesWithUrls, { projectId })).rejects.toThrow();
   });
+
+  test("a project with more text than one transaction can read is read in parts, by its owner only", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId } = await seedProject(t, alice);
+    const text = "x".repeat(900 * 1024);
+    // Over 17 MiB, in batches that a transaction can write.
+    for (let batch = 0; batch < 4; batch++) {
+      await t.run(async (ctx) => {
+        for (let i = 0; i < 5; i++) {
+          const fileId = await ctx.db.insert("files", { projectId, name: `big${batch}${i}.txt`, type: "file", updatedAt: 0 });
+          await ctx.db.insert("fileContents", { fileId, projectId, content: `${batch}${i}${text}` });
+        }
+      });
+    }
+    await alice.mutation(api.files.createFile, { projectId, name: ".env", content: "KEY=secret" });
+    const key = { internalKey: INTERNAL_KEY, projectId };
+
+    await expect(alice.query(api.files.getFilesWithUrls, { projectId })).rejects.toThrow("LIMIT_EXCEEDED");
+    const owner = await readAllFiles(
+      () => alice.query(api.files.getFilesWithUrls, { projectId }),
+      (cursor) => alice.query(api.files.getFilesPart, { projectId, cursor }),
+    );
+    const build = await readAllFiles(
+      () => t.query(api.files.getBuildFiles, key),
+      (cursor) => t.query(api.files.getBuildFilesPart, { ...key, cursor }),
+    );
+    const scan = await readAllFiles(
+      () => t.query(api.system.getProjectFilesWithUrls, key),
+      (cursor) => t.query(api.system.getProjectFilesPart, { ...key, cursor }),
+    );
+    for (const files of [owner, build, scan]) {
+      const texts = new Map(files.map((file) => [file.name, file.content]));
+      expect(texts.get("legacy.ts")).toBe("// legacy");
+      expect(texts.get("moved.ts")).toBe("// moved");
+      for (let batch = 0; batch < 4; batch++) {
+        for (let i = 0; i < 5; i++) expect(texts.get(`big${batch}${i}.txt`) === `${batch}${i}${text}`).toBe(true);
+      }
+    }
+    // Secrets stay out of a build, in the texts as well as in the list.
+    expect(build.some((file) => file.name === ".env")).toBe(false);
+    expect(scan.find((file) => file.name === ".env")?.content).toBe("KEY=secret");
+    const secretId = scan.find((file) => file.name === ".env")!._id;
+
+    let cursor: string | null = null;
+    let parts = 0;
+    do {
+      await expect(bob.query(api.files.getFilesPart, { projectId, cursor })).rejects.toThrow();
+      await expect(t.query(api.files.getFilesPart, { projectId, cursor })).rejects.toThrow();
+      await expect(t.query(api.files.getBuildFilesPart, { ...key, internalKey: "wrong", cursor })).rejects.toThrow();
+      await expect(t.query(api.system.getProjectFilesPart, { ...key, internalKey: "wrong", cursor })).rejects.toThrow();
+      const part: FunctionReturnType<typeof api.files.getBuildFilesPart> = await t.query(api.files.getBuildFilesPart, { ...key, cursor });
+      expect(part.texts.some(({ fileId }) => fileId === secretId)).toBe(false);
+      cursor = part.next;
+      parts++;
+    } while (cursor !== null);
+    expect(parts).toBeGreaterThan(3);
+  }, 30_000);
 });

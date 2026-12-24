@@ -2,6 +2,7 @@ import { convex } from "@/lib/convex-client";
 import { resolveProjectEnv, type ResolvedEnv } from "@/features/integrations/server/env/resolve-env";
 import { buildFlatFileList } from "@/features/sandbox-preview/utils/file-tree";
 import { getInstructionsExportFile } from "@/features/projects/instructions";
+import { readAllFiles } from "@/features/projects/utils/read-all-files";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -19,7 +20,10 @@ export async function scanStoredProject(
   projectId: Id<"projects">,
 ) {
   const [files, env, project] = await Promise.all([
-    convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId }),
+    readAllFiles(
+      () => convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId }),
+      (cursor) => convex.query(api.system.getProjectFilesPart, { internalKey, projectId, cursor }),
+    ),
     storedScanEnv(internalKey, projectId),
     convex.query(api.system.getProjectById, { internalKey, projectId }),
   ]);
