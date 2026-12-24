@@ -1,4 +1,4 @@
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { PencilIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -40,14 +40,14 @@ const PictureMarkup = ({
   const [saving, setSaving] = useState(false);
   const writing = mark !== null && from === null;
 
-  const measure = () => {
+  const measure = useCallback(() => {
     const image = imageRef.current;
     if (image) setShown({ width: image.clientWidth, height: image.clientHeight });
-  };
+  }, []);
   useEffect(() => {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, []);
+  }, [measure]);
 
   const pointOf = (event: PointerEvent) => {
     const layer = event.currentTarget.getBoundingClientRect();
