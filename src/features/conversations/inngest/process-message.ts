@@ -79,6 +79,7 @@ import {
   toolResultRecipeIds,
   turnHeartbeat,
 } from '../agent-steps';
+import { buildCheckScope } from '../build-check-scope';
 import {
   buildIntegrationsPromptSection,
   buildMcpAgentTools,
@@ -1104,6 +1105,7 @@ export const processMessage = inngest.createFunction(
             return result.toolCalls.map(({ tool, content }) => {
               const error = toolResultError(content, pathOf);
               const label = !error && tool.name === "checkBuild" ? buildCheckLabel(content) : undefined;
+              const checks = tool.name === "checkBuild" ? buildCheckScope((content as { data?: unknown } | null)?.data) : undefined;
               const recipeIds = toolResultRecipeIds(content);
               return {
                 id: tool.id,
@@ -1112,6 +1114,7 @@ export const processMessage = inngest.createFunction(
                 status: error ? ("error" as const) : ("done" as const),
                 ...(error ? { error } : {}),
                 ...(label ? { text: label } : {}),
+                ...(checks ? { checks } : {}),
                 ...(recipeIds.length > 0 ? { recipeIds } : {}),
                 startedAt: endedAt,
                 endedAt,

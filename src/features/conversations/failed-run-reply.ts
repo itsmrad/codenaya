@@ -48,6 +48,9 @@ export const OUT_OF_CREDITS_REPLY = "This run stopped because you ran out of cre
 
 // Added to the reply of a run whose changes did not end on a verified build.
 export const BUILD_FAILED_NOTE =
+  "**Build check:** The check still finds errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix them to try again.";
+/** The same note as stored before the check also opened the app. */
+export const OLD_BUILD_FAILED_NOTE =
   "**Build check:** The build still has errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix the build errors to try again.";
 export const BUILD_UNVERIFIED_NOTE =
   "**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.";

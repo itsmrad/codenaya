@@ -71,6 +71,11 @@ describe("endingOfReply", () => {
     ["out of credits", `Half done.\n\n${OUT_OF_CREDITS_REPLY}`, "credits"],
     ["out of credits before the build was checked", `Half done.\n\n${OUT_OF_CREDITS_REPLY}\n\n${BUILD_UNVERIFIED_NOTE}`, "credits"],
     ["a failed build", `Built it.\n\n${BUILD_FAILED_NOTE}`, "build_failed"],
+    [
+      "a failed build, in the words stored before",
+      "Built it.\n\n**Build check:** The build still has errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix the build errors to try again.",
+      "build_failed",
+    ],
     ["an unchecked build", `Built it.\n\n${BUILD_UNVERIFIED_NOTE}`, "build_unverified"],
     ["an app that can't be built here", `Built it.\n\n${BUILD_NOT_BUILT_NOTE}`, "build_unverified"],
     ["an answer", "Built it. Pick another model if you like.", undefined],

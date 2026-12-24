@@ -29,6 +29,9 @@ export const messageStepValidator = v.object({
   // A "thinking" step that holds the agent's own words to the user, not its
   // reasoning. Absent on steps recorded before the two were told apart.
   words: v.optional(v.literal(true)),
+  // A checkBuild step: what the check looked at and what it did not, in plain
+  // words. Absent on failed checks and on older steps.
+  checks: v.optional(v.object({ checked: v.array(v.string()), notChecked: v.array(v.string()) })),
 });
 
 /** Stable task identity and instructions, supplied once by the orchestrator. */
