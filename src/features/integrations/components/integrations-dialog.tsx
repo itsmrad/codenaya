@@ -5,13 +5,6 @@ import { ArrowLeftIcon, ChevronDownIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -23,6 +16,7 @@ import { getProvider } from "../catalog";
 import type { CustomServerPrefill } from "../community-catalog";
 import { ConnectionCard } from "./connection-card";
 import { ConnectApiKeyForm } from "./connect-api-key-form";
+import { IntegrationsDialogFrame } from "./integrations-dialog-frame";
 import { ProjectConnectionsPanel } from "./project-connections-panel";
 import { CUSTOM_PROVIDER_ID, ProviderCatalog } from "./provider-catalog";
 
@@ -37,13 +31,18 @@ interface IntegrationsDialogProps {
   initialPrefill?: CustomServerPrefill;
 }
 
-export const IntegrationsDialog = ({
+export const IntegrationsDialog = ({ onOpenChange, ...body }: IntegrationsDialogProps) => (
+  <IntegrationsDialogFrame open={body.open} onOpenChange={onOpenChange} inProject={!!body.projectId}>
+    <IntegrationsDialogBody {...body} />
+  </IntegrationsDialogFrame>
+);
+
+export const IntegrationsDialogBody = ({
   open,
-  onOpenChange,
   projectId,
   initialProviderId,
   initialPrefill,
-}: IntegrationsDialogProps) => {
+}: Omit<IntegrationsDialogProps, "onOpenChange">) => {
   const connections = useUserConnections();
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(initialProviderId ?? null);
   const [prefill, setPrefill] = useState(initialPrefill);
@@ -67,86 +66,73 @@ export const IntegrationsDialog = ({
     ? prefill?.label ?? "Custom MCP server"
     : selectedProviderId ? getProvider(selectedProviderId)?.displayName ?? selectedProviderId : null;
 
+  // The header stays put; only this region scrolls, and only vertically.
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85dvh] min-w-0 flex-col overflow-x-hidden sm:max-w-2xl">
-        <DialogHeader className="min-w-0 shrink-0">
-          <DialogTitle>Integrations</DialogTitle>
-          <DialogDescription>
-            {projectId
-              ? "Connect services and link them to this project."
-              : "Connect external services so your agent can use their tools."}
-          </DialogDescription>
-        </DialogHeader>
-
-        {/* Header stays put; only this region scrolls, and only vertically. */}
-        <div className="min-h-0 min-w-0 w-full max-w-full space-y-4 overflow-x-hidden overflow-y-auto">
-          {!!connections?.length && (
-            <Collapsible open={accountSectionOpen} onOpenChange={setAccountSectionOpen}>
-              <CollapsibleTrigger asChild>
-                <Button type="button" variant="ghost" size="sm" className="text-xs">
-                  <ChevronDownIcon aria-hidden="true" className={accountSectionOpen ? "rotate-180" : ""} />
-                  {projectId ? "Project and account connections" : "Your connections"} ({connections.length})
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-4 pt-3">
-                {projectId && (
-                  <section aria-label="Project connections" className="space-y-2">
-                    <h3 className="text-xs font-medium text-muted-foreground">Linked to this project</h3>
-                    <ProjectConnectionsPanel projectId={projectId} />
-                  </section>
-                )}
-                <section aria-label="Account connections" className="space-y-2">
-                  <h3 className="text-xs font-medium text-muted-foreground">Your connections</h3>
-                  {connections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}
-                </section>
-              </CollapsibleContent>
-            </Collapsible>
-          )}
-
-          {selectedProviderId ? (
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Back to provider list"
-                  onClick={() => { setSelectedProviderId(null); setPrefill(undefined); setAddingConnection(null); }}
-                >
-                  <ArrowLeftIcon aria-hidden="true" />
-                </Button>
-                <h3 className="text-sm font-medium">{managing ? "Manage" : "Add"} {selectedName}</h3>
-              </div>
-              {connections === undefined ? (
-                <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Spinner className="size-3.5" /> Loading connections...
-                </p>
-              ) : managing ? (
-                <>
-                  {selectedConnections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}
-                  <Button type="button" variant="outline" size="sm" onClick={() => setAddingConnection(true)}>Add another connection</Button>
-                </>
-              ) : (
-                <ConnectApiKeyForm
-                  providerId={selectedProviderId}
-                  projectId={projectId}
-                  prefill={selectedProviderId === CUSTOM_PROVIDER_ID ? prefill : undefined}
-                />
-              )}
+    <div className="min-h-0 min-w-0 w-full max-w-full space-y-4 overflow-x-hidden overflow-y-auto">
+      {!!connections?.length && (
+        <Collapsible open={accountSectionOpen} onOpenChange={setAccountSectionOpen}>
+          <CollapsibleTrigger asChild>
+            <Button type="button" variant="ghost" size="sm" className="text-xs">
+              <ChevronDownIcon aria-hidden="true" className={accountSectionOpen ? "rotate-180" : ""} />
+              {projectId ? "Project and account connections" : "Your connections"} ({connections.length})
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-4 pt-3">
+            {projectId && (
+              <section aria-label="Project connections" className="space-y-2">
+                <h3 className="text-xs font-medium text-muted-foreground">Linked to this project</h3>
+                <ProjectConnectionsPanel projectId={projectId} />
+              </section>
+            )}
+            <section aria-label="Account connections" className="space-y-2">
+              <h3 className="text-xs font-medium text-muted-foreground">Your connections</h3>
+              {connections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}
             </section>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+
+      {selectedProviderId ? (
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Back to provider list"
+              onClick={() => { setSelectedProviderId(null); setPrefill(undefined); setAddingConnection(null); }}
+            >
+              <ArrowLeftIcon aria-hidden="true" />
+            </Button>
+            <h3 className="text-sm font-medium">{managing ? "Manage" : "Add"} {selectedName}</h3>
+          </div>
+          {connections === undefined ? (
+            <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Spinner className="size-3.5" /> Loading connections...
+            </p>
+          ) : managing ? (
+            <>
+              {selectedConnections.map((connection) => <ConnectionCard key={connection._id} connection={connection} />)}
+              <Button type="button" variant="outline" size="sm" onClick={() => setAddingConnection(true)}>Add another connection</Button>
+            </>
           ) : (
-            <ProviderCatalog
-              onSelect={(providerId, communityPrefill) => {
-                setSelectedProviderId(providerId);
-                setPrefill(communityPrefill);
-                setAddingConnection(communityPrefill ? true : null);
-              }}
-              connectedProviderIds={connections?.map((connection) => connection.providerId)}
+            <ConnectApiKeyForm
+              providerId={selectedProviderId}
+              projectId={projectId}
+              prefill={selectedProviderId === CUSTOM_PROVIDER_ID ? prefill : undefined}
             />
           )}
-        </div>
-      </DialogContent>
-    </Dialog>
+        </section>
+      ) : (
+        <ProviderCatalog
+          onSelect={(providerId, communityPrefill) => {
+            setSelectedProviderId(providerId);
+            setPrefill(communityPrefill);
+            setAddingConnection(communityPrefill ? true : null);
+          }}
+          connectedProviderIds={connections?.map((connection) => connection.providerId)}
+        />
+      )}
+    </div>
   );
 };
