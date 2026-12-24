@@ -132,7 +132,7 @@ export const DocsMenuBar = ({ groups }: { groups: NavGroup[] }) => {
           <span className="truncate">{current?.title ?? "Docs"}</span>
         </SheetTrigger>
         <SheetContent side="left" className={cn("w-[min(20rem,86vw)] gap-0 overflow-y-auto text-foreground", theme)}>
-          <SheetHeader className="h-14 justify-center px-5 py-0">
+          <SheetHeader className="h-14 shrink-0 justify-center px-5 py-0">
             <SheetTitle className="text-base">Docs</SheetTitle>
             <SheetDescription className="sr-only">All docs pages</SheetDescription>
           </SheetHeader>
