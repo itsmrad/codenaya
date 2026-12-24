@@ -21,6 +21,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
+import { refusedRunReply } from "../failed-run-reply";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -222,7 +223,7 @@ describe("execution admission", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
-    expect(reply).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
   });
 
   it("refuses a newly queued zero-balance run before title, summary, or model inference", async () => {

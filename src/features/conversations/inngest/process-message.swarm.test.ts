@@ -33,6 +33,7 @@ import { createTool } from "@inngest/agent-kit";
 import { z } from "zod";
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
+import { refusedRunReply } from "../failed-run-reply";
 import { inngest } from "@/inngest/client";
 import { mergeMessageSteps } from "../../../../convex/messageSteps";
 import type { AgentStep } from "../agent-steps";
@@ -566,7 +567,7 @@ describe("processMessage swarm mode", () => {
       expect(outcome.data).toMatchObject({ success: false });
       expect(outcome.inferenceBodies).toHaveLength(2);
       expect(JSON.stringify(mutationArgs("system:upsertMessageSteps"))).not.toContain("delegation failed");
-      expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+      expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
     });
 
     it("retries a missing admitted MCP tool on the delegation turn instead of building solo", async () => {
