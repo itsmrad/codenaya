@@ -13,6 +13,7 @@ import { getOwnedProject } from "./projects";
 import schema, { botFieldsValidator } from "./schema";
 import { resolveProjectSkills } from "./skills";
 import { MAX_BOTS_PER_PROJECT, validateBot } from "../src/features/bots/limits";
+import { nextRunAt } from "../src/features/bots/schedule";
 
 /** The bots an owner sets up in a project (ADR 0017). Their runs are in `botRuns.ts`. */
 
@@ -138,10 +139,16 @@ export const update = mutation({
     });
     await assertPicks(ctx, project, changes);
 
+    const now = Date.now();
+    const switchedOn = fields.enabled && !bot.enabled;
     await ctx.db.patch("bots", botId, {
       ...fields,
-      ...(fields.enabled && !bot.enabled ? { consecutiveFailures: 0 } : {}),
-      updatedAt: Date.now(),
+      ...(switchedOn ? { consecutiveFailures: 0 } : {}),
+      // A time that passed while the bot was off must not start it now.
+      ...(switchedOn && bot.schedule?.nextRunAt !== undefined
+        ? { schedule: { ...bot.schedule, nextRunAt: nextRunAt(bot.schedule, now) } }
+        : {}),
+      updatedAt: now,
     });
     return null;
   },

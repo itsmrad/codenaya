@@ -24,6 +24,17 @@ export const MAX_OWN_KEY_TOKENS_PER_RUN = 1_000_000;
 /** An admitted run without a message after this long failed to start. */
 export const RUN_START_TIMEOUT_MS = 5 * 60_000;
 
+/** Scheduled runs in a row that didn't complete and switch the schedule off. */
+export const MISSES_TO_STOP_SCHEDULE = 3;
+/**
+ * A due time older than this is skipped, not started late: a morning run isn't
+ * wanted at noon. Six ticks, so a short outage loses nothing, and half of the
+ * shortest schedule, so a late run is never close to the next one.
+ */
+export const SCHEDULE_MAX_LATE_MS = 30 * 60_000;
+/** Due bots per tick; the rest wait for the next one, oldest first. */
+export const SCHEDULE_BATCH_SIZE = 50;
+
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 export const DEDUPE_KEY_MAX_LENGTH = 200;
