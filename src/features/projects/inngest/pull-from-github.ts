@@ -4,6 +4,7 @@ import { NonRetriableError } from "inngest";
 
 import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
+import { uploadBlob } from "@/lib/upload-blob";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
 import { userError, userMessage } from "@/features/projects/server/user-error";
@@ -15,7 +16,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { TreeEntry } from "../../../../convex/checkpoints";
 import { textFromUtf8Bytes } from "../utf8-text";
-import { MAX_TEXT_FILE_BYTES, chunkFiles, uploadBlob } from "./import-github-repo";
+import { MAX_TEXT_FILE_BYTES, chunkFiles } from "./import-github-repo";
 import { gitBlobSha } from "./push-to-github";
 
 // Matches MAX_CHECKPOINT_FILES (convex/checkpoints.ts): a bigger project gets

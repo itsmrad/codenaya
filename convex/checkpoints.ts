@@ -34,6 +34,8 @@ import { getOwnedProject } from "./projects";
 
 /** Checkpoints kept per project; older ones are pruned as new ones are taken. */
 export const MAX_CHECKPOINTS_PER_PROJECT = 20;
+/** Kept on top of those from before bots' runs: what runs unwatched must not push out the owner's own. */
+export const MAX_BOT_CHECKPOINTS_PER_PROJECT = 5;
 
 /** Longest stored label (the prompt that started the run). */
 const MAX_LABEL_LENGTH = 140;
@@ -124,8 +126,8 @@ export const deleteCheckpointFiles = internalMutation({
  * Snapshots the project's files before the run that writes `messageId`, or
  * without one, before a GitHub pull (#343), a restore or a manual delete
  * (#259). Idempotent per message, so a replayed run step doesn't snapshot its
- * own edits. Keeps the newest MAX_CHECKPOINTS_PER_PROJECT, never pruning
- * `keep`.
+ * own edits. Keeps the newest MAX_CHECKPOINTS_PER_PROJECT and, apart from
+ * them, MAX_BOT_CHECKPOINTS_PER_PROJECT of bots' runs, never pruning `keep`.
  */
 export async function createCheckpoint(
   ctx: MutationCtx,
@@ -135,6 +137,7 @@ export async function createCheckpoint(
     label: string;
     /** A checkpoint the caller still needs, e.g. the one being restored. */
     keep?: Id<"checkpoints">;
+    byBot?: boolean;
   },
 ) {
   const existing =
@@ -153,6 +156,7 @@ export async function createCheckpoint(
     messageId: args.messageId,
     label: args.label.trim().slice(0, MAX_LABEL_LENGTH),
     fileCount: files.filter(({ file }) => file.type === "file").length,
+    ...(args.byBot ? { byBot: true as const } : {}),
   });
   for (const { file, path } of files) {
     await ctx.db.insert("checkpointFiles", {
@@ -170,11 +174,14 @@ export async function createCheckpoint(
     .query("checkpoints")
     .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
     .order("desc")
-    // Every snapshot prunes, so at most one is over the cap, two when the
+    // Every snapshot prunes, so at most one is over its cap, two when the
     // previous snapshot kept a checkpoint past it.
-    .take(MAX_CHECKPOINTS_PER_PROJECT + 2);
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
   const project = await ctx.db.get("projects", args.projectId);
-  for (const checkpoint of stale.slice(MAX_CHECKPOINTS_PER_PROJECT)) {
+  for (const checkpoint of [
+    ...stale.filter(({ byBot }) => !byBot).slice(MAX_CHECKPOINTS_PER_PROJECT),
+    ...stale.filter(({ byBot }) => byBot).slice(MAX_BOT_CHECKPOINTS_PER_PROJECT),
+  ]) {
     if (checkpoint._id !== args.keep && checkpoint._id !== project?.shareCheckpointId) await deleteCheckpoint(ctx, checkpoint);
   }
 
@@ -297,7 +304,7 @@ async function markUndoneRuns(ctx: MutationCtx, restored: Doc<"checkpoints">, un
     .query("checkpoints")
     .withIndex("by_project", (q) => q.eq("projectId", restored.projectId).gte("_creationTime", restored._creationTime))
     .order("desc")
-    .take(MAX_CHECKPOINTS_PER_PROJECT + 2);
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
   const endings = new Map<Id<"messages">, Doc<"messages">["ending"]>();
   // Newest first, so every restore since then is taken back, down to the endings of that moment.
   for (const { messageId, ending } of since.flatMap(({ replacedEndings = [] }) => replacedEndings)) endings.set(messageId, ending);
@@ -343,7 +350,7 @@ export async function copyCheckpointFiles(
   }
 }
 
-/** The project's checkpoints, newest first. Bounded by the retention cap. */
+/** The project's checkpoints, newest first. Bounded by the retention caps. */
 export const list = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
@@ -354,7 +361,7 @@ export const list = query({
       .query("checkpoints")
       .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
       .order("desc")
-      .take(MAX_CHECKPOINTS_PER_PROJECT);
+      .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT);
     return checkpoints.map(({ _id, _creationTime, messageId, label, fileCount }) => ({
       _id,
       _creationTime,
@@ -593,28 +600,40 @@ const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
  * next run, or the live files when this is the latest run. Null when there
  * are too many files to diff.
  */
-export async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
+async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
+  if (only === undefined) return await changesOfRuns(ctx, [checkpoint]);
   const written = await runTargets(ctx, checkpoint);
-  const targets =
-    only === undefined
-      ? // A file inside a folder the run also wrote is read with the folder.
-        written.filter((target) => !written.some((other) => target.startsWith(`${other}/`)))
-      : isUnder(only, written)
-        ? [only]
-        : [];
+  return await changesBetween(ctx, checkpoint, checkpoint, isUnder(only, written) ? [only] : []);
+}
+
+/** What several runs of a project changed together, given their checkpoints oldest first; see `runChanges`. */
+export async function changesOfRuns(ctx: QueryCtx, runs: Doc<"checkpoints">[]) {
+  const written = [...new Set((await Promise.all(runs.map((run) => runTargets(ctx, run)))).flat())];
+  // A file inside a folder the runs also wrote is read with the folder.
+  const targets = written.filter((target) => !written.some((other) => target.startsWith(`${other}/`)));
+  return await changesBetween(ctx, runs[0], runs[runs.length - 1], targets);
+}
+
+/** What differs at `targets` between `first` and the state after `last`'s run. */
+async function changesBetween(
+  ctx: QueryCtx,
+  first: Doc<"checkpoints">,
+  last: Doc<"checkpoints">,
+  targets: string[],
+) {
   if (targets.length === 0) return [];
 
   const next = await ctx.db
     .query("checkpoints")
     .withIndex("by_project", (q) =>
-      q.eq("projectId", checkpoint.projectId).gt("_creationTime", checkpoint._creationTime),
+      q.eq("projectId", last.projectId).gt("_creationTime", last._creationTime),
     )
     .first();
-  const before = await checkpointState(ctx, checkpoint._id, targets);
+  const before = await checkpointState(ctx, first._id, targets);
   if (!before) return null;
   const after = next
     ? await checkpointState(ctx, next._id, targets)
-    : await liveState(ctx, checkpoint.projectId, targets);
+    : await liveState(ctx, last.projectId, targets);
   if (!after) return null;
 
   return [...new Set([...before.keys(), ...after.keys()])]

@@ -29,6 +29,7 @@ import { createUpdateFileTool } from './tools/update-file';
 import { createEditFileTool } from './tools/edit-file';
 import { createCreateFilesTool } from './tools/create-files';
 import { createCreateFolderTool } from './tools/create-folder';
+import { createCreateImageTool } from './tools/create-image';
 import { createRenameFileTool } from './tools/rename-file';
 import { createDeleteFilesTool } from './tools/delete-files';
 import { createWriteFilesTool } from './tools/write-files';
@@ -50,6 +51,7 @@ import {
 } from './build-check-gate';
 import { repairBuild, repairOutcome } from './build-repair';
 import { STUCK_FALLBACK_REPLY, createLoopGuard, stuckNote } from './loop-detector';
+import { RECENT_MESSAGES, chatMemory, firstRecentRequest } from '../agent-memory';
 import type { AgentModelChoice } from '../agent-models';
 import {
   type RunModel,
@@ -99,6 +101,7 @@ import { createHandOffTool, startHandoff } from '@/features/bots/server/hand-off
 import {
   buildBotSection,
   mayRepairBuild,
+  mayWriteFiles,
   policyApprovalGate,
   policyConnections,
   policyLimitTexts,
@@ -118,6 +121,7 @@ import { detectFramework } from '@/features/sandbox-preview/utils/framework';
 import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
+import { withMentionNote } from '../file-mentions';
 import { withSelectedElements } from '../selected-elements';
 import { type HistoryMessage, trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
@@ -424,13 +428,25 @@ export const processMessage = inngest.createFunction(
     };
 
     // Fetch recent messages for conversation context
-    const recentMessages = await step.run("get-recent-messages", async () => {
-      return await convex.query(api.system.getRecentMessages, {
+    const memory = await step.run("get-recent-messages", async () => {
+      const recent = await convex.query(api.system.getRecentMessages, {
         internalKey,
         conversationId,
-        limit: 10,
+        limit: RECENT_MESSAGES,
       });
+      // A shorter chat is all there.
+      const first = recent.length < RECENT_MESSAGES ? undefined : firstRecentRequest(recent);
+      const requests = first ? await convex
+        .query(api.conversations.olderRequests, { internalKey, conversationId, before: first._creationTime })
+        .catch((error) => {
+          // The run can do without them.
+          console.error("[process-message] older requests failed", error);
+          return [];
+        }) : [];
+      return chatMemory(recent, requests, conversation.contextStartsAt);
     });
+    // A run that started before there were older requests saved only the recent messages.
+    const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
 
     // Images and picked elements on the user message this run answers: the last one before it.
     const asked = recentMessages
@@ -458,7 +474,7 @@ export const processMessage = inngest.createFunction(
     );
 
     // Earlier turns go to the model as chat messages, never in the system prompt.
-    const earlierTurns = priorTurns(recentMessages, messageId);
+    const earlierTurns = priorTurns(recentMessages, messageId, Array.isArray(memory) ? [] : memory.older);
 
     // ─── MCP integrations ───
     //
@@ -858,8 +874,9 @@ export const processMessage = inngest.createFunction(
 
     // Checkpoint (#43): the files as they are before the agent touches them,
     // so the run can be restored from the chat. Best effort: a failed snapshot
-    // must not fail the run. A plan-mode run changes nothing to restore.
-    if (!planMode) {
+    // must not fail the run. A plan-mode run changes nothing to restore, and
+    // neither does a bot that can only read.
+    if (!planMode && mayWriteFiles(policy)) {
       await step.run("create-checkpoint", async () => {
         try {
           await convex.mutation(api.system.createProjectCheckpoint, {
@@ -873,6 +890,17 @@ export const processMessage = inngest.createFunction(
         }
       });
     }
+
+    // Pictures are made on the user's own key, up to the limit they set there. Read once: a
+    // run keeps its tools. Nonfatal, and nothing to make in a bot's or a plan-mode run.
+    const imagesPerRun = policy || planMode ? 0 : await step.run("get-images-per-run", async () => {
+      try {
+        return await convex.query(api.aiProviders.getImagesPerRun, { internalKey, projectId });
+      } catch (error) {
+        console.error("[create-image] could not read the picture limit", error);
+        return 0;
+      }
+    });
 
     const registry = createRegistryCheck();
     const tools: Tool.Any[] = policyTools<Tool.Any>(policy, [
@@ -889,6 +917,7 @@ export const processMessage = inngest.createFunction(
       createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
       createScrapeUrlsTool(),
+      ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.
       ...(mcpOwnerId && mcpTools.length > 0
         ? [createSetEnvVarFromRefTool({ projectId, ownerId: mcpOwnerId, messageId, internalKey })]
@@ -973,7 +1002,7 @@ export const processMessage = inngest.createFunction(
           const turns = history ?? [];
           // Null in a run whose turn started before there were any.
           for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
-            const text = withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements);
+            const text = withMentionNote(withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements), content);
             const [message] = withImageParts([{ type: "text", role: "user", content: `${STEER_NOTE}\n\n${text}` }], imageUrls);
             steers.push({ before: turns.length, sentAt, message: message as TextMessage });
           }
@@ -1159,7 +1188,9 @@ export const processMessage = inngest.createFunction(
     // Run the agent
     let result;
     try {
-      const runNetwork = () => network.run(starterNote ? `${request}\n\n${starterNote}` : request);
+      // Only here: in `request` the note would count toward splitting a swarm request.
+      const asking = withMentionNote(request, message);
+      const runNetwork = () => network.run(starterNote ? `${asking}\n\n${starterNote}` : asking);
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
