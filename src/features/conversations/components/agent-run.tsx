@@ -24,12 +24,14 @@ import {
   GlobeIcon,
   HammerIcon,
   KeyRoundIcon,
+  ListChecksIcon,
   PlugIcon,
   WrenchIcon,
   UsersIcon,
   type LucideIcon,
 } from "lucide-react";
 
+import { MessageResponse } from "@/components/ai-elements/message";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,118 +47,44 @@ import {
   BUILD_VERIFIED,
   FILE_WRITE_TOOLS,
   STALLED_RUN_MS,
-  TURN_HEARTBEAT_ID,
   closeOpenSteps,
   fixedBuildErrors,
   lastRunActivity,
   previewErrorsNote,
   runWaitHint,
   runWrittenPaths,
-  unfinishedLabel,
-  unfinishedStep,
 } from "../agent-steps";
 import { useRunChanges } from "../hooks/use-checkpoints";
 import { useActiveRun, useLiveReply } from "../hooks/use-conversations";
+import { type RunRow, type StepLine, basename, changedFiles, currentLabel, failedStep, lineLabel, rows } from "../run-rows";
 import { LineDelta, RunDiffDialog, totalDelta } from "./run-diff-dialog";
 import { RunCost } from "./run-cost";
 import { LoaderGrid } from "./run-loader";
 
-interface ToolMeta {
-  icon: LucideIcon;
-  running: string;
-  done: string;
-  /** Consecutive finished calls collapse into one row. */
-  mergeable?: boolean;
-}
+export { liveStepLabel } from "../run-rows";
 
-const TOOL_META: Record<string, ToolMeta> = {
-  searchFiles: { icon: SearchIcon, running: "Searching for", done: "Searched for" },
-  readFiles: { icon: FileTextIcon, running: "Reading", done: "Read", mergeable: true },
-  listFiles: { icon: FolderTreeIcon, running: "Listing files", done: "Listed files", mergeable: true },
-  writeFiles: { icon: FilePlus2Icon, running: "Writing", done: "Wrote" },
-  createFiles: { icon: FilePlus2Icon, running: "Creating", done: "Created" },
-  createFolder: { icon: FolderPlusIcon, running: "Creating folder", done: "Created folder" },
-  scaffoldViteApp: { icon: FolderPlusIcon, running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
-  updateFile: { icon: FilePenIcon, running: "Editing", done: "Edited" },
-  editFile: { icon: FilePenIcon, running: "Editing", done: "Edited" },
-  renameFile: { icon: FileSymlinkIcon, running: "Renaming", done: "Renamed" },
-  deleteFiles: { icon: FileX2Icon, running: "Deleting", done: "Deleted" },
-  scrapeUrls: { icon: GlobeIcon, running: "Fetching", done: "Fetched" },
-  // Removed tool, kept so older runs still render; their steps record the key only.
-  setEnvVar: { icon: KeyRoundIcon, running: "Setting env", done: "Set env" },
-  setEnvVarFromRef: { icon: KeyRoundIcon, running: "Setting env", done: "Set env" },
-  loadSkill: { icon: BookOpenIcon, running: "Loading skill", done: "Used skill" },
-  delegateTasks: { icon: UsersIcon, running: "Delegating", done: "Delegated" },
-  checkBuild: { icon: HammerIcon, running: "Checking build", done: "Checked build" },
+const TOOL_ICONS: Record<string, LucideIcon> = {
+  searchFiles: SearchIcon,
+  readFiles: FileTextIcon,
+  listFiles: FolderTreeIcon,
+  writeFiles: FilePlus2Icon,
+  createFiles: FilePlus2Icon,
+  createFolder: FolderPlusIcon,
+  scaffoldViteApp: FolderPlusIcon,
+  updateFile: FilePenIcon,
+  editFile: FilePenIcon,
+  renameFile: FileSymlinkIcon,
+  deleteFiles: FileX2Icon,
+  scrapeUrls: GlobeIcon,
+  setEnvVar: KeyRoundIcon,
+  setEnvVarFromRef: KeyRoundIcon,
+  loadSkill: BookOpenIcon,
+  delegateTasks: UsersIcon,
+  handOff: UsersIcon,
+  checkBuild: HammerIcon,
 };
 
-const toolMeta = (tool = ""): ToolMeta => {
-  if (TOOL_META[tool]) return TOOL_META[tool];
-  if (tool.includes("__")) {
-    const provider = tool.slice(0, tool.indexOf("__"));
-    return { icon: PlugIcon, running: `Calling ${provider}`, done: `Called ${provider}` };
-  }
-  return { icon: WrenchIcon, running: `Running ${tool}`, done: `Ran ${tool}` };
-};
-
-const basename = (path: string) => path.split("/").pop() || path;
-
-/** A row as rendered: one step, or several merged finished reads/lists. */
-interface Row {
-  key: string;
-  step: AgentStep;
-  targets: string[];
-}
-
-const toRows = (steps: AgentStep[]): Row[] => {
-  const rows: Row[] = [];
-  for (const step of steps) {
-    // Bookkeeping for the stall clock, not something the agent did.
-    if (step.id === TURN_HEARTBEAT_ID) continue;
-    const previous = rows.at(-1);
-    const merge =
-      previous &&
-      previous.step.kind === step.kind &&
-      (step.kind === "thinking" ||
-        (previous.step.tool === step.tool &&
-          toolMeta(step.tool).mergeable &&
-          previous.step.status === "done" &&
-          step.status === "done"));
-    if (merge) {
-      previous.targets = [...previous.targets, ...(step.targets ?? [])];
-      if (step.kind === "thinking") {
-        previous.step = {
-          ...previous.step,
-          text: [previous.step.text, step.text].filter(Boolean).join("\n\n"),
-          endedAt: step.endedAt ?? previous.step.endedAt,
-        };
-      }
-      continue;
-    }
-    rows.push({ key: step.id, step, targets: step.targets ?? [] });
-  }
-  return rows;
-};
-
-const rowLabel = (row: Row, live: boolean) => {
-  const meta = toolMeta(row.step.tool);
-  const unfinished = unfinishedStep(row.step);
-  // A passing check records what it verified ("Static checks passed").
-  const verb = live
-    ? meta.running
-    : unfinished
-      ? unfinishedLabel(unfinished, meta.running)
-      : (row.step.tool === "checkBuild" && row.step.text) || meta.done;
-  if (row.step.tool === "delegateTasks") {
-    const count = row.targets.length;
-    return `${verb} ${count} ${count === 1 ? "task" : "tasks"}`;
-  }
-  // "Read 4 files" reads better than four chips with no count.
-  if (row.step.tool === "readFiles" && row.targets.length > 1) {
-    return `${verb} ${row.targets.length} files`;
-  }
-  return verb;
-};
+const toolIcon = (tool = "") => TOOL_ICONS[tool] ?? (tool.includes("__") ? PlugIcon : WrenchIcon);
 
 /** Shared by every file chip so run logs, swarm rows and changed files read alike. */
 const CHIP = "inline-flex min-w-0 items-center rounded-[6px] bg-muted/60 text-[11.5px] text-foreground/90 shadow-[inset_0_0_0_1px_var(--border)]";
@@ -206,7 +134,7 @@ const Targets = ({
   row,
   onOpenFile,
 }: {
-  row: Row;
+  row: StepLine;
   onOpenFile?: (path: string) => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -290,37 +218,22 @@ const staggerDelay = (index: number, step: number) => `${Math.min(index, 5) * st
 
 const StepRow = ({
   row,
-  live,
-  entryIndex,
+  live = false,
   onOpenFile,
 }: {
-  row: Row;
-  live: boolean;
-  /** Position within the batch of rows that just arrived; unset for rows
-   *  already there when the run mounted (history never re-animates). */
-  entryIndex?: number;
+  row: StepLine;
+  /** The step is still running. */
+  live?: boolean;
   onOpenFile?: (path: string) => void;
 }) => {
-  // Decided once, on mount: later batches must not restart this row's entry.
-  const [entry] = useState<CSSProperties | undefined>(() =>
-    entryIndex === undefined ? undefined : { animationDelay: staggerDelay(entryIndex, 60) },
-  );
-  const entryClass = entry && "animate-fade-up motion-reduce:animate-none";
   const [errorExpanded, setErrorExpanded] = useState(false);
 
-  if (row.step.kind === "thinking") {
-    return row.step.text ? (
-      <div className={cn(entryClass)} style={entry}>
-        <ThinkingRow step={row.step} />
-      </div>
-    ) : null;
-  }
-  const { icon: Icon } = toolMeta(row.step.tool);
-  const running = live && row.step.status === "running";
-  const failed = row.step.status === "error" && unfinishedStep(row.step) !== "stopped";
+  if (row.step.kind === "thinking") return <ThinkingRow step={row.step} />;
+  const Icon = toolIcon(row.step.tool);
+  const failed = failedStep(row.step);
   const verified = row.step.tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   return (
-    <div className={cn(entryClass)} style={entry}>
+    <div>
       {/* Icon column + label column: chips wrap under the label, clear of
           the icon column and the timeline rule drawn through it. */}
       <div
@@ -331,10 +244,10 @@ const StepRow = ({
       >
         <Icon className={cn(RULE_ICON, "mt-[3px]", failed && "text-destructive")} />
         <div className="flex min-h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="shrink-0">{rowLabel(row, running)}</span>
+          <span className="shrink-0">{lineLabel(row, live)}</span>
           <Targets row={row} onOpenFile={onOpenFile} />
         </div>
-        {running && (
+        {live && (
           <span
             aria-hidden
             className="mt-1 size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-border border-t-foreground/70 motion-reduce:animate-none"
@@ -363,11 +276,90 @@ const StepRow = ({
   );
 };
 
+/** The line the rows' icons sit on. */
+const TIMELINE = "relative before:absolute before:inset-y-1 before:left-[12.5px] before:w-px before:bg-border";
+
+/**
+ * A stretch of work: one summary line that unfolds to its steps. Failed steps
+ * stay in view when it is folded. Folded while the run goes; in an ended run,
+ * which is folded as a whole, one click shows every step.
+ */
+const WorkRow = ({
+  lines,
+  summary,
+  live,
+  onOpenFile,
+}: {
+  lines: StepLine[];
+  summary: string;
+  live: boolean;
+  onOpenFile?: (path: string) => void;
+}) => {
+  const [open, setOpen] = useState(!live);
+  const single = lines.length === 1;
+  return (
+    <>
+      {!single && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="group/step flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-foreground/80 outline-none transition-colors duration-150 hover:bg-accent/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none"
+        >
+          <ListChecksIcon className={RULE_ICON} />
+          <span className="min-w-0">{summary}</span>
+          <ChevronRightIcon
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+              open && "rotate-90",
+            )}
+          />
+        </button>
+      )}
+      {lines
+        .filter((line) => single || open || failedStep(line.step))
+        .map((line) => <StepRow key={line.key} row={line} onOpenFile={onOpenFile} />)}
+    </>
+  );
+};
+
+const RunRowView = ({
+  row,
+  live,
+  entryIndex,
+  onOpenFile,
+}: {
+  row: RunRow;
+  live: boolean;
+  /** Position within the batch of rows that just arrived; unset for rows
+   *  already there when the run mounted (history never re-animates). */
+  entryIndex?: number;
+  onOpenFile?: (path: string) => void;
+}) => {
+  // Decided once, on mount: later batches must not restart this row's entry.
+  const [entry] = useState<CSSProperties | undefined>(() =>
+    entryIndex === undefined ? undefined : { animationDelay: staggerDelay(entryIndex, 60) },
+  );
+  return (
+    <div className={cn(entry && "animate-fade-up motion-reduce:animate-none")} style={entry}>
+      {row.kind === "words" ? (
+        <div className="py-1.5 pl-7 pr-1.5">
+          <MessageResponse className="chat-prose">{row.text}</MessageResponse>
+        </div>
+      ) : row.kind === "work" ? (
+        <WorkRow lines={row.lines} summary={row.summary} live={live} onOpenFile={onOpenFile} />
+      ) : row.line ? (
+        <StepRow row={row.line} live onOpenFile={onOpenFile} />
+      ) : null}
+    </div>
+  );
+};
+
 /** Shared timeline for expanded swarm rows, without another run header. */
 export const AgentRunLog = ({
   steps,
   live,
-  failed = false,
+  failed,
   onOpenFile,
 }: {
   steps: AgentStep[];
@@ -376,20 +368,12 @@ export const AgentRunLog = ({
   failed?: boolean;
   onOpenFile?: (path: string) => void;
 }) => (
-  <div className="relative before:absolute before:inset-y-1 before:left-[12.5px] before:w-px before:bg-border">
-    {toRows(live ? steps : closeOpenSteps(steps, failed)).map((row) => (
-      <StepRow key={row.key} row={row} live={live} onOpenFile={onOpenFile} />
+  <div className={TIMELINE}>
+    {rows({ steps, failed }, live).map((row) => (
+      <RunRowView key={row.key} row={row} live={live} onOpenFile={onOpenFile} />
     ))}
   </div>
 );
-
-/** What a live run is doing right now, e.g. "Creating page.tsx…". */
-export const liveStepLabel = (steps: AgentStep[]) => {
-  const current = [...toRows(steps)].reverse().find((row) => row.step.status === "running");
-  return current
-    ? `${rowLabel(current, true)}${current.targets[0] ? ` ${basename(current.targets[0])}` : ""}…`
-    : "Thinking…";
-};
 
 interface RunProgress {
   status?: "processing" | "completed" | "cancelled";
@@ -436,25 +420,8 @@ export const RunStallWatch = ({
   return null;
 };
 
-const LIVE_ROWS = 4;
-
 /** Changed-file chips shown before the rest collapse into "+N more". */
 const CHANGED_LIMIT = 4;
-
-/** Files a run created, edited or renamed into, in the order first written. */
-const changedFiles = (toolSteps: AgentStep[]) => [
-  ...new Set(
-    toolSteps
-      .filter((step) => step.status === "done" && FILE_WRITE_TOOLS.has(step.tool ?? ""))
-      .flatMap((step) =>
-        step.tool === "deleteFiles"
-          ? []
-          : step.tool === "renameFile"
-            ? (step.targets ?? []).slice(1)
-            : (step.targets ?? []),
-      ),
-  ),
-];
 
 /**
  * What a finished run wrote, one chip per file. `animate` pops the chips in
@@ -587,7 +554,6 @@ export const AgentRun = ({
   // Replies stored before endings closed their steps can still have open ones.
   const steps = live ? recordedSteps : closeOpenSteps(recordedSteps, failed);
   const [open, setOpen] = useState(live);
-  const [showAll, setShowAll] = useState(false);
   const toggled = useRef(false);
   const now = useNow(live);
   const reduceMotion = useReducedMotion();
@@ -602,18 +568,21 @@ export const AgentRun = ({
     return () => clearTimeout(timer);
   }, [live]);
 
-  const rows = toRows(steps);
+  const all = rows({ steps }, live);
+  // The header shows the current step.
+  const current = all.find((row) => row.kind === "current");
+  const list = all.filter((row) => row !== current);
   // Rows that arrived since the last update form a batch that fades up with a
   // stagger. Rows already there on mount (history) are never animated.
-  const [batch, setBatch] = useState({ count: rows.length, start: rows.length });
-  if (rows.length !== batch.count) {
-    setBatch({ count: rows.length, start: Math.min(batch.count, rows.length) });
+  const [batch, setBatch] = useState({ count: list.length, start: list.length });
+  if (list.length !== batch.count) {
+    setBatch({ count: list.length, start: Math.min(batch.count, list.length) });
   }
   const toolSteps = steps.filter((step) => step.kind === "tool");
   // Failed checks the agent later fixed are reported as a fixed build, not as errors.
   const fixed = fixedBuildErrors(toolSteps);
   const errors =
-    toolSteps.filter((step) => step.status === "error" && unfinishedStep(step) !== "stopped").length - fixed;
+    toolSteps.filter(failedStep).length - fixed;
   const changed = new Set(
     toolSteps
       .filter((step) => FILE_WRITE_TOOLS.has(step.tool ?? "") && step.status === "done")
@@ -621,7 +590,6 @@ export const AgentRun = ({
       .filter(Boolean),
   ).size;
   const endedAt = completedAt ?? toolSteps.at(-1)?.endedAt;
-  const hidden = live && !showAll ? Math.max(0, rows.length - LIVE_ROWS) : 0;
   const written = status === "completed" ? changedFiles(toolSteps) : [];
   // Deletes count here though they have no chip, so a delete-only run can be reviewed.
   const wrote = status === "completed" && runWrittenPaths(toolSteps).length > 0;
@@ -633,7 +601,7 @@ export const AgentRun = ({
   const settle =
     startedLive && "animate-in fade-in-0 duration-300 motion-reduce:animate-none";
 
-  const liveLabel = liveStepLabel(steps);
+  const liveLabel = currentLabel(current?.line ?? null);
   // A run that ended on a broken preview doesn't get the success state.
   const previewNote = previewErrorsNote(status, stalled, previewErrors?.count ?? 0);
   const hint = live ? runWaitHint({ startedAt, steps, now }) : undefined;
@@ -661,7 +629,7 @@ export const AgentRun = ({
     >
       <div className="flex items-center">
         <CollapsibleTrigger
-          disabled={rows.length === 0}
+          disabled={list.length === 0}
           className="group/run flex h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left text-[13px] outline-none transition-colors duration-100 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 disabled:cursor-default disabled:hover:bg-transparent"
         >
           {live ? (
@@ -769,31 +737,19 @@ export const AgentRun = ({
           {hint}
         </p>
       )}
-      {rows.length > 0 && (
+      {list.length > 0 && (
         <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
           <div className="border-t border-border px-1.5 py-1.5">
-            {hidden > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowAll(true)}
-                className="mb-1 pl-7 text-xs text-muted-foreground hover:text-foreground"
-              >
-                +{hidden} earlier {hidden === 1 ? "step" : "steps"}
-              </button>
-            )}
-            <div className="relative before:absolute before:inset-y-1 before:left-[12.5px] before:w-px before:bg-border">
-              {rows.slice(hidden).map((row, offset) => {
-                const index = hidden + offset;
-                return (
-                  <StepRow
-                    key={row.key}
-                    row={row}
-                    live={live}
-                    entryIndex={index >= batch.start ? index - batch.start : undefined}
-                    onOpenFile={onOpenFile}
-                  />
-                );
-              })}
+            <div className={TIMELINE}>
+              {list.map((row, index) => (
+                <RunRowView
+                  key={row.key}
+                  row={row}
+                  live={live}
+                  entryIndex={index >= batch.start ? index - batch.start : undefined}
+                  onOpenFile={onOpenFile}
+                />
+              ))}
             </div>
           </div>
         </CollapsibleContent>
