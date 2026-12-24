@@ -1,4 +1,5 @@
 import { useQueries } from "convex/react";
+import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,7 +18,8 @@ export default function CreditsSettings() {
   const lost = useConnectionLost();
   const result = useQueries(QUERIES).mine;
   const account = result instanceof Error ? undefined : (result as CreditAccount | undefined);
-  const view = account !== undefined ? creditsRows(account, Date.now()) : undefined;
+  const [now] = useState(() => Date.now());
+  const view = account !== undefined ? creditsRows(account, now) : undefined;
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
@@ -25,19 +27,19 @@ export default function CreditsSettings() {
         <LabelStrip label="Your credits" />
         {result instanceof Error ? (
           <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
-            Couldn't load your credits.
+            {"Couldn't load your credits."}
           </Text>
         ) : view === undefined ? (
           <View style={styles.loading}>
             {lost ? (
-              <Text style={[styles.note, { color: c.mutedForeground }]}>Can't reach Codenaya. Reconnecting…</Text>
+              <Text style={[styles.note, { color: c.mutedForeground }]}>{"Can't reach Codenaya. Reconnecting…"}</Text>
             ) : (
               <ActivityIndicator color={c.mutedForeground} accessibilityLabel="Loading usage" />
             )}
           </View>
         ) : (
           <>
-            <Text style={[styles.plan, { color: c.mutedForeground }]}>{view.plan}. Runs on Codenaya's models use credits.</Text>
+            <Text style={[styles.plan, { color: c.mutedForeground }]}>{view.plan}. {"Runs on Codenaya's models use credits."}</Text>
             {view.rows.map((row) => (
               <View key={row.label} style={[styles.row, { borderColor: c.border }]}>
                 <Text style={[styles.label, { color: c.foreground }]}>{row.label}</Text>
