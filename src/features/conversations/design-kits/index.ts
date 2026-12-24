@@ -1,3 +1,5 @@
+import { contrastRatio } from "@/features/projects/theme";
+
 import { STYLE_BAN } from "../design-style";
 import { asks } from "../inngest/tools/banned-styles";
 import { arcade } from "./arcade";
@@ -77,12 +79,15 @@ export const kitTokens = (theme: KitTheme, mode: "light" | "dark"): Record<strin
   const [ground, surface, text, quiet, accent, onAccent] = theme[mode] ?? theme.light;
   const soft = mix(text, ground, 0.07);
   const line = mix(text, ground, 0.14);
+  const sidebar = mode === "light" ? text : surface;
+  // A dark accent would vanish on the dark sidebar: the active item takes the first field there.
+  const active = contrastRatio(accent, sidebar) >= 3 ? [accent, onAccent] : [theme.fields[0], "#11110F"];
   return {
     background: ground, foreground: text, card: surface, "card-foreground": text, popover: surface, "popover-foreground": text,
     primary: accent, "primary-foreground": onAccent, secondary: soft, "secondary-foreground": text, muted: soft, "muted-foreground": quiet,
     accent: soft, "accent-foreground": text, border: line, input: line, ring: accent,
-    sidebar: mode === "light" ? text : surface, "sidebar-foreground": mode === "light" ? ground : text,
-    "sidebar-primary": accent, "sidebar-primary-foreground": onAccent,
+    sidebar, "sidebar-foreground": mode === "light" ? ground : text,
+    "sidebar-primary": active[0], "sidebar-primary-foreground": active[1],
     "sidebar-accent": mode === "light" ? mix(ground, text, 0.14) : line, "sidebar-accent-foreground": mode === "light" ? ground : text,
     ...Object.fromEntries(theme.fields.map((field, index) => [`field-${index + 1}`, field])), "field-foreground": "#11110F",
   };

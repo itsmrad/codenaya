@@ -6,7 +6,8 @@ export const drawnSite: DesignKit = {
   asked: /\b(?:illustrat(?:ed|ions?)|drawn|storybook|whimsical|charming)\b/gi,
   subject: /\b(?:website|landing page|home ?page|restaurant|cafe|café|bakery|hotel|travel|trips?|tours?|trains?|camping|festival|events?|wedding|museum|farm|garden|portfolio|agency|non-?profit|charity)\b/gi,
   themes: [
-    STYLE_THEMES["night pine"],
+    // Ink buttons: no green accent on cream.
+    { ...STYLE_THEMES["night pine"], light: ["#FBF1D9", "#FFFAEC", "#12261E", "#4C5B50", "#1B1D1A", "#F7CF5E"] },
     { light: ["#FFF3E2", "#FFFAF1", "#2B130C", "#6B4E43", "#7A1F12", "#FFE3B0"], dark: ["#43150D", "#5E2417", "#FFF0DC", "#EBCBB5", "#FFC145", "#2B130C"], fields: ["#FFC145", "#FF8A5C", "#F2D3B0"] },
     { light: ["#FBF3E1", "#FFFBF2", "#1C1A17", "#625A4C", "#1C1A17", "#FFCB3D"], dark: ["#1C1A17", "#302C26", "#FBF3E1", "#CFC5B0", "#FF7A4D", "#1D0A02"], fields: ["#FFCB3D", "#FF7A4D", "#CFE0B8"] },
   ],
