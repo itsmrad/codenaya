@@ -32,6 +32,9 @@ export const metadata: Metadata = {
     "Start free, or go Pro for more credits. Bring your own key for unlimited runs on any plan.",
 };
 
+// Flags are read per request. Render the page then, instead of prerendering it.
+export const instant = false;
+
 const { free, pro } = PLANS;
 const topUp = `$${TOP_UP.priceUsd} for ${formatCredits(TOP_UP.credits)} credits`;
 
