@@ -33,6 +33,7 @@ import type * as billingWebhook from "../billingWebhook.js";
 import type * as botPolicy from "../botPolicy.js";
 import type * as botRunEnd from "../botRunEnd.js";
 import type * as botRuns from "../botRuns.js";
+import type * as botViews from "../botViews.js";
 import type * as bots from "../bots.js";
 import type * as chatImages from "../chatImages.js";
 import type * as checkpointComparison from "../checkpointComparison.js";
@@ -106,6 +107,7 @@ declare const fullApi: ApiFromModules<{
   botPolicy: typeof botPolicy;
   botRunEnd: typeof botRunEnd;
   botRuns: typeof botRuns;
+  botViews: typeof botViews;
   bots: typeof bots;
   chatImages: typeof chatImages;
   checkpointComparison: typeof checkpointComparison;
