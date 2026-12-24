@@ -41,7 +41,7 @@ const motion = vi.hoisted(() => ({ reduced: false }));
 vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => motion.reduced }));
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AssistantMessage } from "./chat-message";
+import { AssistantMessage, UserMessage } from "./chat-message";
 import { ReplyText } from "./reply-text";
 
 const projectId = "p1" as Id<"projects">;
@@ -221,4 +221,20 @@ it("renders every start of a reply without half-written Markdown", async () => {
   }
   expect(host.querySelector("table")?.textContent).toContain("Big");
   expect(host.querySelector("code")?.textContent).toBe("npm i");
+});
+
+it("marks each message and its text, for what moves through the chat, but not one sent into a run", async () => {
+  const added = [{ id: "s1", at: 1, node: createElement(UserMessage, { content: "Use blue" }) }];
+  await act(async () =>
+    root.render(
+      createElement(TooltipProvider, null,
+        createElement(UserMessage, { messageId: "q1" as Id<"messages">, content: "Add a page" }),
+        createElement(AssistantMessage, { message: { ...earlier, steps: [words("w1", "On it.")] }, added, isLast: true }),
+        added[0].node,
+      ),
+    ),
+  );
+  const marked = [...host.querySelectorAll<HTMLElement>("[data-message-id]")];
+  expect(marked.map(({ dataset }) => dataset.messageId)).toEqual(["q1", "m1"]);
+  expect(marked.map((message) => message.querySelector("[data-message-text]")?.textContent)).toEqual(["Add a page", "Earlier."]);
 });
