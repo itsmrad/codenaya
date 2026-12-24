@@ -304,6 +304,16 @@ describe("processMessage repair after the run", () => {
     expect(update).not.toHaveProperty("outcome");
   });
 
+  it("says that a limit ended a bot's run whose last build check failed", async () => {
+    asBot(() => true);
+    const last = { data: { ...text(NOTES), usage: { prompt_tokens: 50_000, completion_tokens: 0 } } };
+    await drive({ modelId: "x-ai/grok-4.7" }, [...FAILED_RUN.slice(0, -1), last]);
+    expect(mocks.verifyAndFix).not.toHaveBeenCalled();
+    const update = mutationArgs("system:updateMessageContent").at(-1);
+    expect(update).toMatchObject({ content: expect.stringContaining("limit per run (credits: 5)"), stoppedByLimit: true });
+    expect(update!.content).toContain(BUILD_FAILED_NOTE);
+  });
+
   it("completes a bot's run in a project the check cannot build", async () => {
     asBot(() => true);
     projectFiles = [];

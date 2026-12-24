@@ -334,7 +334,7 @@ describe("a run's own limit", () => {
     expect(reply).toMatchObject({ status: "completed", creditAdmission: { limit: 5 } });
     expect(reply?.content).toMatch(/^Half done\.\n\nThis run stopped because it reached this bot's limit per run/);
     expect(reply?.content).not.toContain("ran out of credits");
-    expect(await runs()).toMatchObject([{ status: "completed" }]);
+    expect(await runs()).toMatchObject([{ status: "stopped", stoppedBy: "limit" }]);
   });
 
   it("goes on below it", async () => {
@@ -348,6 +348,7 @@ describe("a run's own limit", () => {
     await start();
     await engine([using(40_000), text("Half done.")]);
     expect((await rows("messages")).at(-1)?.content).toContain("ran out of credits");
+    expect(await runs()).toMatchObject([{ status: "stopped", stoppedBy: "limit" }]);
   });
 
   it("leaves a user's run in the same project as it was: no limit where credits aren't enforced", async () => {
