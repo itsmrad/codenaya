@@ -129,7 +129,7 @@ const CATALOG = {
     category: "Database",
     logo: "/integrations/supabase.svg",
     mcpUrl: "https://mcp.supabase.com/mcp",
-    authModes: ["oauth"],
+    authModes: ["oauth", "api_key"],
     trustedHostnames: ["mcp.supabase.com"],
     supportsReadOnly: true,
     scope: {
@@ -151,6 +151,8 @@ const CATALOG = {
         { id: "branching", enabledByDefault: true },
         // Storage is the one group Supabase leaves off unless asked for.
         { id: "storage", enabledByDefault: false },
+        { id: "notebooks", enabledByDefault: true },
+        { id: "feedback", enabledByDefault: true },
       ],
     },
     destructiveTools: [
@@ -163,6 +165,11 @@ const CATALOG = {
       "restore_project",
       "deploy_edge_function",
       "update_storage_config",
+      "create_notebook",
+      "run_notebook",
+      "delete_notebook",
+      "submit_feedback",
+      "delete_feedback",
     ],
     // Reads annotated read-only in supabase-community/supabase-mcp src/tools.
     readOnlyTools: [
@@ -174,6 +181,8 @@ const CATALOG = {
       // Returns publishable (anon) keys, which are public by design.
       "get_publishable_keys",
     ],
+    // https://supabase.com/docs/guides/ai-tools/mcp: a personal access token as a Bearer header.
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Scoped access token for one project" },
   },
 
   neon: {
@@ -183,7 +192,9 @@ const CATALOG = {
     category: "Database",
     logo: "/integrations/neon.svg",
     mcpUrl: "https://mcp.neon.tech/mcp",
-    authModes: ["oauth"],
+    authModes: ["oauth", "api_key"],
+    // https://neon.com/docs/ai/neon-mcp-server: an API key as a Bearer header.
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Project-scoped API key" },
     trustedHostnames: ["mcp.neon.tech"],
     supportsReadOnly: true,
     scope: {
@@ -465,7 +476,9 @@ const CATALOG = {
     category: "Dev tools",
     logo: "/integrations/linear.svg",
     mcpUrl: "https://mcp.linear.app/mcp",
-    authModes: ["oauth"],
+    authModes: ["oauth", "api_key"],
+    // https://linear.app/docs/mcp: an API key as a Bearer header.
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "API key with only the Read permission" },
     trustedHostnames: ["mcp.linear.app"],
     supportsReadOnly: true,
     scope: {

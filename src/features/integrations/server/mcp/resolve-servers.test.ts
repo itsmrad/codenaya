@@ -95,6 +95,30 @@ describe("resolveMcpServers", () => {
     expect(server.annotationsTrusted).toBe(true);
   });
 
+  it.each([
+    ["supabase", "https://mcp.supabase.com/mcp", "read_only=true"],
+    ["neon", "https://mcp.neon.tech/mcp", "readonly=true"],
+    ["linear", "https://mcp.linear.app/mcp", "/mcp/readonly"],
+  ])("keeps %s approvals and read-only rules on a key connection", async (providerId, serverUrl, readOnlyMark) => {
+    const resolve = async (authMode: "oauth" | "api_key") => {
+      const connection = await makeConnection({
+        providerId, serverUrl, authMode,
+        credential: authMode === "api_key" ? undefined : { type: "oauth", accessToken: "token_value_123456" },
+      });
+      const { servers, problems } = await resolveMcpServers([{ link: makeLink(), connection }]);
+      expect(problems).toEqual([]);
+      return servers[0];
+    };
+
+    const key = await resolve("api_key");
+    const oauth = await resolve("oauth");
+
+    expect(key.headers.Authorization).toBe("Bearer sbp_secretvalue1234567890");
+    expect(key.url).toContain(readOnlyMark);
+    const rules = (s: typeof key) => [s.url, s.readOnlyEnforced, s.annotationsTrusted, s.destructiveTools, s.readOnlyTools];
+    expect(rules(key)).toEqual(rules(oauth));
+  });
+
   it("marks read-only enforced only where the provider enforces it", async () => {
     const stripe = await makeConnection({ providerId: "stripe", serverUrl: "https://mcp.stripe.com" });
     const supabase = await makeConnection();
