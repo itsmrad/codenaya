@@ -638,6 +638,8 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // Taken before a bot's run: these have a cap of their own (ADR 0017).
+    byBot: v.optional(v.literal(true)),
   })
     .index("by_project", ["projectId"])
     .index("by_message", ["messageId"]),

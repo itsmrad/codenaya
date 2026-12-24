@@ -99,6 +99,7 @@ import { createHandOffTool, startHandoff } from '@/features/bots/server/hand-off
 import {
   buildBotSection,
   mayRepairBuild,
+  mayWriteFiles,
   policyApprovalGate,
   policyConnections,
   policyLimitTexts,
@@ -852,8 +853,9 @@ export const processMessage = inngest.createFunction(
 
     // Checkpoint (#43): the files as they are before the agent touches them,
     // so the run can be restored from the chat. Best effort: a failed snapshot
-    // must not fail the run. A plan-mode run changes nothing to restore.
-    if (!planMode) {
+    // must not fail the run. A plan-mode run changes nothing to restore, and
+    // neither does a bot that can only read.
+    if (!planMode && mayWriteFiles(policy)) {
       await step.run("create-checkpoint", async () => {
         try {
           await convex.mutation(api.system.createProjectCheckpoint, {

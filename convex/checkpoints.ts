@@ -34,6 +34,8 @@ import { getOwnedProject } from "./projects";
 
 /** Checkpoints kept per project; older ones are pruned as new ones are taken. */
 export const MAX_CHECKPOINTS_PER_PROJECT = 20;
+/** Kept on top of those from before bots' runs: what runs unwatched must not push out the owner's own. */
+export const MAX_BOT_CHECKPOINTS_PER_PROJECT = 5;
 
 /** Longest stored label (the prompt that started the run). */
 const MAX_LABEL_LENGTH = 140;
@@ -106,8 +108,8 @@ export async function deleteCheckpoint(
  * Snapshots the project's files before the run that writes `messageId`, or
  * without one, before a GitHub pull (#343), a restore or a manual delete
  * (#259). Idempotent per message, so a replayed run step doesn't snapshot its
- * own edits. Keeps the newest MAX_CHECKPOINTS_PER_PROJECT, never pruning
- * `keep`.
+ * own edits. Keeps the newest MAX_CHECKPOINTS_PER_PROJECT and, apart from
+ * them, MAX_BOT_CHECKPOINTS_PER_PROJECT of bots' runs, never pruning `keep`.
  */
 export async function createCheckpoint(
   ctx: MutationCtx,
@@ -117,6 +119,7 @@ export async function createCheckpoint(
     label: string;
     /** A checkpoint the caller still needs, e.g. the one being restored. */
     keep?: Id<"checkpoints">;
+    byBot?: boolean;
   },
 ) {
   const existing =
@@ -135,6 +138,7 @@ export async function createCheckpoint(
     messageId: args.messageId,
     label: args.label.trim().slice(0, MAX_LABEL_LENGTH),
     fileCount: files.filter(({ file }) => file.type === "file").length,
+    ...(args.byBot ? { byBot: true as const } : {}),
   });
   for (const { file, path } of files) {
     await ctx.db.insert("checkpointFiles", {
@@ -152,11 +156,14 @@ export async function createCheckpoint(
     .query("checkpoints")
     .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
     .order("desc")
-    // Every snapshot prunes, so at most one is over the cap, two when the
+    // Every snapshot prunes, so at most one is over its cap, two when the
     // previous snapshot kept a checkpoint past it.
-    .take(MAX_CHECKPOINTS_PER_PROJECT + 2);
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
   const project = await ctx.db.get("projects", args.projectId);
-  for (const checkpoint of stale.slice(MAX_CHECKPOINTS_PER_PROJECT)) {
+  for (const checkpoint of [
+    ...stale.filter(({ byBot }) => !byBot).slice(MAX_CHECKPOINTS_PER_PROJECT),
+    ...stale.filter(({ byBot }) => byBot).slice(MAX_BOT_CHECKPOINTS_PER_PROJECT),
+  ]) {
     if (checkpoint._id !== args.keep && checkpoint._id !== project?.shareCheckpointId) await deleteCheckpoint(ctx, checkpoint);
   }
 
@@ -294,7 +301,7 @@ export async function copyCheckpointFiles(
   }
 }
 
-/** The project's checkpoints, newest first. Bounded by the retention cap. */
+/** The project's checkpoints, newest first. Bounded by the retention caps. */
 export const list = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
@@ -305,7 +312,7 @@ export const list = query({
       .query("checkpoints")
       .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
       .order("desc")
-      .take(MAX_CHECKPOINTS_PER_PROJECT);
+      .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT);
     return checkpoints.map(({ _id, _creationTime, messageId, label, fileCount }) => ({
       _id,
       _creationTime,
