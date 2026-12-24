@@ -162,30 +162,33 @@ test.describe("landing approval", () => {
 });
 
 test.describe("landing example run", () => {
-  const run = (page: Page) => page.locator(".run");
+  const count = (page: Page) => page.locator(".w-ring span");
 
-  test("plays once in view, ends finished, and replays from the keyboard", async ({ page }) => {
+  test("ticks its own habits in view until the visitor takes over", async ({ page }) => {
     await page.goto("/");
-    await expect(run(page)).not.toHaveAttribute("data-run");
     await page.getByRole("group", { name: "Example run" }).scrollIntoViewIfNeeded();
-    await page.mouse.wheel(0, 500);
-    await expect(run(page)).toHaveAttribute("data-run", "playing");
-    await expect(run(page)).not.toHaveAttribute("data-run", { timeout: 15_000 });
-    await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
+    await page.locator(".w-app").scrollIntoViewIfNeeded();
+    await expect(count(page)).not.toHaveText("0/3", { timeout: 10_000 });
 
-    const replay = page.getByRole("button", { name: "Replay" });
-    await replay.focus();
+    const stretch = page.getByRole("button", { name: "Stretch, done today" });
+    await stretch.focus();
+    const before = await stretch.getAttribute("aria-pressed");
     await page.keyboard.press("Enter");
-    await expect(run(page)).toHaveAttribute("data-run", "playing");
+    await expect(stretch).toHaveAttribute("aria-pressed", before === "true" ? "false" : "true");
+    const mine = await count(page).textContent();
+    // Two of its own beats.
+    await page.waitForTimeout(2_800);
+    await expect(count(page)).toHaveText(mine!);
   });
 
-  test("shows the finished run and no Replay under reduced motion", async ({ page }) => {
+  test("stays still under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    await page.getByRole("group", { name: "Example run" }).scrollIntoViewIfNeeded();
+    await page.locator(".w-app").scrollIntoViewIfNeeded();
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
-    await expect(run(page)).not.toHaveAttribute("data-run");
-    await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
+    await page.waitForTimeout(2_800);
+    await expect(count(page)).toHaveText("0/3");
+    expect(await page.locator(".watch").evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0);
   });
 
   test("keeps the built app working: a missed day does not end the streak", async ({ page }) => {
@@ -195,19 +198,24 @@ test.describe("landing example run", () => {
     await expect(stretch).toContainText("5 days");
     await stretch.getByRole("button", { name: "Stretch, done today" }).click();
     await expect(stretch).toContainText("6 days");
+    await expect(count(page)).toHaveText("1/3");
   });
 });
 
 test.describe("landing model and key", () => {
-  test("lights the keys that can run the chosen model, by keyboard, with nothing to type a key into", async ({ page }) => {
+  test("names the key that runs the chosen model, by keyboard, with nothing to type a key into", async ({ page }) => {
     await page.goto("/");
     const section = page.getByRole("region", { name: "Your model, your key" });
-    const runs = section.getByRole("listitem").filter({ has: page.getByText("Runs it").and(page.locator(":visible")) });
-    await expect(runs).toHaveText([/OpenRouter/, /Anthropic/]);
-    await section.getByRole("radio", { name: "Claude Opus 5.5" }).focus();
-    await page.keyboard.press("ArrowUp");
-    await expect(section.getByRole("radio", { name: "GPT-6 Luna" })).toBeChecked();
-    await expect(runs).toHaveText([/OpenRouter/, /OpenAI/]);
+    await expect(section.getByRole("button", { name: "Claude" })).toHaveAttribute("aria-pressed", "true");
+    await expect(section.getByText("Claude runs on your Anthropic key")).toBeVisible();
+    await expect(section.getByText("Your OpenRouter key works too.")).toBeVisible();
+    await section.getByRole("button", { name: "GPT" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(section.getByRole("button", { name: "GPT" })).toHaveAttribute("aria-pressed", "true");
+    await expect(section.getByText("GPT runs on your OpenAI key")).toBeVisible();
+    await section.getByRole("button", { name: "Llama" }).press("Enter");
+    await expect(section.getByText("Llama runs on your OpenRouter key")).toBeVisible();
+    await expect(section.getByText("key works too.")).toHaveCount(0);
     await expect(section.getByRole("textbox")).toHaveCount(0);
   });
 });
@@ -286,7 +294,7 @@ test.describe("landing hero picture", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Your words, up and running" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
+    await expect(page.getByText("Claude runs on your Anthropic key")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Your model, your key" })).toBeVisible();
     await page.locator("summary", { hasText: "What can it build?" }).click();
     await expect(page.getByText("Web apps in React")).toBeVisible();

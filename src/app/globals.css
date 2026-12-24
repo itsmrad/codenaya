@@ -92,26 +92,12 @@
   --color-scene-star: #dce8ff;
 }
 
-/* Chat motion: the live-run pixel loader and the entry of newly arrived rows.
+/* Chat motion: the entry of newly arrived rows.
    Adapted from Beautiful UI (beautifului.dev), MIT © 2026 Shane Levine — see
    THIRD_PARTY_NOTICES.md. */
 @theme {
-  --animate-pixel-on: pixel-on 650ms ease-in-out infinite;
   --animate-fade-up: fade-up 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
 
-  @keyframes pixel-on {
-    0%,
-    100% {
-      opacity: 0.15;
-    }
-    18%,
-    42% {
-      opacity: 1;
-    }
-    62% {
-      opacity: 0.15;
-    }
-  }
   @keyframes fade-up {
     from {
       opacity: 0;
@@ -312,7 +298,7 @@ html.lenis, html.lenis body {
 /* Assistant replies in the chat panel: compact prose sized for a side panel.
    Unlayered so it overrides Streamdown's utility classes. */
 .chat-prose {
-  @apply text-sm leading-6 text-foreground;
+  @apply text-sm/[23px] text-foreground;
   overflow-wrap: anywhere;
 }
 .chat-prose :is([data-streamdown="heading-1"], [data-streamdown="heading-2"]) {
@@ -377,7 +363,7 @@ html.lenis, html.lenis body {
 /* Chat composer: one solid raised box, with a clear focus ring. Unlayered so it
    overrides the shared InputGroup's utility classes. */
 .chat-composer [data-slot="input-group"] {
-  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
+  @apply rounded-2xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
 }
 .chat-composer [data-slot="input-group"]:has(textarea:focus) {
   @apply border-ring ring-[3px] ring-ring/20;

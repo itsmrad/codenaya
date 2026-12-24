@@ -29,8 +29,9 @@ export const ConversationContent = ({
 }: ConversationContentProps) => (
   <StickToBottom.Content
     // The transcript scrolls vertically only: wide content wraps or scrolls in
-    // its own box instead of adding a horizontal scrollbar to the panel.
-    scrollClassName="overflow-x-hidden"
+    // its own box instead of adding a horizontal scrollbar to the panel. The
+    // library keeps a scrollbar's width free on both sides, inline.
+    scrollClassName="overflow-x-hidden [scrollbar-gutter:auto]! [scrollbar-width:thin]"
     className={cn("flex flex-col gap-8 p-4", className)}
     {...props}
   />

@@ -2,15 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowUpRightIcon,
   BookOpenIcon,
   CheckIcon,
   BookmarkPlusIcon,
   CopyIcon,
   HammerIcon,
-  KeyRoundIcon,
   PencilIcon,
-  PlugIcon,
-  RocketIcon,
   ListChecksIcon,
   RotateCcwIcon,
   Undo2Icon,
@@ -37,16 +35,25 @@ import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
 import { splitKeptText } from "../run-rows";
 import { RUN_VERDICT_LABELS, runVerdict } from "../run-verdict";
-import { type AddedMessage, AgentRun } from "./agent-run";
+import { type AddedMessage, AgentRun, MARGIN } from "./agent-run";
 import { ForkCheckpointButton } from "./checkpoint-dialogs";
 import { PlanEditor } from "./plan-editor";
 import { ReplyText } from "./reply-text";
 import { ShipCard } from "./ship-card";
-import { parseSuggestion, type SuggestionAction } from "../suggestions";
+import { parseSuggestion } from "../suggestions";
 import { SwarmBoard } from "./swarm-board";
 import { type StuckRetry, StuckRunCard } from "./stuck-run-card";
 import { ElementChips } from "./element-chips";
 import type { SelectedElement } from "../selected-elements";
+
+const MESSAGE_ACTION = "h-7 w-7.5 rounded-sm text-muted-foreground hover:text-foreground max-md:size-10";
+
+/**
+ * A message's actions wait for a pointer in the gap under it, so they take no room.
+ * Without a pointer they are always there, and use some of that gap.
+ */
+const GAP_ACTIONS =
+  "gap-0 transition-opacity duration-100 motion-reduce:transition-none [@media(hover:none)]:-mb-4 [@media(hover:hover)]:absolute [@media(hover:hover)]:top-full [@media(hover:hover)]:mt-0 [@media(hover:hover)]:*:h-5.5 [@media(hover:hover)]:group-[:not(:hover)]/msg:not-focus-within:opacity-0";
 
 interface UserMessageProps {
   content: string;
@@ -98,7 +105,7 @@ export const UserMessage = ({
     // wrap instead of widening the bubble past the panel.
     <div
       className={cn(
-        "group/user ml-auto flex min-w-0 max-w-[90%] flex-col items-end @sm:max-w-[85%]",
+        "group/msg relative ml-auto flex min-w-0 max-w-[85%] flex-col items-end",
         fadeUp && "animate-fade-up motion-reduce:animate-none",
       )}
     >
@@ -124,9 +131,9 @@ export const UserMessage = ({
         <div
           ref={textRef}
           className={cn(
-            "min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl rounded-br-md bg-muted px-3.5 py-2 text-sm/6 [overflow-wrap:anywhere]",
-            // 8 lines of text/6.
-            !expanded && "max-h-52",
+            "min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl rounded-br-[6px] bg-accent px-3.5 py-2.25 text-sm/[22px] [overflow-wrap:anywhere]",
+            // 8 lines and the padding.
+            !expanded && "max-h-[194px]",
           )}
         >
           {skills.length > 0 && (
@@ -180,15 +187,14 @@ export const UserMessage = ({
         </div>
       )}
       {onRemember && !onDismissProposal && (
-        <MessageActions className="mt-0.5 opacity-0 transition-opacity duration-100 group-hover/user:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+        <MessageActions className={GAP_ACTIONS}>
           <MessageAction
-            size="icon-sm"
             label="Remember for this project"
             tooltip="Remember for this project"
             onClick={onRemember}
-            className="size-7 text-muted-foreground hover:text-foreground"
+            className={MESSAGE_ACTION}
           >
-            <BookmarkPlusIcon className="size-3.5" />
+            <BookmarkPlusIcon className="size-4" />
           </MessageAction>
         </MessageActions>
       )}
@@ -209,8 +215,6 @@ interface AssistantMessageProps {
   onRestore?: () => void;
   /** The checkpoint taken before this run; null once pruned (#225). */
   checkpointId?: Id<"checkpoints"> | null;
-  onStopAndUndo?: () => void;
-  stoppingAndUndoing?: boolean;
   /** An agent run is in progress, so files can't be reverted. */
   revertDisabled?: boolean;
   /** A plan-mode reply (#120): sends the plan, as is or edited (#527), as the next build message. */
@@ -222,12 +226,6 @@ interface AssistantMessageProps {
   /** A next-step chip (#256): runs its action, or fills the composer with the prompt, unsent. */
   onSuggestion?: (line: string) => void;
 }
-
-const ACTION_ICONS: Record<SuggestionAction["kind"], typeof PlugIcon> = {
-  connect: PlugIcon,
-  publish: RocketIcon,
-  "env-vars": KeyRoundIcon,
-};
 
 export const AssistantMessage = ({
   message: saved,
@@ -242,8 +240,6 @@ export const AssistantMessage = ({
   onDiagnose,
   onSuggestion,
   checkpointId,
-  onStopAndUndo,
-  stoppingAndUndoing,
   revertDisabled,
 }: AssistantMessageProps) => {
   const message = useLiveReply(saved) ?? saved;
@@ -284,14 +280,20 @@ export const AssistantMessage = ({
 
   const restoreAction = onRestore && status !== "processing" && (
     <MessageAction
-      size="icon-sm"
       label="Restore to before this run"
       tooltip="Restore to before this run"
       onClick={onRestore}
-      className="size-7 text-muted-foreground hover:text-foreground"
+      className={MESSAGE_ACTION}
     >
-      <Undo2Icon className="size-3.5" />
+      <Undo2Icon className="size-4" />
     </MessageAction>
+  );
+  const forkAction = checkpointId && <ForkCheckpointButton checkpointId={checkpointId} iconClassName={MESSAGE_ACTION} />;
+
+  const outcome = verdict && (
+    <span role="status" aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`} className="text-[13px]/[19px] text-muted-foreground">
+      {RUN_VERDICT_LABELS[verdict]}
+    </span>
   );
 
   const copy = () => {
@@ -311,8 +313,7 @@ export const AssistantMessage = ({
       failed={Boolean(message.stuck) || isFailedRunReply(message.content)}
       onOpenFile={onOpenFile}
       previewErrors={isLast ? { ...previewErrors, sending: fixSending } : undefined}
-      onStopAndUndo={onStopAndUndo}
-      stoppingAndUndoing={stoppingAndUndoing}
+      outcome={outcome}
       checkpointId={checkpointId}
       revertDisabled={revertDisabled}
       messageId={message._id}
@@ -321,10 +322,10 @@ export const AssistantMessage = ({
   );
 
   return (
-    <div className="group/msg flex w-full flex-col gap-3">
+    <div className={cn("group/msg relative flex w-full flex-col gap-3", message.mode !== "swarm" && MARGIN)}>
       {message.mode === "swarm" ? (
         <SwarmBoard message={message} tasks={tasks} onOpenFile={onOpenFile}>
-          {run || undefined}
+          {run ? <div className={MARGIN}>{run}</div> : undefined}
         </SwarmBoard>
       ) : run}
       {status === "cancelled" && steps.length === 0 && (
@@ -332,21 +333,12 @@ export const AssistantMessage = ({
       )}
       {/* A stopped run may still have changed files. */}
       {status === "cancelled" && (restoreAction || checkpointId) && (
-        <MessageActions className="-ml-1.5 -mt-1">
+        <MessageActions className="-mt-1.5 -ml-2 gap-0">
           {restoreAction}
-          {checkpointId && <ForkCheckpointButton checkpointId={checkpointId} />}
+          {forkAction}
         </MessageActions>
       )}
-      {verdict && (
-        <Badge
-          variant="outline"
-          role="status"
-          aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`}
-          className="max-w-full whitespace-normal text-muted-foreground"
-        >
-          {RUN_VERDICT_LABELS[verdict]}
-        </Badge>
-      )}
+      {!run && outcome}
       {status === "completed" && isPlan && (
         <Badge variant="outline" className={cn("-mb-1 text-muted-foreground", settle)}>
           <ListChecksIcon />
@@ -426,58 +418,55 @@ export const AssistantMessage = ({
             </div>
           )}
           {message.firstBuild && <ShipCard projectId={message.projectId} />}
+          {/* The latest reply's stay in view. An earlier one's wait in the gap under it for a
+              pointer, so they take no room; without a pointer they are always there. */}
+          <MessageActions
+            className={cn(
+              "-mt-1.5 -ml-2 gap-0",
+              !isLast &&
+                GAP_ACTIONS,
+              startedProcessing && "animate-in fade-in-0 duration-300 motion-reduce:animate-none",
+            )}
+          >
+            <MessageAction
+              label={copied ? "Copied" : "Copy"}
+              tooltip={copied ? "Copied" : "Copy"}
+              onClick={copy}
+              className={MESSAGE_ACTION}
+            >
+              {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
+            </MessageAction>
+            {isLast && onRetry && (
+              <MessageAction label="Retry" tooltip="Retry" onClick={onRetry} className={MESSAGE_ACTION}>
+                <RotateCcwIcon className="size-4" />
+              </MessageAction>
+            )}
+            {/* The stuck card offers it already. */}
+            {!message.stuck && restoreAction}
+            {forkAction}
+          </MessageActions>
           {/* Only under the latest build reply; a plan has "Build this plan". */}
           {isLast && onSuggestion && message.mode !== "plan" && !message.stuck && message.suggestions?.length ? (
-            <div className={cn("flex flex-wrap gap-2", settle)}>
+            <div className={cn("-mt-1.5 flex flex-col items-start max-md:-mt-3", settle)}>
               {message.suggestions.map((line) => {
                 const { label, action } = parseSuggestion(line);
                 // The ship card already offers Publish under a first build.
                 if (message.firstBuild && action?.kind === "publish") return null;
-                const Icon = action && ACTION_ICONS[action.kind];
                 return (
                   <Suggestion
                     key={line}
+                    variant="link"
                     suggestion={line}
                     onClick={onSuggestion}
-                    className="h-auto whitespace-normal px-3 py-1.5 text-left text-xs font-normal"
+                    className="h-auto min-h-7.5 max-w-full shrink justify-start gap-2 rounded-sm px-0 py-1 text-left whitespace-normal text-foreground has-[>svg]:px-0 max-md:min-h-11"
                   >
-                    {Icon && <Icon className="size-3.5" aria-hidden />}
                     {label}
+                    <ArrowUpRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
                   </Suggestion>
                 );
               })}
             </div>
           ) : null}
-          <MessageActions
-            className={cn(
-              "-ml-1.5 -mt-1 opacity-0 transition-opacity duration-100 group-hover/msg:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
-              startedProcessing && "animate-in fade-in-0 duration-300 motion-reduce:animate-none",
-            )}
-          >
-            <MessageAction
-              size="icon-sm"
-              label={copied ? "Copied" : "Copy"}
-              tooltip={copied ? "Copied" : "Copy"}
-              onClick={copy}
-              className="size-7 text-muted-foreground hover:text-foreground"
-            >
-              {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-            </MessageAction>
-            {isLast && onRetry && (
-              <MessageAction
-                size="icon-sm"
-                label="Retry"
-                tooltip="Retry"
-                onClick={onRetry}
-                className="size-7 text-muted-foreground hover:text-foreground"
-              >
-                <RotateCcwIcon className="size-3.5" />
-              </MessageAction>
-            )}
-            {/* The stuck card offers it already. */}
-            {!message.stuck && restoreAction}
-            {checkpointId && <ForkCheckpointButton checkpointId={checkpointId} />}
-          </MessageActions>
         </>
       )}
     </div>
