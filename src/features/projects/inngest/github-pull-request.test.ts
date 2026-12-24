@@ -949,7 +949,7 @@ describe("POST /api/github/pull", () => {
   it("says so when the project is over the file limit", async () => {
     gh.commit("main", { "theirs.md": "x" });
     mocks.query.mockImplementation(async (ref, args) => {
-      if (getFunctionName(ref) === "files:getTransferFiles") {
+      if (getFunctionName(ref).startsWith("files:getTransferFiles")) {
         throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "This project has too many files." });
       }
       return t.query(ref, args);

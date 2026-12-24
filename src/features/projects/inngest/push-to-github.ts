@@ -9,6 +9,7 @@ import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { runVerdict } from "@/features/conversations/run-verdict";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { readTransferFiles } from "@/features/projects/server/read-transfer-files";
 import { userError, userMessage } from "@/features/projects/server/user-error";
 import { getInstructionsExportFile } from "@/features/projects/instructions";
 import { getFilePath } from "@/features/sandbox-preview/utils/file-tree";
@@ -722,7 +723,7 @@ export function refusalForUser(error: unknown): never {
 }
 
 export async function currentFiles(internalKey: string, projectId: Id<"projects">) {
-  const files = await convex.query(api.files.getTransferFiles, { internalKey, projectId }).catch(refusalForUser);
+  const files = await readTransferFiles({ internalKey, projectId }).catch(refusalForUser);
   const byId = new Map(files.map((file) => [file._id, file]));
   return await withInstructions(
     internalKey,

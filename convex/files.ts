@@ -250,6 +250,21 @@ export const getTransferFiles = query({
   },
 });
 
+/** `getTransferFiles` in parts, for a project with too much text for one query. The same files are left out of each part. */
+export const getTransferFilesPart = query({
+  args: {
+    internalKey: v.string(), projectId: v.id("projects"), withFolderRepo: v.optional(v.boolean()),
+    cursor: v.union(v.string(), v.null()),
+  },
+  returns: filesPartValidator,
+  handler: async (ctx, args) => {
+    validateInternalKey(args.internalKey);
+    const project = args.withFolderRepo ? null : await ctx.db.get("projects", args.projectId);
+    const files = await filesToTransfer(ctx, args.projectId, false, false, project?.folderRepo);
+    return await filesPart(ctx, args.projectId, files, args.cursor);
+  },
+});
+
 /** Agent builds retain source/runtime paths, dropping only secret files under the shared policy. */
 export const getBuildFiles = query({
   args: { internalKey: v.string(), projectId: v.id("projects") },

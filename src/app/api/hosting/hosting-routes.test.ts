@@ -223,7 +223,17 @@ describe("publish", () => {
     ["too_large", () => {
       const answer = mocks.query.getMockImplementation()!;
       mocks.query.mockImplementation(async (fn) => {
-        if (getFunctionName(fn) === "files:getTransferFiles") throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "x" });
+        if (getFunctionName(fn).startsWith("files:getTransferFiles")) throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "x" });
+        return answer(fn);
+      });
+    }],
+    ["files_changing", () => {
+      const answer = mocks.query.getMockImplementation()!;
+      let read = 0;
+      mocks.query.mockImplementation(async (fn) => {
+        const name = getFunctionName(fn);
+        if (name === "files:getTransferFiles") throw new ConvexError({ code: "LIMIT_EXCEEDED", message: "x" });
+        if (name === "files:getTransferFilesPart") return { files: [], texts: [{ fileId: "a", content: `${read++}` }], next: null };
         return answer(fn);
       });
     }],

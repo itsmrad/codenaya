@@ -6,6 +6,7 @@ import { convex } from "@/lib/convex-client";
 import { getAppError } from "@/lib/convex-error";
 import { inngest } from "@/inngest/client";
 import { requireJobGithubToken } from "@/features/projects/server/github-token";
+import { readTransferFiles } from "@/features/projects/server/read-transfer-files";
 import { userError, userMessage } from "@/features/projects/server/user-error";
 import { buildFilePaths } from "@/features/projects/utils/github-tree";
 import { getInstructionsExportFile } from "@/features/projects/instructions";
@@ -66,10 +67,7 @@ function isNameTaken(error: unknown) {
 /** The files an export commits; throws when there is nothing to send. */
 async function readExportFiles(internalKey: string, projectId: Id<"projects">) {
   // Fetch all project files with storage URLs
-  const files = (await convex.query(api.files.getTransferFiles, {
-    internalKey,
-    projectId,
-  }).catch(error => {
+  const files = (await readTransferFiles({ internalKey, projectId }).catch(error => {
     const refusal = getAppError(error);
     if (refusal?.code === "LIMIT_EXCEEDED" || refusal?.code === "CONFLICT") throw userError(refusal.message);
     throw error;
