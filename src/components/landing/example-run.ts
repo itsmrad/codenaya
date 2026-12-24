@@ -5,20 +5,20 @@ export const RUN_STEPS = [
   {
     glyph: "thinking",
     rows: [
-      { at: 0.9, tool: undefined, label: "Thought", files: [] },
-      { at: 1.5, tool: "scaffoldViteApp", label: "Scaffolded Vite app", files: [] },
+      { tool: undefined, label: "Thought", files: [] },
+      { tool: "scaffoldViteApp", label: "Scaffolded Vite app", files: [] },
     ],
   },
   {
     glyph: "writing",
     rows: [
-      { at: 2.4, tool: "createFiles", label: "Created", files: ["src/streak.ts", "src/HabitRow.tsx"] },
-      { at: 3.9, tool: "updateFile", label: "Edited", files: ["src/App.tsx", "src/App.css"] },
+      { tool: "createFiles", label: "Created", files: ["src/streak.ts", "src/HabitRow.tsx"] },
+      { tool: "updateFile", label: "Edited", files: ["src/App.tsx", "src/App.css"] },
     ],
   },
   {
     glyph: "running",
-    rows: [{ at: 4.9, tool: "checkBuild", label: BUILD_VERIFIED, files: [] }],
+    rows: [{ tool: "checkBuild", label: BUILD_VERIFIED, files: [] }],
   },
 ] as const;
 

@@ -1,89 +1,101 @@
-import { Check } from "lucide-react";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 
 import { Glyph } from "@/components/glyph/glyph";
-import { AI_PROVIDER_IDS, AI_PROVIDERS, type AiProviderId } from "@/features/ai-providers/registry";
-import { AGENT_MODELS } from "@/features/conversations/agent-models";
 
 import "./sections.css";
 
-const CHOSEN = "Claude Opus 5.5";
+/** Each model family and the keys that run it, best match first (example-run.test.ts checks them). */
+export const MODELS: { name: string; key: string; also?: string }[] = [
+  { name: "Claude", key: "Anthropic", also: "OpenRouter" },
+  { name: "GPT", key: "OpenAI", also: "OpenRouter" },
+  { name: "Gemini", key: "OpenRouter" },
+  { name: "Grok", key: "OpenRouter" },
+  { name: "DeepSeek", key: "OpenRouter" },
+  { name: "Qwen", key: "OpenRouter" },
+  { name: "Mistral", key: "OpenRouter" },
+  { name: "Kimi", key: "OpenRouter" },
+  { name: "GLM", key: "OpenRouter" },
+  { name: "Llama", key: "OpenRouter" },
+];
 
-/** The keys whose own model list has this model. */
-const keysFor = (label: string) =>
-  AI_PROVIDER_IDS.filter((id) => AI_PROVIDERS[id].models.some((model) => model.label === label));
+/** Pick a model, read which key runs it. It goes through the models by itself until the visitor picks one. */
+export const YourModel = () => {
+  const main = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(0);
+  const [taken, setTaken] = useState(false);
+  const model = MODELS[at];
 
-/** What a key runs when it cannot run the chosen model. */
-const KEYS: Record<AiProviderId, { preview: string; runs: string }> = {
-  openrouter: { preview: "••••3f9a", runs: "Every model here" },
-  openai: { preview: "••••c81e", runs: "OpenAI models" },
-  anthropic: { preview: "••••7d02", runs: "Claude models" },
-  groq: { preview: "••••b45a", runs: "Groq-hosted models" },
-  custom: { preview: "••••e6f7", runs: "Models you add" },
-};
+  useEffect(() => {
+    const node = main.current;
+    if (!node || taken || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        clearInterval(timer);
+        if (!entries.at(-1)?.isIntersecting) return;
+        timer = setInterval(() => {
+          if (!node.contains(document.activeElement)) setAt((now) => (now + 1) % MODELS.length);
+        }, 2400);
+      },
+      { threshold: 0.4 },
+    );
+    seen.observe(node);
+    return () => {
+      clearInterval(timer);
+      seen.disconnect();
+    };
+  }, [taken]);
 
-/**
- * The real catalog as one run of type, and the keys that can run the chosen
- * name. Radio buttons and `:has()` in sections.css do the lighting, so it needs
- * no script.
- */
-export const YourModel = () => (
-  <section className="yours" aria-labelledby="yours-title">
-    <div className="yours-pick">
-      <div>
-        <h2 id="yours-title" className="section-title">
-          <span>Your model, </span>
-          <span>your key</span>
-        </h2>
-        <fieldset className="yours-models">
-          <legend>Choose a model to see which of your keys can run it.</legend>
-          {AGENT_MODELS.map(({ id, label }) => (
-            <label key={id}>
-              <input
-                type="radio"
-                name="landing-model"
-                defaultChecked={label === CHOSEN}
-                data-keys={keysFor(label).join(" ")}
+  return (
+    <section className="yours" aria-labelledby="yours-title">
+      <div className="k-wrap">
+        <div className="k-main" ref={main}>
+          <div>
+            <h2 id="yours-title" className="k-title">
+              Your model, <br />
+              your key
+            </h2>
+            <p className="k-lead">Pick a model. It runs on a key you already have.</p>
+            <div className="k-list" role="group" aria-label="Models">
+              {MODELS.map(({ name }, i) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={i === at}
+                  onClick={() => {
+                    setTaken(true);
+                    setAt(i);
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="k-card">
+            {/* Keyed so each pick turns the key and brings its sentence in. */}
+            <svg key={`key-${at}`} className="k-key" viewBox="0 0 270 150" aria-hidden>
+              <path
+                fill="#2f6fde"
+                fillRule="evenodd"
+                d="M50 0h50a50 50 0 0 1 50 50h120v100h-50v-50h-22v28h-48v-28a50 50 0 0 1-50 50H50a50 50 0 0 1-50-50V50A50 50 0 0 1 50 0zM75 50a25 25 0 1 0 0 50 25 25 0 0 0 0-50z"
               />
-              <span>{label}</span>
-            </label>
-          ))}
-        </fieldset>
-      </div>
-
-      <div className="yours-keys">
-        <Glyph name="keys" size={250} />
-        <div>
-          <p id="yours-example" className="yours-example">
-            Example keys
-          </p>
-          <ul aria-labelledby="yours-example">
-            {AI_PROVIDER_IDS.map((id) => (
-              <li key={id} data-key={id}>
-                <span className="yours-name">{AI_PROVIDERS[id].label}</span>
-                <span className="yours-masked">{KEYS[id].preview}</span>
-                <span className="yours-other">{KEYS[id].runs}</span>
-                <span className="yours-runs">
-                  <Check aria-hidden /> Runs it
-                </span>
-              </li>
-            ))}
-          </ul>
+            </svg>
+            <div aria-live={taken ? "polite" : "off"}>
+              <p key={at} className="k-say">
+                {model.name} runs on your {model.key} key
+              </p>
+              <p className="k-also">{model.also && `Your ${model.also} key works too.`}</p>
+            </div>
+          </div>
+        </div>
+        <div className="k-stop">
+          <Glyph name="failed" size={120} />
+          <p>If your key fails, the run stops. We never spend your credits instead.</p>
         </div>
       </div>
-    </div>
-
-    <div className="yours-fail">
-      <p>If your key fails, the run stops. It never switches to our key or to your credits.</p>
-      <div className="yours-invalid">
-        <Glyph name="failed" size={120} />
-        <div>
-          <p className="yours-example">Example: a rejected key</p>
-          <p className="yours-state">
-            OpenRouter <span>Invalid</span>
-          </p>
-          <p>OpenRouter rejected this key. Runs that use it fail until you replace it.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-);
+    </section>
+  );
+};
