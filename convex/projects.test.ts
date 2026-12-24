@@ -256,6 +256,68 @@ describe("projects", () => {
     expect(await rowsOf(t, "showcaseProjects", copyId)).toHaveLength(0);
   });
 
+  test("archive hides the project from the list and unarchive brings it back", async () => {
+    const { t, alice, bob } = setup();
+    const kept = await seedProject(t, ALICE);
+    const archived = await seedProject(t, ALICE);
+
+    await alice.mutation(api.projects.archive, { id: archived.projectId });
+
+    expect((await alice.query(api.projects.get, {})).map((p) => p._id)).toEqual([kept.projectId]);
+    expect((await alice.query(api.projects.listArchived, {})).map((p) => p._id)).toEqual([
+      archived.projectId,
+    ]);
+    expect(await alice.query(api.projects.getById, { id: archived.projectId })).toMatchObject({
+      name: "Todo app",
+    });
+    await expect(bob.mutation(api.projects.archive, { id: kept.projectId })).rejects.toThrow();
+
+    await alice.mutation(api.projects.unarchive, { id: archived.projectId });
+    expect((await alice.query(api.projects.get, {})).map((p) => p._id).sort()).toEqual(
+      [kept.projectId, archived.projectId].sort(),
+    );
+    expect(await alice.query(api.projects.listArchived, {})).toEqual([]);
+  });
+
+  test("archive refuses while an agent is working, and leaves the project listed", async () => {
+    const { t, alice } = setup();
+    const { projectId } = await seedProject(t, ALICE);
+    await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", {
+        projectId,
+        title: "Chat",
+        updatedAt: 1,
+      });
+      await ctx.db.insert("messages", {
+        conversationId,
+        projectId,
+        role: "assistant",
+        content: "",
+        status: "processing",
+      });
+    });
+
+    await expect(alice.mutation(api.projects.archive, { id: projectId })).rejects.toThrow(
+      /agent is working/,
+    );
+    expect((await alice.query(api.projects.get, {})).map((p) => p._id)).toEqual([projectId]);
+  });
+
+  test("listArchived still finds an old archived project after many newer ones", async () => {
+    const { t, alice } = setup();
+    const archived = await seedProject(t, ALICE);
+    await alice.mutation(api.projects.archive, { id: archived.projectId });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 500; i++) {
+        await ctx.db.insert("projects", { name: `Later ${i}`, ownerId: ALICE, updatedAt: i + 2 });
+      }
+    });
+
+    expect((await alice.query(api.projects.listArchived, {})).map((p) => p._id)).toEqual([
+      archived.projectId,
+    ]);
+  });
+
   test("remove hides the project at once, then deletes every child row and blob", async () => {
     vi.useFakeTimers();
     const { t, alice } = setup();
@@ -630,15 +692,23 @@ describe("projects.get card status (#318)", () => {
         props: { outcome: "error", firstBuild: false },
       });
       await started(bobs, BOB, 10);
+      // An older finish of the same project: the newest one is its finish time.
+      await ctx.db.insert("activationEvents", {
+        name: "run_finished",
+        userId: ALICE,
+        projectId: broken,
+        at: 15,
+        props: { outcome: "ok", firstBuild: false },
+      });
     });
 
     const cards = Object.fromEntries(
-      (await alice.query(api.projects.get, {})).map((p) => [p.name, [p.published, p.lastRun]]),
+      (await alice.query(api.projects.get, {})).map((p) => [p.name, [p.published, p.lastRun, p.runFinishedAt]]),
     );
     expect(cards).toEqual({
-      live: [true, "running"],
-      broken: [undefined, "failed"],
-      quiet: [undefined, undefined],
+      live: [true, "running", undefined],
+      broken: [undefined, "failed", 20],
+      quiet: [undefined, undefined, undefined],
     });
   });
 });

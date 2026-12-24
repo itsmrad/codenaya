@@ -108,7 +108,7 @@ test.describe.serial("chat image attachments", () => {
     const draft = `switch e2e ${Date.now()}`;
     const input = page.getByPlaceholder("Describe a change or ask a question…");
     await input.fill(draft);
-    await page.getByLabel("Upload files").setInputFiles(PNG);
+    await page.getByLabel("Message attachments").setInputFiles(PNG);
     // Scoped to the chips: a chip's hover-card preview (a portal) repeats the image.
     const chip = page.getByTestId("composer-attachments").getByRole("img", { name: PNG.name });
     await expect(chip).toBeVisible();
@@ -153,7 +153,7 @@ test.describe.serial("chat image attachments", () => {
     await pickModel(new RegExp(label), STUB_MODEL);
 
     const text = `images e2e ${Date.now()}: match this screenshot`;
-    await page.getByLabel("Upload files").setInputFiles(PNG);
+    await page.getByLabel("Message attachments").setInputFiles(PNG);
     const input = page.getByPlaceholder("Describe a change or ask a question…");
     await input.fill(text);
     await input.press("Enter");

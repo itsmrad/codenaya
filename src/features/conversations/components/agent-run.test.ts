@@ -36,24 +36,24 @@ describe("AgentRun header", () => {
       step("d", "updateFile", "done", { targets: ["src/App.tsx"] }),
       step("e", "checkBuild", "done", { text: BUILD_VERIFIED }),
     ]);
-    expect(html).toContain("Fixed the build");
+    expect(html).toContain("fixed the build");
     expect(html).not.toMatch(/\d+ errors?</);
   });
 
   it("still counts a build error the agent did not fix", () => {
     const html = header([step("a", "checkBuild", "error", { error: "Error: Build failed." })]);
-    expect(html).not.toContain("Fixed");
+    expect(html).not.toMatch(/fixed/i);
     expect(html).toContain("1 error");
   });
 
   it("never reads as a success when the run failed, also with no failed step", () => {
     const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] })];
-    expect(header(steps)).toMatch(/lucide-circle-check.*Worked for 1s/);
+    expect(header(steps)).toMatch(/<svg[^>]*text-success.*Worked for 1s/);
     for (const previewErrors of [undefined, { count: 1, fix: null }]) {
       const html = header(steps, { failed: true, previewErrors });
       expect(html).toContain("Failed after 1s");
-      expect(html).toContain("lucide-circle-alert");
-      expect(html).not.toMatch(/lucide-circle-check|Worked|Finished/);
+      expect(html).toMatch(/<svg[^>]*text-destructive/);
+      expect(html).not.toMatch(/text-success|Worked|Finished/);
     }
   });
 
@@ -62,7 +62,19 @@ describe("AgentRun header", () => {
       step("a", "createFiles", "done", { targets: ["a.ts", "b.ts"] }),
       step("b", "updateFile", "done", { targets: ["a.ts"] }),
       step("c", "renameFile", "done", { targets: ["old.ts", "new.ts"] }),
-    ])).toContain("3 files changed");
+    ])).toContain(">3 files<");
+  });
+});
+
+describe("a message added to the run", () => {
+  const added = [{ id: "m1", at: 5, node: "Use blue" }];
+  const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] }), step("b", "updateFile", "done", { startedAt: 10, targets: ["b.ts"] })];
+
+  it("sits between the steps while the run is open, and stays in view when it is folded", () => {
+    expect(header(steps, { added, status: "processing" })).toMatch(/a\.ts[^]*Use blue[^]*b\.ts/);
+    const folded = header(steps, { added });
+    expect(folded).toMatch(/data-state="closed"/);
+    expect(folded.split("Use blue")).toHaveLength(2);
   });
 });
 
@@ -94,7 +106,7 @@ describe("AgentRun while live", () => {
     };
     expect(label([], "I built")).toContain("Writing…");
     expect(label([], "")).toContain("Thinking…");
-    expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain("Reading a.ts…");
+    expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain(">Reading a.ts<");
     liveText.current = null;
   });
 

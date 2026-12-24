@@ -9,9 +9,44 @@ import { useProjectSkills } from "@/features/skills/hooks/use-skills";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import type { BotForm } from "../form";
 import { handoffsPaused } from "../limits";
+import { BOT_TEMPLATES, type BotTemplate } from "../templates";
 import type { BotView } from "./bot-row";
 
-/** The editor's tick lists: tools, the project's connections and skills, and the bots to hand work to. */
+/** The editor's picks: a ready-made bot, tools, the project's connections and skills, and the bots to hand work to. */
+
+export const TemplatePicks = ({
+  picked,
+  disabled,
+  onPick,
+}: {
+  picked?: BotTemplate;
+  disabled: boolean;
+  onPick: (template: BotTemplate) => void;
+}) => (
+  <FieldSet className="gap-2">
+    <FieldLegend variant="label" className="mb-0">Start from a ready-made bot</FieldLegend>
+    <FieldDescription>
+      {disabled
+        ? "Clear the name and instructions to pick one."
+        : "It fills in the name, instructions and schedule, and keeps a schedule you set. Its tools you still tick below. Nothing is saved yet."}
+    </FieldDescription>
+    <div className="grid gap-2 sm:grid-cols-2">
+      {BOT_TEMPLATES.map((template) => (
+        <button
+          key={template.name}
+          type="button"
+          aria-pressed={picked === template}
+          disabled={disabled}
+          onClick={() => onPick(template)}
+          className="min-w-0 cursor-pointer rounded-md border bg-well px-3 py-2.5 text-left text-sm outline-hidden transition-colors duration-150 hover:border-brand focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-brand aria-pressed:bg-brand/10 motion-reduce:transition-none"
+        >
+          <span className="block font-medium">{template.name}</span>
+          <span className="block text-xs text-muted-foreground">{template.summary}</span>
+        </button>
+      ))}
+    </div>
+  </FieldSet>
+);
 
 export const CheckList = ({
   heading,

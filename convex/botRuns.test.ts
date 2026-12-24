@@ -60,7 +60,7 @@ let nextKey = 0;
 const admit = (
   t: T,
   botId: Id<"bots">,
-  rest: { ownerId?: string; dedupeKey?: string; parentRunId?: Id<"botRuns"> } = {},
+  rest: { ownerId?: string; dedupeKey?: string; parentRunId?: Id<"botRuns">; trigger?: "manual" | "schedule" | "handoff" } = {},
 ) =>
   t.mutation(api.botRuns.admitBotRun, {
     internalKey: INTERNAL_KEY,
@@ -201,6 +201,19 @@ describe("admitBotRun", () => {
       vi.stubEnv("BOTS_ENABLED", value);
       expect(await admit(t, botId)).toMatchObject({ admitted: false, reason: "bots_off", message: expect.any(String) });
     }
+    expect(await allRuns(t)).toEqual([]);
+  });
+
+  test("refuses every start while the project is archived, including a manual one", async () => {
+    const { t, alice } = setup();
+    const { projectId, botId } = await addBot(t);
+    await alice.mutation(api.projects.archive, { id: projectId });
+    expect(await admit(t, botId, { trigger: "manual" })).toMatchObject({
+      admitted: false,
+      reason: "project_archived",
+      message: "This project is archived. Restore it to run its bots.",
+    });
+    expect(await admit(t, botId, { trigger: "schedule" })).toMatchObject({ reason: "project_archived" });
     expect(await allRuns(t)).toEqual([]);
   });
 

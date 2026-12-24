@@ -480,6 +480,53 @@ describe("sandbox file removals", () => {
   });
 });
 
+describe("sandbox binary files", () => {
+  const picture = (name: string, blob: string) => ({
+    ...file(""), _id: name as Id<"files">, name, content: undefined,
+    storageId: blob, storageUrl: `https://blob/${blob}`,
+  }) as unknown as Doc<"files">;
+  const bodies = () => patch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  const sync = async (...next: Doc<"files">[]) => {
+    files = next;
+    render();
+    await vi.advanceTimersByTimeAsync(300);
+  };
+
+  it("names a new picture once, and a text edit sends none", async () => {
+    patch.mockResolvedValueOnce(Response.json({ success: true, writtenBinaries: ["logo.png"] }));
+    await sync(file("boot"), picture("logo.png", "1"));
+    await sync(file("edited"), picture("logo.png", "1"));
+    await sync(file("edited"), picture("logo.png", "2"));
+    expect(bodies()).toEqual([
+      { files: [], binaries: ["logo.png"] },
+      { files: [{ path: "App.tsx", content: "edited" }] },
+      { files: [], binaries: ["logo.png"] },
+    ]);
+  });
+
+  it("sends only the picture that failed again, and says which it was", async () => {
+    patch.mockResolvedValueOnce(Response.json({ success: true, writtenBinaries: ["a.png"] }));
+    await sync(file("boot"), picture("a.png", "1"), picture("b.png", "2"));
+    expect(render().terminalOutput).toContain("Could not copy to the preview: b.png.");
+    await sync(file("edited"), picture("a.png", "1"), picture("b.png", "2"));
+    expect(bodies()[1].binaries).toEqual(["b.png"]);
+  });
+
+  it("syncs what the boot could not write", async () => {
+    render().restart();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response([
+      { type: "binaries", written: ["a.png"] },
+      { type: "ready", sandboxId: "sbx_1", previewUrl: "https://preview.test" },
+    ].map((event) => `${JSON.stringify(event)}\n`).join("")));
+    files = [file("boot"), picture("a.png", "1"), picture("b.png", "2")];
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    render();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(bodies()).toEqual([{ files: [], binaries: ["b.png"] }]);
+  });
+});
+
 describe("a preview that ended", () => {
   const HOUR = 3_600_000;
   const gone = async () => Response.json({ error: "Sandbox not found", code: "sandbox_gone" }, { status: 404 });

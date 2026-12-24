@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 // Public: Google OAuth consent and Clerk production need a reachable privacy URL.
 const PrivacyPage = () => {
   return (
-    <LegalPage title="Privacy Policy" lastUpdated="December 23, 2026">
+    <LegalPage title="Privacy Policy" lastUpdated="December 24, 2026">
       <section>
         <p>
           This policy explains what Codenaya (&ldquo;we&rdquo;, &ldquo;us&rdquo;) collects when you
@@ -94,6 +94,19 @@ const PrivacyPage = () => {
         <h2>Other service providers</h2>
         <ul>
           <li>Sentry, to record errors so we can fix them.</li>
+          <li>Convex, for the database and, when streamed replies are on, those model calls.</li>
+          <li>
+            Inngest, to run the agent&apos;s jobs. Unless streamed replies are on, it also makes the model
+            calls. It receives your prompts, chat history, the project files the agent needs, the results of
+            the tools it runs (including data from services you connected) and the replies, with your account
+            ID and the API key for the AI provider being called, including your own key if you added one.
+            When streamed replies are on, Convex makes those model calls, and Inngest still receives the
+            request and the reply.
+          </li>
+          <li>
+            Vercel, to host the web app and measure its traffic. Requests to the web app, including your
+            messages, pass through it, and Vercel Analytics records which pages are viewed.
+          </li>
           <li>GitHub, only when you import from or export to a repository.</li>
         </ul>
         <p className="mt-3">We do not sell your personal data.</p>

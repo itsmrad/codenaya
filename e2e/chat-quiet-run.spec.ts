@@ -72,15 +72,17 @@ test.describe("chat when an agent run goes quiet", () => {
       await expect(page.getByText(/Stopped responding|Taking too long/)).toHaveCount(0);
       await expect(stop).toBeVisible();
 
-      // A message sent now is queued (#257); the run goes on.
+      // A message can still be sent, without stopping the run. Answered here, so it needs no model:
+      // chat-message-queue.spec.ts covers the waiting list.
       let sends = 0;
-      page.on("request", (request) => {
-        if (request.method() === "POST" && new URL(request.url()).pathname === "/api/messages") sends += 1;
+      await page.route("**/api/messages", async (route) => {
+        sends += 1;
+        await route.fulfill({ json: { success: true, queued: true } });
       });
       await composer.fill("Add a footer");
       await composer.press("Enter");
-      await expect(page.getByRole("status").filter({ hasText: "Queued" })).toBeVisible();
-      expect(sends).toBe(0);
+      await expect.poll(() => sends).toBe(1);
+      await expect(run).toBeVisible();
 
       await expect(reconnecting).toHaveCount(0);
       await context.setOffline(true);
@@ -92,7 +94,6 @@ test.describe("chat when an agent run goes quiet", () => {
       await context.setOffline(false);
       await expect(reconnecting).toHaveCount(0, { timeout: 5_000 });
       await expect(run).toBeVisible();
-      expect(sends).toBe(0);
     } finally {
       await context.setOffline(false);
       await system.mutation(api.system.updateMessageStatus, {

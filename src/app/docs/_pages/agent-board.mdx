@@ -1,0 +1,31 @@
+import { MAX_SWARM_TASKS } from "@/features/conversations/swarm";
+
+The agent board shows who does what during a [Swarm](/docs/modes#swarm) run: one row for each worker, with its task and its state.
+
+## Open it
+
+During a Swarm run the board appears in the chat. For a larger view, choose **Agent board** as the workspace mode under **Settings**, **Workspace**. Your projects then have a **Board** tab. If it says **No agent tasks yet**, send a message in Swarm mode.
+
+## Read it
+
+| State | Meaning |
+| --- | --- |
+| **Queued** | The task waits, often for another one to finish. |
+| **Running** | A worker is on it. The clock shows for how long. |
+| **Done** | The worker finished and checked its part. |
+| **Error** | The worker could not finish. The first agent decides what to do about it. |
+| **Cancelled** | The run was stopped. |
+
+Open a row to see the files that the worker touched and the result of its own check. Click a file to open it.
+
+If the board says that the work was **Built solo**, the job was too small to split, and one agent did it.
+
+## What you can't do here
+
+You can't choose the workers, change their tasks or stop only one of them. Stop the whole run, or send a message with **Add to this work**.
+
+There are at most {MAX_SWARM_TASKS} tasks. For a longer list, send several messages.
+
+## Make the board your start view
+
+Under **Settings**, **Workspace**, set **Workspace mode** to **Agent board**. Projects then open on the board. The other choices are **Chat-first** and **IDE**, which is the default.

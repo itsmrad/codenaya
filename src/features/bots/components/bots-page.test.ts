@@ -24,6 +24,7 @@ const harness = vi.hoisted(() => ({
   create: vi.fn<(args: unknown) => Promise<string>>(async () => "new-bot"),
   update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
+  clearNotes: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   stop: vi.fn(async () => {}),
   stopChain: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
@@ -40,6 +41,7 @@ vi.mock("../hooks/use-bots", () => ({
   useCreateBot: () => harness.create,
   useUpdateBot: () => harness.update,
   useSetBotSchedule: () => harness.setSchedule,
+  useClearBotNotes: () => harness.clearNotes,
 }));
 vi.mock("../requests", () => ({
   createRunPress: () => harness.press,
@@ -78,6 +80,9 @@ vi.mock("@clerk/nextjs", async () => {
   const UserButton = ({ children }: Props) => h("div", null, children);
   UserButton.MenuItems = ({ children }: Props) => h("div", null, children);
   UserButton.Link = ({ label, href }: Props) => h("a", { href }, label);
+  UserButton.Action = function Action() {
+    return null;
+  };
   return { UserButton };
 });
 
@@ -696,7 +701,7 @@ test("the run that asked shows why nothing started, and the brief as plain text"
 test("only a reason that also stops a run by hand is said to", async () => {
   // What `admitBotRun` checks without a parent run, and a failed start whose cause isn't known.
   const stopsByHand: string[] = [
-    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
+    BOT_REFUSALS.bots_off, BOT_REFUSALS.bot_disabled, BOT_REFUSALS.project_archived, BOT_REFUSALS.owner_busy, BOT_REFUSALS.project_busy,
     BOT_REFUSALS.daily_runs, BOT_REFUSALS.daily_credits, HANDOFF_ENDS.unstarted,
     "The API key this bot runs on was deleted. Pick another model or key for this bot.",
   ];
@@ -795,4 +800,128 @@ test("a second press on Allow hand-offs again while the first is open sends noth
   await press("Allow hand-offs again: Tidy");
   await press("Allow hand-offs again: Tidy");
   expect(harness.update).toHaveBeenCalledOnce();
+});
+
+const templateCard = (name: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')].find((element) =>
+    element.textContent?.startsWith(name),
+  )!;
+const choose = (name: string) => act(async () => templateCard(name).click());
+const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+const ticked = () => document.querySelectorAll('[role="checkbox"][aria-checked="true"]').length;
+
+test("a ready-made bot fills the form, ticks nothing by itself and saves only on Create", async () => {
+  await draw();
+  await press("New bot");
+
+  await choose("Build check");
+  await choose("Spelling check"); // one ready-made bot replaces another
+  expect(value("bot-name")).toBe("Spelling check");
+  expect(value("bot-instructions")).toContain("spelling");
+  expect(value("schedule-time")).toBe("09:00");
+  expect(scheduleSwitch()).toBe("true");
+  expect(ticked()).toBe(0);
+  expect(harness.create).not.toHaveBeenCalled();
+
+  await press("Tick these");
+  await type("bot-creditsPerRun", "5");
+  await type("bot-creditsPerDay", "40");
+  await press("Create bot");
+  expect(harness.create).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Spelling check", toolNames: ["listFiles", "readFiles", "searchFiles", "editFile"] }),
+  );
+  expect(harness.setSchedule).toHaveBeenCalledWith(
+    expect.objectContaining({ on: true, schedule: expect.objectContaining({ every: "week", weekday: 3 }) }),
+  );
+});
+
+test("a ready-made bot can't replace text the owner wrote, and isn't offered for a saved bot", async () => {
+  await draw();
+  await press("Edit Tidy");
+  expect(text()).not.toContain("Start from a ready-made bot");
+  await press("Cancel");
+  await press("New bot");
+  await type("bot-instructions", "My own job");
+  const picks = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')];
+  expect(picks).toHaveLength(4);
+  expect(picks.every((element) => element.disabled)).toBe(true);
+  expect(text()).toContain("Clear the name and instructions to pick one.");
+});
+
+test("another pick keeps the schedule the owner set", async () => {
+  await draw();
+  await press("New bot");
+  await choose("Build check");
+  await type("schedule-time", "06:30");
+  await choose("Build check");
+  expect(value("schedule-time")).toBe("06:30");
+  await choose("Spelling check");
+  expect(value("schedule-time")).toBe("06:30");
+
+  await press("Cancel");
+  await press("Discard");
+  await press("New bot");
+  await flipSchedule();
+  await type("schedule-time", "06:30");
+  await choose("Build check");
+  expect(value("schedule-time")).toBe("06:30");
+});
+
+test("another pick unticks what Tick these added, not what the owner ticked", async () => {
+  await draw();
+  await press("New bot");
+  await act(async () => document.querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]')?.click()); // List files
+  await choose("Build check");
+  await press("Tick these");
+  expect(ticked()).toBe(5);
+  await choose("Build check");
+  expect(ticked()).toBe(5);
+  await choose("Spelling check"); // needs no Write files
+  expect(ticked()).toBe(4);
+});
+
+test("the next start after a pick counts from the pick, not from when the dialog opened", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 11, 24, 7, 58).getTime());
+  onTestFinished(() => clock.mockRestore());
+  await draw();
+  await press("New bot");
+  const pickedAt = new Date(2026, 11, 24, 8, 1);
+  clock.mockReturnValue(pickedAt.getTime());
+  await choose("Build check"); // 08:00 has passed today
+  const next = document.querySelector('[role="dialog"] time')?.getAttribute("datetime") ?? "";
+  expect(Date.parse(next)).toBeGreaterThan(pickedAt.getTime());
+});
+
+test("the owner reads a bot's notes as plain text and clears them", async () => {
+  await draw();
+  expect(() => button("Notes of Tidy")).toThrow();
+
+  // Unticked since, so the button goes with the notes.
+  harness.bots = [bot({ notes: "Reported <b>a.ts</b>" })];
+  await draw();
+  await press("Notes of Tidy");
+  expect(text()).toContain("Reported <b>a.ts</b>");
+  harness.clearNotes.mockImplementationOnce(async () => {
+    harness.bots = [bot()];
+    await draw();
+    return null;
+  });
+  await press("Clear notes");
+  expect(harness.clearNotes).toHaveBeenCalledWith({ botId: "b1" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement?.id).toBe("bots-heading");
+
+  harness.bots = [bot({ toolNames: ["saveNotes"] })];
+  await draw();
+  await press("Notes of Tidy");
+  expect(text()).toContain("No notes yet.");
+});
+
+test("keeping notes is a tick in the editor", async () => {
+  await draw();
+  await press("Edit Tidy");
+  const label = [...document.querySelectorAll("label")].find((element) => element.textContent?.startsWith("Keep notes between runs"))!;
+  await act(async () => label.querySelector("button")!.click());
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", toolNames: ["saveNotes"] });
 });

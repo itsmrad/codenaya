@@ -24,7 +24,7 @@ import { readBatch, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject, touchProject } from "./projects";
 import { isSecretPath, withoutSecretFiles } from "./secretFiles";
 import schema from "./schema";
-import { transferableTree } from "./projectTransfer";
+import { isPrivatePath, transferableTree } from "./projectTransfer";
 import { recordPackageJsonReady } from "./activationEvents";
 import { Doc, Id } from "./_generated/dataModel";
 
@@ -272,6 +272,34 @@ export const getFile = query({
     await getOwnedProject(ctx, file.projectId, identity.subject);
 
     return { ...file, content: await readFileContent(ctx, file) };
+  },
+});
+
+const filePathOf = async (ctx: QueryCtx, file: Doc<"files">) => {
+  const parts = [file.name];
+  let parentId = file.parentId;
+  while (parentId) {
+    const parent = await ctx.db.get("files", parentId);
+    if (!parent || parent.projectId !== file.projectId) break;
+    parts.unshift(parent.name);
+    parentId = parent.parentId;
+  }
+  return parts.join("/");
+};
+
+/** Download URL for one stored file the owner is viewing. Null when there is none. */
+export const getFileStorageUrl = query({
+  args: { id: v.id("files") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    const file = await ctx.db.get("files", args.id);
+    if (!file) return null;
+    await getOwnedProject(ctx, file.projectId, identity.subject);
+    if (!file.storageId) return null;
+    // Same private-path gate as the transfer URLs.
+    if (isPrivatePath(await filePathOf(ctx, file), file.type)) return null;
+    return await ctx.storage.getUrl(file.storageId);
   },
 });
 

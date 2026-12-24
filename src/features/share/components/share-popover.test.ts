@@ -219,3 +219,13 @@ test("the shared files are only checked while the popover is open", () => {
   render();
   expect(mocks.query.mock.lastCall![1]).toEqual({ projectId: "project" });
 });
+
+test("saving options on a link that is off says it turns the link on", () => {
+  mocks.project.shareToken = "a".repeat(32);
+  mocks.project.shareEnabled = false;
+  const selects = render().filter(element => typeof element.props.onValueChange === "function");
+  (selects[0].props.onValueChange as (value: string) => void)("latest");
+  const labels = render().map(element => element.props.children);
+  expect(labels).toContain("Update and turn on link");
+  expect(labels).not.toContain("Update link");
+});

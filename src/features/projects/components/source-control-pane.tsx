@@ -13,7 +13,9 @@ import { type Checkpoint, useRunChanges } from "@/features/conversations/hooks/u
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_SYNC_BRANCH } from "../constants";
+import { lastPushedSha } from "../utils/github-checks";
 import { checkpointMenuLabel, comparisonBaseline } from "../utils/source-control";
+import { GithubChecksStatus } from "./github-checks-status";
 
 /** Mounted only while its explorer pane is visible: comparisons read file content. */
 export function SourceControlPane({ project, projectId, disabled }: {
@@ -34,6 +36,7 @@ export function SourceControlPane({ project, projectId, disabled }: {
   const [diff, setDiff] = useState<{ checkpointId: Id<"checkpoints">; path?: string; scope?: "project" }>();
   const [restoring, setRestoring] = useState<Checkpoint | null>(null);
   const sync = project?.githubSync;
+  const pushedSha = sync && lastPushedSha(sync);
   const note = (text: string) => <p role="status" className="px-3 py-5 text-xs leading-relaxed text-muted-foreground">{text}</p>;
 
   return (
@@ -43,6 +46,7 @@ export function SourceControlPane({ project, projectId, disabled }: {
         {project === undefined ? <p role="status" className="text-muted-foreground">Loading repository…</p>
           : sync ? <p className="break-all font-mono">{sync.repo} · {sync.syncBranchSha ? GITHUB_SYNC_BRANCH : sync.branch}</p>
           : <p className="text-muted-foreground">No linked repository. Connect GitHub through Export.</p>}
+        {sync && pushedSha && <GithubChecksStatus key={pushedSha} projectId={projectId} repo={sync.repo} sha={pushedSha} />}
         <details>
           <summary className="cursor-pointer text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sync details</summary>
         {sync && (

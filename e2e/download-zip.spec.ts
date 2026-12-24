@@ -93,6 +93,7 @@ test.describe("download project as ZIP", () => {
     const projectId = await seedProject(page);
 
     await page.goto(`/projects/${projectId}?engine=webcontainer`);
+    await page.getByRole("button", { name: "More actions", exact: true }).click();
     await page.getByRole("button", { name: "Export", exact: true }).click();
 
     const [download] = await Promise.all([

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LandingPromptComposer } from "@/components/landing/landing-prompt-composer";
 import { MarketingNavbar } from "@/components/marketing-navbar";
 import { NotFoundView } from "@/components/not-found-view";
+import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 
 const NEXT_STEPS = [
   { href: "/showcase", label: "Showcase" },
@@ -31,7 +32,7 @@ const NotFound = () => {
       </nav>
       <div className="mt-6 w-full max-w-md space-y-3 text-left">
         <p className="text-center text-sm text-muted-foreground">Or start building something new</p>
-        <LandingPromptComposer />
+        <LandingPromptComposer restrictFree={billingRolloutEnabled()} />
       </div>
     </NotFoundView>
   );

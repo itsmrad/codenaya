@@ -180,7 +180,7 @@ export default function NeedsYou() {
         {items.map(({ row, closed, note }) => (
           <div key={row._id} className="flex shrink-0 flex-col gap-1.5">
             <NeedsYouCard
-              question={`${providerName(row.providerId)} wants to run ${row.toolName}`}
+              question={`${providerName(row)} wants to run ${row.toolName}`}
               detail={row.argsPreview}
               options={OPTIONS}
               closed={closed}
@@ -192,7 +192,7 @@ export default function NeedsYou() {
             {/* Both texts share one cell, so closing a card doesn't move the ones below. */}
             <p className="grid px-1 text-xs text-muted-foreground *:[grid-area:1/1]">
               <span className={note ? "invisible" : undefined}>
-                {`Runs on your real ${providerName(row.providerId)} data and can't be undone here. Unanswered at ${format(row.expiresAt, "HH:mm")}, it is refused.`}
+                {`Runs on your real ${providerName(row)} data and can't be undone here. Unanswered at ${format(row.expiresAt, "HH:mm")}, it is refused.`}
               </span>
               {note && <span>{note}</span>}
             </p>

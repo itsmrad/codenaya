@@ -49,12 +49,17 @@ export const SCHEDULE_READ_SIZE = 200;
 export const BOT_NAME_MAX_LENGTH = 60;
 export const BOT_INSTRUCTIONS_MAX_LENGTH = 8_000;
 export const HANDOFF_BRIEF_MAX_LENGTH = 2_000;
+/** The notes a bot keeps between its runs: one text, which every save replaces. */
+export const BOT_NOTES_MAX_LENGTH = 2_000;
 export const DEDUPE_KEY_MAX_LENGTH = 200;
 export const RUN_ERROR_MAX_LENGTH = 500;
 
+/** Picked like any other tool, but it writes the bot's own notes and no file. */
+export const SAVE_NOTES_TOOL = "saveNotes";
+
 /**
  * The agent tools a bot may be given, by name: reading, searching and editing
- * the project's files. Anything else is refused, so a new agent tool stays
+ * the project's files, and keeping notes. Anything else is refused, so a new agent tool stays
  * out of bots until it is added here. Skills, connections and the bots it may
  * hand work to are picked separately.
  */
@@ -69,6 +74,7 @@ export const BOT_TOOLS: ReadonlySet<string> = new Set([
   "createFolder",
   "renameFile",
   "deleteFiles",
+  SAVE_NOTES_TOOL,
 ]);
 
 const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
@@ -92,7 +98,7 @@ export function validateBot(bot: {
     return `Bot instructions must be 1-${BOT_INSTRUCTIONS_MAX_LENGTH.toLocaleString("en-US")} characters`;
   }
   if (bot.toolNames.some((name) => !BOT_TOOLS.has(name))) {
-    return "Bots can only use the tools that read, search and edit project files";
+    return "Bots can only use the tools that read, search and edit project files or keep notes";
   }
   if (!isCreditCap(bot.creditsPerRun) || !isCreditCap(bot.creditsPerDay)) {
     return "Credit limits must be whole numbers above zero";

@@ -17,6 +17,8 @@ interface StoredMessage {
   role: "user" | "assistant";
   content: string;
   status?: "processing" | "completed" | "cancelled";
+  /** The reply whose run read this message on the way. */
+  steeredInto?: string;
 }
 
 const usableReply = ({ role, status, content }: StoredMessage) =>
@@ -27,7 +29,8 @@ const usableReply = ({ role, status, content }: StoredMessage) =>
 
 /**
  * The conversation before the request this run answers, as chat messages,
- * oldest first: each user message with the reply it got. A reply that was
+ * oldest first: each user message with the reply it got, and with what was
+ * added while that reply was written. A reply that was
  * cancelled, failed, or is still running becomes UNFINISHED_REPLY: the request
  * is kept (a "continue" after a stopped first build needs it), but the model
  * never reads failure text as its own answer. Attached images are not resent.
@@ -42,10 +45,11 @@ export function priorTurns(
   const before = earlier.slice(0, earlier.findLastIndex((msg) => msg.role === "user"));
 
   return before.flatMap((asked, i): TextMessage[] => {
-    if (asked.role !== "user") return [];
+    if (asked.role !== "user" || asked.steeredInto) return [];
     const reply = before[i + 1];
+    const steers = reply ? before.filter(({ steeredInto }) => steeredInto === reply._id) : [];
     return [
-      { type: "text", role: "user", content: asked.content.trim() || "(images only)" },
+      { type: "text", role: "user", content: [asked, ...steers].map(({ content }) => content.trim() || "(images only)").join("\n\n") },
       { type: "text", role: "assistant", content: reply && usableReply(reply) ? reply.content : UNFINISHED_REPLY },
     ];
   });

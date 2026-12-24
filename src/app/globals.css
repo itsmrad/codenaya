@@ -70,7 +70,7 @@
   --color-warning-surface: var(--warning-surface);
   --color-well: var(--well);
   /* The scrim behind dialogs and sheets, the same in both themes. */
-  --color-overlay: rgb(7 13 30 / 0.55);
+  --color-overlay: rgb(0 0 0 / 0.55);
   --shadow-card: var(--elevation-card);
   --shadow-float: var(--elevation-float);
 }
@@ -92,39 +92,12 @@
   --color-scene-star: #dce8ff;
 }
 
-/* Chat motion: the live-run pixel loader and the entry of newly arrived rows.
+/* Chat motion: the entry of newly arrived rows.
    Adapted from Beautiful UI (beautifului.dev), MIT © 2026 Shane Levine — see
    THIRD_PARTY_NOTICES.md. */
 @theme {
-  --animate-pixel-on: pixel-on 650ms ease-in-out infinite;
   --animate-fade-up: fade-up 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
-  /* "Building your app": a slow breath, not a ping (#478). */
-  --animate-build-glow: build-glow 2.6s ease-in-out infinite;
 
-  @keyframes pixel-on {
-    0%,
-    100% {
-      opacity: 0.15;
-    }
-    18%,
-    42% {
-      opacity: 1;
-    }
-    62% {
-      opacity: 0.15;
-    }
-  }
-  @keyframes build-glow {
-    0%,
-    100% {
-      opacity: 0.35;
-      transform: scale(0.9);
-    }
-    50% {
-      opacity: 0.8;
-      transform: scale(1.12);
-    }
-  }
   @keyframes fade-up {
     from {
       opacity: 0;
@@ -196,44 +169,44 @@
 }
 
 .dark {
-  --background: #0b1326;
-  --foreground: #dce8ff;
-  --card: #111c36;
-  --card-foreground: #dce8ff;
-  --popover: #172445;
-  --popover-foreground: #dce8ff;
-  --primary: #ffd23f;
-  --primary-foreground: #0e1526;
-  --secondary: #172445;
-  --secondary-foreground: #dce8ff;
-  --muted: #172445;
-  --muted-foreground: #93a4c7;
-  --accent: #1e2d54;
-  --accent-foreground: #dce8ff;
-  --destructive: #ff8a75;
-  --destructive-foreground: #0e1526;
-  --destructive-surface: #3a1b25;
-  --success: #8fd07f;
-  --success-surface: #14302b;
-  --warning: #ffd23f;
-  --warning-surface: #33301f;
-  --border: rgb(220 232 255 / 0.1);
-  --input: rgb(220 232 255 / 0.14);
-  --ring: #6fb1f2;
-  --brand: #6fb1f2;
-  --brand-foreground: #0e1526;
-  --brand-text: #8cc2f7;
-  --well: #070d1e;
-  --sidebar: #070d1e;
-  --sidebar-foreground: #dce8ff;
-  --sidebar-border: rgb(220 232 255 / 0.1);
-  --sidebar-primary: #ffd23f;
-  --sidebar-primary-foreground: #0e1526;
-  --sidebar-accent: #1e2d54;
-  --sidebar-accent-foreground: #dce8ff;
-  --sidebar-ring: #6fb1f2;
-  --elevation-card: inset 0 1px 0 rgb(220 232 255 / 0.06), 0 4px 16px -8px rgb(3 7 18 / 0.6);
-  --elevation-float: inset 0 1px 0 rgb(220 232 255 / 0.08), 0 16px 40px -16px rgb(3 7 18 / 0.75);
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --card: #111111;
+  --card-foreground: #ededed;
+  --popover: #171717;
+  --popover-foreground: #ededed;
+  --primary: #ededed;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1f1f1f;
+  --secondary-foreground: #ededed;
+  --muted: #1a1a1a;
+  --muted-foreground: #a1a1a1;
+  --accent: #262626;
+  --accent-foreground: #ededed;
+  --destructive: #ff6b6b;
+  --destructive-foreground: #0a0a0a;
+  --destructive-surface: #2a1314;
+  --success: #62c073;
+  --success-surface: #0f2415;
+  --warning: #f5b83d;
+  --warning-surface: #2a2009;
+  --border: rgb(255 255 255 / 0.1);
+  --input: rgb(255 255 255 / 0.16);
+  --ring: #52a8ff;
+  --brand: #52a8ff;
+  --brand-foreground: #0a0a0a;
+  --brand-text: #6cb6ff;
+  --well: #050505;
+  --sidebar: #050505;
+  --sidebar-foreground: #ededed;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-primary: #ededed;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #262626;
+  --sidebar-accent-foreground: #ededed;
+  --sidebar-ring: #52a8ff;
+  --elevation-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 4px 16px -8px rgb(0 0 0 / 0.6);
+  --elevation-float: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 16px 40px -16px rgb(0 0 0 / 0.8);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
@@ -325,7 +298,7 @@ html.lenis, html.lenis body {
 /* Assistant replies in the chat panel: compact prose sized for a side panel.
    Unlayered so it overrides Streamdown's utility classes. */
 .chat-prose {
-  @apply text-sm leading-6 text-foreground;
+  @apply text-sm/[23px] text-foreground;
   overflow-wrap: anywhere;
 }
 .chat-prose :is([data-streamdown="heading-1"], [data-streamdown="heading-2"]) {
@@ -390,7 +363,7 @@ html.lenis, html.lenis body {
 /* Chat composer: one solid raised box, with a clear focus ring. Unlayered so it
    overrides the shared InputGroup's utility classes. */
 .chat-composer [data-slot="input-group"] {
-  @apply rounded-xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
+  @apply rounded-2xl! border-input bg-card shadow-card transition-[box-shadow,border-color] duration-150 motion-reduce:transition-none dark:bg-card;
 }
 .chat-composer [data-slot="input-group"]:has(textarea:focus) {
   @apply border-ring ring-[3px] ring-ring/20;
@@ -440,7 +413,7 @@ html.lenis, html.lenis body {
   @apply flex;
 }
 .templates-grid button[aria-label^="Use the"] {
-  @apply flex flex-col rounded-none! border-border bg-transparent shadow-none! transition-colors hover:bg-brand/[0.04] sm:border-0 sm:border-r sm:border-b;
+  @apply flex flex-col rounded-none! p-4 sm:p-6 border-border bg-transparent shadow-none! transition-colors hover:bg-brand/[0.04] sm:border-0 sm:border-r sm:border-b;
 }
 /* The frame's rails close the last column. */
 @media (min-width: 40rem) and (max-width: 63.99rem) {
@@ -453,12 +426,9 @@ html.lenis, html.lenis body {
     border-right-width: 0;
   }
 }
-.templates-grid button[aria-label^="Use the"] > div:first-child {
-  @apply border-b border-border;
-}
 /* Tags sit on the bottom edge, so a one-line description doesn't misalign the row. */
 .templates-grid button[aria-label^="Use the"] > div:last-child {
-  @apply flex flex-1 flex-col p-6;
+  @apply flex flex-1 flex-col pt-5;
 }
 .templates-grid button[aria-label^="Use the"] > div:last-child > div:last-child {
   @apply mt-auto pt-3;

@@ -1,3 +1,4 @@
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ user: vi.fn(), owned: vi.fn(), query: vi.fn(), mutation: vi.fn(), mark: vi.fn(), dispatch: vi.fn() }));
@@ -49,12 +50,13 @@ describe("POST /api/messages/cancel", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
-  it("does nothing with no processing run", async () => {
+  it("stops only what would start next when no run is going", async () => {
     mocks.query.mockResolvedValue([]);
     const response = await POST(request({ projectId: "project", undo: true, messageId: "run" }));
     expect(await response.json()).toMatchObject({ cancelled: false });
     expect(mocks.mark).not.toHaveBeenCalled();
     expect(mocks.dispatch).not.toHaveBeenCalled();
-    expect(mocks.mutation).not.toHaveBeenCalled();
+    expect(mocks.mutation.mock.calls.map(([ref, args]) => [getFunctionName(ref), args]))
+      .toEqual([["messageQueue:pause", { internalKey: "internal", projectId: "project" }]]);
   });
 });

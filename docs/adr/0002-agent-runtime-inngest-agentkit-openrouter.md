@@ -55,7 +55,7 @@ history.
 ## Consequences
 
 - Runs are durable and observable (Inngest dashboard, Sentry middleware), and BYOK keys
-  never leave process memory.
+  are never returned by a step.
 - Local development needs the Inngest dev server, and e2e needs its own Inngest port.
 - Code in the function body re-runs on every replay. It must stay idempotent and cheap.
 - Two backends (Inngest and Workflow) have to stay behaviorally equivalent. If the

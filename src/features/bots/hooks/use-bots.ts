@@ -13,4 +13,5 @@ export const useRunningBotCount = () => useQuery(api.botViews.runningCount);
 
 export const useCreateBot = () => useMutation(api.bots.create);
 export const useUpdateBot = () => useMutation(api.bots.update);
+export const useClearBotNotes = () => useMutation(api.bots.clearNotes);
 export const useSetBotSchedule = () => useMutation(api.botSchedules.set);

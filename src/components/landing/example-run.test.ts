@@ -3,13 +3,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { AI_PROVIDER_IDS, AI_PROVIDERS } from "@/features/ai-providers/registry";
-import { AGENT_MODELS } from "@/features/conversations/agent-models";
+import { AI_PROVIDERS } from "@/features/ai-providers/registry";
 import type { AgentStep } from "@/features/conversations/agent-steps";
 import { AgentRunLog } from "@/features/conversations/components/agent-run";
 import { RUN_STEPS, STREAK_SOURCE } from "./example-run";
 import { streak } from "./streak";
-import { YourModel } from "./your-model";
+import { MODELS } from "./your-model";
 
 // The run diff loads from Convex; the log under test doesn't need it.
 vi.mock("@/features/conversations/hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
@@ -51,16 +50,11 @@ describe("the example run", () => {
 });
 
 describe("your model, your key", () => {
-  it("starts on a model of the catalog", () => {
-    expect(renderToStaticMarkup(createElement(YourModel)).match(/checked=""/g)).toHaveLength(1);
-  });
-
-  it("has a light for every kind of key that runs a catalog model", () => {
-    const labels = new Set<string>(AGENT_MODELS.map((model) => model.label));
-    const css = file("./sections.css");
-    for (const id of AI_PROVIDER_IDS) {
-      if (AI_PROVIDERS[id].models.some((model) => labels.has(model.label))) {
-        expect(css).toContain(`[data-keys~="${id}"]:checked) [data-key="${id}"]`);
+  it("names only keys whose model list has that family", () => {
+    for (const { name, key, also } of MODELS) {
+      for (const label of also ? [key, also] : [key]) {
+        const provider = Object.values(AI_PROVIDERS).find((entry) => entry.label === label);
+        expect(provider?.models.some((model) => model.label.startsWith(name)), `${name} on ${label}`).toBe(true);
       }
     }
   });

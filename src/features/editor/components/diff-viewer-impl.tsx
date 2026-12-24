@@ -8,6 +8,7 @@ import { useTheme } from "next-themes";
 
 import { getLanguageExtension } from "../extensions/language-extension";
 import { customTheme } from "../extensions/theme";
+import { toLf } from "../line-endings";
 import { editorTheme } from "./code-editor";
 
 interface Props {
@@ -33,7 +34,8 @@ export const DiffViewer = ({ fileName, before, after }: Props) => {
         getLanguageExtension(fileName),
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
-        unifiedMergeView({ original: before, mergeControls: false, collapseUnchanged: {} }),
+        // The merge view splits a string at CRLF and LF only, the document at a lone CR too.
+        unifiedMergeView({ original: toLf(before), mergeControls: false, collapseUnchanged: {} }),
         EditorView.contentAttributes.of({ "aria-label": `Changes to ${fileName}` }),
       ],
     });

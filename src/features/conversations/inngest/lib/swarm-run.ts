@@ -12,7 +12,7 @@ import { type MessageMode, SWARM_MODE } from "../../plan-mode";
 import { FOUNDATION_MAX_STEPS } from "../../constants";
 import { MAX_SWARM_DEPTH, classifySwarmPrompt } from "../../swarm";
 import { SWARM_SOLO_STEP_ID } from "../../swarm-status";
-import { SWARM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_OPTION_NOTE } from "../constants";
+import { MAX_AGENT_STEPS, MAX_SWARM_ORCHESTRATOR_STEPS, SWARM_ORCHESTRATOR_NOTE, SWARM_SUBORCH_OPTION_NOTE } from "../constants";
 import { AccessUnconfirmedError, InferenceRefusedError } from "@/features/ai-providers/server/inference-gate";
 import { isRelayFailure } from "@/features/ai-providers/server/model-relay";
 import { redactSecrets } from "@/features/integrations/server/mcp/redact";
@@ -54,10 +54,13 @@ export interface SwarmRun {
   forceDelegation: (results: AgentResult[], callCount: number) => boolean;
   /** The forced turn's agent, made to never fail the run: an error falls back to solo, with its reason. */
   catchDelegation: <T extends StateData>(agent: Agent<T>) => Agent<T>;
+  /** Model calls the run may make: fewer when workers do most of the work, a normal build's when it builds solo. */
+  maxSteps: () => number;
 }
 
 const NO_SWARM: SwarmRun = {
   tools: [], promptNote: "", guard: (tool) => tool, forceDelegation: () => false, catchDelegation: (agent) => agent,
+  maxSteps: () => MAX_AGENT_STEPS,
 };
 
 /**
@@ -109,7 +112,7 @@ export const swarmRun = async ({ mode, request, projectGuidance, internalKey, me
   };
 
   // Rebuilt on every replay: tool handlers and the router re-run in order.
-  const state = { delegated: false };
+  const state = { delegated: false, workersWrote: false };
   let fellBack = false;
   const open = () => !split.delegate || state.delegated || fellBack;
   return {
@@ -128,6 +131,8 @@ export const swarmRun = async ({ mode, request, projectGuidance, internalKey, me
     })],
     promptNote: SWARM_ORCHESTRATOR_NOTE + (maxDepth >= MAX_SWARM_DEPTH ? SWARM_SUBORCH_OPTION_NOTE : ""),
     guard: guardFoundation(open, existing),
+    // Only a split run delegates early; a late, voluntary delegation must keep turns to integrate.
+    maxSteps: () => split.delegate && !fellBack && state.workersWrote ? MAX_SWARM_ORCHESTRATOR_STEPS : MAX_AGENT_STEPS,
     catchDelegation: (agent) => {
       const run = agent.run.bind(agent);
       agent.run = async (...args) => {

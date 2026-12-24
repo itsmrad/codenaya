@@ -15,6 +15,7 @@ import { MENU_CONTENT, MENU_ITEM, MenuHeader } from "@/components/menu-chrome";
 import { cn } from "@/lib/utils";
 
 import { Doc } from "../../../../convex/_generated/dataModel";
+import { useProjectMarks } from "../hooks/use-project-marks";
 import type { ProjectCardStatus } from "../utils/project-status";
 import { ProjectCard } from "./project-card";
 
@@ -43,19 +44,25 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
   const [sort, setSort] = useState<SortKey>("updated");
   const [showAll, setShowAll] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const marksOf = useProjectMarks();
 
   const long = (projects?.length ?? 0) > COLLAPSED_COUNT;
   // A list that shrinks loses its controls, and with them what they were set to.
   const filtered = (projects ?? [])
     .filter((p) => !long || p.name.toLowerCase().includes(query.trim().toLowerCase()))
     .sort(SORTS[long ? sort : "updated"].compare);
-  const visible = showAll || query ? filtered : filtered.slice(0, COLLAPSED_COUNT);
+  // Runs don't move a project up, so one at work, waiting or newly finished stays out of the fold.
+  const folded = filtered.filter((p, i) => {
+    const { needsYou, finishedUnseen } = marksOf(p);
+    return i < COLLAPSED_COUNT || p.lastRun === "running" || needsYou || finishedUnseen;
+  });
+  const visible = showAll || query ? filtered : folded;
 
   return (
     <section aria-label="Your projects">
       {long && (
-        <div className="mb-5 flex h-9 items-center gap-1 md:absolute md:top-0 md:right-0 md:mb-0">
-          <div className="relative flex h-full flex-1 items-center md:w-52 md:flex-none">
+        <div className="mb-5 flex h-9 items-center gap-1 pointer-coarse:h-11 md:absolute md:top-0 md:right-0 md:mb-0">
+          <div className="relative flex h-full flex-1 items-center md:w-40 md:flex-none lg:w-52">
             <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
             <input
               ref={searchRef}
@@ -110,7 +117,7 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
         <div className={PICTURE_GRID}>
           {projects
             // A lone project takes two columns, so its row does not look unfinished.
-            ? visible.map((project) => <ProjectCard key={project._id} project={project} className={cn(projects.length === 1 && "lg:col-span-2")} />)
+            ? visible.map((project) => <ProjectCard key={project._id} project={project} {...marksOf(project)} className={cn(projects.length === 1 && "lg:col-span-2")} />)
             : [...Array(4)].map((_, i) => (
                 <div key={i} className="max-sm:flex max-sm:items-center max-sm:gap-3.5">
                   <div className="aspect-16/10 rounded-xl bg-muted max-sm:w-24" />
@@ -123,7 +130,7 @@ export const ProjectsGrid = ({ projects, aside }: ProjectsGridProps) => {
           {aside}
         </div>
       )}
-      {!query && filtered.length > COLLAPSED_COUNT && (
+      {!query && folded.length < filtered.length && (
         // A transition, so drawing many covers at once never holds up the page.
         <Button variant="secondary" onClick={() => startTransition(() => setShowAll((v) => !v))} className="mt-8">
           {showAll ? "Show less" : `Show all ${filtered.length}`}

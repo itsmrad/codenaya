@@ -5,6 +5,7 @@ import { MutationCtx, QueryCtx, mutation, query } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
+import { getProvider } from "../src/features/integrations/catalog";
 
 /**
  * User-facing integration functions, called from React through the
@@ -437,6 +438,8 @@ export const listOwnPendingApprovals = query({
           projectId: row.projectId,
           projectName: project.name,
           providerId: row.providerId,
+          // Sent, so that no page loads the whole catalog to show a name.
+          providerName: getProvider(row.providerId)?.displayName ?? row.providerId,
           toolName: row.toolName,
           argsPreview: row.argsPreview,
           expiresAt: row.expiresAt,

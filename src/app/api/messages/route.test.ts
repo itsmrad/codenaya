@@ -1,20 +1,10 @@
-import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn(), dispatch: vi.fn(), cancel: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), query: vi.fn(), mutation: vi.fn() }));
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/convex-client", () => ({
   convex: { query: mocks.query, mutation: mocks.mutation },
-}));
-
-vi.mock("@/lib/message-processor", () => ({
-  dispatchProcessMessageOrFail: mocks.dispatch,
-  cancelProcessingMessage: mocks.cancel,
-}));
-vi.mock("@/features/ai-providers/server/resolve-run-model", async (original) => ({
-  ...(await original<object>()),
-  requireModelChoice: async () => ({ runModel: { modelId: "m", label: "M" } }),
 }));
 
 import { resetRateLimits } from "@/lib/rate-limit";
@@ -48,40 +38,5 @@ describe("POST /api/messages elements (#227)", () => {
     expect(Object.keys((await res.json()).details)).toEqual(["elements"]);
     expect(mocks.query).not.toHaveBeenCalled();
     expect(mocks.mutation).not.toHaveBeenCalled();
-  });
-});
-
-describe("POST /api/messages stops the project's other runs", () => {
-  const calls: string[] = [];
-
-  beforeEach(() => {
-    vi.resetAllMocks();
-    resetRateLimits();
-    calls.length = 0;
-    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
-    mocks.auth.mockResolvedValue({ userId: "user_1" });
-    mocks.query.mockImplementation(async (ref) => ({
-      "system:getOwnedConversation": { _id: "c1", projectId: "p1" },
-      "system:getProcessingMessages": [{ _id: "m_old" }],
-      "botPolicy:listRunning": [],
-    })[getFunctionName(ref)]);
-    mocks.mutation.mockImplementation(async (ref) => {
-      calls.push(getFunctionName(ref));
-      return "m_new";
-    });
-    mocks.cancel.mockImplementation(async () => void calls.push("cancel"));
-    mocks.dispatch.mockResolvedValue({ backend: "inngest" });
-  });
-
-  const send = () =>
-    POST(new Request("http://localhost/api/messages", {
-      method: "POST",
-      body: JSON.stringify({ conversationId: "c1", message: "hi", model: { modelId: "m" } }),
-    }));
-
-  // With a bot running: src/features/bots/server/bot-runs.test.ts, on the real Convex functions.
-  it("cancels the user's own run as before when no bot is running", async () => {
-    expect((await send()).status).toBe(200);
-    expect(calls).toEqual(["cancel", "system:createMessage", "system:createMessage"]);
   });
 });

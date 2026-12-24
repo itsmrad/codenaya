@@ -61,7 +61,7 @@ describe("EditorEmptyState (#315)", () => {
     const html = render();
     expect(html).not.toContain("Open README.md");
     expect(html).not.toContain("Open preview");
-    expect(html).toContain("Pick a file in the explorer");
+    expect(html).toContain("Files open here. Pick one");
   });
 
   it("lists the last run's surviving written files above the next steps", () => {

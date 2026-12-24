@@ -18,6 +18,18 @@ export const useProjects = () => {
   return useQuery(api.projects.get);
 };
 
+export const useArchivedProjects = (enabled: boolean) => {
+  return useQuery(api.projects.listArchived, enabled ? {} : "skip");
+};
+
+export const useArchiveProject = () => {
+  return useMutation(api.projects.archive);
+};
+
+export const useUnarchiveProject = () => {
+  return useMutation(api.projects.unarchive);
+};
+
 export const useRenameProject = () => {
   return useMutation(api.projects.rename).withOptimisticUpdate(
     (localStore, args) => {

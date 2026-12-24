@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
-import { ArrowUpIcon, ListEndIcon } from "lucide-react";
+import { ArrowUpIcon, ListEndIcon, ListPlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -26,6 +26,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { AgentModelChoice } from "../agent-models";
 import { CHAT_IMAGE_TYPES, MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGES } from "../chat-images";
 import { useEnhancePrompt } from "../hooks/use-enhance-prompt";
+import type { Delivery } from "../message-queue";
 import {
   adoptNewChatDraft,
   chatDraftKey,
@@ -43,6 +44,7 @@ import {
   useDraftImageCount,
 } from "./composer-attachments";
 import { ComposerTray } from "./composer-tray";
+import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
 import { type ComposerMode, PlanModeToggle } from "./plan-mode-toggle";
 
@@ -56,8 +58,10 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit queues one follow-up instead (#257). */
+  /** A run is going: a submit waits for its end, or goes into it, as `delivery` says (ADR 0020). */
   running: boolean;
+  delivery: Delivery;
+  onDeliveryChange: (delivery: Delivery) => void;
   /** Existing conversation whose messages have not arrived: Send and Enter stay off. */
   waitingForMessages?: boolean;
   mode: ComposerMode;
@@ -69,7 +73,7 @@ interface ChatComposerProps {
   visionSwitch?: VisionSwitch;
   /** Notices above the box: approvals and credits. */
   notices: ReactNode;
-  /** What is happening now, joined to the top of the box: the run, the queued message, a failed send. */
+  /** What is happening now, joined to the top of the box: the run, the waiting messages, a failed send. */
   children: ReactNode;
 }
 
@@ -78,7 +82,7 @@ interface ChatComposerProps {
  * and not the messages above it.
  */
 export const ChatComposer = (props: ChatComposerProps) => {
-  const { projectId, conversationId, running, mode, model, notices, children, adoptNewDraft = true } = props;
+  const { projectId, conversationId, notices, children, adoptNewDraft = true } = props;
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
   const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
@@ -99,12 +103,12 @@ export const ChatComposer = (props: ChatComposerProps) => {
 
   return (
     <div
-      className="chat-composer px-3 pt-1 pb-[max(10px,env(safe-area-inset-bottom))]"
+      className="chat-composer px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
       style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
     >
       {notices}
       <ComposerTray>{children}</ComposerTray>
-      <div className="relative mt-2">
+      <div className="relative">
         {slashMenu.open && (
           <SkillSlashMenu
             items={slashMenu.items}
@@ -130,21 +134,6 @@ export const ChatComposer = (props: ChatComposerProps) => {
           <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} slashMenu={slashMenu} />
         </PromptInput>
       </div>
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1">
-        <AgentModelSelect
-          triggerClassName="w-auto min-w-16 rounded-lg px-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
-          value={model}
-          onValueChange={props.onModelChange}
-        />
-        <PlanModeToggle mode={mode} onModeChange={props.onModeChange} swarm={props.swarmEnabled} />
-      </div>
-      {running && (
-        <p className="px-2 pt-1 text-xs text-muted-foreground">
-          {draft.followUp && draft.text
-            ? "One message can wait at a time. Edit or remove the queued one to replace it."
-            : "Your next message waits until this run ends, with the model and mode picked here."}
-        </p>
-      )}
     </div>
   );
 };
@@ -154,9 +143,13 @@ const ComposerBox = ({
   projectId,
   sending,
   running,
+  delivery,
+  onDeliveryChange,
   waitingForMessages,
   mode,
   onModeChange,
+  swarmEnabled,
+  model,
   onModelChange,
   acceptsImages,
   visionSwitch,
@@ -170,7 +163,7 @@ const ComposerBox = ({
   setText: (text: string) => void;
   slashMenu: ReturnType<typeof useSkillSlashMenu>;
 }) => {
-  const { text, contexts, elements, followUp } = draft;
+  const { text, contexts, elements } = draft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const enhancer = useEnhancePrompt(text, setText);
   const imageCount = useDraftImageCount(
@@ -186,6 +179,7 @@ const ComposerBox = ({
     textarea.style.height = `${textarea.scrollHeight}px`;
   }, [text]);
 
+  const steers = running && delivery === "steer";
   const isEmpty = !text && contexts.length === 0 && elements.length === 0 && imageCount === 0;
 
   return (
@@ -196,7 +190,6 @@ const ComposerBox = ({
           draftKey={draftKey}
           lostImages={draft.imageCount}
           acceptsImages={acceptsImages}
-          running={running}
           visionSwitch={visionSwitch}
           onSwitchModel={(choice) => {
             onModelChange(choice);
@@ -208,7 +201,7 @@ const ComposerBox = ({
           ref={textareaRef}
           placeholder="Describe a change or ask a question…"
           // 16 px where a finger taps it: iOS zooms the page into anything smaller.
-          className="min-h-16 px-3.5 pt-3 pb-1 text-base/6 max-md:max-h-36 md:text-[15px]/6 pointer-coarse:text-base/6"
+          className="min-h-15.5 px-4 pt-3.25 pb-1 text-base/6 max-md:max-h-36 max-md:min-h-10.5 md:text-[15px]/6 pointer-coarse:text-base/6"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             // Send stays disabled until the POST finishes; Enter should still say why.
@@ -216,7 +209,6 @@ const ComposerBox = ({
               event.key === "Enter" &&
               !event.shiftKey &&
               sending &&
-              !running &&
               !slashMenu.open &&
               !event.nativeEvent.isComposing
             ) {
@@ -238,40 +230,50 @@ const ComposerBox = ({
           disabled={enhancer.isEnhancing}
         />
       </PromptInputBody>
-      <PromptInputFooter className="px-1.5 pt-0.5 pb-1.5">
-        <PromptInputTools className="gap-0.5">
-          <ComposerAttachButton />
-          {/* Keyed, so moving to another conversation drops words still being heard. */}
-          <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
-          <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />
-        </PromptInputTools>
-        <div className="flex shrink-0 items-center gap-2.5">
-          <span className="hidden text-xs font-normal @[480px]:inline pointer-coarse:hidden">
-            {running ? "Enter to queue" : "Enter to send, Shift+Enter for a new line"}
-          </span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <PromptInputSubmit
-                size="sm"
-                variant={running ? "outline" : "default"}
-                disabled={
-                  enhancer.isEnhancing ||
-                  (running
-                    ? Boolean(followUp) || !text.trim()
-                    : sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages))
-                }
-                aria-label={running ? "Queue message" : "Send"}
-                className={cn(
-                  "h-9 min-w-20 rounded-lg font-medium max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
-                  running && "border-brand/40 bg-card text-brand-text hover:text-brand-text dark:border-brand/40 dark:bg-card disabled:border-transparent",
-                )}
-              >
-                {running ? "Queue" : "Send"}
-                {running ? <ListEndIcon className="size-4" /> : <ArrowUpIcon className="size-4" />}
-              </PromptInputSubmit>
-            </TooltipTrigger>
-            <TooltipContent>{running ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
-          </Tooltip>
+      <PromptInputFooter className="flex-col items-stretch gap-1 px-2 pt-0 pb-2">
+        <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />
+        <div className="flex items-center">
+          <AgentModelSelect
+            triggerClassName="w-auto min-w-16 shrink gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
+            value={model}
+            onValueChange={onModelChange}
+          />
+          <PromptInputTools className="ml-auto shrink-0 gap-0">
+            <ComposerAttachButton />
+            {/* Keyed, so moving to another conversation drops words still being heard. */}
+            <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
+            <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />
+          </PromptInputTools>
+          <div className={cn("ml-1.5 flex shrink-0 rounded-[9px]", running && "bg-muted")}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <PromptInputSubmit
+                  size="sm"
+                  variant={running ? "ghost" : "default"}
+                  disabled={
+                    enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
+                  }
+                  aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
+                  className={cn(
+                    "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
+                  )}
+                >
+                  {steers ? "Add" : running ? "Queue" : "Send"}
+                  {/* On a phone the model's name needs the room. */}
+                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
+                </PromptInputSubmit>
+              </TooltipTrigger>
+              <TooltipContent>
+                {steers
+                  ? "Add to this work (Enter)"
+                  : running
+                    ? "Queue (Enter). It waits until this run ends."
+                    : "Send (Enter). Shift+Enter starts a new line."}
+              </TooltipContent>
+            </Tooltip>
+            {running && <DeliveryMenu delivery={delivery} onDeliveryChange={onDeliveryChange} />}
+          </div>
         </div>
       </PromptInputFooter>
     </>

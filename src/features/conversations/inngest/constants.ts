@@ -548,6 +548,9 @@ export const TITLE_GENERATOR_SYSTEM_PROMPT =
 /** Model calls per run. The last one has tools off and writes the summary. */
 export const MAX_AGENT_STEPS = 100;
 
+/** The same for a swarm run's orchestrator when workers do most of the work (ADR 0013). */
+export const MAX_SWARM_ORCHESTRATOR_STEPS = 40;
+
 /**
  * Inngest steps after which a run writes its summary. Inngest fails a run at its 1,000th step, with no
  * retry and no reply. A turn takes about 7, and more for each further tool call. The rest is room for
@@ -557,6 +560,10 @@ export const MAX_RUN_INNGEST_STEPS = 750;
 
 /** Inngest steps before that limit at which the run is asked for its last build check. */
 export const BUILD_CHECK_RESERVE_INNGEST_STEPS = 50;
+
+/** Stands before a message the user added to the run (ADR 0020), so it isn't read as a new request. */
+export const STEER_NOTE =
+  "[The user sent this while you were working. Take it into account and carry on: the earlier request still holds, except where this changes it.]";
 
 export const STEP_BUDGET_NOTE =
   "Step budget reached: no more tool calls. Give the final summary now, with a bullet on what is not done yet.";

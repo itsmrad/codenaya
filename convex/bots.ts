@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { assertModelChoice } from "./aiProviders";
 import { verifyAuth } from "./auth";
-import { stoppedRunsValidator } from "./botRunEnd";
+import { runOfMessage, stoppedRunsValidator } from "./botRunEnd";
 import { stopRunsOfBot } from "./botRuns";
 import { appError } from "./errors";
 import { MAX_PROJECT_CONNECTIONS } from "./integrations";
@@ -12,7 +12,7 @@ import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 import schema, { botFieldsValidator } from "./schema";
 import { resolveProjectSkills } from "./skills";
-import { MAX_BOTS_PER_PROJECT, validateBot } from "../src/features/bots/limits";
+import { BOT_NOTES_MAX_LENGTH, MAX_BOTS_PER_PROJECT, SAVE_NOTES_TOOL, validateBot } from "../src/features/bots/limits";
 import { nextRunAt } from "../src/features/bots/schedule";
 
 /** The bots an owner sets up in a project (ADR 0017). Their runs are in `botRuns.ts`. */
@@ -160,6 +160,45 @@ export const update = mutation({
         : {}),
       updatedAt: now,
     });
+    return null;
+  },
+});
+
+/** Forgets what the bot noted. A run in progress was given the old notes, so `saveNotes` refuses it from here on. */
+export const clearNotes = mutation({
+  args: { botId: v.id("bots") },
+  returns: v.null(),
+  handler: async (ctx, { botId }) => {
+    const identity = await verifyAuth(ctx);
+    const { bot } = await getOwnedBot(ctx, botId, identity.subject);
+    await ctx.db.patch("bots", bot._id, { notes: undefined, notesClearedAt: Date.now() });
+    return null;
+  },
+});
+
+/**
+ * Replaces the notes of the bot whose run is behind `messageId`: the caller names
+ * no bot, so a run can't reach another one's. Returns what to tell the model when
+ * it can't, or null.
+ */
+export const saveNotes = mutation({
+  args: { internalKey: v.string(), messageId: v.id("messages"), notes: v.string() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { internalKey, messageId, ...args }) => {
+    validateInternalKey(internalKey);
+    const run = await runOfMessage(ctx, messageId);
+    const bot = run && (await ctx.db.get("bots", run.botId));
+    if (!bot || run.status !== "running") return "This run was stopped.";
+    // The owner may have unticked it since the run started.
+    if (!bot.toolNames.includes(SAVE_NOTES_TOOL)) return "This bot may no longer keep notes.";
+    if (bot.notesClearedAt !== undefined && run._creationTime <= bot.notesClearedAt) {
+      return "The owner cleared the notes during this run, so it can't save any. The next run can.";
+    }
+    const notes = args.notes.trim();
+    if (notes.length > BOT_NOTES_MAX_LENGTH) {
+      return `The notes are ${notes.length} characters and can be at most ${BOT_NOTES_MAX_LENGTH}. Nothing was saved: shorten them and call again.`;
+    }
+    await ctx.db.patch("bots", bot._id, { notes: notes || undefined });
     return null;
   },
 });

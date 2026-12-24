@@ -19,9 +19,12 @@ import { LandingModelPicker } from "./landing-model-picker";
 export const LandingPromptComposer = ({
   className,
   placeholder,
+  restrictFree,
 }: {
   className?: string;
   placeholder?: string;
+  /** The server's billing switch: the model picker then marks what Free can't run. */
+  restrictFree?: boolean;
 }) => {
   const router = useRouter();
 
@@ -38,7 +41,7 @@ export const LandingPromptComposer = ({
       signedIn={false}
       tools={
         <HideOnError>
-          <LandingModelPicker />
+          <LandingModelPicker restrictFree={restrictFree} />
         </HideOnError>
       }
       placeholder={placeholder}

@@ -1,0 +1,676 @@
+/* The docs shell and its reading styles. Everything is under a .docs- class, so nothing leaks out. */
+
+/* The side padding is the navbar's, so the sidebar starts under the logo. */
+.docs-frame,
+.docs-menu-bar {
+  --docs-pad: 18px;
+  padding-inline: var(--docs-pad);
+}
+@media (min-width: 701px) {
+  .docs-frame,
+  .docs-menu-bar {
+    --docs-pad: 3.5vw;
+  }
+}
+@media (min-width: 1181px) {
+  .docs-frame {
+    --docs-pad: 3.61vw;
+  }
+}
+@media (min-width: 1181px) and (min-aspect-ratio: 5/3) {
+  .docs-frame {
+    --docs-pad: 3.25vw;
+  }
+}
+
+.docs-frame {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1024px) {
+  .docs-frame {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    column-gap: 3.5rem;
+  }
+  .docs-menu-bar {
+    display: none;
+  }
+}
+@media (min-width: 1280px) {
+  .docs-frame {
+    grid-template-columns: 15rem minmax(0, 1fr) 13.5rem;
+  }
+}
+
+/* Sidebar */
+.docs-sidebar {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .docs-sidebar {
+    position: sticky;
+    top: 3.5rem;
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 3.5rem);
+    /* The links' hover pill reaches past the text, which stays under the logo. */
+    margin-left: -0.75rem;
+    padding-top: 2rem;
+  }
+  /* Only the links scroll, so search stays in reach. */
+  .docs-sidebar .docs-links {
+    min-height: 0;
+    margin-top: 0.75rem;
+    padding: 0 0.25rem 2rem 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .docs-sidebar .docs-links > div:first-child {
+    margin-top: 0.75rem;
+  }
+}
+.docs-links > div {
+  margin-top: 1.5rem;
+}
+.docs-links h2 {
+  padding: 0 0.75rem 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.docs-links a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+  outline: none;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+@media (pointer: coarse) {
+  .docs-links a {
+    min-height: 2.75rem;
+  }
+}
+.docs-links a:hover {
+  color: var(--foreground);
+}
+.docs-links a[aria-current="page"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 600;
+}
+
+/* Search */
+.docs-search {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2.75rem;
+  margin: 0 0.25rem 0 0.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--input);
+  border-radius: 0.625rem;
+  background: var(--card);
+  font-size: 0.9375rem;
+  color: var(--muted-foreground);
+  outline: none;
+  box-shadow: var(--elevation-card);
+  transition: border-color 120ms ease-out, color 120ms ease-out;
+}
+.docs-search:hover {
+  border-color: var(--ring);
+  color: var(--foreground);
+}
+.docs-search.docs-search-compact {
+  width: 2.75rem;
+  margin: 0 -0.5rem 0 0;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--foreground);
+}
+.docs-search-compact > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Phone and tablet bar, under the navbar */
+.docs-menu-bar {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 40;
+  height: 3rem;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+@media (max-width: 1023.98px) {
+  .docs-menu-bar {
+    display: flex;
+  }
+}
+.docs-menu-button {
+  display: flex;
+  min-width: 0;
+  height: 2.75rem;
+  align-items: center;
+  gap: 0.625rem;
+  padding-right: 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  outline: none;
+}
+
+/* On this page */
+.docs-toc {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .docs-toc {
+    position: sticky;
+    top: 3.5rem;
+    display: block;
+    align-self: start;
+    max-height: calc(100dvh - 3.5rem);
+    padding: 2.75rem 0 2rem;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .docs-toc-folded {
+    display: none;
+  }
+}
+.docs-toc h2 {
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.docs-toc-links a {
+  position: relative;
+  display: block;
+  padding: 0.3125rem 0 0.3125rem 1rem;
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+  outline: none;
+  transition: color 120ms ease-out;
+}
+.docs-toc-links [data-level="3"] a {
+  padding-left: 1.75rem;
+}
+.docs-toc-links a:hover,
+.docs-toc-links a[aria-current] {
+  color: var(--foreground);
+}
+/* A diamond, the glyph family's smallest mark, stands at the section being read. */
+.docs-toc-links a[aria-current]::before {
+  content: "";
+  position: absolute;
+  top: 0.75rem;
+  left: 0.125rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  rotate: 45deg;
+  background: var(--brand);
+}
+.docs-toc-folded {
+  margin-bottom: 2rem;
+  border-radius: 0.75rem;
+  background: var(--well);
+}
+.docs-toc-folded summary {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  outline: none;
+}
+.docs-toc-folded summary::-webkit-details-marker {
+  display: none;
+}
+.docs-toc-folded summary::after {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.25rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+.docs-toc-folded[open] summary::after {
+  rotate: -135deg;
+  translate: 0 2px;
+}
+.docs-toc-folded ul {
+  padding: 0 0.5rem 0.75rem;
+}
+.docs-toc-folded a {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+}
+
+/* The page */
+.docs-article {
+  width: 100%;
+  max-width: 45rem;
+  min-width: 0;
+  margin-inline: auto;
+  padding: 1.75rem 0 4rem;
+}
+@media (min-width: 1024px) {
+  .docs-article {
+    padding-top: 2.5rem;
+  }
+}
+.docs-header {
+  margin-bottom: 2rem;
+}
+.docs-header h1 {
+  margin-top: 0.875rem;
+  font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.25rem);
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.docs-header > p {
+  margin-top: 0.875rem;
+  font-size: 1.1875rem;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+
+/* The overview's title, in the landing page's sky */
+.docs-sky {
+  position: relative;
+  isolation: isolate;
+  height: 17rem;
+  margin-bottom: 2.25rem;
+  padding: 1.5rem;
+  overflow: hidden;
+  border-radius: 1.25rem;
+}
+.docs-sky img {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 100% 20%;
+}
+.docs-sky h1 {
+  font-size: clamp(3.75rem, 2.4rem + 5vw, 5.5rem);
+  line-height: 0.95;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+}
+.docs-sky p {
+  /* On a phone it ends before the sun. */
+  max-width: 11.5rem;
+  margin-top: 0.875rem;
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+@media (min-width: 640px) {
+  .docs-sky p {
+    max-width: 20rem;
+  }
+}
+
+/* Reading text */
+.docs-prose {
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+.docs-prose > * + * {
+  margin-top: 1rem;
+}
+.docs-prose h2,
+.docs-prose h3 {
+  font-weight: 600;
+  text-wrap: balance;
+  scroll-margin-top: 5.5rem;
+}
+@media (max-width: 1023.98px) {
+  .docs-prose h2,
+  .docs-prose h3 {
+    scroll-margin-top: 8rem;
+  }
+}
+.docs-prose h2 {
+  margin-top: 3rem;
+  font-size: 1.75rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.docs-prose h3 {
+  margin-top: 2rem;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.docs-prose :is(h2, h3) > a {
+  color: inherit;
+  text-decoration: none;
+}
+.docs-prose :is(h2, h3) > a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--ring);
+}
+.docs-prose :is(h2, h3) + * {
+  margin-top: 0.75rem;
+}
+.docs-prose a {
+  color: var(--brand-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.docs-prose a:hover {
+  text-decoration-thickness: 2px;
+}
+.docs-prose strong {
+  font-weight: 600;
+}
+.docs-prose em {
+  font-style: normal;
+  font-weight: 600;
+}
+.docs-prose :not(pre) > code {
+  padding: 0.125em 0.35em;
+  border-radius: 0.3125rem;
+  background: var(--muted);
+  font-size: 0.875em;
+}
+.docs-prose ul:not([class]) {
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.docs-prose ul:not([class]) > li::marker {
+  color: var(--muted-foreground);
+}
+.docs-prose li + li {
+  margin-top: 0.5rem;
+}
+.docs-prose li > :is(ul, ol, figure) {
+  margin-top: 0.75rem;
+}
+
+/* An ordered list is always a list of steps: a numbered mark for each. */
+.docs-prose ol {
+  counter-reset: step;
+}
+.docs-prose ol > li {
+  position: relative;
+  min-height: 1.75rem;
+  padding-left: 2.75rem;
+  counter-increment: step;
+}
+.docs-prose ol > li + li {
+  margin-top: 0.875rem;
+}
+.docs-prose ol > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  font-size: 0.875rem;
+  line-height: 1;
+  font-weight: 600;
+}
+
+.docs-table {
+  overflow-x: auto;
+}
+.docs-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.docs-table :is(th, td) {
+  padding: 0.6875rem 1.25rem 0.6875rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.docs-table th {
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.docs-table :is(th, td):last-child {
+  padding-right: 0;
+}
+/* An empty corner cell keeps its column. */
+.docs-table td:first-child {
+  min-width: 7rem;
+}
+
+.docs-callout {
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--accent);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.docs-prose > .docs-callout {
+  margin-block: 1.5rem;
+}
+.docs-callout > svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.2rem;
+  color: var(--brand-text);
+}
+.docs-callout[data-tone="warning"] {
+  background: var(--warning-surface);
+}
+.docs-callout[data-tone="warning"] > svg {
+  color: var(--warning);
+}
+.docs-callout p + p {
+  margin-top: 0.5rem;
+}
+
+.docs-code {
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.docs-code figcaption {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.375rem 0 1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.docs-code pre {
+  padding: 0 1rem 1rem;
+  overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.65;
+  outline: none;
+}
+/* A prompt is something to say, not code: it wraps, in the reading face. */
+.docs-code[data-language="prompt"] :is(pre, code) {
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.docs-copy {
+  display: flex;
+  height: 2rem;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
+  outline: none;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+@media (pointer: coarse) {
+  .docs-copy {
+    height: 2.75rem;
+  }
+}
+.docs-copy:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.docs-copy svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.docs-cards {
+  display: grid;
+  gap: 0.75rem;
+}
+@media (min-width: 640px) {
+  .docs-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.docs-prose .docs-cards li {
+  margin: 0;
+}
+.docs-prose .docs-cards a {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  padding: 1rem 1.125rem 1.125rem;
+  border-radius: 0.875rem;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border), var(--elevation-card);
+  color: var(--foreground);
+  text-decoration: none;
+  outline: none;
+  transition: background-color 120ms ease-out;
+}
+.docs-prose .docs-cards a:hover {
+  background: var(--accent);
+}
+.docs-cards strong {
+  margin-top: 0.75rem;
+  letter-spacing: -0.015em;
+}
+.docs-cards span {
+  margin-top: 0.125rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+}
+
+.docs-footer {
+  margin-top: 4rem;
+  font-size: 0.9375rem;
+}
+.docs-footer nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.docs-footer nav a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.875rem 1.125rem;
+  border-radius: 0.875rem;
+  background: var(--well);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  outline: none;
+  transition: background-color 120ms ease-out;
+}
+.docs-footer nav a:hover {
+  background: var(--accent);
+}
+.docs-footer [rel="next"] {
+  grid-column: 2;
+  align-items: flex-end;
+  text-align: right;
+}
+.docs-footer nav span {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted-foreground);
+}
+.docs-footer svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.docs-footer > a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.docs-footer > a:hover {
+  color: var(--foreground);
+}
+
+:is(.docs-frame, .docs-menu-bar) :is(a, button, summary, pre):focus-visible,
+.docs-links a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.docs-code pre:focus-visible {
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.docs-frame, .docs-menu-bar) :is(a, button) {
+    transition: none;
+  }
+}
