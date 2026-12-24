@@ -243,6 +243,10 @@ async function seedOwnedData(t: TestConvex, ownerId: string, files = 1) {
       workspaceMode: "chat",
       updatedAt: now,
     });
+    await ctx.db.insert("pushSubscriptions", {
+      userId: ownerId, endpoint: `https://fcm.googleapis.com/${ownerId}`, p256dh: "p", auth: "a",
+      needsYou: true, finished: true, failed: true, updatedAt: now,
+    });
     await ctx.db.insert("proWaitlist", { email: `${ownerId}@example.com`, userId: ownerId, createdAt: now });
     await ctx.db.insert("promoClaims", {
       userId: ownerId,
@@ -287,6 +291,7 @@ const OWNED_TABLES = [
   "aiProviderKeys",
   "userAiPreferences",
   "userWorkspacePreferences",
+  "pushSubscriptions",
   "skills",
   "projectSkillSettings",
   "creditLedger",

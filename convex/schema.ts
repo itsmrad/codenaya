@@ -1790,4 +1790,18 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_pictureId", ["pictureId"])
     .index("by_userId_and_requestId", ["userId", "requestId"]),
+
+  /** A browser that shows alerts while Codenaya is closed (ADR 0021). Never logged: address and keys together let anyone alert it. */
+  pushSubscriptions: defineTable({
+    userId: v.string(),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    needsYou: v.boolean(),
+    finished: v.boolean(),
+    failed: v.boolean(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_endpoint", ["endpoint"]),
 });

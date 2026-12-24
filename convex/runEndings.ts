@@ -7,6 +7,7 @@ import { endBotRun, runOfMessage } from "./botRunEnd";
 import { settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
+import { scheduleAlert } from "./pushSubscriptions";
 
 /**
  * Longest reply `partialTextStep` cleans. Unclosed markup repeated by a looping
@@ -80,5 +81,9 @@ export async function endRun(
   if (live) await ctx.db.delete("runLive", live._id);
   if (text) await ctx.db.delete("runText", text._id);
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
-  if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
+  if (outcome !== "cancelled") {
+    await closeOpenTasks(ctx, message._id);
+    // Not for a cancelled run: its owner knows it ended.
+    await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
+  }
 }
