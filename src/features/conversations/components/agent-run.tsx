@@ -3,7 +3,7 @@
 import { formatDuration } from "@/lib/format-duration";
 import { useNow } from "@/hooks/use-now";
 
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, createElement, useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import {
   BookOpenIcon,
@@ -229,7 +229,6 @@ const StepRow = ({
   const [errorExpanded, setErrorExpanded] = useState(false);
 
   if (row.step.kind === "thinking") return <ThinkingRow step={row.step} />;
-  const Icon = toolIcon(row.step.tool);
   const failed = failedStep(row.step);
   const verified = row.step.tool === "checkBuild" && row.step.text === BUILD_VERIFIED;
   return (
@@ -242,7 +241,9 @@ const StepRow = ({
           failed && "text-destructive",
         )}
       >
-        <Icon className={cn(RULE_ICON, "mt-[3px]", failed && "text-destructive")} />
+        {createElement(toolIcon(row.step.tool), {
+          className: cn(RULE_ICON, "mt-[3px]", failed && "text-destructive"),
+        })}
         <div className="flex min-h-5 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="shrink-0">{lineLabel(row, live)}</span>
           <Targets row={row} onOpenFile={onOpenFile} />
