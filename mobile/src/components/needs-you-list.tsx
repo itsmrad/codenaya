@@ -38,7 +38,7 @@ export function NeedsYouList({ bleed = true }: { bleed?: boolean }) {
       <View style={section}>
         <LabelStrip label="What needs you" />
         <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
-          Couldn't load what needs you.
+          {"Couldn't load what needs you."}
         </Text>
       </View>
     );
