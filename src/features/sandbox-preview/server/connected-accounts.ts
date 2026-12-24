@@ -50,7 +50,8 @@ export async function getOwnedConnection({ provider, account }: Pick<Target, "pr
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
   if (!internalKey || !areUserAccountsEnabled()) return null;
   const row = await convex.query(api.sandboxConnections.getSealed, { internalKey, userId, connectionId: account });
-  return row?.provider === provider ? row : null;
+  // Convex also takes other spellings of an id, under which we have no handles or cached sandboxes.
+  return row?.provider === provider && row._id === account ? row : null;
 }
 
 /** Every account of the user's that opens, for finding a preview that may be on any of them. */

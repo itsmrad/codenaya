@@ -189,6 +189,18 @@ describe("finding a sandbox by its id", () => {
     expect(await handles()).toEqual([]);
   });
 
+  it("doesn't know the user's own connection by another spelling of its id, which Convex accepts", async () => {
+    mocks.convex = {
+      query: (ref: never, args: object) => t.query(ref, { ...args, connectionId: alices } as never),
+      mutation: t.mutation,
+    };
+    mocks.auth.mockResolvedValue({ userId: ALICE, unauthorized: null });
+    expect(await getOwnedSandbox("e2b~other:same", ALICE)).toBeNull();
+    const response = await DELETE(new Request("http://localhost/api/sandbox/x", { method: "DELETE" }), { params: Promise.resolve({ sandboxId: "e2b~other:same" }) });
+    expect(response.status).toBe(404);
+    expect(e2b.calls).toEqual([]);
+  });
+
   it("knows none while connected accounts are off", async () => {
     vi.stubEnv("SANDBOX_USER_ACCOUNTS", "");
     expect(await getOwnedSandbox(`e2b~${alices}:same`, ALICE)).toBeNull();
