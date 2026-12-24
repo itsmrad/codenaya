@@ -131,6 +131,7 @@ export const describeToolCall = (
       break;
     case "updateFile":
     case "editFile":
+    case "createImage":
       targets = "path" in input ? named([str(input.path)]) : paths([str(input.fileId)]);
       break;
     case "renameFile": {
@@ -195,6 +196,7 @@ export const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "editFile",
   "renameFile",
   "deleteFiles",
+  "createImage",
 ]);
 
 /**

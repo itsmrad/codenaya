@@ -23,6 +23,12 @@ describe("filePatch", () => {
     expect(filePatch(before.join("\n"), near.join("\n")).match(/@@ line/g)).toHaveLength(1);
   });
 
+  it("shows as much context as it is asked for", () => {
+    const before = numbered(30);
+
+    expect(filePatch(before.join("\n"), before.with(14, "x").join("\n"), 5).split("\n")).toHaveLength(1 + 5 + 2 + 5);
+  });
+
   it("handles lines added and removed at the end", () => {
     expect(filePatch("a\nb\n", "a\nb\nc\n")).toContain("+c");
     expect(filePatch("a\nb\nc\n", "a\nb\n")).toContain("-c");
