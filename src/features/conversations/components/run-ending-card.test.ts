@@ -221,7 +221,7 @@ describe("its button", () => {
   });
 
   it("turns Get credits into Continue once credits are back, and sends nothing by itself", async () => {
-    const out = { ending: "credits", content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}`, steps: [wrote] } as const;
+    const out = { ending: "credits" as const, content: `Half of it.\n\n${OUT_OF_CREDITS_REPLY}`, steps: [wrote] };
     await show(out, { credits: { back: false, resetsAt: Date.UTC(2027, 0, 1) } });
     expect(action().textContent).toBe("Get credits");
     expect(card()!.textContent).toMatch(/They reset (Jan 1|Dec 31), /);
