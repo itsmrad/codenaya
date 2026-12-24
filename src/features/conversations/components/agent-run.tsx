@@ -503,7 +503,7 @@ const LiveLabel = ({
 }) => {
   const writing = Boolean(useLiveText(line ? null : reply)?.text);
   const reduceMotion = useReducedMotion();
-  const label = !line && writing ? "Writing the reply…" : currentLabel(line);
+  const label = !line && writing ? "Writing…" : currentLabel(line);
   return reduceMotion ? (
     <span className="min-w-0 truncate text-muted-foreground">{label}</span>
   ) : (

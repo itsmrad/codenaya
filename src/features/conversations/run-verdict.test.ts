@@ -12,7 +12,7 @@ import {
   fixedBuildErrors,
   stepsFromToolResults,
 } from "./agent-steps";
-import { AGENT_FAILURE_MESSAGE } from "./failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, refusedRunReply } from "./failed-run-reply";
 import { runVerdict } from "./run-verdict";
 
 const write = (status: AgentStep["status"] = "done", targets = ["src/App.tsx"]): AgentStep => ({
@@ -53,7 +53,7 @@ describe("runVerdict", () => {
   });
 
   it("prioritizes failed replies over earlier successful writes and checks", () => {
-    for (const content of [AGENT_FAILURE_MESSAGE, LOST_RUN_MESSAGE]) {
+    for (const content of [AGENT_FAILURE_MESSAGE, LOST_RUN_MESSAGE, refusedRunReply("This run was stopped.")]) {
       expect(runVerdict({
         status: "completed", content, steps: [write(), check("done", BUILD_VERIFIED)],
       })).toBe("errors");

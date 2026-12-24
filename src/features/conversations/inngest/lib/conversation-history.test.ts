@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { LOST_RUN_MESSAGE } from "../../agent-steps";
+import { refusedRunReply } from "../../failed-run-reply";
 import { keyFailureMessage } from "@/features/ai-providers/server/resolve-run-model";
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, UNFINISHED_REPLY, priorTurns } from "./conversation-history";
 
@@ -73,6 +74,8 @@ describe("priorTurns", () => {
       reply(LOST_RUN_MESSAGE),
       user("Bad key"),
       reply(keyFailureMessage("Your Stub key was rejected by the provider.")),
+      user("Refused"),
+      reply(refusedRunReply("Project not found")),
       user("Still running"),
       reply("", "processing"),
       user("Kept"),
@@ -82,7 +85,7 @@ describe("priorTurns", () => {
     ];
 
     expect(priorTurns(messages, current._id)).toEqual([
-      ...["Stopped", "Crashed", "Lost", "Bad key", "Still running"].flatMap(unfinished),
+      ...["Stopped", "Crashed", "Lost", "Bad key", "Refused", "Still running"].flatMap(unfinished),
       { type: "text", role: "user", content: "Kept" },
       { type: "text", role: "assistant", content: "Done." },
     ]);

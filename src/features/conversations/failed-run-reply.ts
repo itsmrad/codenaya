@@ -22,6 +22,9 @@ export const DISPATCH_FAILED_MESSAGE =
 /** Ends every key-failure reply, so history can leave those turns out. */
 export const KEY_FAILURE_SUFFIX = "Your request was not sent to Codenaya's models.";
 
+/** Ends the reply of a run that was refused, whatever the reason before it says. */
+export const RUN_REFUSED_SUFFIX = "The run ended before it finished.";
+
 /** A reply that says the run failed rather than answering. */
 export const isFailedRunReply = (content: string) =>
   content === AGENT_FAILURE_MESSAGE ||
@@ -29,4 +32,9 @@ export const isFailedRunReply = (content: string) =>
   content === AI_NOT_CONFIGURED_MESSAGE ||
   Object.values(PROMO_REFUSAL_MESSAGES).includes(content) ||
   content === DISPATCH_FAILED_MESSAGE ||
-  content.endsWith(KEY_FAILURE_SUFFIX);
+  content.endsWith(KEY_FAILURE_SUFFIX) ||
+  content.endsWith(RUN_REFUSED_SUFFIX);
+
+/** The reply to store for a refused run, so it reads as one. */
+export const refusedRunReply = (reason: string) =>
+  isFailedRunReply(reason) ? reason : `${reason.replace(/[^.!?]$/, "$&.")} ${RUN_REFUSED_SUFFIX}`;

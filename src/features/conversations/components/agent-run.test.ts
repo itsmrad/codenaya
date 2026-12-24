@@ -92,7 +92,7 @@ describe("AgentRun while live", () => {
       liveText.current = { text };
       return renderToStaticMarkup(createElement(AgentRun, { steps, status: "processing", startedAt: Date.now(), ...ids }));
     };
-    expect(label([], "I built")).toContain("Writing the reply…");
+    expect(label([], "I built")).toContain("Writing…");
     expect(label([], "")).toContain("Thinking…");
     expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain("Reading a.ts…");
     liveText.current = null;

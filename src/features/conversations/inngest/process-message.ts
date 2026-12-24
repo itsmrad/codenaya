@@ -129,6 +129,7 @@ import {
 } from './lib/output-limit';
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
+import { refusedRunReply } from '../failed-run-reply';
 import {
   type MessageMode,
   PLAN_MODE,
@@ -300,7 +301,7 @@ export const processMessage = inngest.createFunction(
         await convex.mutation(api.system.updateMessageContent, {
           internalKey,
           messageId,
-          content: error.message,
+          content: refusedRunReply(error.message),
           outcome: "error",
         });
       });
@@ -1121,7 +1122,7 @@ export const processMessage = inngest.createFunction(
       const content = gate.refusal();
       if (content) {
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content, outcome: "error",
+          internalKey, messageId, content: refusedRunReply(content), outcome: "error",
         }));
         return { success: false, messageId, conversationId };
       }

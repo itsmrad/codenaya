@@ -24,7 +24,7 @@ vi.mock("@/lib/convex-client", async () => {
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { PROMO_REFUSAL_MESSAGES } from "@/features/promotions/github-promo";
-import { AGENT_FAILURE_MESSAGE } from "../failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, refusedRunReply } from "../failed-run-reply";
 import { processMessage } from "./process-message";
 import { drive, text, toolCall } from "./process-message.driver";
 
@@ -87,7 +87,7 @@ describe("access before each new inference", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
     expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
-    expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply()).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
   });
 
   it("finishes and meters a run whose last call was made before the hold", async () => {
@@ -117,7 +117,7 @@ describe("access before each new inference", () => {
 
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(reply()).toMatchObject({ content: PLATFORM_UNAVAILABLE_MESSAGE, outcome: "error" });
+    expect(reply()).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error" });
   });
 
   it.each([
@@ -136,7 +136,7 @@ describe("access before each new inference", () => {
 
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
-    expect(reply()).toMatchObject({ content, outcome: "error" });
+    expect(reply()).toMatchObject({ content: refusedRunReply(content), outcome: "error" });
   });
 });
 
@@ -262,7 +262,7 @@ describe("the plan's models, once at run start", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toEqual([]);
     expect(mocks.entitlement).toHaveBeenCalledOnce();
-    expect(reply()).toMatchObject({ content: expect.stringContaining("isn't available on your plan"), outcome: "error" });
+    expect(reply()).toMatchObject({ content: expect.stringMatching(/isn't available on your plan.* The run ended before it finished\.$/), outcome: "error" });
   });
 
   it("keeps an admitted run on its model when Pro lapses", async () => {

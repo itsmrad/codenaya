@@ -205,7 +205,7 @@ describe("a bot's run", () => {
     });
     const stopped = await drive(MODEL, [list, DONE], "");
     expect(stopped.inferenceBodies).toHaveLength(1);
-    expect(replies()).toEqual([expect.objectContaining({ content: "This run was stopped.", outcome: "error" })]);
+    expect(replies()).toEqual([expect.objectContaining({ content: "This run was stopped. The run ended before it finished.", outcome: "error" })]);
   });
 
   const ownKey = { keyId: "key_1", modelId: "gpt-6.1-sol" };

@@ -48,6 +48,12 @@ it("shows a running reply's live steps in the chat", () => {
   expect(html).not.toContain("Taking too long");
 });
 
+it("says that a running reply is writing", () => {
+  results["conversations:getActiveRun"] = { messageId: reply._id, steps: [], firstBuild: false };
+  results["liveText:get"] = { messageId: reply._id, turn: 1, attempt: 0, start: 0, text: "I built" };
+  expect(renderToStaticMarkup(createElement(AssistantMessage, { message: reply, isLast: true }))).toContain("Writing…");
+});
+
 it("shows a running swarm's live steps on the agent board", () => {
   results["conversations:getByProject"] = [{ _id: reply.conversationId }];
   results["conversations:getMessages"] = [{ ...reply, mode: "swarm" }];
