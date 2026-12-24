@@ -79,3 +79,10 @@ it("keeps reasoning the user has open in view when the next step ends", async ()
   await show("processing", [thought, steps[0]]);
   expect(button(/^Read 1 file/).getAttribute("aria-expanded")).toBe("false");
 });
+
+it("keeps work the user unfolded open when a long run drops its first steps", async () => {
+  await show("processing");
+  await click(/^Changed 1 file/);
+  await show("processing", [...steps.slice(1), tool("d", "updateFile", "d.ts")]);
+  expect(button(/^Changed 2 files/).getAttribute("aria-expanded")).toBe("true");
+});

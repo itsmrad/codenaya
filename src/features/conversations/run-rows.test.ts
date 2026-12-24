@@ -67,9 +67,9 @@ describe("rows", () => {
 
   it("keeps the keys of a live run's rows from step to step, so none mounts again", () => {
     const keys = (steps: AgentStep[]) => rows({ steps }, true).map((row) => row.key);
-    expect(keys([read])).toEqual(["work-read", "current"]);
-    expect(keys([read, { ...edit, ...running }])).toEqual(["work-read", "current"]);
-    expect(keys([read, edit])).toEqual(["work-read", "current"]);
+    expect(keys([read])).toEqual(["work-first", "current"]);
+    expect(keys([read, { ...edit, ...running }])).toEqual(["work-first", "current"]);
+    expect(keys([read, edit])).toEqual(["work-first", "current"]);
   });
 
   it("says when a step holds only the start of a long text", () => {

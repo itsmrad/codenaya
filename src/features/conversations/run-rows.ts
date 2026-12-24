@@ -158,7 +158,9 @@ export const rows = ({ steps: recorded, failed = false }: { steps: AgentStep[]; 
   const result: RunRow[] = [];
   let work: AgentStep[] = [];
   const endWork = () => {
-    if (work.length) result.push({ kind: "work", key: `work-${work[0].id}`, lines: toLines(work), summary: workSummary(work) });
+    // Past `MAX_MESSAGE_STEPS` each new step drops the first one, so the first row isn't keyed by it: its fold stays open.
+    // shortcut: a later row's fold closes once, when it becomes the first; keep the folds in the card if that is ever seen.
+    if (work.length) result.push({ kind: "work", key: `work-${result.length ? work[0].id : "first"}`, lines: toLines(work), summary: workSummary(work) });
     work = [];
   };
   for (const step of steps) {
