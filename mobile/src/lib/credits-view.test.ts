@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { EntitlementView } from "../../../src/features/billing/entitlement";
 import { creditsView } from "./credits-view";
 
-const NOV_15 = Date.UTC(2026, 10, 15, 10);
-
 const summary = (overrides: Partial<EntitlementView> = {}): EntitlementView => ({
   plan: "free",
   paidThroughMs: null,
