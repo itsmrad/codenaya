@@ -681,6 +681,15 @@ export default defineSchema({
     .index("by_messageId", ["messageId"])
     .index("by_projectId", ["projectId"]),
 
+  /**
+   * One row per open request of the model relay (`modelRelay.ts`), which caps them.
+   * A relay that died leaves its row, which stops counting once it expires.
+   */
+  relaySlots: defineTable({
+    messageId: v.id("messages"),
+    expiresAt: v.number(),
+  }).index("by_expiresAt", ["expiresAt"]),
+
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
     // Lets a completed worker replay its result without permitting a fresh execution.

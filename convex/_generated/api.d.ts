@@ -56,6 +56,7 @@ import type * as internalKey from "../internalKey.js";
 import type * as liveText from "../liveText.js";
 import type * as maintenance from "../maintenance.js";
 import type * as messageSteps from "../messageSteps.js";
+import type * as modelRelay from "../modelRelay.js";
 import type * as modelSpend from "../modelSpend.js";
 import type * as platformCatalog from "../platformCatalog.js";
 import type * as projectCascade from "../projectCascade.js";
@@ -133,6 +134,7 @@ declare const fullApi: ApiFromModules<{
   liveText: typeof liveText;
   maintenance: typeof maintenance;
   messageSteps: typeof messageSteps;
+  modelRelay: typeof modelRelay;
   modelSpend: typeof modelSpend;
   platformCatalog: typeof platformCatalog;
   projectCascade: typeof projectCascade;
