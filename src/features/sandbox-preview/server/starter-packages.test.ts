@@ -1,9 +1,11 @@
 import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
+import { VITE_LINT_DEPENDENCIES } from "../../conversations/inngest/vite-starter";
 import { STARTER_PACKAGES, starterPackagesCommand } from "./starter-packages";
 
 const edited = (packageJson: string, edit: (pkg: { dependencies: Record<string, string>; overrides?: object }) => void) => {
@@ -18,6 +20,15 @@ it("finds each starter's own packages, also after the project added some", () =>
     expect(starterPackagesCommand(packageJson)).toContain(`"${dir}/node_modules"`);
     expect(starterPackagesCommand(edited(packageJson, (pkg) => { pkg.dependencies["date-fns"] = "4.1.0"; }))).toContain(dir);
   }
+});
+
+it("still finds the Vite starter's packages for a project made before its lint tools", () => {
+  const [{ packageJson, dir }] = STARTER_PACKAGES;
+  const older = JSON.parse(packageJson);
+  for (const name of Object.keys(VITE_LINT_DEPENDENCIES)) delete older.devDependencies[name];
+  expect(starterPackagesCommand(JSON.stringify(older))).toContain(dir);
+  // The directory an image built before the lint tools already has.
+  expect(dir).toContain(createHash("sha256").update(`${JSON.stringify(older, null, 2)}\n`).digest("hex").slice(0, 16));
 });
 
 it("leaves a project alone that is not a starter's any more", () => {

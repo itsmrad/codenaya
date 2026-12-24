@@ -36,6 +36,12 @@ export const KNOWN_GOOD_VERSIONS = {
   "tw-animate-css": "^1.4.0",
   typescript: "~5.9.3",
   vite: "^8.3.0",
+  // The Vite starter's lint (#336).
+  eslint: "^9.39.0",
+  "eslint-plugin-jsx-a11y": "^6.10.0",
+  "eslint-plugin-react-hooks": "^5.2.0",
+  "eslint-plugin-react-refresh": "^0.5.0",
+  "typescript-eslint": "^8.40.0",
   // Add-ons the prompt names.
   "react-router-dom": "^7.18.0",
   "react-router": "^7.18.0",

@@ -48,6 +48,46 @@ export const VITE_DEV_DEPENDENCIES = {
   vite: "8.3.8",
 };
 
+// What `npm run lint` and checkBuild's lint need (#336). The Vite starter only.
+// eslint-plugin-react-hooks 5: from 6 on it brings Babel and Zod with it.
+export const VITE_LINT_DEPENDENCIES = {
+  eslint: "9.39.5",
+  "eslint-plugin-jsx-a11y": "6.10.2",
+  "eslint-plugin-react-hooks": "5.2.0",
+  "eslint-plugin-react-refresh": "0.5.8",
+  "typescript-eslint": "8.77.0",
+};
+
+// Only broken Hook rules are errors: nothing else here breaks a running app.
+const ESLINT_CONFIG = `import jsxA11y from "eslint-plugin-jsx-a11y";
+import reactHooks from "eslint-plugin-react-hooks";
+import reactRefresh from "eslint-plugin-react-refresh";
+import tseslint from "typescript-eslint";
+
+export default [
+  { ignores: ["dist", "src/components/ui"] },
+  {
+    files: ["**/*.{ts,tsx}"],
+    languageOptions: { parser: tseslint.parser },
+    plugins: {
+      "@typescript-eslint": tseslint.plugin,
+      "jsx-a11y": jsxA11y,
+      "react-hooks": reactHooks,
+      "react-refresh": reactRefresh,
+    },
+    rules: {
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
+      "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "jsx-a11y/alt-text": "warn",
+      "jsx-a11y/anchor-is-valid": "warn",
+      "jsx-a11y/control-has-associated-label": "warn",
+      "jsx-a11y/label-has-associated-control": "warn",
+    },
+  },
+];
+`;
+
 const PACKAGE_JSON = json({
   name: "app",
   private: true,
@@ -60,7 +100,7 @@ const PACKAGE_JSON = json({
     lint: "eslint src",
   },
   dependencies: VITE_DEPENDENCIES,
-  devDependencies: VITE_DEV_DEPENDENCIES,
+  devDependencies: { ...VITE_DEV_DEPENDENCIES, ...VITE_LINT_DEPENDENCIES },
 });
 
 const VITE_CONFIG = `import { fileURLToPath, URL } from "node:url";
@@ -431,6 +471,7 @@ export function cn(...inputs: ClassValue[]) {
 export const VITE_REACT_STARTER: ReadonlyArray<{ path: string; content: string }> = [
   { path: "package.json", content: PACKAGE_JSON },
   { path: "vite.config.ts", content: VITE_CONFIG },
+  { path: "eslint.config.js", content: ESLINT_CONFIG },
   { path: "tsconfig.json", content: TSCONFIG },
   { path: "tsconfig.app.json", content: TSCONFIG_APP },
   { path: "tsconfig.node.json", content: TSCONFIG_NODE },
