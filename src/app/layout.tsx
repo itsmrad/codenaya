@@ -22,8 +22,10 @@ const specialGothic = Special_Gothic({
   fallback: ["Special Gothic Fallback", "system-ui", "sans-serif"],
 });
 
+// Not preloaded: its four files would hold up the stylesheet, and with it the first paint of every page.
 const plexMono = IBM_Plex_Mono({
   variable: "--font-plex-mono",
+  preload: false,
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
 });
@@ -32,6 +34,7 @@ const plexMono = IBM_Plex_Mono({
 // This gives theme.ts's var(--font-nerd-mono) a real font to resolve to.
 const nerdMono = IBM_Plex_Mono({
   variable: "--font-nerd-mono",
+  preload: false,
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
 });

@@ -45,7 +45,7 @@ describe.each([
     expect(res.status).toBe(200);
     expect(mocks.mutation.mock.calls[0][1]).toMatchObject({ internalKey: "internal", projectId: "proj_1", ownerId: "user_1", key: "API_KEY" });
     expect(mocks.query).toHaveBeenLastCalledWith(expect.anything(), { internalKey: "internal", projectId: "proj_1", sandboxId: undefined });
-    expect(mocks.kill).toHaveBeenCalledWith("sbx_running");
+    expect(mocks.kill).toHaveBeenCalledWith("sbx_running", { requestTimeoutMs: 15_000 });
     expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { internalKey: "internal", handleId: "handle_1", killed: true });
   });
 
@@ -88,7 +88,7 @@ describe("DELETE /api/env-vars, repeated", () => {
     const res = await call(DELETE, body);
 
     expect(res.status).toBe(200);
-    expect(mocks.kill).toHaveBeenCalledWith("sbx_running");
+    expect(mocks.kill).toHaveBeenCalledWith("sbx_running", { requestTimeoutMs: 15_000 });
   });
 
   it("still fails on any other error", async () => {

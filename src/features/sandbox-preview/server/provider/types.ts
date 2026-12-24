@@ -127,6 +127,15 @@ export interface TaggedProvider extends SandboxProvider {
   readMetadata(id: string, opts?: RequestOptions): Promise<SandboxMeta>;
   /** With the metadata the same request read. */
   inspect(id: string, opts?: RequestOptions): Promise<Sandbox & { metadata: SandboxMeta }>;
+  /** Like `list`, but every page, and paused sandboxes too. */
+  listEvery(metadata: SandboxMeta, opts?: RequestOptions): Promise<ListedSandbox[]>;
+}
+
+/** A user's account behind the seam, as `forAccount` returns it. */
+export interface ConnectedProvider extends SandboxProvider {
+  readonly account: string;
+  /** Ids of all we started there, running or paused, on every page. The timeout covers all of them. */
+  listStarted(opts?: RequestOptions): Promise<string[]>;
 }
 
 /** Missing or rejected credentials; routes report it as the `config` failure. */

@@ -23,6 +23,7 @@ const PROJECT_TABLES = [
   "conversations",
   "messages",
   "runLive",
+  "runText",
   "projectEnvVars",
   "skills",
   "projectSkillSettings",
@@ -93,6 +94,7 @@ async function seedProject(t: T, ownerId: string, extraFiles = 0) {
       content: "hi",
     });
     await ctx.db.insert("runLive", { messageId, projectId, steps: [], heartbeatAt: now });
+    await ctx.db.insert("runText", { messageId, projectId, turn: 1, attempt: 0, start: 0, text: "Hi", updatedAt: now });
     await ctx.db.insert("projectEnvVars", {
       projectId,
       ownerId,

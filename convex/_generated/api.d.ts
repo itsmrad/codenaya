@@ -52,6 +52,7 @@ import type * as githubSync from "../githubSync.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
 import type * as internalKey from "../internalKey.js";
+import type * as liveText from "../liveText.js";
 import type * as maintenance from "../maintenance.js";
 import type * as messageSteps from "../messageSteps.js";
 import type * as modelSpend from "../modelSpend.js";
@@ -127,6 +128,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   integrations: typeof integrations;
   internalKey: typeof internalKey;
+  liveText: typeof liveText;
   maintenance: typeof maintenance;
   messageSteps: typeof messageSteps;
   modelSpend: typeof modelSpend;

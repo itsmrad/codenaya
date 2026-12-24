@@ -648,6 +648,24 @@ export default defineSchema({
     .index("by_messageId", ["messageId"])
     .index("by_projectId", ["projectId"]),
 
+  /**
+   * The text of a running reply's current turn, apart from `runLive` so a text
+   * write doesn't re-send the steps. One row per reply; `endRun` deletes it.
+   */
+  runText: defineTable({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    turn: v.number(),
+    attempt: v.number(),
+    // Characters dropped from the front: only the end of a long text is kept.
+    start: v.number(),
+    // Bounded: see MAX_LIVE_TEXT.
+    text: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_messageId", ["messageId"])
+    .index("by_projectId", ["projectId"]),
+
   /** Each swarm worker owns its live step trail, independently of the parent. */
   agentTasks: defineTable(agentTaskInputValidator.extend({
     // Lets a completed worker replay its result without permitting a fresh execution.
@@ -1032,12 +1050,18 @@ export default defineSchema({
     isDefault: v.boolean(),
     lastTestedAt: v.number(),
     lastUsedAt: v.optional(v.number()),
+    // When the key was last replaced: the new one may open another account, which
+    // says nothing about sandboxes started with the old one.
+    keyChangedAt: v.optional(v.number()),
     removingAt: v.optional(v.number()),
+    // Set with `removingAt`: when the sweep last tried this row, 0 before the first time.
+    sweptAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_userId_and_removingAt", ["userId", "removingAt"])
-    .index("by_removingAt", ["removingAt"]),
+    .index("by_removingAt", ["removingAt"])
+    .index("by_sweptAt", ["sweptAt"]),
 
   /**
    * A claim of the GitHub launch promotion (ADR 0009). One per user, and one
@@ -1421,9 +1445,10 @@ export default defineSchema({
    * One per secret-bearing preview boot: registered before any value is
    * injected, admitted only while the project's envGeneration still matches,
    * and marked stale by the env change that outdates it (convex/runtimeHandles.ts).
+   * One without a project is only a sandbox on a user's account still to be killed.
    */
   runtimeHandles: defineTable({
-    projectId: v.id("projects"),
+    projectId: v.optional(v.id("projects")),
     // Public sandbox id (`provider:id`), so a sweep can kill it through the seam.
     sandboxId: v.string(),
     generation: v.number(),
@@ -1435,10 +1460,13 @@ export default defineSchema({
       v.literal("stale"),
       v.literal("revoke_failed"),
     ),
+    // When its kill last failed, so the sweep takes turns.
+    triedAt: v.optional(v.number()),
   })
     .index("by_projectId_and_state", ["projectId", "state"])
     .index("by_sandboxId_and_state", ["sandboxId", "state"])
-    .index("by_state", ["state"]),
+    .index("by_state", ["state"])
+    .index("by_state_and_triedAt", ["state", "triedAt"]),
 
   /**
    * Values redacted from MCP tool results, held so the agent can store one as an
