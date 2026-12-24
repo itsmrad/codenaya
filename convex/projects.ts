@@ -17,8 +17,9 @@ import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
 import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch } from "./projectCascade";
-import { endRun } from "./runEndings";
+import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
+import { goingOn } from "./waitingMessages";
 import { assertCanCopy, copyProjectFiles, remixProject } from "./projectCopy";
 import { userSkillKey } from "../src/features/skills/types";
 import { MAX_PROJECT_SKILLS } from "../src/features/skills/limits";
@@ -54,8 +55,6 @@ const MAX_PROJECTS_LISTED = 500;
 const MAX_PARTIAL_PROJECTS = 50;
 /** Newest run events read per user for card status (#318); runs older than these get none. */
 const MAX_RUN_EVENTS = 200;
-/** Most replies still being written that a deletion stops; one run at a time is normal. */
-const MAX_STOPPED_REPLIES = 20;
 
 /**
  * The caller's project. Projects being deleted count as gone, so they can't
@@ -334,6 +333,10 @@ export const archive = mutation({
     if (project.archivedAt !== undefined) return null;
     if (await runningAgent(ctx, project._id)) {
       throw appError("CONFLICT", "An agent is working in this project. Wait for it to finish, then archive.");
+    }
+    // Between a goal's rounds, or while an import runs, nothing works yet but something will.
+    if (await goingOn(ctx, project._id).first()) {
+      throw appError("CONFLICT", "A waiting message is about to start in this project. Remove it or wait for its run to finish, then archive.");
     }
     await ctx.db.patch("projects", project._id, { archivedAt: Date.now() });
     return null;
@@ -656,12 +659,7 @@ export const remove = mutation({
 
     await ctx.db.patch("projects", args.id, { deletingAt: Date.now() });
     await stopProjectBotRuns(ctx, args.id);
-    // As a Stop does, so the model call under way is charged before its rows go.
-    const running = await ctx.db
-      .query("messages")
-      .withIndex("by_project_status", (q) => q.eq("projectId", args.id).eq("status", "processing"))
-      .take(MAX_STOPPED_REPLIES);
-    for (const message of running) await endRun(ctx, message, "cancelled");
+    await stopProjectReplies(ctx, args.id);
     await bumpEnvGeneration(ctx, args.id);
     await ctx.scheduler.runAfter(0, internal.projects.deleteBatch, {
       id: args.id,

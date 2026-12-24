@@ -17,7 +17,7 @@ import { CHECKS_APPEAR_MS, CHECKS_SETTLE_MS, nextLookIn, type WaitTarget } from 
 interface Report { report: string; url?: string; mayChange?: true }
 /** What a look found that may still change, and since when. */
 interface Found { report: string; since: number }
-interface Wait { projectId: Id<"projects">; ownerId: string; startedAt: number; eventCame: boolean }
+interface Wait { projectId: Id<"projects">; ownerId: string; startedAt: number; eventCame: boolean; gone: boolean }
 
 async function lookAtSite(internalKey: string, { projectId, ownerId: userId }: Wait): Promise<Report | null> {
   const caller = { internalKey, userId, projectId };
@@ -64,7 +64,8 @@ const look = async (internalKey: string, target: WaitTarget, wait: Wait) => {
     case "github_checks":
       return lookAtChecks(target, wait);
     case "bot_event":
-      return wait.eventCame ? { report: `An event came in at the web address of ${target.botName}. The bots page shows it.` } : null;
+      if (wait.eventCame) return { report: `An event came in at the web address of ${target.botName}. The bots page shows it.` };
+      return wait.gone ? { report: `${target.botName} or its web address was deleted, so there is nothing to wait for.` } : null;
   }
 };
 

@@ -1,7 +1,7 @@
 import type { GoalRound } from "../src/features/conversations/goal";
 import { saysNothingToReport } from "../src/features/bots/limits";
 import { type AgentStep, PARTIAL_STEP, closeOpenSteps, runWrittenPaths, sanitizeAgentText } from "../src/features/conversations/agent-steps";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
@@ -25,6 +25,9 @@ const MAX_CLEANED = 32_000;
  * open one is the newest; one missed here still can't be approved or claimed.
  */
 const MAX_APPROVALS_CLOSED = 20;
+
+/** Most replies still being written that a deletion stops; one run at a time is normal. */
+const MAX_STOPPED_REPLIES = 20;
 
 /** Most questions `endRun` deletes: a run has 750 steps (`MAX_RUN_INNGEST_STEPS`) and each question takes at least three. */
 const MAX_QUESTIONS_DELETED = 250;
@@ -136,4 +139,13 @@ export async function endRun(
   if (outcome !== "cancelled" && (!quiet || botRun?.pipelineRunId) && !message.aside && !goalGoesOn) {
     await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
   }
+}
+
+/** For a project being deleted. As a Stop does, so the model call under way is charged before its rows go. */
+export async function stopProjectReplies(ctx: MutationCtx, projectId: Id<"projects">) {
+  const running = await ctx.db
+    .query("messages")
+    .withIndex("by_project_status", (q) => q.eq("projectId", projectId).eq("status", "processing"))
+    .take(MAX_STOPPED_REPLIES);
+  for (const message of running) await endRun(ctx, message, "cancelled");
 }
