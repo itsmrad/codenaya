@@ -577,7 +577,7 @@ export const ConversationSidebar = ({
 
   const resendPrompt = async (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => {
     // One send at a time, as in handleSubmit: a double click would start a second paid run.
-    if (pending || sending.current) return;
+    if (pending || sending.current) return false;
     sending.current = true;
     setPending({
       text: prompt.content,
@@ -587,7 +587,7 @@ export const ConversationSidebar = ({
       waits: isProcessing,
     });
     try {
-      await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements);
+      return (await sendMessage(prompt.content, prompt.images, mode, model, prompt.elements)) === "sent";
     } finally {
       sending.current = false;
       setPending(null);
