@@ -56,14 +56,17 @@ export function installPreviewBridge(
     return Promise.all([
       attempt(() => win.localStorage.clear()),
       attempt(() => win.sessionStorage.clear()),
-      attempt(() =>
+      attempt(() => {
         win.document.cookie.split(";").forEach((cookie) => {
           const expired = cookie.split("=")[0].trim() + "=; Max-Age=0; Path=/";
           win.document.cookie = expired;
-          // An embedded app's cookies are usually cross-site or partitioned.
+          // An embedded app's cookies are usually cross-site, partitioned or not.
+          win.document.cookie = expired + "; Secure; SameSite=None";
           win.document.cookie = expired + "; Secure; SameSite=None; Partitioned";
-        }),
-      ),
+        });
+        // A refused write is silent, so look again. HttpOnly cookies never show here.
+        if (win.document.cookie) failed = true;
+      }),
       attempt(() =>
         win.caches?.keys().then((keys) => Promise.all(keys.map((key) => win.caches.delete(key)))),
       ),

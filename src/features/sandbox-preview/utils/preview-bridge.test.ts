@@ -310,7 +310,17 @@ describe("installPreviewBridge", () => {
 
   it("clears the app's saved data only when the parent asks, then answers", async () => {
     const { win, listeners, postMessage } = setup();
-    const cookies: string[] = [];
+    // A cross-site frame: a write without SameSite=None is refused without a
+    // word, and Partitioned writes reach their own jar.
+    const jar = { plain: new Set(["theme"]), partitioned: new Set(["sid"]) };
+    Object.defineProperty(win.document, "cookie", {
+      configurable: true,
+      get: () => [...jar.plain, ...jar.partitioned].map((name) => name + "=1").join("; "),
+      set: (value: string) => {
+        if (!value.includes("Max-Age=0") || !value.includes("SameSite=None")) return;
+        jar[value.includes("Partitioned") ? "partitioned" : "plain"].delete(value.split("=")[0]);
+      },
+    });
     const remove = vi.fn(() => Promise.resolve(true));
     const unregister = vi.fn(() => Promise.resolve(true));
     const deleteDatabase = vi.fn(() => {
@@ -327,7 +337,6 @@ describe("installPreviewBridge", () => {
       navigator: { serviceWorker: { getRegistrations: () => Promise.resolve([{ unregister }]) } },
       indexedDB: { databases: () => Promise.resolve([{ name: "todos" }]), deleteDatabase },
     });
-    Object.defineProperty(win.document, "cookie", { get: () => "theme=dark; sid=1", set: (value: string) => cookies.push(value) });
     const command = { source: win.parent, origin: "https://ide.example", data: { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:clear" } };
 
     listeners.message({ ...command, origin: "https://foreign.example" });
@@ -341,7 +350,7 @@ describe("installPreviewBridge", () => {
     expect(remove).toHaveBeenCalledWith("v1");
     expect(unregister).toHaveBeenCalledOnce();
     expect(deleteDatabase).toHaveBeenCalledWith("todos");
-    expect(cookies).toContain("sid=; Max-Age=0; Path=/");
+    expect(win.document.cookie).toBe("");
 
     // A store the page may not touch is reported, and the rest still clears.
     localStorage.clear.mockImplementation(() => { throw new Error("SecurityError"); });
@@ -350,6 +359,15 @@ describe("installPreviewBridge", () => {
       expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:cleared", failed: true }), "https://ide.example"),
     );
     expect(remove).toHaveBeenCalledTimes(2);
+
+    // A cookie the writes don't reach (a deeper path, say) is reported too.
+    localStorage.clear.mockImplementation(() => {});
+    Object.defineProperty(win.document, "cookie", { get: () => "admin=1", set: () => {} });
+    postMessage.mockClear();
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "data:cleared", failed: true }), "https://ide.example"),
+    );
   });
 
   // React 19's dev log for an error an error boundary caught (#335).

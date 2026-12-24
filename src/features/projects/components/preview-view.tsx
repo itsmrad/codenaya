@@ -296,7 +296,12 @@ export const PreviewView = ({
     // A preview started before this bridge, or one that can't verify this page, never answers.
     clearTimer.current = setTimeout(() => {
       clearTimer.current = null;
-      toast.error("Couldn't clear this app's saved data. Restart the preview and try again.");
+      toast.error(
+        // A WebContainer app without a root index.html has no bridge, and a restart won't add one.
+        activeEngine === "webcontainer"
+          ? "This preview can't clear its app's saved data from here."
+          : "Couldn't clear this app's saved data. Restart the preview and try again.",
+      );
     }, CLEAR_DATA_TIMEOUT_MS);
     postToPreview("data:clear");
   };
@@ -732,7 +737,7 @@ export const PreviewView = ({
                   <DropdownMenuItem
                     disabled={status !== "running" || !previewUrl}
                     onSelect={clearDataAndReload}
-                    title="Clears the app's local storage, databases, caches and script cookies, then reloads. Cookies set by its server stay."
+                    title="Clears the app's local storage, databases, caches and the cookies this page can read, then reloads. HttpOnly cookies stay."
                   >
                     <EraserIcon />
                     Clear saved data and reload
