@@ -1,4 +1,5 @@
-import { useQueries, useQuery } from "convex/react";
+import { type RequestForQueries, useQueries, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -11,6 +12,8 @@ import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { changeDetail, cutDiff, lineDiff } from "@/lib/run-changes";
 import { font, useColors } from "@/lib/theme";
+
+type RunChange = NonNullable<FunctionReturnType<typeof api.checkpoints.listChanges>>[number];
 
 /** Files a run changed, then one file's diff. Read only: no revert. */
 export default function RunChanges() {
@@ -26,18 +29,17 @@ export default function RunChanges() {
   const currentId = checkpointId ?? checkpoints?.[0]?._id;
   const current = checkpoints?.find((item) => item._id === currentId);
 
-  const changeQueries = useMemo(
-    () => (currentId ? { changes: { query: api.checkpoints.listChanges, args: { checkpointId: currentId } } } : {}),
-    [currentId],
-  );
-  const changesResult = useQueries(changeQueries).changes;
-  const diffQueries = useMemo(
-    () =>
-      currentId && path
-        ? { diff: { query: api.checkpoints.fileDiff, args: { checkpointId: currentId, path } } }
-        : {},
-    [currentId, path],
-  );
+  const changeQueries = useMemo(() => {
+    const request: RequestForQueries = {};
+    if (currentId) request.changes = { query: api.checkpoints.listChanges, args: { checkpointId: currentId } };
+    return request;
+  }, [currentId]);
+  const changesResult = useQueries(changeQueries).changes as RunChange[] | null | undefined | Error;
+  const diffQueries = useMemo(() => {
+    const request: RequestForQueries = {};
+    if (currentId && path) request.diff = { query: api.checkpoints.fileDiff, args: { checkpointId: currentId, path } };
+    return request;
+  }, [currentId, path]);
   const diffResult = useQueries(diffQueries).diff;
 
   const note = (text: string) => (
@@ -62,7 +64,7 @@ export default function RunChanges() {
           />
           {changesResult instanceof Error ? (
             <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
-              Couldn't load changes.
+              {"Couldn't load changes."}
             </Text>
           ) : changesResult === undefined ? (
             lost ? note("Can't reach Codenaya. Reconnecting…") : <ActivityIndicator style={styles.pad} color={c.mutedForeground} />
@@ -71,7 +73,7 @@ export default function RunChanges() {
           ) : changesResult.length === 0 ? (
             note("This run changed no files.")
           ) : (
-            changesResult.map((change) => (
+            changesResult.map((change: RunChange) => (
               <SheetRow
                 key={change.path}
                 label={change.path}
@@ -123,13 +125,13 @@ function DiffPane({
   if (result instanceof Error) {
     return (
       <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
-        Couldn't load this diff.
+        {"Couldn't load this diff."}
       </Text>
     );
   }
   if (result === undefined) {
     return lost ? (
-      <Text style={[styles.note, { color: c.mutedForeground }]}>Can't reach Codenaya. Reconnecting…</Text>
+      <Text style={[styles.note, { color: c.mutedForeground }]}>{"Can't reach Codenaya. Reconnecting…"}</Text>
     ) : (
       <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
     );

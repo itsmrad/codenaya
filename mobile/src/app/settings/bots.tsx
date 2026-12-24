@@ -25,12 +25,12 @@ export default function BotsSettings() {
         <LabelStrip label="Your bots" />
         {result instanceof Error ? (
           <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
-            Couldn't load your bots.
+            {"Couldn't load your bots."}
           </Text>
         ) : data === undefined ? (
           <View style={styles.loading}>
             {lost ? (
-              <Text style={[styles.note, { color: c.mutedForeground }]}>Can't reach Codenaya. Reconnecting…</Text>
+              <Text style={[styles.note, { color: c.mutedForeground }]}>{"Can't reach Codenaya. Reconnecting…"}</Text>
             ) : (
               <ActivityIndicator color={c.mutedForeground} accessibilityLabel="Loading bots" />
             )}
