@@ -9,7 +9,7 @@ import { createUpdateTodosTool } from "./update-todos";
 const tool = createUpdateTodosTool({ internalKey: "key", messageId: "m" as Id<"messages"> });
 const call = (items: object[]) => {
   const step = { run: vi.fn(async (_id: string, work: () => Promise<unknown>) => work()) };
-  return { step, result: tool.handler({ items }, { step } as never) as Promise<string> };
+  return { step, result: tool.handler({ items } as never, { step } as never) as Promise<string> };
 };
 const item = (title = "Add a form", status = "pending") => ({ title, status });
 
