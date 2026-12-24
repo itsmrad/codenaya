@@ -98,6 +98,8 @@ export async function startBotRun({ internalKey, message = "", ...args }: {
   /** The run handing work to this one, and its brief: the engine quotes that as data. */
   parentRunId?: Id<"botRuns">;
   message?: string;
+  /** By hand only: the bot reads and changes nothing. */
+  trial?: true;
 }): Promise<BotStart> {
   const { trigger, botId, ownerId, dedupeKey } = args;
   const checkModel = async (model: BotModel, creditsPerRun: number): Promise<BotModelCheck> => {

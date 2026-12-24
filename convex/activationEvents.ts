@@ -112,13 +112,13 @@ export async function recordRunFinished(
   ctx: MutationCtx,
   message: Doc<"messages"> | null,
   outcome: "ok" | "error" | "cancelled",
-  { byBot = false } = {},
+  { byBot = false, quiet = false } = {},
 ) {
   if (!message || message.role !== "assistant" || message.status !== "processing") return;
   const firstBuild = !byBot && (await noFirstBuildYet(ctx, message.projectId, "run_finished"));
   await recordProjectEvent(ctx, message.projectId, {
     name: "run_finished",
-    props: { outcome, firstBuild },
+    props: { outcome, firstBuild, ...(quiet ? { quiet: true as const } : {}) },
   });
 }
 

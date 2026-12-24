@@ -425,6 +425,37 @@ describe("access", () => {
   });
 });
 
+describe("a run with nothing to report", () => {
+  const ending = async (reply: string) => {
+    await start();
+    await engine([text(reply)]);
+    const [row] = await runs();
+    const [card] = await t.withIdentity({ subject: ALICE }).query(api.projects.get, {});
+    return { status: row.status, nothingToReport: row.nothingToReport, news: card.runFinishedAt !== undefined };
+  };
+
+  it("completes without marking its project as newly finished", async () => {
+    expect(await ending("Nothing to report.")).toEqual({ status: "completed", nothingToReport: true, news: false });
+  });
+
+  it("is only one whose whole reply says so", async () => {
+    expect(await ending("Nothing to report. But the build is slow.")).toEqual({ status: "completed", nothingToReport: undefined, news: true });
+  });
+});
+
+describe("trying a bot", () => {
+  it("runs with the tools that read and leaves the bot as it was", async () => {
+    await patchBot({ toolNames: ["listFiles", "editFile", "deleteFiles"], consecutiveFailures: 1 });
+    expect((await runBot(post({ requestId: "try-1", trial: true }), params())).status).toBe(200);
+    const { inferenceBodies } = await engine();
+    const tools = (inferenceBodies as { tools?: { function: { name: string } }[] }[])[0].tools ?? [];
+    expect(tools.map(({ function: { name } }) => name)).toEqual(["listFiles"]);
+    expect(await runs()).toMatchObject([{ status: "completed", trial: true, trigger: "manual" }]);
+    expect(await bot()).toMatchObject({ consecutiveFailures: 1, enabled: true });
+    expect(await t.run((ctx) => ctx.db.query("checkpoints").collect())).toEqual([]);
+  });
+});
+
 describe("ending a run while it works", () => {
   it.each<[string, () => Promise<unknown>]>([
     ["stopping the run", async () => stopBots(post({ scope: "run", runId: (await runs())[0]._id }))],
