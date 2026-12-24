@@ -447,6 +447,24 @@ export const feedbackDetailsValidator = v.object({
   window: v.optional(v.string()),
 });
 
+/** Why a run ended the way it did, when it did not simply finish. */
+export const messageEndingValidator = v.union(
+  v.literal("step_limit"),
+  v.literal("cut_off"),
+  v.literal("credits"),
+  v.literal("key"),
+  v.literal("account"),
+  v.literal("refused"),
+  v.literal("error"),
+  v.literal("build_failed"),
+  v.literal("build_unverified"),
+  // Its files were put back to how they were before it.
+  v.literal("undone"),
+);
+
+/** What the agent asks about first: only deletions, or every change. */
+export const askBeforeValidator = v.union(v.literal("deletes"), v.literal("changes"));
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -531,6 +549,8 @@ export default defineSchema({
     ),
     // Brand theme every agent run applies (#302); validated by `validateTheme`.
     theme: v.optional(projectThemeValidator),
+    // What the agent asks the owner about before doing it. Absent: nothing.
+    askBefore: v.optional(askBeforeValidator),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),
@@ -645,9 +665,15 @@ export default defineSchema({
     updatedAt: v.number(),
     // Set on a bot run's conversation, so lists of the user's own chats can leave it out.
     botId: v.optional(v.id("bots")),
+    // Set while the owner keeps the chat at the top, or has put it away.
+    pinnedAt: v.optional(v.number()),
+    archivedAt: v.optional(v.number()),
+    // The agent reads only messages created from here on. Absent: the whole chat.
+    contextStartsAt: v.optional(v.number()),
   })
     .index("by_project", ["projectId"])
-    .index("by_projectId_and_botId", ["projectId", "botId"]),
+    .index("by_projectId_and_botId", ["projectId", "botId"])
+    .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"]),
 
   messages: defineTable({
     conversationId: v.id("conversations"),
@@ -689,8 +715,16 @@ export default defineSchema({
     // Assistant messages only: the run that completed the project's first
     // build (#341), under which the chat offers publish and export once.
     firstBuild: v.optional(v.boolean()),
+    // Assistant messages only: why the run ended early or badly.
+    ending: v.optional(messageEndingValidator),
+    // Set when a later request took this message's place. Hidden from the chat and the agent.
+    replacedAt: v.optional(v.number()),
   })
     .index("by_conversation", ["conversationId"])
+    .index("by_conversationId_and_replacedAt", ["conversationId", "replacedAt"])
+    .index("by_conversationId_and_role_and_replacedAt", ["conversationId", "role", "replacedAt"])
+    // Staged, so a deploy doesn't wait while it fills. Not usable in queries until `staged` is removed.
+    .searchIndex("search_content", { searchField: "content", filterFields: ["projectId", "replacedAt"], staged: true })
     .index("by_project_status", ["projectId", "status"])
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),
@@ -721,6 +755,27 @@ export default defineSchema({
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
+
+  /** A question the agent asks in the middle of a run, which waits for the answer. */
+  runQuestions: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    messageId: v.id("messages"),
+    ownerId: v.string(),
+    // The tool call that asked, so a replayed turn finds its own question.
+    invocationId: v.string(),
+    question: v.string(),
+    detail: v.optional(v.string()),
+    options: v.array(v.object({ id: v.string(), label: v.string() })),
+    // The owner may also answer in their own words.
+    allowText: v.optional(v.boolean()),
+    status: v.union(v.literal("pending"), v.literal("answered"), v.literal("expired")),
+    answer: v.optional(v.object({ optionId: v.optional(v.string()), text: v.optional(v.string()) })),
+    expiresAt: v.number(),
+  })
+    .index("by_messageId_and_invocationId", ["messageId", "invocationId"])
+    .index("by_projectId", ["projectId"])
+    .index("by_ownerId_and_status", ["ownerId", "status"]),
 
   /**
    * A running reply's steps, apart from `messages` so a step write doesn't

@@ -377,7 +377,7 @@ export const restore = mutation({
   },
 });
 
-/** Server cancel route: restore only a stopped run owned by the authenticated user. */
+/** Server cancel route: restore only an ended run owned by the authenticated user. */
 export const restoreStoppedRun = mutation({
   args: {
     internalKey: v.string(),
@@ -390,10 +390,8 @@ export const restoreStoppedRun = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     await getOwnedProject(ctx, message.projectId, args.ownerId);
+    // Refuses this run too until it has ended. One that finished just before the Stop is restored as well.
     await assertNoRunningAgent(ctx, message.projectId, "restoring");
-    if (message.status !== "cancelled") {
-      throw appError("CONFLICT", "Stop the run before restoring");
-    }
     const checkpoint = await ctx.db.query("checkpoints")
       .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
       .first();
