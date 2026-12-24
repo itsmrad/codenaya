@@ -4,6 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Keyboard,
   Pressable,
   ScrollView,
@@ -19,6 +20,14 @@ import { Corners, LabelStrip, Orbit, monoLabel } from "@/components/grid";
 import { ArrowUp, Check, ChevronDown, ListChecks, Paperclip, Slash, Sparkle, Square, Undo2, WandSparkles, X } from "@/components/icons";
 import { Sheet, SheetRow, SheetSection } from "@/components/sheet";
 import type { useAgentModel } from "@/lib/agent-model";
+import {
+  clearChatDraft,
+  flushChatDrafts,
+  keepChatDraftImages,
+  loadChatDraft,
+  onClearChatDrafts,
+  scheduleChatDraft,
+} from "@/lib/chat-drafts";
 import { postApi } from "@/lib/http";
 import { MAX_CHAT_IMAGES } from "@/lib/shared";
 import { type Colors, font, useColors } from "@/lib/theme";
@@ -148,6 +157,7 @@ export function ModelSheet({ agent, visible, onClose }: { agent: AgentModel; vis
  * agent runs, the button stops the run instead of sending.
  */
 export function ChatComposer({
+  draftKey,
   running,
   waiting,
   agent,
@@ -158,6 +168,8 @@ export function ChatComposer({
   onStop,
   onFocusChange,
 }: {
+  /** One saved draft per chat; a new chat in the project has its own. */
+  draftKey: string;
   running: boolean;
   /** Messages of this conversation are not in yet: Send stays off, Stop stays hidden. */
   waiting?: boolean;
@@ -178,14 +190,61 @@ export function ChatComposer({
   const [error, setError] = useState<string>();
   const [sheet, setSheet] = useState<"model" | "skills">();
   const [focused, setFocused] = useState(false);
+  const [ready, setReady] = useState(false);
   const { enhance, enhancing, canUndo, undo, reset } = useEnhancePrompt(text, setText, setError);
   const input = useRef<TextInputInstance>(null);
+  const draftKeyRef = useRef(draftKey);
+  draftKeyRef.current = draftKey;
 
   // Android's back gesture closes the keyboard but keeps the box focused: blur
   // it, so the glow and the screen's typing state end with the keyboard.
   useEffect(() => {
     const subscription = Keyboard.addListener("keyboardDidHide", () => input.current?.blur());
     return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setReady(false);
+    setText("");
+    setImages([]);
+    loadChatDraft(draftKey).then(
+      (draft) => {
+        if (cancelled) return;
+        setText(draft.text);
+        setImages(draft.images as ImagePicker.ImagePickerAsset[]);
+        if (draft.missingImages) setError("Add the picture again.");
+        setReady(true);
+      },
+      () => {
+        if (!cancelled) setReady(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+      void flushChatDrafts();
+    };
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!ready) return;
+    scheduleChatDraft(draftKey, { text, images });
+  }, [draftKey, text, images, ready]);
+
+  useEffect(() => {
+    const app = AppState.addEventListener("change", (next) => {
+      if (next !== "active") void flushChatDrafts();
+    });
+    const stopClear = onClearChatDrafts(() => {
+      setText("");
+      setImages([]);
+      setError(undefined);
+    });
+    return () => {
+      app.remove();
+      stopClear();
+      void flushChatDrafts();
+    };
   }, []);
 
   const pickImages = async () => {
@@ -196,7 +255,10 @@ export function ChatComposer({
       // Below 1, the picker re-encodes as JPEG: smaller uploads and no HEIC.
       quality: 0.8,
     });
-    if (!result.canceled) setImages((current) => [...current, ...result.assets].slice(0, MAX_CHAT_IMAGES));
+    if (!result.canceled) {
+      const kept = await keepChatDraftImages(draftKeyRef.current, result.assets);
+      setImages((current) => [...current, ...(kept as ImagePicker.ImagePickerAsset[])].slice(0, MAX_CHAT_IMAGES));
+    }
   };
 
   const press = async () => {
@@ -215,6 +277,7 @@ export function ChatComposer({
         if (failed) {
           setError(failed);
         } else {
+          await clearChatDraft(draftKey);
           setText("");
           setImages([]);
           reset();

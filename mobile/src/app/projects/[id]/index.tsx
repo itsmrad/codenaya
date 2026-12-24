@@ -46,6 +46,7 @@ import { Sheet, SheetRow } from "@/components/sheet";
 import { UserAvatar } from "@/components/user-avatar";
 import { useAgentModel } from "@/lib/agent-model";
 import { api } from "@/lib/api";
+import { chatDraftKey } from "@/lib/chat-drafts";
 import { useUploadChatImages } from "@/lib/chat-images";
 import { useSandbox } from "@/lib/sandbox";
 import { takeFirstMessage } from "@/lib/create-project";
@@ -354,6 +355,8 @@ export default function ProjectChat() {
           </View>
           <View style={{ backgroundColor: c.background }}>
             <ChatComposer
+              key={chatDraftKey(projectId, conversationId)}
+              draftKey={chatDraftKey(projectId, conversationId)}
               running={running}
               waiting={waitingForMessages}
               agent={agent}
