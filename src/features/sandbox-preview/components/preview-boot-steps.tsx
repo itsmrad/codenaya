@@ -162,7 +162,7 @@ export const PreviewBootSteps = ({
                 </span>
                 Starting preview
               </span>
-              <span className="tabular-nums">{formatDuration(now - (marks.create?.at ?? startedAt))}</span>
+              <span aria-hidden="true" className="tabular-nums">{formatDuration(now - (marks.create?.at ?? startedAt))}</span>
             </div>
             <div aria-hidden="true" className="relative h-px w-full overflow-hidden bg-border">
               <motion.div
@@ -233,7 +233,7 @@ export const PreviewBootSteps = ({
                   Step {current + 1} of {STEPS.length}
                 </span>
                 <span aria-hidden="true" className="h-px w-6 bg-border" />
-                <span className="tabular-nums">
+                <span aria-hidden="true" className="tabular-nums">
                   {activeStart !== undefined ? formatDuration(now - activeStart) : null}
                 </span>
               </div>
