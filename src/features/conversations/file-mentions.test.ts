@@ -17,6 +17,11 @@ describe("parseFileMentions", () => {
     expect(parseFileMentions(`${contextText(documentContext("a.md", file))}\n\nFix @src/App.tsx`)).toEqual(["src/App.tsx"]);
   });
 
+  it("reads the user's words after selected code that opens a code block without closing it", () => {
+    const code = contextText({ id: "c", fileName: "README.md", content: "# Setup\n```bash\nnpm i @src/Old.tsx", startLine: 1, endLine: 3 });
+    expect(parseFileMentions(`${code}\n\nFix @src/App.tsx`)).toEqual(["src/App.tsx"]);
+  });
+
   it.each([
     ["@src/App.tsx is broken", ["src/App.tsx"]],
     ["fix @src/App.tsx.", ["src/App.tsx"]],

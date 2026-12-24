@@ -62,6 +62,19 @@ it("shows a document in the sent message as a block of its own", () => {
   expect(blocks).toEqual([{ kind: "file", name: "a.csv", text: "a,b\n1,2" }, { kind: "text", text: "Use these prices" }]);
 });
 
+it("keeps selected code with code blocks of its own in one block", () => {
+  const code = { id: "c", fileName: "README.md", content: "# Setup\n```bash\nnpm i\n```\n\nThen start it", startLine: 1, endLine: 6 };
+  const content = `${contextText(code)}\n\nShorten this`;
+  expect(userMessageBlocks(content)).toEqual([
+    { kind: "text", text: "File: README.md (Lines 1-6)" },
+    { kind: "code", text: code.content },
+    { kind: "text", text: "Shorten this" },
+  ]);
+  expect(splitAttached(content).words).toBe("Shorten this");
+  // Most code has none, and looks as before.
+  expect(contextText({ ...code, content: "a();" })).toBe("File: README.md (Lines 1-6)\n```\na();\n```");
+});
+
 describe("splitAttached", () => {
   const notes = contextText(documentContext("notes.md", "# Notes\n\n```ts\nconst a = 1;\n```\n\nEnd\n"));
   const prices = contextText(documentContext("prices.csv", "a,b\n1,2"));
