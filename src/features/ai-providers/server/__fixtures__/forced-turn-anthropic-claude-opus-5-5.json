@@ -21,10 +21,10 @@
         "type": "object",
         "properties": {
           "design": {
-            "description": "The design direction, given to every worker: the look and why, colour tokens for light and dark, fonts, shape, icons, motion, the signature element, the user's bans word for word, and the shared classes and components to use. In an existing app: the look it already has.",
             "type": "string",
             "minLength": 1,
-            "maxLength": 4000
+            "maxLength": 4000,
+            "description": "The design direction, given to every worker: the look and why, colour tokens for light and dark, fonts, shape, icons, motion, the signature element, the user's bans word for word, and the shared classes and components to use. In an existing app: the look it already has."
           },
           "tasks": {
             "maxItems": 4,
