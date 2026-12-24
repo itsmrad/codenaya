@@ -6,11 +6,8 @@ import {
   SECRET_UPLOAD_REFUSAL,
   uploadTooLargeMessage,
 } from "../src/features/projects/upload-limits";
-import {
-  keepBothName,
-  textFromUploadBytes,
-  uploadEntryName,
-} from "../src/features/projects/upload-names";
+import { keepBothName, uploadEntryName } from "../src/features/projects/upload-names";
+import { textFromUtf8Bytes } from "../src/features/projects/utf8-text";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -417,7 +414,7 @@ export const saveUploadedFile = action({
     if (peek.size <= MAX_UPLOAD_TEXT_BYTES) {
       const blob = await ctx.storage.get(args.storageId);
       if (!blob) return { status: "error" as const, message: "Upload not found" };
-      const text = textFromUploadBytes(new Uint8Array(await blob.arrayBuffer()));
+      const text = textFromUtf8Bytes(new Uint8Array(await blob.arrayBuffer()));
       if (text !== null) content = text;
     }
 
