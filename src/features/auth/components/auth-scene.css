@@ -34,9 +34,10 @@
   width: calc(var(--pw) * var(--k));
   height: calc(var(--ph) * var(--k));
 }
+/* On the grass: the boat sails up to dot 282. */
 .auth .scene-pause {
   top: calc(min(100svh, 100%) - 60px);
-  left: calc(var(--side) * var(--k));
+  left: calc(330 * var(--k));
 }
 
 .auth-stand {
@@ -321,6 +322,7 @@
   .auth .scene-pause {
     top: auto;
     bottom: 16px;
+    left: calc(var(--side) * var(--k));
   }
   /* A short card stands lower in this, so the words over it stay in the sky. */
   .auth-stand {
