@@ -179,6 +179,24 @@ it("goes back one dialog at a time, and all the way when both close", async () =
   expect(focused()).toBe("opener");
 });
 
+it("gives focus back through a nested alert dialog", async () => {
+  await show((open) => [
+    button("opener", () => setOpen("outer", true)),
+    dialog("outer", open, {}, button("discard", () => setOpen("inner", true))),
+    h(AlertDialog, { key: "inner", open: !!open.inner, onOpenChange: (next) => setOpen("inner", next) },
+      h(AlertDialogContent, null,
+        h(AlertDialogTitle, null, "inner"), h(AlertDialogDescription, null, "inner"),
+        h(AlertDialogCancel, { ...named("in inner") }))),
+  ]);
+  await press("opener");
+  await press("discard");
+  expect(focused()).toBe("in inner");
+  await close("inner");
+  expect(focused()).toBe("discard");
+  await close("outer");
+  expect(focused()).toBe("opener");
+});
+
 for (const animated of [false, true]) {
   const how = animated ? "with exit animations" : "without animations";
   const start = () => { if (animated) animateExit(); };
@@ -211,6 +229,27 @@ for (const animated of [false, true]) {
       expect(element("in it"), item).toBeNull();
       expect(focused(), item).toBe("menu button");
     }
+  });
+
+  it(`gives focus to the menu's button when a menu item opened an alert dialog, ${how}`, async () => {
+    start();
+    await show((open) => [
+      h(DropdownMenu, { key: "m" },
+        h(DropdownMenuTrigger, { ...named("menu button") }),
+        h(DropdownMenuContent, null,
+          h(DropdownMenuItem, { ...named("item"), onSelect: () => setOpen("it", true) }))),
+      h(AlertDialog, { key: "it", open: !!open.it, onOpenChange: (next) => setOpen("it", next) },
+        h(AlertDialogContent, null,
+          h(AlertDialogTitle, null, "it"), h(AlertDialogDescription, null, "it"),
+          h(AlertDialogCancel, { ...named("in it") }))),
+    ]);
+    await key("menu button", "Enter");
+    await press("item");
+    await endAnimations();
+    expect(focused()).toBe("in it");
+    await close("it");
+    await endAnimations();
+    expect(focused()).toBe("menu button");
   });
 
   it(`gives focus to the popover's button when the popover is gone, ${how}`, async () => {
