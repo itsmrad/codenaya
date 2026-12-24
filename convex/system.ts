@@ -1528,6 +1528,7 @@ export const getProjectMcpConnections = query({
       .take(MAX_PROJECT_CONNECTIONS);
 
     const resolved = [];
+    const perProvider = new Map<string, number>();
 
     for (const link of links) {
       const connection = await ctx.db.get(
@@ -1535,6 +1536,11 @@ export const getProjectMcpConnections = query({
         link.userConnectionId,
       );
       if (!connection) continue;
+
+      // Which of the project's connections to this provider it is. Counted before
+      // any is skipped, so one that needs a new sign-in doesn't renumber the others.
+      const nth = (perProvider.get(connection.providerId) ?? 0) + 1;
+      perProvider.set(connection.providerId, nth);
 
       // Cross-tenant guard. Reaching this branch means a bug elsewhere, so it is
       // worth the log line: silently skipping would hide the defect.
@@ -1551,7 +1557,7 @@ export const getProjectMcpConnections = query({
       // failing the whole run on one bad connection.
       if (connection.status !== "active") continue;
 
-      resolved.push({ link, connection });
+      resolved.push({ link, connection, nth });
     }
 
     return resolved;

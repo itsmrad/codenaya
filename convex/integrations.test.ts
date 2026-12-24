@@ -66,6 +66,28 @@ describe("reconnect credentials in place", () => {
   });
 });
 
+test("a connection keeps its number among those to one provider while an earlier one needs a new sign-in", async () => {
+  vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+  const { alice, id } = await setup();
+  const { projectId, first } = await alice.run(async (ctx) => {
+    const link = (await ctx.db.get((await ctx.db.get(id))!.projectConnectionId))!;
+    const { _id, _creationTime, ...connection } = (await ctx.db.get(link.userConnectionId))!;
+    const userConnectionId = await ctx.db.insert("userConnections", { ...connection, label: "Second" });
+    await ctx.db.insert("projectConnections", {
+      projectId: link.projectId, userConnectionId, ownerId: ALICE, enabled: true, readOnly: true,
+      providerScope: {}, writeApproved: false, createdAt: _creationTime, updatedAt: _creationTime,
+    });
+    return { projectId: link.projectId, first: _id };
+  });
+  const numbered = async () =>
+    (await alice.query(api.system.getProjectMcpConnections, { internalKey: "test-key", projectId }))
+      .map(({ connection, nth }) => [connection.label, nth]);
+
+  expect(await numbered()).toEqual([["GitHub", 1], ["Second", 2]]);
+  await alice.run((ctx) => ctx.db.patch(first, { status: "needs_reauth" }));
+  expect(await numbered()).toEqual([["Second", 2]]);
+});
+
 /** A pending approval of Alice's, with `overrides` applied. */
 async function setup(overrides: Partial<Doc<"mcpApprovals">> = {}) {
   const t = convexTest(schema, modules);
