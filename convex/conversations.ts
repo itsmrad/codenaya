@@ -28,8 +28,8 @@ const MAX_OLDER_REQUESTS = 50;
 /** Last edited projects `listRecent` reads, and those of them it takes chats from. */
 const MAX_RECENT_PROJECTS_READ = 30;
 const MAX_RECENT_PROJECTS = 10;
-/** Newest waiting questions it reads; a run waits on one at a time. */
-const MAX_RECENT_APPROVALS = 20;
+/** Newest waiting approvals it reads, and as many of the agent's own questions; a run waits on one at a time. */
+const MAX_RECENT_WAITING = 20;
 /** Replies being written in one project: one of a person, and its bots'. */
 const MAX_RUNNING_REPLIES = 10;
 /** Paused messages it reads per project, only for which chat they are in. */
@@ -346,7 +346,13 @@ export const listRecent = query({
       .query("mcpApprovals")
       .withIndex("by_owner_and_status", (q) => q.eq("ownerId", ownerId).eq("status", "pending"))
       .order("desc")
-      .take(MAX_RECENT_APPROVALS);
+      .take(MAX_RECENT_WAITING);
+    const questions = await ctx.db
+      .query("runQuestions")
+      .withIndex("by_ownerId_and_status", (q) => q.eq("ownerId", ownerId).eq("status", "pending"))
+      .order("desc")
+      .take(MAX_RECENT_WAITING);
+    const waiting = [...approvals, ...questions];
     const lastEdited = await ctx.db
       .query("projects")
       .withIndex("by_ownerId_and_updatedAt", (q) => q.eq("ownerId", ownerId))
@@ -354,7 +360,7 @@ export const listRecent = query({
       .take(MAX_RECENT_PROJECTS_READ);
     const projects = lastEdited.filter(isListed).slice(0, MAX_RECENT_PROJECTS);
     // A run waiting for an answer doesn't edit its project.
-    for (const projectId of new Set(approvals.map((approval) => approval.projectId))) {
+    for (const projectId of new Set(waiting.map((row) => row.projectId))) {
       if (projects.some(({ _id }) => _id === projectId)) continue;
       const project = await ctx.db.get("projects", projectId);
       if (project && isListed(project)) projects.push(project);
@@ -380,7 +386,7 @@ export const listRecent = query({
           .take(MAX_PAUSED_READ);
         return conversations.map(({ _id: conversationId, title, updatedAt }) => {
           const running = replies.filter((reply) => reply.conversationId === conversationId);
-          const approval = approvals.find(({ messageId }) => running.some(({ _id }) => _id === messageId));
+          const waitsFor = waiting.find(({ messageId }) => running.some(({ _id }) => _id === messageId));
           return {
             conversationId,
             projectId,
@@ -389,7 +395,7 @@ export const listRecent = query({
             updatedAt,
             running: running.length > 0,
             paused: paused.some((message) => message.conversationId === conversationId),
-            approvalExpiresAt: approval?.expiresAt,
+            approvalExpiresAt: waitsFor?.expiresAt,
           };
         });
       }),
