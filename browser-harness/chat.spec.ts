@@ -21,6 +21,11 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
   await expect(app.page.getByText("Friday is the best day.")).toBeVisible();
   await expect(app.page.locator("figcaption")).toBeVisible();
   await app.look("chat");
+  expect(await app.page.locator("td", { hasText: "Monday" }).evaluate((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return range.getClientRects().length;
+  }), "lines of a word in a table").toBe(1);
   const file = app.page.locator("details", { hasText: "README.md" });
   await expect(file.locator("pre")).toBeHidden();
   await file.locator("summary").click();
@@ -210,6 +215,7 @@ test("attach a picture and a file", async ({ app }) => {
   ]);
   await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(2);
   await app.look("attached");
+  await expect.poll(() => page.getByRole("img", { name: "shop.png" }).evaluate((img: HTMLImageElement) => img.naturalWidth), "the picture in the box").toBeGreaterThan(0);
 });
 
 test("the message box's menus", async ({ app }) => {
@@ -255,6 +261,7 @@ test("version history and a restore", async ({ app }) => {
   await app.press("Version history");
   await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(2);
   await app.look("history");
+  expect((await page.getByText("Add a map").last().boundingBox())!.width, "room for a checkpoint's name").toBeGreaterThan(100);
   await page.getByRole("button", { name: "Restore" }).first().click();
   await expect(page.getByRole("alertdialog")).toContainText("Restore to before this run?");
   await app.look("restore");

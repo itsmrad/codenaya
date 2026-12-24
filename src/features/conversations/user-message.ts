@@ -1,4 +1,4 @@
-import { announcedFile } from "./attached-documents";
+import { announcedFile } from "./attached-file";
 import { splitQuotes } from "./quote";
 
 /** A run of a user message: prose, a quoted part of an answer, a pasted log / code to show verbatim, or an attached file. */
