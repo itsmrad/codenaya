@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { contrast } from "./contrast.mock";
+import { contrastRatio as contrast } from "@/features/projects/theme";
+
 import { STYLE_AVOID, STYLE_BAN, STYLE_GUIDE, STYLE_RECIPES, STYLE_THEMES, directionSection } from "./design-style";
 import {
   CODING_AGENT_PROMPT_NO_SCAFFOLD, CODING_AGENT_SYSTEM_PROMPT, FIRST_BUILD_APP_NOTE, NEXT_FIRST_BUILD_APP_NOTE,

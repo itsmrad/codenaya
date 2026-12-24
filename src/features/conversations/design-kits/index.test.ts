@@ -1,7 +1,8 @@
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-import { contrast } from "../contrast.mock";
+import { contrastRatio as contrast } from "@/features/projects/theme";
+
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
 import { DESIGN_KITS, designKitSection, kitTokens, pickDesignKit, type DesignKitName } from "./index";
 import type { DesignKit } from "./kit";
