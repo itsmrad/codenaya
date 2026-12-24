@@ -82,6 +82,7 @@ export function Button({
   busy = false,
   disabled = false,
   icon,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
@@ -89,6 +90,8 @@ export function Button({
   busy?: boolean;
   disabled?: boolean;
   icon?: ReactNode;
+  /** When `label` alone does not say what it acts on. */
+  accessibilityLabel?: string;
 }) {
   const c = useColors();
   const tint = { primary: c.primaryForeground, brand: c.brandForeground, outline: c.foreground, destructive: "#ffffff" }[
@@ -99,6 +102,7 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || busy}
+      accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         styles.button,
         fill ? { backgroundColor: fill } : { borderWidth: 1, borderColor: c.border },
