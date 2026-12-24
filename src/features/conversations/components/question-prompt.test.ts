@@ -63,6 +63,7 @@ describe("QuestionPrompt", () => {
     expect(card.getAttribute("data-approval-prompt")).toBe("q1");
     expect(card.textContent).toContain("The app saves orders.");
     expect(card.textContent).toContain("1:30 left");
+    expect(card.className).not.toContain("warning");
 
     await click("A key-value store");
     expect(data.answer).toHaveBeenCalledWith({ id: "q1", optionId: "kv" });
@@ -145,6 +146,7 @@ test("an approval keeps its card", async () => {
   expect(card.getAttribute("aria-label")).toBe("Approval required for GitHub tool create_issue");
   expect(card.textContent).toContain("GitHub wants to run create_issue");
   expect(card.textContent).toContain("It cannot be undone");
+  expect(card.className).toContain("bg-warning-surface");
   expect(card.querySelector("pre")?.textContent).toBe('{"title":"Hi"}');
   expect([...card.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Deny", "Approve this run"]);
 

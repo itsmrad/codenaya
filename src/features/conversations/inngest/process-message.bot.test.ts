@@ -103,6 +103,19 @@ const startBot = (change: Partial<typeof POLICY> = {}) => {
   bot = { allowed: true, policy: { ...POLICY, ...change } };
 };
 
+describe("a bot in a supervised project", () => {
+  it("keeps to its own policy: nobody is there to ask", async () => {
+    startBot({ toolNames: ["listFiles", "writeFiles"] });
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
+      ? { ownerId: "user_1", askBefore: "changes" } : QUERIES[getFunctionName(ref)]?.());
+    const outcome = await drive(MODEL, [{ data: toolCall("writeFiles", { files: [{ path: "../x", content: "" }] }) }, DONE], "Tidy up");
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(system(request(outcome))).not.toContain("## Supervision");
+    expect(called(mocks.mutation)).not.toContain("runQuestions:create");
+  });
+});
+
 describe("a run without a policy", () => {
   it("gets the same tools, system prompt and request as before bots", async () => {
     const outcome = await drive(MODEL, [DONE], "List my files");

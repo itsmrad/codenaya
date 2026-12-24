@@ -27,6 +27,8 @@ interface DelegateTasksToolOptions {
   originalPrompt?: string;
   /** The project's instruction sections, handed to each worker as built (`processMessage`). */
   projectGuidance?: string;
+  /** The owner is asked before files are deleted: the workers can't delete (`supervise.ts`). */
+  supervised?: boolean;
   /** A sub-orchestrator's call (depth 1): its task, whose owned paths its workers split. */
   parent?: { taskId: string; agentTaskId: Id<"agentTasks">; ownedPaths: string[]; depth: number };
   /** Collects the paths its workers wrote, for the sub-orchestrator's own report. */
@@ -77,7 +79,7 @@ const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>
  * gets it too (`parent`), for 2-3 workers inside its own paths (depth 2).
  */
 export const createDelegateTasksTool = ({
-  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
+  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, supervised, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
   // Rebuilt on every replay: handlers re-run in order, so the first valid call sets it again.
   state = { delegated: false }, soloRefusal,
 }: DelegateTasksToolOptions) => {
@@ -179,6 +181,7 @@ export const createDelegateTasksTool = ({
               siblingOwnedPaths: plan.tasks.filter((other) => other.id !== task.id).flatMap((other) => other.ownedPaths),
               ...(originalPrompt ? { originalPrompt: capOriginalPrompt(originalPrompt) } : {}),
               ...(projectGuidance ? { projectGuidance } : {}),
+              ...(supervised ? { supervised } : {}),
               depth: depth + 1,
             } satisfies SwarmWorkerEvent,
             timeout: parent ? CHILD_WORKER_TIMEOUT_MS : task.role === "sub-orchestrator" ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,

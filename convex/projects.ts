@@ -30,7 +30,7 @@ import { IMPORT_DISPATCH_FAILED } from "../src/features/projects/constants";
 import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "../src/features/projects/instructions";
 import { validateTheme } from "../src/features/projects/theme";
 import { validSetup } from "./projectSetup";
-import { acceptedFindingsValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator } from "./schema";
+import { acceptedFindingsValidator, askBeforeValidator, projectThemeValidator, setupCommandsValidator, shareOptionsValidator } from "./schema";
 import {
   assertCanRemixShared,
   assertShareChecked,
@@ -159,6 +159,22 @@ export const updateTheme = mutation({
     if (error) throw appError("INVALID_ARGUMENT", error);
 
     await ctx.db.patch("projects", args.id, { theme, updatedAt: Date.now() });
+  },
+});
+
+/** Sets what the agent asks the owner about first; absent means nothing (unsupervised). A run under way keeps its own. */
+export const setAskBefore = mutation({
+  args: {
+    id: v.id("projects"),
+    askBefore: v.optional(askBeforeValidator),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.id, identity.subject);
+
+    await ctx.db.patch("projects", args.id, { askBefore: args.askBefore, updatedAt: Date.now() });
+    return null;
   },
 });
 
@@ -334,7 +350,7 @@ export const rename = mutation({
 
 /**
  * Copies a project into a new one named "<name> (copy)": files, settings,
- * instructions, theme, sandbox choice and project skills with their enabled states.
+ * instructions, theme, supervision, sandbox choice and project skills with their enabled states.
  * All env vars, secret files, conversations and integrations stay with the original.
  */
 export const duplicate = mutation({
@@ -352,6 +368,7 @@ export const duplicate = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      askBefore: source.askBefore,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -426,6 +443,7 @@ export const forkFromCheckpoint = mutation({
       settings: source.settings,
       instructions: source.instructions,
       theme: source.theme,
+      askBefore: source.askBefore,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
