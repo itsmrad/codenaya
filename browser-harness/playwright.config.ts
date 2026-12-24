@@ -1,7 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = "http://localhost:3123";
-const browsers = { chromium: devices["Desktop Chrome"], webkit: devices["Desktop Safari"], firefox: devices["Desktop Firefox"] };
+const browsers = {
+  // Playwright hides Chromium's scrollbars, which take room on Windows and Linux.
+  chromium: { ...devices["Desktop Chrome"], launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } },
+  webkit: devices["Desktop Safari"],
+  firefox: devices["Desktop Firefox"],
+};
 const sizes = { 1440: { width: 1440, height: 900 }, 390: { width: 390, height: 844 } };
 
 export default defineConfig({
