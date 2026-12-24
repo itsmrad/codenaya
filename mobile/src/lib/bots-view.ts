@@ -12,12 +12,24 @@ const RUN_WORD = { running: "Running", completed: "Completed", failed: "Failed",
 
 export const botStateLabel = (bot: Pick<BotRow, "enabled">) => (bot.enabled ? "On" : "Off");
 
+const formatInZone = (at: number, timeZone: string) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
+
 export function botScheduleLabel(bot: Pick<BotRow, "schedule" | "enabled">) {
   const { schedule, enabled } = bot;
   if (!schedule || (schedule.nextRunAt === undefined && !schedule.offReason)) return "No schedule";
   if (schedule.offReason) return `Schedule switched itself off: ${schedule.offReason}`;
   if (!enabled) return "Scheduled, but the bot is off, so nothing starts.";
-  return "Scheduled";
+  if (schedule.nextRunAt === undefined) return "Scheduled";
+  return `Next start: ${formatInZone(schedule.nextRunAt, schedule.timeZone)} (${schedule.timeZone.replaceAll("_", " ")})`;
 }
 
 export function botLastRunLabel(bot: Pick<BotRow, "lastRun">, ago: (at: number) => string) {

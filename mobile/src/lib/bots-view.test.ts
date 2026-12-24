@@ -21,7 +21,7 @@ describe("bot labels", () => {
         enabled: true,
         schedule: { every: "day", time: "09:00", timeZone: "UTC", misses: 0, nextRunAt: 1 },
       }),
-    ).toBe("Scheduled");
+    ).toMatch(/^Next start: /);
     expect(
       botScheduleLabel({
         enabled: false,

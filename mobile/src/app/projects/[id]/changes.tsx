@@ -1,8 +1,8 @@
 import { type RequestForQueries, useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Id } from "../../../../../convex/_generated/dataModel";
@@ -10,7 +10,7 @@ import { useConnectionLost } from "@/components/connection-banner";
 import { Sheet, SheetRow } from "@/components/sheet";
 import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
-import { changeDetail, cutDiff, lineDiff } from "@/lib/run-changes";
+import { changeDetail, collapseUnchanged, cutDiff, lineDiff, type DiffRow } from "@/lib/run-changes";
 import { font, useColors } from "@/lib/theme";
 
 type RunChange = NonNullable<FunctionReturnType<typeof api.checkpoints.listChanges>>[number];
@@ -20,13 +20,14 @@ export default function RunChanges() {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const lost = useConnectionLost();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { id, path: pathParam, run } = useLocalSearchParams<{ id: string; path?: string; run?: string }>();
   const projectId = id as Id<"projects">;
+  const path = typeof pathParam === "string" ? pathParam : undefined;
   const checkpoints = useQuery(api.checkpoints.list, { projectId });
   const [checkpointId, setCheckpointId] = useState<Id<"checkpoints">>();
-  const [path, setPath] = useState<string>();
   const [pickRun, setPickRun] = useState(false);
-  const currentId = checkpointId ?? checkpoints?.[0]?._id;
+  const currentId = (typeof run === "string" ? (run as Id<"checkpoints">) : checkpointId) ?? checkpoints?.[0]?._id;
   const current = checkpoints?.find((item) => item._id === currentId);
 
   const changeQueries = useMemo(() => {
@@ -78,21 +79,14 @@ export default function RunChanges() {
                 key={change.path}
                 label={change.path}
                 detail={changeDetail(change)}
-                onPress={() => setPath(change.path)}
+                onPress={() =>
+                  currentId &&
+                  router.push({ pathname: "/projects/[id]/changes", params: { id, path: change.path, run: currentId } })
+                }
               />
             ))
           )}
         </ScrollView>
-      )}
-      {path && (
-        <Pressable
-          onPress={() => setPath(undefined)}
-          accessibilityRole="button"
-          accessibilityLabel="Back to changed files"
-          style={[styles.back, { borderColor: c.border, paddingBottom: insets.bottom + 12 }]}
-        >
-          <Text style={[styles.backLabel, { color: c.foreground }]}>Back to files</Text>
-        </Pressable>
       )}
       <Sheet visible={pickRun} title="Runs" onClose={() => setPickRun(false)}>
         {checkpoints?.map((checkpoint) => (
@@ -103,7 +97,6 @@ export default function RunChanges() {
             selected={checkpoint._id === currentId}
             onPress={() => {
               setCheckpointId(checkpoint._id);
-              setPath(undefined);
               setPickRun(false);
             }}
           />
@@ -146,24 +139,34 @@ function DiffPane({
   if (diff.tooLarge || diff.before === undefined || diff.after === undefined) {
     return <Text style={[styles.note, { color: c.mutedForeground }]}>This file is too large to diff.</Text>;
   }
-  const { lines, cut } = cutDiff(lineDiff(diff.before, diff.after));
+  const diffed = lineDiff(diff.before, diff.after);
+  const { lines, cut } = cutDiff(collapseUnchanged(diffed.lines));
   return (
-    <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 56 }}>
-      {lines.map((line, index) => (
-        <Text
-          key={index}
-          style={[
-            styles.line,
-            {
-              color: line.kind === "add" ? c.success : line.kind === "del" ? c.destructive : c.foreground,
-              backgroundColor: line.kind === "same" ? "transparent" : c.muted,
-            },
-          ]}
-        >
-          {line.kind === "add" ? "+ " : line.kind === "del" ? "− " : "  "}
-          {line.text}
-        </Text>
-      ))}
+    <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 24 }}>
+      {diffed.block && (
+        <Text style={[styles.cut, { color: c.mutedForeground }]}>This diff is shown as one block.</Text>
+      )}
+      {lines.map((line: DiffRow, index) =>
+        line.kind === "skip" ? (
+          <Text key={index} style={[styles.skip, { color: c.mutedForeground }]}>
+            {line.label}
+          </Text>
+        ) : (
+          <Text
+            key={index}
+            style={[
+              styles.line,
+              {
+                color: line.kind === "add" ? c.success : line.kind === "del" ? c.destructive : c.foreground,
+                backgroundColor: line.kind === "same" ? "transparent" : c.muted,
+              },
+            ]}
+          >
+            {line.kind === "add" ? "+ " : line.kind === "del" ? "− " : "  "}
+            {line.text}
+          </Text>
+        ),
+      )}
       {cut && (
         <Text style={[styles.cut, { color: c.mutedForeground }]}>This diff is cut. The rest is not shown.</Text>
       )}
@@ -176,7 +179,6 @@ const styles = StyleSheet.create({
   pad: { marginTop: 24 },
   note: { fontSize: 14, fontFamily: font.regular, padding: 16, textAlign: "center" },
   line: { fontFamily: font.mono, fontSize: 12, lineHeight: 18 },
+  skip: { fontFamily: font.regular, fontSize: 12, paddingVertical: 6 },
   cut: { fontSize: 13, fontFamily: font.regular, marginTop: 12 },
-  back: { borderTopWidth: 1, paddingTop: 12, alignItems: "center" },
-  backLabel: { fontSize: 15, fontFamily: font.medium },
 });
