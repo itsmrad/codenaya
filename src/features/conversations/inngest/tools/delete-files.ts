@@ -21,6 +21,33 @@ const paramsSchema = z
   })
   .refine(({ paths, fileIds }) => (paths ?? fileIds ?? []).length > 0, "Provide at least one path");
 
+type DeleteRef = { path?: string; fileId?: string };
+
+/** What a call names, or why it names nothing. */
+export const deleteRefs = (params: unknown): { refs: DeleteRef[] } | { error: string } => {
+  const parsed = paramsSchema.safeParse(params);
+  if (!parsed.success) return { error: `Error: ${parsed.error.issues[0].message}` };
+  const { paths, fileIds } = parsed.data;
+  return { refs: paths ? paths.map((path) => ({ path })) : (fileIds ?? []).map((fileId) => ({ fileId })) };
+};
+
+/** Every file and folder `refs` name, or the error when any of them may not be deleted: one bad path deletes nothing. */
+export const findDeletes = async (internalKey: string, projectId: Id<"projects">, refs: DeleteRef[]) => {
+  const index = indexProjectFiles(await getProjectFiles(internalKey, projectId));
+  const targets = [];
+  for (const ref of refs) {
+    const found = await findProjectFile(internalKey, projectId, index, ref);
+    if ("error" in found) return { error: found.error };
+    const locked = lockedPathError(index, found.path, true);
+    if (locked) return { error: `Error: ${locked} Nothing was deleted.` };
+    // A folder's delete would take its secret files with it.
+    const secret = [...index.byPath.keys()].find((path) => path.startsWith(`${found.path}/`) && isSecretPath(path));
+    if (secret) return { error: `${secretPathError(secret)} Nothing was deleted.` };
+    targets.push(found);
+  }
+  return { index, targets };
+};
+
 export const createDeleteFilesTool = ({
   projectId,
   internalKey,
@@ -36,32 +63,16 @@ export const createDeleteFilesTool = ({
         .describe('Project-relative paths of the files or folders to delete, like "src/old.tsx"'),
     }),
     handler: async (params, { step: toolStep }) => {
-      const parsed = paramsSchema.safeParse(params);
-      if (!parsed.success) {
-        return `Error: ${parsed.error.issues[0].message}`;
-      }
-
-      const { paths, fileIds } = parsed.data;
-      const refs = paths ? paths.map((path) => ({ path })) : (fileIds ?? []).map((fileId) => ({ fileId }));
+      const named = deleteRefs(params);
+      if ("error" in named) return named.error;
 
       try {
         return await toolStep?.run("delete-files", async () => {
-          const index = indexProjectFiles(await getProjectFiles(internalKey, projectId));
-          // Resolve every target before deleting any, so one bad path deletes nothing.
-          const targets = [];
-          for (const ref of refs) {
-            const found = await findProjectFile(internalKey, projectId, index, ref);
-            if ("error" in found) return found.error;
-            const locked = lockedPathError(index, found.path, true);
-            if (locked) return `Error: ${locked} Nothing was deleted.`;
-            // A folder's delete would take its secret files with it.
-            const secret = [...index.byPath.keys()].find((path) => path.startsWith(`${found.path}/`) && isSecretPath(path));
-            if (secret) return `${secretPathError(secret)} Nothing was deleted.`;
-            targets.push(found);
-          }
+          const found = await findDeletes(internalKey, projectId, named.refs);
+          if ("error" in found) return found.error;
 
           const results: string[] = [];
-          for (const { file, path } of targets) {
+          for (const { file, path } of found.targets) {
             await convex.mutation(api.system.deleteFile, {
               messageId,
               internalKey,

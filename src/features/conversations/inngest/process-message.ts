@@ -143,6 +143,7 @@ import {
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
 import { splitSuggestions } from '../suggestions';
+import { createSupervision } from './lib/supervise';
 import { SWARM_DELEGATE_AGENT_NAME, swarmRequest, swarmRun } from './lib/swarm-run';
 
 interface MessageEvent {
@@ -264,7 +265,9 @@ export const processMessage = inngest.createFunction(
         // An outage still takes the snapshot, preserving the nonfatal empty list.
         console.error("[process-message] MCP connection admission failed", error);
       }
-      return { version: 1, admission, refusal, hasMcpConnections };
+      // A failed read throws: a supervised run must never start unsupervised.
+      const project = policy ? null : await convex.query(api.system.getProjectById, { internalKey, projectId });
+      return { version: 1, admission, refusal, hasMcpConnections, ...(project?.askBefore ? { askBefore: project.askBefore } : {}) };
     });
     let admittedLimit: number | null = null;
     if (limited) {
@@ -317,6 +320,12 @@ export const processMessage = inngest.createFunction(
     const gate = createInferenceGate({
       internalKey, projectId, messageId, source: runModel.metering.source,
       refusalOf: policyRefusal(policy, { internalKey, messageId }),
+    });
+
+    // What the user is asked about first. Nothing in a run that started before there was a choice.
+    const supervision = createSupervision({
+      askBefore: policy || planMode ? undefined : (budget as { askBefore?: Doc<'projects'>['askBefore'] } | null)?.askBefore,
+      internalKey, projectId, messageId, gate,
     });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
@@ -729,7 +738,7 @@ export const processMessage = inngest.createFunction(
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
     // skills and plan mode.
     // Conversation goes in messages (see onStart).
-    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance, internalKey, step });
+    const swarm = await swarmRun({ ...(event.data as MessageEvent), ...(policy ? { mode } : {}), model, request: swarmRequest(earlierTurns, request), projectGuidance, supervised: supervision.active, internalKey, step });
     // Empty tools: swarm never started (another mode, or the kill switch). A live orchestrator always has delegateTasks.
     // A bot neither gets the first-build prompt nor ends the first build: that is the user's.
     const soloFirstBuild = !policy && !planMode && swarm.tools.length === 0 && await step.run(
@@ -777,6 +786,7 @@ export const processMessage = inngest.createFunction(
       swarm.promptNote,
       soloFirstBuild ? firstBuildNote : "",
       buildBotSection(policy),
+      supervision.promptNote,
     ].join("");
 
     // A project seeded with the starter says so in the request, not the
@@ -907,7 +917,7 @@ export const processMessage = inngest.createFunction(
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
-    ], mcpTools).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
+    ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
     const buildCheckGate = createBuildCheckGate();
@@ -1133,22 +1143,22 @@ export const processMessage = inngest.createFunction(
         }
 
         // A split swarm run delegates once its foundation is written (see swarmRun).
-        if (!lastStep && swarm.forceDelegation(results, callCount)) return delegateAgent;
+        if (!lastStep && !supervision.stopped() && swarm.forceDelegation(results, callCount)) return delegateAgent;
 
         // Stop routing to this agent if there's a final text response without
         // tool calls, unless files changed since the last passing build check
         // and there are steps left for it.
         if (hasTextResponse && !hasToolCalls) {
-          return !lastStep && buildCheckGate.shouldContinue(results)
+          return !lastStep && !supervision.stopped() && buildCheckGate.shouldContinue(results)
             ? codingAgent
             : undefined;
         }
         if (lastStep || loopGuard.check(results)) return summaryAgent;
         // Keep the last turns for checking and fixing the build, not more writes.
-        if (
+        if (!supervision.stopped() && (
           callCount >= maxSteps - 1 - BUILD_CHECK_RESERVE_STEPS ||
           gate.steps() >= MAX_RUN_INNGEST_STEPS - BUILD_CHECK_RESERVE_INNGEST_STEPS
-        ) buildCheckGate.reserve(results);
+        )) buildCheckGate.reserve(results);
         return codingAgent;
       }
     });
@@ -1208,7 +1218,7 @@ export const processMessage = inngest.createFunction(
     // Changes that ended on a failed or missing check get a repair here, before
     // the run completes, so it needs no open tab. Its model calls are metered
     // like the run's; cancelling the run stops it between steps.
-    const repairNeeded = !stuck && !noAnswer && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
+    const repairNeeded = !stuck && !noAnswer && !supervision.stopped() && mayRepairBuild(policy) && needsBuildRepair(result.state.results);
     if (repairNeeded && outOfCredits()) creditStopped = true;
     const repairBudget = new AbortController();
     // The repair sees only the errors and the files they name, not the chat,
@@ -1228,6 +1238,7 @@ export const processMessage = inngest.createFunction(
           ...(cheapRepair ? { model: cheapRepair, fallbackModel: codingModel } : { model: codingModel }),
           step: (id, fn) => step.run(id, fn),
           signal: AbortSignal.any([repairBudget.signal, gate.signal]),
+          supervised: supervision.active,
           onResponse: async (raw, onFallback) => {
             await recordUsage(raw, cheapRepair && !onFallback ? runModel.metering.title : runModel.metering.coding);
             if (outOfCredits()) {

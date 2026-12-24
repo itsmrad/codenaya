@@ -9,7 +9,7 @@ import { isUnknownToolResult } from "./lib/unknown-tools";
  */
 
 /** Tools that change what the build sees. */
-const WRITE_TOOLS = new Set([
+export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   "writeFiles",
   "createFiles",
   "updateFile",

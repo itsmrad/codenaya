@@ -160,6 +160,8 @@ export type VerifyAndFixOptions = {
   filterErrors?: (errors: BuildError[]) => BuildError[];
   /** The paths the repair may write, edit or delete; a call naming any other is refused whole. */
   allowedPaths?: (path: string) => boolean;
+  /** The owner is asked before files are deleted, and nobody asks here: the repair can't delete. */
+  supervised?: boolean;
   /**
    * Checked before each check and repair, by the repair agent's router and by
    * its write tools. An in-flight check or model request is not interrupted:
@@ -336,13 +338,14 @@ const succeededPaths = (tool: string, targets: string[], result: unknown) => {
  * they changed are pushed to `written`, on replays too.
  */
 export const repairTools = ({
-  projectId, internalKey, messageId, name, signal, allowedPaths, written,
+  projectId, internalKey, messageId, name, signal, allowedPaths, supervised, written,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
   messageId?: Id<"messages">;
   name: string;
   signal?: AbortSignal;
+  supervised?: boolean;
   allowedPaths?: (path: string) => boolean;
   written: string[];
 }): Tool.Any[] => {
@@ -377,7 +380,7 @@ export const repairTools = ({
     scoped(createReadFilesTool({ projectId, internalKey })),
     guarded(createWriteFilesTool({ projectId, internalKey, messageId })),
     guarded(createEditFileTool({ projectId, internalKey, messageId })),
-    guarded(createDeleteFilesTool({ projectId, internalKey, messageId })),
+    ...(supervised ? [] : [guarded(createDeleteFilesTool({ projectId, internalKey, messageId }))]),
   ].map(decodeJsonArgs);
 };
 
@@ -387,7 +390,7 @@ export const repairTools = ({
  * `allowedPaths` are refused whole, as SWARM's own guard does.
  */
 const repair = async ({
-  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, onResponse, written,
+  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, supervised, onResponse, written,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
@@ -400,6 +403,7 @@ const repair = async ({
   sources?: ProjectFile[];
   signal?: AbortSignal;
   allowedPaths?: (path: string) => boolean;
+  supervised?: boolean;
   onResponse?: (raw: string | undefined) => Promise<void>;
   /** The caller's: holds what was written even when the repair throws. */
   written: string[];
@@ -408,7 +412,7 @@ const repair = async ({
     name,
     system: repairSystem(framework),
     model,
-    tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, written }),
+    tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, supervised, written }),
     lifecycle: {
       onResponse: async ({ agent, result }) => {
         renameInvalidCalls(result.output, agent.tools.keys());
@@ -495,6 +499,7 @@ export const verifyAndFix = async ({
   deadline,
   filterErrors,
   allowedPaths,
+  supervised,
   signal,
   secrets,
   onEvent,
@@ -571,7 +576,7 @@ export const verifyAndFix = async ({
       written = await repair({
         projectId, internalKey, messageId, model: escalation?.model ?? model, name: `${prefix}:repair:${attempt}`,
         errors: owned, paths: outcome.paths, framework: outcome.framework, sources: outcome.sources,
-        signal, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
+        signal, supervised, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
       });
     } catch (error) {
       // No verdict on the repair: the whole run is retried, this turn included.
