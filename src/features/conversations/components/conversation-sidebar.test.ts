@@ -332,6 +332,17 @@ describe("sending", () => {
     expect(host.querySelector("[role=alert]")).toBeNull();
   });
 
+  it("keeps a message that holds a key, and points at the button that stores it", async () => {
+    const text = `Use sk_live_${"a1B2c3D4e5F6g7H8i9J0k1L2"}`;
+    await type(text);
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(textarea().value).toBe(text);
+    expect(host.textContent).toContain("This message holds a key.");
+    expect(vi.mocked(toast.error).mock.lastCall?.[0]).toContain("Store it with the button");
+  });
+
   it("says offline when offline, without a request", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await type("make it blue");
