@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 import { Check, Minus } from "lucide-react";
 
@@ -141,9 +142,10 @@ const ComparisonValue = ({ value }: { value: string | boolean }) => {
   return <>{value}</>;
 };
 
-// Public: a static page, so signed-out visitors can see the plans.
-const PricingPage = () => {
-  // As Settings > Billing: both switches on. Read at build, like every static page's.
+// Public: signed-out visitors can see the plans. Flags are read per request, as on Settings > Billing.
+const PricingPage = async () => {
+  await connection();
+  // As Settings > Billing: both switches on.
   const topUps = billingRolloutEnabled() && process.env.CODENAYA_BILLING_TOP_UPS_ENABLED === "true";
   return (
     <PublicShell>
