@@ -17,6 +17,7 @@ import { takePendingTemplate } from "@/features/templates/utils/pending-template
 
 import { useArchivedProjects, useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
+import { useLinkedPrompt } from "../hooks/use-linked-prompt";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { clearPendingPrompt, peekPendingPrompt, peekPendingPromptDraft, resumePendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 import {
@@ -54,6 +55,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const allProjects = useProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
   const [tab, setTab] = useDashboardTab();
+  const [linkedPrompt, dropLinkedPrompt] = useLinkedPrompt(true);
   // The archived list is only needed on that tab, or to tell a first visit from "everything is archived".
   const archivedProjects = useArchivedProjects(tab === "archived" || allProjects?.length === 0);
 
@@ -159,12 +161,13 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const lone = allProjects?.length === 1;
   const composer = (
     <PromptComposer
-      key={generation}
-      initialPrompt={handoff.draft?.prompt}
+      key={`${generation}:${linkedPrompt}`}
+      initialPrompt={handoff.draft?.prompt ?? linkedPrompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
       initialDesignKit={handoff.draft?.designKit}
       onSubmit={(prompt, mode, framework, designKit) => {
+        dropLinkedPrompt();
         // An unedited template prompt still creates from its template.
         const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
         const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, designKit, templateId };
