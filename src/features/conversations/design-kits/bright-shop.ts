@@ -19,16 +19,18 @@ export const brightShop: DesignKit = {
     "Vary: what is drawn, which side it stands on, the accent, and how people pick (tiles, a shelf, a box that fills up).",
   ],
   sample: { about: "a small shop", topic: /\b(?:shop|store)/i, names: [] },
-  code: `// src/components/product-art.tsx: one drawing per product this shop sells, around 0,0, about 100 wide
+  code: `// src/components/product-art.tsx: one drawing per product this shop sells
+// Each stands on y 0 and goes up to y -100, x from -50 to 50: a loaf is a wide shape whose lowest edge is y 0.
 // DRAW HERE: 3 to 6 entries, each 3 to 5 flat shapes in strong colours that stand out on the pale fields.
-// around(8, (angle) => <ellipse key={angle} cy="-28" rx="9" ry="20" fill="#C4124F" transform={"rotate(" + angle + ")"} />) repeats a shape.
+// around(8, (angle) => <ellipse key={angle} cx="0" cy="-78" rx="9" ry="20" fill="#C4124F" transform={"rotate(" + angle + " 0 -50)"} />) repeats a shape around 0,-50.
 export const around = (count: number, draw: (angle: number) => ReactNode, start = 0) => Array.from({ length: count }, (_, index) => draw((index * 360) / count + start));
 export const ART: Record<string, ReactNode> = {};
 
 // src/components/shop-hero.tsx
-// The products as one large still life: [name in ART, x, y, scale], the largest in the middle, overlapping.
-const STILL_LIFE: [string, number, number, number][] = [];
-export function ShopHero({ title, text, action }: { title: string; text: string; action: string }) {
+// The products as one large still life on a counter: x, y and scale of each place, back to front.
+const PLACES = [[280, 500, 3.7], [105, 520, 2.3], [455, 520, 2.3], [195, 585, 2], [385, 590, 2.1], [290, 635, 1.6]];
+// products: 4 to 6 names from ART, the largest first.
+export function ShopHero({ title, text, action, products }: { title: string; text: string; action: string; products: string[] }) {
   return (
     <section className="mx-auto grid min-h-[700px] max-w-[1360px] items-center gap-5 px-5 md:grid-cols-[1.08fr_1fr] md:px-11">
       <div>
@@ -36,9 +38,9 @@ export function ShopHero({ title, text, action }: { title: string; text: string;
         <p className="mt-7 mb-8 max-w-md text-[21px] text-muted-foreground">{text}</p>
         <a href="#pick" className="inline-grid h-16 place-items-center rounded-full bg-primary px-7 text-xl font-bold whitespace-nowrap text-primary-foreground transition duration-200 hover:scale-[1.03]">{action}</a>
       </div>
-      <svg viewBox="0 0 560 660" aria-hidden="true" className="max-h-[690px] w-full">
-        {/* DRAW HERE first: what the products stand on or in (a counter, a tray, a box), 2 or 3 flat shapes across the lower third */}
-        {STILL_LIFE.map(([name, x, y, scale]) => <g key={x + "-" + y} transform={"translate(" + x + " " + y + ") scale(" + scale + ")"}>{ART[name]}</g>)}
+      <svg viewBox="0 90 560 570" aria-hidden="true" className="max-h-[640px] w-full">
+        <rect y="455" width="560" height="205" rx="26" className="fill-field-2" />
+        {products.slice(0, PLACES.length).map((name, index) => <g key={name} transform={"translate(" + PLACES[index][0] + " " + PLACES[index][1] + ") scale(" + PLACES[index][2] + ")"}>{ART[name]}</g>)}
       </svg>
     </section>
   );
@@ -60,7 +62,7 @@ export function Picker({ title, items, onBuy }: { title: string; items: Item[]; 
             return (
               <button key={id} aria-pressed={on} onClick={() => setPicked(on ? picked.filter((other) => other !== id) : [...picked, id])}
                 className={cn("rounded-[26px] px-3 pt-6 pb-5 text-center font-semibold text-field-foreground transition duration-200 hover:-translate-y-1.5 aria-pressed:ring-5 aria-pressed:ring-primary-foreground", TILES[index % TILES.length])}>
-                <svg viewBox="-60 -60 120 120" aria-hidden="true" className="mx-auto mb-2 h-32">{ART[art]}</svg>
+                <svg viewBox="-60 -110 120 120" aria-hidden="true" className="mx-auto mb-2 h-32">{ART[art]}</svg>
                 {name}<span className="block text-[15px] font-medium">{on ? "In your order" : "Add, $" + price}</span>
               </button>
             );
