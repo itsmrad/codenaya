@@ -246,7 +246,6 @@ export const setChatDraftIo = (next?: ChatDraftIo) => {
   ownerMemory = null;
   pending.clear();
   pendingSince = 0;
-  lastWrite = 0;
   if (timer) {
     clearTimeout(timer);
     timer = undefined;
@@ -256,7 +255,6 @@ export const setChatDraftIo = (next?: ChatDraftIo) => {
 const pending = new Map<string, ChatDraft>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pendingSince = 0;
-let lastWrite = 0;
 const listeners = new Set<() => void>();
 
 export const onClearChatDrafts = (listener: () => void) => {
@@ -303,7 +301,6 @@ export const flushChatDrafts = async () => {
   const batch = [...pending.entries()];
   pending.clear();
   pendingSince = 0;
-  lastWrite = Date.now();
   for (const [key, draft] of batch) await writeDraft(key, draft);
 };
 

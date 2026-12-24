@@ -200,13 +200,16 @@ export function ChatComposer({
   const { enhance, enhancing, canUndo, undo, reset } = useEnhancePrompt(text, setText, setError);
   const input = useRef<TextInputInstance>(null);
   const draftKeyRef = useRef(draftKey);
-  draftKeyRef.current = draftKey;
   const textRef = useRef(text);
   const imagesRef = useRef(images);
-  textRef.current = text;
-  imagesRef.current = images;
   const loadedKey = useRef<string | undefined>(undefined);
   const adoptedKey = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    draftKeyRef.current = draftKey;
+    textRef.current = text;
+    imagesRef.current = images;
+  }, [draftKey, text, images]);
 
   // Android's back gesture closes the keyboard but keeps the box focused: blur
   // it, so the glow and the screen's typing state end with the keyboard.
