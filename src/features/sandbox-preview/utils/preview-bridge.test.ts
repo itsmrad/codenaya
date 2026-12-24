@@ -210,6 +210,52 @@ describe("installPreviewBridge", () => {
     posted.splice(0, 1);
     return { win, listeners, posted, original, postMessage };
   };
+  it("finds the element a circled area or a click is about, for the parent only", () => {
+    type Box = { name: string; at: [left: number, top: number, right: number, bottom: number]; parentElement: Box | null; children: Box[] };
+    const box = (name: string, at: Box["at"], children: Box[] = []): Box => {
+      const [left, top, right, bottom] = at;
+      const element: Box = Object.assign(new ElementStub(), {
+        name, at, id: name, children, parentElement: null,
+        getBoundingClientRect: () => ({ left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top }),
+        contains: (other: Box | null) => {
+          while (other && other !== element) other = other.parentElement;
+          return other === element;
+        },
+      });
+      for (const child of children) child.parentElement = element;
+      return element;
+    };
+    const page = box("page", [0, 0, 400, 400], [
+      box("card", [20, 20, 180, 180], [box("title", [30, 30, 170, 60]), box("text", [30, 80, 170, 160])]),
+      box("other", [220, 20, 380, 180]),
+    ]);
+    const elementFromPoint = (x: number, y: number) => {
+      const hit = (element: Box): Box | null => {
+        const [left, top, right, bottom] = element.at;
+        if (x < left || y < top || x > right || y > bottom) return null;
+        return element.children.map(hit).find(Boolean) ?? element;
+      };
+      return hit(page);
+    };
+    const { win, listeners } = setup();
+    Object.assign(win.document, { elementFromPoint });
+    const pick = (x: number, y: number, width: number, height: number, origin = "https://ide.example") => {
+      const answer = vi.fn();
+      const data = { source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "area:pick", area: { x, y, width, height } };
+      listeners.message({ source: win.parent, origin, data, ports: [{ postMessage: answer }] });
+      return answer.mock.calls.map(([element]) => element && element.id);
+    };
+    // Around one part, around a part with all it holds, and around two parts.
+    expect(pick(25, 25, 150, 45)).toEqual(["title"]);
+    expect(pick(10, 10, 180, 180)).toEqual(["card"]);
+    expect(pick(10, 10, 380, 180)).toEqual(["page"]);
+    // Nothing whole inside: what is at the middle, as for a click.
+    expect(pick(40, 90, 20, 20)).toEqual(["text"]);
+    expect(pick(300, 100, 0, 0)).toEqual(["other"]);
+    expect(pick(900, 900, 0, 0)).toEqual([null]);
+    expect(pick(300, 100, 0, 0, "https://evil.example")).toEqual([]);
+  });
+
   it("selects only on parent commands, suppresses navigation, and leaves on Esc", () => {
     const { win, listeners, posted } = setup();
     const remove = vi.fn();

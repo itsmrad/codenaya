@@ -26,6 +26,7 @@ import {
   KeyRoundIcon,
   PowerOffIcon,
   EraserIcon,
+  PencilIcon,
   WrenchIcon,
 } from "lucide-react";
 
@@ -76,7 +77,7 @@ import {
   type AppError,
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
-import { selectedElementSchema } from "@/features/conversations/selected-elements";
+import { MAX_SELECTED_ELEMENTS, selectedElementSchema } from "@/features/conversations/selected-elements";
 import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
@@ -134,6 +135,11 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 
+const PreviewNotes = dynamic(
+  () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
+  { ssr: false },
+);
+
 const ProjectSetupDialog = dynamic(
   () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
   { ssr: false },
@@ -160,13 +166,6 @@ const AUTO_FIX_WINDOW_MS = 2 * 60_000;
 const FIRST_BOOT_QUIET_MS = 2000;
 /** How long the preview has to say it cleared its saved data. */
 const CLEAR_DATA_TIMEOUT_MS = 5000;
-
-/** What the collapsed terminal shows until the engine writes its first line. */
-const stripPlaceholder = (building: boolean, isLoading: boolean) => {
-  if (building) return WAITING_FOR_BUILD;
-  if (isLoading) return "Starting...";
-  return "No output yet";
-};
 
 export const PreviewView = ({
   projectId,
@@ -269,6 +268,13 @@ export const PreviewView = ({
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
   const selecting = selectChosen && status === "running" && visible;
+  // One at a time: a click selects, draws, or uses the app.
+  const [notesOpen, setNotesOpen] = useState(false);
+  if (notesOpen && (status !== "running" || !visible || selecting)) setNotesOpen(false);
+  const toggleNotes = () => {
+    setSelectChosen(false);
+    setNotesOpen(!notesOpen);
+  };
   // A restart empties the output; forget the clear so the new run shows in
   // full even when it repeats the cleared lines (#480).
   if (clearedLogs && !terminalOutput.startsWith(clearedLogs)) setClearedLogs("");
@@ -353,7 +359,7 @@ export const PreviewView = ({
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
           if (!addChatElement(selectedElementSchema.parse(element))) {
-            toast.error("You can attach up to 3 elements");
+            toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
           }
           setSelectChosen(false);
           onElementPicked();
@@ -635,6 +641,8 @@ export const PreviewView = ({
     (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
       <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
     ) : null;
+  // The preview waits for the agent's first files; the user sees a build, not an idle app.
+  const shownStatus = building && status === "idle" ? "building" : status;
   const stillBuilding =
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
@@ -671,6 +679,17 @@ export const PreviewView = ({
       building={cover}
       stillBuilding={stillBuilding}
       failure={failure}
+      notes={notesOpen && previewUrl && !cover ? (
+        <PreviewNotes
+          key={previewKey}
+          frameRef={iframeRef}
+          previewUrl={previewUrl}
+          onClose={(added) => {
+            setNotesOpen(false);
+            if (added > 0) onElementPicked();
+          }}
+        />
+      ) : null}
     />
   );
 
@@ -829,6 +848,10 @@ export const PreviewView = ({
               {isMobile && (
                 <>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled={status !== "running"} onSelect={toggleNotes}>
+                    <PencilIcon />
+                    Add notes
+                  </DropdownMenuItem>
                   <DropdownMenuItem onSelect={toggleTerminal}>
                     <TerminalSquareIcon />
                     {showTerminal ? "Hide logs" : "Show logs"}
@@ -854,6 +877,20 @@ export const PreviewView = ({
           disabled={status !== "running"}
           onActiveChange={setSelectChosen}
         />
+        {!isMobile && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className={cn(PREVIEW_BAR_ICON, notesOpen && "bg-accent text-foreground dark:bg-accent")}
+            disabled={status !== "running"}
+            title={status === "running" ? "Draw on the app and add notes" : "Available once the preview is running"}
+            aria-label="Add notes"
+            aria-pressed={notesOpen}
+            onClick={toggleNotes}
+          >
+            <PencilIcon className="size-4" />
+          </Button>
+        )}
         {/* A phone-width panel is already a phone-sized frame. */}
         <div className="ml-3.5 hidden items-center gap-px @lg/ide:flex max-md:hidden">
           <PreviewDeviceToggle device={device} onChange={setDevice} />
@@ -912,7 +949,7 @@ export const PreviewView = ({
             <Allotment.Pane minSize={100} maxSize={500} preferredSize={200} visible={showTerminal}>
               {showTerminal && (
                 <PreviewPane
-                  status={status}
+                  status={shownStatus}
                   tab={paneTab}
                   onTabChange={setPaneTab}
                   onHide={toggleTerminal}
@@ -932,9 +969,9 @@ export const PreviewView = ({
         </div>
         {!showTerminal && (
           <PreviewTerminalStrip
-            status={status}
+            status={shownStatus}
             output={terminalOutput}
-            placeholder={stripPlaceholder(Boolean(building), isLoading)}
+            placeholder={isLoading ? "Starting..." : "No output yet"}
             onExpand={toggleTerminal}
           />
         )}
@@ -975,6 +1012,7 @@ const PreviewContent = ({
   building,
   stillBuilding,
   failure,
+  notes,
 }: {
   projectId: string;
   onPreviewLoad: () => void;
@@ -1006,6 +1044,8 @@ const PreviewContent = ({
   stillBuilding: string | null;
   /** `error` in plain words; null when its own title already says what to do. */
   failure: ReturnType<typeof startFailure> | null;
+  /** Laid over the running app while the user adds notes to it. */
+  notes: ReactNode;
 }) => (
   <div className="size-full overflow-hidden relative isolate">
     {/* Laid over the engine so a pre-warmed preview loads underneath it. */}
@@ -1131,6 +1171,8 @@ const PreviewContent = ({
         )}
       </PreviewFrame>
     )}
+
+    {notes}
 
     {errorBanner}
   </div>

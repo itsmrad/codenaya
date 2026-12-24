@@ -9,6 +9,7 @@ vi.mock("@/lib/convex-client", () => ({
 
 import { resetRateLimits } from "@/lib/rate-limit";
 
+import { MAX_SELECTED_ELEMENTS } from "@/features/conversations/selected-elements";
 import { POST } from "./route";
 
 const element = { tag: "h1", text: "Hello", domPath: "main > h1", outerHTML: "<h1>Hello</h1>" };
@@ -21,7 +22,7 @@ describe("POST /api/messages elements (#227)", () => {
     mocks.auth.mockResolvedValue({ userId: "user_1" });
   });
 
-  it("returns 400 for more than 3 elements, before touching Convex", async () => {
+  it("returns 400 for more elements than a message may have, before touching Convex", async () => {
     const res = await POST(
       new Request("http://localhost/api/messages", {
         method: "POST",
@@ -29,7 +30,7 @@ describe("POST /api/messages elements (#227)", () => {
           conversationId: "c1",
           message: "make this red",
           model: { modelId: "auto" },
-          elements: Array(4).fill(element),
+          elements: Array(MAX_SELECTED_ELEMENTS + 1).fill(element),
         }),
       }),
     );
