@@ -310,6 +310,13 @@ export async function deleteProjectBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "projectConnections", links)) return false;
 
+  // The published site itself stays in the owner's own hosting account.
+  const hostedSites = await ctx.db
+    .query("hostedSites")
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "hostedSites", hostedSites)) return false;
+
   const approvals = await ctx.db
     .query("mcpApprovals")
     .withIndex("by_project_and_status", (q) => q.eq("projectId", projectId))

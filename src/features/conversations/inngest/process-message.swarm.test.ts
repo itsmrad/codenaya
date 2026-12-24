@@ -14,6 +14,14 @@ const mocks = vi.hoisted(() => ({
   entitlement: vi.fn(),
   mcp: vi.fn(),
   executeMcp: vi.fn(),
+  seedSwarmSnapshot: vi.fn(),
+  cleanupSwarmSandboxes: vi.fn(),
+}));
+
+vi.mock("../swarm-sandbox", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  seedSwarmSnapshot: mocks.seedSwarmSnapshot,
+  cleanupSwarmSandboxes: mocks.cleanupSwarmSandboxes,
 }));
 
 vi.mock("@/lib/convex-client", async () => {
@@ -336,6 +344,20 @@ describe("processMessage swarm mode", () => {
     // It would keep writing after the integration build otherwise; its cancel skips onFailure.
     expect(inngest.send).toHaveBeenCalledWith([{ name: "agent-task/cancel", data: { agentTaskId: "task_1" } }]);
     expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ agentTaskId: "task_1", status: "error" })]);
+  });
+
+  it("cleans the swarm's sandboxes up right after it cancels a timed-out worker, before integrating", async () => {
+    mocks.seedSwarmSnapshot.mockResolvedValue("snap");
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", PLAN) },
+      { data: toolCall("checkBuild") },
+      { data: text("Done.") },
+    ], [DONE, TIMED_OUT]);
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(mocks.cleanupSwarmSandboxes).toHaveBeenCalledExactlyOnceWith({ messageId: "m1", snapshotId: "snap" });
+    const closed = mocks.mutation.mock.calls.findIndex(([ref]) => getFunctionName(ref) === "agentTasks:finishTask");
+    expect(mocks.cleanupSwarmSandboxes.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.mutation.mock.invocationCallOrder[closed]);
   });
 
   it("returns an Error, not a write, when no worker wrote anything", async () => {

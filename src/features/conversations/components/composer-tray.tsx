@@ -24,6 +24,21 @@ export const ROW = "flex min-h-10.25 items-center gap-2 py-1 pr-1.25 pl-3 text-[
 export const ROW_BUTTON = "h-8 rounded-sm px-2.5 max-md:h-11 pointer-coarse:h-11";
 export const ROW_ICON_BUTTON = cn(ROW_BUTTON, "w-8 px-0 max-md:w-11 pointer-coarse:w-11");
 
+/** In place of the composer in a bot's chat, where nobody can reply. `children` are the tray's rows. */
+export const BotChatNote = ({ children, onLeave }: { children?: ReactNode; onLeave: () => void }) => (
+  <div className="px-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+    <ComposerTray>{children}</ComposerTray>
+    <div className="relative flex flex-wrap items-center justify-between gap-3 rounded-[14px] border bg-card px-4 py-3.5">
+      <p className="min-w-0 flex-1 basis-48 text-sm text-muted-foreground">
+        This is a bot&apos;s chat. You can read it, but not reply.
+      </p>
+      <Button type="button" size="sm" variant="outline" className={ROW_BUTTON} onClick={onLeave}>
+        Back to your chat
+      </Button>
+    </div>
+  </div>
+);
+
 /** Stopping is its own control, away from Send, so neither is ever hit for the other. */
 export const RunRow = ({
   onStop,
