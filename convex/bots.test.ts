@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { BOT_NOTES_MAX_LENGTH, MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
+import { BOT_NOTES_MAX_LENGTH, CLOSED_SUGGESTIONS_KEPT, MAX_BOTS_PER_PROJECT, SUGGESTION_MAX_LENGTH } from "../src/features/bots/limits";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -172,7 +172,7 @@ describe("bots", () => {
   });
 });
 
-describe("a bot's notes", () => {
+describe("what a run saves on its bot", () => {
   /** Alice's bot that keeps notes, with a run in progress, and another bot of hers beside it. */
   const running = async () => {
     const { t, alice, bob } = setup();
@@ -191,8 +191,58 @@ describe("a bot's notes", () => {
     });
     const save = (notes: string, internalKey = INTERNAL_KEY) =>
       t.mutation(api.bots.saveNotes, { internalKey, messageId, notes });
-    return { t, alice, bob, projectId, botId, otherId, runId, save };
+    const suggest = (suggestions: string[], internalKey = INTERNAL_KEY) =>
+      t.mutation(api.bots.saveSuggestions, { internalKey, messageId, suggestions });
+    return { t, alice, bob, projectId, botId, otherId, runId, save, suggest };
   };
+  /** The same, on a run that only looks around. */
+  const looking = async () => {
+    const all = await running();
+    await all.t.run((ctx) => ctx.db.patch("botRuns", all.runId, { suggests: true }));
+    return all;
+  };
+
+  test("a look around replaces its bot's open suggestions, and those the owner closed don't come back", async () => {
+    const { t, alice, bob, botId, otherId, suggest } = await looking();
+    const { updatedAt } = await getBot(t, botId);
+    expect(await suggest([" Fix a.ts ", "Fix a.ts", "", "Add a test"])).toBeNull();
+    expect(await alice.query(api.bots.get, { botId })).toMatchObject({ suggestions: [{ text: "Fix a.ts" }, { text: "Add a test" }], updatedAt });
+    expect(await getBot(t, otherId)).not.toHaveProperty("suggestions");
+
+    await expect(bob.mutation(api.bots.closeSuggestion, { botId, text: "Fix a.ts" })).rejects.toMatchObject(code("NOT_FOUND"));
+    await expect(t.mutation(api.bots.closeSuggestion, { botId, text: "Fix a.ts" })).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    await alice.mutation(api.bots.closeSuggestion, { botId, text: "Fix a.ts" });
+    await alice.mutation(api.bots.closeSuggestion, { botId, text: "Never suggested" });
+    expect((await getBot(t, botId)).suggestions).toEqual([{ text: "Add a test" }, { text: "Fix a.ts", closed: true }]);
+
+    expect(await suggest(["Fix a.ts", "Rename b.ts"])).toBeNull();
+    expect((await getBot(t, botId)).suggestions).toEqual([{ text: "Rename b.ts" }, { text: "Fix a.ts", closed: true }]);
+    expect(await suggest([])).toBeNull();
+    expect((await getBot(t, botId)).suggestions).toEqual([{ text: "Fix a.ts", closed: true }]);
+  });
+
+  test("only the newest closed suggestions are kept", async () => {
+    const { t, alice, botId, suggest } = await looking();
+    for (let i = 0; i <= CLOSED_SUGGESTIONS_KEPT; i++) {
+      await suggest([`Job ${i}`]);
+      await alice.mutation(api.bots.closeSuggestion, { botId, text: `Job ${i}` });
+    }
+    const { suggestions } = await getBot(t, botId);
+    expect(suggestions).toHaveLength(CLOSED_SUGGESTIONS_KEPT);
+    expect(suggestions?.[0].text).toBe(`Job ${CLOSED_SUGGESTIONS_KEPT}`);
+  });
+
+  test("no suggestion is saved without the key, from another run, too many or too long", async () => {
+    const { t, botId, runId, suggest } = await running();
+    await expect(suggest(["x"], "wrong")).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    expect(await suggest(["x"])).toMatch(/can't suggest work/);
+    await t.run((ctx) => ctx.db.patch("botRuns", runId, { suggests: true }));
+    expect(await suggest(["a", "b", "c", "d"])).toMatch(/At most 3/);
+    expect(await suggest(["x".repeat(SUGGESTION_MAX_LENGTH + 1)])).toMatch(/at most 400/);
+    await t.run((ctx) => ctx.db.patch("botRuns", runId, { status: "completed" }));
+    expect(await suggest(["x"])).toMatch(/was stopped/);
+    expect(await getBot(t, botId)).not.toHaveProperty("suggestions");
+  });
 
   test("a run replaces its own bot's only, and the owner reads and clears them", async () => {
     const { t, alice, botId, otherId, save } = await running();

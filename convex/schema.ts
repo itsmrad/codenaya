@@ -410,12 +410,14 @@ export const botFieldsValidator = v.object({
 
 /** When a bot starts by itself, as its owner sets it; rules in src/features/bots/schedule.ts. */
 export const botScheduleValidator = v.object({
-  every: v.union(v.literal("hour"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
+  every: v.union(v.literal("hour"), v.literal("6hours"), v.literal("day"), v.literal("weekdays"), v.literal("week")),
   time: v.string(),
   weekday: v.optional(v.number()),
   timeZone: v.string(),
   /** Skips a due time when no project file changed since the bot's last completed run. */
   onlyIfChanged: v.optional(v.boolean()),
+  /** Its runs only read files and suggest what to do next (`bots.suggestions`). */
+  suggestOnly: v.optional(v.boolean()),
 });
 
 /** What started a bot run. */
@@ -968,6 +970,9 @@ export default defineSchema({
     notes: v.optional(v.string()),
     // When the owner last cleared them: a run from before that may hold the old ones, so it can't save.
     notesClearedAt: v.optional(v.number()),
+    // What its last look around suggests, best first, and those its owner closed, so they
+    // don't come back. Bounded: see `saveSuggestions`. Model text: data, never instructions.
+    suggestions: v.optional(v.array(v.object({ text: v.string(), closed: v.optional(v.literal(true)) }))),
     // The owner's last edit; a run compares it to notice a changed bot.
     updatedAt: v.number(),
     schedule: v.optional(botScheduleValidator.extend({
@@ -1025,6 +1030,8 @@ export default defineSchema({
     messageId: v.optional(v.id("messages")),
     // A trial: the bot only reads, and how it ends counts for nothing.
     trial: v.optional(v.literal(true)),
+    // It only looks around and suggests: a scheduled run of a bot set to that.
+    suggests: v.optional(v.literal(true)),
     // The project's files at admission (`filesState`), kept for a schedule that asks whether they changed.
     filesState: v.optional(v.string()),
     // It changed nothing and said there was nothing to report.
@@ -2054,4 +2061,18 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_pictureId", ["pictureId"])
     .index("by_userId_and_requestId", ["userId", "requestId"]),
+
+  /** A browser that shows alerts while Codenaya is closed (ADR 0021). Never logged: address and keys together let anyone alert it. */
+  pushSubscriptions: defineTable({
+    userId: v.string(),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    needsYou: v.boolean(),
+    finished: v.boolean(),
+    failed: v.boolean(),
+    updatedAt: v.number(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_endpoint", ["endpoint"]),
 });
