@@ -64,6 +64,7 @@ import {
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
+import { isPlatformKeyRefusal } from '@/features/ai-providers/server/platform-model';
 import { ModelRelayMiddleware, chatRelayUrl, createRelayTurns, isRelayFailure } from '@/features/ai-providers/server/model-relay';
 import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
@@ -135,7 +136,7 @@ import {
 import { createEmptyReplies } from './lib/empty-reply';
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
-import { NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
+import { AI_NOT_CONFIGURED_MESSAGE, AI_UNAVAILABLE_UNCHANGED_MESSAGE, NO_ANSWER_MESSAGE, refusedRunReply } from '../failed-run-reply';
 import { type RunEnding, refusalEnding } from '../run-ending';
 import { startNextQueued } from '../server/start-queued';
 import {
@@ -163,6 +164,10 @@ interface MessageEvent {
   /** Plan mode (#120): read-only tools, and the reply is a plan. */
   mode?: MessageMode;
 };
+
+/** The reply of a run that is refused before its model answered once. */
+const refusedAtStart = (reason: string) =>
+  refusedRunReply(reason === AI_NOT_CONFIGURED_MESSAGE ? AI_UNAVAILABLE_UNCHANGED_MESSAGE : reason);
 
 /** The agent that runs the last step, with tools off. */
 const SUMMARY_AGENT_NAME = "codenaya-summary";
@@ -318,7 +323,7 @@ export const processMessage = inngest.createFunction(
         await convex.mutation(api.system.updateMessageContent, {
           internalKey,
           messageId,
-          content: refusedRunReply(error.message),
+          content: refusedAtStart(error.message),
           outcome: "error",
           ending: refusalEnding(error.message),
         });
@@ -330,6 +335,7 @@ export const processMessage = inngest.createFunction(
     const gate = createInferenceGate({
       internalKey, projectId, messageId, source: runModel.metering.source,
       refusalOf: policyRefusal(policy, { internalKey, messageId }),
+      keyRefused: attempt > 0 ? runModel.keyRefused : undefined,
     });
 
     const creditLimit = runModel.metering.source === "platform" ? admittedLimit : null;
@@ -923,7 +929,15 @@ export const processMessage = inngest.createFunction(
       ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey, messageId })] : []),
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
-      createCheckBuildTool({ projectId, internalKey, ownerId: mcpOwnerId }),
+      createCheckBuildTool({
+        projectId, internalKey, ownerId: mcpOwnerId,
+        // Only an app this run starts: an older one may hold a look asked for long ago. A picture or a
+        // saved theme can ask for a colour without a word, so those runs are left alone.
+        userWords: () => (starter === null && framework !== null) || imageUrls.length > 0 || projectTheme ? null : [
+          projectGuidance, message, ...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content),
+          ...steers.map(({ message: { content } }) => typeof content === "string" ? content : content.map((part) => part.text).join("\n")),
+        ].join("\n"),
+      }),
       createScrapeUrlsTool(),
       ...(imagesPerRun ? [createCreateImageTool({ projectId, internalKey, messageId, limit: imagesPerRun })] : []),
       // Refs come only from MCP results, so the tool exists only alongside them.
@@ -1205,10 +1219,11 @@ export const processMessage = inngest.createFunction(
       if (error instanceof AccessUnconfirmedError) throw error;
       await settleRun("record-usage-on-error");
       if (gate.replyEnded()) return await unsuccessful();
-      const content = gate.refusal();
+      const content = gate.refusal() ?? (!runKey && isPlatformKeyRefusal(error) ? AI_NOT_CONFIGURED_MESSAGE : undefined);
       if (content) {
+        const reply = usageRecords === 0 ? refusedAtStart(content) : refusedRunReply(content);
         await step.run("inference-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: refusedRunReply(content), outcome: "error", ending: refusalEnding(content),
+          internalKey, messageId, content: reply, outcome: "error", ending: refusalEnding(content),
         }));
         return await unsuccessful();
       }
