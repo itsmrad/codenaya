@@ -18,6 +18,7 @@ import {
   resetRateLimits,
 } from "@/lib/rate-limit";
 
+import { STYLE_GUIDE } from "@/features/conversations/design-style";
 import { fakeTimeoutSignal, neverAnswers } from "../model-timeout.mock";
 import { POST } from "./route";
 
@@ -33,7 +34,16 @@ const SPEC = {
   summary: "A todo app for individuals to track daily tasks.",
   pages: ["Tasks: the list of todos", "Settings: theme"],
   features: ["Add, edit and delete tasks", "Mark tasks done"],
-  style: "Clean and minimal, light theme",
+  style: {
+    userWords: [] as string[],
+    direction: "Paper ledger: a daily list people tick off",
+    lightColors: "paper #faf8f3, ink #1c1a17, brick #a3402a",
+    darkColors: "charcoal #161514, paper #f1eee7, brick #e08a70",
+    type: "Newsreader for headings, Public Sans for the rest",
+    shape: "2px radius, 1px rules, dense rows",
+    icons: "thin line icons",
+    signature: "a tally mark for every finished task",
+  },
   data: "Tasks stored per user",
 };
 
@@ -97,13 +107,29 @@ describe("POST /api/enhance-prompt", () => {
     expect(prompt).toContain(SPEC.summary);
     expect(prompt).toContain("Pages:\n- Tasks: the list of todos");
     expect(prompt).toContain("Features:\n- Add, edit and delete tasks");
-    expect(prompt).toContain(`Style: ${SPEC.style}`);
+    expect(prompt).toContain(`Style:\n- Direction: ${SPEC.style.direction}\n- Light: ${SPEC.style.lightColors}`);
+    expect(prompt).toContain(`- Signature: ${SPEC.style.signature}`);
     expect(prompt).toContain(`Data: ${SPEC.data}`);
 
     const { model, prompt: sent } = mocks.generateObject.mock.calls[0][0];
     expect(model.modelId).toBe("anthropic/claude-haiku-5.5");
     expect(model.provider).toBe("openai.chat");
     expect(sent).toContain("todo app");
+  });
+
+  it("keeps the user's own words, references and bans as written, and no made-up ones", async () => {
+    mocks.generateObject.mockResolvedValue({
+      object: { ...SPEC, style: { ...SPEC.style, userWords: ["NO purple gradients", "like an old  train timetable", "sleek and modern", " "] } },
+    });
+
+    const { prompt } = await (await post({ prompt: "todo app, no purple gradients, like an old train timetable. Costs $& less" })).json();
+
+    expect(prompt).toContain('- In your words: "NO purple gradients"; "like an old  train timetable"\n- Direction:');
+    expect(prompt).not.toContain("sleek and modern");
+    const { prompt: sent } = mocks.generateObject.mock.calls[0][0];
+    expect(sent).toContain("Costs $& less");
+    expect(sent).toContain(STYLE_GUIDE);
+    expect(sent).toContain('Keep file mentions such as @src/App.tsx or @"my notes.txt" exactly as written.');
   });
 
   it("returns 500 JSON when generation fails", async () => {

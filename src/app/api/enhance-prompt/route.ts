@@ -58,6 +58,7 @@ Keep the user's intent; do not change what they asked for, only make it concrete
 Fill gaps with sensible, modest defaults for a first version. Avoid scope creep.
 Write pages and features as short plain-language items. No code, no markdown.
 If the idea is already detailed, tighten it rather than inventing more.
+Keep file mentions such as @src/App.tsx or @"my notes.txt" exactly as written.
 Each style field is one short, concrete line. Names and values, no mood words such as clean, modern or sleek.
 </instructions>
 

@@ -11,16 +11,19 @@ export const STYLE_RECIPES: Record<string, string> = {
   "neo-brutalist": "flat loud fields (yellow, red, lime, raw paper) with black ink; Archivo Black or Space Grotesk 700 set big, with Space Mono; 0 radius, 2-4px black borders, hard offset shadows without blur, pressed states that move. Avoid soft shadows, greys and thin type.",
   editorial: "warm paper, near-black ink, one print colour (brick, bottle green); a real serif for headings (Newsreader, Fraunces, Playfair Display) with a quiet sans; asymmetric columns, rules, big numerals, captions; 0-2px radius. Avoid card grids and icon rows.",
   playful: "white or cream ground, three or four solid friendly colours with fixed jobs (one per category or reward); rounded heavy type (Nunito 800, Baloo 2, Fredoka); chunky buttons with a solid darker bottom edge, progress you can see, earned rewards. Avoid pastel mush and confetti everywhere.",
-  "retro pixel": "white or true black, one arcade colour (yellow, green or red) plus sprite colours; Silkscreen or Press Start 2P for labels and numbers only, a plain sans for reading; stepped corners, dot grids, own pixel glyphs drawn on a grid (SVG rects, crispEdges). Avoid pixel type in body text and blurred edges.",
+  "retro pixel": "white or true black, one arcade colour (yellow, green or red) plus sprite colours; Silkscreen or Press Start 2P for labels and numbers only, a plain sans for reading; stepped corners, dot grids, own pixel glyphs from small 8x8 bitmaps drawn by one component (crispEdges). Avoid pixel type in body text and blurred edges.",
   luxury: "ivory or warm black, ink, one muted metal or gem tone in tiny amounts; light high-contrast serif (Cormorant Garamond, Bodoni Moda) with a small spaced sans; 0 radius, wide margins, few elements, large photos. Avoid bright colour, badges and bold weights.",
   technical: "near-black or cool white, one signal colour (amber, green, orange); JetBrains Mono or Geist Mono for data and labels with a grotesk; hairline grid, tables, status lines, shortcuts, 2-4px radius. Avoid decoration that carries no data.",
   organic: "oat, clay, moss and bark tones, dark brown ink; soft humanist type (Figtree, Lora); uneven large radii, hand-drawn line details, slow motion. Avoid pure white, grey and neon.",
 };
 
+/** The hard ban, also one of the agent's critical rules. */
+export const STYLE_BAN =
+  "NEVER use purple, violet, indigo or blue gradients, gradient headings or text, gradient buttons, glow or blurred colour blobs, or purple, violet or indigo as the main colour, unless the user's own words ask for it. If they ask, build it.";
+
 /** The usual machine-made look. Only the user's own words can lift an item. */
 export const STYLE_AVOID = [
-  "blue, purple, violet or indigo gradients, and purple, violet or indigo as the main colour",
-  "gradient text, glow, blurred colour blobs, glass or frosted cards",
+  "glass or frosted cards",
   "one vibrant accent on soft rounded cards with light shadows",
   "three equal feature cards in a row; the same card repeated for everything",
   "an icon in a tinted circle or tinted rounded square",
@@ -32,12 +35,13 @@ const recipeLines = Object.entries(STYLE_RECIPES).map(([name, recipe]) => `- ${n
 const avoidLines = STYLE_AVOID.map((item) => `- ${item}`).join("\n");
 
 /** Shared by Enhance and the system prompt. */
-export const STYLE_GUIDE = `The user's own words about look, references and bans always win, also over this guide. A named style is followed fully, not toned down. With no style named, derive one from the subject, its materials and its audience; if the same look would fit any other app, choose again.
+export const STYLE_GUIDE = `The user's own words about look, references and bans always win, also over this guide. A named style is followed fully, not toned down. With no style named, do not reach for minimalist by habit: name the look after something real from the subject's world (its objects, places, print) and take colours, type and shapes from there. If the same look would fit any other app, choose again.
 
-Recipes (a starting point: adapt or combine with the subject, or go beyond the list):
+Recipes (starting points to adapt to the subject; the fonts and colours are examples, not defaults):
 ${recipeLines}
 
-Avoid, unless the user asks for it:
+${STYLE_BAN}
+Also avoid, unless the user asks for it:
 ${avoidLines}`;
 
 /** What a written design direction holds. */

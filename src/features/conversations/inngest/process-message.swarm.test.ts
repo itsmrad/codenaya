@@ -231,6 +231,21 @@ describe("processMessage swarm mode", () => {
     expect(String(mutationArgs("system:updateMessageContent").at(-1)?.content)).toContain(BUILD_NOT_BUILT_NOTE);
   });
 
+  it("hands the lead's design direction to every worker, and still runs a call recorded without one", async () => {
+    const plan = { ...PLAN, design: "Ledger: petrol on white. Ban: no purple." };
+    const outcome = await swarm([
+      { data: toolCall("delegateTasks", plan) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ], [DONE, NAV_DONE]);
+    expect(outcome.invocations).toHaveLength(2);
+    for (const { payload } of outcome.invocations) expect(payload).toMatchObject({ data: { design: plan.design } });
+
+    const old = await swarm([
+      { data: toolCall("delegateTasks", PLAN) }, { data: toolCall("checkBuild") }, { data: text("Built it.") },
+    ], [DONE, NAV_DONE]);
+    expect(old.invocations).toHaveLength(2);
+    for (const { payload } of old.invocations) expect((payload as { data: object }).data).not.toHaveProperty("design");
+  });
+
   it("runs a sub-orchestrator on Sonnet beside a worker, with room for its own workers", async () => {
     mocks.query.mockImplementation(withEnvPlatform(async (ref) => QUERIES[getFunctionName(ref)]?.(), () => ({
       models: ["x-ai/grok-4.7", "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5"].map((id) => ({
