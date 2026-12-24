@@ -120,8 +120,13 @@
   letter-spacing: -0.01em;
   text-wrap: pretty;
 }
-/* A saved prompt can only be read in the browser: our own line stays out of its way until then. */
-.auth-words [data-server][data-pending] {
+/* Something is saved: our own line gives way to it before the first paint (pending-start-note.tsx).
+   A template's title is only known once the app's code runs; its place stays empty until then. */
+.auth-words [data-pending] [data-own] {
+  display: none;
+}
+.auth-words [data-pending]:has([data-early]:empty) [data-own] {
+  display: block;
   visibility: hidden;
 }
 
@@ -349,7 +354,7 @@
     padding: 26px 22px calc(var(--foot) + 22px);
   }
   .auth-words {
-    padding: 0 34px 46px 6px; /* clear of the moon and the ridge */
+    padding: 0 34px 40px 6px; /* clear of the moon and the ridge */
   }
   .auth-words h1 {
     --size: min(9.4vw, 38px);

@@ -94,6 +94,17 @@ test.describe("landing hero prompt", () => {
     await expect(page.getByText("It starts building right after you sign up")).toBeVisible();
   });
 
+  test("the auth pages show the pending prompt before the app's code arrives", async ({ page }) => {
+    const prompt = 'A <b>recipe</b> app';
+    await page.addInitScript(
+      ([key, value]) => localStorage.setItem(key, JSON.stringify({ value, savedAt: Date.now() })),
+      [PENDING_PROMPT_KEY, prompt],
+    );
+    await page.route("**/_next/static/chunks/**/*.js*", (route) => route.abort());
+    await page.goto("/sign-up");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(prompt);
+  });
+
   test("the auth pages show our own line without a pending prompt", async ({ page }) => {
     await page.goto("/sign-in");
     await page.evaluate((key) => localStorage.removeItem(key), PENDING_PROMPT_KEY);
