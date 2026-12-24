@@ -45,8 +45,9 @@ import {
   validateBot,
 } from "../limits";
 import { validateSchedule } from "../schedule";
+import type { BotTemplate } from "../templates";
 import { focusHeading, markOf } from "./bot-look";
-import { CheckList, HandoffPicks, ProjectPicks } from "./bot-picks";
+import { CheckList, HandoffPicks, ProjectPicks, TemplatePicks } from "./bot-picks";
 import type { BotView } from "./bot-row";
 import { ScheduleFields } from "./bot-schedule";
 
@@ -185,6 +186,10 @@ export const BotEditorForm = ({
   const [saved, setSaved] = useState(initial);
   const [projectId, setProjectId] = useState(bot?.projectId ?? (projects.length === 1 ? projects[0]._id : undefined));
   const [error, setError] = useState<string | null>(null);
+  const [template, setTemplate] = useState<BotTemplate>();
+  // What picks wrote, so that the next one can tell it from the owner's own choices.
+  const [pickedSchedule, setPickedSchedule] = useState(initialSchedule);
+  const [pickedTools, setPickedTools] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const goneModel = useGoneModel(form.model);
   const others = bots.filter((other) => other.projectId === projectId && other._id !== botId);
@@ -216,6 +221,36 @@ export const BotEditorForm = ({
   const patchSchedule = (next: ScheduleForm) => {
     setSchedule(next);
     report(form, next);
+  };
+  // A ready-made bot never replaces what the owner wrote or scheduled.
+  const ownText =
+    (form.name !== "" && form.name !== template?.name) ||
+    (form.instructions !== "" && form.instructions !== template?.instructions);
+  const pickTemplate = (picked: BotTemplate) => {
+    // Tools ticked for the last pick go, unless this one needs them too.
+    const dropped = pickedTools.filter((name) => !picked.toolNames.includes(name));
+    const toolNames = form.toolNames.filter((name) => !dropped.includes(name));
+    const nextForm = { ...form, name: picked.name, instructions: picked.instructions, toolNames };
+    const ownSchedule = Object.entries(schedule).some(
+      ([key, value]) => value !== pickedSchedule[key as keyof ScheduleForm],
+    );
+    const nextSchedule = ownSchedule
+      ? schedule
+      : { ...schedule, ...picked.schedule, weekday: picked.schedule.weekday ?? schedule.weekday, on: true };
+    setTemplate(picked);
+    setPickedTools(pickedTools.filter((name) => !dropped.includes(name)));
+    setForm(nextForm);
+    if (!ownSchedule) {
+      setSchedule(nextSchedule);
+      setPickedSchedule(nextSchedule);
+    }
+    report(nextForm, nextSchedule);
+  };
+  const toolsTicked = template?.toolNames.every((name) => form.toolNames.includes(name));
+  const tickTools = (names: string[]) => {
+    const added = names.filter((name) => !form.toolNames.includes(name));
+    setPickedTools([...pickedTools, ...added]);
+    patch({ toolNames: [...form.toolNames, ...added] });
   };
 
   const submit = async (event: React.FormEvent) => {
@@ -285,6 +320,8 @@ export const BotEditorForm = ({
         </Field>
       )}
 
+      {!botId && <TemplatePicks picked={template} disabled={ownText} onPick={pickTemplate} />}
+
       <FieldSet className="gap-0">
         <FieldLegend variant="label">Mark</FieldLegend>
         <RadioGroup value={form.mark} onValueChange={(mark) => patch({ mark })} className="flex flex-wrap gap-2">
@@ -352,6 +389,24 @@ export const BotEditorForm = ({
       <FieldSet className="gap-2">
         <FieldLegend variant="label" className="mb-0">Allowed tools</FieldLegend>
         <FieldDescription>Nothing is ticked for you. The bot can do only what you tick.</FieldDescription>
+        {template && !botId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-well px-3 py-2">
+            <p className="min-w-0 flex-1 basis-52 text-sm">
+              {template.name} needs: {template.toolNames.map((name) => TOOL_LABELS[name]).join(", ")}.
+            </p>
+            {/* Stays once used, so keyboard focus isn't lost. */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-disabled={toolsTicked}
+              className="aria-disabled:opacity-50"
+              onClick={() => tickTools(template.toolNames)}
+            >
+              {toolsTicked ? "Ticked" : "Tick these"}
+            </Button>
+          </div>
+        )}
         <CheckList
           heading="Read the project"
           options={toolOptions(READ_TOOLS)}
@@ -410,6 +465,8 @@ export const BotEditorForm = ({
       </Field>
 
       <ScheduleFields
+        // A pick changes the schedule from outside: start the preview's clock again.
+        key={template?.name}
         value={schedule}
         onChange={patchSchedule}
         botEnabled={form.enabled}
