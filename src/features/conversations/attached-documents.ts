@@ -2,7 +2,7 @@ import { detectCredential } from "@/features/integrations/credential-guard";
 import { splitSlashSkills } from "@/features/skills/parse-slash";
 
 import { isSecretPath } from "../../../convex/secretFiles";
-import { UNTRUSTED } from "./attached-file";
+import { UNTRUSTED, announcedFile } from "./attached-file";
 import type { ChatContext } from "./store/chat-drafts";
 
 /**
