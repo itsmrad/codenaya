@@ -32,7 +32,7 @@ const chat = vi.hoisted(() => {
   });
   return {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
-    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[],
+    conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
     renders: 0,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
@@ -53,7 +53,7 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage: Message };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: () => chat.conversations[0],
+  useConversation: () => chat.conversations?.[0],
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => {
@@ -354,6 +354,44 @@ describe("sending", () => {
     await settle();
     expect(post).toHaveBeenCalledTimes(1);
     expect((await sentBody()).message).toBe("Add a footer");
+  });
+
+  it("does not send or create a conversation while the conversation list is still loading", async () => {
+    chat.conversations = undefined;
+    chat.create.mockClear();
+    await render();
+    await type("make it blue");
+    expect(button("Send")!.disabled).toBe(true);
+    await pressEnter();
+    await act(async () => button("Send")!.click());
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(chat.create).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("make it blue");
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    chat.messages = [...history, { ...history[1], _id: "run", content: "", status: "processing" }];
+    await render();
+    expect(textarea().value).toBe("make it blue");
+    await pressEnter();
+    await settle();
+    expect(post).not.toHaveBeenCalled();
+    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "make it blue", afterMessageId: "run" });
+  });
+
+  it("sends when the conversation list has loaded empty", async () => {
+    chat.conversations = [];
+    chat.messagesReady = false;
+    await render();
+    post.mockImplementation(async () => json({ error: "no" }, { status: 500 }));
+    chat.create.mockImplementationOnce(async () => {
+      chat.conversations = [{ _id: "c1", title: "Chat" }];
+      return "c1";
+    });
+    await type("first message");
+    expect(button("Send")!.disabled).toBe(false);
+    await pressEnter();
+    await settle();
+    expect((await sentBody()).conversationId).toBe("c1");
   });
 
   it("sends when there is no conversation yet, so the skipped messages query does not lock the box", async () => {

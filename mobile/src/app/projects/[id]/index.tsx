@@ -163,13 +163,14 @@ export default function ProjectChat() {
 
   // However quiet it is, until the server says it ended: a send would cancel it.
   const running = Boolean(messages?.some((message) => message.status === "processing"));
-  // Existing conversation still loading: do not send, and do not show Stop for a run that may not exist.
-  // No conversation skips the query (`messages` stays undefined); sending there still works.
-  const waitingForMessages = Boolean(conversationId) && messages === undefined;
+  // List still loading, or this conversation's messages not in yet: do not send, and do not show Stop.
+  // An empty loaded list (`[]`) has nothing to wait for; sending there still works.
+  const waitingForMessages =
+    conversations === undefined || (Boolean(conversationId) && messages === undefined);
 
   /** Sends to the active conversation, creating one first if there is none. */
   const sendMessage = async (text: string, images?: string[], mode?: MessageMode) => {
-    if (waitingForMessages) return "Wait until this conversation has loaded.";
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     const targetId = conversationId ?? (await createConversation({ projectId, title: NEW_CONVERSATION_TITLE }));
     setSelectedId(targetId);
     const { ok, data } = await postApi(
@@ -181,7 +182,7 @@ export default function ProjectChat() {
   };
 
   const send = async (text: string, images: ImagePickerAsset[]) => {
-    if (waitingForMessages) return "Wait until this conversation has loaded.";
+    if (waitingForMessages) return "Wait until the chat has loaded.";
     setPending({ text, imageUrls: images.map((image) => image.uri) });
     try {
       const uploaded = images.length ? await uploadImages(images) : { ids: [] };

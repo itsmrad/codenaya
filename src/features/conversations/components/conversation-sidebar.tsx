@@ -194,10 +194,12 @@ export const ConversationSidebar = ({
   const followUp = useFollowUp(draftKey);
   const unconfirmed = useUnconfirmed(draftKey);
   const conversationMessages = useMessages(activeConversationId);
-  // Existing conversation, query not in yet: a send would cancel a live run.
-  // Skipped (no conversation) stays undefined forever, so sending must still work.
-  // A failed query throws in useQuery rather than staying undefined.
-  const waitingForMessages = Boolean(activeConversationId) && conversationMessages === undefined;
+  // List still loading, or an existing conversation's messages not in yet: a send
+  // would open a new conversation or cancel a live run. An empty loaded list (`[]`)
+  // has nothing to wait for. A failed query throws rather than staying undefined.
+  const waitingForMessages =
+    conversations === undefined ||
+    (Boolean(activeConversationId) && conversationMessages === undefined);
   // For a send in flight, whose closure still holds the messages from when it began.
   const latestMessages = useRef(conversationMessages);
   useEffect(() => {
