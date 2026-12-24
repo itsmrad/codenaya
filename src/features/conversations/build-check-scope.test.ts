@@ -10,9 +10,17 @@ describe("buildCheckScope", () => {
       builtScope({ installs: true, types: true, opened: "browser", hasEnvVars: false }),
       builtScope({ installs: false, types: false, opened: "answer", hasEnvVars: true }),
       builtScope({ installs: true, types: true, opened: null, hasEnvVars: false }),
+      builtScope({ installs: true, types: true, opened: "browser", hasEnvVars: false, tried: { worked: 2, total: 3 } }),
     ]) {
       expect(buildCheckScope(`${BUILD_VERIFIED}\n${scopeLines(scope)}\nNote: more`)).toEqual(scope);
     }
+  });
+
+  it("claims clicks only for steps that worked", () => {
+    const scope = (worked: number) => builtScope({ installs: true, types: true, opened: "browser", hasEnvVars: false, tried: { worked, total: 3 } });
+    expect(scope(3).checked).toContain("3 of 3 steps tried in the app worked");
+    expect(scope(3).notChecked).toEqual(["other forms and clicks", "other pages"]);
+    expect(scope(0).notChecked).toEqual(["forms and clicks", "other pages"]);
   });
 
   it("claims nothing for a check that did not finish", () => {
