@@ -254,9 +254,9 @@ test("picker OLD", async ({ app }) => {
   await page.keyboard.press("Tab");
   await expect(dialog.locator("input[type=file]")).toBeFocused();
   await app.look("publish-upload-focus");
-  const chooser = page.waitForEvent("filechooser", { timeout: 15_000 });
   await page.evaluate(() => document.addEventListener("click", (event) => console.info("CLICKED", (event.target as Element).tagName), true));
   page.on("console", (message) => { if (message.text().startsWith("CLICKED")) console.log(test.info().title, message.text()); });
+  const chooser = page.waitForEvent("filechooser", { timeout: 15_000 });
   await page.keyboard.press("Space");
   await (await chooser).setFiles(path.join(__dirname, "../public/og.png"));
   await expect(dialog.getByText("Uploaded")).toBeVisible();
