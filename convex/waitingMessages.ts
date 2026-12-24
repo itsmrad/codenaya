@@ -3,8 +3,8 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 /**
- * What starts by itself after a run (ADR 0020), for the queue and for the bot
- * runs it waits for. Apart from `messageQueue.ts`, which loads `botRuns.ts`:
+ * What starts by itself after a run or an import (ADR 0020), for the queue and
+ * for the bot runs it waits for. Apart from `messageQueue.ts`, which loads `botRuns.ts`:
  * `botRunEnd.ts` has to load before that.
  */
 
@@ -28,7 +28,7 @@ export const waitingInProject = (ctx: QueryCtx, projectId: Id<"projects">) =>
     .take(MAX_QUEUED_PER_PROJECT);
 
 /**
- * Whether the run that just ended has a message to start. If nothing starts
+ * Whether the run or import that just ended has a message to start. If nothing starts
  * it (the agent service is down), the queue pauses instead of waiting unseen.
  */
 export async function queueGoesOn(ctx: MutationCtx, projectId: Id<"projects">) {

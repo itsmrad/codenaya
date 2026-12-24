@@ -45,6 +45,7 @@ const chat = vi.hoisted(() => {
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
     queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
     projectRunning: false, byBot: false,
+    project: undefined as { name: string; importStatus?: string; _creationTime: number } | undefined,
     swarmEnabled: false,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
@@ -68,7 +69,10 @@ vi.mock("./chat-message", () => {
   return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
-  useConversation: (id: string | null) => (chat.botChat && id === chat.botChat._id ? chat.botChat : chat.conversations?.[0]),
+  // As the query answers: undefined while it loads, null for a chat that is gone.
+  useConversation: (id: string | null) =>
+    chat.botChat && id === chat.botChat._id ? chat.botChat
+      : id && chat.conversations ? (chat.conversations.find(({ _id }) => _id === id) ?? null) : undefined,
   useConversations: () => chat.conversations,
   useCreateConversation: () => chat.create,
   useMessages: (id: string | null) => {
@@ -78,6 +82,10 @@ vi.mock("../hooks/use-conversations", () => ({
   useActiveRun: chat.activeRun,
   useLiveReply: (message: unknown) => message,
   useRunState: () => ({ isRunning: chat.projectRunning, byBot: chat.byBot, firstBuild: false }),
+}));
+vi.mock("@/features/projects/hooks/use-projects", async (original) => ({
+  ...(await original<typeof import("@/features/projects/hooks/use-projects")>()),
+  useProject: () => chat.project,
 }));
 vi.mock("../hooks/use-message-queue", async (original) => ({
   ...(await original<typeof import("../hooks/use-message-queue")>()),
@@ -169,6 +177,7 @@ beforeEach(async () => {
   chat.messagesFailed = false;
   chat.queue = [];
   chat.projectRunning = chat.byBot = false;
+  chat.project = undefined;
   chat.swarmEnabled = false;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
@@ -1120,6 +1129,31 @@ it("stays in the chosen chat when the window's width mounts the panel elsewhere"
   expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
 });
 
+it("comes back to the chosen chat after a reload, and to the newest when that one is gone", async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+  });
+  chat.conversations = [{ _id: "c1", title: "Chat" }, { _id: "c2", title: "Older" }];
+  await render();
+  await openConversation("Older");
+  const reload = async () => {
+    await act(async () => root.render(null));
+    useChatStore.setState({ selectedConversations: {} });
+    await render();
+  };
+  await reload();
+  await type("for the older chat");
+  expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+
+  chat.conversations = [{ _id: "c1", title: "Chat" }];
+  await reload();
+  await type("for the newest chat");
+  expect(readChatDraft(DRAFT).text).toBe("for the newest chat");
+});
+
 it("does not draw the messages again when a file is opened", async () => {
   const before = chat.renders;
   await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));
@@ -1234,6 +1268,82 @@ describe("the waiting messages", () => {
     await act(async () => root.render(null));
     expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
     expect(readChatDraft(DRAFT).text).toBe("");
+  });
+});
+
+describe("while the project is being imported", () => {
+  const status = () => host.querySelector("[aria-label='Waiting messages'] [role=status]")?.textContent;
+  beforeEach(async () => {
+    chat.project = { name: "hello", importStatus: "importing", _creationTime: Date.now() };
+    chat.conversations = [];
+    chat.messages = [];
+    await render();
+  });
+
+  it("says a message can be written already, and offers no run controls", async () => {
+    expect(status()).toBe("Importing your project. What you send now starts when it is done.");
+    await type("Add a footer");
+    expect(button("Queue message")!.disabled).toBe(false);
+    expect(button("Send")).toBeNull();
+    expect(button("Stop")).toBeNull();
+    expect(button("When to send during a run")).toBeNull();
+  });
+
+  it("shows a sent message as waiting at once, not in the chat", async () => {
+    let answer!: (response: Response) => void;
+    post.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    chat.create.mockImplementationOnce(async () => "c1");
+    chat.renders = 0;
+    await type("Add a footer");
+    await pressEnter();
+    await settle();
+    expect(status()).toBe("1 queued. Starts when the import is done.");
+    expect(host.querySelector("[aria-label='Waiting messages'] li")!.textContent).toBe("Add a footer");
+    expect(chat.renders).toBe(0);
+    const body = await sentBody();
+    expect(body).toMatchObject({ conversationId: "c1", message: "Add a footer" });
+    expect(body).not.toHaveProperty("delivery");
+
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    chat.queue = [waits("q1", "Add a footer")];
+    await act(async () => answer(json({ success: true, queued: true })));
+    await settle();
+    expect(status()).toBe("1 queued. Starts when the import is done.");
+    // The chat is still empty, so its first page stays.
+    expect(host.querySelector("h2")!.textContent).toBe("Continue building hello");
+  });
+
+  it("says why a waiting message paused when the import fails, and sends it on a click", async () => {
+    chat.project = { name: "hello", importStatus: "failed", _creationTime: Date.now() };
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    chat.queue = [waits("q1", "Add a footer", "The import failed.")];
+    await render();
+    expect(status()).toBe("Queue paused. The import failed.");
+    expect(button("Send")).toBeTruthy();
+    await act(async () => byText("Send now")[0].click());
+    await settle();
+    expect(await sentBody()).toEqual({ queuedId: "q1" });
+  });
+
+  it("names the import first, then the bot that still works", async () => {
+    chat.projectRunning = chat.byBot = true;
+    await render();
+    expect(status()).toBe("Importing your project. What you send now starts when it is done.");
+    expect(byText("Stop bot")).toHaveLength(0);
+
+    chat.project = { name: "hello", importStatus: "completed", _creationTime: Date.now() };
+    chat.conversations = [{ _id: "c1", title: "Chat" }];
+    chat.queue = [waits("q1", "Add a footer")];
+    await render();
+    expect(status()).toBe("1 queued. Waiting for a bot to finish.");
+    expect(byText("Stop bot")).toHaveLength(1);
+  });
+
+  it("is gone when the import is done and nothing waits", async () => {
+    chat.project = { name: "hello", importStatus: "completed", _creationTime: Date.now() };
+    await render();
+    expect(status()).toBeUndefined();
+    expect(button("Send")).toBeTruthy();
   });
 });
 
