@@ -214,8 +214,8 @@ describe("GitHub sync state (#343)", () => {
 describe("fixing failed checks by itself", () => {
   beforeEach(() => vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", INTERNAL_KEY));
   afterEach(() => vi.unstubAllEnvs());
-  const setting = (t: T, projectId: Id<"projects">) =>
-    t.run(async (ctx) => (await ctx.db.get("projects", projectId))?.fixFailedChecks);
+  const setting = async (t: T, projectId: Id<"projects">) =>
+    (await t.run((ctx) => ctx.db.get("projects", projectId)))?.fixFailedChecks;
 
   test("is off until the owner turns it on, and nobody else can", async () => {
     const { t, alice, bob } = setup();

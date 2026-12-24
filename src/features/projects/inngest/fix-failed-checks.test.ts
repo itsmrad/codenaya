@@ -53,7 +53,7 @@ const seed = () =>
       name: "App", ownerId: "owner", updatedAt: 1, fixFailedChecks: { tries: 2 },
       githubSync: {
         repo: "acme/app", branch: "main", lastSyncedSha: "s0", lastSyncedAt: 1,
-        pullRequest: { number: 7, url: "https://github.com/acme/app/pull/7", branch: "codenaya-pr-x", headSha: SHA, headAt: Date.now() - 1000 },
+        pullRequest: { number: 7, url: "https://github.com/acme/app/pull/7", branch: "codenaya-pr-x", headSha: SHA, headAt: Date.now() - 1000, baseMoved: false },
       },
     });
     const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
