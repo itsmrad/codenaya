@@ -26,6 +26,27 @@ export const DISPATCH_FAILED_MESSAGE =
 /** Ends every key-failure reply, so history can leave those turns out. */
 export const KEY_FAILURE_SUFFIX = "Your request was not sent to Codenaya's models.";
 
+/**
+ * A run whose message has images, when the catalog changed after the send:
+ * the model picked for it was removed or hidden (so another one would run) or
+ * lost vision. The run never sends the images (#322).
+ */
+export const RUN_IMAGES_REFUSED_MESSAGE =
+  "The model picked for this chat can't take images anymore. Pick a model that can read images and send again. " +
+  KEY_FAILURE_SUFFIX;
+
+/** Added to the reply of a run that used up its owner's credits. */
+export const OUT_OF_CREDITS_REPLY = "This run stopped because you ran out of credits. Add your own key in Settings → AI providers, or wait for your credits to reset.";
+
+// Added to the reply of a run whose changes did not end on a verified build.
+export const BUILD_FAILED_NOTE =
+  "**Build check:** The build still has errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix the build errors to try again.";
+export const BUILD_UNVERIFIED_NOTE =
+  "**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.";
+// Another check would not build it either (no build sandbox, or a framework checkBuild does not build).
+export const BUILD_NOT_BUILT_NOTE =
+  "**Build check:** Static checks passed, but the app could not be built here, so it has not been verified. Check the preview before relying on it.";
+
 /** Ends the reply of a run that was refused, whatever the reason before it says. */
 export const RUN_REFUSED_SUFFIX = "The run ended before it finished.";
 

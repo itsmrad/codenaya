@@ -316,14 +316,99 @@ describe("ownership (#354)", () => {
     ).rejects.toMatchObject(forbidden);
   });
 
-  test("a deleted conversation is NOT_FOUND", async () => {
+  test("a deleted conversation reads as null or empty, so another tab that shows it goes on", async () => {
     const { t, alice } = setup();
     const { conversationId } = await seedProject(t);
     await t.run((ctx) => ctx.db.delete("conversations", conversationId));
 
-    await expect(
-      alice.query(api.conversations.getMessages, { conversationId }),
-    ).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
+    expect(await alice.query(api.conversations.getById, { id: conversationId })).toBeNull();
+    expect(await alice.query(api.conversations.getMessages, { conversationId })).toEqual([]);
+    expect(await alice.query(api.messageQueue.list, { conversationId })).toEqual([]);
+    await expect(t.query(api.conversations.getById, { id: conversationId })).rejects.toMatchObject({ data: { code: "UNAUTHENTICATED" } });
+  });
+});
+
+describe("tidying chats", () => {
+  const setupChats = async () => {
+    const { t, alice, bob } = setup();
+    const { projectId, conversationId: older } = await seedProject(t);
+    const { newer, botChat } = await t.run(async (ctx) => {
+      const newer = await ctx.db.insert("conversations", { projectId, title: "Newer", updatedAt: 1 });
+      const botId = await ctx.db.insert("bots", {
+        projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy", model: { modelId: "auto" }, toolNames: [],
+        skillKeys: [], connectionIds: [], creditsPerRun: 1, creditsPerDay: 1, enabled: true, consecutiveFailures: 0, updatedAt: 1,
+      });
+      return { newer, botChat: await ctx.db.insert("conversations", { projectId, title: "Bot", updatedAt: 1, botId, archivedAt: 1 }) };
+    });
+    const get = (id: Id<"conversations">) => t.run((ctx) => ctx.db.get("conversations", id));
+    const listed = async () => (await alice.query(api.conversations.getByProject, { projectId })).map(({ _id }) => _id);
+    const archived = async () => (await alice.query(api.conversations.listArchived, { projectId })).map(({ _id }) => _id);
+    return { t, alice, bob, projectId, older, newer, botChat, get, listed, archived };
+  };
+
+  test("rename trims the name, and refuses none or a long one", async () => {
+    const { alice, older, get } = await setupChats();
+    const before = (await get(older))!;
+    const rename = (title: string) => alice.mutation(api.conversations.rename, { id: older, title });
+    await rename("  Header colour ");
+    expect(await get(older)).toEqual({ ...before, title: "Header colour" });
+    for (const title of ["  ", "x".repeat(101)]) {
+      await expect(rename(title)).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    }
+    await rename("x".repeat(100));
+  });
+
+  test("a pin is only a mark: the newest chat stays first, because it opens by default", async () => {
+    const { alice, older, newer, get, listed } = await setupChats();
+    await alice.mutation(api.conversations.setPinned, { id: older, pinned: true });
+    expect((await get(older))?.pinnedAt).toBeTypeOf("number");
+    expect(await listed()).toEqual([newer, older]);
+    await alice.mutation(api.conversations.setPinned, { id: older, pinned: false });
+    expect(await get(older)).not.toHaveProperty("pinnedAt");
+  });
+
+  test("an archived chat is listed apart, the last one first, still opens, and comes back", async () => {
+    vi.useFakeTimers();
+    const { alice, older, newer, listed, archived } = await setupChats();
+    const set = (id: Id<"conversations">, value: boolean) => alice.mutation(api.conversations.setArchived, { id, archived: value });
+    await set(newer, true);
+    vi.advanceTimersByTime(1000);
+    await set(older, true);
+    expect(await listed()).toEqual([]);
+    // Without the bot's chat.
+    expect(await archived()).toEqual([older, newer]);
+    expect(await alice.query(api.conversations.getById, { id: newer })).toMatchObject({ _id: newer });
+    await set(newer, false);
+    expect(await listed()).toEqual([newer]);
+    expect(await archived()).toEqual([older]);
+    vi.useRealTimers();
+  });
+
+  test("a running chat is not archived, but can be renamed, pinned and taken back", async () => {
+    const { t, alice, projectId, older, newer, listed } = await setupChats();
+    await t.run((ctx) => ctx.db.insert("messages", { conversationId: older, projectId, role: "assistant", content: "", status: "processing" }));
+    await expect(alice.mutation(api.conversations.setArchived, { id: older, archived: true })).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+    await alice.mutation(api.conversations.setArchived, { id: newer, archived: true });
+    await alice.mutation(api.conversations.setArchived, { id: older, archived: false });
+    await alice.mutation(api.conversations.rename, { id: older, title: "Going" });
+    await alice.mutation(api.conversations.setPinned, { id: older, pinned: true });
+    expect(await listed()).toEqual([older]);
+  });
+
+  test("another user, a bot's chat and a deleted chat are refused", async () => {
+    const { t, alice, bob, projectId, older, botChat, get } = await setupChats();
+    const calls = (as: typeof alice, id: Id<"conversations">) => [
+      () => as.mutation(api.conversations.rename, { id, title: "Mine now" }),
+      () => as.mutation(api.conversations.setPinned, { id, pinned: true }),
+      () => as.mutation(api.conversations.setArchived, { id, archived: true }),
+    ];
+    const [mine, bots] = [await get(older), await get(botChat)];
+    for (const call of calls(bob, older)) await expect(call()).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    for (const call of calls(alice, botChat)) await expect(call()).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    await expect(bob.query(api.conversations.listArchived, { projectId })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect([await get(older), await get(botChat)]).toEqual([mine, bots]);
+    await t.run((ctx) => ctx.db.delete("conversations", older));
+    for (const call of calls(alice, older)) await expect(call()).rejects.toMatchObject({ data: { code: "NOT_FOUND" } });
   });
 });
 
