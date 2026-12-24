@@ -56,7 +56,7 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
   };
 
   /** A stuck run's retry (#306). */
-  const stuckRetry = (message: ChatMessage) => {
+  const stuckRetry = (message: ChatMessage, forgotten: boolean) => {
     const next = stuckStepUp(message.runModel, modelKeys, platform);
     if (!next) return undefined;
     const { choice, ...tier } = next;
@@ -64,7 +64,7 @@ export const useResend = ({ messages, agentModel, resendPrompt, onModelChange }:
       ...tier,
       onRetry: () => {
         onModelChange(choice);
-        void resend(message, choice);
+        void resend(message, choice, forgotten);
       },
     };
   };
