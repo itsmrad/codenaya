@@ -159,6 +159,15 @@ describe("a run's alert", () => {
     expect((await scheduled(t)).map(({ args }) => args[0])).toMatchObject([{ userId: ALICE, projectId, kind }]);
   });
 
+  test("is not scheduled for an answer beside a run", async () => {
+    const t = setup();
+    const { messageId } = await seedRun(t);
+    await t.run((ctx) => ctx.db.patch("messages", messageId, { aside: true, mode: "plan" }));
+    await as(t, ALICE).mutation(api.pushSubscriptions.save, device());
+    await end(t, messageId);
+    expect(await scheduled(t)).toEqual([]);
+  });
+
   test("is not scheduled for a cancelled run", async () => {
     const t = setup();
     const { messageId } = await seedRun(t);

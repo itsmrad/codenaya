@@ -662,6 +662,7 @@ describe("asking beside the run (ADR 0023)", () => {
     ["a failure", (id: Id<"messages">) => end(id, { outcome: "error" })],
     ["going in circles", (id: Id<"messages">) => end(id, { stuck: { reason: "repeated-error" } })],
     ["no credits left", (id: Id<"messages">) => end(id, { stoppedByLimit: true })],
+    ["its step limit", (id: Id<"messages">) => end(id, { ending: "step_limit" })],
     ["a stop", stop],
     ["a stop just after the end", async (id: Id<"messages">) => { await end(id); await stop(id); }],
   ])("its ending by %s leaves the run and the queue alone", async (_name, finish) => {
