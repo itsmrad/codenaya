@@ -16,7 +16,7 @@ export const nightLime: DesignKit = {
   rules: [
     "Page: top bar, no sidebar, max-w-[1360px] px-6 md:px-11. The h1 is 56-84px, leading-[0.95], tracking-[-0.05em], and holds the live number in a sentence.",
     "Under it one picture of the whole day at full width, straight on the ground, 260-300px high. The accent marks now and nothing else on the page except the main button.",
-    "Below: two columns, 1.5 to 1, gap-14, as rows with hairlines on the ground. At most one coloured field (coral) for the single thing that is wrong.",
+    "Below: two columns, grid-cols-1 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)], gap-14, as rows with hairlines on the ground. At most one coloured field (coral) for the single thing that is wrong.",
     "Vary: redraw the picture from the subject (plates on a barbell, a sound wave, a lap track, a rack of servers) and keep its logic: past solid, now in the accent, later quiet.",
   ],
   sample: { about: "sessions at a gym", topic: /\b(?:gym|fitness|training|class)/i, names: ["Left today", "Add a session"] },
@@ -31,12 +31,12 @@ export function DayPicture({ hours, now }: { hours: { label: string; value: numb
           <div key={label} style={{ height: Math.max(16, (value / top) * 100) + "%" }}
             className={cn("relative grid min-w-0 flex-1 place-items-center rounded-xl text-sm font-bold tabular-nums md:text-base",
               index === now ? "bg-field-1 text-field-foreground" : index < now ? "bg-foreground text-background" : "bg-secondary text-foreground")}>
-            {value}
+            <span className={index === now ? "" : "max-md:sr-only"}>{value}</span>
           </div>
         ))}
       </div>
       <figcaption className="mt-3 flex gap-1 px-[4%] text-center text-sm text-muted-foreground md:gap-1.5">
-        {hours.map(({ label }, index) => <span key={label} className={cn("min-w-0 flex-1", index === now ? "font-bold text-foreground" : index % 2 ? "max-md:invisible" : "")}>{index === now ? "Now" : label}</span>)}
+        {hours.map(({ label }, index) => <span key={label} className={cn("min-w-0 flex-1", index === now ? "font-bold text-foreground" : index % 3 || Math.abs(index - now) < 2 ? "max-md:invisible" : "")}>{index === now ? "Now" : label}</span>)}
       </figcaption>
     </figure>
   );
@@ -46,7 +46,7 @@ export function DayPicture({ hours, now }: { hours: { label: string; value: numb
 export function SessionList({ items, onBook, onAdd }: { items: { id: string; time: string; name: string; who: string; left: number }[]; onBook: (id: string) => void; onAdd: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
-    <section>
+    <section className="min-w-0">
       <h2 className="text-[28px] font-bold tracking-tight">Left today</h2>
       <ul className="divide-y divide-border">
         {items.map(({ id, time, name, who, left }) => (

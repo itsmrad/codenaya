@@ -1,4 +1,4 @@
-import type { DesignKit } from "./kit";
+import { SITE_HEADER, type DesignKit } from "./kit";
 
 export const quietLuxury: DesignKit = {
   look: "quiet luxury: one quiet ground, very large light serif, one tall photo, thin lines, almost no colour",
@@ -19,7 +19,9 @@ export const quietLuxury: DesignKit = {
     "Vary: the side of the photo, one sentence alone on a page, and what the list opens (rooms, wines, projects).",
   ],
   sample: { about: "a small hotel", topic: /\b(?:hotel|villa|room|guest)/i, names: [] },
-  code: `// src/components/quiet-hero.tsx
+  code: `${SITE_HEADER}
+
+// src/components/quiet-hero.tsx
 export function QuietHero({ title, text, action, photo, alt }: { title: string; text: string; action: string; photo: string; alt: string }) {
   return (
     <section className="grid items-end gap-8 px-5 md:grid-cols-[5fr_7fr] md:gap-14 md:px-14">

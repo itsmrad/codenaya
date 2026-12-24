@@ -36,6 +36,18 @@ export function ThemeSwitch({ first }: { first: "light" | "dark" | "system" }) {
   return <button aria-label={dark ? "Switch to light" : "Switch to dark"} onClick={() => setDark(!dark)} className="grid size-11 place-items-center rounded-full hover:bg-secondary"><Icon className="size-5" /></button>;
 }`;
 
+/** For the sites: on a phone the name and one button stay, and nothing wraps. */
+export const SITE_HEADER = `// src/components/site-header.tsx: on phones the links stand in the footer only
+export function SiteHeader({ name, links, action }: { name: string; links: { href: string; label: string }[]; action?: { href: string; label: string } }) {
+  return (
+    <header className="mx-auto flex w-full max-w-[1360px] items-center gap-7 px-5 py-5 whitespace-nowrap md:px-11">
+      <a href="#" className="mr-auto min-w-0 text-2xl font-bold tracking-tight">{name}</a>
+      <nav aria-label="Main" className="hidden gap-7 font-medium md:flex">{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</nav>
+      {action && <a href={action.href} className="inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 font-semibold text-primary-foreground">{action.label}</a>}
+    </header>
+  );
+}`;
+
 /** Sidebar that folds to icons and stays that way; for the kits with one. */
 export const SIDEBAR = `// src/components/sidebar.tsx
 export function Sidebar({ name, items }: { name: string; items: { to: string; label: string; icon: LucideIcon }[] }) {
