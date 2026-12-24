@@ -8,8 +8,8 @@ import { userConvexClient } from "./convex-client";
 import { hasPreviewFixtureEnv } from "./preview-fixtures";
 
 /**
- * The "Needs you" list: the owner's waiting tool approvals on every signed-in
- * page. The questions are seeded, so no run or provider is needed.
+ * The "Needs you" list: the owner's waiting tool approvals, opened from the
+ * signed-in headers. The questions are seeded, so no run or provider is needed.
  */
 
 const PREFIX = "e2e-needs-you";
@@ -145,6 +145,70 @@ test.describe("needs you", () => {
     await expect(card(page, "close_issue")).toHaveCount(0);
   });
 
+  for (const width of [1440, 390]) {
+    test(`keeps every card in place in an open list at ${width}px`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width, height: 844 });
+      await open(page);
+      const { user, ask, blog, shop } = await seed(page);
+      await ask(blog, "create_issue");
+      await entry(page).click();
+      // A card's box once the open animation is over.
+      const box = async (tool: string) => {
+        await list(page).evaluate((element) => Promise.all(element.getAnimations().map((a) => a.finished)));
+        return card(page, tool).boundingBox();
+      };
+      const first = await box("create_issue");
+      await expect(list(page)).toHaveAttribute("data-side", "bottom");
+
+      // A new question goes below, under the pointer of nobody.
+      await ask(shop, "delete_branch", 8_000);
+      await expect(card(page, "delete_branch")).toBeVisible();
+      expect(await box("create_issue")).toEqual(first);
+      const second = await box("delete_branch");
+
+      // Closing the card above swaps a long note for a short one. Nothing below moves.
+      const [waiting] = await user.query(api.integrations.listPendingApprovals, { projectId: blog.projectId });
+      await user.mutation(api.integrations.resolveApproval, { id: waiting._id, decision: "approved" });
+      await expect(card(page, "create_issue")).toContainText("Answered");
+      expect(await box("create_issue")).toEqual(first);
+      expect(await box("delete_branch")).toEqual(second);
+
+      // A short window does not flip the list above the header.
+      await page.setViewportSize({ width, height: 320 });
+      await expect(list(page)).toHaveAttribute("data-side", "bottom");
+    });
+  }
+
+  test("never says nothing ran for a question answered elsewhere", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    const { user, ask, blog } = await seed(page);
+    await ask(blog, "create_issue", 12_000);
+    await entry(page).click();
+    await expect(card(page, "create_issue")).toBeVisible();
+    const [waiting] = await user.query(api.integrations.listPendingApprovals, { projectId: blog.projectId });
+    await user.mutation(api.integrations.resolveApproval, { id: waiting._id, decision: "approved" });
+    await expect(card(page, "create_issue")).toContainText("Answered");
+
+    await page.waitForTimeout(waiting.expiresAt - Date.now() + 2_000);
+    await expect(card(page, "create_issue")).toContainText("Answered");
+    await expect(list(page)).not.toContainText("Nothing ran");
+  });
+
+  test("reads a second question with the same words", async ({ page }) => {
+    test.setTimeout(180_000);
+    await open(page);
+    const { ask, blog } = await seed(page);
+    const spoken = page.locator("p[aria-live=polite] > span").filter({ hasText: "Needs you:" });
+    await ask(blog, "create_issue");
+    const first = await spoken.elementHandle();
+    await ask(blog, "create_issue");
+    // The same words in a new node: a live region says nothing about an unchanged one.
+    await expect.poll(() => first!.evaluate((node) => node.isConnected)).toBe(false);
+    await expect(spoken).toHaveText(await first!.evaluate((node) => node.textContent ?? ""));
+  });
+
   test("leaves a question to the project chat that shows it", async ({ page }) => {
     test.setTimeout(180_000);
     await open(page);
@@ -158,10 +222,19 @@ test.describe("needs you", () => {
     });
     await expect(entry(page)).toHaveAccessibleName("Needs you 1");
 
+    // A new question for the chat on screen never enters the open list.
+    await entry(page).click();
+    await ask(blog, "add_label");
+    await expect(page.getByRole("region", { name: "Approval required for GitHub tool add_label" })).toBeVisible();
+    await page.waitForTimeout(1_500);
+    await expect(card(page, "add_label")).toHaveCount(0);
+    await expect(entry(page)).toHaveAccessibleName("Needs you 1");
+    await page.keyboard.press("Escape");
+
     // With the chat closed, the question is nowhere else on screen.
     await page.keyboard.press("Control+k");
     await page.getByRole("option", { name: "Toggle chat panel" }).click();
-    await expect(entry(page)).toHaveAccessibleName("Needs you 2");
+    await expect(entry(page)).toHaveAccessibleName("Needs you 3");
   });
 
   test("tells a hidden tab about a new question once", async ({ page }) => {
@@ -172,7 +245,15 @@ test.describe("needs you", () => {
       state.notes = [];
       class FakeNotification {
         static permission = "granted";
-        onclick: (() => void) | null = null;
+        set onclick(click: () => void) {
+          this.click = click;
+          // The quickest possible click: before the list has had its first look.
+          if (sessionStorage.getItem("click-at-once")) queueMicrotask(click);
+        }
+        get onclick() {
+          return this.click;
+        }
+        click = () => {};
         constructor(title: string, options: NotificationOptions) {
           state.notes.push({ title, ...options });
           state.last = this as unknown as Notification;
@@ -187,7 +268,7 @@ test.describe("needs you", () => {
     const notes = () => page.evaluate(() => (window as unknown as { notes: object[] }).notes);
 
     await open(page);
-    const { ask, blog, shop } = await seed(page);
+    const { user, ask, blog, shop } = await seed(page);
     await page.evaluate(() => sessionStorage.setItem("hidden", "1"));
     const id = await ask(blog, "create_issue");
 
@@ -201,7 +282,13 @@ test.describe("needs you", () => {
     await page.reload();
     await expect(entry(page)).toHaveAccessibleName("Needs you 1", { timeout: 60_000 });
     expect(await notes()).toEqual([]);
+    // Nothing waiting, so no entry is drawn yet when the next click lands.
+    await user.mutation(api.integrations.resolveApproval, { id, decision: "denied" });
+    await expect(entry(page)).toBeHidden();
+    await page.evaluate(() => sessionStorage.setItem("click-at-once", "1"));
     await ask(shop, "delete_branch");
     await expect.poll(async () => (await notes()).length).toBe(1);
+    await expect(card(page, "delete_branch")).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/");
   });
 });

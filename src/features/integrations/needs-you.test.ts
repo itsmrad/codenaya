@@ -5,9 +5,11 @@ import { showBrowserNotification } from "@/hooks/use-build-signals";
 
 import {
   answerFromList,
+  latchElsewhere,
   needsYouItems,
   notifyNewApprovals,
   questionsToAnnounce,
+  shownInChat,
   type WaitingApproval,
 } from "./needs-you";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -25,15 +27,27 @@ const row = (id: string, overrides: Partial<WaitingApproval> = {}): WaitingAppro
   ...overrides,
 });
 
-const nothing = { held: [], outcomes: {}, inChat: new Set<string>(), now: NOW };
+const nothing = { held: [], outcomes: {}, offChat: new Set(["a", "b"]), now: NOW };
 const states = (items: ReturnType<typeof needsYouItems>) => items.map((item) => [item.row._id, item.closed]);
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("needsYouItems", () => {
-  test("leaves out a question the chat on screen already shows", () => {
-    const items = needsYouItems([row("a"), row("b")], { ...nothing, inChat: new Set(["a"]) });
+  test("lists only what was looked for in the chat and not found", () => {
+    const items = needsYouItems([row("a"), row("b"), row("new")], { ...nothing, offChat: new Set(["b"]) });
     expect(states(items)).toEqual([["b", undefined]]);
+  });
+
+  test("puts a newcomer below what an open list holds, whatever its deadline", () => {
+    const held = [row("a")];
+    const items = needsYouItems([row("b", { expiresAt: NOW + 1 }), held[0]], { ...nothing, held });
+    expect(states(items)).toEqual([["a", undefined], ["b", undefined]]);
+  });
+
+  test("never drops a held card because the chat now shows it", () => {
+    const held = [row("a"), row("b")];
+    const items = needsYouItems(held, { ...nothing, held, offChat: new Set() });
+    expect(states(items)).toEqual([["a", undefined], ["b", undefined]]);
   });
 
   test("closes a question at its deadline", () => {
@@ -58,6 +72,45 @@ describe("needsYouItems", () => {
   });
 });
 
+describe("latchElsewhere", () => {
+  test("a question answered elsewhere never turns into expired at its deadline", () => {
+    const held = [row("a")];
+    const outcomes = latchElsewhere({}, { held, rows: [], now: NOW });
+    const later = needsYouItems([], { ...nothing, held, outcomes, now: NOW + 120_000 });
+    expect(states(later)).toEqual([["a", "Answered"]]);
+    expect(later[0].note).not.toContain("Nothing ran");
+  });
+
+  test("leaves one that dropped after its deadline, and one already answered here", () => {
+    const outcomes = { b: "approved" as const };
+    const held = [row("a", { expiresAt: NOW }), row("b")];
+    expect(latchElsewhere(outcomes, { held, rows: [], now: NOW })).toBe(outcomes);
+  });
+});
+
+describe("shownInChat", () => {
+  /** A browser without checkVisibility(): the prompts are plain boxes. */
+  const page = (prompts: Record<string, { visibility: string; width: number }>) => {
+    vi.stubGlobal("document", {
+      querySelector: (selector: string) => {
+        const box = prompts[selector.split('"')[1]];
+        return box ? { ...box, getBoundingClientRect: () => box } : null;
+      },
+    });
+    vi.stubGlobal("getComputedStyle", (element: { visibility: string }) => element);
+  };
+
+  test("counts a prompt only when it is visible and has room", () => {
+    page({
+      shown: { visibility: "visible", width: 320 },
+      hiddenTab: { visibility: "hidden", width: 320 },
+      closedPanel: { visibility: "visible", width: 0 },
+    });
+    const rows = ["shown", "hiddenTab", "closedPanel", "absent"].map((id) => row(id));
+    expect([...shownInChat(rows)]).toEqual(["shown"]);
+  });
+});
+
 describe("answerFromList", () => {
   const answer = (resolve: () => Promise<"expired" | null>) =>
     answerFromList(row("a")._id, "approved", resolve);
@@ -75,12 +128,15 @@ describe("answerFromList", () => {
     ).rejects.toThrow("offline");
   });
 
-  test("an answer given elsewhere first is not reported as ours", async () => {
+  test.each([
+    ["denied", "elsewhere"],
+    ["expired", "expired"],
+  ])("a conflict with a %s question reads as %s", async (status, outcome) => {
     await expect(
       answer(async () => {
-        throw new ConvexError({ code: "CONFLICT", message: "This request was already denied" });
+        throw new ConvexError({ code: "CONFLICT", message: `This request was already ${status}`, status });
       }),
-    ).resolves.toBe("elsewhere");
+    ).resolves.toBe(outcome);
   });
 });
 
@@ -136,13 +192,22 @@ describe("questionsToAnnounce", () => {
     const heard = new Set<string>();
     const rows = [row("a"), row("chat")];
     const inChat = new Set(["chat"]);
-    expect(questionsToAnnounce(rows, { heard, inChat, now: NOW })).toBe(
+    expect(questionsToAnnounce(rows, { heard, inChat, now: NOW })?.text).toBe(
       "Needs you: Shop is waiting for your approval to run create_issue.",
     );
     // Leaving that project brings the question into the list without announcing it again.
     expect(questionsToAnnounce(rows, { heard, inChat: new Set(), now: NOW })).toBeNull();
-    expect(questionsToAnnounce([...rows, row("b"), row("c")], { heard, inChat: new Set(), now: NOW })).toBe(
+    expect(questionsToAnnounce([...rows, row("b"), row("c")], { heard, inChat: new Set(), now: NOW })?.text).toBe(
       "Needs you: 2 new questions are waiting.",
     );
+  });
+
+  test("tells two questions with the same words apart, so both are read", () => {
+    const heard = new Set<string>();
+    const ask = (rows: WaitingApproval[]) => questionsToAnnounce(rows, { heard, inChat: new Set(), now: NOW })!;
+    const first = ask([row("a")]);
+    const second = ask([row("a"), row("b")]);
+    expect(second.text).toBe(first.text);
+    expect(second.id).not.toBe(first.id);
   });
 });

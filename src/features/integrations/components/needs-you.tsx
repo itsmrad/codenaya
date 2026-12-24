@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "convex/react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
+import { useQueries } from "convex/react";
 import { format } from "date-fns";
 
 import { Glyph } from "@/components/glyph/glyph";
@@ -13,14 +15,17 @@ import { useExpiryClock } from "../hooks/use-expiry-clock";
 import { useResolveApproval } from "../hooks/use-integrations";
 import {
   answerFromList,
+  latchElsewhere,
   needsYouItems,
   notifyNewApprovals,
   providerName,
   questionsToAnnounce,
+  shownInChat,
   type ApprovalDecision,
   type Outcome,
   type WaitingApproval,
 } from "../needs-you";
+import { getNeedsYouSlots, useNeedsYouSlots } from "./needs-you-slot";
 import { api } from "../../../../convex/_generated/api";
 
 const SEEN_KEY = "codenaya:needs-you-seen";
@@ -42,17 +47,8 @@ const writeSeen = (seen: string[]) => {
   }
 };
 
-/** Which of these questions the chat on this page is showing right now. */
-const shownInChat = (rows: WaitingApproval[]) =>
-  new Set<string>(
-    rows
-      .filter((row) => {
-        const prompt = document.querySelector(`[data-approval-prompt="${row._id}"]`);
-        // A closed chat panel keeps its content, squeezed to no width.
-        return prompt?.checkVisibility({ visibilityProperty: true }) && prompt.getBoundingClientRect().width > 100;
-      })
-      .map((row) => row._id),
-  );
+const idsOutside = (rows: WaitingApproval[], shown: ReadonlySet<string>) =>
+  new Set<string>(rows.filter((row) => !shown.has(row._id)).map((row) => row._id));
 
 /** Deny leads: refusing is the safe answer. */
 const OPTIONS: { id: ApprovalDecision; label: string }[] = [
@@ -60,30 +56,44 @@ const OPTIONS: { id: ApprovalDecision; label: string }[] = [
   { id: "approved", label: "Approve this run" },
 ];
 
+// One object for good: a new one each render makes `useQueries` loop.
+const QUERIES = { waiting: { query: api.integrations.listOwnPendingApprovals, args: {} } };
+
 /** The owner's waiting questions, from any of their projects, on every signed-in page. */
 export default function NeedsYou() {
-  const rows = useQuery(api.integrations.listOwnPendingApprovals);
+  // `useQueries` returns a failure instead of throwing it: this sits above every
+  // page, so a throw here would take the whole app down.
+  const result = useQueries(QUERIES).waiting;
+  const rows = result instanceof Error ? undefined : (result as WaitingApproval[] | undefined);
   const resolve = useResolveApproval();
+  const router = useRouter();
+  const slots = useNeedsYouSlots();
   const { notifEnabled } = useBuildSignalPreferences();
-  const [open, setOpen] = useState(false);
+  const [openSlot, setOpenSlot] = useState<HTMLElement | null>(null);
   const [held, setHeld] = useState<WaitingApproval[]>([]);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
-  // Null until the page has been looked at, so a chat question never flashes here.
-  const [inChat, setInChat] = useState<Set<string> | null>(null);
-  const [announcement, setAnnouncement] = useState("");
+  // Empty until the page has been looked at, so a question the chat has already
+  // drawn never shows here. One it draws later leaves at the next tick.
+  const [offChat, setOffChat] = useState<ReadonlySet<string>>(new Set());
+  const [announcement, setAnnouncement] = useState<{ id: string; text: string } | null>(null);
   const heard = useRef(new Set<string>());
   const content = useRef<HTMLDivElement>(null);
   const now = useExpiryClock(Boolean(rows?.length));
 
-  const items = rows && inChat ? needsYouItems(rows, { held, outcomes, inChat, now }) : [];
+  // Leaving the page takes its header, and the list, with it.
+  const open = openSlot !== null && slots.includes(openSlot);
+  if (openSlot && !open) setOpenSlot(null);
+  const items = rows ? needsYouItems(rows, { held, outcomes, offChat, now }) : [];
   const waiting = items.filter((item) => !item.closed).length;
   // An open list stays to show what was closed; otherwise only a waiting question shows the entry.
   const visible = waiting > 0 || (open && items.length > 0);
-  if (open && inChat && items.length === 0) setOpen(false);
+  if (open && items.length === 0) setOpenSlot(null);
   // What an open list has shown stays in it until it closes.
   if (open && items.some(({ row }) => !held.some((kept) => kept._id === row._id))) {
     setHeld(items.map((item) => item.row));
   }
+  const latched = rows ? latchElsewhere(outcomes, { held, rows, now }) : outcomes;
+  if (latched !== outcomes) setOutcomes(latched);
   // Every way of closing lands here: Escape, a card's link, or nothing left to show.
   if (!open && held.length > 0) {
     setHeld([]);
@@ -96,7 +106,7 @@ export default function NeedsYou() {
     // After the chat has drawn a question that arrived in the same update.
     const timer = setTimeout(() => {
       const shown = shownInChat(rows);
-      setInChat(shown);
+      setOffChat(idsOutside(rows, shown));
       const message = questionsToAnnounce(rows, { heard: heard.current, inChat: shown, now: Date.now() });
       if (message) setAnnouncement(message);
     }, 300);
@@ -111,10 +121,19 @@ export default function NeedsYou() {
       now: Date.now(),
       hidden: document.visibilityState === "hidden",
       enabled: notifEnabled,
-      show: (options) => showBrowserNotification("Codenaya needs you", options, () => setOpen(true)),
+      show: (options, projectId) =>
+        showBrowserNotification("Codenaya needs you", options, () => {
+          // The header on screen; a page without one goes to the project's chat.
+          // Its parent is measured: an empty slot has no box of its own.
+          const slot = getNeedsYouSlots().find((node) => node.parentElement?.getClientRects().length);
+          if (!slot) return router.push(`/projects/${projectId}`);
+          // The click can beat the first look, and a list with nothing in it closes.
+          setOffChat(idsOutside(rows, shownInChat(rows)));
+          setOpenSlot(slot);
+        }),
     });
     if (next !== seen) writeSeen(next);
-  }, [rows, notifEnabled]);
+  }, [rows, notifEnabled, router]);
 
   // The pressed button is disabled now and dropped the focus; keep a keyboard user in the list.
   useEffect(() => {
@@ -126,50 +145,63 @@ export default function NeedsYou() {
     setOutcomes((known) => ({ ...known, [row._id]: outcome }));
   };
 
+  // A header can have a slot per layout; CSS shows one, and only that one can be opened.
+  const entry = (slot: HTMLElement) => (
+    <Popover open={openSlot === slot} onOpenChange={(next) => setOpenSlot(next ? slot : null)}>
+      <PopoverTrigger
+        data-needs-you
+        aria-label={`Needs you ${waiting}`}
+        className="flex items-center gap-1.5 font-medium whitespace-nowrap text-foreground outline-hidden transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <Glyph name="needsYou" size={16} />
+        <span data-label className="hidden">
+          Needs you
+        </span>
+        <span className="tabular-nums">{waiting}</span>
+      </PopoverTrigger>
+      {/* Below the header, so the list grows downward and new questions go under the ones shown. */}
+      <PopoverContent
+        ref={content}
+        side="bottom"
+        align="end"
+        aria-label="Needs you"
+        className="flex max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-1rem))] flex-col gap-4 overflow-y-auto p-2 motion-reduce:animate-none"
+        // Following a card's link leaves the list behind.
+        onClick={(event) => {
+          if ((event.target as Element).closest("a")) setOpenSlot(null);
+        }}
+      >
+        {items.map(({ row, closed, note }) => (
+          <div key={row._id} className="flex shrink-0 flex-col gap-1.5">
+            <NeedsYouCard
+              question={`${providerName(row.providerId)} wants to run ${row.toolName}`}
+              detail={row.argsPreview}
+              options={OPTIONS}
+              closed={closed}
+              source={{ projectName: row.projectName, href: `/projects/${row.projectId}` }}
+              onAnswer={(given) => {
+                if ("optionId" in given) return answer(row, given.optionId as ApprovalDecision);
+              }}
+            />
+            {/* Both texts share one cell, so closing a card doesn't move the ones below. */}
+            <p className="grid px-1 text-xs text-muted-foreground *:[grid-area:1/1]">
+              <span className={note ? "invisible" : undefined}>
+                {`Runs on your real ${providerName(row.providerId)} data and can't be undone here. Unanswered at ${format(row.expiresAt, "HH:mm")}, it is refused.`}
+              </span>
+              {note && <span>{note}</span>}
+            </p>
+          </div>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+
   return (
     <>
       <p aria-live="polite" className="sr-only">
-        {announcement}
+        {announcement && <span key={announcement.id}>{announcement.text}</span>}
       </p>
-      {visible && (
-        <Popover open={open} onOpenChange={setOpen}>
-          {/* Off the headers, the chat box and the tab bar: under the header on narrow screens. */}
-          <PopoverTrigger className="fixed right-3 z-51 flex h-10 items-center gap-2 rounded-full border border-border bg-popover px-3.5 text-sm font-medium whitespace-nowrap text-popover-foreground shadow-float outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-lg:top-15 lg:bottom-4">
-            <Glyph name="needsYou" size={16} />
-            Needs you
-            {waiting > 0 && <span className="tabular-nums">{waiting}</span>}
-          </PopoverTrigger>
-          <PopoverContent
-            ref={content}
-            align="end"
-            aria-label="Needs you"
-            className="flex max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-1rem))] flex-col gap-4 overflow-y-auto p-2 motion-reduce:animate-none"
-            // Following a card's link leaves the list behind.
-            onClick={(event) => {
-              if ((event.target as Element).closest("a")) setOpen(false);
-            }}
-          >
-            {items.map(({ row, closed, note }) => (
-              <div key={row._id} className="flex shrink-0 flex-col gap-1.5">
-                <NeedsYouCard
-                  question={`${providerName(row.providerId)} wants to run ${row.toolName}`}
-                  detail={row.argsPreview}
-                  options={OPTIONS}
-                  closed={closed}
-                  source={{ projectName: row.projectName, href: `/projects/${row.projectId}` }}
-                  onAnswer={(given) => {
-                    if ("optionId" in given) return answer(row, given.optionId as ApprovalDecision);
-                  }}
-                />
-                <p className="px-1 text-xs text-muted-foreground">
-                  {note ??
-                    `Runs on your real ${providerName(row.providerId)} data and can't be undone here. Unanswered at ${format(row.expiresAt, "HH:mm")}, it is refused.`}
-                </p>
-              </div>
-            ))}
-          </PopoverContent>
-        </Popover>
-      )}
+      {visible && slots.map((slot, index) => createPortal(entry(slot), slot, String(index)))}
     </>
   );
 }

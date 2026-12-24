@@ -24,35 +24,68 @@ const NOTES: Record<Outcome, string> = {
 
 export const providerName = (providerId: string) => getProvider(providerId)?.displayName ?? providerId;
 
+/** Which of these questions the chat on this page is showing right now. */
+export const shownInChat = (rows: WaitingApproval[]) =>
+  new Set<string>(
+    rows
+      .filter((row) => {
+        const prompt = document.querySelector(`[data-approval-prompt="${row._id}"]`);
+        // A closed chat panel keeps its content, squeezed to no width. Not
+        // checkVisibility(): missing or partial in browsers we still serve.
+        return (
+          prompt &&
+          getComputedStyle(prompt).visibility === "visible" &&
+          prompt.getBoundingClientRect().width > 100
+        );
+      })
+      .map((row) => row._id),
+  );
+
 /**
- * What the list shows, soonest deadline first. `held` keeps the rows of an open
- * list once the query drops them, so nothing moves under a second click.
+ * What the list shows. `held` is what an open list has shown: it keeps its order
+ * and its rows, and newcomers go below, so no card moves under the pointer.
+ * `offChat` is what was looked for in the chat and not found there.
  */
 export function needsYouItems(
   rows: WaitingApproval[],
   {
     held,
     outcomes,
-    inChat,
+    offChat,
     now,
   }: {
     held: WaitingApproval[];
     outcomes: Record<string, Outcome>;
-    inChat: ReadonlySet<string>;
+    offChat: ReadonlySet<string>;
     now: number;
   },
 ): NeedsYouItem[] {
   const live = new Set<string>(rows.map((row) => row._id));
-  const byId = new Map([...held, ...rows].map((row) => [row._id, row]));
-  return [...byId.values()]
-    .filter((row) => !inChat.has(row._id))
-    .sort((a, b) => a.expiresAt - b.expiresAt)
-    .map((row) => {
-      const outcome =
-        outcomes[row._id] ?? (row.expiresAt <= now ? "expired" : live.has(row._id) ? undefined : "elsewhere");
-      if (!outcome) return { row };
-      return { row, closed: outcome === "expired" ? "Expired" : "Answered", note: NOTES[outcome] };
-    });
+  const kept = new Set<string>(held.map((row) => row._id));
+  const added = rows
+    .filter((row) => !kept.has(row._id) && offChat.has(row._id))
+    .sort((a, b) => a.expiresAt - b.expiresAt);
+  return [...held, ...added].map((row) => {
+    const outcome =
+      outcomes[row._id] ?? (row.expiresAt <= now ? "expired" : live.has(row._id) ? undefined : "elsewhere");
+    if (!outcome) return { row };
+    return { row, closed: outcome === "expired" ? "Expired" : "Answered", note: NOTES[outcome] };
+  });
+}
+
+/**
+ * Remembers a held question that stopped waiting before its deadline, so the
+ * deadline can't later call it expired ("nothing ran") when someone approved it.
+ * Returns `outcomes` itself when there is nothing to add.
+ */
+export function latchElsewhere(
+  outcomes: Record<string, Outcome>,
+  { held, rows, now }: { held: WaitingApproval[]; rows: WaitingApproval[]; now: number },
+): Record<string, Outcome> {
+  const live = new Set<string>(rows.map((row) => row._id));
+  const gone = held.filter((row) => !live.has(row._id) && !outcomes[row._id] && row.expiresAt > now);
+  if (gone.length === 0) return outcomes;
+  return { ...outcomes, ...Object.fromEntries(gone.map((row) => [row._id, "elsewhere" as const])) };
 }
 
 /** Sends one answer from the list. Rejects when it was not recorded and can be tried again. */
@@ -64,7 +97,9 @@ export async function answerFromList(
   try {
     return (await resolve({ id, decision })) === "expired" ? "expired" : decision;
   } catch (error) {
-    if (getAppError(error)?.code === "CONFLICT") return "elsewhere";
+    const failure = getAppError(error);
+    // The agent or the cron can mark it expired before this clock gets there.
+    if (failure?.code === "CONFLICT") return failure.status === "expired" ? "expired" : "elsewhere";
     throw error;
   }
 }
@@ -86,34 +121,40 @@ export function notifyNewApprovals(
     now: number;
     hidden: boolean;
     enabled: boolean;
-    show: (options: { tag: string; body: string }) => void;
+    show: (options: { tag: string; body: string }, projectId: WaitingApproval["projectId"]) => void;
   },
 ): string[] {
   const fresh = rows.filter((row) => row.expiresAt > now && !seen.includes(row._id));
   if (fresh.length === 0) return seen;
   if (hidden && enabled) {
     for (const row of fresh) {
-      show({
-        // Shared by every tab, so the browser keeps one.
-        tag: `codenaya-approval-${row._id}`,
-        body: `${row.projectName}: ${providerName(row.providerId)} is waiting for your approval.`,
-      });
+      show(
+        {
+          // Shared by every tab, so the browser keeps one.
+          tag: `codenaya-approval-${row._id}`,
+          body: `${row.projectName}: ${providerName(row.providerId)} is waiting for your approval.`,
+        },
+        row.projectId,
+      );
     }
   }
   return [...seen, ...fresh.map((row) => row._id)].slice(-MAX_SEEN);
 }
 
-/** What a screen reader should hear now, or null. Adds what it covers to `heard`. */
+/**
+ * What a screen reader should hear now, or null. Adds what it covers to `heard`.
+ * The `id` keys the message, so the same words twice are read twice.
+ */
 export function questionsToAnnounce(
   rows: WaitingApproval[],
   { heard, inChat, now }: { heard: Set<string>; inChat: ReadonlySet<string>; now: number },
-): string | null {
+): { id: string; text: string } | null {
   const fresh = rows.filter((row) => row.expiresAt > now && !heard.has(row._id));
   for (const row of fresh) heard.add(row._id);
   // The chat prompt announces its own.
   const unannounced = fresh.filter((row) => !inChat.has(row._id));
   if (unannounced.length === 0) return null;
-  if (unannounced.length > 1) return `Needs you: ${unannounced.length} new questions are waiting.`;
-  const [{ projectName, toolName }] = unannounced;
-  return `Needs you: ${projectName} is waiting for your approval to run ${toolName}.`;
+  const [{ _id: id, projectName, toolName }] = unannounced;
+  if (unannounced.length > 1) return { id, text: `Needs you: ${unannounced.length} new questions are waiting.` };
+  return { id, text: `Needs you: ${projectName} is waiting for your approval to run ${toolName}.` };
 }
