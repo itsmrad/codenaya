@@ -4,7 +4,7 @@ vi.mock("@/features/ai-providers/hooks/use-ai-providers", () => ({
   useAiProviderKeys: () => [],
   usePlatformModelsOrCatalog: () => ({
     defaultModelId: "opus",
-    models: [{ id: "auto" }, { id: "opus", pricing: { mode: "blended", usdPerMTok: 4 } }, { id: "luna", pricing: { mode: "blended", usdPerMTok: 1 } }],
+    models: [{ id: "auto" }, { id: "anthropic/claude-opus-5.6" }, { id: "opus", pricing: { mode: "blended", usdPerMTok: 4 } }, { id: "luna", pricing: { mode: "blended", usdPerMTok: 1 } }],
   }),
 }));
 const account = vi.hoisted(() => ({ usage: undefined as object | undefined }));
@@ -68,6 +68,20 @@ describe("onRetry", () => {
     });
     await onRetry(second);
     await onRetry(second, true);
+    expect(resendPrompt.mock.calls.map(([sent]) => sent.content)).toEqual(["Continue where you stopped.", "Build it"]);
+  });
+});
+
+describe("stuckRetry", () => {
+  it("sends the request itself, not a Continue after it, once the agent's memory was cleared", () => {
+    resendPrompt.mockReset().mockResolvedValue(true);
+    const goOn = { ...prompt, _id: "u2", content: "Continue where you stopped." } as ChatMessage;
+    const stuck = replyOf({ _id: "a2", stuck: {}, runModel: { modelId: "anthropic/claude-sonnet-5.6" } });
+    const { stuckRetry } = resendFor({
+      messages: [prompt, replyOf({}), goOn, stuck], agentModel: { modelId: "opus" }, resendPrompt, onModelChange: vi.fn(),
+    });
+    stuckRetry(stuck, false)!.onRetry();
+    stuckRetry(stuck, true)!.onRetry();
     expect(resendPrompt.mock.calls.map(([sent]) => sent.content)).toEqual(["Continue where you stopped.", "Build it"]);
   });
 });

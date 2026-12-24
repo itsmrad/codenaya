@@ -215,7 +215,7 @@ export const ChatTranscript = ({
                     onRerun: rerunAt(messageIndex - 1),
                     onPickModel: () => openModelPicker(panelRef.current),
                     onBuildPlan,
-                    stuckRetry: message.stuck && resend.stuckRetry(message),
+                    stuckRetry: message.stuck && resend.stuckRetry(message, isForgotten(message)),
                     onSuggestion: (line: string) => {
                       const { label, action } = parseSuggestion(line);
                       if (action && runSuggestionAction(action)) return;
