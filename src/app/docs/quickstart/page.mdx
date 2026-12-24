@@ -1,0 +1,63 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+
+export const metadata = docsMetadata("quickstart");
+export default docsLayout("quickstart");
+
+You need a Codenaya account and a browser. There is nothing to install.
+
+## Describe your app
+
+1. [Sign up](/sign-up), or sign in if you have an account.
+2. Click into **What will you build?** on the dashboard and describe the app. Say who it is for and what the main screens do.
+3. Leave the mode on **Build** and press **Start**.
+
+Here is a prompt you can paste:
+
+```prompt
+Build a habit tracker. Show my habits as a list with one box per day of this week.
+I can add, rename and delete habits, and tick a day by clicking its box.
+Show the current streak next to each habit. Keep the data in the browser.
+```
+
+<Note>
+Not sure how to put it? Write one rough sentence and press **Enhance**. Codenaya rewrites it into a fuller prompt, which you can still edit.
+</Note>
+
+## Watch the first build
+
+A new project opens and the agent starts at once. The chat lists what it does: the files it writes, the commands it runs and the checks it makes.
+
+On a computer the chat is on the left and the preview on the right. The preview says **Building your app** until the app starts, then shows the app itself. On a phone, **Chat**, **Code** and **Preview** are tabs at the bottom, and a message tells you when the preview is ready.
+
+## Change something
+
+Write the next change in the chat, one thing at a time:
+
+```prompt
+Make the streak number bigger, and show a small flame next to streaks of 7 days or more.
+```
+
+The files change as the agent works, and the preview follows. You can also:
+
+- Open the **Code** tab and edit any file yourself.
+- Press **Select element** above the preview and click a part of the app. It is attached to your next message, so you can write "make this blue".
+- Send another message while the agent works. It waits in a queue.
+
+## Go back if you need to
+
+Codenaya saves a checkpoint of your files before each run that may change them. If you don't like a result, press **Restore to before this run** under the agent's reply. The message that confirms it has an **Undo** button.
+
+## Keep or share it
+
+| You want to | Use |
+| --- | --- |
+| Put the code on GitHub | **Export**, then choose a name and whether it is private |
+| Get the files | **Export**, then **Download ZIP** |
+| Show someone the running app | **Share**, then **Generate link** |
+| List it for everyone | **Publish**, which adds it to the [Showcase](/showcase) |
+
+All four are in the bar at the top of the project. On a phone they are under **More actions**.
+
+## Next
+
+- [Live preview](/docs/live-preview): phone sizes, logs and what to do when the app breaks.

@@ -1,0 +1,67 @@
+import { docsLayout, docsMetadata } from "../_shell/docs-page";
+import { MAX_LIVE_SANDBOXES } from "@/features/sandbox-preview/server/project-sandbox";
+import { PREVIEW_ZOOM_STEPS } from "@/features/sandbox-preview/utils/preview-zoom";
+
+export const metadata = docsMetadata("live-preview");
+export default docsLayout("live-preview");
+
+The **Preview** tab runs your project and shows it as a visitor would see it. It starts by itself during the first build. Later it starts when you open the tab. Edits you or the agent make show up without a restart.
+
+## The toolbar
+
+| Control | What it does |
+| --- | --- |
+| **Refresh** | Loads the page again. The arrow beside it opens the restart, saved data and engine options. |
+| **Select element** | Click a part of the app to attach it to your next chat message. You can attach up to 3. |
+| **Zoom** | {PREVIEW_ZOOM_STEPS.map((step) => `${step * 100}%`).join(", ")} or **Fit to width**. |
+| **Desktop**, **Tablet**, **Mobile** | Shows the app at the full panel width, 768 px or 375 px. |
+| **Open in new tab** | Opens the preview on its own page. Only you can open this address. |
+| **Open on phone** | Shows a QR code for the same address. Sign in on the phone with your account, and keep the project open on your computer. |
+| **Show logs** | Opens the output of the install and the dev server. |
+| **Environment variables** | Opens the keys and values your app gets. |
+
+The device buttons and the QR code are hidden when the preview panel is as narrow as a phone.
+
+## Choose an engine
+
+The preview can run in two places. Pick one under **Refresh options**, the arrow beside **Refresh**.
+
+| | Cloud sandbox | In-browser (WebContainer) |
+| --- | --- | --- |
+| Where it runs | On a private machine in the cloud | Inside your browser tab |
+| Environment variables | All of them | Public ones only |
+| Next.js and TanStack Start | Yes | No |
+| Open on phone | Yes | No |
+| Time limit | One hour, then restart it | None |
+
+**Cloud sandbox** is the default and fits most projects. The in-browser engine is a way out when the cloud sandbox is not available. Switching loads the project page again.
+
+<Note>
+You can have {MAX_LIVE_SANDBOXES} cloud previews running at once. To start another one, close one of them or wait until it ends.
+</Note>
+
+## Clear saved data
+
+Apps often keep data in the browser, such as a sign-in or a draft. To see your app as a first-time visitor does, open **Refresh options** and choose **Clear saved data and reload**.
+
+This clears the app's local storage, databases, caches and the cookies the page can read. Cookies marked HttpOnly stay.
+
+## When the app shows an error
+
+If the app breaks, a message over the preview names the error.
+
+1. Wait a moment after a run. Codenaya sends errors that a run left behind to the agent by itself.
+2. If the message is still there, press **Fix with AI**. The error and the last log lines go to the chat.
+3. After two fixes that did not help, the message says **Still failing**. Open the logs, or describe in the chat what you see.
+
+## When it does not start
+
+| Message | What to do |
+| --- | --- |
+| **Couldn't install the app's packages** | A package has a wrong name or two versions clash. Open **Show details**, then ask the agent to fix `package.json`. |
+| **Couldn't start the app** | The start script stopped or never opened a port. Read the logs, then ask the agent to fix it. |
+| **Cloud sandbox limit reached** | Too many previews are open. Close one and press **Retry**. |
+| **Cloud sandbox isn't available** | Press **Use in-browser preview** to go on in your browser. |
+| **Preview ended** | The hour is over or the sandbox stopped. Your files are saved. Press **Restart preview**. |
+
+A project needs a `package.json` with a dev script, or an `index.html`, to have a preview.
