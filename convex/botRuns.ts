@@ -186,7 +186,8 @@ export const admitBotRun = mutation({
 
     // The check before a scheduled run: no model, so a skip costs nothing.
     const files = bot.schedule?.onlyIfChanged ? await filesState(ctx, bot.projectId) : undefined;
-    if (trigger === "schedule" && files !== undefined && (await sawFiles(ctx, bot, files))) return refuse("nothing_changed");
+    const suggests = trigger === "schedule" && bot.schedule?.suggestOnly === true;
+    if (trigger === "schedule" && files !== undefined && (await sawFiles(ctx, bot, files, suggests))) return refuse("nothing_changed");
 
     // Only runs that started count. Nothing is missed: this bot has no run in
     // progress (checked above), and one that ended can't start any more.
@@ -216,6 +217,7 @@ export const admitBotRun = mutation({
       status: "running",
       reservedCredits: bot.creditsPerRun,
       ...(trial ? { trial } : {}),
+      ...(suggests ? { suggests } : {}),
       ...(files !== undefined ? { filesState: files } : {}),
     });
     if (parent?.handoff) await ctx.db.patch("botRuns", parent._id, { handoff: { ...parent.handoff, status: "started", runId } });
@@ -242,18 +244,18 @@ async function filesState(ctx: MutationCtx, projectId: Id<"projects">) {
 }
 
 /**
- * Whether the bot's last run completed on these files, with the bot as it is now.
+ * Whether the bot's last run of this kind completed on these files, with the bot as it is now.
  * Files are compared with how that run found them, so nothing changed meanwhile
  * is missed; a run that changed some itself is followed by one more.
  */
-async function sawFiles(ctx: MutationCtx, bot: Doc<"bots">, files: string) {
+async function sawFiles(ctx: MutationCtx, bot: Doc<"bots">, files: string, suggests: boolean) {
   const runs = await ctx.db
     .query("botRuns")
     .withIndex("by_botId_and_startedAt", (q) => q.eq("botId", bot._id).gt("startedAt", 0))
     .order("desc")
     // Past a few trials.
     .take(5);
-  const last = runs.find(({ trial }) => !trial);
+  const last = runs.find((run) => !run.trial && (run.suggests ?? false) === suggests);
   return last?.status === "completed" && last.filesState === files && last._creationTime >= bot.updatedAt;
 }
 
