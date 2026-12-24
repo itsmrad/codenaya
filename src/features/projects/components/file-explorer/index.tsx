@@ -1,5 +1,5 @@
 import { useEffect, useRef, useContext, useState } from "react"
-import { ChevronRightIcon, CopyMinusIcon, FilePlusCornerIcon, FolderPlusIcon } from "lucide-react"
+import { ChevronRightIcon, CopyMinusIcon, FilePlusCornerIcon, FolderPlusIcon, UploadIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,10 @@ import { CreateInput } from "./create-input"
 import { LoadingRow } from "./loading-row"
 import { Tree } from "./tree"
 import { entryFocusKey, createEntryFocusRequest, focusEntryWhenMounted, ExplorerFocusContext, useExplorerFocusController, useExplorerFocusTarget } from "./focus"
+import { useFileUpload } from "../../hooks/use-file-upload"
+import { filesFromDrop, filesFromPicker } from "./upload-drop"
+import { UploadTargetContext } from "./upload-context"
+import { UploadConflictDialog, UploadProgressPanel } from "./upload-panel"
 
 export const FileExplorer = ({ projectId }: { projectId: Id<"projects"> }) => {
   const focus = useExplorerFocusController();
@@ -39,6 +43,21 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
   const [creating, setCreating] = useState<"file" | "folder" | null>(
     null
   );
+  const [dropActive, setDropActive] = useState(false);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const pickParent = useRef<Id<"files"> | undefined>(undefined);
+  const uploads = useFileUpload(projectId);
+
+  const pickFiles = (parentId?: Id<"files">) => {
+    pickParent.current = parentId;
+    pickerRef.current?.click();
+  };
+
+  const dropFiles = async (data: DataTransfer, parentId?: Id<"files">) => {
+    const { files, foldersSkipped } = await filesFromDrop(data);
+    if (foldersSkipped) toast.error("Only files can be uploaded. Open the folder and drop the files inside.");
+    await uploads.upload(files, parentId);
+  };
 
   const { openFile } = useEditor(projectId);
   const project = useProject(projectId);
@@ -93,7 +112,43 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
   };
 
   return (
-    <div data-testid="file-explorer" className="h-full bg-background flex flex-col">
+    <UploadTargetContext.Provider value={{ pickFiles, dropFiles }}>
+    <div
+      data-testid="file-explorer"
+      className={`h-full bg-background flex flex-col ${dropActive ? "ring-2 ring-inset ring-ring bg-accent/20" : ""}`}
+      onDragEnter={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        setDropActive(true);
+      }}
+      onDragOver={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+        setDropActive(false);
+      }}
+      onDrop={(event) => {
+        if (![...event.dataTransfer.types].includes("Files")) return;
+        event.preventDefault();
+        setDropActive(false);
+        void dropFiles(event.dataTransfer, undefined);
+      }}
+    >
+      <input
+        ref={pickerRef}
+        type="file"
+        multiple
+        className="sr-only"
+        aria-label="Upload files"
+        onChange={(event) => {
+          const list = event.target.files;
+          if (list?.length) void uploads.upload(filesFromPicker(list), pickParent.current);
+          event.target.value = "";
+        }}
+      />
       <div className="p-2 shrink-0 border-b border-border/40">
         <div className="group/project relative w-full text-left flex items-center justify-between px-2 h-10 bg-muted/40 hover:bg-muted/60 transition-colors rounded-lg border border-border/50">
           <button
@@ -117,6 +172,20 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
           </button>
           {/* From md up the actions overlay the name until hover/focus, so they take no width. */}
           <div className="opacity-100 md:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200 flex items-center gap-0.5 shrink-0 md:absolute md:right-1.5 md:top-1/2 md:-translate-y-1/2 md:rounded-md md:bg-[color-mix(in_oklab,var(--muted)_60%,var(--background))]">
+            <Button
+              onClick={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                setIsOpen(true);
+                pickFiles(undefined);
+              }}
+              variant="ghost"
+              size="icon"
+              className="size-7 hover:bg-muted"
+              aria-label="Upload files"
+            >
+              <UploadIcon className="size-3.5" />
+            </Button>
             <Button
               ref={createButtonRef}
               onClick={(e) => {
@@ -176,7 +245,7 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
             )}
             {rootFiles?.length === 0 && !creating && (
               <p role="status" className="px-2 py-1 text-sm text-muted-foreground">
-                No files yet. Use Create file above.
+                No files yet. Use Create file or Upload files above.
               </p>
             )}
             {rootFiles?.map((item) => (
@@ -191,6 +260,20 @@ const FileExplorerContents = ({ projectId }: { projectId: Id<"projects"> }) => {
           </div>
         )}
       </ScrollArea>
+      {uploads.rows && (
+        <UploadProgressPanel
+          rows={uploads.rows}
+          onCancel={uploads.cancel}
+          onDismiss={() => uploads.setRows(null)}
+        />
+      )}
+      {uploads.conflict && (
+        <UploadConflictDialog
+          name={uploads.conflict.name}
+          onChoose={uploads.answerConflict}
+        />
+      )}
     </div>
+    </UploadTargetContext.Provider>
   )
 }

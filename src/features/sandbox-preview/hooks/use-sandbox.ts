@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EsbuildRecoveryStatus } from "../utils/esbuild-recovery";
 
 import {
+  buildBinaryFileList,
   buildFlatFileList,
   getChangedFiles,
   getRemovedPaths,
@@ -112,6 +113,7 @@ export const useSandbox = ({
    * Undefined after a failed sync: the write or removal may or may not have landed.
    */
   const syncedContentRef = useRef(new Map<string, string | undefined>());
+  const syncedBinariesRef = useRef("");
   const bootFrameworkRef = useRef<ReturnType<typeof detectFrameworkFromFiles>>(null);
 
   /**
@@ -158,6 +160,9 @@ export const useSandbox = ({
         syncedContentRef.current = new Map<string, string | undefined>(
           flatFiles.map((file) => [file.path, file.content]),
         );
+        const bootBinaries = buildBinaryFileList(files);
+        syncedBinariesRef.current = bootBinaries.map((file) => `${file.path}\0${file.url}`).join("\n");
+        for (const file of bootBinaries) syncedContentRef.current.set(file.path, file.url);
 
         // A boot that runs out of server time continues on the same sandbox (#492).
         let resumeSandboxId: string | undefined;
@@ -411,8 +416,11 @@ export const useSandbox = ({
           return;
         }
         const changedFiles = getChangedFiles(flatFiles, syncedContentRef.current);
-        const removed = getRemovedPaths(flatFiles, syncedContentRef.current);
-        if (changedFiles.length === 0 && removed.length === 0) {
+        const binaries = buildBinaryFileList(files);
+        const binaryKey = binaries.map((file) => `${file.path}\0${file.url}`).join("\n");
+        const present = [...flatFiles, ...binaries.map((file) => ({ path: file.path }))];
+        const removed = getRemovedPaths(present, syncedContentRef.current);
+        if (changedFiles.length === 0 && removed.length === 0 && binaryKey === syncedBinariesRef.current) {
           setSyncedFiles(files);
           return;
         }
@@ -427,6 +435,7 @@ export const useSandbox = ({
             body: JSON.stringify({
               files: changedFiles,
               removed: removed.length > 0 ? removed : undefined,
+              projectId,
             }),
             signal,
           });
@@ -445,6 +454,8 @@ export const useSandbox = ({
             syncedContentRef.current.set(file.path, file.content);
           }
           for (const path of removed) syncedContentRef.current.delete(path);
+          syncedBinariesRef.current = binaryKey;
+          for (const file of binaries) syncedContentRef.current.set(file.path, file.url);
 
           // After the boot stream ends, a failed reinstall reaches only this (#497).
           const failure = readInstallFailure(body, "npm install");

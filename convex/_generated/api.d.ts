@@ -48,6 +48,7 @@ import type * as envRefs from "../envRefs.js";
 import type * as envVars from "../envVars.js";
 import type * as errors from "../errors.js";
 import type * as fileContents from "../fileContents.js";
+import type * as fileUploads from "../fileUploads.js";
 import type * as files from "../files.js";
 import type * as githubSync from "../githubSync.js";
 import type * as http from "../http.js";
@@ -126,6 +127,7 @@ declare const fullApi: ApiFromModules<{
   envVars: typeof envVars;
   errors: typeof errors;
   fileContents: typeof fileContents;
+  fileUploads: typeof fileUploads;
   files: typeof files;
   githubSync: typeof githubSync;
   http: typeof http;

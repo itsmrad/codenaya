@@ -29,23 +29,49 @@ export const removeStaleFiles = async (fs: ContainerFs, files: { path: string }[
   }
 };
 
+const writeOne = async (
+  fs: ContainerFs,
+  path: string,
+  content: string | Uint8Array,
+  written: Set<string>,
+) => {
+  written.add(path);
+  try {
+    const dir = parentOf(path);
+    if (dir) await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path, content);
+  } catch {
+    // Best-effort: every sync writes every file again.
+  }
+};
+
+/** Fetches each binary from its storage URL and writes it into the container. */
+export const writeBinaryFiles = async (
+  fs: ContainerFs,
+  files: { path: string; url: string }[],
+  written: Set<string>,
+) => {
+  await Promise.all(
+    files.map(async ({ path, url }) => {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return;
+        await writeOne(fs, path, new Uint8Array(await response.arrayBuffer()), written);
+      } catch {
+        // Best-effort: the next sync tries again.
+      }
+    }),
+  );
+};
+
 /** Brings the container's copy of the project up to date: removals, then writes. */
 export const writeProjectFiles = async (
   fs: ContainerFs,
   files: { path: string; content: string }[],
   written: Set<string>,
+  binaries: { path: string; url: string }[] = [],
 ) => {
-  await removeStaleFiles(fs, files, written);
-  await Promise.all(
-    files.map(async ({ path, content }) => {
-      written.add(path);
-      try {
-        const dir = parentOf(path);
-        if (dir) await fs.mkdir(dir, { recursive: true });
-        await fs.writeFile(path, content);
-      } catch {
-        // Best-effort: every sync writes every file again.
-      }
-    }),
-  );
+  await removeStaleFiles(fs, [...files, ...binaries], written);
+  await Promise.all(files.map(({ path, content }) => writeOne(fs, path, content, written)));
+  await writeBinaryFiles(fs, binaries, written);
 };

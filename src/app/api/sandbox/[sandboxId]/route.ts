@@ -11,6 +11,8 @@ import {
   removeProjectFiles,
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { isRemovablePath } from "@/features/sandbox-preview/utils/file-tree";
+import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { SANDBOX_GONE } from "@/features/sandbox-preview/utils/sandbox-error";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
@@ -58,8 +60,12 @@ const patchSchema = z
       .optional(),
     installCommand: z.string().optional(),
     devCommand: z.string().optional(),
+    projectId: z.string().optional(),
   })
-  .refine((body) => body.files.length > 0 || body.removed?.length, "No files provided");
+  .refine(
+    (body) => body.files.length > 0 || Boolean(body.removed?.length) || Boolean(body.projectId),
+    "No files provided",
+  );
 
 const recoverySchema = z.object({ action: z.literal("recover-esbuild") });
 const CHECK_RATE_LIMIT = { scope: "sandbox-check", limit: 60, windowMs: 60_000 };
@@ -261,7 +267,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return invalid;
   }
 
-  const { files, removed, installCommand, devCommand } = data;
+  const { files, removed, installCommand, devCommand, projectId } = data;
   if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   const WORK_DIR = "/home/user/app";
@@ -282,6 +288,20 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     if (removed?.length) await removeProjectFiles(sandbox, removed, WORK_DIR);
     // One request for the whole batch instead of one per file.
     if (files.length) await sandbox.writeFiles(projectFileEntries(files, WORK_DIR));
+    const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+    if (projectId && internalKey) {
+      const { notFound: missingProject } = await requireOwnedProject({
+        internalKey,
+        userId,
+        projectId: projectId as Id<"projects">,
+      });
+      if (!missingProject) {
+        const { writeProjectBinaries } = await import("@/features/sandbox-preview/server/write-binaries");
+        await writeProjectBinaries(sandbox, projectId as Id<"projects">, internalKey).catch((error) => {
+          console.warn("[sandbox] Could not write binary project files", error);
+        });
+      }
+    }
 
     // The instance that booted the sandbox installs through the boot stream,
     // where the output reaches the terminal. Any other instance, or any sync

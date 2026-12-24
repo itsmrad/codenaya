@@ -594,6 +594,12 @@ export async function POST(request: Request) {
         send({ type: "output", data: "Writing project files...\n" });
 
         await sandbox.writeFiles(projectFileEntries(files));
+        if (projectId && internalKey) {
+          const { writeProjectBinaries } = await import("@/features/sandbox-preview/server/write-binaries");
+          await writeProjectBinaries(sandbox, projectId, internalKey).catch((error) => {
+            console.warn("[sandbox] Could not write binary project files", error);
+          });
+        }
 
         send({
           type: "output",

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { WebContainer, WebContainerProcess } from "@webcontainer/api";
 
 import { buildFileTree } from "@/features/webcontainer-preview/utils/file-tree";
-import { removeStaleFiles, writeProjectFiles } from "@/features/webcontainer-preview/utils/sync-files";
+import { removeStaleFiles, writeBinaryFiles, writeProjectFiles } from "@/features/webcontainer-preview/utils/sync-files";
 import {
   WEBCONTAINER_VITE_PINS,
   pinViteForWebContainer,
 } from "@/features/webcontainer-preview/utils/vite-pin";
 import { injectPreviewBridge } from "@/features/sandbox-preview/utils/preview-bridge";
 import { serialiseDotenv } from "@/features/integrations/dotenv";
-import { buildFlatFileList } from "@/features/sandbox-preview/utils/file-tree";
+import { buildBinaryFileList, buildFlatFileList } from "@/features/sandbox-preview/utils/file-tree";
 import {
   NOTHING_TO_PREVIEW,
   STATIC_SERVE_COMMAND,
@@ -115,10 +115,12 @@ export const useWebContainer = ({
 
         const fileTree = buildFileTree(files);
         const flatFiles = buildFlatFileList(files);
+        const binaryFiles = buildBinaryFileList(files);
         // Restart reuses the instance, and `mount` only adds to it.
-        await queueFs(() => removeStaleFiles(container.fs, flatFiles, mountedPaths));
+        await queueFs(() => removeStaleFiles(container.fs, [...flatFiles, ...binaryFiles], mountedPaths));
         for (const file of flatFiles) mountedPaths.add(file.path);
         await container.mount(fileTree);
+        await writeBinaryFiles(container.fs, binaryFiles, mountedPaths);
         // Reports the app's runtime errors to the IDE (#223); only the mounted copy changes.
         const rootIndex = files.find((file) => file.name === "index.html" && !file.parentId);
         if (rootIndex?.content) {
@@ -237,7 +239,7 @@ export const useWebContainer = ({
       const flatFiles = buildFlatFileList(files).map((file) =>
         file.path === "index.html" ? { ...file, content: injectPreviewBridge(file.content) } : file,
       );
-      queueFs(() => writeProjectFiles(container.fs, flatFiles, mountedPaths));
+      queueFs(() => writeProjectFiles(container.fs, flatFiles, mountedPaths, buildBinaryFileList(files)));
     }, 500);
 
     return () => clearTimeout(timeoutId);
