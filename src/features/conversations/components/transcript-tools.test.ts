@@ -17,7 +17,7 @@ vi.mock("sonner", () => ({ toast: { info } }));
  * The real auto-scroll over a made-up layout: a 400 px high view on messages of
  * the heights below, 22 px of padding at each end. The test DOM has no layout.
  */
-const VIEW = 400;
+let view = 400;
 const PADDING = 22;
 let heights: [id: string, role: "user" | "assistant", height: number][];
 const total = () => heights.reduce((sum, [, , height]) => sum + height, 2 * PADDING);
@@ -27,7 +27,10 @@ const topOf = (id: string) =>
 let root: Root;
 let host: HTMLElement;
 let scrollTop: number;
-let resized: (entries: { contentRect: { height: number } }[]) => void;
+type Resized = (entries: { contentRect: { height: number } }[]) => void;
+/** Of the messages, and of the box they scroll in. */
+let resized: Resized;
+let boxResized: Resized;
 
 const scroller = () => host.querySelector<HTMLElement>("[role=log] > div")!;
 const button = (label: string) => [...host.querySelectorAll("button")].find((element) => (element.getAttribute("aria-label") ?? element.textContent) === label);
@@ -62,7 +65,7 @@ const render = (conversationId = "c1", loaded = true) =>
   });
 
 const moveTo = (top: number) => {
-  const next = Math.max(0, Math.min(Math.round(top), total() - VIEW));
+  const next = Math.max(0, Math.min(Math.round(top), total() - view));
   if (next === scrollTop) return;
   scrollTop = next;
   setTimeout(() => scroller()?.dispatchEvent(new Event("scroll")), 0);
@@ -99,10 +102,11 @@ beforeEach(async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(callback: typeof resized) {
-        resized = callback;
+      constructor(private callback: Resized) {}
+      observe(element: Element) {
+        if (element === scroller()) boxResized = this.callback;
+        else resized = this.callback;
       }
-      observe() {}
       unobserve() {}
       disconnect() {}
     },
@@ -115,6 +119,7 @@ beforeEach(async () => {
     ["q3", "user", 50],
     ["a3", "assistant", 200],
   ];
+  view = 400;
   scrollTop = 0;
   host = document.body.appendChild(document.createElement("div"));
   const isScroller = (element: Element) => element.parentElement?.getAttribute("role") === "log" && element === scroller();
@@ -125,7 +130,7 @@ beforeEach(async () => {
     if (isScroller(this)) moveTo(top);
   });
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(() => total());
-  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => VIEW);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => view);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const id = this.dataset.messageId;
     return new DOMRect(0, id ? topOf(id) - scrollTop : 0, 300, 0);
@@ -142,7 +147,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const atEnd = () => total() - VIEW - scrollTop <= 1;
+const atEnd = () => total() - view - scrollTop <= 1;
 /** The buttons glide there. */
 const reachEnd = async () => {
   for (let tries = 0; tries < 50 && !atEnd(); tries += 1) await settle();
@@ -250,6 +255,30 @@ describe("jumping between requests", () => {
   });
 });
 
+describe("the chat's box changes its height", () => {
+  /** The browser keeps the position inside the content, then reports the sizes. */
+  const resizeBox = async (height: number) => {
+    view = height;
+    moveTo(scrollTop);
+    await act(async () => boxResized([{ contentRect: { height } }]));
+    await settle();
+  };
+
+  it("stays at the end, as when a phone's keyboard closes", async () => {
+    expect(atEnd()).toBe(true);
+    await resizeBox(600);
+    await resizeLast(1200);
+    expect(atEnd()).toBe(true);
+  });
+
+  it("leaves a reader who scrolled up where they are", async () => {
+    await wheelTo(300);
+    await resizeBox(600);
+    await resizeLast(1200);
+    expect(scrollTop).toBe(300);
+  });
+});
+
 describe("a jump during a run", () => {
   it("stays while the reply grows", async () => {
     await press("Previous request");
@@ -271,7 +300,7 @@ describe("a jump during a run", () => {
   it("lets the chat follow again once the reader scrolls to the end", async () => {
     await press("Previous request");
     await resizeLast(600);
-    await wheelTo(total() - VIEW);
+    await wheelTo(total() - view);
     await resizeLast(1200);
     expect(atEnd()).toBe(true);
   });
