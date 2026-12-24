@@ -1,42 +1,57 @@
 import type { FunctionReturnType } from "convex/server";
 
 import type { api as generatedApi } from "../../../convex/_generated/api";
-import { creditStanding, formatCredits, PLANS } from "./shared";
+import { formatCredits, formatResetTime, PLATFORM_UNAVAILABLE_MESSAGE, usageView } from "./shared";
 
-export type CreditAccount = FunctionReturnType<typeof generatedApi.credits.getMine>;
+export type BillingSummary = FunctionReturnType<typeof generatedApi.billingSummary.mine>;
 
-/** Same reset wording as the web's Usage tab. */
-export const formatResetTime = (at: number, timeZone?: string) =>
-  new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-    timeZone,
-  }).format(at);
+export type CreditsRow = { label: string; left: string; resets?: string };
 
-export type CreditsRow = { label: string; left: string; resets: string };
+const creditWord = (n: number) => (n === 1 ? "credit" : "credits");
 
 /**
- * Balance and renewal from `credits.getMine`, in the web's words. A missing
- * account is the free plan before the first metered run.
+ * What the web Usage tab shows for `billingSummary.mine`. First line is `left`,
+ * what can be spent now. Daily limit only when that is the tighter cap.
  */
-export function creditsRows(account: CreditAccount, now: number): { plan: string; rows: CreditsRow[] } {
-  const plan = PLANS[account?.plan ?? "free"];
-  const standing = creditStanding(plan, account, now);
+export function creditsView(summary: BillingSummary): {
+  plan: string;
+  left: string;
+  blocked?: string;
+  rows: CreditsRow[];
+} {
+  const usage = usageView(summary);
+  const left = `${formatCredits(usage.left)} ${creditWord(usage.left)} left`;
+  if (usage.blocked) {
+    return { plan: `${usage.plan.name} plan`, left, blocked: PLATFORM_UNAVAILABLE_MESSAGE, rows: [] };
+  }
   const rows: CreditsRow[] = [];
-  if (standing.dayLeft !== null && plan.dailyCreditCap !== null) {
+  if (usage.period === "today" && usage.day) {
     rows.push({
       label: "Today",
-      left: `${formatCredits(standing.dayLeft)} of ${formatCredits(plan.dailyCreditCap)} credits left`,
-      resets: `Resets ${formatResetTime(standing.dayResetsAt)}`,
+      left: `${formatCredits(usage.day.left)} of ${formatCredits(usage.day.total)} credits left`,
+      resets: `Resets ${formatResetTime(usage.dayResetsAt)}`,
     });
   }
-  rows.push({
-    label: "This month",
-    left: `${formatCredits(standing.monthLeft)} of ${formatCredits(plan.monthlyCredits)} credits left`,
-    resets: `Resets ${formatResetTime(standing.monthResetsAt)}`,
-  });
-  return { plan: `${plan.name} plan`, rows };
+  if (usage.month) {
+    rows.push({
+      label: "This month",
+      left: `${formatCredits(usage.month.left)} of ${formatCredits(usage.month.total)} credits left`,
+      resets: `Resets ${formatResetTime(usage.monthResetsAt)}`,
+    });
+  }
+  if (usage.paid > 0 || !usage.month) {
+    rows.push({
+      label: "Paid credits",
+      left: `${formatCredits(usage.paid)} ${creditWord(usage.paid)}`,
+      resets: usage.paidThroughMs === null ? undefined : `Paid through ${formatResetTime(usage.paidThroughMs)}`,
+    });
+  }
+  if (usage.debt > 0) {
+    rows.push({
+      label: "Credits owed",
+      left: `${formatCredits(usage.debt)} ${creditWord(usage.debt)}`,
+      resets: `Taken from your credits first, which leaves ${formatCredits(usage.left)} to use now.`,
+    });
+  }
+  return { plan: `${usage.plan.name} plan`, left, rows };
 }

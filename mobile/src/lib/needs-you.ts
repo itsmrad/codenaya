@@ -15,3 +15,9 @@ export const needsYouQuestion = (row: Pick<WaitingApproval, "providerId" | "tool
 /** Still waiting: the web withdraws a lapsed one on the client's clock. */
 export const waitingNeedsYou = (rows: WaitingApproval[], now: number) =>
   rows.filter((row) => row.expiresAt > now).sort((a, b) => a.expiresAt - b.expiresAt);
+
+/** When to look again: the soonest question that has not lapsed. None left = no timer. */
+export function nextNeedsYouLookAt(rows: WaitingApproval[], now: number): number | null {
+  const waiting = waitingNeedsYou(rows, now);
+  return waiting.length === 0 ? null : waiting[0].expiresAt;
+}
