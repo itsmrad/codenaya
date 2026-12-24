@@ -62,18 +62,17 @@ let root: Root;
 let host: HTMLElement;
 const onRetry = vi.fn<() => Promise<boolean>>();
 const onPickModel = vi.fn();
-const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean } = {}) =>
-  act(async () => root.render(
-    createElement(TooltipProvider, null,
-      createElement(PlanLimitsProvider, {
-        restrictFree: billing,
-        children: createElement(AssistantMessage, {
-          message: { ...reply, ...message },
-          isLast: props.isLast ?? true,
-          ...(props.botChat ? {} : { onRetry, onPickModel }),
-        }),
-      })),
-  ));
+const show = (message: Partial<Doc<"messages">>, { billing = true, ...props }: { billing?: boolean; isLast?: boolean; botChat?: boolean } = {}) => {
+  const limits = {
+    restrictFree: billing,
+    children: createElement(AssistantMessage, {
+      message: { ...reply, ...message },
+      isLast: props.isLast ?? true,
+      ...(props.botChat ? {} : { onRetry, onPickModel }),
+    }),
+  };
+  return act(async () => root.render(createElement(TooltipProvider, null, createElement(PlanLimitsProvider, limits))));
+};
 const card = () => host.querySelector<HTMLElement>('[role="group"][aria-label="How this run ended"]');
 const action = () => card()!.querySelector<HTMLElement>("button, a")!;
 const click = (element: HTMLElement) => act(async () => element.click());
