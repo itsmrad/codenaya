@@ -12,6 +12,9 @@ export interface UserMessageBlock {
 const CODE_LINE =
   /^(\s{2,}\S|\s*\d*\s*\|\s|\s*at\s|\s*(import|export|const|let|var|function|return)\b)|^\S*\/\S+:\d+|[{};]\s*$/;
 
+// Closed by a fence at least as long, so an attached file can hold fences of its own. An open one reaches to the end.
+const FENCED = /^(`{3,})[^\n]*$([\s\S]*?)(?:^\1`*[ \t]*$|(?![\s\S]))/m;
+
 const isCodeParagraph = (lines: string[]) =>
   lines.length >= 3 &&
   lines.filter((line) => CODE_LINE.test(line)).length * 2 >= lines.length;
@@ -32,10 +35,10 @@ export const userMessageBlocks = (content: string): UserMessageBlock[] => {
     }
   };
 
-  const fenced = content.split(/^```[^\n]*$/m);
-  fenced.forEach((part, index) => {
-    // Odd parts sit between fences.
-    if (index % 2 === 1) {
+  content.split(FENCED).forEach((part, index) => {
+    // Text, fence, code, and so on.
+    if (index % 3 === 1) return;
+    if (index % 3 === 2) {
       const code = part.replace(/^\n|\n$/g, "");
       if (code) push("code", code);
       return;

@@ -17,8 +17,8 @@ const MENTION = /(?:^|[\s(])@(?:"([^"\n]{1,1000})"|([^\s@"'’`<>,;:!?*|\\]{1,10
 // Without a file extension it is a package, a person or a decorator: `@types/node`, `@anna`, `@Injectable()`.
 const FILE_EXTENSION = /\.[a-z][a-z0-9]*$/i;
 
-/** Code is never a mention. An unfinished fence reaches to the end. */
-const withoutCode = (text: string) => text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, "x");
+/** Code is never a mention. A fence ends at one as long, and an unfinished one reaches to the end. */
+const withoutCode = (text: string) => text.replace(/(`{3,})[\s\S]*?(?:\1|$)|`[^`\n]*`/g, "x");
 
 /** The paths a message points at, each once, in order. */
 export const parseFileMentions = (text: string): string[] => {
