@@ -114,12 +114,14 @@ const onlyMarks = async (app: App, name: string) => {
     return found;
   });
   const plain = await shoot();
+  // WebKit's pictures have two pixels for each one of the page.
+  const scale = shown.info.width / clip.width;
   let outside = 0;
   let code = 0;
   let codeArea = 0;
   shown.data.forEach((value, i) => {
-    const x = clip.x + (i % shown.info.width);
-    const y = clip.y + Math.floor(i / shown.info.width);
+    const x = clip.x + (i % shown.info.width) / scale;
+    const y = clip.y + Math.floor(i / shown.info.width) / scale;
     const within = (rects: typeof marked.code, room: number) =>
       rects.some((r) => x >= r.left - room && x <= r.right + room && y >= r.top - room && y <= r.bottom + room);
     const differs = Math.abs(value - plain.data[i]) > 1;
