@@ -1530,6 +1530,24 @@ describe("checkBuild tool (#465)", () => {
     expect(await runTool([], withViolet, () => "habit tracker")).not.toContain("Warning:");
   });
 
+  it("asks for a design repair once per run, then lets the app pass", async () => {
+    const small = { path: "src/pages/home.tsx", content: 'export default () => <p className="text-xs">Hi</p>;' };
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf([...starter(), small]));
+    const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => "habit tracker" });
+    const check = (run: (name: string, fn: () => Promise<string>) => Promise<string>) =>
+      tool.handler({}, { step: { run } } as unknown as Parameters<typeof tool.handler>[1]);
+    const live = async (_name: string, fn: () => Promise<string>) => { fakeSandbox({ exitCode: 0 }, { exitCode: 0 }); return fn(); };
+
+    // The first result comes from the step's record, as on a replay.
+    const first = await createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", userWords: () => "habit tracker" })
+      .handler({}, { step: { run: live } } as unknown as Parameters<typeof tool.handler>[1]) as string;
+    expect(first).toMatch(/^Build verified\n/);
+    expect(first).toContain("- Text under 14px. Use text-sm or larger:\n  src/pages/home.tsx:1: ");
+    expect(await check(async () => first)).toBe(first);
+    expect(await check(live)).not.toContain("Design check:");
+  });
+
   it("skips the warm preview and redacts the output when the project has secrets", async () => {
     mocks.resolveEnv.mockResolvedValue({
       publicEntries: [],
