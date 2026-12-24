@@ -51,17 +51,19 @@ export function PreviewPane({
   const running = status === "running" && previewUrl;
   const step = phase ? Object.keys(STEPS).indexOf(phase) : 0;
   // Stop while it starts or runs; Start once stopped.
-  const canStop = !stopped && hasPackageJson === true && status !== "error";
+  const canStop = !stopped && hasPackageJson === true && status !== "error" && status !== "ended";
 
   const label = stopped
     ? "Stopped"
     : running
       ? "Running"
-      : status === "error"
-        ? "Failed to start"
-        : hasPackageJson === false
-          ? "Nothing to preview"
-          : "Starting";
+      : status === "ended"
+        ? "Ended"
+        : status === "error"
+          ? "Failed to start"
+          : hasPackageJson === false
+            ? "Nothing to preview"
+            : "Starting";
 
   return (
     <View style={styles.flex}>
@@ -69,7 +71,7 @@ export function PreviewPane({
         <View
           style={[
             styles.dot,
-            { backgroundColor: stopped ? c.mutedForeground : running ? c.success : status === "error" ? c.destructive : c.brand },
+            { backgroundColor: stopped || status === "ended" ? c.mutedForeground : running ? c.success : status === "error" ? c.destructive : c.brand },
           ]}
         />
         <Text style={[monoLabel, styles.flex, { color: c.mutedForeground }]} numberOfLines={1}>
@@ -114,12 +116,14 @@ export function PreviewPane({
       ) : (
         <View style={styles.center}>
           <DotGrid />
-          {stopped ? (
+          {stopped || status === "ended" ? (
             <>
               <Eye size={22} color={c.mutedForeground} />
-              <Text style={[styles.message, { color: c.mutedForeground }]}>The preview is stopped.</Text>
+              <Text accessibilityLiveRegion="polite" style={[styles.message, { color: c.mutedForeground }]}>
+                {stopped ? "The preview is stopped." : error}
+              </Text>
               <Pressable
-                onPress={start}
+                onPress={stopped ? start : restart}
                 style={({ pressed }) => [styles.button, { borderColor: c.border, backgroundColor: pressed ? c.muted : c.card }]}
               >
                 <Play size={14} color={c.foreground} />

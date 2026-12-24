@@ -16,6 +16,7 @@ import {
   EyeIcon,
   GitBranchIcon,
   GlobeIcon,
+  GraduationCapIcon,
   HistoryIcon,
   KeyboardIcon,
   KeyRoundIcon,
@@ -27,7 +28,6 @@ import {
   PlugIcon,
   PlusIcon,
   RocketIcon,
-  SparklesIcon,
   SunIcon,
   UploadIcon,
   UsersIcon,
@@ -75,7 +75,7 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "download-zip": DownloadIcon,
   "export-github": UploadIcon,
   integrations: PlugIcon,
-  skills: SparklesIcon,
+  skills: GraduationCapIcon,
   "env-vars": KeyRoundIcon,
 };
 

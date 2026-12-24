@@ -29,7 +29,7 @@ import type { VisionSwitch } from "../vision-switch";
 
 /** An icon button in the composer: 36 px with a mouse, 44 px where a finger is likely. */
 export const TOOL_BUTTON =
-  "size-9 rounded-lg text-muted-foreground hover:text-foreground max-md:size-11 pointer-coarse:size-11";
+  "size-8 rounded-sm text-muted-foreground hover:text-foreground max-md:h-11 max-md:w-10 pointer-coarse:h-11 pointer-coarse:w-10";
 
 export const ComposerAttachButton = () => {
   const { openFileDialog } = usePromptInputAttachments();
@@ -42,7 +42,7 @@ export const ComposerAttachButton = () => {
           className={TOOL_BUTTON}
           onClick={openFileDialog}
         >
-          <ImagePlusIcon className="size-4.5" />
+          <ImagePlusIcon className="size-4" />
         </PromptInputButton>
       </TooltipTrigger>
       <TooltipContent>Attach images</TooltipContent>
@@ -161,7 +161,6 @@ export const ComposerImageNotes = ({
   draftKey,
   lostImages,
   acceptsImages,
-  running,
   visionSwitch,
   onSwitchModel,
 }: {
@@ -169,7 +168,6 @@ export const ComposerImageNotes = ({
   /** Images the saved draft had, when none are attached now. */
   lostImages: number;
   acceptsImages: boolean;
-  running: boolean;
   /**
    * A one-click switch to a model that reads images (#562). It only changes the
    * picked model and keeps the draft and images for the user to send.
@@ -231,11 +229,6 @@ export const ComposerImageNotes = ({
             "No model you can pick reads images. Remove the images to send."
           )}
         </div>
-      )}
-      {running && (
-        <p className="w-full px-3.5 pt-2.5 text-[13px] text-muted-foreground">
-          Images can&apos;t wait in the queue. Send this once the run ends.
-        </p>
       )}
     </>
   );

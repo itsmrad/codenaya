@@ -29,6 +29,7 @@ import { buildProjectInstructionsSection } from "@/features/projects/instruction
 import { buildSkillsPromptSection, buildSupabaseHintSection } from "@/features/skills/server/prompt";
 
 import { MAX_SAME_ERROR } from "../agent-steps";
+import { refusedRunReply } from "../failed-run-reply";
 import { CODING_AGENT_SYSTEM_PROMPT, envVarsPromptSection } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
 import { buildProjectTreePromptSection } from "./tools/paths";
@@ -283,7 +284,7 @@ describe("a bot's run", () => {
     bot = { allowed: false, reason: "This bot is switched off." };
     const outcome = await drive(MODEL, [DONE], "");
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(replies()).toEqual([expect.objectContaining({ content: "This bot is switched off.", outcome: "error" })]);
+    expect(replies()).toEqual([expect.objectContaining({ content: refusedRunReply("This bot is switched off."), outcome: "error" })]);
   });
 
   it("writes nothing when its message is already over", async () => {

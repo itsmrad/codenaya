@@ -139,7 +139,7 @@ flowchart LR
   clerk -- "user-sync webhook" --> convex
 ```
 
-The Convex file tree is the source of truth. Agents write files to Convex; the open preview syncs that tree into its E2B sandbox. Inngest makes runs durable, cancellable and replay-safe, and keys are resolved outside Inngest steps so no secret lands in run history ([ADR 0002](docs/adr/0002-agent-runtime-inngest-agentkit-openrouter.md)).
+The Convex file tree is the source of truth. Agents write files to Convex; the open preview syncs that tree into its E2B sandbox. Inngest makes runs durable, cancellable and replay-safe, and keys are resolved outside Inngest steps, not returned by them ([ADR 0002](docs/adr/0002-agent-runtime-inngest-agentkit-openrouter.md)).
 
 ### Request lifecycle: prompt to preview
 

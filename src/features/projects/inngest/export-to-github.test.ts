@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   createTree: vi.fn(),
   createCommit: vi.fn(),
   updateRef: vi.fn(),
+  getRef: vi.fn(),
   createRepo: vi.fn(),
   requireToken: vi.fn(),
 }));
@@ -35,7 +36,7 @@ vi.mock("octokit", () => ({
         createForAuthenticatedUser: mocks.createRepo,
       },
       git: {
-        getRef: async () => ({ data: { object: { sha: "init" } } }),
+        getRef: mocks.getRef,
         createBlob: mocks.createBlob,
         createTree: mocks.createTree,
         createCommit: mocks.createCommit,
@@ -106,24 +107,42 @@ const resetGithub = () => {
   stepOutputs = [];
   mocks.requireToken.mockResolvedValue("gho_test");
   mocks.createRepo.mockResolvedValue({
-    data: { html_url: "https://github.com/octocat/demo", full_name: "octocat/demo" },
+    data: { html_url: "https://github.com/octocat/demo", full_name: "octocat/demo", default_branch: "main" },
   });
+  mocks.getRef.mockResolvedValue({ data: { object: { sha: "init" } } });
   mocks.createBlob.mockImplementation(async ({ content }) => ({ data: { sha: `sha:${content}` } }));
   mocks.createTree.mockResolvedValue({ data: { sha: "tree" } });
   mocks.createCommit.mockResolvedValue({ data: { sha: "commit" } });
+  mocks.mutation.mockImplementation(async (ref) =>
+    getFunctionName(ref) === "system:convexNow" ? 9000 : undefined,
+  );
 };
 
 const projectFiles = (files: ProjectFile[], instructions?: string) =>
-  mocks.query.mockImplementation(async (ref) =>
-    getFunctionName(ref) === "system:getProjectById"
-      ? { instructions }
-      : files.map((file) => ({ updatedAt: 100, ...file })),
-  );
+  mocks.query.mockImplementation(async (ref) => {
+    const name = getFunctionName(ref);
+    if (name === "system:getProjectById") return { instructions };
+    return files.map((file) => ({ updatedAt: 100, ...file }));
+  });
 
 describe("exportToGithub", () => {
   beforeEach(() => {
     resetGithub();
     vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "test-key");
+  });
+
+  it("uses the repository default branch when it is not main", async () => {
+    mocks.createRepo.mockResolvedValue({
+      data: { html_url: "https://github.com/octocat/demo", full_name: "octocat/demo", default_branch: "master" },
+    });
+    projectFiles([{ _id: "a", name: "README.md", type: "file", content: "# hi" }]);
+
+    await runJob();
+
+    expect(mocks.getRef.mock.calls[0][0]).toMatchObject({ ref: "heads/master" });
+    expect(mocks.updateRef.mock.calls[0][0]).toMatchObject({ ref: "heads/master", sha: "commit" });
+    const linked = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:setGithubSync");
+    expect(linked?.[1].githubSync).toMatchObject({ branch: "master" });
   });
 
   it("commits the project instructions as AGENTS.md, unless the project has its own", async () => {
@@ -167,6 +186,7 @@ describe("exportToGithub", () => {
       ["src/logo.png", undefined, `sha:${logo}`],
     ]);
     expect(mocks.createCommit.mock.calls[0][0]).toMatchObject({ tree: "tree", parents: ["init"] });
+    expect(mocks.getRef.mock.calls[0][0]).toMatchObject({ ref: "heads/main" });
     expect(mocks.updateRef.mock.calls[0][0]).toMatchObject({ ref: "heads/main", sha: "commit" });
     // Fast-forward over the auto_init commit, never forced (#343).
     expect(mocks.updateRef.mock.calls[0][0]).not.toHaveProperty("force");
@@ -176,8 +196,7 @@ describe("exportToGithub", () => {
       repo: "octocat/demo",
       branch: "main",
       lastSyncedSha: "commit",
-      // The newest file write, on Convex's clock like the runs it is compared with.
-      lastSyncedAt: 700,
+      lastSyncedAt: 9000,
     });
 
     const statuses = mocks.mutation.mock.calls

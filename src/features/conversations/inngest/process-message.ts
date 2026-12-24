@@ -1,4 +1,4 @@
-import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
+import { createAgent, createNetwork, type TextMessage, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
 import { Doc, Id } from "../../../../convex/_generated/dataModel";
@@ -13,6 +13,7 @@ import {
   MAX_AGENT_STEPS,
   MAX_RUN_INNGEST_STEPS,
   STARTER_NOTES,
+  STEER_NOTE,
   STEP_BUDGET_NOTE,
   OUT_OF_CREDITS_NOTE,
   OUT_OF_CREDITS_REPLY,
@@ -118,7 +119,7 @@ import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
 import { withSelectedElements } from '../selected-elements';
-import { trimFileHistory } from "./lib/trim-file-history";
+import { type HistoryMessage, trimFileHistory } from "./lib/trim-file-history";
 import { refuseUnknownTools, renameInvalidCalls } from "./lib/unknown-tools";
 import {
   MAX_CUT_OFF_RETRIES,
@@ -130,6 +131,7 @@ import {
 import { decodeJsonArgs, decodeToolCalls } from './lib/json-args';
 import { AGENT_FAILURE_MESSAGE, DEFAULT_REPLY_MESSAGE, priorTurns } from './lib/conversation-history';
 import { refusedRunReply } from '../failed-run-reply';
+import { startNextQueued } from '../server/start-queued';
 import {
   type MessageMode,
   PLAN_MODE,
@@ -164,7 +166,7 @@ export const processMessage = inngest.createFunction(
     id: "process-message",
     middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
-    // One per project already holds: a new message cancels the running one.
+    // One per project already holds: a message sent during a run waits for its end (ADR 0020).
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -227,7 +229,7 @@ export const processMessage = inngest.createFunction(
       : undefined;
     if (bot && !bot.allowed) {
       if (bot.reason) await step.run("bot-run-refused", () => convex.mutation(api.system.updateMessageContent, {
-        internalKey, messageId, content: bot.reason!, outcome: "error",
+        internalKey, messageId, content: refusedRunReply(bot.reason!), outcome: "error",
       }));
       return { success: false, messageId, conversationId };
     }
@@ -269,7 +271,7 @@ export const processMessage = inngest.createFunction(
       if (!admission.allowed) {
         // A duplicate execution must never close or overwrite the admitted one.
         if (admission.reason) await step.run("credit-admission-refused", () => convex.mutation(api.system.updateMessageContent, {
-          internalKey, messageId, content: admission.reason!, outcome: "error",
+          internalKey, messageId, content: refusedRunReply(admission.reason!), outcome: "error",
         }));
         return { success: false, messageId, conversationId };
       }
@@ -438,6 +440,7 @@ export const processMessage = inngest.createFunction(
           internalKey,
           messageId,
           content: RUN_IMAGES_REFUSED_MESSAGE,
+          outcome: "error",
         });
       });
       return { success: false, messageId, conversationId };
@@ -782,32 +785,52 @@ export const processMessage = inngest.createFunction(
     // for the chat panel's activity block. Each write is its own step, so replays
     // reuse the recorded result instead of writing again, and it never throws:
     // a failed write must not fail the agent run.
-    const recordSteps = (
-      id: string,
+    const writeSteps = async (
       build: (pathOf: (fileId: string) => string | undefined) => AgentStep[],
       withPaths: boolean,
       endedTurn?: number,
-    ) =>
-      step.run(id, async () => {
-        try {
-          const pathOf = withPaths
-            ? buildPathIndex(
-                await convex.query(api.system.getProjectFiles, {
-                  internalKey,
-                  projectId,
-                }),
-              )
-            : () => undefined;
-          await convex.mutation(api.system.upsertMessageSteps, {
-            internalKey,
-            messageId,
-            steps: build(pathOf),
-            ...(endedTurn === undefined ? {} : { endedTurn }),
-          });
-        } catch (error) {
-          console.error("[agent-steps] failed to record steps", error);
-        }
-      });
+    ) => {
+      try {
+        const pathOf = withPaths
+          ? buildPathIndex(
+              await convex.query(api.system.getProjectFiles, {
+                internalKey,
+                projectId,
+              }),
+            )
+          : () => undefined;
+        await convex.mutation(api.system.upsertMessageSteps, {
+          internalKey,
+          messageId,
+          steps: build(pathOf),
+          ...(endedTurn === undefined ? {} : { endedTurn }),
+        });
+      } catch (error) {
+        console.error("[agent-steps] failed to record steps", error);
+      }
+    };
+    const recordSteps = (id: string, ...args: Parameters<typeof writeSteps>) => step.run(id, () => writeSteps(...args));
+
+    // What the user added to this run (ADR 0020), each before the turn that
+    // first read it. Rebuilt on a replay from the memoized turn starts.
+    const steers: { before: number; sentAt: number; message: TextMessage }[] = [];
+    /** Inside a step. A failed read must not fail the run: the next turn reads again from the last one it got. */
+    const readSteers = async () => {
+      try {
+        return await convex.mutation(api.messageQueue.readSteers, {
+          internalKey, messageId, images: runModel.acceptsImages,
+          ...(steers.length ? { after: steers.at(-1)!.sentAt } : {}),
+        });
+      } catch (error) {
+        console.error("[queue] failed to read what was added to the run", error);
+        return [];
+      }
+    };
+    /** This run's turns with those messages in their places. */
+    const withSteers = (history: HistoryMessage[]) => steers.length === 0 ? history : [
+      ...history.flatMap((message, index) => [...steers.filter(({ before }) => before === index).map((steer) => steer.message), message]),
+      ...steers.filter(({ before }) => before >= history.length).map((steer) => steer.message),
+    ];
 
     // Forced skills show in the run block as used, like a loadSkill call.
     if (forced.length > 0) {
@@ -930,13 +953,23 @@ export const processMessage = inngest.createFunction(
           const hasWords = sentBack().length > 0;
           // Progress is otherwise recorded only after a turn, so a long turn
           // would read as a stall (#493).
-          await recordSteps(
-            "record-turn-start",
-            (pathOf) => [...sentBack(pathOf), turnHeartbeat(Date.now())],
-            hasWords,
-            hasWords ? turn - 1 : undefined,
-          );
-          const trimmed = trimFileHistory([...earlierTurns, ...(history ?? [])]);
+          const added = await step.run("record-turn-start", async () => {
+            await writeSteps(
+              (pathOf) => [...sentBack(pathOf), turnHeartbeat(Date.now())],
+              hasWords,
+              hasWords ? turn - 1 : undefined,
+            );
+            // Nobody writes in a bot's chat. The last turn has no tools to act on it: what comes then starts the next run.
+            return policy || agent.name === SUMMARY_AGENT_NAME ? [] : await readSteers();
+          });
+          const turns = history ?? [];
+          // Null in a run whose turn started before there were any.
+          for (const { content, imageUrls = [], elements, sentAt } of added ?? []) {
+            const text = withSelectedElements(content.trim() || IMAGE_ONLY_PROMPT, elements);
+            const [message] = withImageParts([{ type: "text", role: "user", content: `${STEER_NOTE}\n\n${text}` }], imageUrls);
+            steers.push({ before: turns.length, sentAt, message: message as TextMessage });
+          }
+          const trimmed = trimFileHistory([...earlierTurns, ...withSteers(turns)]);
           const { stuck } = loopGuard;
           const summaryNote = creditStopped ? limitTexts.note : stuck ? stuckNote(stuck) : STEP_BUDGET_NOTE;
           const nudge =
@@ -1063,7 +1096,8 @@ export const processMessage = inngest.createFunction(
         }
 
         // callCount, not results: seeded history would count as steps.
-        const lastStep = callCount >= MAX_AGENT_STEPS - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
+        const maxSteps = swarm.maxSteps();
+        const lastStep = callCount >= maxSteps - 1 || gate.steps() >= MAX_RUN_INNGEST_STEPS;
 
         // A stuck run has had its summary turn.
         if (loopGuard.stuck) return undefined;
@@ -1089,7 +1123,7 @@ export const processMessage = inngest.createFunction(
         if (lastStep || loopGuard.check(results)) return summaryAgent;
         // Keep the last turns for checking and fixing the build, not more writes.
         if (
-          callCount >= MAX_AGENT_STEPS - 1 - BUILD_CHECK_RESERVE_STEPS ||
+          callCount >= maxSteps - 1 - BUILD_CHECK_RESERVE_STEPS ||
           gate.steps() >= MAX_RUN_INNGEST_STEPS - BUILD_CHECK_RESERVE_INNGEST_STEPS
         ) buildCheckGate.reserve(results);
         return codingAgent;
@@ -1214,8 +1248,8 @@ export const processMessage = inngest.createFunction(
     const reply = content || DEFAULT_REPLY_MESSAGE;
 
     // Update the assistant message with the response (this also sets status to completed)
-    await step.run("update-assistant-message", async () => {
-      await convex.mutation(api.system.updateMessageContent, {
+    const messagesWait = await step.run("update-assistant-message", async () => {
+      return await convex.mutation(api.system.updateMessageContent, {
         internalKey,
         messageId,
         content: buildNote && !stuck ? `${reply}\n\n${buildNote}` : reply,
@@ -1224,10 +1258,14 @@ export const processMessage = inngest.createFunction(
         ...(suggestions.length ? { suggestions } : {}),
         ...(firstBuild ? { firstBuild: true } : {}),
         // A loop ended the run before its summary reached the limit, so that stays a failure.
-        ...(policy && limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
+        ...(!verified && !stuck && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
       })
     });
     if (policy?.handoffBots) await startHandoff({ internalKey, messageId, step });
+    // Null in a run that ended before there was a queue.
+    if (messagesWait === true) await startNextQueued({ internalKey, projectId, step });
 
     return { success: true, messageId, conversationId };
   }

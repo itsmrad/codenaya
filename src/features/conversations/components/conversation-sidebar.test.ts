@@ -5,18 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { LOST_RUN_MESSAGE } from "../agent-steps";
 import {
   EMPTY_DRAFT,
   addChatContext,
   chatDraftKey,
   readChatDraft,
-  setFollowUp,
   updateChatDraft,
 } from "../store/chat-drafts";
 import { clearAllChatDrafts } from "../store/clear-chat-drafts";
 import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
+import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { ConversationSidebar } from "./conversation-sidebar";
 
 /** The real chat panel and composer over fixture data: 200 messages, no backend. */
@@ -34,10 +33,15 @@ const chat = vi.hoisted(() => {
     messages: Array.from({ length: 200 }, (_, index) => message(index)) as Record<string, unknown>[],
     conversations: [{ _id: "c1", title: "Chat" }] as { _id: string; title: string }[] | undefined,
     renders: 0,
+    /** What the last reply was given. */
+    reply: null as { onRetry: () => void; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
     messagesFailed: false,
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
+    queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
+    projectRunning: false,
+    actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
   };
 });
 
@@ -51,7 +55,12 @@ vi.mock("./chat-message", () => {
     chat.renders += 1;
     return null;
   };
-  return { UserMessage: Message, AssistantMessage: Message };
+  const AssistantMessage = ({ added, isLast, ...reply }: { added?: { id: string; node: unknown }[]; isLast: boolean } & NonNullable<typeof chat.reply>) => {
+    chat.renders += 1;
+    if (isLast) chat.reply = reply;
+    return added ? createElement("div", { "data-added": added.map(({ id }) => id).join() }) : null;
+  };
+  return { UserMessage: Message, AssistantMessage };
 });
 vi.mock("../hooks/use-conversations", () => ({
   useConversation: () => chat.conversations?.[0],
@@ -63,6 +72,12 @@ vi.mock("../hooks/use-conversations", () => ({
   },
   useActiveRun: chat.activeRun,
   useLiveReply: (message: unknown) => message,
+  useRunState: () => ({ isRunning: chat.projectRunning, firstBuild: false }),
+}));
+vi.mock("../hooks/use-message-queue", async (original) => ({
+  ...(await original<typeof import("../hooks/use-message-queue")>()),
+  useQueuedMessages: () => chat.queue,
+  useQueueActions: () => chat.actions,
 }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
@@ -78,7 +93,6 @@ vi.mock("../hooks/use-checkpoints", () => ({
   useRestoreCheckpoint: () => vi.fn(),
   undoAction: vi.fn(),
 }));
-vi.mock("@/features/editor/hooks/use-editor", () => ({ useEditor: () => ({ openFile: vi.fn() }) }));
 vi.mock("./agent-model-select", () => ({ AgentModelSelect: () => null }));
 vi.mock("./past-conversations-dialog", () => ({
   PastConversationsDialog: ({
@@ -139,12 +153,15 @@ beforeEach(async () => {
   chat.conversations = [{ _id: "c1", title: "Chat" }];
   chat.messagesReady = true;
   chat.messagesFailed = false;
+  chat.queue = [];
+  chat.projectRunning = false;
+  for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
   toast.mockClear();
   toast.error.mockClear();
   toast.warning.mockClear();
   toast.info.mockClear();
-  useChatStore.setState({ queuedMessage: null, sendPending: false });
-  for (const key of [DRAFT, NEW_DRAFT, chatDraftKey("p1", "c2")]) updateChatDraft(key, { ...EMPTY_DRAFT, followUp: undefined, unconfirmed: undefined });
+  useChatStore.setState({ queuedMessage: null, sendPending: false, selectedConversations: {} });
+  for (const key of [DRAFT, NEW_DRAFT, chatDraftKey("p1", "c2")]) updateChatDraft(key, { ...EMPTY_DRAFT, unconfirmed: undefined });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await render();
@@ -158,8 +175,11 @@ afterEach(async () => {
 /** A run in progress, as the last message. */
 const startRun = async (startedAt = Date.now()) => {
   chat.messages = [...history, { ...history[1], _id: "run", _creationTime: startedAt, content: "", status: "processing" }];
+  chat.projectRunning = true;
   await render();
 };
+const waits = (_id: string, content: string, paused?: string) => ({ _id, content, imageCount: 0, elementCount: 0, paused });
+const byText = (text: string) => [...host.querySelectorAll("button")].filter((element) => element.textContent === text);
 const pressEnter = () =>
   act(async () => {
     textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -171,7 +191,7 @@ const openConversation = async (title: string) => {
 };
 const attachImage = async (name = "shot.png") => {
   const file = new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
-  const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
   await act(async () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -323,46 +343,7 @@ describe("sending", () => {
     await render();
     await pressEnter();
     await settle();
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "add a footer", afterMessageId: "run" });
-  });
-
-  it("does not Send now a restored queue while messages are still loading", async () => {
-    chat.messagesReady = false;
-    await act(async () => {
-      setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> });
-      const { followUp } = readChatDraft(DRAFT);
-      updateChatDraft(DRAFT, { followUp: { ...followUp!, owner: "the page before the reload" } });
-    });
-    await render();
-    await settle();
-    expect([...host.querySelectorAll("button")].some((element) => element.textContent === "Send now")).toBe(false);
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp?.text).toBe("Add a footer");
-    chat.messagesReady = true;
-    chat.messages = [...history, { ...history[1], _id: "run", content: "Done.", status: "completed" }];
-    await render();
-    await settle();
-    const sendNow = [...host.querySelectorAll("button")].find((element) => element.textContent === "Send now")!;
-    await act(async () => sendNow.click());
-    await settle();
-    expect(post).toHaveBeenCalledTimes(1);
-    expect((await sentBody()).message).toBe("Add a footer");
-  });
-
-  it("does not auto-send a follow-up while messages are still loading", async () => {
-    chat.messagesReady = false;
-    await act(async () => setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> }));
-    await render();
-    await settle();
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp?.text).toBe("Add a footer");
-    chat.messages = [...history, { ...history[1], _id: "run", content: "Done.", status: "completed" }];
-    chat.messagesReady = true;
-    await render();
-    await settle();
-    expect(post).toHaveBeenCalledTimes(1);
-    expect((await sentBody()).message).toBe("Add a footer");
+    expect((await sentBody()).message).toBe("add a footer");
   });
 
   it("does not send or create a conversation while the conversation list is still loading", async () => {
@@ -383,8 +364,7 @@ describe("sending", () => {
     expect(textarea().value).toBe("make it blue");
     await pressEnter();
     await settle();
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "make it blue", afterMessageId: "run" });
+    expect((await sentBody()).message).toBe("make it blue");
   });
 
   it("sends when the conversation list has loaded empty", async () => {
@@ -440,25 +420,6 @@ describe("sending", () => {
     await settle();
     expect(host.querySelector("[role=alert]")).toBeNull();
     expect(textarea().value).toBe("");
-  });
-
-  it("does not put back a queued message the user removed during a send", async () => {
-    let release!: () => void;
-    post.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(json({ error: "no" }, { status: 500 }));
-        }),
-    );
-    await act(async () => setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> }));
-    await type("make it blue");
-    await pressEnter();
-    await act(async () => button("Remove queued message")!.click());
-    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
-    await act(async () => release());
-    await settle();
-    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
-    expect(textarea().value).toBe("make it blue");
   });
 
   it("puts the typed text back after switching conversation during a send", async () => {
@@ -531,34 +492,13 @@ describe("sending", () => {
     expect(toast.warning.mock.calls.length + toast.error.mock.calls.length).toBeGreaterThan(0);
   });
 
-  it("queues a follow-up while the previous send is still waiting", async () => {
-    let release!: () => void;
-    post.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(json({ success: true }));
-        }),
-    );
-    await type("make it blue");
-    await pressEnter();
-    await startRun();
-    await type("why is it slow?");
-    await pressEnter();
-    await settle();
-    expect(readChatDraft(DRAFT).followUp?.text).toBe("why is it slow?");
-    expect(textarea().value).toBe("");
-    await act(async () => release());
-    await settle();
-  });
-
-  it("queues a message during a run that has been quiet for 11 minutes, and leaves Stop in place", async () => {
+  it("sends a message during a run that has been quiet for 11 minutes, and leaves Stop in place", async () => {
     await startRun(Date.now() - 11 * 60_000);
     await type("add a footer");
     await pressEnter();
     await settle();
-    // Any send would cancel the run.
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "add a footer", afterMessageId: "run" });
+    expect((await sentBody()).message).toBe("add a footer");
+    expect(post).toHaveBeenCalledTimes(1);
     expect(button("Stop")).toBeTruthy();
   });
 
@@ -687,7 +627,7 @@ describe("sending", () => {
     await settle();
   });
 
-  it("does not queue a follow-up on the pending new chat while a run is going", async () => {
+  it("sends nothing from the pending new chat while a run is going", async () => {
     await startRun();
     let finish!: (id: string) => void;
     chat.create.mockImplementationOnce(
@@ -701,8 +641,7 @@ describe("sending", () => {
     await pressEnter();
     await settle();
     expect(toast.info.mock.calls.some(([message]) => String(message).includes("new conversation"))).toBe(true);
-    expect(readChatDraft(NEW_DRAFT).followUp).toBeUndefined();
-    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    expect(post).not.toHaveBeenCalled();
     expect(textarea().value).toBe("why is it slow?");
     chat.conversations = [
       { _id: "c2", title: "New conversation" },
@@ -762,27 +701,6 @@ describe("sending", () => {
     ];
     await act(async () => finish("c2"));
     await settle();
-  });
-
-  it("does not write a failed follow-up back after sign-out cleared the drafts", async () => {
-    await startRun();
-    await type("why is it slow?");
-    await pressEnter();
-    await settle();
-    let release!: () => void;
-    post.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(json({ error: "no" }, { status: 500 }));
-        }),
-    );
-    chat.messages = chat.messages.map((message) => (message._id === "run" ? { ...message, status: "completed", content: "Done." } : message));
-    await render();
-    await settle();
-    await act(async () => clearAllChatDrafts());
-    await act(async () => release());
-    await settle();
-    expect(readChatDraft(DRAFT).text).toBe("");
   });
 
   it("does not write an outside queued message back after sign-out cleared the drafts", async () => {
@@ -850,7 +768,7 @@ describe("sending", () => {
       },
     );
     const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
     await act(async () => {
       Object.defineProperty(input, "files", { value: [file] });
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -953,73 +871,99 @@ describe("during a run", () => {
     release();
   });
 
-  it("queues with the mode picked now, and sends when the run ends", async () => {
+  it("sends with the mode and pictures picked now, shows it as waiting and not in the chat", async () => {
     await startRun();
+    let release!: () => void;
+    post.mockImplementation(() => new Promise((resolve) => {
+      release = () => resolve(json({ success: true, queued: true }));
+    }));
     await act(async () => host.querySelector<HTMLButtonElement>('[role=radio][aria-label="Ask / Plan"]')!.click());
-    await type("why is it slow?");
-    expect(button("Queue message")!.disabled).toBe(false);
+    expect(button("Queue message")!.disabled).toBe(true);
     await pressEnter();
-    await settle();
     expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp).toMatchObject({ text: "why is it slow?", mode: "plan" });
-
-    chat.messages = chat.messages.map((message) => (message._id === "run" ? { ...message, status: "completed", content: "Done." } : message));
-    await render();
-    await settle();
-    expect(post).toHaveBeenCalledTimes(1);
+    await type("why is it slow?");
+    chat.renders = 0;
+    await pressEnter();
     expect(await sentBody()).toMatchObject({ message: "why is it slow?", mode: "plan" });
-    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
+    expect(textarea().value).toBe("");
+    expect(host.querySelector("[aria-label='Waiting messages']")!.textContent).toContain("why is it slow?");
+    await act(async () => release());
+    await settle();
+    expect(host.querySelector("[aria-label='Waiting messages']")).toBeNull();
+    expect(host.querySelector("[role=alert]")).toBeNull();
   });
 
-  it("holds a follow-up from before a reload until the user sends it", async () => {
-    chat.messages = [...history, { ...history[1], _id: "run", content: "Done.", status: "completed" }];
-    await act(async () => {
-      setFollowUp(DRAFT, { text: "Add a footer", afterMessageId: "run" as Id<"messages"> });
-      const { followUp } = readChatDraft(DRAFT);
-      updateChatDraft(DRAFT, { followUp: { ...followUp!, owner: "the page before the reload" } });
-    });
-    await render();
-    await settle();
-    expect(post).not.toHaveBeenCalled();
-    const sendNow = [...host.querySelectorAll("button")].find((element) => element.textContent === "Send now")!;
-    await act(async () => sendNow.click());
-    await settle();
-    expect(post).toHaveBeenCalledTimes(1);
-    expect((await sentBody()).message).toBe("Add a footer");
-  });
-
-  it("hands a queued message back when the lost-run sweep ends the run", async () => {
+  it("sends into the run or after it, as picked, and remembers the choice", async () => {
+    const setItem = vi.fn();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem, removeItem: vi.fn() });
     await startRun();
-    await type("why is it slow?");
+    const choose = async (name: string) => {
+      const trigger = button("When to send during a run")!;
+      await act(async () => { trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      const item = document.querySelector<HTMLElement>(`[role=menuitemradio][aria-label="${name}"]`)!;
+      const checked = item.getAttribute("aria-checked");
+      await act(async () => item.click());
+      return checked;
+    };
+    await type("add a footer");
     await pressEnter();
     await settle();
-    expect(readChatDraft(DRAFT).followUp?.text).toBe("why is it slow?");
-    chat.messages = chat.messages.map((message) =>
-      message._id === "run" ? { ...message, status: "completed", content: LOST_RUN_MESSAGE } : message,
-    );
-    await render();
-    await settle();
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
-    expect(textarea().value).toBe("why is it slow?");
-    expect(toast.info).toHaveBeenCalled();
-  });
+    expect((await sentBody()).delivery).toBe("after");
 
-  it("hands a queued message back when the run is stopped", async () => {
-    await startRun();
-    await type("why is it slow?");
+    expect(await choose("Add to this work")).toBe("false");
+    expect(setItem).toHaveBeenCalledWith("codenaya:delivery", "steer");
+    expect(button("Add to this work")).toBeTruthy();
+    await type("make it blue");
     await pressEnter();
     await settle();
-    expect(readChatDraft(DRAFT).followUp?.text).toBe("why is it slow?");
-    chat.messages = chat.messages.map((message) =>
-      message._id === "run" ? { ...message, status: "cancelled", content: "" } : message,
-    );
+    expect((await sentBody(1)).delivery).toBe("steer");
+
+    // It says nothing about a message that starts a run.
+    chat.messages = history;
     await render();
+    expect(host.querySelector("[aria-label='When to send during a run']")).toBeNull();
+    await type("next thing");
+    await pressEnter();
     await settle();
-    expect(post).not.toHaveBeenCalled();
-    expect(readChatDraft(DRAFT).followUp).toBeUndefined();
-    expect(textarea().value).toBe("why is it slow?");
-    expect(toast.info).toHaveBeenCalled();
+    expect(await sentBody(2)).not.toHaveProperty("delivery");
+    await startRun();
+    expect(await choose("After this")).toBe("false");
+  });
+
+  it("shows a message the run has read inside its reply, which stays the last one", async () => {
+    await startRun();
+    const reply = chat.messages.at(-1)!;
+    chat.messages = [...chat.messages.slice(0, -1), { ...history[0], _id: "s1", content: "Use blue", steeredInto: "run" }, reply];
+    chat.renders = 0;
+    await render();
+    expect(host.querySelectorAll("[data-added]")).toHaveLength(1);
+    expect(host.querySelector("[data-added=s1]")).toBeTruthy();
+  });
+
+  it("puts a message back in the box when too many wait", async () => {
+    await startRun();
+    post.mockImplementation(async () => json({ error: "10 messages are already waiting.", code: "queue_full" }, { status: 409 }));
+    await type("one more");
+    await pressEnter();
+    await settle();
+    expect(textarea().value).toBe("one more");
+    expect(host.querySelector("[role=alert]")!.textContent).toContain("already waiting");
+  });
+
+  it("counts an unanswered send as sent when it waits in the queue", async () => {
+    await startRun();
+    let reject!: (error: Error) => void;
+    post.mockImplementation(() => new Promise((_, fail) => {
+      reject = fail;
+    }));
+    await type("add a footer");
+    await pressEnter();
+    chat.queue = [waits("q1", "add a footer")];
+    await render();
+    await act(async () => reject(new TypeError("Failed to fetch")));
+    await settle();
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(textarea().value).toBe("");
   });
 
   it("drops attached images when starting a new conversation, and says so", async () => {
@@ -1031,7 +975,7 @@ describe("during a run", () => {
       return "c2";
     });
     const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
     await act(async () => {
       Object.defineProperty(input, "files", { value: [file] });
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1050,5 +994,142 @@ describe("during a run", () => {
     await settle();
     await act(async () => button("Dismiss")!.click());
     expect(document.activeElement).toBe(textarea());
+  });
+});
+
+describe("a reply's own buttons", () => {
+  it("sends a retried prompt once, however often it is clicked", async () => {
+    let answer: (response: Response) => void = () => {};
+    post.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await act(async () => { chat.reply!.onRetry(); chat.reply!.onRetry(); });
+    await act(async () => chat.reply!.onRetry());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(1);
+    expect((await sentBody()).message).toBe("message 198");
+    await act(async () => answer(json({ success: true })));
+    await settle();
+    await act(async () => chat.reply!.onRetry());
+    await settle();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("adds a next step after typed text, not over it", async () => {
+    await type("make it blue");
+    await act(async () => chat.reply!.onSuggestion("Add a footer"));
+    expect(textarea().value).toBe("make it blue\nAdd a footer");
+  });
+});
+
+it("stays in the chosen chat when the window's width mounts the panel elsewhere", async () => {
+  chat.conversations = [{ _id: "c1", title: "Chat" }, { _id: "c2", title: "Older" }];
+  await render();
+  await openConversation("Older");
+  await act(async () => root.render(null));
+  await render();
+  await type("for the older chat");
+  expect(readChatDraft(chatDraftKey("p1", "c2")).text).toBe("for the older chat");
+});
+
+it("does not draw the messages again when a file is opened", async () => {
+  const before = chat.renders;
+  await act(async () => useEditorStore.getState().openFile("p1" as Id<"projects">, "f1" as Id<"files">, { pinned: true }));
+  expect(chat.renders).toBe(before);
+});
+
+describe("the waiting messages", () => {
+  const PAUSED = "You stopped the run.";
+  const statuses = () => [...host.querySelectorAll("[role=status]")].map((element) => element.textContent);
+  const edit = async (id: number, text: string) => {
+    await act(async () => host.querySelectorAll<HTMLButtonElement>("button[aria-label='Edit queued message']")[id].click());
+    const box = host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Edit queued message']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return (key: string) =>
+      act(async () => void box.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+  };
+
+  it("start by themselves during a run, and only wait for a click once paused", async () => {
+    chat.queue = [waits("q1", "Add a footer"), waits("q2", "Then a header")];
+    await startRun();
+    expect(statuses()).toContain("2 queued");
+    expect([...byText("Send now"), ...byText("Keep queued")]).toEqual([]);
+
+    chat.queue = chat.queue.map((message) => ({ ...message, paused: PAUSED }));
+    await render();
+    expect(byText("Keep queued")).toHaveLength(2);
+    chat.messages = history;
+    chat.projectRunning = false;
+    await render();
+    expect(statuses()).toContain(`Queue paused. ${PAUSED}`);
+    await act(async () => byText("Send now")[1].click());
+    await settle();
+    expect(post.mock.calls[0][0].url).toContain("/api/messages/queued");
+    expect(await sentBody()).toEqual({ queuedId: "q2" });
+  });
+
+  it("say which of them the run will read, and leave those out of the order", async () => {
+    chat.queue = [{ ...waits("s1", "Use blue"), steer: true }, waits("q1", "Add a footer")];
+    await startRun();
+    expect(statuses()).toContain("1 added to this work, 1 queued");
+    const items = [...host.querySelectorAll("[aria-label='Waiting messages'] li")].map((item) => item.textContent);
+    expect(items).toEqual(["Use blueRead at the next step", "Add a footer"]);
+    expect(button("Move queued message")).toBeNull();
+    expect(byText("Combine into one")).toEqual([]);
+  });
+
+  it("say why one couldn't be sent", async () => {
+    chat.queue = [waits("q1", "Add a footer", PAUSED)];
+    await render();
+    post.mockImplementation(async () => json({ error: "You have no credits left." }, { status: 402 }));
+    await act(async () => byText("Send now")[0].click());
+    await settle();
+    expect(toast.error).toHaveBeenCalledWith("You have no credits left.");
+  });
+
+  it("say so when they wait for another chat's run", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    chat.projectRunning = true;
+    await render();
+    expect(statuses()).toContain("1 queued. Waiting for the run in another chat.");
+  });
+
+  it("are edited in place with Enter, left with Esc, removed and combined", async () => {
+    chat.queue = [waits("q1", "Add a footer"), waits("q2", "Then a header")];
+    await startRun();
+    await (await edit(1, "Then a big header"))("Enter");
+    expect(chat.actions.update).toHaveBeenCalledWith({ id: "q2", content: "Then a big header" });
+    expect(document.activeElement).toBe(textarea());
+
+    await (await edit(0, "Changed my mind"))("Escape");
+    expect(chat.actions.update).toHaveBeenCalledTimes(1);
+    expect(textarea().value).toBe("");
+    // That Esc was the edit's: it doesn't ask to stop the run.
+    expect(toast).not.toHaveBeenCalled();
+
+    await act(async () => button("Remove queued message")!.click());
+    expect(chat.actions.remove).toHaveBeenCalledWith({ id: "q1" });
+    await act(async () => byText("Combine into one")[0].click());
+    expect(chat.actions.combine).toHaveBeenCalledWith({ conversationId: "c1" });
+  });
+
+  it("give an edit to the box when its message starts meanwhile", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    await startRun();
+    await edit(0, "Add a footer with links");
+    chat.queue = [];
+    await render();
+    expect(textarea().value).toBe("Add a footer with links");
+    expect(toast.info).toHaveBeenCalledWith("That message is no longer waiting. Your change is in the box.");
+  });
+
+  it("stay as they are when the chat closes during an edit, which is not copied to the box", async () => {
+    chat.queue = [waits("q1", "Add a footer")];
+    await startRun();
+    await edit(0, "Add a footer with links");
+    await act(async () => root.render(null));
+    expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
+    expect(readChatDraft(DRAFT).text).toBe("");
   });
 });

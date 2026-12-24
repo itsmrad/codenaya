@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronUpIcon, TerminalSquareIcon } from "lucide-react";
+import { ChevronUpIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 import { createStoredChoice } from "../hooks/use-stored-choice";
@@ -19,8 +18,8 @@ export const usePreviewTerminal = createStoredChoice<TerminalChoice>(
 
 const STATUSES: Record<string, { label: string; dot: string }> = {
   idle: { label: "Idle", dot: "bg-muted-foreground/50" },
-  booting: { label: "Starting", dot: "bg-warning animate-pulse" },
-  installing: { label: "Installing", dot: "bg-warning animate-pulse" },
+  booting: { label: "Starting", dot: "bg-warning motion-safe:animate-pulse" },
+  installing: { label: "Installing", dot: "bg-warning motion-safe:animate-pulse" },
   running: { label: "Running", dot: "bg-success" },
   ended: { label: "Ended", dot: "bg-muted-foreground/50" },
   error: { label: "Error", dot: "bg-destructive" },
@@ -29,13 +28,10 @@ const STATUSES: Record<string, { label: string; dot: string }> = {
 export const PreviewStatusBadge = ({ status }: { status: string }) => {
   const { label, dot } = STATUSES[status] ?? STATUSES.idle;
   return (
-    <Badge
-      variant="outline"
-      className="h-5 gap-1.5 px-1.5 text-[11px] border-border/60 bg-background/60"
-    >
-      <span aria-hidden="true" className={cn("size-1.5 rounded-full", dot)} />
+    <span className="flex shrink-0 items-center gap-2 font-semibold text-foreground">
+      <span aria-hidden="true" className={cn("size-[7px] rounded-full", dot)} />
       {label}
-    </Badge>
+    </span>
   );
 };
 
@@ -64,15 +60,14 @@ export const PreviewTerminalStrip = ({
       aria-expanded={false}
       title={line || undefined}
       data-status={status}
-      className="group h-7 w-full shrink-0 flex items-center gap-2 rounded-lg border border-border/50 bg-sidebar pl-1 pr-2 text-left text-xs shadow-sm transition-colors hover:bg-muted/60 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      className="group flex h-11 w-full shrink-0 items-center gap-2 border-t bg-background px-3.5 text-left text-[12.5px] transition-colors hover:bg-muted/60 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:h-8"
     >
       <PreviewStatusBadge status={status} />
-      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
         {line || placeholder}
       </span>
-      <span className="shrink-0 flex items-center gap-1 font-medium text-muted-foreground transition-colors group-hover:text-foreground">
-        <TerminalSquareIcon aria-hidden="true" className="size-3.5" />
-        <span className="sr-only @sm:not-sr-only">Show logs</span>
+      <span className="shrink-0 flex items-center gap-2 text-muted-foreground transition-colors group-hover:text-foreground">
+        Show logs
         <ChevronUpIcon aria-hidden="true" className="size-3.5" />
       </span>
     </button>

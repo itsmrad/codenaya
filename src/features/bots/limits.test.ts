@@ -7,6 +7,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   BOT_TOOLS,
+  SAVE_NOTES_TOOL,
   validateBot,
 } from "./limits";
 
@@ -53,5 +54,6 @@ test("every bot tool is a real agent tool", () => {
     .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
     .map((file) => readFileSync(join(dir, file), "utf8"))
     .join("\n");
-  for (const name of BOT_TOOLS) expect(source).toContain(`name: "${name}"`);
+  // The bots feature has its own tool for notes.
+  for (const name of BOT_TOOLS) if (name !== SAVE_NOTES_TOOL) expect(source).toContain(`name: "${name}"`);
 });

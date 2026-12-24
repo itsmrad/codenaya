@@ -106,11 +106,13 @@ export const ShowcaseFeed = () => {
                 {CATEGORY_OPTIONS.map((cat) => (
                   <Badge
                     key={cat.value}
+                    asChild
                     variant={selectedCategory === cat.value ? "default" : "outline"}
                     className="cursor-pointer text-[11px] px-2 py-0"
-                    onClick={() => setSelectedCategory(selectedCategory === cat.value ? undefined : cat.value)}
                   >
-                    {cat.label}
+                    <button type="button" aria-pressed={selectedCategory === cat.value} onClick={() => setSelectedCategory(selectedCategory === cat.value ? undefined : cat.value)}>
+                      {cat.label}
+                    </button>
                   </Badge>
                 ))}
               </div>
@@ -122,11 +124,13 @@ export const ShowcaseFeed = () => {
                 {TECH_STACK_OPTIONS.map((tag) => (
                   <Badge
                     key={tag}
+                    asChild
                     variant={selectedTech.includes(tag) ? "default" : "outline"}
                     className="cursor-pointer text-[11px] px-2 py-0"
-                    onClick={() => setSelectedTech((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag])}
                   >
-                    {tag}
+                    <button type="button" aria-pressed={selectedTech.includes(tag)} onClick={() => setSelectedTech((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag])}>
+                      {tag}
+                    </button>
                   </Badge>
                 ))}
               </div>
@@ -138,11 +142,13 @@ export const ShowcaseFeed = () => {
                 {DESIGN_STYLE_OPTIONS.map((tag) => (
                   <Badge
                     key={tag}
+                    asChild
                     variant={selectedDesign.includes(tag) ? "default" : "outline"}
                     className="cursor-pointer text-[11px] px-2 py-0"
-                    onClick={() => setSelectedDesign((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag])}
                   >
-                    {tag}
+                    <button type="button" aria-pressed={selectedDesign.includes(tag)} onClick={() => setSelectedDesign((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag])}>
+                      {tag}
+                    </button>
                   </Badge>
                 ))}
               </div>
@@ -161,7 +167,7 @@ export const ShowcaseFeed = () => {
         {/* Grid */}
         {results.length === 0 && status !== "CanLoadMore" ? (
           <div className="py-16 text-center">
-            <p className="text-sm text-muted-foreground/50">
+            <p className="text-sm text-muted-foreground">
               {status === "LoadingFirstPage" || status === "LoadingMore"
                 ? "Loading..."
                 : searching || hasActiveFilters

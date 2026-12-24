@@ -329,11 +329,6 @@ export const saveChatDraftNow = async (key: string, draft: ChatDraft) => {
   await flushChatDrafts();
 };
 
-export const clearChatDraft = async (key: string) => {
-  pending.delete(key);
-  await getIo().remove(key);
-};
-
 export const clearAllChatDrafts = async () => {
   pending.clear();
   pendingSince = 0;
@@ -391,23 +386,6 @@ export const adoptNewChatDraft = async (projectId: string, conversationId: strin
     await writeDraft(to, mergeSavedAndTyped(saved, incoming));
   }
   await disk.removeJson(from);
-};
-
-/**
- * After a send: which drafts to drop, and whether the open box still belongs
- * to the chat that sent. `adoptedKey` is the conversation a new chat became.
- */
-export const afterSuccessfulSend = (
-  sentKey: string | undefined,
-  currentKey: string | undefined,
-  adoptedKey?: string,
-) => {
-  const keys = sentKey ? [sentKey] : [];
-  if (adoptedKey && adoptedKey !== sentKey) keys.push(adoptedKey);
-  return {
-    keys,
-    emptyBox: Boolean(sentKey && (currentKey === sentKey || currentKey === adoptedKey)),
-  };
 };
 
 /**

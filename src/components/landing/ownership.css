@@ -22,10 +22,12 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   --head: calc(var(--lane) * 1.05);
   --turn: calc(var(--lane) * 2);
   --road: var(--ink);
+  /* Closer: the section above already ends in space. */
+  padding-top: clamp(48px, 4.17vw, 71px);
   overflow-x: clip;
 }
 .dark .trip:not(:where(.dark .light *)) {
-  --road: #213466;
+  --road: #262626;
 }
 .trip-road {
   position: relative;
@@ -252,8 +254,8 @@ main:has(.land-scene[data-hour="dusk"]) :is(.trip, .control) {
   transition: background-color 0.9s ease-out;
 }
 .dark .control:not(:where(.dark .light *)) {
-  --ink: #050a18;
-  color: #dce8ff;
+  --ink: #0a0a0a;
+  color: #ededed;
 }
 .control-say {
   max-width: 29em;

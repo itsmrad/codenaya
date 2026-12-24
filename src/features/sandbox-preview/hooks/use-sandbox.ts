@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EsbuildRecoveryStatus } from "../utils/esbuild-recovery";
 
 import {
+  buildBinaryFileList,
   buildFlatFileList,
   getChangedFiles,
   getRemovedPaths,
@@ -158,6 +159,9 @@ export const useSandbox = ({
         syncedContentRef.current = new Map<string, string | undefined>(
           flatFiles.map((file) => [file.path, file.content]),
         );
+        const bootBinaries = buildBinaryFileList(files);
+        // Not there until the boot says so; the first sync sends what it left out.
+        for (const file of bootBinaries) syncedContentRef.current.set(file.path, undefined);
 
         // A boot that runs out of server time continues on the same sandbox (#492).
         let resumeSandboxId: string | undefined;
@@ -222,6 +226,11 @@ export const useSandbox = ({
                     if (buildError) setAppError((prev) => mergeAppError(prev, buildError));
                     break;
                   }
+                  case "binaries":
+                    for (const file of bootBinaries) {
+                      if (event.written.includes(file.path)) syncedContentRef.current.set(file.path, file.url);
+                    }
+                    break;
                   case "phase":
                     if (isBootPhase(event.phase)) {
                       setPhase(event.phase);
@@ -411,8 +420,10 @@ export const useSandbox = ({
           return;
         }
         const changedFiles = getChangedFiles(flatFiles, syncedContentRef.current);
-        const removed = getRemovedPaths(flatFiles, syncedContentRef.current);
-        if (changedFiles.length === 0 && removed.length === 0) {
+        const binaries = buildBinaryFileList(files);
+        const changedBinaries = binaries.filter((file) => syncedContentRef.current.get(file.path) !== file.url);
+        const removed = getRemovedPaths([...flatFiles, ...binaries], syncedContentRef.current);
+        if (changedFiles.length === 0 && removed.length === 0 && changedBinaries.length === 0) {
           setSyncedFiles(files);
           return;
         }
@@ -427,6 +438,7 @@ export const useSandbox = ({
             body: JSON.stringify({
               files: changedFiles,
               removed: removed.length > 0 ? removed : undefined,
+              ...(changedBinaries.length > 0 && { binaries: changedBinaries.map((file) => file.path), projectId }),
             }),
             signal,
           });
@@ -445,6 +457,16 @@ export const useSandbox = ({
             syncedContentRef.current.set(file.path, file.content);
           }
           for (const path of removed) syncedContentRef.current.delete(path);
+          // One that didn't arrive stays unsynced, so the next sync sends it again.
+          const written = new Set<string>(body?.writtenBinaries);
+          for (const file of changedBinaries) {
+            syncedContentRef.current.set(file.path, written.has(file.path) ? file.url : undefined);
+          }
+          const missing = changedBinaries.filter((file) => !written.has(file.path));
+          if (missing.length > 0) {
+            const paths = missing.map((file) => file.path).join(", ");
+            setTerminalOutput((prev) => `${prev}\nCould not copy to the preview: ${paths}. The next change tries again.\n`);
+          }
 
           // After the boot stream ends, a failed reinstall reaches only this (#497).
           const failure = readInstallFailure(body, "npm install");
@@ -459,7 +481,7 @@ export const useSandbox = ({
           // The sync may have landed anyway, so a revert or a re-created file must
           // still be sent, and an unacknowledged removal sent again.
           if (sandboxIdRef.current === sandboxId) {
-            for (const path of [...changedFiles.map((file) => file.path), ...removed]) {
+            for (const path of [...[...changedFiles, ...changedBinaries].map((file) => file.path), ...removed]) {
               syncedContentRef.current.set(path, undefined);
             }
           }
@@ -486,7 +508,7 @@ export const useSandbox = ({
       clearTimeout(timeoutId);
       flushSyncRef.current = null;
     };
-  }, [enabled, files, status, buildErrors, restart, markEnded]);
+  }, [enabled, files, projectId, status, buildErrors, restart, markEnded]);
 
   // Cleanup sandbox on unmount or when disabled
   useEffect(() => {

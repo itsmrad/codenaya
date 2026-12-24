@@ -21,6 +21,7 @@ import { FAILURES_TO_DISABLE, handoffsPaused, MAX_OWN_KEY_TOKENS_PER_RUN } from 
 import { HANDOFFS_PAUSED } from "../refusals";
 import { createRunPress, deleteBot, requestError } from "../requests";
 import { BOTS_OFF_ID, BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
+import { BotNotes } from "./bot-notes";
 import { ScheduleStatus } from "./bot-schedule";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
@@ -141,6 +142,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
             {starting ? <Spinner /> : <PlayIcon aria-hidden="true" />}
             {reason ? "Try again" : "Run"}
           </Button>
+          <BotNotes bot={bot} />
           <Button variant="ghost" size="icon-sm" onClick={() => onEdit(bot)} aria-label={`Edit ${bot.name}`}>
             <PencilIcon aria-hidden="true" />
           </Button>
@@ -161,7 +163,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
               <AlertDialogHeader>
                 <AlertDialogTitle className="wrap-anywhere">Delete {bot.name}?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  If it is running, the run is stopped. Its past runs stay in the list.
+                  If it is running, the run is stopped. Its notes are deleted. Its past runs stay in the list.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

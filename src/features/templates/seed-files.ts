@@ -7,13 +7,11 @@ export type SeedFile = { path: string; content: string };
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-const appTsx = (template: StarterTemplate) => `import { Sparkles } from "lucide-react";
-import { Route, Routes } from "react-router-dom";
+const appTsx = (template: StarterTemplate) => `import { Route, Routes } from "react-router-dom";
 
 function Home() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-white p-6 text-center text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <Sparkles className="size-8 text-indigo-500" />
       <h1 className="text-3xl font-semibold tracking-tight">${template.title}</h1>
       <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">
         ${template.description}

@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { CrosshairIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { PREVIEW_BAR_ICON } from "@/features/sandbox-preview/components/preview-device-toggle";
+import { cn } from "@/lib/utils";
 
 /**
  * The preview's Select mode toggle (#227): while on, a click in the app picks
@@ -29,8 +31,8 @@ export const PreviewSelectToggle = ({
   return (
     <Button
       size="icon"
-      variant={active ? "secondary" : "ghost"}
-      className="size-8 rounded-md hover:bg-muted"
+      variant="ghost"
+      className={cn(PREVIEW_BAR_ICON, active && "bg-accent text-foreground dark:bg-accent")}
       disabled={disabled}
       onClick={() => onActiveChange(!active)}
       title={

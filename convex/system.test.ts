@@ -124,6 +124,42 @@ describe("system file functions are scoped to the run's project", () => {
     expect(files).toHaveLength(4);
   });
 
+  test("create functions refuse a missing or deleting project", async () => {
+    const t = convexTest(schema, modules);
+    const { a } = await seedProjects(t);
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+    await t.run((ctx) => ctx.db.patch("projects", a.projectId, { deletingAt: 1 }));
+    const scope = { internalKey: INTERNAL_KEY, projectId: a.projectId };
+
+    await expect(t.mutation(api.system.createFolder, { ...scope, name: "lib" })).rejects.toThrow("Project not found");
+    await expect(
+      t.mutation(api.system.createFiles, { ...scope, files: [{ name: "x.ts", content: "" }] })
+    ).rejects.toThrow("Project not found");
+    await expect(
+      t.mutation(api.system.createBinaryFile, { ...scope, name: "x.png", storageId })
+    ).rejects.toThrow("Project not found");
+    expect(await t.run((ctx) => ctx.db.system.get(storageId))).not.toBeNull();
+  });
+
+  test("releaseUpload deletes an unclaimed blob and leaves a claimed one", async () => {
+    const t = convexTest(schema, modules);
+    const { a } = await seedProjects(t);
+    const claimed = await t.run((ctx) => ctx.storage.store(new Blob(["kept"])));
+    await t.mutation(api.system.createBinaryFile, {
+      internalKey: INTERNAL_KEY,
+      projectId: a.projectId,
+      name: "kept.png",
+      storageId: claimed,
+    });
+    const loose = await t.run((ctx) => ctx.storage.store(new Blob(["gone"])));
+
+    await t.mutation(api.system.releaseUpload, { internalKey: INTERNAL_KEY, storageId: loose });
+    await t.mutation(api.system.releaseUpload, { internalKey: INTERNAL_KEY, storageId: claimed });
+
+    expect(await t.run((ctx) => ctx.db.system.get(loose))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.system.get(claimed))).not.toBeNull();
+  });
+
   test("createBinaryFile refuses an unknown blob or one another project holds (#211)", async () => {
     const t = convexTest(schema, modules);
     const { a, b } = await seedProjects(t);

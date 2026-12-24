@@ -245,7 +245,8 @@ describe("processMessage repair after the run", () => {
       mocks.entitlement.mockReturnValue({ plan: "pro", platformAllowed: false, reason: "on_hold", creditsLeft: 0, dayLeft: null });
       await expect(createAgent({ name: "repair", system: "Fix it.", model }).run("Fix it.")).rejects.toThrow(PLATFORM_UNAVAILABLE_MESSAGE);
       expect(signal?.aborted).toBe(true);
-      return { ok: false, status: "unverified", errors: [], filesChanged: [], attempts: 1, reason: "Cancelled" };
+      // Files changed and not checked again: "not verified", but the refusal is why.
+      return { ok: false, status: "unverified", errors: [], filesChanged: ["main.ts"], attempts: 1, reason: "Cancelled" };
     });
 
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
@@ -253,9 +254,10 @@ describe("processMessage repair after the run", () => {
     expect(outcome.finalType).toBe("function-resolved");
     expect(outcome.inferenceBodies).toHaveLength(FAILED_RUN.length);
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
-      content: expect.stringContaining(`${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}`),
+      content: `${NOTES}\n\n${PLATFORM_UNAVAILABLE_MESSAGE}\n\n${BUILD_UNVERIFIED_NOTE}`,
       outcome: "error",
     });
+    expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("buildUnchecked");
   });
 
   it("prices a repair call the user could stop at the model that makes it", async () => {
@@ -393,6 +395,8 @@ describe("processMessage repair after the run", () => {
       content: `${NOTES}\n\n${BUILD_FAILED_NOTE}`,
       outcome: "error",
     });
+    // What waits in the queue is held (ADR 0020).
+    expect(mutationArgs("system:updateMessageContent").at(-1)).not.toHaveProperty("buildUnchecked");
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
     expect(mocks.killSandbox).toHaveBeenCalled();
   });
@@ -426,6 +430,7 @@ describe("processMessage repair after the run", () => {
     expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
       content: `${SUMMARY}\n\n${BUILD_UNVERIFIED_NOTE}`,
       outcome: "error",
+      buildUnchecked: true,
     });
     expect(mutationArgs("projects:completeFirstBuild")).toEqual([]);
     expect(mocks.killSandbox).toHaveBeenCalledWith("sbx_repair", { apiKey: "e2b_key" });
@@ -451,6 +456,21 @@ describe("processMessage repair after the run", () => {
     expect(outcome.finalType).toBe("function-resolved");
     expect(mocks.verifyAndFix).not.toHaveBeenCalled();
     expect(mutationArgs("system:updateMessageContent")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a project the check cannot build", [] as Row[], "e2b_key"],
+    ["no build sandbox", VITE_FILES, ""],
+  ])("lets the queue go on after a run with %s", async (_, files, key) => {
+    projectFiles = files.map((file) => ({ ...file }));
+    vi.stubEnv("E2B_API_KEY", key);
+    await drive({ modelId: "x-ai/grok-4.7" }, [
+      { data: write("main.ts", "console.log(1);\n") }, { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
+      { data: toolCall("checkBuild") }, { data: text(SUMMARY) },
+    ]);
+    expect(mutationArgs("system:updateMessageContent").at(-1)).toMatchObject({
+      content: `${SUMMARY}\n\n${BUILD_NOT_BUILT_NOTE}`, outcome: "error", buildUnchecked: true,
+    });
   });
 
   it("does not start a sandbox for a project the check cannot build, even after a failed check", async () => {

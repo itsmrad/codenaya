@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), getOwnedSandbox: vi.fn(), recoverEsbuild: vi.fn() }));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), getOwnedSandbox: vi.fn(), recoverEsbuild: vi.fn(), ownedProject: vi.fn(), writeProjectBinaries: vi.fn() }));
+vi.mock("@/features/projects/server/require-owned-project", () => ({ requireOwnedProject: mocks.ownedProject }));
+vi.mock("@/features/sandbox-preview/server/write-binaries", () => ({ writeProjectBinaries: mocks.writeProjectBinaries }));
 vi.mock("@/features/sandbox-preview/server/runtime-fence", () => ({ isRevokedRuntime: async () => false, killOwnConnected: vi.fn() }));
 vi.mock("@/features/auth/server/require-user-id", () => ({ requireUserId: mocks.auth }));
 vi.mock("@/features/sandbox-preview/server/sandbox-registry", () => ({ getOwnedSandbox: mocks.getOwnedSandbox, readOwnedSandbox: async () => ({}), forgetSandbox: vi.fn() }));
@@ -134,5 +136,36 @@ describe("PATCH removals", () => {
   it("reports a failed removal, so the client retries it", async () => {
     sandbox.run.mockResolvedValue({ exitCode: 1, stdout: "", stderr: "denied" });
     expect((await sync({ files: [page], removed: ["a.ts"] })).status).toBe(500);
+  });
+});
+
+describe("PATCH binaries", () => {
+  const sandbox = { writeFiles: vi.fn(), run: vi.fn() };
+  const sync = (body: object) =>
+    PATCH(new Request("http://localhost/api/sandbox/sbx_1", { method: "PATCH", body: JSON.stringify(body) }), params);
+
+  beforeEach(() => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "internal");
+    mocks.getOwnedSandbox.mockResolvedValue(sandbox);
+    mocks.ownedProject.mockResolvedValue({ found: { _id: "p1" } });
+    mocks.writeProjectBinaries.mockResolvedValue(["logo.png"]);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("reads no binary for a text edit, even from a client that names the project", async () => {
+    expect((await sync({ files: [{ path: "a.ts", content: "x" }], projectId: "p1" })).status).toBe(200);
+    expect(mocks.writeProjectBinaries).not.toHaveBeenCalled();
+  });
+
+  it("writes only the named ones and answers which arrived", async () => {
+    const response = await sync({ files: [], binaries: ["logo.png", "gone.png"], projectId: "p1" });
+    expect(await response.json()).toMatchObject({ success: true, writtenBinaries: ["logo.png"] });
+    expect(mocks.writeProjectBinaries).toHaveBeenCalledWith(sandbox, "p1", "internal", ["logo.png", "gone.png"]);
+  });
+
+  it("reads nothing of a project the user doesn't own", async () => {
+    mocks.ownedProject.mockResolvedValue({ notFound: Response.json({}, { status: 404 }) });
+    expect(await (await sync({ files: [], binaries: ["logo.png"], projectId: "p2" })).json()).toMatchObject({ writtenBinaries: [] });
+    expect(mocks.writeProjectBinaries).not.toHaveBeenCalled();
   });
 });

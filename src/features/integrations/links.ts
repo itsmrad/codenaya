@@ -1,7 +1,6 @@
 import { isProviderVisible } from "./catalog";
+import { PROJECT_INTEGRATIONS_PARAM } from "./project-integrations-param";
 
-/** Inside a project, `?integrations=<providerId>` opens the integrations dialog. */
-export const PROJECT_INTEGRATIONS_PARAM = "integrations";
 /** On the settings page, `?connect=<providerId>` opens that provider's dialog. */
 export const SETTINGS_CONNECT_PARAM = "connect";
 

@@ -319,6 +319,8 @@ export const drawCover = (seed: string, scene?: CoverScene, hour?: keyof typeof 
 
 const drawn = new Map<string, string>();
 
+export const isDrawn = (seed: string) => drawn.has(seed);
+
 /**
  * The picture as a data URL, kept once drawn. A bitmap with a 16 colour palette needs no compression,
  * so it takes these few lines and no library: 9 kB each.
@@ -345,4 +347,49 @@ export const coverImage = (seed: string, scene?: CoverScene) => {
   const url = `data:image/bmp;base64,${btoa(bytes)}`;
   drawn.set(seed, url);
   return url;
+};
+
+const RGB = INK_NAMES.map((name) => [1, 3, 5].map((at) => parseInt(INKS[name].slice(at, at + 2), 16)));
+/** The inks of the nearest hill, by day and by night. */
+const NEAR = { day: ["meadow", "grass"], night: ["sky", "grass"] } satisfies Record<string, Ink[]>;
+/** How many dots deep the picture thins out, by edge. */
+const REACH = { right: 48, bottom: 8 };
+
+export type LandscapeEdge = keyof typeof REACH;
+
+/** The dots of a project's landscape; by night the same scene is drawn at that hour. */
+export const landscapeDots = (seed: string, night: boolean) => {
+  // Seen from above there is no sky, so the fields keep their own hour.
+  const sheet = press(seed);
+  const fields = sheet.pick(Object.keys(SCENES)) === "fields";
+  return drawCover(seed, undefined, night && !fields ? "night" : undefined);
+};
+
+/**
+ * The part of a cover that fills a box, one pixel a dot, thinning out at the edge where the work
+ * begins. The grain is the press's own, so the edge looks printed too.
+ */
+export const printLandscape = (dots: Uint8Array, width: number, height: number, edge: LandscapeEdge, night = false) => {
+  const right = edge === "right";
+  const dot = right ? 1 : max(1, Math.ceil(max(width / WIDTH, height / HEIGHT)));
+  const cols = min(WIDTH, right ? floor(width) : Math.ceil(width / dot));
+  const rows = min(HEIGHT, right ? Math.ceil(height) : floor(height / dot));
+  const x0 = Math.round((WIDTH - cols) * (right ? 0.22 : 0.4));
+  const y0 = Math.round((HEIGHT - rows) * (right ? 0.2 : 0.35));
+  // The nearest hill always stands on the lower edge, however much of the picture the box cuts away.
+  const lift = HEIGHT - rows - y0;
+  const near = NEAR[night ? "night" : "day"].map((name) => INK_NAMES.indexOf(name as Ink));
+  const reach = min(REACH[edge], floor((right ? cols : rows) * 0.4));
+  const pixels = new Uint8ClampedArray(cols * rows * 4);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const left = right ? cols - x : rows - y;
+      const grain = (52.9829189 * ((0.06711056 * x + 0.00583715 * y) % 1)) % 1;
+      if (left <= reach && (left - 0.5) / reach < grain) continue;
+      const front = dots[(y + y0 + lift) * WIDTH + x + x0];
+      const ink = !right && y + y0 + lift > 75 && near.includes(front) ? front : dots[(y + y0) * WIDTH + x + x0];
+      pixels.set([...RGB[ink], 255], (y * cols + x) * 4);
+    }
+  }
+  return { cols, rows, dot, pixels };
 };

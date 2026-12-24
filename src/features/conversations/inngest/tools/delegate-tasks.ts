@@ -32,8 +32,8 @@ interface DelegateTasksToolOptions {
   writtenPaths?: string[];
   /** How deep this run's swarm may go (see `validatePlan`); Convex enforces it too. */
   maxDepth?: number;
-  /** Shared with the swarm gate (`swarmRun`), which reads `delegated`. */
-  state?: { delegated: boolean };
+  /** Shared with `swarmRun`: `delegated` opens its write gate, `workersWrote` lowers its step limit. */
+  state?: { delegated: boolean; workersWrote?: boolean };
   /** Set when the request must be split: a solo call is refused with this reason. */
   soloRefusal?: string;
 }
@@ -196,6 +196,7 @@ export const createDelegateTasksTool = ({
       // An error result is not a write, so a swarm that wrote nothing can't complete a first build (#338).
       // shortcut: a timed-out worker's partial writes are unknown here; the integrator rewrites its task.
       const wrote = settled.some((result) => result.status === "fulfilled" && result.value.writtenPaths.length > 0);
+      state.workersWrote = wrote;
       return wrote ? reports : `Error: No worker wrote any files; build these tasks yourself.\n\n${reports}`;
     },
   });

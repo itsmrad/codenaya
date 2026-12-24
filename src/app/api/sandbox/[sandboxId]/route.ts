@@ -11,6 +11,7 @@ import {
   removeProjectFiles,
 } from "@/features/sandbox-preview/server/project-sandbox";
 import { isRemovablePath } from "@/features/sandbox-preview/utils/file-tree";
+import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 import { SANDBOX_GONE } from "@/features/sandbox-preview/utils/sandbox-error";
 import { canonicalSandboxIdOrNull, parsePublicSandboxIdOrNull } from "@/features/sandbox-preview/server/provider/ids";
 import { SandboxTimeoutError } from "@/features/sandbox-preview/server/provider/types";
@@ -46,7 +47,7 @@ import {
 export const maxDuration = 300;
 
 /** A project holds at most this many files (MAX_PROJECT_FILES in convex/files.ts). */
-const MAX_REMOVED_PATHS = 5000;
+const MAX_PATHS = 5000;
 
 const patchSchema = z
   .object({
@@ -54,12 +55,15 @@ const patchSchema = z
     /** Deleted or renamed files. Absent from clients that predate removals. */
     removed: z
       .array(z.string().refine(isRemovablePath, "Invalid path"))
-      .max(MAX_REMOVED_PATHS)
+      .max(MAX_PATHS)
       .optional(),
     installCommand: z.string().optional(),
     devCommand: z.string().optional(),
+    /** New or changed binary files, by path only: the server looks up the blobs of `projectId` itself. */
+    binaries: z.array(z.string()).max(MAX_PATHS).optional(),
+    projectId: z.string().optional(),
   })
-  .refine((body) => body.files.length > 0 || body.removed?.length, "No files provided");
+  .refine((body) => body.files.length > 0 || body.removed?.length || body.binaries?.length, "No files provided");
 
 const recoverySchema = z.object({ action: z.literal("recover-esbuild") });
 const CHECK_RATE_LIMIT = { scope: "sandbox-check", limit: 60, windowMs: 60_000 };
@@ -240,7 +244,8 @@ export async function POST(request: Request, { params }: RouteParams) {
  * PATCH /api/sandbox/[sandboxId]
  *
  * Syncs file changes to a running sandbox for hot-reload.
- * Accepts { path, content } objects to write and `removed` paths to delete. A changed package.json
+ * Accepts { path, content } objects to write, `removed` paths to delete and `binaries` paths to
+ * copy from storage; `writtenBinaries` names the ones that arrived. A changed package.json
  * re-runs the install so dependencies added after the boot are there (#254).
  * A failed install answers `installFailed` with its exit code and npm error
  * code, so the preview can show it after the boot stream has ended (#497).
@@ -261,7 +266,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     return invalid;
   }
 
-  const { files, removed, installCommand, devCommand } = data;
+  const { files, removed, installCommand, devCommand, binaries, projectId } = data;
   if (!canonicalSandboxIdOrNull(sandboxId)) return notFound();
 
   const WORK_DIR = "/home/user/app";
@@ -282,6 +287,18 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     if (removed?.length) await removeProjectFiles(sandbox, removed, WORK_DIR);
     // One request for the whole batch instead of one per file.
     if (files.length) await sandbox.writeFiles(projectFileEntries(files, WORK_DIR));
+    let writtenBinaries: string[] | undefined = binaries?.length ? [] : undefined;
+    const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
+    if (binaries?.length && projectId && internalKey) {
+      const { found: project } = await requireOwnedProject({ internalKey, userId, projectId });
+      if (project) {
+        const { writeProjectBinaries } = await import("@/features/sandbox-preview/server/write-binaries");
+        writtenBinaries = await writeProjectBinaries(sandbox, project._id, internalKey, binaries).catch((error) => {
+          console.warn("[sandbox] Could not read binary project files", errorLabel(error));
+          return [];
+        });
+      }
+    }
 
     // The instance that booted the sandbox installs through the boot stream,
     // where the output reaches the terminal. Any other instance, or any sync
@@ -328,7 +345,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       }
     }
 
-    return Response.json({ success: true, synced: files.length, installFailed });
+    return Response.json({ success: true, synced: files.length, writtenBinaries, installFailed });
   } catch (error) {
     if (error instanceof DevServerStartError) {
       return Response.json({ success: false, error: error.message, code: "dev_server_unavailable" }, { status: 503 });

@@ -203,6 +203,7 @@ describe("integrations.listOwnPendingApprovals", () => {
       projectId,
       projectName: "App",
       providerId: "github",
+      providerName: "GitHub",
       toolName: "create_issue",
       argsPreview: '{"title":"Bug"}',
       expiresAt,

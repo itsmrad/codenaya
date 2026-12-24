@@ -246,10 +246,12 @@ const acceptSuggestionKeymap = keymap.of([
         line.text.slice(offset)
       );
 
+      const text = view.state.toText(insert); // Counts a CRLF in the reply as one character
+
       view.dispatch({
         // Merge with auto-closed brackets/quotes after the cursor (#268)
-        changes: { from: cursor, to: cursor + replace, insert },
-        selection: { anchor: cursor + insert.length }, // Move cursor to end
+        changes: { from: cursor, to: cursor + replace, insert: text },
+        selection: { anchor: cursor + text.length }, // Move cursor to end
         effects: setSuggestionEffect.of(null), // Clear the suggestion
         userEvent: "input", // Same follow-up request as typing
       });

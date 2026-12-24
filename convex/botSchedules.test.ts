@@ -162,6 +162,29 @@ describe("claiming due times", () => {
     expect(await schedule()).toMatchObject({ nextRunAt: DUE + 2 * DAY });
   });
 
+  test("an archived project is not started, the schedule is unchanged by archive, and restore waits for the next future time", async () => {
+    await set();
+    const projectId = (await bot()).projectId;
+    const before = await schedule();
+    await as(ALICE).mutation(api.projects.archive, { id: projectId });
+    expect(await schedule()).toEqual(before);
+
+    at(DUE);
+    expect(await claim()).toEqual([]);
+    expect(await schedule()).toMatchObject({ nextRunAt: DUE + DAY });
+    expect(await admit("schedule")).toMatchObject({ admitted: false, reason: "project_archived" });
+    expect(await admit("manual")).toMatchObject({
+      admitted: false,
+      reason: "project_archived",
+      message: "This project is archived. Restore it to run its bots.",
+    });
+
+    await as(ALICE).mutation(api.projects.unarchive, { id: projectId });
+    expect(await claim()).toEqual([]);
+    at(DUE + DAY);
+    expect(await claim()).toEqual([{ botId, ownerId: ALICE, dueAt: DUE + DAY }]);
+  });
+
   test("other edits of the bot leave its schedule alone, also a due time that has come", async () => {
     await set();
     at(DUE);

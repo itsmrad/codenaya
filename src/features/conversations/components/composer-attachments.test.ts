@@ -14,7 +14,6 @@ const render = () =>
     createElement(ComposerImageNotes, {
       draftKey: "draft",
       lostImages: 0,
-      running: false,
       acceptsImages: false,
       visionSwitch: { choice: { modelId: "m" }, name: "Sonnet", billing: "Uses your credits" },
       onSwitchModel: () => {},
