@@ -21,7 +21,7 @@ export async function openLinkedProject<S extends z.ZodType<{ projectId: string 
   schema: S,
   limit: RateLimitConfig
 ) {
-  const refuse = (refused: NextResponse) => ({ found: undefined, refused });
+  const refuse = (refused: Response) => ({ found: undefined, refused });
 
   const { userId, unauthorized } = await requireUserId();
   if (unauthorized) return refuse(unauthorized);
