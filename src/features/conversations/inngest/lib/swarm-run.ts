@@ -21,6 +21,7 @@ import { createDelegateTasksTool } from "../tools/delegate-tasks";
 import { getProjectFiles, indexProjectFiles, normalizePath } from "../tools/paths";
 import { UNFINISHED_REPLY } from "./conversation-history";
 import { FOUNDATION_REFUSAL, guardFoundation } from "./ownership-guard";
+import type { RunCap } from "./run-cap";
 import { AdmittedMcpUnavailableError } from "./unknown-tools";
 
 /** The orchestrator's forced turn: the same agent with tool_choice set to delegateTasks. */
@@ -38,9 +39,10 @@ const wrote = (result: AgentResult) =>
  */
 export const swarmRequest = (earlierTurns: readonly TextMessage[], request: string) => {
   const pending: string[] = [];
-  for (let i = earlierTurns.length - 2; i >= 0 && earlierTurns[i + 1].content === UNFINISHED_REPLY; i -= 2) {
-    const { content } = earlierTurns[i];
-    pending.unshift(typeof content === "string" ? content : content.map((part) => part.text).join(""));
+  const textOf = ({ content }: TextMessage) =>
+    typeof content === "string" ? content : content.map((part) => part.text).join("");
+  for (let i = earlierTurns.length - 2; i >= 0 && textOf(earlierTurns[i + 1]).startsWith(UNFINISHED_REPLY); i -= 2) {
+    pending.unshift(textOf(earlierTurns[i]));
   }
   return [...pending, request].join("\n\n");
 };
@@ -74,13 +76,14 @@ const NO_SWARM: SwarmRun = {
  * a write is refused, a turn writes nothing after earlier writes, it would end, or
  * FOUNDATION_MAX_STEPS ran. A solo run records the classifier's reason for the board.
  */
-export const swarmRun = async ({ mode, request, projectGuidance, supervised, internalKey, messageId, projectId, ownerId, model, step }: {
+export const swarmRun = async ({ mode, request, projectGuidance, supervised, runCap, internalKey, messageId, projectId, ownerId, model, step }: {
   mode?: MessageMode;
   /** `swarmRequest`'s text. */
   request: string;
   /** The prompt sections with the project's instructions, for the workers' prompt too. */
   projectGuidance: string;
   supervised?: boolean;
+  runCap?: RunCap;
   internalKey: string;
   messageId: Id<"messages">;
   projectId: Id<"projects">;
@@ -127,6 +130,7 @@ export const swarmRun = async ({ mode, request, projectGuidance, supervised, int
       originalPrompt: request,
       projectGuidance,
       supervised,
+      runCap,
       maxDepth,
       state,
       ...(split.delegate ? { soloRefusal: split.reason } : {}),

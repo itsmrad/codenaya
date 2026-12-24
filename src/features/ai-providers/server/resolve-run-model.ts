@@ -47,7 +47,7 @@ import {
   runModelLabel,
   titleModelFor,
 } from "../registry";
-import { buildAgentKitModel } from "./agentkit-model";
+import { buildAgentKitModel, withEffort } from "./agentkit-model";
 import { assertSafeProviderBaseUrl } from "./base-url";
 import {
   AI_NOT_CONFIGURED_MESSAGE,
@@ -600,7 +600,8 @@ export async function resolveRunModel({
     return {
       platformProvider: model.provider,
       keyRefused: () => platformKeyRefused(model.provider, model.providerModelId),
-      coding: (temperature) => platformAgentModel(model.provider, model.providerModelId, temperature),
+      coding: (temperature) => withEffort(platformAgentModel(model.provider, model.providerModelId, temperature),
+        { provider: model.provider, model: model.providerModelId, effort: choice.effort }),
       codingModel: { id: model.id, label: platformRunLabel(model) },
       title: (temperature) => platformAgentModel(title.provider, title.providerModelId, temperature),
       acceptsImages: model.vision && model.id === choice.modelId,
@@ -663,7 +664,7 @@ export async function resolveRunModel({
 
   return {
     key: { _id: key._id, userId: key.userId, label: key.label },
-    coding: (temperature) => build(codingModelId, temperature),
+    coding: (temperature) => withEffort(build(codingModelId, temperature), { provider: key.provider, model: codingModelId, effort: choice.effort }),
     codingModel: { id: codingModelId, label: runModelLabel(codingModelId, key) },
     title: (temperature) => build(titleModel, temperature),
     acceptsImages: modelAcceptsImages(choice.modelId, key),

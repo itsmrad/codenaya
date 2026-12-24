@@ -1,3 +1,4 @@
+import type { GoalRound } from "../src/features/conversations/goal";
 import { saysNothingToReport } from "../src/features/bots/limits";
 import { type AgentStep, PARTIAL_STEP, closeOpenSteps, runWrittenPaths, sanitizeAgentText } from "../src/features/conversations/agent-steps";
 import type { Doc } from "./_generated/dataModel";
@@ -6,6 +7,7 @@ import { recordRunFinished } from "./activationEvents";
 import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
 import { answerChatApp } from "./chatApps";
+import { endGoalRound } from "./chatGoals";
 import { settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
@@ -59,6 +61,7 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * After a person's run that did not succeed, the messages waiting for it wait for the person (ADR 0020).
  * An answer beside a run ends alone: it is no run of the project, and nothing waits for it (ADR 0024).
+ * A goal's round decides here whether another follows (`endGoalRound`).
  * An approval it still waited for expires, so nobody is asked about a run that is over. Its questions go,
  * because the run keeps the answers itself (`wait-for-answer.ts`).
  * The first ending stands: callers skip a reply that is no longer processing.
@@ -68,8 +71,14 @@ export async function endRun(
   message: Doc<"messages">,
   outcome: "ok" | "error" | "cancelled",
   fields: Partial<Pick<Doc<"messages">, "content" | "stuck" | "suggestions" | "firstBuild" | "completedAt" | "ending">> = {},
-  /** This "error" is only a build nobody could check, so what waits still starts. */
-  buildUnchecked = false,
+  { buildUnchecked = false, stoppedByLimit = false, goalRound }: {
+    /** This "error" is only a build nobody could check, so what waits still starts. */
+    buildUnchecked?: boolean;
+    /** Out of credits. The caller paused what waits. */
+    stoppedByLimit?: boolean;
+    /** What a goal's round did. Without it the goal stops. */
+    goalRound?: GoalRound;
+  } = {},
 ) {
   const completedAt = fields.completedAt ?? Date.now();
   const botRun = await runOfMessage(ctx, message._id);
@@ -82,9 +91,13 @@ export async function endRun(
   // Before the pause, so they wait for the person like the rest.
   await releaseSteers(ctx, message);
   if (botRun) await endBotRun(ctx, botRun, outcome);
-  else if (outcome !== "ok" && !buildUnchecked && !message.aside) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES[outcome]);
   // Before the live text goes: it says how much a stopped call had written.
   await settleOpenCalls(ctx, message._id, outcome === "cancelled");
+  // After the charge, which counts toward the goal's limit. A goal that goes on fixes its own build, so nothing waits for the person.
+  const goalGoesOn = await endGoalRound(ctx, message, { outcome, stuck: Boolean(fields.stuck), stoppedByLimit, round: goalRound });
+  if (!botRun && outcome !== "ok" && !buildUnchecked && !goalGoesOn) {
+    await pauseQueue(ctx, message.projectId, QUEUE_PAUSES[outcome]);
+  }
   const { live, steps } = await readRun(ctx, message);
   const text = await readLiveText(ctx, message._id);
   const partial = text && outcome !== "ok" ? partialTextStep(text, fields.content ?? "") : [];

@@ -295,6 +295,16 @@ html.lenis, html.lenis body {
   opacity: 0.45;
 }
 
+/* What "Find in this chat" found, and the one it is at. */
+::highlight(chat-find) {
+  background-color: var(--warning-surface);
+  color: var(--foreground);
+}
+::highlight(chat-find-current) {
+  background-color: var(--warning);
+  color: var(--background);
+}
+
 /* Assistant replies in the chat panel: compact prose sized for a side panel.
    Unlayered so it overrides Streamdown's utility classes. */
 .chat-prose {

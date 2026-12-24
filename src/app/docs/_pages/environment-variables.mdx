@@ -11,6 +11,12 @@ Environment variables give your app keys and settings without writing them into 
 
 To add many at once, choose **Paste a .env file** and paste the whole file. You see the list first, and nothing is saved until you press **Save variables**. Empty values are skipped. A project can hold {MAX_ENV_VARS} variables.
 
+## A key pasted into the chat
+
+Codenaya does not send a message that seems to hold a key. For most keys, a button above your text offers to store it, such as **Store as STRIPE_SECRET_KEY**. Press it once: the key becomes a secret variable, and only its name stays in your message. A variable you already have is never replaced. The agent never sees the value.
+
+If you paste several lines of an env file, use **Paste a .env file** as described above.
+
 ## Public or secret
 
 The name decides which one it is.
@@ -34,6 +40,8 @@ Secrets are stored encrypted. To change one, save a new value under the same key
 ## What the agent sees
 
 The agent sees the names of your variables, never the values. It uses the right name in the code and tells you which ones are missing.
+
+When the app needs a key while the agent works, a private card appears above the message box. It says what the key is for and where to get it. Paste the value there and press **Save**: it goes to your project's variables, and the agent is only told that it is saved. Press **Not now** to go on without it. The agent waits up to 15 minutes. Never paste a key into the chat itself.
 
 ## What stays behind
 

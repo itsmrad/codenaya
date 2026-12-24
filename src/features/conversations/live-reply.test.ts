@@ -95,3 +95,11 @@ it("holds back a line whose look depends on the rest of it", () => {
     ["`npm i` installs", "`npm i` installs"],
   ]) expect(shownOf(text)).toBe(shown);
 });
+
+it("holds a chart back until its block is whole", () => {
+  const shown = (text: string) => revealedMarkdown(showAll(followLive(null, { messageId: "m", turn: 1, attempt: 0, start: 0, text } as never)));
+  const chart = '```chart\n{"type":"bar"}\n```';
+  for (let end = 1; end < chart.length; end += 1) expect(shown(`Look:\n\n${chart.slice(0, end)}`).trim()).toBe("Look:");
+  expect(shown(`Look:\n\n${chart}\nMore`)).toBe(`Look:\n\n${chart}\nMore`);
+  expect(shown("```ts\nlet a")).toBe("```ts\nlet a");
+});

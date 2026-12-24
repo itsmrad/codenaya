@@ -20,6 +20,7 @@ import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
 import { MAX_CHECKPOINT_FILES, createCheckpoint } from "./checkpoints";
 import { runsSince, syncedAt } from "./githubSync";
 import { endRun } from "./runEndings";
+import { stopGoal } from "./chatGoals";
 import { QUEUE_PAUSES, pauseForFailedImport, pauseQueue } from "./messageQueue";
 import { queueGoesOn } from "./waitingMessages";
 import { appError } from "./errors";
@@ -34,6 +35,7 @@ import {
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { assertOwnedImages, withImageUrls } from "./chatImages";
+import { reportsOf } from "./chatWaits";
 import {
   MAX_PROJECT_FILES,
   assertProjectFolder,
@@ -180,6 +182,8 @@ export const updateMessageContent = mutation({
     stoppedByLimit: v.optional(v.literal(true)),
     /** The only problem is a build that could not be checked: what waits still starts (ADR 0020). */
     buildUnchecked: v.optional(v.literal(true)),
+    /** What a goal's round did, when the run got to its end. */
+    goalRound: v.optional(v.object({ wroteFiles: v.boolean(), verified: v.boolean(), buildFailed: v.boolean() })),
     /** Why the run ended early or badly. Only "step_limit" does more than say so: what waits then waits for the person. */
     ending: v.optional(messageEndingValidator),
   },
@@ -200,8 +204,8 @@ export const updateMessageContent = mutation({
       // The bot's run first, so it records this reason and not its message's outcome.
       if (botRun) await finishRun(ctx, botRun, { status: "stopped", stoppedBy: "limit" });
       else if (queueWaits) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
-    } else if (args.ending === "step_limit" && !botRun && queueWaits) {
-      // Not `stoppedByLimit`: a bot's run that used up its steps still completed.
+    } else if (args.ending === "step_limit" && !botRun && queueWaits && !message.goalId) {
+      // Not `stoppedByLimit`: a bot's run that used up its steps still completed. A goal's next round goes on with the work.
       await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.limit);
     }
 
@@ -215,7 +219,7 @@ export const updateMessageContent = mutation({
         : {}),
       ...(args.firstBuild ? { firstBuild: true } : {}),
       ...(args.ending ? { ending: args.ending } : {}),
-    }, args.buildUnchecked);
+    }, { buildUnchecked: args.buildUnchecked, stoppedByLimit: args.stoppedByLimit, goalRound: args.goalRound });
     return queueWaits && (await queueGoesOn(ctx, message.projectId));
   },
 });
@@ -269,7 +273,11 @@ export const updateMessageStatus = mutation({
         // Nor may that Stop let a finished run start the next one.
         const botRun = await runOfMessage(ctx, message._id);
         if (botRun) await refuseHandoff(ctx, botRun, HANDOFF_ENDS.stopped);
-        else if (!message.aside) await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        else if (!message.aside) {
+          // Its next round may have left the queue already.
+          if (message.goalId) await stopGoal(ctx, message.goalId, QUEUE_PAUSES.cancelled);
+          await pauseQueue(ctx, message.projectId, QUEUE_PAUSES.cancelled);
+        }
       }
       return;
     }
@@ -330,7 +338,9 @@ export const getRecentMessages = query({
       .order("desc")
       .take(limit);
 
-    return await withImageUrls(ctx, messages.reverse());
+    const reports = await reportsOf(ctx, args.conversationId);
+    return await withImageUrls(ctx, messages.reverse().map((message) =>
+      reports.has(message._id) ? { ...message, content: message.content + reports.get(message._id) } : message));
   },
 });
 

@@ -33,6 +33,7 @@ const QUERIES: Record<string, unknown> = {
   "system:getProjectById": { ownerId: "user_1" },
   // An existing Next.js project, so the run has no scaffoldViteApp.
   "system:getProjectFiles": ["package.json", "next.config.ts"].map((name) => ({ _id: name, name, type: "file" })),
+  "chatWaits:kinds": { publish: false, githubChecks: false, bots: [] },
 };
 
 interface ChatBody {

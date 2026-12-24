@@ -2,7 +2,7 @@ import ky from "ky";
 import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
+import { ClockArrowUpIcon, HistoryIcon, ListXIcon, PlusIcon } from "lucide-react";
 import type { FileUIPart } from "ai";
 
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
@@ -18,6 +18,7 @@ import {
 import { modelAcceptsImages } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
+import { findPastedSecret } from "@/features/integrations/pasted-secret";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
@@ -32,10 +33,14 @@ import {
   useMessages,
   useRunState,
 } from "../hooks/use-conversations";
+import { useQuietChat } from "../hooks/use-quiet-chat";
 import { useOpenChat } from "../hooks/use-open-chat";
 import { useResend } from "../hooks/use-resend";
 import { useDelivery, useQueuedMessages } from "../hooks/use-message-queue";
+import { contextText } from "../attached-documents";
 import type { Delivery } from "../message-queue";
+import { useChatGoal } from "../hooks/use-chat-goal";
+import type { GoalLimits } from "../goal";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DEFAULT_CONVERSATION_TITLE } from "../constants";
@@ -55,6 +60,7 @@ import { forgetDraftImages, leavingDraftImages } from "../store/draft-images";
 import { useAgentModel } from "../hooks/use-agent-model";
 import { useSwarmEnabled } from "../hooks/use-agent-tasks";
 import { ChatComposer } from "./chat-composer";
+import { GoalDialog, GoalRow } from "./chat-goal";
 import { ChatNotices } from "./chat-notices";
 import { ChatTranscript, type PendingMessage } from "./chat-transcript";
 import { BotChatNote, RunRow, SendFailureRow } from "./composer-tray";
@@ -81,6 +87,8 @@ import {
 } from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
+import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
+import { RerunDialog } from "./rerun-dialog";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
 
@@ -161,9 +169,15 @@ export const ConversationSidebar = ({
     [checkpoints],
   );
 
+  // The request opened to run again.
+  const [rerunId, setRerunId] = useState<Id<"messages"> | null>(null);
+
   // The draft's text is the composer's alone: reading it here would re-render every message per keystroke.
   const draftKey = chatDraftKey(projectId, showingPendingNew ? null : activeConversationId);
   const queue = useQueuedMessages(activeConversationId);
+  const goal = useChatGoal(activeConversationId);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [dismissedGoal, setDismissedGoal] = useState<Id<"chatGoals"> | null>(null);
   const runState = useRunState(projectId);
   const projectRunning = runState?.isRunning ?? false;
   const unconfirmed = useUnconfirmed(draftKey);
@@ -365,6 +379,7 @@ export const ConversationSidebar = ({
     requestAnimationFrame(() => panelRef.current?.querySelector("textarea")?.focus());
   };
 
+  const { quiet, toggleQuiet } = useQuietChat();
   useProjectCommands({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
@@ -372,6 +387,7 @@ export const ConversationSidebar = ({
     "start-from-task": () => setTasksOpen(true),
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
+    "quiet-chat": toggleQuiet,
   });
 
   /**
@@ -390,6 +406,8 @@ export const ConversationSidebar = ({
     // The composer shows its own failures in place; other sends may have no composer in view.
     inComposer = false,
     delivery?: Delivery,
+    goal?: GoalLimits,
+    replace?: Rerun["replace"],
   ): Promise<SendResult> => {
     // Nobody can write in a bot's chat, so what comes from outside this panel goes to the user's own.
     let conversationId = botChat ? ownConversationId : activeConversationId;
@@ -430,6 +448,8 @@ export const ConversationSidebar = ({
           elements: elements?.length ? elements : undefined,
           mode,
           delivery,
+          goal,
+          replace,
         },
         timeout: SEND_TIMEOUT_MS,
         retry: 0,
@@ -518,6 +538,11 @@ export const ConversationSidebar = ({
     // An empty box during a run: Enter never stops it.
     const { contexts: codes, elements: picked } = readChatDraft(draftKey);
     if (!message.text.trim() && !message.files.length && !codes.length && !picked.length) return;
+    // The box has the button for it (ComposerSecretNote).
+    if (findPastedSecret(message.text)) {
+      toast.error("This message holds a key. Store it with the button above your text, then send.");
+      throw new Error("Message holds a key");
+    }
     // One send at a time (the empty state's prompts bypass the disabled Send).
     if (pending || sending.current) {
       toast.info("Wait until this message finishes sending.");
@@ -530,9 +555,7 @@ export const ConversationSidebar = ({
     const { contexts, elements } = draft;
     let finalMessage = message.text;
     if (contexts.length > 0) {
-      const contextStrs = contexts.map(
-        (c) => `File: ${c.fileName} (Lines ${c.startLine}-${c.endLine})\n\`\`\`\n${c.content}\n\`\`\``
-      );
+      const contextStrs = contexts.map(contextText);
       // Leading /skill tokens stay first so the server still reads them.
       const { names, rest } = splitSlashSkills(finalMessage);
       const skills = names.map((name) => `/${name} `).join("");
@@ -585,6 +608,21 @@ export const ConversationSidebar = ({
     }
   }
 
+  /** Sends a goal's first round; false when nothing was sent, so its dialog stays open. */
+  const startGoal = async (text: string, limits: GoalLimits) => {
+    if (pending || sending.current) {
+      toast.info("Wait until this message finishes sending.");
+      return false;
+    }
+    sending.current = true;
+    try {
+      const result = await sendMessage(text, undefined, undefined, undefined, undefined, false, undefined, limits);
+      return result === "sent" || result === "failed";
+    } finally {
+      sending.current = false;
+    }
+  };
+
   const resendPrompt = async (prompt: ChatMessage, mode?: MessageMode, model?: AgentModelChoice) => {
     // One send at a time, as in handleSubmit: a double click would start a second paid run.
     if (pending || sending.current) return false;
@@ -604,7 +642,28 @@ export const ConversationSidebar = ({
     }
   };
 
-  const resend = useResend({ messages: conversationMessages, resendPrompt, onModelChange: setAgentModel });
+  const findRerun = (requestId: Id<"messages">) =>
+    allMessages && checkpoints
+      ? rerunOf(allMessages, requestId, (replyId) => checkpointByMessage.get(replyId as Id<"messages">)?._id)
+      : null;
+  const rerun = rerunId ? findRerun(rerunId) : null;
+
+  /** Sends a request in the place of the old one. False when nothing was sent, so the dialog keeps the text. */
+  const runAgain = async ({ images, elements, mode, replace }: Rerun, text: string, model: AgentModelChoice) => {
+    if (pending || sending.current) return false;
+    sending.current = true;
+    // Holds other sends. It never shows in the chat: the old request is there until the new one takes its place.
+    setPending({ text, imageUrls: [], userCount: -1 });
+    try {
+      const result = await sendMessage(text, images, mode, model, elements, false, undefined, undefined, replace);
+      return result === "sent" || result === "failed";
+    } finally {
+      sending.current = false;
+      setPending(null);
+    }
+  };
+
+  const resend = useResend({ messages: conversationMessages, agentModel, resendPrompt, onModelChange: setAgentModel });
 
   /** Throws (keeping the attachments) when the images can't be sent. */
   const uploadMessageImages = async (files: FileUIPart[]) => {
@@ -663,6 +722,14 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
+      <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
+      <RerunDialog
+        rerun={rerun}
+        model={agentModel}
+        busy={projectRunning || importing || (pending !== null && pending.userCount !== -1)}
+        onClose={() => setRerunId(null)}
+        onRun={runAgain}
+      />
       <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
         {/* As high as the top bar beside it, so one line runs under both. */}
@@ -676,6 +743,17 @@ export const ConversationSidebar = ({
             {activeConversation?.title ?? DEFAULT_CONVERSATION_TITLE}
           </div>
           <div className={actionsInSheet ? "hidden @3xl/ide:flex items-center" : "flex items-center"}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Hide technical steps"
+              aria-pressed={quiet}
+              title={quiet ? "Show technical steps" : "Hide technical steps"}
+              className="rounded-sm text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+              onClick={toggleQuiet}
+            >
+              <ListXIcon className="size-4" />
+            </Button>
             <Button
               size="icon-sm"
               variant="ghost"
@@ -736,12 +814,21 @@ export const ConversationSidebar = ({
             )
           }
           running={isProcessing}
+          busy={projectRunning || importing || Boolean(queue?.some(({ paused }) => paused === undefined))}
           botChat={botChat}
           checkpoints={checkpoints && checkpointByMessage}
           onRestore={setRestoreTarget}
           pathOf={pathOf}
           onOpenFile={handleOpenFile}
           resend={resend}
+          onRerun={
+            botChat || projectRunning || importing || !checkpoints
+              ? undefined
+              : (requestId) => {
+                  if (findRerun(requestId)) setRerunId(requestId);
+                  else toast.error(RERUN_REFUSALS.tooFar.error);
+                }
+          }
           onBuildPlan={async (build) => {
             setMode("build");
             return (await sendMessage(build)) === "sent";
@@ -769,6 +856,7 @@ export const ConversationSidebar = ({
           onModelChange={setAgentModel}
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
+          onSetGoal={isProcessing || waitingForMessages || goal?.status === "active" ? undefined : () => setGoalOpen(true)}
           notices={
             <ChatNotices
               projectId={projectId}
@@ -790,10 +878,25 @@ export const ConversationSidebar = ({
             />
           )}
           {runRow}
+          {/* Once it ended, until the user dismisses it or writes something new. */}
+          {goal && goal._id !== dismissedGoal && (goal.status === "active" ||
+            !conversationMessages?.some(({ role, _creationTime }) => role === "user" && _creationTime > goal.updatedAt)) && (
+            <GoalRow
+              key={goal._id}
+              goal={goal}
+              waiting={queue?.some((message) => message.goal) ?? false}
+              running={processingMessage?.goalId === goal._id}
+              onDismiss={() => {
+                setDismissedGoal(goal._id);
+                panelRef.current?.querySelector<HTMLElement>("textarea[name=message]")?.focus();
+              }}
+            />
+          )}
           <MessageQueueList
             key={activeConversationId}
             conversationId={activeConversationId}
-            queue={queue ?? []}
+            // The goal's own row shows its next round.
+            queue={queue?.filter((message) => !message.goal) ?? []}
             adding={pending?.waits ? pending.text : undefined}
             running={projectRunning || importing}
             importing={importing}

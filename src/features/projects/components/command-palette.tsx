@@ -22,6 +22,7 @@ import {
   KeyRoundIcon,
   LayoutTemplateIcon,
   ListTodoIcon,
+  ListXIcon,
   Loader2Icon,
   type LucideIcon,
   MoonIcon,
@@ -73,6 +74,7 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "start-from-task": ListTodoIcon,
   "past-conversations": HistoryIcon,
   "version-history": ClockArrowUpIcon,
+  "quiet-chat": ListXIcon,
   publish: RocketIcon,
   "download-zip": DownloadIcon,
   "export-github": UploadIcon,
@@ -87,6 +89,7 @@ const CHAT_COMMANDS = new Set<ProjectCommandId>([
   "start-from-task",
   "past-conversations",
   "version-history",
+  "quiet-chat",
 ]);
 
 const ICON_CLASS = "size-4 text-muted-foreground";

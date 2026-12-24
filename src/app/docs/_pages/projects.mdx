@@ -25,15 +25,28 @@ A copy has the files, instructions, design and skills. It has no chats, integrat
 Each project can have many conversations. In the chat:
 
 - **New conversation** starts an empty one. The files stay, but the agent no longer has the old messages in mind.
-- **Past conversations** lists the older ones. You can search them by title.
+- **Past conversations** lists the older ones. Its search looks at the titles and at the text of all messages in the project, also in archived chats. Click a message to open its chat at that place. In a very long chat, a message that is too far back opens the chat but not the place.
 
-A conversation gets its title from your first message. You can't rename or delete a single one. They are removed with the project.
+A conversation gets its title from your first message.
+
+### Tidy up your chats
+
+Open **Past conversations** and choose **Manage chats**. The menu beside a chat has these actions:
+
+- **Rename** gives it another name.
+- **Pin** keeps it at the top of the list.
+- **Archive** takes it out of the list. **Restore** brings it back, and so does writing in it.
+- **Delete** removes its messages and pictures for good. The project's files and version history stay.
+
+To delete several at once, select them and choose **Delete selected**. A chat whose agent is still running can't be archived or deleted: stop the run first.
 
 ## What the agent remembers
 
 Before each answer the agent reads the last {RECENT_MESSAGES} messages of the conversation. Of your older requests it reads the first {MAX_OLDER_REQUEST_CHARS} characters each, up to about {MAX_OLDER_REQUESTS_CHARS.toLocaleString("en-US")} in total, newest first. So it still knows what you decided earlier, but not its own older answers. Save what must always hold in the [instructions](/docs/instructions).
 
 Start a new conversation when you change the subject. Old messages about something else only distract the agent.
+
+Above the message box you see how much it still knows, such as **Remembers 17 of 23 requests**. Press it for the details, and for **Clear the agent's memory**. A line in the chat then marks the place, and the agent doesn't read what is above it. The messages stay there for you, and your files, project notes and instructions don't change. **Undo** on the line lets the agent read the chat again. You can't do this during a run.
 
 ## Getting started list
 

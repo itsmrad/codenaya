@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import { ImageOffIcon, ImagePlusIcon, Loader2Icon, SquareMousePointerIcon, XIcon } from "lucide-react";
+import { ImageOffIcon, Loader2Icon, PaperclipIcon, SquareMousePointerIcon, XIcon } from "lucide-react";
 
 import {
   PromptInputButton,
@@ -19,6 +19,7 @@ import { MAX_CHAT_IMAGES } from "../chat-images";
 import { elementLabel } from "../selected-elements";
 import { type ChatDraft, updateChatDraft } from "../store/chat-drafts";
 import type { VisionSwitch } from "../vision-switch";
+import { MarkUpButton } from "./picture-markup";
 
 /**
  * What goes with the message, shown above its text: images, code selections and
@@ -38,14 +39,14 @@ export const ComposerAttachButton = () => {
     <Tooltip>
       <TooltipTrigger asChild>
         <PromptInputButton
-          aria-label="Attach images"
+          aria-label="Attach files"
           className={TOOL_BUTTON}
           onClick={openFileDialog}
         >
-          <ImagePlusIcon className="size-4" />
+          <PaperclipIcon className="size-4" />
         </PromptInputButton>
       </TooltipTrigger>
-      <TooltipContent>Attach images</TooltipContent>
+      <TooltipContent>Attach images or text files</TooltipContent>
     </Tooltip>
   );
 };
@@ -55,12 +56,15 @@ const Chip = ({
   name,
   detail,
   title,
+  action,
   onRemove,
 }: {
   icon: ReactNode;
   name: string;
   detail?: string;
   title?: string;
+  /** One more button, before Remove. */
+  action?: ReactNode;
   onRemove: () => void;
 }) => (
   <li className="flex h-9 min-w-0 max-w-full items-center gap-2 rounded-lg bg-secondary pl-2 text-[13px] text-secondary-foreground max-md:h-11 pointer-coarse:h-11">
@@ -69,6 +73,7 @@ const Chip = ({
       {name}
     </span>
     {detail && <span className="shrink-0 text-xs text-muted-foreground">{detail}</span>}
+    {action}
     <button
       type="button"
       aria-label={`Remove ${name}${detail ? `, ${detail}` : ""}`}
@@ -109,15 +114,16 @@ export const ComposerChips = ({ draftKey, draft }: { draftKey: string; draft: Ch
           }
           name={file.filename || "Image"}
           detail={file.prepare && "Preparing…"}
+          action={!file.prepare && <MarkUpButton file={file} draftKey={draftKey} />}
           onRemove={() => remove(file.id)}
         />
       ))}
-      {contexts.map(({ id, fileName, startLine, endLine }) => (
+      {contexts.map(({ id, fileName, startLine, endLine, document }) => (
         <Chip
           key={id}
           icon={<FileTypeIcon fileName={fileName} autoAssign className="size-4 shrink-0" />}
           name={fileName}
-          detail={startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}
+          detail={document ? `${endLine} ${endLine === 1 ? "line" : "lines"}` : startLine === endLine ? `line ${startLine}` : `lines ${startLine}–${endLine}`}
           onRemove={() =>
             updateChatDraft(draftKey, { contexts: contexts.filter((context) => context.id !== id) })
           }

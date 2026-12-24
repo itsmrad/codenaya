@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { BackToProject } from "@/features/billing/components/back-to-project";
 import { BillingSummary } from "@/features/settings/components/billing-settings";
 import { SettingsHeader } from "@/features/settings/components/settings-header";
 import { BILLING_SETTINGS_URL } from "@/features/settings/nav";
@@ -19,6 +20,7 @@ const BillingReturnPage = () => {
         description="If you completed payment, it's being confirmed — credits appear here automatically (usually under a minute). If you cancelled, nothing was charged."
       />
       <BillingSummary />
+      <BackToProject />
       <Link href={BILLING_SETTINGS_URL} className="text-sm underline underline-offset-2 hover:text-foreground">
         Back to Billing
       </Link>

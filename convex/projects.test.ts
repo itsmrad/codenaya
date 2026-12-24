@@ -810,6 +810,48 @@ describe("supervision", () => {
   });
 });
 
+describe("credit limit for one run", () => {
+  test("only the owner sets it, to a whole number above zero; leaving it out clears it", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).runCreditLimit;
+
+    await alice.mutation(api.projects.setRunCreditLimit, { id, credits: 50 });
+    expect(await saved()).toBe(50);
+    for (const credits of [0, -1, 1.5, NaN, Infinity]) {
+      await expect(alice.mutation(api.projects.setRunCreditLimit, { id, credits })).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    }
+    await expect(bob.mutation(api.projects.setRunCreditLimit, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setRunCreditLimit, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe(50);
+
+    const copy = await alice.mutation(api.projects.duplicate, { id });
+    expect((await alice.query(api.projects.getById, { id: copy })).runCreditLimit).toBe(50);
+
+    await alice.mutation(api.projects.setRunCreditLimit, { id });
+    expect(await saved()).toBeUndefined();
+  });
+});
+
+describe("thinking effort", () => {
+  test("only the owner sets it; leaving it out clears it, and a copy keeps it", async () => {
+    const { t, alice, bob } = setup();
+    const { projectId: id } = await seedProject(t, ALICE);
+    const saved = async () => (await alice.query(api.projects.getById, { id })).thinkingEffort;
+
+    await alice.mutation(api.projects.setThinkingEffort, { id, effort: "deep" });
+    await expect(bob.mutation(api.projects.setThinkingEffort, { id })).rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    await expect(t.mutation(api.projects.setThinkingEffort, { id })).rejects.toThrow(/Unauthorized/);
+    expect(await saved()).toBe("deep");
+
+    const copy = await alice.mutation(api.projects.duplicate, { id });
+    expect((await alice.query(api.projects.getById, { id: copy })).thinkingEffort).toBe("deep");
+
+    await alice.mutation(api.projects.setThinkingEffort, { id });
+    expect(await saved()).toBeUndefined();
+  });
+});
+
 describe("fork from checkpoint (#229)", () => {
   afterEach(() => vi.useRealTimers());
 

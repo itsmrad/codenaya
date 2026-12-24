@@ -5,6 +5,7 @@
  * only: the mobile typecheck compiles convex/, where "@/" is another folder.
  */
 import { BOT_MARKS } from "../../components/glyph/glyphs";
+import { CREDIT_CAP_ERROR, isCreditCap } from "../billing/credits";
 import { detectCredential } from "../integrations/credential-guard";
 
 /** Bot runs that may start below the first one in a chain: depths 0, 1 and 2. */
@@ -99,8 +100,6 @@ export const READ_TOOLS: readonly string[] = ["listFiles", "readFiles", "searchF
 export const NOTHING_TO_REPORT = "Nothing to report.";
 export const saysNothingToReport = (reply: string) => /^nothing to report\.?$/i.test(reply.trim());
 
-const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
-
 /** Returns the first reason the bot is invalid, or null when it is valid. */
 export function validateBot(bot: {
   name: string;
@@ -127,7 +126,7 @@ export function validateBot(bot: {
     return "Bots can only use the tools that read, search and edit project files or keep notes";
   }
   if (!isCreditCap(bot.creditsPerRun) || !isCreditCap(bot.creditsPerDay)) {
-    return "Credit limits must be whole numbers above zero";
+    return CREDIT_CAP_ERROR;
   }
   if (bot.creditsPerRun > bot.creditsPerDay) {
     return "The credit limit per run can't be higher than the limit per day";

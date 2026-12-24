@@ -205,6 +205,28 @@ describe("the end of the run", () => {
     expect(await s.rows()).toEqual([]);
   });
 
+  test.each(["done", "error"] as const)("a helper's question goes when its task is %s; another helper's stays", async (status) => {
+    const s = await setup();
+    const task = (taskId: string) => s.t.run((ctx) => ctx.db.insert("agentTasks", {
+      taskId, role: "worker", title: "Pages", brief: "Build", ownedPaths: ["src/pages"], modelId: "m", model: "M",
+      messageId: s.messageId, projectId: s.projectId, status: "running", steps: [], updatedAt: START,
+    }));
+    const [one, two] = [await task("one"), await task("two")];
+    const askFor = (agentTaskId: Id<"agentTasks">) => s.t.mutation(api.runQuestions.create, {
+      ...s.ref(agentTaskId), agentTaskId, ...QUESTION, expiresAt: START + WAIT,
+    });
+    await askFor(one);
+    const id = (await s.pending())[0]._id;
+    await askFor(two);
+    expect(await s.pending()).toHaveLength(2);
+
+    await s.t.run((ctx) => ctx.db.patch("agentTasks", one, { status }));
+    expect(await s.pending()).toHaveLength(1);
+    expect(await s.get(one)).toMatchObject({ status: "expired" });
+    expect(await s.get(two)).toMatchObject({ status: "pending" });
+    await expect(s.answer(id)).resolves.toBe("expired");
+  });
+
   test("another run's question stays", async () => {
     const s = await setup();
     await s.ask();
@@ -240,4 +262,55 @@ describe("the end of the run", () => {
     vi.setSystemTime(START + LOST_RUN_MS + MINUTE);
     expect(await s.t.mutation(internal.maintenance.failLostMessageRuns, {})).toEqual({ scanned: 1, failed: 0 });
   });
+});
+
+describe("asking for an environment variable", () => {
+  const REQUEST = {
+    question: "The app needs a value for MAPS_KEY",
+    options: [{ id: "saved", label: "I've added it" }, { id: "skip", label: "Not now" }],
+    allowText: undefined,
+    envVarName: "MAPS_KEY",
+  };
+  const request = async (fields: object = {}) => {
+    const s = await setup();
+    const id = await s.ask("one", { ...REQUEST, ...fields } as never);
+    const save = (projectId = s.projectId) => s.t.run((ctx) => ctx.db.insert("projectEnvVars", {
+      projectId, ownerId: "user_alice", key: "MAPS_KEY", visibility: "secret", maskedPreview: "••••", source: "manual", updatedAt: START,
+    }));
+    return { ...s, id, save };
+  };
+
+  test("lists the name, and takes \"saved\" only once this project has it", async () => {
+    const s = await request();
+    expect((await s.pending())[0]).toMatchObject({ envVarName: "MAPS_KEY" });
+
+    const elsewhere = await s.t.run((ctx) => ctx.db.insert("projects", { name: "Other", ownerId: "user_alice", updatedAt: START }));
+    await s.save(elsewhere);
+    await expect(s.answer(s.id, { optionId: "saved" })).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    expect((await s.get())?.status).toBe("pending");
+
+    await s.save();
+    expect(await s.answer(s.id, { optionId: "saved" })).toBe("recorded");
+    expect(await s.expire()).toEqual({ answer: { optionId: "saved" } });
+  });
+
+  test("can be skipped", async () => {
+    const s = await request();
+    expect(await s.answer(s.id, { optionId: "skip" })).toBe("recorded");
+  });
+
+  test("never takes a value, or an answer from another user", async () => {
+    const s = await request();
+    await s.save();
+    await expect(s.answer(s.id, { text: "my key" })).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    await expect(s.bob.mutation(api.runQuestions.answer, { id: s.id, optionId: "saved" }))
+      .rejects.toMatchObject({ data: { code: "FORBIDDEN" } });
+    expect(JSON.stringify(await s.rows())).not.toContain("my key");
+  });
+
+  test.each([["a box for words", { allowText: true }], ["a name no variable can have", { envVarName: "MY KEY" }]])(
+    "refuses %s", async (_, fields) => {
+      await expect(request(fields)).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+    },
+  );
 });

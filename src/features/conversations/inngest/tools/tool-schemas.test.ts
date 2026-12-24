@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildAgentKitModel } from "@/features/ai-providers/server/agentkit-model";
 import type { Id } from "../../../../../convex/_generated/dataModel";
+import { createAskUserTool } from "./ask-user-helper";
 import { createCheckBuildTool } from "./check-build";
 import { createCreateFilesTool } from "./create-files";
 import { createCreateFolderTool } from "./create-folder";
@@ -11,11 +12,13 @@ import { createEditFileTool } from "./edit-file";
 import { createListFilesTool } from "./list-files";
 import { createLoadSkillTool } from "./load-skill";
 import { createReadFilesTool } from "./read-files";
+import { createReportGoalTool } from "./report-goal";
 import { createRenameFileTool } from "./rename-file";
 import { createScaffoldViteAppTool } from "./scaffold-vite-app";
 import { createScrapeUrlsTool } from "./scrape-urls";
 import { createSearchFilesTool } from "./search-files";
 import { createSetEnvVarFromRefTool } from "./set-env-var-from-ref";
+import { createTellMeWhenTool } from "./tell-me-when";
 import { createTrySetupTool } from "./try-setup";
 import { createUpdateFileTool } from "./update-file";
 import { createWriteFilesTool } from "./write-files";
@@ -39,7 +42,16 @@ const agentTools: Tool.Any[] = [
   createTrySetupTool(opts),
   createScrapeUrlsTool(),
   createSetEnvVarFromRefTool({ ...opts, messageId: "m1" as Id<"messages"> }),
+  createTellMeWhenTool({
+    internalKey: "k", messageId: "m1" as Id<"messages">, kinds: { publish: true, githubChecks: true, bots: ["Tidy"] },
+  }),
+  createReportGoalTool({ internalKey: "k", messageId: "m1" as Id<"messages"> }),
   createLoadSkillTool({ skills: [{ name: "s", description: "d", body: "b", source: "builtin" }] }),
+  // A swarm helper's own (swarm-worker.ts).
+  createAskUserTool({
+    internalKey: "k", messageId: "m1" as Id<"messages">, agentTaskId: "t1" as Id<"agentTasks">,
+    title: "t", invokedAt: 0, timeoutMs: 0, addSteps: () => {},
+  }).tool,
 ];
 
 /** Where a JSON schema breaks OpenAI strict function calling: every object closed, every property required. */

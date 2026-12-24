@@ -479,6 +479,13 @@ export const botHookCheckValidator = v.union(
   v.object({ kind: v.literal("signature"), ...sealedKeyFields }),
 );
 
+/** What an agent can wait for. Filled in from the project's own rows, never by the model. */
+export const chatWaitTargetValidator = v.union(
+  v.object({ kind: v.literal("publish") }),
+  v.object({ kind: v.literal("github_checks"), repo: v.string(), sha: v.string() }),
+  v.object({ kind: v.literal("bot_event"), botId: v.id("bots"), botName: v.string() }),
+);
+
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
 
 /** A template of ours in a user's sandbox account. Sandboxes start from `<templateId>:<buildId>`. */
@@ -507,6 +514,8 @@ export const messageEndingValidator = v.union(
   v.literal("step_limit"),
   v.literal("cut_off"),
   v.literal("credits"),
+  // The project's own limit in credits for one run.
+  v.literal("run_limit"),
   v.literal("key"),
   v.literal("account"),
   v.literal("refused"),
@@ -519,6 +528,9 @@ export const messageEndingValidator = v.union(
 
 /** What the agent asks about first: only deletions, or every change. */
 export const askBeforeValidator = v.union(v.literal("deletes"), v.literal("changes"));
+
+/** How hard the agent thinks. Absent: the model's own default. */
+export const thinkingEffortValidator = v.union(v.literal("quick"), v.literal("deep"));
 
 export default defineSchema({
   /**
@@ -621,6 +633,9 @@ export default defineSchema({
     designKit: v.optional(v.string()),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
+    // The most credits one run may use, set by the owner. Absent: all they have left.
+    runCreditLimit: v.optional(v.number()),
+    thinkingEffort: v.optional(thinkingEffortValidator),
     // Absent means the owner's default connection, then Codenaya's account.
     // May outlive its connection; `sandboxConnections.resolve` reports that.
     sandboxChoice: v.optional(sandboxChoiceValidator),
@@ -797,6 +812,8 @@ export default defineSchema({
     // Assistant messages only: the run that completed the project's first
     // build (#341), under which the chat offers publish and export once.
     firstBuild: v.optional(v.boolean()),
+    // Assistant messages only: this run is a round of that goal.
+    goalId: v.optional(v.id("chatGoals")),
     // Assistant messages only: why the run ended early or badly.
     ending: v.optional(messageEndingValidator),
     // Set when a later request took this message's place. Hidden from the chat and the agent.
@@ -805,8 +822,7 @@ export default defineSchema({
     .index("by_conversation", ["conversationId"])
     .index("by_conversationId_and_replacedAt", ["conversationId", "replacedAt"])
     .index("by_conversationId_and_role_and_replacedAt", ["conversationId", "role", "replacedAt"])
-    // Staged, so a deploy doesn't wait while it fills. Not usable in queries until `staged` is removed.
-    .searchIndex("search_content", { searchField: "content", filterFields: ["projectId", "replacedAt"], staged: true })
+    .searchIndex("search_content", { searchField: "content", filterFields: ["projectId", "replacedAt"] })
     .index("by_project_status", ["projectId", "status"])
     // For the lost-run sweep in maintenance.ts.
     .index("by_status", ["status"]),
@@ -834,6 +850,8 @@ export default defineSchema({
     version: v.number(),
     // The running reply it was added to, which reads it at its next turn. Cleared when that run ends first.
     steer: v.optional(v.id("messages")),
+    // The next round of that goal. A project has at most one, after everything else.
+    goalId: v.optional(v.id("chatGoals")),
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
@@ -846,11 +864,15 @@ export default defineSchema({
     ownerId: v.string(),
     // The tool call that asked, so a replayed turn finds its own question.
     invocationId: v.string(),
+    // The swarm helper that asks; unset when the run's own agent does.
+    agentTaskId: v.optional(v.id("agentTasks")),
     question: v.string(),
     detail: v.optional(v.string()),
     options: v.array(v.object({ id: v.string(), label: v.string() })),
     // The owner may also answer in their own words.
     allowText: v.optional(v.boolean()),
+    // Asks for this environment variable. Its value never comes here: the owner saves it with the project's others.
+    envVarName: v.optional(v.string()),
     status: v.union(v.literal("pending"), v.literal("answered"), v.literal("expired")),
     answer: v.optional(v.object({ optionId: v.optional(v.string()), text: v.optional(v.string()) })),
     expiresAt: v.number(),
@@ -858,6 +880,37 @@ export default defineSchema({
     .index("by_messageId_and_invocationId", ["messageId", "invocationId"])
     .index("by_projectId", ["projectId"])
     .index("by_ownerId_and_status", ["ownerId", "status"]),
+
+  /**
+   * "Work until a goal is reached" (`chatGoals.ts`): each round is a message of
+   * the queue. At most one is active in a project.
+   */
+  chatGoals: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    ownerId: v.string(),
+    text: v.string(),
+    // The user's limits.
+    maxRounds: v.number(),
+    maxCredits: v.number(),
+    // The user's pick, Auto included, for every round.
+    model: v.optional(v.object({ keyId: v.optional(v.string()), modelId: v.string() })),
+    status: v.union(v.literal("active"), v.literal("reached"), v.literal("stopped")),
+    // Why it stopped, as shown.
+    endReason: v.optional(v.string()),
+    // The round that is going or waiting, from 1.
+    round: v.number(),
+    creditsUsed: v.number(),
+    // Rounds in a row that changed no files.
+    idleRounds: v.number(),
+    // The last round that changed files left a build with errors.
+    buildFailed: v.optional(v.boolean()),
+    // What the agent said about the goal in that reply's run.
+    report: v.optional(v.object({ messageId: v.id("messages"), met: v.boolean(), remaining: v.string() })),
+    updatedAt: v.number(),
+  })
+    .index("by_conversationId", ["conversationId"])
+    .index("by_projectId_and_status", ["projectId", "status"]),
 
   /**
    * A running reply's steps, apart from `messages` so a step write doesn't
@@ -1080,6 +1133,26 @@ export default defineSchema({
   })
     .index("by_botId", ["botId"])
     .index("by_botId_and_key", ["botId", "key"])
+    .index("by_projectId", ["projectId"]),
+
+  // What a chat's agent waits for, to tell its owner once (convex/chatWaits.ts, ADR 0023).
+  chatWaits: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    // The reply that promised it.
+    messageId: v.id("messages"),
+    ownerId: v.string(),
+    target: chatWaitTargetValidator,
+    until: v.number(),
+    status: v.union(v.literal("waiting"), v.literal("reported"), v.literal("stopped")),
+    // What to tell, and the page about it.
+    report: v.optional(v.string()),
+    url: v.optional(v.string()),
+    // Put away by the owner.
+    closed: v.optional(v.literal(true)),
+  })
+    .index("by_conversationId_and_closed", ["conversationId", "closed"])
+    .index("by_ownerId_and_status_and_until", ["ownerId", "status", "until"])
     .index("by_projectId", ["projectId"]),
 
   // Images uploaded from the chat composer: who uploaded each blob, so a

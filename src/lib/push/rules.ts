@@ -1,9 +1,11 @@
 /** Alerts sent to a person's devices while Codenaya is closed (ADR 0021): what both sides of the wire agree on. */
 
-export const ALERT_KINDS = ["needsYou", "finished", "failed"] as const;
+export const ALERT_KINDS = ["needsYou", "finished", "failed", "waitOver"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 /** Which kinds one device wants. */
-export type DeviceAlerts = Record<AlertKind, boolean>;
+export type DeviceAlerts = Record<Exclude<AlertKind, "waitOver">, boolean>;
+/** The device's choice that covers a kind: a chat's wait that is over goes with the finished runs. */
+export const alertChoice = (kind: AlertKind): keyof DeviceAlerts => (kind === "waitOver" ? "finished" : kind);
 
 const MAX_ENDPOINT_LENGTH = 2048;
 
@@ -33,6 +35,7 @@ const TEXTS: Record<AlertKind, { title: string; body: string }> = {
   needsYou: { title: "Codenaya needs you", body: "The agent is waiting for your answer." },
   finished: { title: "Your run is finished", body: "Open the project to see the result." },
   failed: { title: "A run has failed", body: "Open the project to see why." },
+  waitOver: { title: "Your wait is over", body: "Open the project to see how it went." },
 };
 
 /** What `public/sw.js` shows. It passes other companies' servers and lock screens, so never anything from the project. */

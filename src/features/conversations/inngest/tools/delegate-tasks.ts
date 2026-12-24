@@ -15,6 +15,7 @@ import {
 } from "../../swarm";
 import { cleanupSwarmSandboxes, seedSwarmSnapshot } from "../../swarm-sandbox";
 import { type SwarmWorkerEvent, type SwarmWorkerResult, swarmWorker } from "../swarm-worker";
+import type { RunCap } from "../lib/run-cap";
 import { folderEnsurer, folderPaths, getProjectFiles, indexProjectFiles, lockedPathError, splitPath } from "./paths";
 
 interface DelegateTasksToolOptions {
@@ -29,6 +30,8 @@ interface DelegateTasksToolOptions {
   projectGuidance?: string;
   /** The owner is asked before files are deleted: the workers can't delete (`supervise.ts`). */
   supervised?: boolean;
+  /** The project's limit per run, which its workers share. */
+  runCap?: RunCap;
   /** A sub-orchestrator's call (depth 1): its task, whose owned paths its workers split. */
   parent?: { taskId: string; agentTaskId: Id<"agentTasks">; ownedPaths: string[]; depth: number };
   /** Collects the paths its workers wrote, for the sub-orchestrator's own report. */
@@ -79,7 +82,7 @@ const taskReport = (task: Task, settled: PromiseSettledResult<SwarmWorkerResult>
  * gets it too (`parent`), for 2-3 workers inside its own paths (depth 2).
  */
 export const createDelegateTasksTool = ({
-  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, supervised, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
+  internalKey, projectId, messageId, ownerId, model, originalPrompt, projectGuidance, supervised, runCap, parent, writtenPaths, maxDepth = MAX_SWARM_DEPTH,
   // Rebuilt on every replay: handlers re-run in order, so the first valid call sets it again.
   state = { delegated: false }, soloRefusal,
 }: DelegateTasksToolOptions) => {
@@ -182,6 +185,7 @@ export const createDelegateTasksTool = ({
               ...(originalPrompt ? { originalPrompt: capOriginalPrompt(originalPrompt) } : {}),
               ...(projectGuidance ? { projectGuidance } : {}),
               ...(supervised ? { supervised } : {}),
+              ...(runCap?.limit ? { runCreditLimit: runCap.limit } : {}),
               depth: depth + 1,
             } satisfies SwarmWorkerEvent,
             timeout: parent ? CHILD_WORKER_TIMEOUT_MS : task.role === "sub-orchestrator" ? SUBORCH_TIMEOUT_MS : WORKER_TIMEOUT_MS,
@@ -205,6 +209,8 @@ export const createDelegateTasksTool = ({
       const stopped = await step.run("read-stopped-tasks", async (): Promise<StoppedTask[]> =>
         (await convex.query(api.agentTasks.listStopped, { internalKey, messageId }))
           .map(({ taskId, title, steps }) => ({ taskId, title, writtenPaths: runWrittenPaths(steps) })));
+      // What they used counts before this run's next model call.
+      if (runCap?.limit) runCap.note(await step.run("read-run-credits", runCap.read));
 
       const snapshotId = await foundation;
       if (snapshotId) await step.run("swarm-sandbox-cleanup", () => cleanupSwarmSandboxes({ messageId, snapshotId }));

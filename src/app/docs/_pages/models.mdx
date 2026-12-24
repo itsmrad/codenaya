@@ -35,4 +35,14 @@ A finished run that used credits shows about how much it cost under the reply. [
 | **Auto has no image-capable model** | Pick a model that can read images. |
 | **(invalid)** after the name of a key | The provider refused it. Add a new key under [Bring your own key](/docs/own-key). |
 
-There is no setting for how long a model thinks. Longer thinking shows up as steps in the chat.
+## Choose how hard it thinks
+
+The gauge button beside the model sets how long the agent thinks in this project. It is saved with the project and counts from your next message.
+
+| Choice | What happens |
+| --- | --- |
+| **Quick** | It thinks less. Cheaper, for small and clear changes. |
+| **Normal** | The model's own default. |
+| **Deep** | It thinks longer. Slower and uses more credits, for hard problems. |
+
+You pay for what the run really uses. The button shows only for models that offer the choice. With **Auto** it counts when the model picked for your message offers it. Bots always use Normal.

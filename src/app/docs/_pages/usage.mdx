@@ -14,6 +14,8 @@ A run that is under way stops and says that you ran out. What it wrote so far st
 | **You've reached today's credit limit** | It resets at midnight UTC. |
 | **Platform AI is unavailable for this account** | Use your own key, or [contact us](/docs/report-a-problem). |
 
+If a run stopped for lack of credits, the card under its reply offers **Get credits**. Once you have enough again, after a top-up or a reset, the same button becomes **Continue** and the next run goes on from what is done. Nothing starts until you press it.
+
 Your projects stay open. You can edit, preview, export and share them without credits.
 
 ## Limits that apply to everyone
@@ -33,6 +35,12 @@ If you are too fast, the message says how long to wait. Your own key does not ch
 ## Limits of a single run
 
 A run ends by itself when it has done very many steps or used a lot of a model. That protects your credits from an agent that goes in circles. The reply says so, and what was written stays in your files. Write "continue", or split the task into smaller messages.
+
+## Set your own limit for a run
+
+In a project, press **Skills** and fill in **Credit limit for one run**. A run that reaches it stops, sums up what it did and offers **Continue**, which starts a new run with the same limit. All helpers of a swarm share one limit.
+
+The agent checks after each step, so a run can go a little over. Leave the field empty for no limit. Runs on your own key don't count, and bots have their own limit.
 
 ## See what a run cost
 

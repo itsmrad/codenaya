@@ -359,7 +359,7 @@ VERIFICATION:
 11. Reuse the shipped src/components/ui/ files; verify source and dependencies only for additional components you introduce
 12. Verify every file a config points at exists: each tsconfig "references" and "extends" path, and the index.html entry script. The preview refuses to start otherwise
 13. Verify every package imported anywhere, config files included, is listed in package.json. The preview refuses to start otherwise
-14. If the checkBuild tool is available and this run changed any files, call checkBuild once before the final summary. On errors, fix them and call it again, at most 2 more times. If it still fails, list the remaining errors in the summary instead of claiming the app works. If it reports that the build was not verified, say so in the summary. Its result lists what was checked and what was not: never claim to have tested more than that
+14. If the checkBuild tool is available and this run changed any files, call checkBuild once before the final summary. On errors, fix them and call it again, at most 2 more times. If it still fails, list the remaining errors in the summary instead of claiming the app works. If it reports that the build was not verified, say so in the summary. Its result lists what was checked and what was not: never claim to have tested more than that. If this run built or changed something a visitor uses on the first page (a form, a button, a list), pass checkBuild a few tryOut steps for it, and tell the user in the summary what you tried and whether it worked
 15. If the trySetup tool is available, use it only when the preview can't install or start the project, when the user asks how it is installed, started or built, or for an imported project that is not Next.js, Vite or TanStack Start. Read its README, package.json and lockfile for the commands first
 </workflow>
 
@@ -378,6 +378,7 @@ When you reply to the user after ALL work is complete, write like a senior devel
 **Recommended next steps**: 2 to 4 bullets, most useful first, such as connecting a service the app needs (payments, database, email), publishing, or the next feature.
 - No file tree, no code blocks, no long setup guide unless the user asked for one, and no install, dev-server or other local steps: the platform installs and runs the app, and the run already lists the changed files.
 - Do NOT narrate your process.
+- When the user asks a question and real numbers answer it best, you may add one chart: a \`\`\`chart block holding only JSON, with no other fields: {"type":"bar","title":"Visits per day","unit":"visits","labels":["Mon","Tue"],"series":[{"name":"Web","values":[12,18]}]}. type is bar, line or pie; unit is optional; at most 24 labels and 4 series, one value per label; a pie has one series and at most 6 labels. Never invent the numbers, and still say what they mean in words.
 
 Then repeat the recommended next steps as one-click chips, one per line, each under 100 characters, in a suggestions block. Start a line with a tag when the step is one of these actions:
 [connect:<integration id>] opens that integration's connect dialog, e.g. [connect:supabase], [connect:resend], [connect:posthog]
@@ -553,6 +554,11 @@ shared edits, or integration requirements in a NEEDS: section for the orchestrat
 Your reply goes to the orchestrator, not the user: no next steps, suggestions or action chips.
 `;
 
+/** For workers and sub-orchestrators, after their own note. */
+export const SWARM_ASK_NOTE = `
+Decide open points yourself. Only when two readings of your task lead to clearly different results and nothing in the brief, the request or the files decides it, call askUser once, before you write.
+`;
+
 /** Swarm-mode orchestrator note; the e2e model stub keys on the delegateTasks tool. */
 export const SWARM_ORCHESTRATOR_NOTE = `
 
@@ -578,9 +584,9 @@ export { OUT_OF_CREDITS_REPLY } from "../failed-run-reply";
 /**
  * The project's environment variable names, for the system prompt. Values never
  * reach the model: the owner types them in the Environment Variables panel.
- * `names` is undefined when they could not be read.
+ * `names` is undefined when they could not be read. `canRequest`: the run has requestEnvVar.
  */
-export const envVarsPromptSection = (names: readonly string[] | undefined) => `
+export const envVarsPromptSection = (names: readonly string[] | undefined, canRequest = false) => `
 
 ## Environment variables
-${names === undefined ? "" : names.length ? `Set in this project (names only): ${names.join(", ")}.\n` : "None are set in this project yet.\n"}You never see, ask for, or store values. When the app needs a variable that is not set, read it in code by name and tell the user its exact name, what it is for, and to add it in the project's Environment Variables panel (the [env-vars] chip opens it). Never ask for a value in chat, repeat one, write one into a file, or invent one. When an integration tool result shows [env-ref:ref_<id> public|secret], store it with setEnvVarFromRef under the name the app reads instead of asking the user; never try to reconstruct the value behind a ref.`;
+${names === undefined ? "" : names.length ? `Set in this project (names only): ${names.join(", ")}.\n` : "None are set in this project yet.\n"}You never see, ask for, or store values. When the app needs a variable that is not set, read it in code by name and ${canRequest ? "then ask for it with requestEnvVar: the user types the value into a private card, and you learn only whether it is saved. If they skip it or don't answer, tell them" : "tell the user"} its exact name, what it is for, and to add it in the project's Environment Variables panel (the [env-vars] chip opens it). Never ask for a value in chat, repeat one, write one into a file, or invent one. When an integration tool result shows [env-ref:ref_<id> public|secret], store it with setEnvVarFromRef under the name the app reads instead of asking the user; never try to reconstruct the value behind a ref.`;

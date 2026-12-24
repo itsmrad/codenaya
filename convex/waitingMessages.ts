@@ -20,12 +20,12 @@ export const goingOn = (ctx: QueryCtx, projectId: Id<"projects">) =>
     .query("queuedMessages")
     .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId).eq("paused", undefined));
 
-/** Everything that waits in a project, paused or not. */
+/** Everything that waits in a project, paused or not: the user's own, and a goal's next round on top. */
 export const waitingInProject = (ctx: QueryCtx, projectId: Id<"projects">) =>
   ctx.db
     .query("queuedMessages")
     .withIndex("by_projectId_and_paused_and_position", (q) => q.eq("projectId", projectId))
-    .take(MAX_QUEUED_PER_PROJECT);
+    .take(MAX_QUEUED_PER_PROJECT + 1);
 
 /**
  * Whether the run or import that just ended has a message to start. If nothing starts

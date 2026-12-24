@@ -54,8 +54,12 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   // Removed tool, kept so older runs still render; their steps record the key only.
   setEnvVar: { running: "Setting env", done: "Set env" },
   setEnvVarFromRef: { running: "Setting env", done: "Set env" },
+  requestEnvVar: { running: "Asking for", done: "Asked for" },
   loadSkill: { running: "Loading skill", done: "Used skill" },
   delegateTasks: { running: "Delegating", done: "Delegated" },
+  askUser: { running: "Waiting for your answer", done: "Asked you" },
+  tellMeWhen: { running: "Setting up the wait", done: "Set up the wait" },
+  reportGoal: { running: "Checking the goal", done: "Checked the goal" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
   saveNotes: { running: "Saving notes", done: "Saved notes" },
   suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
@@ -222,6 +226,14 @@ export const rows = (
   }
   return result;
 };
+
+/** The rows a quiet chat keeps: no finished work, but every step that failed, each on its own. */
+export const quietRows = (all: RunRow[]): RunRow[] =>
+  all.flatMap((row): RunRow[] =>
+    row.kind === "work"
+      ? row.lines.filter((line) => failedStep(line.step)).map((line) => ({ ...row, key: line.key, lines: [line] }))
+      : [row],
+  );
 
 /** What a live run is doing right now, e.g. "Creating page.tsx…". */
 export const liveStepLabel = (steps: AgentStep[]) => {
