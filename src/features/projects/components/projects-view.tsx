@@ -264,7 +264,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         ) : (
           <>
             <Tabs value={tab} onValueChange={setTab} className="relative gap-5">
-              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-3 max-[359px]:gap-2">
+              <TabsList className="h-9 gap-5 bg-transparent p-0 pointer-coarse:h-11 max-sm:gap-3 max-[359px]:gap-2">
                 <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
                 <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
                 <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
