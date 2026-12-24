@@ -2179,7 +2179,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "PERPLEXITY API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Perplexity API key" },
     notes: "API usage costs apply; research calls can take a long time. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2232,7 +2232,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "BETTERSTACK API TOKEN" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Better Stack API token" },
     notes: "Write/delete/team-management tools; choose a read-scoped API token. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2250,7 +2250,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "CIRCLECI PERSONAL API TOKEN" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "CircleCI personal API token" },
     notes: "Pipeline reruns and rollbacks can consume compute; product page and launch note show different tool inventories. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2268,7 +2268,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "KAGI API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Kagi API key" },
     notes: "Requires a Kagi API key; API usage limits and charges apply. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2286,7 +2286,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "JINA API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Jina API key" },
     notes: "Some tools work keyless at lower limits; search and other tools need API key; initialization alone does not establish free tool access. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2304,7 +2304,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "YDC API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "You.com API key" },
     notes: "Requires a You.com API key; usage charges apply. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2339,7 +2339,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "PULUMI ACCESS TOKEN" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Pulumi access token" },
     notes: "Uses a Pulumi access token. With no organization header, the first accessible organization is selected. Infrastructure agent tools can spend and change infrastructure. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2374,7 +2374,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "SUPERMETRICS API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Supermetrics API key" },
     notes: "API-enabled subscription/trial; campaigns can change ad spend; source accounts require connection. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2392,7 +2392,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "README PROJECT API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "ReadMe project API key" },
     notes: "Open initialize exposes docs; account writes require OAuth or project API key; settings can apply immediately. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2410,7 +2410,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "X-Reka-API-Key", valuePrefix: "", hint: "REKA API KEY" },
+    apiKey: { header: "X-Reka-API-Key", valuePrefix: "", hint: "Reka API key" },
     notes: "X-Reka-API-Key required for tools despite open initialize; indexing costs and delete tools. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2428,7 +2428,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "PRECIP API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Precip API key" },
     notes: "US/Canada coverage; free personal use non-commercial, commercial agreement needed; key requires a plan; paid lookup limits. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2446,7 +2446,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "X-API-Key", valuePrefix: "", hint: "CLEANVOICE API KEY" },
+    apiKey: { header: "X-API-Key", valuePrefix: "", hint: "Cleanvoice API key" },
     notes: "Edit submissions spend credits; use only one API-key header at a time. No URL-level read-only mode; all tools require approval.",
   },
   // Batch B: vendor-hosted OAuth/DCR endpoints verified 2026-11-15.

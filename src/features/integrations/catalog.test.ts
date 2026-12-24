@@ -149,8 +149,8 @@ it("pins the exact public documentation read lists", () => {
   ]);
   for (const provider of publicDocs) {
     expect(provider.authModes).toEqual(["none"]);
-    // Only a server with no write tool may advertise itself as read-only.
-    if (provider.supportsReadOnly) expect(provider.destructiveTools).toEqual([]);
+    // Read-only is advertised exactly when there is a read list and no write tool.
+    expect(provider.supportsReadOnly).toBe((provider.readOnlyTools?.length ?? 0) > 0 && provider.destructiveTools.length === 0);
     expect(provider.trustedHostnames).toEqual([new URL(provider.mcpUrl).hostname]);
     expect(provider.readOnlyTools?.filter((tool) => provider.destructiveTools.includes(tool))).toEqual([]);
   }
