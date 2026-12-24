@@ -88,6 +88,7 @@ import {
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { GithubIssuesDialog } from "@/features/projects/components/github-issues-dialog";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
+import { CONTINUE_MESSAGE } from "../run-progress";
 import { RerunDialog } from "./rerun-dialog";
 import type { SelectedElement } from "../selected-elements";
 import { visionSwitchTarget } from "../vision-switch";
@@ -664,6 +665,8 @@ export const ConversationSidebar = ({
   };
 
   const resend = useResend({ messages: conversationMessages, agentModel, resendPrompt, onModelChange: setAgentModel });
+  const rerunReply = rerun?.content.startsWith(CONTINUE_MESSAGE) && allMessages?.find(({ _id }) => _id === rerun.replyId);
+  const rerunModel = rerunReply ? resend.keptModel(rerunReply) : undefined;
 
   /** Throws (keeping the attachments) when the images can't be sent. */
   const uploadMessageImages = async (files: FileUIPart[]) => {
@@ -725,7 +728,7 @@ export const ConversationSidebar = ({
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
       <RerunDialog
         rerun={rerun}
-        model={agentModel}
+        model={rerunModel ?? agentModel}
         busy={projectRunning || importing || (pending !== null && pending.userCount !== -1)}
         onClose={() => setRerunId(null)}
         onRun={runAgain}
