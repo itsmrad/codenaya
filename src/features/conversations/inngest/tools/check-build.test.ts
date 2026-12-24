@@ -1486,6 +1486,39 @@ describe("checkBuild tool (#465)", () => {
     expect(written).not.toContain("CANARY_VALUE_123");
   });
 
+  describe("with a saved setup", () => {
+    const withSetup = (settings: object, files = starter()) => () => mocks.query.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      if (name === "system:getEnvVarsForSandbox") return [];
+      return name === "system:getProjectById" ? { _id: "proj_1", settings } : rowsOf(files);
+    });
+    const other = [{ path: "package.json", content: "{}" }, { path: "server.js", content: "" }];
+
+    it("builds a framework it doesn't know with the saved commands, in a sandbox of its own", async () => {
+      const sandbox = fakeSandbox();
+      const result = await runTool([], withSetup({ installCommand: "pnpm install", buildCommand: "pnpm build", setBy: "agent" }, other));
+      expect(result?.split("\n")[0]).toBe(BUILD_VERIFIED);
+      expect(result).toContain("the project's own command");
+      expect(sandbox.commands.run.mock.calls.map(([command]) => command)).toEqual(["pnpm install", "pnpm build"]);
+      expect(e2b.list).not.toHaveBeenCalled();
+    });
+
+    it("builds a known one with the saved build command, and reports its errors", async () => {
+      const sandbox = fakeSandbox({ exitCode: 0 }, { exitCode: 1, stderr: "bad build" });
+      const result = await runTool([], withSetup({ buildCommand: "npm run build:prod", setBy: "user" }));
+      expect(result).toMatch(/^Error: Build failed[^]*bad build/);
+      expect(sandbox.commands.run.mock.calls[1][0]).toBe("npm run build:prod");
+    });
+
+    it.each([
+      ["only a start command is saved", { devCommand: "node server.js", setBy: "user" }],
+      ["the override is from before automatic commands", { buildCommand: "old" }],
+    ])("still doesn't build an unknown framework when %s", async (_case, settings) => {
+      expect(await runTool([], withSetup(settings, other))).toContain(BUILD_NOT_CHECKED);
+      expect(e2b.create).not.toHaveBeenCalled();
+    });
+  });
+
   it("looks for the owner's warm preview when the project has no variables", async () => {
     e2b.list.mockReturnValue({ nextItems: async () => [] });
     fakeSandbox();
