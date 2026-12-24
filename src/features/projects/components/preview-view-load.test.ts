@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+import { act, createElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ sandbox: {} as Record<string, unknown>, files: [{ _id: "f", name: "package.json", type: "file", content: "{}" }] }));
+vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: () => undefined, useMutation: () => async () => undefined }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/projects/p", useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({ useSandbox: () => mocks.sandbox }));
+vi.mock("../hooks/use-files", () => ({ useFilesWithContent: () => mocks.files }));
+// Lays out by measuring, which this DOM can't.
+vi.mock("allotment", () => {
+  const Box = ({ children }: { children?: ReactNode }) => createElement("div", null, children);
+  return { Allotment: Object.assign(Box, { Pane: Box }) };
+});
+
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { PreviewView } from "./preview-view";
+
+const checkRunning = vi.fn(async () => {});
+const running = (previewUrl: string) => ({
+  status: "running", previewUrl, sandboxId: "sbx_1", error: null, errorKind: null, appError: null, phase: null, terminalOutput: "",
+  restart: () => {}, recoverDevServer: async () => "unavailable", checkRunning,
+});
+let root: ReturnType<typeof createRoot>;
+const render = (previewUrl: string) => {
+  mocks.sandbox = running(previewUrl);
+  return act(async () => root.render(createElement(PreviewView, {
+    projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+  })));
+};
+const loadFrame = () => act(async () => { document.querySelector("iframe")!.dispatchEvent(new Event("load")); });
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The DOM logs that it loads no frame.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers();
+  checkRunning.mockClear();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("asks whether the preview still runs when its frame loads again, not on its first load", async () => {
+  await render("about:blank#one");
+  await loadFrame();
+  expect(checkRunning).not.toHaveBeenCalled();
+  await loadFrame();
+  expect(checkRunning).toHaveBeenCalledOnce();
+
+  // A restarted preview's first load is a first load again.
+  await render("about:blank#two");
+  await loadFrame();
+  expect(checkRunning).toHaveBeenCalledOnce();
+});

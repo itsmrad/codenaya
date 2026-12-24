@@ -452,6 +452,7 @@ describe("POST /api/sandbox after ready (#492)", () => {
       if (done) throw new Error(`stream ended before ${type}`);
       text += decoder.decode(value, { stream: true });
     }
+    return text;
   };
 
   const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
@@ -530,6 +531,33 @@ describe("POST /api/sandbox after ready (#492)", () => {
       client.abort();
       await drain(reader);
       forgetSandbox(sandboxId);
+    }
+  });
+
+  it.each([
+    ["a new boot, by the provider's word", undefined, async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 3_600_000) }), 3_600_000],
+    ["a resumed boot, whose sandbox is older", "sbx_ends", async () => ({ metadata: { userId: "user_1" }, endAt: new Date(Date.now() + 1_200_000) }), 1_200_000],
+    ["nothing when that can't be read", undefined, async () => { throw new Error("down"); }, undefined],
+  ])("tells the client when the sandbox ends: %s", async (_name, resumeSandboxId, getInfo, left) => {
+    const sandbox = { ...bootableSandbox("sbx_ends").sandbox, getInfo };
+    mocks.sandboxCreate.mockResolvedValue(sandbox);
+    mocks.sandboxConnect.mockResolvedValue(sandbox);
+    const client = new AbortController();
+    const res = await POST(new Request("http://localhost/api/sandbox", {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path: "index.html", content: "" }], resumeSandboxId }),
+      signal: client.signal,
+    }));
+    const reader = res.body!.getReader();
+    try {
+      const ready = JSON.parse((await readUntil(reader, "ready")).split("\n").find((line) => line.includes('"type":"ready"'))!);
+      if (left === undefined) return expect(ready).not.toHaveProperty("endsInMs");
+      expect(ready.endsInMs).toBeLessThanOrEqual(left);
+      expect(ready.endsInMs).toBeGreaterThan(left - 60_000);
+    } finally {
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_ends");
     }
   });
 

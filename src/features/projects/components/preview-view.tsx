@@ -25,6 +25,7 @@ import {
   BoxIcon,
   LockIcon,
   KeyRoundIcon,
+  PowerOffIcon,
 } from "lucide-react";
 
 import { useSandbox } from "@/features/sandbox-preview/hooks/use-sandbox";
@@ -248,6 +249,7 @@ export const PreviewView = ({
   // full even when it repeats the cleared lines (#480).
   if (clearedLogs && !terminalOutput.startsWith(clearedLogs)) setClearedLogs("");
   const errorKind = activeEngine === "sandbox" ? sandbox.errorKind : null;
+  const ended = status === "ended";
   // WebContainer has no phase events: booting covers creating it and writing
   // the files, installing covers the install and starting the dev server.
   const bootPhase: BootPhase | null =
@@ -486,10 +488,15 @@ export const PreviewView = ({
   // The iframe's latest load, so first_preview_shown waits until it is visible.
   const [loadedPreview, setLoadedPreview] = useState<string | null>(null);
   const previewKey = `${projectId}:${previewUrl}:${refreshKey}`;
+  // A frame that loads again may be showing the provider's own page for a sandbox that is gone.
+  const loadedUrlRef = useRef<typeof previewUrl>(null);
+  const { checkRunning } = sandbox;
   const handlePreviewLoad = useCallback(() => {
     setLoadedPreview(previewKey);
     sendSelectMode();
-  }, [previewKey, sendSelectMode]);
+    if (loadedUrlRef.current === previewUrl) void checkRunning();
+    loadedUrlRef.current = previewUrl;
+  }, [previewKey, sendSelectMode, previewUrl, checkRunning]);
 
   // A hook error right after a late dependency made Vite re-optimize (#486) is two
   // React copies in a stale page; a reload heals it. Vite's own reload gets a moment
@@ -546,6 +553,7 @@ export const PreviewView = ({
   const building =
     buildingRun &&
     status !== "error" &&
+    !ended &&
     (coveringTransientError || status !== "running" || !previewUrl || brokenDuringBuild) ? (
       <PreviewBuilding steps={buildingRun.steps} />
     ) : null;
@@ -553,13 +561,14 @@ export const PreviewView = ({
     firstBuildRun && !building && !autoFixing ? liveStepLabel(firstBuildRun.steps) : null;
   // Over the build card too: a fix run on a first build still pending (#501).
   // The app stays mounted underneath, so its bridge still reports errors.
-  const cover = autoFixing ? <PreviewBuilding steps={activeRun?.steps ?? []} fixing /> : building;
+  const cover = autoFixing && !ended ? <PreviewBuilding steps={activeRun?.steps ?? []} fixing /> : building;
   const content = (
     <PreviewContent
       onPreviewLoad={handlePreviewLoad}
       iframeRef={iframeRef}
       errorBanner={errorBanner}
       error={error}
+      ended={ended ? (sandbox.endedByTime ? "time" : "other") : null}
       isLoading={isLoading}
       bootPhase={bootPhase}
       bootHistory={sandbox.bootHistory}
@@ -735,7 +744,7 @@ export const PreviewView = ({
           url={addressUrl}
           running={Boolean(previewUrl)}
           loadingLabel={isLoading ? (status === "booting" ? `Starting ${activeEngine}...` : "Installing...") : null}
-          waitingLabel={!error ? (building ? WAITING_FOR_BUILD : "Ready to preview") : null}
+          waitingLabel={ended ? "Preview ended" : !error ? (building ? WAITING_FOR_BUILD : "Ready to preview") : null}
         />
 
         <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-lg border border-border/50">
@@ -844,6 +853,7 @@ const PreviewContent = ({
   iframeRef,
   errorBanner,
   error,
+  ended,
   isLoading,
   bootPhase,
   bootHistory,
@@ -865,6 +875,8 @@ const PreviewContent = ({
   /** The app's build or runtime error, over the running preview. */
   errorBanner: ReactNode;
   error: string | null | undefined;
+  /** Why the preview that ran here is gone: its time limit, or anything else. */
+  ended: "time" | "other" | null;
   isLoading: boolean;
   bootPhase: BootPhase | null;
   bootHistory: BootHistory;
@@ -941,6 +953,22 @@ const PreviewContent = ({
               </Button>
             )}
           </div>
+        </div>
+      </div>
+    )}
+
+    {ended && (
+      <div className="size-full flex items-center justify-center text-muted-foreground bg-background p-4">
+        <div role="alert" className="flex flex-col items-center gap-2 max-w-md mx-auto text-center">
+          <PowerOffIcon aria-hidden="true" className="size-6" />
+          <p className="text-sm font-medium text-foreground">Preview ended</p>
+          <p className="text-xs leading-relaxed">
+            {ended === "time" ? "Previews stop after an hour." : "This preview is no longer running."} Your files are saved.
+          </p>
+          <Button size="sm" className="mt-1" onClick={restart}>
+            <RefreshCwIcon className="size-4" />
+            Restart preview
+          </Button>
         </div>
       </div>
     )}

@@ -53,6 +53,13 @@ const deferred = <T>() => {
   return { promise, resolve };
 };
 const patch = vi.fn<typeof fetch>();
+/** The answers to "does it still run?". */
+const check = vi.fn<typeof fetch>();
+/** What the server's `ready` says besides the id and url. */
+let readyExtra: { endsInMs?: number };
+/** What the dev server printed before it. */
+let output: string;
+const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
 let files: Doc<"files">[];
 let enabled: boolean;
 const render = () => {
@@ -69,11 +76,18 @@ beforeEach(async () => {
   hooks.reset();
   patch.mockReset();
   patch.mockImplementation(async () => Response.json({ success: true }));
+  check.mockReset();
+  check.mockImplementation(async () => Response.json({ status: "running", endsInMs: 600_000 }));
+  readyExtra = {};
+  output = "";
+  page.visibilityState = "visible";
+  vi.stubGlobal("document", page);
   vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal("fetch", vi.fn(async (url, init) => {
     if (init?.method === "PATCH") return patch(url, init);
     if (init?.method === "DELETE") return Response.json({ success: true });
-    return new Response('{"type":"ready","sandboxId":"sbx_1","previewUrl":"https://preview.test"}\n');
+    if (init?.method !== "POST") return check(url, init);
+    return new Response(`${JSON.stringify({ type: "output", data: output })}\n${JSON.stringify({ type: "ready", sandboxId: "sbx_1", previewUrl: "https://preview.test", ...readyExtra })}\n`);
   }));
   enabled = true;
   files = [file("boot")];
@@ -463,5 +477,159 @@ describe("sandbox file removals", () => {
     await sync(app);
     await sync(app, named("Old.tsx"));
     expect(bodies()[1]).toEqual({ files: [{ path: "Old.tsx", content: "Old.tsx" }] });
+  });
+});
+
+describe("a preview that ended", () => {
+  const HOUR = 3_600_000;
+  const gone = async () => Response.json({ error: "Sandbox not found", code: "sandbox_gone" }, { status: 404 });
+  const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST").length;
+  const showTab = async (visibilityState = "visible") => {
+    page.visibilityState = visibilityState;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    render();
+  };
+  /** Another boot, of a sandbox with `endsInMs` left; the first one's server didn't say. */
+  const boot = async (endsInMs?: number) => {
+    render().restart();
+    readyExtra = { endsInMs };
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    render();
+    await vi.advanceTimersByTimeAsync(300);
+    vi.mocked(fetch).mockClear();
+  };
+  const ended = { status: "ended", previewUrl: null, sandboxId: null, error: null, appError: null };
+
+  it("says so when its time is up, asking only then", async () => {
+    await boot(HOUR);
+    check.mockImplementation(gone);
+    await vi.advanceTimersByTimeAsync(HOUR - 1_000);
+    expect(check).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(check).toHaveBeenCalledOnce();
+    expect(render()).toMatchObject({ ...ended, endedByTime: true });
+  });
+
+  it("asks again at the new end when the sandbox got more time", async () => {
+    await boot(HOUR);
+    check.mockImplementationOnce(async () => Response.json({ status: "running", endsInMs: 300_000 }));
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(render().status).toBe("running");
+    check.mockImplementation(gone);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(render()).toMatchObject({ ...ended, endedByTime: true });
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it("sets no timer for a server that doesn't say when it ends", async () => {
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    expect(check).not.toHaveBeenCalled();
+    expect(render().status).toBe("running");
+  });
+
+  it("notices an early end when the tab is shown again, not when it is hidden", async () => {
+    await boot(HOUR);
+    check.mockImplementation(gone);
+    await showTab("hidden");
+    expect(check).not.toHaveBeenCalled();
+    await showTab();
+    expect(render()).toMatchObject({ ...ended, endedByTime: false });
+  });
+
+  it("notices an early end when the view asks, and stops asking and starting anything", async () => {
+    await boot(HOUR);
+    check.mockImplementation(gone);
+    await render().checkRunning();
+    expect(render()).toMatchObject({ ...ended, endedByTime: false });
+    expect(check).toHaveBeenCalledWith("/api/sandbox/sbx_1", expect.objectContaining({ cache: "no-store" }));
+
+    edit("after the end");
+    await showTab();
+    await render().checkRunning();
+    await vi.advanceTimersByTimeAsync(2 * HOUR);
+    expect(check).toHaveBeenCalledOnce();
+    expect(patch).not.toHaveBeenCalled();
+    expect(posts()).toBe(0);
+    expect(render().status).toBe("ended");
+  });
+
+  it.each([
+    ["a proxy's 404", async () => new Response("<html>", { status: 404 })],
+    ["another 404 in JSON", async () => Response.json({ error: "Not found" }, { status: 404 })],
+    ["401", async () => Response.json({ error: "Unauthorized" }, { status: 401 })],
+    ["429", async () => Response.json({ error: "Too many" }, { status: 429 })],
+    ["502", async () => Response.json({ error: "The preview could not be checked" }, { status: 502 })],
+    ["no connection", async () => { throw new TypeError("Failed to fetch"); }],
+  ])("shows nothing after %s", async (_, answer) => {
+    check.mockImplementation(answer);
+    await showTab();
+    expect(check).toHaveBeenCalledOnce();
+    expect(render()).toMatchObject({ status: "running", previewUrl: "https://preview.test", error: null });
+    // Nor does it block the next check.
+    check.mockImplementation(gone);
+    await showTab();
+    expect(render().status).toBe("ended");
+  });
+
+  it("takes the app's own error down with it, so nothing offers or starts a fix", async () => {
+    output = '[vite] Internal server error: Failed to resolve import "./x" from "src/App.tsx". Does the file exist?\n';
+    await boot(HOUR);
+    expect(render().appError).not.toBeNull();
+    check.mockImplementation(gone);
+    await render().checkRunning();
+    expect(render()).toMatchObject(ended);
+  });
+
+  it("asks once at a time", async () => {
+    const answer = deferred<Response>();
+    check.mockReturnValue(answer.promise);
+    void render().checkRunning();
+    await showTab();
+    expect(check).toHaveBeenCalledOnce();
+    answer.resolve(await gone());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render().status).toBe("ended");
+  });
+
+  it("ends at once on a sync to a sandbox that is gone, without a retry", async () => {
+    patch.mockImplementation(gone);
+    edit("changed");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(render()).toMatchObject({ ...ended, endedByTime: false });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(patch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps retrying a sync that a proxy answers with 404", async () => {
+    patch.mockImplementationOnce(async () => new Response("<html>", { status: 404 }));
+    edit("changed");
+    await vi.advanceTimersByTimeAsync(300 + 1_000);
+    expect(patch).toHaveBeenCalledTimes(2);
+    expect(render().status).toBe("running");
+  });
+
+  it("gives a fresh preview on restart, which an old check's late answer can't end", async () => {
+    const late = deferred<Response>();
+    check.mockReturnValueOnce(late.promise);
+    void render().checkRunning();
+    readyExtra = { endsInMs: HOUR };
+    render().restart();
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render()).toMatchObject({ status: "running", previewUrl: "https://preview.test" });
+    late.resolve(await gone());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render().status).toBe("running");
+  });
+
+  it("restarts after the end with a new boot", async () => {
+    check.mockImplementation(gone);
+    await render().checkRunning();
+    render().restart();
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render()).toMatchObject({ status: "running", previewUrl: "https://preview.test", sandboxId: "sbx_1" });
   });
 });
