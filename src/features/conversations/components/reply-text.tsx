@@ -21,6 +21,10 @@ const replyComponents = {
   },
 };
 
+// Constant, like the theme: a new object re-renders every table and code block on each write.
+const REPLY_CONTROLS: ComponentProps<typeof MessageResponse>["controls"] = { code: { copy: true, download: false } };
+const REPLY_THEME: ComponentProps<typeof MessageResponse>["shikiTheme"] = ["one-dark-pro", "one-light"];
+
 /**
  * A reply's text: what the agent writes while it runs, then the reply itself,
  * in the same place. The only part of the chat that reads the live text, so a
@@ -79,7 +83,8 @@ export const ReplyText = ({
     <div ref={box} aria-live={next?.streamed ? "off" : undefined}>
       <MessageResponse
         className={cn("chat-prose", !next?.streamed && className)}
-        controls={{ code: { copy: true, download: false } }}
+        controls={REPLY_CONTROLS}
+        shikiTheme={REPLY_THEME}
         components={replyComponents}
       >
         {markdown}
