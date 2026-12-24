@@ -264,6 +264,7 @@ export const RenameProjectDialog = ({
   const renameProject = useRenameProject();
   const [name, setName] = useState(project.name);
   const [touched, setTouched] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const trimmed = name.trim();
   const error = validateProjectName(trimmed);
   const showError = touched && error !== null;
@@ -282,7 +283,16 @@ export const RenameProjectDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md">
+      <DialogContent
+        showCloseButton={false}
+        className="gap-0 overflow-hidden rounded-lg p-0 sm:max-w-md"
+        // Not `autoFocus`: the menu this opens from takes the focus back while it closes.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          inputRef.current?.focus();
+          inputRef.current?.select();
+        }}
+      >
         <div className="flex h-10 items-center justify-between border-b border-border bg-muted/40 pl-4 pr-1 text-xs text-muted-foreground">
           <span>Project</span>
           <DialogClose className="grid size-8 place-items-center rounded-md transition-colors hover:bg-muted hover:text-foreground">
@@ -307,10 +317,9 @@ export const RenameProjectDialog = ({
               </span>
             </div>
             <Input
+              ref={inputRef}
               id="rename-project"
               value={name}
-              autoFocus
-              onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setName(e.target.value)}
               aria-invalid={showError}
               aria-describedby={showError ? "rename-project-error" : undefined}
