@@ -290,7 +290,7 @@ export const PreviewView = ({
     if (clearTimer.current) clearTimeout(clearTimer.current);
     clearTimer.current = null;
   }, []);
-  useEffect(() => stopWaitingForClear, [previewUrl, stopWaitingForClear]);
+  useEffect(() => stopWaitingForClear, [previewUrl, refreshKey, stopWaitingForClear]);
   const clearDataAndReload = () => {
     stopWaitingForClear();
     // A preview started before this bridge, or one that can't verify this page, never answers.
