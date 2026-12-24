@@ -95,6 +95,42 @@ const all = async (app: App) => {
 
 test("every letter of the layer is on the box's own", ({ app }) => all(app));
 
+test("only code and bold are marked", async ({ app }) => {
+  const { page, box } = app;
+  await app.open();
+  for (const [name, text] of Object.entries(TEXTS)) {
+    await box.fill(text);
+    await expect(page.getByTestId("composer-text-marks")).toBeAttached();
+    await box.evaluate((node) => { node.scrollTop = 0; node.style.caretColor = "transparent"; });
+    await page.waitForTimeout(100);
+    await app.shot(`real-${name}`);
+    const area = (await box.boundingBox())!;
+    const clip = { x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width) - 1, height: Math.floor(area.height) - 1 };
+    const shown = await pixels(await page.screenshot({ clip }));
+    const marked = await page.evaluate(() => Object.fromEntries(["composer-code", "composer-bold"].map((key) =>
+      [key, [...(CSS.highlights.get(key) ?? [])].flatMap((range) => [...(range as Range).getClientRects()].map(({ left, top, right, bottom }) => ({ left, top, right, bottom })))])));
+    const layer = page.getByTestId("composer-text-marks");
+    await layer.evaluate((node) => { node.style.visibility = "hidden"; });
+    const plain = await pixels(await page.screenshot({ clip }));
+    await layer.evaluate((node) => { node.style.visibility = ""; });
+    const { width } = shown.info;
+    let outside = 0;
+    let code = 0;
+    let codeArea = 0;
+    shown.data.forEach((value, i) => {
+      const x = clip.x + (i % width);
+      const y = clip.y + Math.floor(i / width);
+      const at = (key: string, room: number) => marked[key].some((r) => x >= r.left - room && x <= r.right + room && y >= r.top - room && y <= r.bottom + room);
+      const differs = Math.abs(value - plain.data[i]) > 1;
+      if (differs && !at("composer-code", 4) && !at("composer-bold", 4)) outside++;
+      if (at("composer-code", -1)) { codeArea++; if (differs) code++; }
+    });
+    console.log(`REAL ${test.info().project.name} ${name} outside ${outside} code ${code} of ${codeArea}`);
+    expect.soft(outside, `${name}: marked where nothing is to mark`).toBe(0);
+    if (codeArea) expect.soft(code / codeArea, `${name}: code is shaded`).toBeGreaterThan(0.6);
+  }
+});
+
 test.describe("zoomed to 125%", () => {
   test.use({ deviceScaleFactor: 1.25 });
   test("the same", ({ app }) => all(app));
