@@ -18,6 +18,7 @@ import {
 import { modelAcceptsImages } from "@/features/ai-providers/registry";
 import { resolveCatalogModel } from "@/features/ai-providers/platform";
 import { detectCredential } from "@/features/integrations/credential-guard";
+import { findPastedSecret } from "@/features/integrations/pasted-secret";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { MakeItMineCard } from "@/features/templates/components/make-it-mine-card";
@@ -514,6 +515,11 @@ export const ConversationSidebar = ({
     // An empty box during a run: Enter never stops it.
     const { contexts: codes, elements: picked } = readChatDraft(draftKey);
     if (!message.text.trim() && !message.files.length && !codes.length && !picked.length) return;
+    // The box has the button for it (ComposerSecretNote).
+    if (findPastedSecret(message.text)) {
+      toast.error("This message holds a key. Store it with the button above your text, then send.");
+      throw new Error("Message holds a key");
+    }
     // One send at a time (the empty state's prompts bypass the disabled Send).
     if (pending || sending.current) {
       toast.info("Wait until this message finishes sending.");

@@ -45,6 +45,7 @@ import {
   TOOL_BUTTON,
   useDraftImageCount,
 } from "./composer-attachments";
+import { ComposerSecretNote } from "./composer-secret-note";
 import { ComposerTray } from "./composer-tray";
 import { DeliveryMenu } from "./delivery-menu";
 import { EnhancePromptButton } from "./enhance-prompt-button";
@@ -209,6 +210,7 @@ const ComposerBox = ({
             textareaRef.current?.focus();
           }}
         />
+        <ComposerSecretNote projectId={projectId} draftKey={draftKey} text={text} textareaRef={textareaRef} />
         <PromptInputTextarea
           ref={textareaRef}
           placeholder="Describe a change or ask a question…"
