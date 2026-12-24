@@ -198,7 +198,7 @@ describe("installPreviewBridge", () => {
     const postMessage = vi.fn((message: { message: string; stack?: string }) => posted.push(message));
     const win = {
       parent: { postMessage },
-      location: { ancestorOrigins },
+      location: { ancestorOrigins, hostname: "preview.example" },
       document: { referrer, activeElement: new ElementStub(), cookie: "" },
       Element: ElementStub,
       addEventListener: (type: string, listener: (event: unknown) => void) => (listeners[type] = listener),
@@ -351,6 +351,18 @@ describe("installPreviewBridge", () => {
     expect(unregister).toHaveBeenCalledOnce();
     expect(deleteDatabase).toHaveBeenCalledWith("todos");
     expect(win.document.cookie).toBe("");
+
+    // The in-browser preview's host owns the worker and caches on this origin.
+    win.location.hostname = "abc.webcontainer-api.io";
+    localStorage.clear.mockClear();
+    listeners.message(command);
+    await vi.waitFor(() =>
+      expect(postMessage).toHaveBeenLastCalledWith({ source: PREVIEW_MESSAGE_SOURCE, version: 1, kind: "data:cleared", failed: false }, "https://ide.example"),
+    );
+    expect(localStorage.clear).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(unregister).toHaveBeenCalledOnce();
+    win.location.hostname = "preview.example";
 
     // A store the page may not touch is reported, and the rest still clears.
     localStorage.clear.mockImplementation(() => { throw new Error("SecurityError"); });

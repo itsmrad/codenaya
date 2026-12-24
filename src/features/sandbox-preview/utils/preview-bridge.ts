@@ -47,7 +47,10 @@ export function installPreviewBridge(
   };
   // "Clear saved data": only this page can reach its own origin's storage.
   // Cookies its server marked HttpOnly and the browser's HTTP cache are out of reach.
+  // The in-browser preview is served by its host's worker on this origin, so leave
+  // that worker and Cache Storage alone.
   const clearData = () => {
+    const hostPreview = String(win.location?.hostname || "").endsWith("webcontainer-api.io");
     let failed = false;
     const attempt = (step: () => unknown) =>
       new Promise((resolve) => resolve(step())).catch(() => {
@@ -68,10 +71,14 @@ export function installPreviewBridge(
         if (win.document.cookie) failed = true;
       }),
       attempt(() =>
-        win.caches?.keys().then((keys) => Promise.all(keys.map((key) => win.caches.delete(key)))),
+        hostPreview
+          ? undefined
+          : win.caches?.keys().then((keys) => Promise.all(keys.map((key) => win.caches.delete(key)))),
       ),
       attempt(() =>
-        win.navigator.serviceWorker?.getRegistrations().then((all) => Promise.all(all.map((one) => one.unregister()))),
+        hostPreview
+          ? undefined
+          : win.navigator.serviceWorker?.getRegistrations().then((all) => Promise.all(all.map((one) => one.unregister()))),
       ),
       attempt(() =>
         win.indexedDB?.databases().then((databases) =>
