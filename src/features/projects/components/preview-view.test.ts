@@ -60,11 +60,12 @@ it.each([
   [false, "This preview is no longer running. Your files are saved."],
 ])("says that a preview ended (by its time limit: %s) with one way to start it again", (endedByTime, reason) => {
   mocks.useSandbox.mockReturnValue({ ...mocks.useSandbox(), status: "ended", endedByTime });
-  // Also over the first build's card, which would hide it.
+  // Not hidden by the first build's card.
   const html = render(true);
   expect(html).toContain("Preview ended");
   expect(html).toContain(reason);
   expect(html).toContain("Restart preview");
+  expect(html).not.toContain("src/hero.tsx");
   expect(html).not.toContain("<iframe");
   expect(html).not.toContain("Use in-browser preview");
   expect(html).not.toContain(">Running<");

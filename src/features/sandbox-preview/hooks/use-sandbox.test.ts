@@ -57,6 +57,8 @@ const patch = vi.fn<typeof fetch>();
 const check = vi.fn<typeof fetch>();
 /** What the server's `ready` says besides the id and url. */
 let readyExtra: { endsInMs?: number };
+/** What the dev server printed before it. */
+let output: string;
 const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
 let files: Doc<"files">[];
 let enabled: boolean;
@@ -77,6 +79,7 @@ beforeEach(async () => {
   check.mockReset();
   check.mockImplementation(async () => Response.json({ status: "running", endsInMs: 600_000 }));
   readyExtra = {};
+  output = "";
   page.visibilityState = "visible";
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
@@ -84,7 +87,7 @@ beforeEach(async () => {
     if (init?.method === "PATCH") return patch(url, init);
     if (init?.method === "DELETE") return Response.json({ success: true });
     if (init?.method !== "POST") return check(url, init);
-    return new Response(`${JSON.stringify({ type: "ready", sandboxId: "sbx_1", previewUrl: "https://preview.test", ...readyExtra })}\n`);
+    return new Response(`${JSON.stringify({ type: "output", data: output })}\n${JSON.stringify({ type: "ready", sandboxId: "sbx_1", previewUrl: "https://preview.test", ...readyExtra })}\n`);
   }));
   enabled = true;
   files = [file("boot")];
@@ -568,6 +571,15 @@ describe("a preview that ended", () => {
     check.mockImplementation(gone);
     await showTab();
     expect(render().status).toBe("ended");
+  });
+
+  it("takes the app's own error down with it, so nothing offers or starts a fix", async () => {
+    output = '[vite] Internal server error: Failed to resolve import "./x" from "src/App.tsx". Does the file exist?\n';
+    await boot(HOUR);
+    expect(render().appError).not.toBeNull();
+    check.mockImplementation(gone);
+    await render().checkRunning();
+    expect(render()).toMatchObject(ended);
   });
 
   it("asks once at a time", async () => {
