@@ -16,11 +16,11 @@ import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
-import { useUpdateBot } from "../hooks/use-bots";
+import { useBotsOff, useUpdateBot } from "../hooks/use-bots";
 import { FAILURES_TO_DISABLE, handoffsPaused, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
 import { HANDOFFS_PAUSED } from "../refusals";
 import { createRunPress, deleteBot, requestError } from "../requests";
-import { BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
+import { BOTS_OFF_ID, BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
 import { ScheduleStatus } from "./bot-schedule";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
@@ -30,11 +30,12 @@ export const formatRunTime = (at: number) => format(at, "d MMM, HH:mm");
 /** One bot: who it is, how its last run went, its switch, and Run. */
 export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) => void }) => {
   const updateBot = useUpdateBot();
+  const off = useBotsOff();
   const [press] = useState(() => createRunPress(bot._id));
   const [starting, setStarting] = useState(false);
   // Kept with the bot's version, so editing or switching the bot clears it.
   const [refusal, setRefusal] = useState<{ reason: string; version: number } | null>(null);
-  const reason = refusal?.version === bot.updatedAt ? refusal.reason : null;
+  const reason = !off && refusal?.version === bot.updatedAt ? refusal.reason : null;
   const [allowing, setAllowing] = useState(false);
   const runButton = useRef<HTMLButtonElement>(null);
   const row = useRef<HTMLLIElement>(null);
@@ -44,7 +45,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   const autoDisabled = !bot.enabled && bot.consecutiveFailures >= FAILURES_TO_DISABLE;
 
   const run = async () => {
-    if (starting) return;
+    if (off || starting) return;
     setStarting(true);
     setRefusal(null);
     const { lastRun } = bot;
@@ -132,7 +133,8 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
             size="sm"
             onClick={() => void run()}
             // Not `disabled`: that would drop keyboard focus off the button.
-            aria-disabled={starting}
+            aria-disabled={off || starting}
+            aria-describedby={off ? BOTS_OFF_ID : undefined}
             aria-label={reason ? `Try again: ${bot.name}` : `Run ${bot.name}`}
             className="min-w-28 aria-disabled:opacity-50"
           >

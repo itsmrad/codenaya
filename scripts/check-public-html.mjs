@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 /** Public pages whose prerendered HTML must show an h1 before any JS runs. */
 export const PUBLIC_HTML_PAGES = [
+  { route: "/", file: "landing.html" },
   { route: "/pricing", file: "pricing.html" },
   { route: "/docs", file: "docs.html" },
   { route: "/privacy", file: "privacy.html" },

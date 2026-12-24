@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 
+import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -21,6 +22,9 @@ export const MAX_SANDBOX_CONNECTIONS = 5;
 /** Connections being removed that one sweep takes. */
 const REMOVAL_BATCH = 10;
 
+/** How long a template build may take, tested; ours take 60 to 87 s. */
+export const TEMPLATE_BUILD_LIMIT_MS = 20 * 60_000;
+
 /** `errorCode` reaches the browser, so provider error text (which may quote a key) is refused. */
 const ERROR_CODE = /^[a-z_]{1,40}$/;
 
@@ -29,7 +33,19 @@ const { validator } = schema.tables.sandboxConnections;
 /** The only fields the browser gets. An allowlist, so a new field can't leak by default. */
 const summaryValidator = validator
   .pick("provider", "label", "workspace", "maskedPreview", "status", "errorCode", "isDefault", "lastTestedAt", "lastUsedAt")
-  .extend({ _id: v.id("sandboxConnections") });
+  .extend({
+    _id: v.id("sandboxConnections"),
+    /** Whether it can run projects. */
+    isReady: v.boolean(),
+    /** The recipe of the template in use. */
+    recipeVersion: v.optional(v.number()),
+    /** The build under way or that failed, also while an older template is in use. */
+    build: v.optional(v.object({
+      state: v.union(v.literal("building"), v.literal("failed")),
+      step: v.union(v.literal("creating"), v.literal("building"), v.literal("testing")),
+      errorCode: v.optional(v.string()),
+    })),
+  });
 
 const toSummary = (row: Doc<"sandboxConnections">) => ({
   _id: row._id,
@@ -42,6 +58,13 @@ const toSummary = (row: Doc<"sandboxConnections">) => ({
   isDefault: row.isDefault,
   lastTestedAt: row.lastTestedAt,
   lastUsedAt: row.lastUsedAt,
+  isReady: row.template !== undefined,
+  recipeVersion: row.template?.recipeVersion,
+  build: row.templateBuild && {
+    state: row.templateBuild.state,
+    step: row.templateBuild.step,
+    errorCode: row.templateBuild.errorCode,
+  },
 });
 
 const getLiveConnections = (ctx: QueryCtx, userId: string) =>
@@ -77,6 +100,16 @@ export async function markConnectionsRemoving(ctx: MutationCtx, userId: string, 
 /** The connection stops working now. The sweep stops its sandboxes, then deletes it. */
 const markRemoving = (ctx: MutationCtx, row: Doc<"sandboxConnections">, now: number) =>
   ctx.db.patch("sandboxConnections", row._id, { removingAt: now, sweptAt: 0, isDefault: false, updatedAt: now });
+
+/**
+ * What is left of the templates when the key changes. The new key may open another account,
+ * so nothing is ready until a build is asked for again; that one first looks for this template.
+ */
+const templateAfterKeyChange = (row: Doc<"sandboxConnections">): Pick<Doc<"sandboxConnections">, "template" | "templateBuild"> => {
+  const { template, templateBuild: build } = row;
+  const known = build?.buildId || !template ? build : { ...template, attemptId: "", step: "building" as const, expiresAt: 0 };
+  return { template: undefined, templateBuild: known && { ...known, state: "failed", errorCode: "key_changed" } };
+};
 
 // ─── Browser ───
 
@@ -194,6 +227,7 @@ export const update = mutation({
         // Named, so values the new key doesn't have are cleared.
         workspace: key.workspace,
         fingerprint: key.fingerprint,
+        ...templateAfterKeyChange(row),
         status: "active" as const,
         errorCode: undefined,
         keyChangedAt: now,
@@ -293,6 +327,119 @@ export const markTested = mutation({
 
     const now = Date.now();
     await ctx.db.patch("sandboxConnections", row._id, { status, errorCode, lastTestedAt: now, updatedAt: now });
+    return null;
+  },
+});
+
+/**
+ * Starts an attempt to build our template in the user's account, for the caller to run.
+ * "building": one is under way. "ready": this recipe is already in use. `name` is new, and
+ * is saved here, before any template is created under it. An earlier attempt's build of the
+ * same recipe is taken over, name included, since it may still be running.
+ */
+export const beginTemplateBuild = mutation({
+  args: { ...connectionArgs, attemptId: v.string(), name: v.string(), recipeVersion: v.number() },
+  returns: v.union(v.literal("started"), v.literal("building"), v.literal("ready")),
+  handler: async (ctx, { internalKey, connectionId, userId, attemptId, name, recipeVersion }) => {
+    validateInternalKey(internalKey);
+    const row = assertFound(await getLiveConnectionOrNull(ctx, connectionId, userId));
+    if (row.template?.recipeVersion === recipeVersion) return "ready" as const;
+    const earlier = row.templateBuild;
+    if (earlier?.state === "building") return "building" as const;
+
+    const isTakenOver = earlier?.buildId !== undefined && earlier.recipeVersion === recipeVersion;
+    await ctx.db.patch("sandboxConnections", row._id, {
+      templateBuild: {
+        ...(isTakenOver ? { name: earlier.name, templateId: earlier.templateId, buildId: earlier.buildId } : { name }),
+        attemptId,
+        recipeVersion,
+        state: "building",
+        step: "creating",
+        expiresAt: Date.now() + TEMPLATE_BUILD_LIMIT_MS,
+      },
+      updatedAt: Date.now(),
+    });
+    // Also ends an attempt whose job was lost, which nothing else would.
+    await ctx.scheduler.runAfter(TEMPLATE_BUILD_LIMIT_MS, internal.sandboxConnections.expireTemplateBuild, { connectionId: row._id, attemptId });
+    return "started" as const;
+  },
+});
+
+/** The connection while `attemptId` is its build under way. */
+function getBuildingOrNull(row: Doc<"sandboxConnections"> | null, attemptId: string) {
+  const build = row?.removingAt === undefined ? row?.templateBuild : undefined;
+  return row && build?.state === "building" && build.attemptId === attemptId ? { row, build } : null;
+}
+
+/**
+ * Records how far an attempt got. False, and nothing saved, when it is no longer the
+ * connection's: it ended, the connection is being removed, or `secretRef`, the key the
+ * job used, was replaced.
+ */
+export const updateTemplateBuild = mutation({
+  args: {
+    ...connectionArgs,
+    attemptId: v.string(),
+    secretRef: v.string(),
+    change: v.union(
+      // A name for a new template, in place of one that can't be used.
+      v.object({ to: v.literal("renamed"), name: v.string() }),
+      v.object({ to: v.literal("created"), templateId: v.string(), buildId: v.string() }),
+      v.object({ to: v.literal("testing") }),
+      v.object({ to: v.literal("ready") }),
+      // `isBuildOver`: the build can't be used or taken over any more.
+      v.object({ to: v.literal("failed"), errorCode: v.string(), isBuildOver: v.boolean() }),
+    ),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { internalKey, connectionId, userId, attemptId, secretRef, change }) => {
+    validateInternalKey(internalKey);
+    if (change.to === "failed" && !ERROR_CODE.test(change.errorCode)) {
+      throw appError("INVALID_ARGUMENT", "errorCode must be a snake_case code");
+    }
+    const current = getBuildingOrNull(await getOwnedConnectionOrNull(ctx, connectionId, userId), attemptId);
+    if (!current || current.row.secretRef !== secretRef) return false;
+
+    const { row, build } = current;
+    const save = (fields: Pick<Partial<Doc<"sandboxConnections">>, "template" | "templateBuild">) =>
+      ctx.db.patch("sandboxConnections", row._id, { ...fields, updatedAt: Date.now() });
+    const noIds = { templateId: undefined, buildId: undefined };
+    switch (change.to) {
+      case "renamed":
+        await save({ templateBuild: { ...build, ...noIds, name: change.name } });
+        break;
+      case "created":
+        // Two runs of one attempt: only the first one's build may start.
+        if (build.buildId !== undefined && build.buildId !== change.buildId) return false;
+        await save({ templateBuild: { ...build, step: "building", templateId: change.templateId, buildId: change.buildId } });
+        break;
+      case "testing":
+        await save({ templateBuild: { ...build, step: "testing" } });
+        break;
+      case "ready": {
+        const { name, templateId, buildId, recipeVersion } = build;
+        if (!templateId || !buildId) throw appError("CONFLICT", "The template was not created");
+        await save({ template: { name, templateId, buildId, recipeVersion }, templateBuild: undefined });
+        break;
+      }
+      case "failed":
+        await save({ templateBuild: { ...build, ...(change.isBuildOver && noIds), state: "failed", errorCode: change.errorCode } });
+        break;
+    }
+    return true;
+  },
+});
+
+/** Ends an attempt that ran out of time. Its build may still be running, so the ids stay. */
+export const expireTemplateBuild = internalMutation({
+  args: { connectionId: v.id("sandboxConnections"), attemptId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { connectionId, attemptId }) => {
+    const current = getBuildingOrNull(await ctx.db.get("sandboxConnections", connectionId), attemptId);
+    if (current) {
+      const templateBuild = { ...current.build, state: "failed" as const, errorCode: "timed_out" };
+      await ctx.db.patch("sandboxConnections", connectionId, { templateBuild, updatedAt: Date.now() });
+    }
     return null;
   },
 });

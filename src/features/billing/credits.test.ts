@@ -9,6 +9,7 @@ import {
   minRunCredits,
   PLATFORM_UNAVAILABLE_MESSAGE,
   platformCreditRefusal,
+  estimateCall,
   usageOfResponse,
 } from "./credits";
 import { PLANS } from "./plans";
@@ -58,6 +59,29 @@ describe("usageOfResponse", () => {
     for (const raw of [undefined, "", "not json", "{}", JSON.stringify({ usage: { prompt_tokens: -5, completion_tokens: "9" } })]) {
       expect(usageOfResponse(raw)).toEqual({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
     }
+  });
+});
+
+describe("estimateCall", () => {
+  const split = { mode: "split" as const, inputUsdPerMTok: 10, outputUsdPerMTok: 50 };
+
+  it("prices the text of a request, without its inline images", () => {
+    const body = { messages: [
+      { content: "x".repeat(3_000) },
+      { content: [
+        { text: "y".repeat(1_000) },
+        { image_url: { url: `data:image/png;base64,${"z".repeat(9_000)}` } },
+        { source: { type: "base64", data: "z".repeat(9_000) } },
+      ] },
+    ] };
+    expect(estimateCall(body, split)).toEqual({ inputTokens: 1_000, cacheReadTokens: 0, inputUsd: 0.01, outputUsdPerMTok: 50 });
+    expect(estimateCall(body, { mode: "blended", usdPerMTok: 2 })).toMatchObject({ inputUsd: 0.002, outputUsdPerMTok: 2 });
+  });
+
+  it("counts what the prompt cache holds at the read price, never more than the request", () => {
+    const body = { prompt: "x".repeat(4_000) };
+    expect(estimateCall(body, split, 500)).toMatchObject({ cacheReadTokens: 500, inputUsd: 0.0055 });
+    expect(estimateCall(body, split, 9_999)).toMatchObject({ cacheReadTokens: 1_000, inputUsd: 0.001 });
   });
 });
 

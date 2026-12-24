@@ -203,6 +203,26 @@ export const billingResourceIdsValidator = v.object({
 /** Who pays for a run (ADR 0011). Only "platform" runs cost credits. */
 export const runSourceValidator = v.union(v.literal("platform"), v.literal("promo"), v.literal("byok"));
 
+/** What is known about a model call before its answer, at the route's price. */
+export const openModelCallValidator = v.object({
+  source: runSourceValidator,
+  // The model that runs, when it differs from the one the message or task names.
+  modelId: v.optional(v.string()),
+  model: v.optional(v.string()),
+  inputTokens: v.number(),
+  cacheReadTokens: v.number(),
+  inputUsd: v.number(),
+  outputUsdPerMTok: v.number(),
+  // The run's totals before this call: the ledger can already hold the call itself.
+  before: v.object({
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+    cacheReadTokens: v.number(),
+    cacheWriteTokens: v.number(),
+    costUsd: v.number(),
+  }),
+});
+
 /** Workspace layouts (#524); "board" is the agent board (#525), shown only while swarm is on. */
 export const workspaceModeValidator = v.union(v.literal("ide"), v.literal("chat"), v.literal("board"));
 
@@ -401,6 +421,15 @@ export const sealedKeyFields = {
 };
 
 export const keyStatusValidator = v.union(v.literal("active"), v.literal("invalid"));
+
+/** A template of ours in a user's sandbox account. Sandboxes start from `<templateId>:<buildId>`. */
+const sandboxTemplateValidator = v.object({
+  name: v.string(),
+  templateId: v.string(),
+  buildId: v.string(),
+  // The recipe it was built from (template-recipe.ts).
+  recipeVersion: v.number(),
+});
 
 /** Where a project's sandboxes run: Codenaya's account, or one of the owner's connections. */
 export const sandboxChoiceValidator = v.union(v.literal("platform"), v.id("sandboxConnections"));
@@ -682,6 +711,19 @@ export default defineSchema({
     .index("by_projectId", ["projectId"]),
 
   /**
+   * The model call a platform or promo run has started and not recorded yet: one
+   * row per run, one per swarm worker. What `endRun` charges when a Stop lands on it.
+   */
+  openModelCalls: defineTable(openModelCallValidator.extend({
+    messageId: v.id("messages"),
+    projectId: v.id("projects"),
+    agentTaskId: v.optional(v.id("agentTasks")),
+    startedAt: v.number(),
+  }))
+    .index("by_messageId_and_agentTaskId", ["messageId", "agentTaskId"])
+    .index("by_projectId", ["projectId"]),
+
+  /**
    * One row per open request of the model relay (`modelRelay.ts`), which caps them.
    * A relay that died leaves its row, which stops counting once it expires.
    */
@@ -740,6 +782,7 @@ export default defineSchema({
     })),
   }))
     .index("by_projectId", ["projectId"])
+    .index("by_ownerId", ["ownerId"])
     .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
   /**
@@ -1080,6 +1123,22 @@ export default defineSchema({
     isDefault: v.boolean(),
     lastTestedAt: v.number(),
     lastUsedAt: v.optional(v.number()),
+    // Tested, so sandboxes can start from it. Absent: the connection is not ready to run projects.
+    template: v.optional(sandboxTemplateValidator),
+    // The build under way or the last one that failed; `template` keeps working meanwhile.
+    // `name` is saved before the template is created, and the ids before its build starts.
+    templateBuild: v.optional(
+      sandboxTemplateValidator.partial().extend({
+        attemptId: v.string(),
+        name: v.string(),
+        recipeVersion: v.number(),
+        state: v.union(v.literal("building"), v.literal("failed")),
+        step: v.union(v.literal("creating"), v.literal("building"), v.literal("testing")),
+        errorCode: v.optional(v.string()),
+        // Past this it has failed, whatever the provider says.
+        expiresAt: v.number(),
+      }),
+    ),
     // When the key was last replaced: the new one may open another account, which
     // says nothing about sandboxes started with the old one.
     keyChangedAt: v.optional(v.number()),

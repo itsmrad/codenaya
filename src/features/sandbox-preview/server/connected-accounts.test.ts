@@ -239,6 +239,25 @@ describe("finding a sandbox by its id", () => {
     expect(reinstall).toHaveBeenCalledOnce();
   });
 
+  it("drops the handle in time when the boot ends while the account is being opened again", async () => {
+    const id = `e2b~${alices}:same`;
+    const booted = (await getOwnedSandbox(id, ALICE))!;
+    rememberSandbox(booted, ALICE, vi.fn());
+    vi.advanceTimersByTime(5 * MINUTE);
+    e2b.Sandbox.connect.mockImplementationOnce(async (sandboxId) => {
+      rememberSandbox(booted, ALICE);
+      return { sandboxId, getInfo: async () => e2b.accounts.get("key-a")!.get("same")! };
+    });
+    const setTimer = vi.spyOn(globalThis, "setTimeout");
+    expect(await getOwnedSandbox(id, ALICE)).not.toBe(booted);
+    expect(requestReinstall(id)).toBe(false);
+    // Only the clock is fake here, so its timer is run by hand.
+    const [drop] = setTimer.mock.calls.findLast(([, delay]) => delay === 5 * MINUTE)!;
+    (drop as () => void)();
+    const { __codenayaSandboxes } = globalThis as { __codenayaSandboxes?: Map<string, unknown> };
+    expect(__codenayaSandboxes!.has(id)).toBe(false);
+  });
+
   it("opens every connection of the user to look for a preview, and skips one it can't open", async () => {
     const second = await connect(ALICE, "key-c");
     expect((await openUserConnections(ALICE)).map(({ account }) => account)).toEqual([alices, second]);

@@ -37,4 +37,25 @@ export const HANDOFF_ENDS = {
   unstarted: "Codenaya couldn't start the next bot.",
 } as const;
 
+/** A start nobody pressed, on the owner's own key, while their account is on hold. */
+export const ON_HOLD_REFUSAL = "This account is on hold, so its bots don't start by themselves.";
+
+/**
+ * Why a hand-off started nothing where a run by hand isn't refused for the same.
+ * Any other reason (a limit, the bot, its model, key or credits, an unknown failure) can stop that too.
+ */
+export const HANDOFF_ONLY_REASONS: ReadonlySet<string> = new Set([
+  BOT_REFUSALS.schedule_off,
+  BOT_REFUSALS.handoff_not_allowed,
+  BOT_REFUSALS.handoff_paused,
+  BOT_REFUSALS.newer_message,
+  BOT_REFUSALS.other_project,
+  BOT_REFUSALS.depth_limit,
+  BOT_REFUSALS.chain_limit,
+  BOT_REFUSALS.chain_stopped,
+  HANDOFF_ENDS.incomplete,
+  HANDOFF_ENDS.stopped,
+  ON_HOLD_REFUSAL,
+]);
+
 export type BotRefusal = keyof typeof BOT_REFUSALS;

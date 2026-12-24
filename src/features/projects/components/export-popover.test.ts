@@ -69,6 +69,9 @@ vi.mock("@/features/security/hooks/use-security-gate", () => ({
   }),
 }));
 vi.mock("@/lib/command-palette", () => ({ useProjectCommands: () => {} }));
+vi.mock("../hooks/use-download-zip", () => ({
+  useDownloadZip: () => ({ gate: { pending: null, dismiss: () => {} } }),
+}));
 vi.mock("@tanstack/react-form", () => ({
   useForm: () => ({ Field: () => null, Subscribe: () => null, handleSubmit: () => {} }),
 }));

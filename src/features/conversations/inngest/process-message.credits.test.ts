@@ -90,6 +90,7 @@ describe("processMessage credit metering", () => {
       internalKey: "ik",
       messageId: "m1",
       source: "platform",
+      endsCall: false,
       inputTokens: 900,
       outputTokens: 100,
       cacheReadTokens: 0,
@@ -98,6 +99,7 @@ describe("processMessage credit metering", () => {
     });
     expect(records[1]).toMatchObject({ inputTokens: 1_900, outputTokens: 1_100 });
     expect(records[1].costUsd).toBeCloseTo(0.021, 10);
+    expect(records[1].endsCall).toBe(true);
     expect(records[2]).toEqual(records[1]);
   });
 

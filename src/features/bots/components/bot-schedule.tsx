@@ -11,6 +11,7 @@ import {
   MAX_RUNS_PER_BOT_PER_DAY,
   MISSES_TO_STOP_SCHEDULE,
 } from "../limits";
+import { useBotsOff } from "../hooks/use-bots";
 import { nextRunAt, validateSchedule } from "../schedule";
 import type { BotView } from "./bot-row";
 
@@ -59,6 +60,7 @@ export const ScheduleFields = ({
 }) => {
   // The preview counts from the last change here: a render may not read the clock.
   const [changedAt, setChangedAt] = useState(() => Date.now());
+  const off = useBotsOff();
   const set = (changes: Partial<ScheduleForm>) => {
     setChangedAt(Date.now());
     onChange({ ...value, ...changes });
@@ -175,7 +177,9 @@ export const ScheduleFields = ({
             </FieldDescription>
           )}
           <p className="text-sm">
-            {!botEnabled ? (
+            {off ? (
+              "Bots are turned off, so nothing starts."
+            ) : !botEnabled ? (
               "The bot is off, so nothing starts until you switch it on."
             ) : (
               next !== null && (
@@ -194,6 +198,7 @@ export const ScheduleFields = ({
 /** What a bot's row says about its schedule: when it next starts, or why it won't. */
 export const ScheduleStatus = ({ bot }: { bot: BotView }) => {
   const { schedule, enabled } = bot;
+  const off = useBotsOff();
   // Never set, or switched off by the owner: nothing to say.
   if (!schedule || (schedule.nextRunAt === undefined && !schedule.offReason)) return null;
   const { nextRunAt: next, offReason, lastSkip, timeZone } = schedule;
@@ -212,7 +217,9 @@ export const ScheduleStatus = ({ bot }: { bot: BotView }) => {
       ) : (
         next !== undefined && (
           <p>
-            {enabled ? (
+            {off ? (
+              "Scheduled, but bots are turned off, so nothing starts."
+            ) : enabled ? (
               <>
                 Next start: <Time at={next} timeZone={timeZone} /> ({zoneName(timeZone)})
               </>

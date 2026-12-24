@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Middleware, NonRetriableError } from "inngest";
 
+import type { OpenModelCall } from "@/features/billing/credits";
 import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
@@ -69,44 +70,44 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
 }
 
 /** One gate for all of a run's agents: a refusal also stops its summary, title and repairs. */
-export function createInferenceGate({ messageId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+export function createInferenceGate({ messageId, agentTaskId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
+  /** The swarm worker's own task. */
+  agentTaskId?: Id<"agentTasks">;
   /** One more reason the run may have to end, asked right before every inference (a bot's run). */
   refusalOf?: () => Promise<string | null>;
 }) {
   const stop = new AbortController();
   let ended = false;
   let approval: { at: number; check: Promise<unknown> } | undefined;
-  const check = async () => {
-    if (!stop.signal.aborted) {
-      const reply = await confirmed(() =>
-        convex.query(api.system.getMessageById, { internalKey: args.internalKey, messageId }));
-      if (reply?.status !== "processing") {
-        ended = true;
-        stop.abort("The reply has already ended.");
-      }
+  const check = async (call?: OpenModelCall) => {
+    if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
+    if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
+      approval = { at: Date.now(), check: confirmed(() => requireRunAllowed(args)) };
     }
-    if (!stop.signal.aborted) {
-      if (!approval || Date.now() - approval.at >= APPROVAL_FRESH_MS) {
-        approval = { at: Date.now(), check: confirmed(() => requireRunAllowed(args)) };
+    const current = approval;
+    try {
+      await current.check;
+    } catch (error) {
+      if (!(error instanceof InferenceRefusedError)) {
+        // Never reused: the next inference reads again.
+        if (approval === current) approval = undefined;
+        throw error;
       }
-      const current = approval;
-      try {
-        await current.check;
-      } catch (error) {
-        if (!(error instanceof InferenceRefusedError)) {
-          // Never reused: the next inference reads again.
-          if (approval === current) approval = undefined;
-          throw error;
-        }
-        stop.abort(error.message);
-      }
+      stop.abort(error.message);
     }
-    // Last, so its yes means the inference is made.
     if (refusalOf && !stop.signal.aborted) {
       const reason = await confirmed(refusalOf);
       if (reason) stop.abort(reason);
+    }
+    // Last, so a stored call is one that is made. A refused one still asks whether the reply runs.
+    const { running } = await confirmed(() => convex.mutation(api.credits.startModelCall, {
+      internalKey: args.internalKey, messageId, agentTaskId, call: stop.signal.aborted ? undefined : call,
+    }));
+    if (!running) {
+      ended = true;
+      stop.abort("The reply has already ended.");
     }
     if (stop.signal.aborted) throw new InferenceRefusedError(String(stop.signal.reason));
   };
@@ -116,6 +117,8 @@ export function createInferenceGate({ messageId, refusalOf, ...args }: Parameter
     refusal: () => (stop.signal.aborted ? String(stop.signal.reason) : undefined),
     /** The reply ended without this run: nothing more may be written to it. */
     replyEnded: () => ended,
-    run: <T>(fn: () => Promise<T>) => activeCheck.run(check, fn),
+    /** `callOf` prices the inference about to be made, so a Stop during it can be charged. */
+    run: <T>(fn: () => Promise<T>, callOf?: () => OpenModelCall | undefined) =>
+      activeCheck.run(() => check(callOf?.()), fn),
   };
 }

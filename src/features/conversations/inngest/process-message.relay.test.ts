@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), catalog: vi
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, undefined, mocks.reply) } };
 });
 vi.mock("@/features/ai-providers/server/sealed-key", () => ({ openProviderKey: async () => "sk-user-fake" }));
 vi.mock("@/features/ai-providers/server/test-connection", async (importOriginal) => ({
@@ -156,6 +156,23 @@ describe("which calls go through the relay", () => {
     expect(charged.at(-1)).toMatchObject({ inputTokens: 2_000, outputTokens: 1_000, costUsd: 0.03 });
     expect(count(mocks.query, "modelRelay:room")).toBe(0);
   });
+});
+
+it("a relayed call is priced for a Stop like a direct one", async () => {
+  const priced = async () => {
+    mocks.reply.mockClear();
+    const { inferenceUrls } = await drive({ modelId: "big" }, TURNS);
+    return { inferenceUrls, calls: mocks.reply.mock.calls.map(([args]) => args.call) };
+  };
+  const relayed = await priced();
+  room = () => false;
+  const direct = await priced();
+  expect([relayed.inferenceUrls, direct.inferenceUrls]).toEqual([[RELAY, RELAY], [DIRECT, DIRECT]]);
+  expect(relayed.calls).toEqual(direct.calls);
+  expect(relayed.calls).toMatchObject([
+    { source: "platform", inputTokens: expect.any(Number), before: { costUsd: 0 } },
+    { source: "platform", inputTokens: expect.any(Number), before: { costUsd: 0.015 } },
+  ]);
 });
 
 describe("a turn's tries", () => {
