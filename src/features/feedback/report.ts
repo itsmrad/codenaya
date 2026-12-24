@@ -36,7 +36,7 @@ export const technicalDetails = ({
 }): TechnicalDetails => {
   // A path never holds the query, so no query value can get in.
   const page = pathname.slice(0, MAX_REPORT_DETAIL_LENGTH);
-  const projectId = /^\/(?:projects|p)\/([^/]+)/.exec(page)?.[1];
+  const projectId = /^\/projects\/([^/]+)/.exec(page)?.[1];
   return {
     page,
     ...(projectId ? { projectId } : {}),

@@ -57,6 +57,17 @@ describe("feedback.create", () => {
     expect(await reports()).toMatchObject([{ userId: ALICE, pictureId, details: { page: "/projects/abc" } }]);
   });
 
+  test("a retry after a lost reply succeeds without a second report", async () => {
+    const { send, reports, upload, stored } = setup();
+    const pictureId = await upload("image/png");
+
+    await send(ALICE, { pictureId });
+    expect(await send(ALICE, { pictureId })).toBeNull();
+    await expect(send(ALICE, { pictureId, message: "Another problem" })).rejects.toThrow("Upload not found");
+    expect(await reports()).toHaveLength(1);
+    expect(await stored(pictureId)).toBe(true);
+  });
+
   test("deletes an upload that is not an allowed picture", async () => {
     const { send, reports, upload, stored } = setup();
     for (const pictureId of [await upload("image/svg+xml"), await upload("image/png", MAX_CHAT_IMAGE_BYTES + 1)]) {

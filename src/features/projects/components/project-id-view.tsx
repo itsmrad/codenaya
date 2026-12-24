@@ -18,6 +18,7 @@ import {
   LayoutGridIcon,
   LoaderIcon,
   MessageSquareIcon,
+  MessageSquareWarningIcon,
   MoreHorizontalIcon,
   MoonIcon,
   PanelLeftOpenIcon,
@@ -85,6 +86,7 @@ import { PublishedMenu } from "@/features/showcase/components/published-menu";
 import { useIsProjectPublished } from "@/features/showcase/hooks/use-showcase";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import { ProjectSkillsDialog } from "@/features/skills/components/project-skills-panel";
+import { ReportProblemDialog } from "@/features/feedback/components/report-problem-dialog";
 import {
   type IdeView,
   loadIdeSession,
@@ -271,6 +273,7 @@ export const ProjectIdView = ({
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const pendingAction = useRef<(() => void) | null>(null);
   const commands = useCommandPalette((state) => state.commands);
@@ -345,6 +348,12 @@ export const ProjectIdView = ({
         projectId={projectId}
         open={envVarsOpen}
         onOpenChange={setEnvVarsOpen}
+      />
+      {/* Opened from the phone menu; desktops have it in the user menu. */}
+      <ReportProblemDialog
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        returnFocus={() => actionsTrigger.current?.focus()}
       />
       {/* The palette's Export ZIP; the Export popover's button has its own. */}
       <SecurityScanDialog pending={zipExport.gate.pending} onDismiss={zipExport.gate.dismiss} />
@@ -573,6 +582,9 @@ export const ProjectIdView = ({
                 <HelpMenu trigger={<Button variant="ghost" className="h-11 justify-start"><CircleHelpIcon aria-hidden="true" /> Help</Button>} />
                 <Button variant="ghost" className="h-11 justify-start" asChild>
                   <Link href={ACCOUNT_SETTINGS_URL}><UserIcon aria-hidden="true" /> Account</Link>
+                </Button>
+                <Button variant="ghost" className="h-11 justify-start" onClick={() => closeForAction(() => setReportOpen(true))}>
+                  <MessageSquareWarningIcon aria-hidden="true" /> Report a problem
                 </Button>
                 <SharePopover projectId={projectId} trigger={<Button variant="ghost" className="h-11 justify-start"><Share2Icon aria-hidden="true" /> Share</Button>} />
                 {showcaseId && (

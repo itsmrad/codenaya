@@ -64,6 +64,12 @@ export const create = mutation({
     if (pictureId !== undefined) {
       const id = ctx.db.system.normalizeId("_storage", pictureId);
       if (!id) throw appError("NOT_FOUND", "Upload not found");
+      // A retry after a lost reply: this report is already saved.
+      const saved = await ctx.db
+        .query("feedbackReports")
+        .withIndex("by_pictureId", (q) => q.eq("pictureId", id))
+        .first();
+      if (saved?.userId === userId && saved.message === message) return null;
       // Refuses a blob another row holds, so the delete below is safe (#211).
       const file = await getUnclaimedStorage(ctx, id);
       if (!isChatImageType(file.contentType) || file.size > MAX_CHAT_IMAGE_BYTES) {

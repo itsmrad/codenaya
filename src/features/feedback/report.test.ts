@@ -13,7 +13,6 @@ describe("technicalDetails", () => {
       browser: "TestBrowser/1",
       window: "390 × 844",
     });
-    expect(technicalDetails({ ...env, pathname: "/p/abc123/preview" }).projectId).toBe("abc123");
   });
 
   test("leaves out what is not known", () => {

@@ -32,27 +32,67 @@ import {
   technicalDetails,
 } from "../report";
 
+/** Longest side sent: a 4096 × 4096 canvas is the largest every browser can draw. */
+const MAX_PICTURE_SIDE = 4096;
+
+/** A redrawn copy, so the location, device and time saved in the file stay behind. */
+const redrawn = async (file: File) => {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, MAX_PICTURE_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  // A browser that cannot write the type, as with GIF, writes a PNG.
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((copy) => (copy ? resolve(copy) : reject(new Error("Empty picture"))), file.type, 0.9),
+  );
+};
+
 interface ReportProblemDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Focuses what led here: with no DialogTrigger, the dialog cannot. */
+  returnFocus: () => void;
 }
 
-export const ReportProblemDialog = ({ open, onOpenChange }: ReportProblemDialogProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle>Report a problem</DialogTitle>
-        <DialogDescription>
-          Goes to the Codenaya team with your account. Only what you see here is sent with it.
-        </DialogDescription>
-      </DialogHeader>
-      {/* Remounts on open so each report starts empty, with fresh details. */}
-      {open && <ReportForm onDone={() => onOpenChange(false)} />}
-    </DialogContent>
-  </Dialog>
-);
+export const ReportProblemDialog = ({ open, onOpenChange, returnFocus }: ReportProblemDialogProps) => {
+  const [isSending, setIsSending] = useState(false);
 
-const ReportForm = ({ onDone }: { onDone: () => void }) => {
+  return (
+    // Stays open while sending, so a failure is seen.
+    <Dialog open={open} onOpenChange={(next) => (next || !isSending) && onOpenChange(next)}>
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto"
+        showCloseButton={!isSending}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>Report a problem</DialogTitle>
+          <DialogDescription>
+            Goes to the Codenaya team with your account. Only what you see here is sent with it.
+          </DialogDescription>
+        </DialogHeader>
+        {/* Remounts on open so each report starts empty, with fresh details. */}
+        {open && (
+          <ReportForm isSending={isSending} onSendingChange={setIsSending} onDone={() => onOpenChange(false)} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+interface ReportFormProps {
+  isSending: boolean;
+  onSendingChange: (isSending: boolean) => void;
+  onDone: () => void;
+}
+
+const ReportForm = ({ isSending, onSendingChange, onDone }: ReportFormProps) => {
   const generateUploadUrl = useMutation(api.feedback.generateUploadUrl);
   const [message, setMessage] = useState("");
   const [picture, setPicture] = useState<{ file: File; url: string } | null>(null);
@@ -66,7 +106,6 @@ const ReportForm = ({ onDone }: { onDone: () => void }) => {
     }),
   );
   const [error, setError] = useState<string | null>(null);
-  const [isSending, setIsSending] = useState(false);
   // Kept so a retry after a rate limit does not upload the picture twice.
   const uploaded = useRef<{ file: File; storageId: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -95,12 +134,15 @@ const ReportForm = ({ onDone }: { onDone: () => void }) => {
 
   const shownDetails = DETAIL_KEYS.filter((key) => details[key] !== undefined);
 
+  /** The storage id, or null when the picture cannot be prepared. */
   const uploadPicture = async (file: File) => {
     if (uploaded.current?.file !== file) {
+      const copy = await redrawn(file).catch(() => null);
+      if (!copy || copy.size > MAX_CHAT_IMAGE_BYTES) return null;
       const result = await fetch(await generateUploadUrl(), {
         method: "POST",
-        headers: { "Content-Type": file.type },
-        body: file,
+        headers: { "Content-Type": copy.type },
+        body: copy,
       });
       if (!result.ok) throw new Error("Upload failed");
       const { storageId } = (await result.json()) as { storageId: string };
@@ -113,16 +155,14 @@ const ReportForm = ({ onDone }: { onDone: () => void }) => {
     event.preventDefault();
     if (!message.trim()) return setError("Describe what went wrong");
     setError(null);
-    setIsSending(true);
+    onSendingChange(true);
     try {
+      const pictureId = picture ? await uploadPicture(picture.file) : undefined;
+      if (pictureId === null) return setError("Could not prepare this picture. Remove it or try a smaller one.");
       const response = await fetch("/api/feedback", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message,
-          details,
-          pictureId: picture ? await uploadPicture(picture.file) : undefined,
-        }),
+        body: JSON.stringify({ message, details, pictureId }),
       });
       if (!response.ok) {
         if (response.status !== 429) uploaded.current = null;
@@ -134,78 +174,84 @@ const ReportForm = ({ onDone }: { onDone: () => void }) => {
     } catch {
       setError("Could not send the report. Check your connection.");
     } finally {
-      setIsSending(false);
+      onSendingChange(false);
     }
   };
 
   return (
-    <form onSubmit={send} className="flex min-w-0 flex-col gap-4">
-      <Field>
-        <FieldLabel htmlFor="report-message">What went wrong?</FieldLabel>
-        <Textarea
-          id="report-message"
-          value={message}
-          onChange={(event) => setMessage(event.target.value)}
-          maxLength={MAX_REPORT_MESSAGE_LENGTH}
-          className="max-h-48 min-h-28"
-          required
-        />
-      </Field>
+    <form onSubmit={send} className="min-w-0">
+      {/* Nothing can be removed or edited once it is on its way. */}
+      <fieldset disabled={isSending} className="flex min-w-0 flex-col gap-4">
+        <Field>
+          <FieldLabel htmlFor="report-message">What went wrong?</FieldLabel>
+          <Textarea
+            id="report-message"
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            maxLength={MAX_REPORT_MESSAGE_LENGTH}
+            className="max-h-48 min-h-28"
+            required
+          />
+        </Field>
 
-      <Field>
-        <FieldLabel htmlFor="report-picture">Picture (optional)</FieldLabel>
-        <Input
-          ref={fileInput}
-          id="report-picture"
-          type="file"
-          accept={CHAT_IMAGE_TYPES.join(",")}
-          onChange={(event) => choosePicture(event.target.files?.[0])}
-        />
-        {picture && (
-          <div className="flex items-start gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element -- a local blob: URL */}
-            <img src={picture.url} alt="Picture to send" className="max-h-40 min-w-0 rounded-md border" />
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove picture" onClick={removePicture}>
-              <XIcon />
-            </Button>
-          </div>
+        <Field>
+          <FieldLabel htmlFor="report-picture">Picture (optional)</FieldLabel>
+          <Input
+            ref={fileInput}
+            id="report-picture"
+            type="file"
+            accept={CHAT_IMAGE_TYPES.join(",")}
+            onChange={(event) => choosePicture(event.target.files?.[0])}
+          />
+          {picture && (
+            <div className="flex items-start gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a local blob: URL */}
+              <img src={picture.url} alt="Picture to send" className="max-h-40 min-w-0 rounded-md border" />
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove picture" onClick={removePicture}>
+                <XIcon />
+              </Button>
+            </div>
+          )}
+          {picture?.file.type === "image/gif" && (
+            <p className="text-xs text-muted-foreground">A GIF is sent as a still picture.</p>
+          )}
+        </Field>
+
+        {shownDetails.length > 0 && (
+          <section aria-labelledby="report-details" className="space-y-1">
+            <h3 id="report-details" className="text-sm font-medium">
+              Technical details
+            </h3>
+            <ul className="divide-y rounded-md border text-xs">
+              {shownDetails.map((key) => (
+                <li key={key} className="flex items-center gap-2 py-1 pr-1 pl-3">
+                  <span className="w-24 shrink-0 text-muted-foreground">{DETAIL_LABELS[key]}</span>
+                  <span className="min-w-0 flex-1 break-all">{details[key]}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove ${DETAIL_LABELS[key]}`}
+                    // Undefined keys are dropped from the request body.
+                    onClick={() => setDetails((current) => ({ ...current, [key]: undefined }))}
+                  >
+                    <XIcon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
-      </Field>
 
-      {shownDetails.length > 0 && (
-        <section aria-labelledby="report-details" className="space-y-1">
-          <h3 id="report-details" className="text-sm font-medium">
-            Technical details
-          </h3>
-          <ul className="divide-y rounded-md border text-xs">
-            {shownDetails.map((key) => (
-              <li key={key} className="flex items-center gap-2 py-1 pr-1 pl-3">
-                <span className="w-24 shrink-0 text-muted-foreground">{DETAIL_LABELS[key]}</span>
-                <span className="min-w-0 flex-1 break-all">{details[key]}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remove ${DETAIL_LABELS[key]}`}
-                  // Undefined keys are dropped from the request body.
-                  onClick={() => setDetails((current) => ({ ...current, [key]: undefined }))}
-                >
-                  <XIcon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+        {error && <FieldError>{error}</FieldError>}
 
-      {error && <FieldError>{error}</FieldError>}
-
-      <DialogFooter>
-        <Button type="submit" disabled={isSending}>
-          {isSending && <Spinner />}
-          Send report
-        </Button>
-      </DialogFooter>
+        <DialogFooter>
+          <Button type="submit">
+            {isSending && <Spinner />}
+            Send report
+          </Button>
+        </DialogFooter>
+      </fieldset>
     </form>
   );
 };
