@@ -329,11 +329,6 @@ export const saveChatDraftNow = async (key: string, draft: ChatDraft) => {
   await flushChatDrafts();
 };
 
-export const clearChatDraft = async (key: string) => {
-  pending.delete(key);
-  await getIo().remove(key);
-};
-
 export const clearAllChatDrafts = async () => {
   pending.clear();
   pendingSince = 0;

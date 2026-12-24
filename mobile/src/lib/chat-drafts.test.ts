@@ -6,7 +6,6 @@ import {
   adoptNewChatDraft,
   chatDraftKey,
   clearAllChatDrafts,
-  clearChatDraft,
   dropChatDraftImage,
   flushChatDrafts,
   keepChatDraftImages,
@@ -125,10 +124,7 @@ describe("chat drafts", () => {
     expect(JSON.parse(files.get(a)!).images).toEqual([]);
   });
 
-  it("leave nothing once the draft is sent or emptied", async () => {
-    await saveChatDraftNow(a, { text: "hi", images: [] });
-    await clearChatDraft(a);
-    expect(files.has(a)).toBe(false);
+  it("leave nothing once the draft is emptied", async () => {
     await saveChatDraftNow(a, { text: "hi", images: [] });
     await saveChatDraftNow(a, { text: "", images: [] });
     expect(files.has(a)).toBe(false);
@@ -333,7 +329,7 @@ describe("the message box", () => {
     const { box } = await openBox(fresh);
     type(box, "hi", [picture("hi")]);
     box.open(a);
-    await box.sent(fresh);
+    await box.sent(fresh, { text: "hi", images: [picture("hi")] });
     expect(await settled(box)).toEqual({ text: "", images: [] });
     expect(files.size).toBe(0);
     expect(blobs.size).toBe(0);
@@ -344,10 +340,41 @@ describe("the message box", () => {
     type(box, "sent");
     box.open(b);
     type(box, "for B");
-    await box.sent(a);
+    await box.sent(a, { text: "sent", images: [] });
     expect((await settled(box)).text).toBe("for B");
     expect(files.has(a)).toBe(false);
     expect((await stored(b)).text).toBe("for B");
+  });
+
+  it("keeps what was typed and attached while the message was being sent", async () => {
+    const { box } = await openBox(a);
+    type(box, "first", [picture("first")]);
+    const message = box.get();
+    type(box, "first and then this", [picture("first"), picture("next")]);
+    await box.sent(a, message);
+    expect(await settled(box)).toEqual({ text: "and then this", images: [picture("next")] });
+    expect(await stored(a)).toEqual({ text: "and then this", images: [picture("next").uri] });
+    expect(blobs.has(picture("first").uri)).toBe(false);
+  });
+
+  it("keeps text that replaced the message while it was being sent", async () => {
+    const { box } = await openBox(a);
+    type(box, "first");
+    const message = box.get();
+    type(box, "something else");
+    await box.sent(a, message);
+    expect((await settled(box)).text).toBe("something else");
+  });
+
+  it("keeps text added before switching away from the chat that is sending", async () => {
+    const { box } = await openBox(a);
+    type(box, "first");
+    const message = box.get();
+    type(box, "first, more");
+    box.open(b);
+    await box.sent(a, message);
+    box.open(a);
+    expect((await settled(box)).text).toBe(", more");
   });
 
   it("says when a saved picture is gone, and empties on sign-out", async () => {

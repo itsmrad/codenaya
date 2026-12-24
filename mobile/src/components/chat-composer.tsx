@@ -241,7 +241,7 @@ export function ChatComposer({
         if (failed) {
           setError(failed);
         } else {
-          await box.sent(draftKey);
+          await box.sent(draftKey, draft);
           reset();
         }
       }

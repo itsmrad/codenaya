@@ -1,7 +1,8 @@
 import {
   adoptNewChatDraft,
   type ChatDraft,
-  clearChatDraft,
+  draftImageFile,
+  dropChatDraftImage,
   EMPTY_CHAT_DRAFT,
   flushChatDrafts,
   isNewChatDraftKey,
@@ -86,13 +87,24 @@ export const createDraftBox = (notice: (message?: string) => void) => {
         if (saved.missingImages) notice("Add the picture again.");
       });
     },
-    /** The message typed in `sentKey` is saved on the server: drop its draft, also after a switch to another chat. */
-    sent: (sentKey: string | undefined) =>
+    /**
+     * `message`, sent from `sentKey`, is saved on the server: take it out of that chat's draft, on
+     * screen or not. What was typed or attached since stays; if the text itself was edited, all of it does.
+     */
+    sent: (sentKey: string | undefined, message: ChatDraft) =>
       queue(async () => {
         if (!sentKey) return;
         const home = adopted?.from === sentKey ? adopted.to : sentKey;
-        if (home === key) put(EMPTY_CHAT_DRAFT);
-        await clearChatDraft(home);
+        const onScreen = home === key && loaded;
+        const { text, images } = onScreen ? draft : await loadChatDraft(home);
+        const gone = new Set(message.images.map((image) => draftImageFile(image.uri)));
+        const rest = {
+          text: text.startsWith(message.text) ? text.slice(message.text.length).trimStart() : text,
+          images: images.filter((image) => !gone.has(draftImageFile(image.uri))),
+        };
+        if (onScreen) put(rest);
+        await saveChatDraftNow(home, rest);
+        for (const image of message.images) await dropChatDraftImage(image.uri);
       }),
     /** Every draft was cleared (signed out). */
     reset: () => {
