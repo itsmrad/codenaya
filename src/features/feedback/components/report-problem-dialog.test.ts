@@ -76,6 +76,20 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+test("removing Project ID also drops Page", async () => {
+  window.history.replaceState({}, "", "/projects/abc123");
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await act(async () => root.render(createElement(UserMenu, { avatarClassName: "size-7" })));
+  await press("Report a problem");
+  await fillIn("Blank preview");
+  await press("Remove Project ID");
+  await press("Send report");
+
+  expect(sentReport().details).not.toHaveProperty("projectId");
+  expect(sentReport().details).not.toHaveProperty("page");
+});
+
 test("a removed detail is not sent", async () => {
   await fillIn("Blank preview");
   await press("Remove Browser");

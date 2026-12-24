@@ -21,6 +21,13 @@ export type TechnicalDetails = Partial<Record<DetailKey, string>>;
 
 export const DETAIL_KEYS = Object.keys(DETAIL_LABELS) as DetailKey[];
 
+/** Dropping Project ID also drops Page: the path still holds `/projects/<id>`. */
+export const withoutDetail = (details: TechnicalDetails, key: DetailKey): TechnicalDetails => ({
+  ...details,
+  [key]: undefined,
+  ...(key === "projectId" ? { page: undefined } : {}),
+});
+
 /** Cut here, not on the server, so the user sees exactly what is sent. */
 export const technicalDetails = ({
   pathname,

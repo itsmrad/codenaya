@@ -30,6 +30,7 @@ import {
   DETAIL_LABELS,
   MAX_REPORT_MESSAGE_LENGTH,
   technicalDetails,
+  withoutDetail,
 } from "../report";
 
 /** Longest side sent: a 4096 × 4096 canvas is the largest every browser can draw. */
@@ -235,7 +236,7 @@ const ReportForm = ({ isSending, onSendingChange, onDone }: ReportFormProps) => 
                     size="icon-sm"
                     aria-label={`Remove ${DETAIL_LABELS[key]}`}
                     // Undefined keys are dropped from the request body.
-                    onClick={() => setDetails((current) => ({ ...current, [key]: undefined }))}
+                    onClick={() => setDetails((current) => withoutDetail(current, key))}
                   >
                     <XIcon />
                   </Button>
