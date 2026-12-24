@@ -17,6 +17,7 @@ import { createFakeIndexedDb } from "../store/fake-indexed-db";
 import { STOP_GRACE_MS } from "../run-cancel";
 import { useChatStore } from "../store/use-chat-store";
 import { useEditorStore } from "@/features/editor/store/use-editor-store";
+import type { ChatGoal } from "../hooks/use-chat-goal";
 import { useCommandPalette } from "@/lib/command-palette";
 import { ConversationSidebar } from "./conversation-sidebar";
 
@@ -44,8 +45,10 @@ const chat = vi.hoisted(() => {
     messagesReady: true,
     messagesFailed: false,
     activeRun: vi.fn<(projectId: string | null) => null>(() => null),
-    queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean }[],
+    queue: [] as { _id: string; content: string; imageCount: number; elementCount: number; paused?: string; steer?: boolean; goal?: boolean }[],
     projectRunning: false, byBot: false,
+    goal: null as ChatGoal | null,
+    stopGoal: vi.fn(async () => null),
     project: undefined as { name: string; importStatus?: string; _creationTime: number } | undefined,
     swarmEnabled: false,
     actions: { update: vi.fn(async () => null), move: vi.fn(async () => null), remove: vi.fn(async () => null), combine: vi.fn(async () => null) },
@@ -93,6 +96,7 @@ vi.mock("../hooks/use-message-queue", async (original) => ({
   useQueuedMessages: () => chat.queue,
   useQueueActions: () => chat.actions,
 }));
+vi.mock("../hooks/use-chat-goal", () => ({ useChatGoal: () => chat.goal, useStopGoal: () => chat.stopGoal }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<typeof import("convex/react")>()),
   useQuery: () => undefined,
@@ -179,6 +183,8 @@ beforeEach(async () => {
   chat.messagesFailed = false;
   chat.queue = [];
   chat.projectRunning = chat.byBot = false;
+  chat.goal = null;
+  chat.stopGoal.mockClear();
   chat.project = undefined;
   chat.swarmEnabled = false;
   for (const action of Object.values(chat.actions)) action.mockReset().mockResolvedValue(null);
@@ -1441,6 +1447,102 @@ describe("the waiting messages", () => {
     await act(async () => root.render(null));
     expect(toast.info.mock.calls).toEqual([["Your change to the waiting message was not saved."]]);
     expect(readChatDraft(DRAFT).text).toBe("");
+  });
+});
+
+describe("a goal", () => {
+  const goal: ChatGoal = {
+    _id: "g1" as Id<"chatGoals">, text: "Every page has a footer", status: "active", round: 2, maxRounds: 5,
+    creditsUsed: 7, maxCredits: 20, ownKey: false, updatedAt: 1_000, endReason: undefined,
+  };
+  const ENTRY = "Work until a goal is reached";
+  const row = () => host.querySelector('section[aria-label="Goal"]');
+  const field = (id: string) => document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
+  const fill = (id: string, value: string) =>
+    act(async () => {
+      const element = field(id);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(element, value);
+      element.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const submit = async () => {
+    await act(async () => void field("goal-text").closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await settle();
+  };
+  const show = async (change: Partial<ChatGoal> = {}) => {
+    chat.goal = { ...goal, ...change };
+    await render();
+  };
+
+  it("starts from its dialog with the user's limits, and leaves the draft alone", async () => {
+    await type("half a thought");
+    await act(async () => button(ENTRY)!.click());
+    expect([field("goal-rounds").value, field("goal-credits").value]).toEqual(["5", "20"]);
+    await fill("goal-text", " Every page has a footer ");
+    await fill("goal-rounds", "3");
+    await fill("goal-credits", "12");
+    await submit();
+    expect(await sentBody()).toMatchObject({
+      conversationId: "c1", message: "Every page has a footer", goal: { maxRounds: 3, maxCredits: 12 },
+    });
+    expect((await sentBody()).mode).toBeUndefined();
+    expect(field("goal-text")).toBeNull();
+    expect(textarea().value).toBe("half a thought");
+  });
+
+  it("says what is wrong and sends nothing", async () => {
+    await act(async () => button(ENTRY)!.click());
+    await fill("goal-rounds", "21");
+    await fill("goal-credits", "0.5");
+    expect(document.querySelectorAll("form [role=alert]")).toHaveLength(0);
+    await submit();
+    expect([...document.querySelectorAll("form [role=alert]")].map(({ textContent }) => textContent)).toEqual([
+      "Write what should be true when the work is done.", "Enter a whole number from 1 to 20.", "Enter a whole number of at least 1.",
+    ]);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog and its text when the server refuses", async () => {
+    post.mockImplementation(async () => json({ error: "A goal is already being worked on.", code: "goal_active" }, { status: 409 }));
+    await act(async () => button(ENTRY)!.click());
+    await fill("goal-text", "Every page has a footer");
+    await submit();
+    expect(toast.error).toHaveBeenCalledWith("A goal is already being worked on.");
+    expect(field("goal-text").value).toBe("Every page has a footer");
+  });
+
+  it("shows its round and credits, and stops on request", async () => {
+    await show();
+    expect(row()!.textContent).toContain("Every page has a footer");
+    expect(row()!.textContent).toContain("Round 2 of 5 · 7 of 20 credits");
+    expect(button(ENTRY)).toBeNull();
+    await act(async () => byText("Stop goal")[0].click());
+    expect(chat.stopGoal).toHaveBeenCalledWith({ goalId: "g1" });
+  });
+
+  it("shows no credits on the user's own key", async () => {
+    await show({ ownKey: true });
+    expect(row()!.textContent).not.toContain("credit");
+  });
+
+  it("keeps its waiting round out of the user's list", async () => {
+    chat.queue = [waits("q1", "Mine"), { ...waits("q2", "Keep working on the goal"), goal: true }];
+    await show();
+    expect(row()!.textContent).toContain("Round 2 of 5, waiting");
+    expect(host.querySelector('[aria-label="Waiting messages"]')!.textContent).toContain("Mine");
+    expect(host.querySelector('[aria-label="Waiting messages"]')!.textContent).not.toContain("Keep working");
+  });
+
+  it("says why it ended, until it is dismissed or the user writes again", async () => {
+    await show({ status: "stopped", endReason: "It used all its rounds." });
+    expect(row()!.textContent).toContain("Goal stopped. It used all its rounds.");
+    expect(button(ENTRY)).toBeTruthy();
+    await act(async () => row()!.querySelector<HTMLButtonElement>('[aria-label="Dismiss"]')!.click());
+    expect(row()).toBeNull();
+    await show({ _id: "g2" as Id<"chatGoals">, status: "reached" });
+    expect(row()!.textContent).toContain("Goal reached.");
+    chat.messages = [...history, { ...history[0], _id: "later", _creationTime: 1_001 }];
+    await render();
+    expect(row()).toBeNull();
   });
 });
 

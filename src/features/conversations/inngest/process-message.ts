@@ -42,6 +42,7 @@ import { createLoadSkillTool } from './tools/load-skill';
 import { createTellMeWhenTool } from './tools/tell-me-when';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
+import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
   BUILD_CHECK_RESERVE_STEPS,
@@ -150,6 +151,7 @@ import {
   PLAN_MODE_PROMPT,
   PLAN_MODE_TOOLS,
 } from '../plan-mode';
+import { GOAL_LIMIT_NOTE, GOAL_LIMIT_REPLY, goalNote } from '../goal';
 import { splitSuggestions } from '../suggestions';
 import { createRunCap } from './lib/run-cap';
 import { createSupervision } from './lib/supervise';
@@ -169,6 +171,8 @@ interface MessageEvent {
   model?: string | AgentModelChoice;
   /** Plan mode (#120): read-only tools, and the reply is a plan. */
   mode?: MessageMode;
+  /** This run is a round of that goal. */
+  goalId?: Id<"chatGoals">;
 };
 
 /** The reply of a run that is refused before its model answered once. */
@@ -220,6 +224,7 @@ export const processMessage = inngest.createFunction(
       message: sentMessage,
       model: requestedModel,
       mode: requestedMode,
+      goalId,
     } = event.data as MessageEvent;
     let model = requestedModel;
 
@@ -263,12 +268,15 @@ export const processMessage = inngest.createFunction(
     const message = policyRequest(policy, sentMessage);
     let mode = policyMode(policy, requestedMode);
 
+    // Read by the message, so an event can't claim another goal.
+    const goal = goalId ? await step.run("load-goal", () => convex.query(api.chatGoals.getForRun, { internalKey, messageId })) : null;
+
     // Keep the durable ID and tag new results; numbers/null came from already-started old runs.
     const claim = (legacyStarted = false) => convex.mutation(api.credits.claimExecution, {
       internalKey, messageId, projectId, conversationId, runId, legacyStarted,
     });
-    // A bot's run keeps to its own limit where credits aren't enforced, too.
-    const limited = creditLimitsEnforced() || policy !== undefined;
+    // A bot's run and a goal's round keep to their own limit where credits aren't enforced, too.
+    const limited = creditLimitsEnforced() || policy !== undefined || goal !== null;
     const choiceOf = (picked: typeof model): AgentModelChoice =>
       picked && typeof picked === "object" ? picked : { modelId: picked ?? "" };
     const budget: unknown = await step.run("get-run-credit-limit", async () => {
@@ -368,7 +376,9 @@ export const processMessage = inngest.createFunction(
     // Without credits a new run can't start, so that is the one to tell.
     const stoppedByCap = () => capReached() && !balanceUsed();
     const limitTexts = () => stoppedByCap() ? runCap.texts
-      : policyLimitTexts(policy, creditLimit) ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
+      : policyLimitTexts(policy, creditLimit)
+        ?? (goal && creditLimit !== null && creditLimit >= goal.creditsLeft ? { note: GOAL_LIMIT_NOTE, reply: GOAL_LIMIT_REPLY } : undefined)
+        ?? { note: OUT_OF_CREDITS_NOTE, reply: OUT_OF_CREDITS_REPLY };
     let creditStopped = false;
 
     const runKey = runModel.key;
@@ -1005,6 +1015,7 @@ export const processMessage = inngest.createFunction(
       ...(policy?.handoffBots ? [createHandOffTool({ internalKey, messageId, bots: policy.handoffBots })] : []),
       ...mcpTools,
       ...swarm.tools,
+      ...(goal ? [createReportGoalTool({ internalKey, messageId })] : []),
     ], mcpTools).map(supervision.guard).map(swarm.guard).map(refuseCutOffCalls).map(decodeJsonArgs);
 
     // Plan-mode runs write nothing, so the gate never fires for them.
@@ -1271,7 +1282,7 @@ export const processMessage = inngest.createFunction(
     try {
       // Only here: in `request` the note would count toward splitting a swarm request.
       const asking = withMentionNote(request, message);
-      const runNetwork = () => network.run(starterNote ? `${asking}\n\n${starterNote}` : asking);
+      const runNetwork = () => network.run([asking, starterNote, goal && goalNote(goal)].filter(Boolean).join("\n\n"));
       result = await gate.run(() => relay ? relay.run(runNetwork) : runNetwork(), callOf);
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
@@ -1398,6 +1409,8 @@ export const processMessage = inngest.createFunction(
         ...(firstBuild ? { firstBuild: true } : {}),
         // A loop ended the run before its summary reached the limit, so that stays a failure.
         ...(limitReached && !stuck ? { stoppedByLimit: true as const } : {}),
+        // Without it the goal stops: the next round would meet a silent model or a refused repair again, or ask again after a no.
+        ...(goal && !noAnswer && !supervision.stopped() && (limitReached || !stopNote) ? { goalRound: { wroteFiles: wroteFiles(result.state.results), verified, buildFailed: !verified && buildNote === BUILD_FAILED_NOTE } } : {}),
         // Nobody could check the build, which is no reason to hold what waits (ADR 0020).
         ...(!verified && !stuck && !noAnswer && !stopNote && buildNote !== BUILD_FAILED_NOTE ? { buildUnchecked: true as const } : {}),
         ...(ending ? { ending } : {}),

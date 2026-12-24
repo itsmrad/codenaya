@@ -39,6 +39,7 @@ import {
 import { useDraftImages } from "../store/draft-images";
 import type { VisionSwitch } from "../vision-switch";
 import { AgentModelSelect } from "./agent-model-select";
+import { GoalButton } from "./chat-goal";
 import {
   ComposerAttachButton,
   ComposerChips,
@@ -82,6 +83,8 @@ interface ChatComposerProps {
   onModelChange: (model: AgentModelChoice) => void;
   acceptsImages: boolean;
   visionSwitch?: VisionSwitch;
+  /** Opens the goal's dialog; left out while a goal can't start here. */
+  onSetGoal?: () => void;
   /** Notices above the box: approvals and credits. */
   notices: ReactNode;
   /** What is happening now, joined to the top of the box: the run, the waiting messages, a failed send. */
@@ -165,6 +168,7 @@ const ComposerBox = ({
   onModelChange,
   acceptsImages,
   visionSwitch,
+  onSetGoal,
   draftKey,
   draft,
   images,
@@ -266,6 +270,7 @@ const ComposerBox = ({
           <SupervisionPicker projectId={projectId} />
           <PromptInputTools className="ml-auto shrink-0 gap-0">
             <ComposerAttachButton />
+            {onSetGoal && <GoalButton onClick={onSetGoal} />}
             {/* Keyed, so moving to another conversation drops words still being heard. */}
             <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
             <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />

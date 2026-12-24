@@ -58,6 +58,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   delegateTasks: { running: "Delegating", done: "Delegated" },
   askUser: { running: "Waiting for your answer", done: "Asked you" },
   tellMeWhen: { running: "Setting up the wait", done: "Set up the wait" },
+  reportGoal: { running: "Checking the goal", done: "Checked the goal" },
   handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
   saveNotes: { running: "Saving notes", done: "Saved notes" },
   suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },

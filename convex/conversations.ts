@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 
 import { verifyAuth } from "./auth";
+import { activeGoal } from "./chatGoals";
 import { withImageUrls } from "./chatImages";
 import { runningAgent } from "./checkpoints";
 import { appError } from "./errors";
@@ -167,6 +168,9 @@ export const removeMany = mutation({
 
     const waiting = (await waitingInProject(ctx, projectId)).filter(({ conversationId }) => found.has(conversationId));
     await deleteRows(ctx, "queuedMessages", waiting);
+    // With its waiting round gone it would never end, and the project could have no other goal.
+    const goal = await activeGoal(ctx, projectId);
+    if (goal && found.has(goal.conversationId)) await ctx.db.delete("chatGoals", goal._id);
     for (const id of found) await ctx.db.delete("conversations", id);
     const images = imagesOf(waiting);
     if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
@@ -219,10 +223,15 @@ export const deleteBatch = internalMutation({
       .query("chatWaits")
       .withIndex("by_conversationId_and_closed", (q) => q.eq("conversationId", conversationId)));
     await deleteRows(ctx, "chatWaits", waits.rows);
+    const goals = await ctx.db
+      .query("chatGoals")
+      .withIndex("by_conversationId", (q) => q.eq("conversationId", conversationId))
+      .take(CASCADE_BATCH_SIZE);
+    await deleteRows(ctx, "chatGoals", goals);
 
     const images = imagesOf(messages);
     if (images.length) await ctx.scheduler.runAfter(0, internal.conversations.releaseImages, { projectId, images, cursor: null });
-    const ids = more || unfinished.size > 0 || waits.more ? [conversationId, ...others] : others;
+    const ids = more || unfinished.size > 0 || waits.more || goals.length === CASCADE_BATCH_SIZE ? [conversationId, ...others] : others;
     if (ids.length) await ctx.scheduler.runAfter(0, internal.conversations.deleteBatch, { projectId, ids });
     return null;
   },

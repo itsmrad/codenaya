@@ -806,6 +806,8 @@ export default defineSchema({
     // Assistant messages only: the run that completed the project's first
     // build (#341), under which the chat offers publish and export once.
     firstBuild: v.optional(v.boolean()),
+    // Assistant messages only: this run is a round of that goal.
+    goalId: v.optional(v.id("chatGoals")),
     // Assistant messages only: why the run ended early or badly.
     ending: v.optional(messageEndingValidator),
     // Set when a later request took this message's place. Hidden from the chat and the agent.
@@ -843,6 +845,8 @@ export default defineSchema({
     version: v.number(),
     // The running reply it was added to, which reads it at its next turn. Cleared when that run ends first.
     steer: v.optional(v.id("messages")),
+    // The next round of that goal. A project has at most one, after everything else.
+    goalId: v.optional(v.id("chatGoals")),
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
@@ -869,6 +873,37 @@ export default defineSchema({
     .index("by_messageId_and_invocationId", ["messageId", "invocationId"])
     .index("by_projectId", ["projectId"])
     .index("by_ownerId_and_status", ["ownerId", "status"]),
+
+  /**
+   * "Work until a goal is reached" (`chatGoals.ts`): each round is a message of
+   * the queue. At most one is active in a project.
+   */
+  chatGoals: defineTable({
+    projectId: v.id("projects"),
+    conversationId: v.id("conversations"),
+    ownerId: v.string(),
+    text: v.string(),
+    // The user's limits.
+    maxRounds: v.number(),
+    maxCredits: v.number(),
+    // The user's pick, Auto included, for every round.
+    model: v.optional(v.object({ keyId: v.optional(v.string()), modelId: v.string() })),
+    status: v.union(v.literal("active"), v.literal("reached"), v.literal("stopped")),
+    // Why it stopped, as shown.
+    endReason: v.optional(v.string()),
+    // The round that is going or waiting, from 1.
+    round: v.number(),
+    creditsUsed: v.number(),
+    // Rounds in a row that changed no files.
+    idleRounds: v.number(),
+    // The last round that changed files left a build with errors.
+    buildFailed: v.optional(v.boolean()),
+    // What the agent said about the goal in that reply's run.
+    report: v.optional(v.object({ messageId: v.id("messages"), met: v.boolean(), remaining: v.string() })),
+    updatedAt: v.number(),
+  })
+    .index("by_conversationId", ["conversationId"])
+    .index("by_projectId_and_status", ["projectId", "status"]),
 
   /**
    * A running reply's steps, apart from `messages` so a step write doesn't

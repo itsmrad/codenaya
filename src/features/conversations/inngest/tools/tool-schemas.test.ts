@@ -12,6 +12,7 @@ import { createEditFileTool } from "./edit-file";
 import { createListFilesTool } from "./list-files";
 import { createLoadSkillTool } from "./load-skill";
 import { createReadFilesTool } from "./read-files";
+import { createReportGoalTool } from "./report-goal";
 import { createRenameFileTool } from "./rename-file";
 import { createScaffoldViteAppTool } from "./scaffold-vite-app";
 import { createScrapeUrlsTool } from "./scrape-urls";
@@ -44,6 +45,7 @@ const agentTools: Tool.Any[] = [
   createTellMeWhenTool({
     internalKey: "k", messageId: "m1" as Id<"messages">, kinds: { publish: true, githubChecks: true, bots: ["Tidy"] },
   }),
+  createReportGoalTool({ internalKey: "k", messageId: "m1" as Id<"messages"> }),
   createLoadSkillTool({ skills: [{ name: "s", description: "d", body: "b", source: "builtin" }] }),
   // A swarm helper's own (swarm-worker.ts).
   createAskUserTool({
