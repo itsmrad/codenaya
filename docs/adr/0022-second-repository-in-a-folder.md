@@ -1,4 +1,4 @@
-# 0021. A second repository in one folder of a project
+# 0022. A second repository in one folder of a project
 
 - Status: Accepted
 - Date: 2026-12-24
@@ -22,7 +22,7 @@ first one, and a pull of the first would delete them.
 
 | Where | What happens to the folder |
 | --- | --- |
-| `files.getTransferFiles` (push, pull request, export, comparisons) | left out |
+| `files.getTransferFiles` (push, pull request, export, comparisons) | left out, unless the caller asks for it. Only publishing a site does |
 | `system.getCheckpointFilesWithUrls` (older versions of the files) | left out |
 | `githubSync.applyPulledFiles` (pull, branch switch) | kept; a write into it is refused |
 | `githubSync.discardFileChange` | refused |

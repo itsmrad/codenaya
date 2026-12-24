@@ -215,7 +215,7 @@ export async function assertPullCanWrite(
 
 /**
  * A pull of the project's own repository leaves the folder of the second one
- * alone (ADR 0021): refused when it would write there, and `keep` gets
+ * alone (ADR 0022): refused when it would write there, and `keep` gets
  * everything in it, so nothing is deleted.
  */
 async function keepFolderRepo(

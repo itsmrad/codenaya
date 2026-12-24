@@ -45,7 +45,7 @@ const treePaths = <T extends PathIndexFile>(files: T[]) => {
 /** Whether `path` is `folder` or in it. */
 export const isInside = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
-/** The folder of the project's second repository (ADR 0021) and where it is now, or undefined when it is gone. */
+/** The folder of the project's second repository (ADR 0022) and where it is now, or undefined when it is gone. */
 export const findFolderRepo = <T extends PathIndexFile & { type: "file" | "folder" }>(
   files: T[],
   link: { folderId: string; path: string },

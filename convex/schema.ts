@@ -557,7 +557,7 @@ export default defineSchema({
     exportError: v.optional(v.string()),
     // The GitHub repo this project pushes to (#343), set by the first export.
     githubSync: v.optional(githubSyncValidator),
-    // A second repository, in one folder of the project (ADR 0021; convex/folderRepo.ts).
+    // A second repository, in one folder of the project (ADR 0022; convex/folderRepo.ts).
     // `path` finds the folder once an undo made it again with another id. Until
     // `ready`, its files are not all here.
     folderRepo: v.optional(

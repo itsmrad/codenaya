@@ -14,7 +14,7 @@ import { getOwnedProject } from "./projects";
 import { githubSyncValidator } from "./schema";
 
 /**
- * A project's second repository, in one folder (ADR 0021). What keeps its files
+ * A project's second repository, in one folder (ADR 0022). What keeps its files
  * apart from the project's own repository is where those are read and written:
  * `files.getTransferFiles`, `system.getCheckpointFilesWithUrls` and githubSync.ts.
  */
@@ -97,7 +97,7 @@ export const writeFiles = mutation({
     await assertImportCanWrite(ctx, projectId, checkpointId);
     const linked = (await ctx.db.get("projects", projectId))?.folderRepo;
     const found = linked && findFolderRepo(await projectFiles(ctx, projectId, MAX_CHECKPOINT_FILES), linked);
-    if (!found || linked.ready) throw appError("CONFLICT", STOPPED);
+    if (!linked || !found || linked.ready) throw appError("CONFLICT", STOPPED);
     await applyTree(ctx, projectId, entries.map((entry) => ({ ...entry, path: `${found.path}/${entry.path}` })));
     return null;
   },
