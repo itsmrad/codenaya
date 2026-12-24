@@ -235,9 +235,10 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
             />
           ))}
           <h2
-            className={cn("leading-none font-semibold tracking-[-0.045em]", firstRun
+            // The line height last: a text size after it would drop it.
+            className={cn(firstRun
               ? "px-3 pt-4 text-5xl sm:px-2 sm:pt-2 sm:text-6xl lg:text-7xl"
-              : "mb-4 text-[1.75rem] sm:text-4xl lg:text-[3.25rem]")}
+              : "mb-4 text-[1.75rem] sm:text-4xl lg:text-[3.25rem]", "leading-none font-semibold tracking-[-0.045em]")}
           >
             What will <span className={firstRun ? "block" : "lg:block"}>you build?</span>
           </h2>
