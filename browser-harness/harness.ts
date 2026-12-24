@@ -64,7 +64,11 @@ export class App {
         return { error: `${name}: ${message}`, data: typeof data === "string" && /^[{["]/.test(data) ? JSON.parse(data) : data };
       }
     });
-    await page.addInitScript((chosen) => localStorage.setItem("theme", chosen), theme);
+    await page.addInitScript((chosen) => {
+      localStorage.setItem("theme", chosen);
+      // The public pages keep a choice of their own.
+      localStorage.setItem("codenaya-landing-theme", chosen);
+    }, theme);
     // No network at all but the app itself. WebKit also asks here for a picked picture (`blob:`).
     await page.route((url) => url.hostname !== "localhost" && url.protocol !== "blob:", (route) =>
       route.request().url().includes("/api/storage/")
