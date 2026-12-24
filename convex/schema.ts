@@ -1274,6 +1274,7 @@ export default defineSchema({
     .index("by_status_and_category_and_publishedAt", ["status", "category", "publishedAt"])
     .index("by_status_and_category_and_upvotes", ["status", "category", "upvotes"])
     .index("by_status_and_category_and_importCount", ["status", "category", "importCount"])
+    .index("by_status_and_category_and_featured_and_publishedAt", ["status", "category", "featured", "publishedAt"])
     .searchIndex("search_title", {
       searchField: "title",
       filterFields: ["status", "category"],
