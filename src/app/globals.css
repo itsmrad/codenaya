@@ -274,6 +274,20 @@
   pointer-events: none;
 }
 
+/* A running reply on screen says "Reconnecting…" itself, so the connection notice stays out.
+   Not counted: a phone tab (`.invisible`), a closed chat panel (unshown Allotment pane) and
+   a page Next keeps in the DOM after you leave it (inline `display: none`). */
+body:has(
+    [data-run-status="running"]:not(
+      .invisible *,
+      .split-view-view:not(.split-view-view-visible) *,
+      [style*="display: none"] *
+    )
+  )
+  [data-connection-notice] {
+  display: none;
+}
+
 /* Smooth scrolling via Lenis - body gets this class */
 html.lenis, html.lenis body {
   height: auto;

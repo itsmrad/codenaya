@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Analytics } from "@vercel/analytics/next";
 
 import { Toaster } from "@/components/ui/sonner";
+import { ConnectionNotice } from "@/components/connection-notice";
 import { Providers } from "@/components/providers";
 import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
@@ -95,6 +96,7 @@ export default function RootLayout({
       <NeedsYouGate />
       {children}
       <Toaster />
+      <ConnectionNotice />
       <ShortcutsDialog />
       {/* Reads the pathname, unknown while prerendering dynamic routes. A boundary around
           the pages would hide their HTML until JS runs, so keep it to this dialog. */}
