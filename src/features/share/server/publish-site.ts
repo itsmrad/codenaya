@@ -171,7 +171,7 @@ export async function publishSite({ internalKey, userId, project, name, sendSecr
 
     const needsSpaConfig = framework === "vite" && !files.some(({ path }) => /^vercel\.(json|jsonc|[cm]?[jt]s)$/.test(path));
     const uploaded = await upload(account, needsSpaConfig ? [...files, { path: "vercel.json", content: SPA_CONFIG }] : files);
-    const { id, logUrl } = await deploy(account, host, uploaded);
+    const { id, logUrl } = await deploy(account, host, uploaded, !isNew && site?.live ? undefined : { framework });
     // "building" even if it is done already: the next status request finds its address.
     await convex.mutation(api.hosting.advance, { ...attempt, change: { state: "building", deploymentId: id, logUrl } });
   } catch (error) {

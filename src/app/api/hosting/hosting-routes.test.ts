@@ -142,7 +142,7 @@ describe("publish", () => {
       && init.headers.Authorization === `Bearer ${TOKEN}` && init.redirect === "error")).toBe(true);
     expect(requests[0].json).toEqual({ name: "shop", framework: "vite" });
     const deployment = requests.at(-1)!.json;
-    expect(deployment).toMatchObject({ project: "prj_1", target: "production" });
+    expect(deployment).toMatchObject({ project: "prj_1", target: "production", projectSettings: { framework: "vite" } });
     // A single-page app needs its deep links answered.
     expect(deployment.files.map(({ file }: { file: string }) => file)).toEqual(["package.json", "vite.config.ts", "index.html", "vercel.json"]);
     expect(deployment.files[0]).toMatchObject({ size: VITE.length, sha: expect.stringMatching(/^[0-9a-f]{40}$/) });
@@ -153,10 +153,12 @@ describe("publish", () => {
   });
 
   test("an update goes to the same project, whatever name is sent", async () => {
-    site = { accountId: "team_1", hostProjectId: "prj_1" };
+    site = { accountId: "team_1", hostProjectId: "prj_1", live: { address: "https://shop.vercel.app", at: 1 } };
     rows.push(text("vercel.json", "{}"));
     expect((await publishNew({ name: "other" })).status).toBe(200);
     expect(asked()[0].what).toBe("GET /v9/projects/prj_1");
+    // Settings the owner changed in Vercel stay.
+    expect(asked().at(-1)!.json).not.toHaveProperty("projectSettings");
     expect(asked().at(-1)!.json.files.filter(({ file }: { file: string }) => file === "vercel.json")).toHaveLength(1);
   });
 

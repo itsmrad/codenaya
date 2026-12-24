@@ -175,12 +175,17 @@ const toDeployment = ({ id, readyState, aliasAssigned, aliasError, inspectorUrl 
   ...(inspectorUrl?.startsWith("https://vercel.com/") ? { logUrl: inspectorUrl } : {}),
 });
 
-/** Starts building the uploaded files as the version visitors see. */
-export const deploy = async (account: HostAccount, project: { id: string; name: string }, files: UploadedFile[]) =>
+/** Starts building the uploaded files as the version visitors see. A project's first deployment has to bring its settings. */
+export const deploy = async (
+  account: HostAccount,
+  project: { id: string; name: string },
+  files: UploadedFile[],
+  projectSettings?: { framework: string | null },
+) =>
   toDeployment(await call(account, "/v13/deployments", deploymentSchema, {
     method: "POST",
     query: { skipAutoDetectionConfirmation: "1", forceNew: "1" },
-    json: { name: project.name, project: project.id, target: "production", files },
+    json: { name: project.name, project: project.id, target: "production", files, projectSettings },
   }));
 
 export const getDeployment = async (account: HostAccount, id: string) =>
