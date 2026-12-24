@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { RUNS_PAGE_SIZE } from "./botViews";
+import { MAX_BOTS_LISTED, RUNS_PAGE_SIZE } from "./botViews";
 import schema from "./schema";
+import { MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
 
 const modules = import.meta.glob("./**/*.ts");
 const ALICE = "user_alice";
@@ -150,6 +151,43 @@ test("a bot's last run is its newest, started or not", async () => {
   expect(await lastRun()).toMatchObject({ status: "failed" });
 
   later();
-  await addRun(t, bot, { status: "running", startedAt: Date.now() });
-  expect(await lastRun()).toEqual({ status: "running", at: Date.now() });
+  const runId = await addRun(t, bot, { status: "running", startedAt: Date.now() });
+  expect(await lastRun()).toEqual({ runId, status: "running", at: Date.now() });
+});
+
+test("a project being deleted is left out, and its runs lose its name", async () => {
+  const { t, alice } = setup();
+  const bot = await addBot(t);
+  await addRun(t, bot);
+  await t.run((ctx) => ctx.db.patch("projects", bot.projectId, { deletingAt: Date.now() }));
+
+  expect(await alice.query(api.botViews.list)).toEqual({ projects: [], bots: [], truncated: false });
+  expect((await alice.query(api.botViews.runs, {})).runs[0].projectName).toBeNull();
+});
+
+test("a bot saved without a mark keeps the first one on its runs", async () => {
+  const { t, alice } = setup();
+  const bot = await addBot(t);
+  await addRun(t, bot);
+  await t.run((ctx) => ctx.db.patch("bots", bot.botId, { mark: undefined }));
+  expect((await alice.query(api.botViews.runs, {})).runs[0].mark).toBe("bird");
+});
+
+test("bots past the listed limit are left out, and the page is told", async () => {
+  const { t, alice } = setup();
+  await t.run(async (ctx) => {
+    for (let n = 0; n <= MAX_BOTS_LISTED; n += MAX_BOTS_PER_PROJECT) {
+      const projectId = await ctx.db.insert("projects", { name: `app ${n}`, ownerId: ALICE, updatedAt: 1 });
+      for (let i = 0; i < MAX_BOTS_PER_PROJECT && n + i <= MAX_BOTS_LISTED; i++) {
+        await ctx.db.insert("bots", {
+          projectId, ownerId: ALICE, name: "Tidy", instructions: "Tidy up", model: { modelId: "auto" },
+          toolNames: [], skillKeys: [], connectionIds: [], creditsPerRun: 5, creditsPerDay: 100,
+          enabled: true, consecutiveFailures: 0, updatedAt: 1,
+        });
+      }
+    }
+  });
+  const page = await alice.query(api.botViews.list);
+  expect(page.bots).toHaveLength(MAX_BOTS_LISTED);
+  expect(page.truncated).toBe(true);
 });

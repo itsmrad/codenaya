@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Glyph } from "@/components/glyph/glyph";
@@ -18,14 +18,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useAiProviderKeys, usePlatformModels } from "@/features/ai-providers/hooks/use-ai-providers";
+import { keyModels } from "@/features/ai-providers/registry";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { type BotForm, changedFields, emptyForm, formOfBot, toFields } from "../form";
 import { useCreateBot, useUpdateBot } from "../hooks/use-bots";
-import { BOT_INSTRUCTIONS_MAX_LENGTH, BOT_NAME_MAX_LENGTH, BOT_TOOLS, validateBot } from "../limits";
-import { markOf } from "./bot-look";
+import {
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  BOT_NAME_MAX_LENGTH,
+  BOT_TOOLS,
+  MAX_OWN_KEY_TOKENS_PER_RUN,
+  validateBot,
+} from "../limits";
+import { focusHeading, markOf } from "./bot-look";
 import { CheckList, ProjectPicks } from "./bot-picks";
 import type { BotView } from "./bot-row";
 
@@ -46,18 +54,33 @@ export const BotEditorDialog = ({
 }: EditorProps & { target: BotEditorTarget | null; onClose: () => void }) => {
   const [dirty, setDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Where the discard prompt was opened from, to go back to on "Keep editing".
+  const field = useRef<HTMLElement | null>(null);
   const close = () => {
+    field.current = null;
     setDirty(false);
     setConfirmDiscard(false);
     onClose();
   };
   const requestClose = () => (dirty ? setConfirmDiscard(true) : close());
+  const opener = useRef<HTMLElement | null>(null);
 
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && requestClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        // Opened without a DialogTrigger, so the dialog doesn't know where focus came from.
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement as HTMLElement | null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (opener.current?.isConnected) opener.current.focus();
+          else focusHeading();
+        }}
+      >
         <DialogHeader>
-          <DialogTitle>{target?.kind === "edit" ? `Edit ${target.bot.name}` : "New bot"}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{target?.kind === "edit" ? `Edit ${target.bot.name}` : "New bot"}</DialogTitle>
           <DialogDescription>A bot works in one project and only with what you allow below.</DialogDescription>
         </DialogHeader>
         {target && (
@@ -65,7 +88,15 @@ export const BotEditorDialog = ({
         )}
       </DialogContent>
       <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onOpenAutoFocus={() => {
+            field.current = document.activeElement as HTMLElement | null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            field.current?.focus();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Discard changes?</AlertDialogTitle>
             <AlertDialogDescription>Your unsaved changes to this bot will be lost.</AlertDialogDescription>
@@ -79,6 +110,20 @@ export const BotEditorDialog = ({
     </Dialog>
   );
 };
+
+/** What the picked model is called when the picker no longer lists it, else null. */
+function useGoneModel({ keyId, modelId }: BotForm["model"]) {
+  const keys = useAiProviderKeys();
+  const platform = usePlatformModels();
+  if (keyId) {
+    const key = keys?.find((candidate) => candidate._id === keyId);
+    if (keys && !key) return "Deleted API key";
+    return key && !keyModels(key).some((model) => model.id === modelId) ? `Unavailable model: ${modelId}` : null;
+  }
+  const listed =
+    !platform || platform.lockedModelIds.includes(modelId) || platform.models.some((model) => model.id === modelId);
+  return listed ? null : `Unavailable model: ${modelId}`;
+}
 
 const READ_TOOLS = ["listFiles", "readFiles", "searchFiles"];
 const TOOL_LABELS: Record<string, string> = {
@@ -117,6 +162,7 @@ export const BotEditorForm = ({
   const [projectId, setProjectId] = useState(bot?.projectId ?? (projects.length === 1 ? projects[0]._id : undefined));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const goneModel = useGoneModel(form.model);
 
   const patch = (changes: Partial<BotForm>) => {
     const next = { ...form, ...changes };
@@ -212,15 +258,24 @@ export const BotEditorForm = ({
         </FieldDescription>
       </Field>
 
-      <Field>
-        <FieldLabel>Model</FieldLabel>
-        <AgentModelSelect
-          value={form.model}
-          // The picker's key ids are strings; the server checks them.
-          onValueChange={(model) => patch({ model: model as BotForm["model"] })}
-          triggerClassName="h-9 w-full border border-solid border-input px-3 text-sm font-normal text-foreground shadow-xs"
-        />
-      </Field>
+      <FieldSet className="gap-0">
+        <FieldLegend variant="label">Model</FieldLegend>
+        <div className="relative">
+          <AgentModelSelect
+            value={form.model}
+            // The picker's key ids are strings; the server checks them.
+            onValueChange={(model) => patch({ model: model as BotForm["model"] })}
+            triggerClassName="h-9 w-full border border-solid border-input px-3 text-sm font-normal text-foreground shadow-xs"
+          />
+          {/* The picker is blank for a pick it no longer lists. */}
+          {goneModel && (
+            <span className="pointer-events-none absolute inset-y-0 right-9 left-3 flex items-center">
+              <span className="truncate text-sm text-warning">{goneModel}</span>
+            </span>
+          )}
+        </div>
+        {goneModel && <FieldDescription className="mt-1.5">Pick another model for this bot.</FieldDescription>}
+      </FieldSet>
 
       <FieldSet className="gap-2">
         <FieldLegend variant="label" className="mb-0">Allowed tools</FieldLegend>
@@ -244,7 +299,9 @@ export const BotEditorForm = ({
       <FieldSet className="gap-2">
         <FieldLegend variant="label" className="mb-0">Credit limits</FieldLegend>
         <FieldDescription>
-          A run stops at about its limit: the last step, the summary and the title can go a little over.
+          {form.model.keyId
+            ? `With your own key, a run stops at about ${MAX_OWN_KEY_TOKENS_PER_RUN.toLocaleString("en-US")} tokens. These credit numbers only set how many runs a day it gets.`
+            : "A run stops at about its limit: the last step, the summary and the title can go a little over."}
         </FieldDescription>
         <div className="grid gap-3 sm:grid-cols-2">
           {(

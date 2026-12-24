@@ -3,7 +3,7 @@
 import { PlusIcon, SquareIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Glyph } from "@/components/glyph/glyph";
@@ -23,6 +23,7 @@ import { useBots, useBotsEnabled, useRunningBotCount } from "../hooks/use-bots";
 import { MAX_BOTS_PER_PROJECT } from "../limits";
 import { requestError, stopAllBotRuns } from "../requests";
 import { BotEditorDialog, type BotEditorTarget } from "./bot-editor-dialog";
+import { HEADING_ID, focusHeading } from "./bot-look";
 import { BotRow } from "./bot-row";
 import { RunList } from "./run-list";
 
@@ -48,6 +49,8 @@ export const Bots = () => {
   const preferences = useAiPreferences();
   const platform = usePlatformModelsOrCatalog();
   const [editing, setEditing] = useState<BotEditorTarget | null>(null);
+  const [ran, setRan] = useState(false);
+  if (running > 0 && !ran) setRan(true);
 
   if (!data) return <Loading />;
   const { projects, bots, truncated } = data;
@@ -61,7 +64,13 @@ export const Bots = () => {
     <>
       <header className="flex flex-wrap items-end justify-between gap-4 border-b px-4 py-8 sm:px-6 md:px-8 md:py-10">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-[-0.035em] md:text-4xl">Bots</h1>
+          <h1
+            id={HEADING_ID}
+            tabIndex={-1}
+            className="rounded-sm text-3xl font-semibold tracking-[-0.035em] outline-hidden focus-visible:ring-2 focus-visible:ring-ring md:text-4xl"
+          >
+            Bots
+          </h1>
           <p className="max-w-md text-[15px] text-muted-foreground">
             Set an agent up once, run it when you like, and see what it did.
           </p>
@@ -74,6 +83,10 @@ export const Bots = () => {
         )}
       </header>
 
+      {/* Always here, so a screen reader hears the first run start and the last one end. */}
+      <p role="status" className="sr-only">
+        {running > 0 ? `${runsText(running)} going` : ran ? "No bot runs going" : ""}
+      </p>
       {running > 0 && <StopAll running={running} />}
 
       <section aria-label="Your bots">
@@ -154,8 +167,10 @@ export const Bots = () => {
   );
 };
 
+const runsText = (running: number) => (running === 1 ? "1 bot run" : `${running} bot runs`);
+
 export const StopAll = ({ running }: { running: number }) => {
-  const what = running === 1 ? "1 bot run" : `${running} bot runs`;
+  const stopping = useRef(false);
   const stop = async () => {
     try {
       await stopAllBotRuns();
@@ -166,9 +181,9 @@ export const StopAll = ({ running }: { running: number }) => {
 
   return (
     <div className="flex items-center justify-between gap-3 border-b bg-brand/[0.06] px-4 py-3 sm:px-6 md:px-8">
-      <p className="flex items-center gap-2 text-sm font-medium" role="status">
+      <p className="flex items-center gap-2 text-sm font-medium">
         <Glyph name="working" animate className="text-brand-text" />
-        {what} going
+        {runsText(running)} going
       </p>
       <AlertDialog>
         <AlertDialogTrigger asChild>
@@ -177,7 +192,15 @@ export const StopAll = ({ running }: { running: number }) => {
             Stop all
           </Button>
         </AlertDialogTrigger>
-        <AlertDialogContent>
+        <AlertDialogContent
+          // This strip, and the button the dialog would focus, are about to go.
+          onCloseAutoFocus={(event) => {
+            if (!stopping.current) return;
+            stopping.current = false;
+            event.preventDefault();
+            focusHeading();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Stop all bot runs?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -187,7 +210,11 @@ export const StopAll = ({ running }: { running: number }) => {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep running</AlertDialogCancel>
-            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => void stop()}>
+            <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => {
+                stopping.current = true;
+                void stop();
+              }}
+            >
               Stop all
             </AlertDialogAction>
           </AlertDialogFooter>

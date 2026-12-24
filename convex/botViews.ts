@@ -5,6 +5,7 @@ import { query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { botsEnabled } from "./botRuns";
 import schema from "./schema";
+import { BOT_MARKS } from "../src/components/glyph/glyphs";
 import { MAX_BOTS_PER_PROJECT, MAX_PARALLEL_RUNS_PER_OWNER } from "../src/features/bots/limits";
 
 /**
@@ -44,13 +45,13 @@ async function lastRunOf(ctx: QueryCtx, botId: Id<"bots">) {
     started && unstarted
       ? started._creationTime > unstarted._creationTime ? started : unstarted
       : (started ?? unstarted);
-  return run ? { status: run.status, at: run.startedAt ?? run._creationTime } : null;
+  return run ? { runId: run._id, status: run.status, at: run.startedAt ?? run._creationTime } : null;
 }
 
 const botViewValidator = schema.tables.bots.validator.extend({
   _id: v.id("bots"),
   _creationTime: v.number(),
-  lastRun: v.union(v.null(), v.object({ status: statusValidator, at: v.number() })),
+  lastRun: v.union(v.null(), v.object({ runId: v.id("botRuns"), status: statusValidator, at: v.number() })),
 });
 
 /** The user's projects, newest first, and the bots in them. */
@@ -141,7 +142,11 @@ export const runs = query({
         const mine = project?.ownerId === subject && project.deletingAt === undefined;
         projects.set(projectId, mine ? project.name : null);
       }
-      if (!marks.has(botId)) marks.set(botId, (await ctx.db.get("bots", botId))?.mark);
+      if (!marks.has(botId)) {
+        const bot = await ctx.db.get("bots", botId);
+        // A bot saved without a mark wears the first one; only a deleted bot has none.
+        marks.set(botId, bot ? (bot.mark ?? BOT_MARKS[0]) : undefined);
+      }
     }
 
     return {
