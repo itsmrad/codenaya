@@ -19,7 +19,7 @@ import { MAX_CHAT_IMAGES } from "../chat-images";
 import { elementLabel } from "../selected-elements";
 import { type ChatDraft, updateChatDraft } from "../store/chat-drafts";
 import type { VisionSwitch } from "../vision-switch";
-import { MarkUpButton } from "./picture-markup";
+import { MarkUpButton } from "./mark-up-button";
 
 /**
  * What goes with the message, shown above its text: images, code selections and
