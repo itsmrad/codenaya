@@ -78,7 +78,11 @@ describe("the kit a new app gets", () => {
   it("suits the subject and varies between projects", () => {
     expect(picks("website for a bakery")).toEqual(new Set(["drawn-site", "bright-shop"]));
     expect(picks("dashboard for a small gym")).toEqual(new Set(["warm-dashboard", "night-lime"]));
-    expect(picks("habit tracker")).toEqual(new Set(["colour-blocks", "small-drawings"]));
+    expect(picks("habit tracker")).toEqual(new Set(["colour-blocks", "small-drawings", "ribbon-rows"]));
+    expect(picks("weather app for my city")).toEqual(new Set(["living-scene"]));
+    expect(picks("see my deployments and releases")).toEqual(new Set(["step-list"]));
+    expect(picks("revenue and churn of my saas")).toEqual(new Set(["plain-numbers"]));
+    expect(picks("portfolio for a photographer")).toContain("photo-names");
     expect(picks("something for my uncle").size).toBe(4);
     expect(pickDesignKit("habit tracker", "a")).toBe(pickDesignKit("habit tracker", "a"));
   });

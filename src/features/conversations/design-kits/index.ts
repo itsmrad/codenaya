@@ -10,11 +10,16 @@ import { colourBlocks } from "./colour-blocks";
 import { drawnSite } from "./drawn-site";
 import { frontPage } from "./front-page";
 import { THEME_SWITCH, type DesignKit, type KitTheme } from "./kit";
+import { livingScene } from "./living-scene";
 import { loudPoster } from "./loud-poster";
 import { nightLime } from "./night-lime";
 import { photoMarket } from "./photo-market";
+import { photoNames } from "./photo-names";
+import { plainNumbers } from "./plain-numbers";
 import { quietLuxury } from "./quiet-luxury";
+import { ribbonRows } from "./ribbon-rows";
 import { smallDrawings } from "./small-drawings";
+import { stepList } from "./step-list";
 import { warmDashboard } from "./warm-dashboard";
 
 /** A new kit is one file and its line here. */
@@ -32,6 +37,11 @@ export const DESIGN_KITS = {
   "clean-table": cleanTable,
   "loud-poster": loudPoster,
   "front-page": frontPage,
+  "step-list": stepList,
+  "ribbon-rows": ribbonRows,
+  "living-scene": livingScene,
+  "photo-names": photoNames,
+  "plain-numbers": plainNumbers,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 
