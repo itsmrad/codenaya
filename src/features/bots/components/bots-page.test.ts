@@ -796,3 +796,47 @@ test("a second press on Allow hand-offs again while the first is open sends noth
   await press("Allow hand-offs again: Tidy");
   expect(harness.update).toHaveBeenCalledOnce();
 });
+
+test("a ready-made bot fills the form, ticks nothing by itself and saves only on Create", async () => {
+  await draw();
+  await press("New bot");
+  const pick = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')].find((element) =>
+      element.textContent?.startsWith(name),
+    )!;
+  const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+  const choose = (name: string) => act(async () => pick(name).click());
+
+  await choose("Build check");
+  await choose("Spelling check"); // one ready-made bot replaces another
+  expect(value("bot-name")).toBe("Spelling check");
+  expect(value("bot-instructions")).toContain("spelling");
+  expect(value("schedule-time")).toBe("09:00");
+  expect(scheduleSwitch()).toBe("true");
+  expect(document.querySelectorAll('[role="checkbox"][aria-checked="true"]')).toHaveLength(0);
+  expect(harness.create).not.toHaveBeenCalled();
+
+  await press("Tick these");
+  await type("bot-creditsPerRun", "5");
+  await type("bot-creditsPerDay", "40");
+  await press("Create bot");
+  expect(harness.create).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Spelling check", toolNames: ["listFiles", "readFiles", "searchFiles", "editFile"] }),
+  );
+  expect(harness.setSchedule).toHaveBeenCalledWith(
+    expect.objectContaining({ on: true, schedule: expect.objectContaining({ every: "week", weekday: 3 }) }),
+  );
+});
+
+test("a ready-made bot can't replace text the owner wrote, and isn't offered for a saved bot", async () => {
+  await draw();
+  await press("Edit Tidy");
+  expect(text()).not.toContain("Start from a ready-made bot");
+  await press("Cancel");
+  await press("New bot");
+  await type("bot-instructions", "My own job");
+  const picks = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]')];
+  expect(picks).toHaveLength(4);
+  expect(picks.every((element) => element.disabled)).toBe(true);
+  expect(text()).toContain("Clear the name and instructions to pick one.");
+});

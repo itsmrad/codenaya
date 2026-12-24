@@ -45,8 +45,9 @@ import {
   validateBot,
 } from "../limits";
 import { validateSchedule } from "../schedule";
+import type { BotTemplate } from "../templates";
 import { focusHeading, markOf } from "./bot-look";
-import { CheckList, HandoffPicks, ProjectPicks } from "./bot-picks";
+import { CheckList, HandoffPicks, ProjectPicks, TemplatePicks } from "./bot-picks";
 import type { BotView } from "./bot-row";
 import { ScheduleFields } from "./bot-schedule";
 
@@ -185,6 +186,7 @@ export const BotEditorForm = ({
   const [saved, setSaved] = useState(initial);
   const [projectId, setProjectId] = useState(bot?.projectId ?? (projects.length === 1 ? projects[0]._id : undefined));
   const [error, setError] = useState<string | null>(null);
+  const [template, setTemplate] = useState<BotTemplate>();
   const [saving, setSaving] = useState(false);
   const goneModel = useGoneModel(form.model);
   const others = bots.filter((other) => other.projectId === projectId && other._id !== botId);
@@ -217,6 +219,19 @@ export const BotEditorForm = ({
     setSchedule(next);
     report(form, next);
   };
+  // A ready-made bot never replaces text the owner wrote.
+  const ownText =
+    (form.name !== "" && form.name !== template?.name) ||
+    (form.instructions !== "" && form.instructions !== template?.instructions);
+  const pickTemplate = (picked: BotTemplate) => {
+    const nextForm = { ...form, name: picked.name, instructions: picked.instructions };
+    const nextSchedule = { ...schedule, ...picked.schedule, weekday: picked.schedule.weekday ?? schedule.weekday, on: true };
+    setTemplate(picked);
+    setForm(nextForm);
+    setSchedule(nextSchedule);
+    report(nextForm, nextSchedule);
+  };
+  const toolsTicked = template?.toolNames.every((name) => form.toolNames.includes(name));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -285,6 +300,8 @@ export const BotEditorForm = ({
         </Field>
       )}
 
+      {!botId && <TemplatePicks picked={template} disabled={ownText} onPick={pickTemplate} />}
+
       <FieldSet className="gap-0">
         <FieldLegend variant="label">Mark</FieldLegend>
         <RadioGroup value={form.mark} onValueChange={(mark) => patch({ mark })} className="flex flex-wrap gap-2">
@@ -352,6 +369,24 @@ export const BotEditorForm = ({
       <FieldSet className="gap-2">
         <FieldLegend variant="label" className="mb-0">Allowed tools</FieldLegend>
         <FieldDescription>Nothing is ticked for you. The bot can do only what you tick.</FieldDescription>
+        {template && !botId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-well px-3 py-2">
+            <p className="min-w-0 flex-1 basis-52 text-sm">
+              {template.name} needs: {template.toolNames.map((name) => TOOL_LABELS[name]).join(", ")}.
+            </p>
+            {/* Stays once used, so keyboard focus isn't lost. */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-disabled={toolsTicked}
+              className="aria-disabled:opacity-50"
+              onClick={() => patch({ toolNames: [...new Set([...form.toolNames, ...template.toolNames])] })}
+            >
+              {toolsTicked ? "Ticked" : "Tick these"}
+            </Button>
+          </div>
+        )}
         <CheckList
           heading="Read the project"
           options={toolOptions(READ_TOOLS)}
