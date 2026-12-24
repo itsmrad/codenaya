@@ -85,6 +85,7 @@ it("holds back a line whose look depends on the rest of it", () => {
     ["Look:\n\n| a |\n| - |\n| 1", "Look:\n\n| a |\n| - |\n"],
     ["Look:\n\n| a |\n| - |\n| 1 |", "Look:\n\n| a |\n| - |\n| 1 |"],
     ["Look:\n\n| a | b |\n| - |", "Look:\n"],
+    ["Look:\n\n| a | b |\n| - | - |\n| 1 |", "Look:\n\n| a | b |\n| - | - |\n"],
     ["Then:\n~5 minutes to deploy.", "Then:\n~5 minutes to deploy."],
     ["Code:\n~~~ts", "Code:\n"],
     ["Code:\n``", "Code:\n"],

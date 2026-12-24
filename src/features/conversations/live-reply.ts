@@ -107,7 +107,8 @@ const BARE_MARK = /(?<![*_~`[])[*_~`[]+$/;
 const settledPart = (text: string) => {
   const lines = text.split("\n");
   // A whole row under a table's first two shows: the stored text has no final newline to tell it by.
-  const row = WHOLE_ROW.test(lines.at(-1)!) && lines.length > 2 && lines.slice(-3, -1).every((line) => TABLE_ROW.test(line));
+  const row = WHOLE_ROW.test(lines.at(-1)!) && lines.length > 2 && lines.slice(-3, -1).every((line) => TABLE_ROW.test(line))
+    && lines.at(-1)!.split("|").length >= lines.at(-2)!.split("|").length;
   if (!row && HALF_LINE.test(lines.at(-1)!)) lines[lines.length - 1] = "";
   // A table's first row reads as plain text until the row under it is there.
   const last = lines.length - 2;
