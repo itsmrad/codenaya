@@ -351,7 +351,7 @@ describe("Stop and Send now", () => {
   });
 });
 
-describe("a question asked beside the run (ADR 0023)", () => {
+describe("a question asked beside the run (ADR 0024)", () => {
   type Body = { messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] };
   const ask = (message: string, more: object = {}) => send(message, chatId, { delivery: "aside", ...more });
   /** The first request of a run that has tools. */

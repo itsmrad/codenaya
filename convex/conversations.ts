@@ -486,7 +486,7 @@ export const olderRequests = query({
 export const getActiveRun = query({
   args: {
     projectId: v.id("projects"),
-    /** An answer beside the run, for its own steps (ADR 0023). */
+    /** An answer beside the run, for its own steps (ADR 0024). */
     messageId: v.optional(v.id("messages")),
   },
   returns: v.union(

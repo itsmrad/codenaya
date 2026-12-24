@@ -22,7 +22,7 @@ import { MAX_QUEUED_PER_PROJECT, goingOn, waitingInProject } from "./waitingMess
  * Messages sent while a run is going, a person's or a bot's, or while the project
  * is being imported, wait here and start one after another (ADR 0020). `send` is the one place a person's run begins, so a
  * project never has two, and a waiting message starts at most once. A question
- * asked beside the run is answered at once, by a run that can't write (ADR 0023).
+ * asked beside the run is answered at once, by a run that can't write (ADR 0024).
  */
 
 /** Newest messages `readSteers` looks through for those added to its run. */
@@ -188,7 +188,7 @@ export const readSteers = mutation({
       });
       await ctx.db.delete("queuedMessages", _id);
     }
-    // From the newest back: only questions asked beside the run (ADR 0023) can lie between them.
+    // From the newest back: only questions asked beside the run (ADR 0024) can lie between them.
     const read = (await ctx.db
       .query("messages")
       .withIndex("by_conversation", (q) =>
@@ -221,7 +221,7 @@ export const send = mutation({
     queued: v.optional(v.object({ id: v.id("queuedMessages"), version: v.number(), asked: v.boolean() })),
     /** Goes into the work of this chat's run, if one is going. Otherwise it is sent as usual. */
     steer: v.optional(v.boolean()),
-    /** Asks beside this chat's run, if one is going: answered at once and read-only (ADR 0023). Otherwise it is sent as usual. */
+    /** Asks beside this chat's run, if one is going: answered at once and read-only (ADR 0024). Otherwise it is sent as usual. */
     aside: v.optional(v.boolean()),
     runModel: v.optional(runModelValidator),
   },

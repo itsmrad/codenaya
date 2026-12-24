@@ -58,7 +58,7 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
  * unfinished becomes a step, never content, so it stays out of the next prompt.
  * A bot's run ends with its reply (ADR 0017), and a stopped model call is charged (ADR 0011).
  * After a person's run that did not succeed, the messages waiting for it wait for the person (ADR 0020).
- * An answer beside a run ends alone: it is no run of the project, and nothing waits for it (ADR 0023).
+ * An answer beside a run ends alone: it is no run of the project, and nothing waits for it (ADR 0024).
  * An approval it still waited for expires, so nobody is asked about a run that is over. Its questions go,
  * because the run keeps the answers itself (`wait-for-answer.ts`).
  * The first ending stands: callers skip a reply that is no longer processing.

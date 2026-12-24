@@ -76,7 +76,7 @@ export async function sendMessage({ internalKey, userId, queued, ...input }: {
   queued?: QueuedClaim;
 }): Promise<NextResponse> {
   const { conversationId, message, model, images, elements, source, delivery } = input;
-  // What is asked beside a run only reads (ADR 0023), also when that run has just ended.
+  // What is asked beside a run only reads (ADR 0024), also when that run has just ended.
   const mode = delivery === "aside" ? PLAN_MODE : input.mode;
 
   if (detectCredential(message).detected) {

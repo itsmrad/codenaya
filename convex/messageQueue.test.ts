@@ -592,7 +592,7 @@ test("goes with its project", async () => {
   expect(await t.run((ctx) => ctx.db.query("queuedMessages").collect())).toEqual([]);
 });
 
-describe("asking beside the run (ADR 0023)", () => {
+describe("asking beside the run (ADR 0024)", () => {
   const ask = async (content = "Why?", more: SendArgs = {}) => {
     const sent = await send(content, { aside: true, mode: "plan", ...more });
     if (sent.state !== "started") throw new Error(sent.state);

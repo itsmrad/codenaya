@@ -14,6 +14,6 @@ export async function assertRunWriting(
   if (!message || message.projectId !== projectId || message.status !== "processing") {
     throw appError("CONFLICT", "This run has stopped writing");
   }
-  // It has no write tools either. Another run is writing these files (ADR 0023).
+  // It has no write tools either. Another run is writing these files (ADR 0024).
   if (message.aside) throw appError("FORBIDDEN", "This run only answers a question and can't change files");
 }

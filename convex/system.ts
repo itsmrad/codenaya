@@ -190,7 +190,7 @@ export const updateMessageContent = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     const botRun = await runOfMessage(ctx, message._id);
-    // Nothing waits for an answer beside a run (ADR 0023).
+    // Nothing waits for an answer beside a run (ADR 0024).
     const queueWaits = !message.aside;
     // The first ending stands: a late reply or failure must not replace it. A
     // repeated step still hears what waits.

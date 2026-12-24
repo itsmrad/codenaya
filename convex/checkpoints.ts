@@ -383,7 +383,7 @@ async function getOwnedCheckpoint(ctx: QueryCtx, checkpointId: Id<"checkpoints">
   return checkpoint;
 }
 
-/** The project's newest agent run in progress, if any. An answer beside it changes nothing, so it isn't one (ADR 0023). */
+/** The project's newest agent run in progress, if any. An answer beside it changes nothing, so it isn't one (ADR 0024). */
 export async function runningAgent(ctx: QueryCtx, projectId: Id<"projects">) {
   const processing = ctx.db
     .query("messages")

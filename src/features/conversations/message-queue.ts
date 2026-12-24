@@ -5,7 +5,7 @@ import { splitSlashSkills } from "../skills/parse-slash";
  * Convex and the client, so it stays free of path aliases.
  */
 
-/** What a message sent during a run does: start after it, go into its work, or be answered beside it (ADR 0023). */
+/** What a message sent during a run does: start after it, go into its work, or be answered beside it (ADR 0024). */
 export const DELIVERIES = ["after", "steer", "aside"] as const;
 export type Delivery = (typeof DELIVERIES)[number];
 

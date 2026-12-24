@@ -183,7 +183,7 @@ export const processMessage = inngest.createFunction(
     middleware: [InferenceGateMiddleware, ModelRelayMiddleware],
     // At most two agent runs per user at once; more wait in the queue (#242).
     // One per project already holds: a message sent during a run waits for its end (ADR 0020).
-    // Only a question asked beside it runs too (ADR 0023), and waits here while two others go.
+    // Only a question asked beside it runs too (ADR 0024), and waits here while two others go.
     concurrency: [{ key: "event.data.ownerId", limit: 2 }],
     cancelOn: [
       {
@@ -475,7 +475,7 @@ export const processMessage = inngest.createFunction(
     });
     // A run that started before there were older requests saved only the recent messages.
     const recentMessages = Array.isArray(memory) ? memory as unknown as typeof memory.recent : memory.recent;
-    // A question asked beside this chat's run (ADR 0023). It is in plan mode, so it has only that mode's tools.
+    // A question asked beside this chat's run (ADR 0024). It is in plan mode, so it has only that mode's tools.
     const aside = recentMessages.find((msg) => msg._id === messageId)?.aside === true;
 
     // Images and picked elements on the user message this run answers: the last one before it.

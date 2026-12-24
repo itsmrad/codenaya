@@ -1,4 +1,4 @@
-# 0023. A question asked during a run is answered beside it
+# 0024. A question asked during a run is answered beside it
 
 - Status: Accepted
 - Date: 2026-12-24

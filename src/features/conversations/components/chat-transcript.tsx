@@ -110,7 +110,7 @@ export const ChatTranscript = ({
     setDismissedProposalId(messageId);
   };
 
-  // Questions asked beside a run stand under its reply, which stays the latest one of the work (ADR 0023).
+  // Questions asked beside a run stand under its reply, which stays the latest one of the work (ADR 0024).
   const lastReplyId = messages?.findLast(({ role, aside }) => role === "assistant" && !aside)?._id;
 
   const allMessages = useMessages(conversationId);

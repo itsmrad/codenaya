@@ -40,7 +40,7 @@ If the user asks for something to be built or changed, reply with a short build 
 
 The user will review the plan and click "Build this plan" to have it built.`;
 
-/** In place of `PLAN_MODE_PROMPT` for a question asked beside a run (ADR 0023). It has the same tools. */
+/** In place of `PLAN_MODE_PROMPT` for a question asked beside a run (ADR 0024). It has the same tools. */
 export const ASIDE_PROMPT = `
 
 ## Answer beside the work

@@ -247,7 +247,7 @@ export const ConversationSidebar = ({
   };
 
   // A run counts as running until the server says it ended, however quiet it is.
-  // An answer beside it (ADR 0023) isn't the run: only Stop is for both, and stays while either goes.
+  // An answer beside it (ADR 0024) isn't the run: only Stop is for both, and stays while either goes.
   const processingMessage = conversationMessages?.findLast(
     (msg) => msg.status === "processing" && !msg.aside
   );

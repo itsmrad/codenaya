@@ -67,7 +67,7 @@ interface ChatComposerProps {
   onSubmit: (message: PromptInputMessage) => Promise<void>;
   /** A message is on its way, so another can't be sent yet. */
   sending: boolean;
-  /** A run is going: a submit waits for its end, goes into it, or is answered beside it, as `delivery` says (ADR 0020, 0023). */
+  /** A run is going: a submit waits for its end, goes into it, or is answered beside it, as `delivery` says (ADR 0020, 0024). */
   running: boolean;
   /** The project's files are still being imported: a submit waits for that. */
   importing: boolean;

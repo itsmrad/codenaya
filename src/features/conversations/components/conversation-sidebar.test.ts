@@ -38,9 +38,9 @@ const chat = vi.hoisted(() => {
     botChat: null as null | { _id: string; title: string; botId: string },
     renders: 0,
     task: "",
-    /** What the last reply was given. */
     /** The finished replies that were the latest one at some point. */
     latest: new Set<string>(),
+    /** What the last reply was given. */
     reply: null as { onRetry: () => Promise<boolean>; onSuggestion: (line: string) => void } | null,
     create: vi.fn(async () => "c1"),
     messagesReady: true,
@@ -1237,7 +1237,7 @@ describe("during a run", () => {
     expect(host.querySelector("[data-added=s1]")).toBeTruthy();
   });
 
-  describe("with a question asked beside it (ADR 0023)", () => {
+  describe("with a question asked beside it (ADR 0024)", () => {
     const question = { ...history[0], _id: "q", content: "Why?", aside: true };
     const answer = (status: string) => ({ ...history[1], _id: "answer", content: "", mode: "plan", aside: true, status });
     const stops = () => post.mock.calls.filter(([request]) => String(request.url).includes("/api/messages/cancel"));
