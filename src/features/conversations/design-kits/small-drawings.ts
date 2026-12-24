@@ -14,7 +14,7 @@ export const smallDrawings: DesignKit = {
   radius: "0.9375rem",
   rules: [
     "Page: top bar, no sidebar, max-w-[1360px] px-5 md:px-11; a wide column and a 340px one, gap-6.",
-    "The panel is rounded-[34px] bg-primary, about 400px high: label, h1 at clamp(42px,5vw,70px) font-extrabold leading-[0.95], one plain fact, one button in the inverse colours, the drawing at 340px on the right.",
+    "The panel is rounded-[34px] bg-primary, about 400px high: label, h1 at clamp(42px,5vw,70px) font-extrabold leading-[0.95], one plain fact, one button in the inverse colours, the drawing at 340px on the right. It opens with the next thing still to do, never with one that is done.",
     "Tiles are rounded-3xl bg-card with a drawing, no border or shadow. The check list has 28px boxes and 18px text.",
     "Drawings: seen from above or straight on, a 200 by 200 box, 3-5 flat colours, circles, ellipses and short paths, repeated around a centre with ring(). At least five different ones, one per kind of item, in one file.",
     "Vary: the panel's colour and side, tiles as a row, a grid or a week strip.",
@@ -49,7 +49,7 @@ export function NowPanel({ when, title, fact, action, drawing, onAction }: { whe
 // src/components/tile-row.tsx: pressing a tile puts it in the panel
 export function TileRow({ items, picked, onPick }: { items: { id: string; label: string; title: string; drawing: string }[]; picked: string; onPick: (id: string) => void }) {
   return (
-    <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <div className={cn("mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3", items.length > 6 ? "lg:grid-cols-4" : "lg:grid-cols-6")}>
       {items.map(({ id, label, title, drawing }) => (
         <button key={id} aria-pressed={picked === id} onClick={() => onPick(id)} className="group rounded-3xl bg-card px-3 pt-4 pb-5 text-center transition duration-200 hover:-translate-y-1 aria-pressed:ring-3 aria-pressed:ring-primary">
           <span className="text-[15px] font-semibold text-muted-foreground">{label}</span>

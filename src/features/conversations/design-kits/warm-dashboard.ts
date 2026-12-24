@@ -8,7 +8,7 @@ export const warmDashboard: DesignKit = {
   themes: [
     STYLE_THEMES.daybreak,
     { light: ["#F8F2EE", "#FFFFFF", "#241512", "#6B5751", "#A32A2A", "#FFFFFF"], dark: ["#1A1110", "#291C1A", "#FBEFEB", "#C2A8A1", "#FF8E80", "#2A0B07"], fields: ["#FFB59E", "#F2C14B", "#EAD9CF"] },
-    { light: ["#F5F2E9", "#FFFFFF", "#1B1A16", "#5F5B50", "#1B1A16", "#FFD34D"], dark: ["#131210", "#201E1A", "#F5F2E9", "#AEA899", "#FFD34D", "#1B1A16"], fields: ["#FFD34D", "#FF9470", "#E2DCCB"] },
+    { light: ["#F5F4F1", "#FFFFFF", "#151513", "#5E5C55", "#D63A17", "#FFFFFF"], dark: ["#0E0E0D", "#1A1A18", "#F5F4EF", "#A9A79E", "#FF7A55", "#1B0A04"], fields: ["#FFD23F", "#FF6A45", "#9ADCF2"] },
   ],
   fonts: { heading: ["Bricolage Grotesque", [400, 500, 600, 700]] },
   radius: "1.25rem",
@@ -48,14 +48,14 @@ export function Ring({ percent, title, note }: { percent: number; title: string;
 // src/components/people-list.tsx: most urgent first
 export function PeopleList({ title, people, onAct }: { title: string; people: { id: string; name: string; reason: string; action: string }[]; onAct: (id: string) => void }) {
   return (
-    <section className="rounded-[20px] bg-card p-6 lg:col-span-2">
+    <section className="@container rounded-[20px] bg-card p-6 lg:col-span-2">
       <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       <ul className="mt-2 divide-y divide-border">
         {people.map(({ id, name, reason, action }, index) => (
-          <li key={id} className="grid grid-cols-[44px_1fr] items-center gap-x-4 gap-y-3 py-4 sm:grid-cols-[44px_1fr_auto]">
+          <li key={id} className="grid grid-cols-[44px_1fr] items-center gap-x-4 gap-y-3 py-4 @md:grid-cols-[44px_1fr_auto]">
             <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-secondary text-sm font-semibold">{name.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span>
             <div className="min-w-0"><h3 className="font-semibold">{name}</h3><p className="text-[15px] text-muted-foreground">{reason}</p></div>
-            <Button variant={index === 0 ? "default" : "secondary"} className="h-11 w-28 rounded-xl max-sm:col-start-2" onClick={() => onAct(id)} aria-label={action + " " + name}>{action}</Button>
+            <Button variant={index === 0 ? "default" : "secondary"} className="h-11 w-28 rounded-xl @max-md:col-start-2" onClick={() => onAct(id)} aria-label={action + " " + name}>{action}</Button>
           </li>
         ))}
       </ul>

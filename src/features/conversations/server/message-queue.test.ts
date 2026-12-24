@@ -70,6 +70,8 @@ beforeEach(async () => {
   t = convexTest(schema, modules);
   await t.run(async (ctx) => {
     projectId = await ctx.db.insert("projects", { name: "App", ownerId: OWNER, updatedAt: 1 });
+    // A file of its own, so that no design kit's note joins the messages.
+    await ctx.db.insert("files", { projectId, name: "README.md", type: "file", updatedAt: 1 });
     chatId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
     otherChatId = await ctx.db.insert("conversations", { projectId, title: "Other", updatedAt: 1 });
   });
