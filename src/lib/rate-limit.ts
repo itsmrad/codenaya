@@ -407,6 +407,27 @@ export const FEEDBACK_RATE_LIMIT: RateLimitConfig = {
   windowMs: 10 * 60_000,
 };
 
+/** Commands of one Slack user. Each may start a run; the daily limit is in Convex. */
+export const SLACK_COMMAND_RATE_LIMIT: RateLimitConfig = {
+  scope: "slack-command",
+  limit: 10,
+  windowMs: 60_000,
+};
+
+/** Connect codes one Slack user may try. A code has 60 random bits and lives ten minutes. */
+export const SLACK_CONNECT_RATE_LIMIT: RateLimitConfig = {
+  scope: "slack-connect",
+  limit: 5,
+  windowMs: 10 * 60_000,
+};
+
+/** Creating a connect code writes a row. */
+export const SLACK_CODE_RATE_LIMIT: RateLimitConfig = {
+  scope: "slack-code",
+  limit: 10,
+  windowMs: 10 * 60_000,
+};
+
 /** Standard 429 response with a `Retry-After` header. */
 export function rateLimitedResponse(result: RateLimitResult): Response {
   return Response.json(

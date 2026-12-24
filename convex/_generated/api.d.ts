@@ -37,6 +37,7 @@ import type * as botRuns from "../botRuns.js";
 import type * as botSchedules from "../botSchedules.js";
 import type * as botViews from "../botViews.js";
 import type * as bots from "../bots.js";
+import type * as chatApps from "../chatApps.js";
 import type * as chatImages from "../chatImages.js";
 import type * as checkpointComparison from "../checkpointComparison.js";
 import type * as checkpoints from "../checkpoints.js";
@@ -120,6 +121,7 @@ declare const fullApi: ApiFromModules<{
   botSchedules: typeof botSchedules;
   botViews: typeof botViews;
   bots: typeof bots;
+  chatApps: typeof chatApps;
   chatImages: typeof chatImages;
   checkpointComparison: typeof checkpointComparison;
   checkpoints: typeof checkpoints;
