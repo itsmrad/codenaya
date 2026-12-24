@@ -122,6 +122,26 @@ describe("GitHub sync state (#343)", () => {
     expect(plan?.runs.map(({ messageId }) => messageId)).toEqual([first, second]);
   });
 
+  test("leaves out replaced runs, though a pull still sees that they wrote files", async () => {
+    const { t, alice } = setup();
+    const ids = await seedProject(t);
+    await link(t, ids.projectId, Date.now());
+    const checkpointId = await t.mutation(api.githubSync.createPullCheckpoint, {
+      internalKey: INTERNAL_KEY, projectId: ids.projectId, label: "Before pull",
+    });
+    const replaced = await addRun(t, ids, { prompt: "make it blue" });
+    await t.run((ctx) => ctx.db.patch("messages", replaced, { replacedAt: Date.now() }));
+
+    await expect(t.mutation(api.githubSync.applyPulledFiles, {
+      internalKey: INTERNAL_KEY, projectId: ids.projectId, checkpointId, entries: [],
+    })).rejects.toThrow("The project changed during the pull");
+
+    const kept = await addRun(t, ids, { prompt: "make it green" });
+    expect(await alice.query(api.githubSync.unpushedRuns, { projectId: ids.projectId })).toMatchObject({ count: 1 });
+    const plan = await t.query(api.system.getGithubPushPlan, { internalKey: INTERNAL_KEY, projectId: ids.projectId });
+    expect(plan?.runs.map(({ messageId }) => messageId)).toEqual([kept]);
+  });
+
   test("says when there are more runs than one push commits one by one", async () => {
     const { t, alice } = setup();
     const ids = await seedProject(t);
