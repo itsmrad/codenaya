@@ -1,0 +1,180 @@
+import { useQueries, useQuery } from "convex/react";
+import { Stack, useLocalSearchParams } from "expo-router";
+import { useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import type { Id } from "../../../../../convex/_generated/dataModel";
+import { useConnectionLost } from "@/components/connection-banner";
+import { Sheet, SheetRow } from "@/components/sheet";
+import { api } from "@/lib/api";
+import { timeAgo } from "@/lib/format";
+import { changeDetail, cutDiff, lineDiff } from "@/lib/run-changes";
+import { font, useColors } from "@/lib/theme";
+
+/** Files a run changed, then one file's diff. Read only: no revert. */
+export default function RunChanges() {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const lost = useConnectionLost();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const projectId = id as Id<"projects">;
+  const checkpoints = useQuery(api.checkpoints.list, { projectId });
+  const [checkpointId, setCheckpointId] = useState<Id<"checkpoints">>();
+  const [path, setPath] = useState<string>();
+  const [pickRun, setPickRun] = useState(false);
+  const currentId = checkpointId ?? checkpoints?.[0]?._id;
+  const current = checkpoints?.find((item) => item._id === currentId);
+
+  const changeQueries = useMemo(
+    () => (currentId ? { changes: { query: api.checkpoints.listChanges, args: { checkpointId: currentId } } } : {}),
+    [currentId],
+  );
+  const changesResult = useQueries(changeQueries).changes;
+  const diffQueries = useMemo(
+    () =>
+      currentId && path
+        ? { diff: { query: api.checkpoints.fileDiff, args: { checkpointId: currentId, path } } }
+        : {},
+    [currentId, path],
+  );
+  const diffResult = useQueries(diffQueries).diff;
+
+  const note = (text: string) => (
+    <Text style={[styles.note, { color: c.mutedForeground }]}>{text}</Text>
+  );
+
+  return (
+    <View style={[styles.flex, { backgroundColor: c.background }]}>
+      <Stack.Screen options={{ title: path ?? "What changed" }} />
+      {checkpoints === undefined ? (
+        lost ? note("Can't reach Codenaya. Reconnecting…") : <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
+      ) : checkpoints.length === 0 ? (
+        note("No runs yet.")
+      ) : path && currentId ? (
+        <DiffPane result={diffResult} lost={lost} />
+      ) : (
+        <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
+          <SheetRow
+            label={current?.label || "Latest run"}
+            detail={current ? `Before run · ${timeAgo(current._creationTime)}` : undefined}
+            onPress={() => setPickRun(true)}
+          />
+          {changesResult instanceof Error ? (
+            <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
+              Couldn't load changes.
+            </Text>
+          ) : changesResult === undefined ? (
+            lost ? note("Can't reach Codenaya. Reconnecting…") : <ActivityIndicator style={styles.pad} color={c.mutedForeground} />
+          ) : changesResult === null ? (
+            note("Too many files to diff.")
+          ) : changesResult.length === 0 ? (
+            note("This run changed no files.")
+          ) : (
+            changesResult.map((change) => (
+              <SheetRow
+                key={change.path}
+                label={change.path}
+                detail={changeDetail(change)}
+                onPress={() => setPath(change.path)}
+              />
+            ))
+          )}
+        </ScrollView>
+      )}
+      {path && (
+        <Pressable
+          onPress={() => setPath(undefined)}
+          accessibilityRole="button"
+          accessibilityLabel="Back to changed files"
+          style={[styles.back, { borderColor: c.border, paddingBottom: insets.bottom + 12 }]}
+        >
+          <Text style={[styles.backLabel, { color: c.foreground }]}>Back to files</Text>
+        </Pressable>
+      )}
+      <Sheet visible={pickRun} title="Runs" onClose={() => setPickRun(false)}>
+        {checkpoints?.map((checkpoint) => (
+          <SheetRow
+            key={checkpoint._id}
+            label={checkpoint.label || "Agent run"}
+            detail={`Before run · ${timeAgo(checkpoint._creationTime)}`}
+            selected={checkpoint._id === currentId}
+            onPress={() => {
+              setCheckpointId(checkpoint._id);
+              setPath(undefined);
+              setPickRun(false);
+            }}
+          />
+        ))}
+      </Sheet>
+    </View>
+  );
+}
+
+function DiffPane({
+  result,
+  lost,
+}: {
+  result: unknown;
+  lost: boolean;
+}) {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  if (result instanceof Error) {
+    return (
+      <Text accessibilityRole="alert" style={[styles.note, { color: c.mutedForeground }]}>
+        Couldn't load this diff.
+      </Text>
+    );
+  }
+  if (result === undefined) {
+    return lost ? (
+      <Text style={[styles.note, { color: c.mutedForeground }]}>Can't reach Codenaya. Reconnecting…</Text>
+    ) : (
+      <ActivityIndicator style={styles.flex} color={c.mutedForeground} />
+    );
+  }
+  if (result === null) {
+    return <Text style={[styles.note, { color: c.mutedForeground }]}>This file no longer differs from the checkpoint.</Text>;
+  }
+  const diff = result as { binary: boolean; tooLarge: boolean; before?: string; after?: string };
+  if (diff.binary) {
+    return <Text style={[styles.note, { color: c.mutedForeground }]}>Binary file changed. There is no text diff.</Text>;
+  }
+  if (diff.tooLarge || diff.before === undefined || diff.after === undefined) {
+    return <Text style={[styles.note, { color: c.mutedForeground }]}>This file is too large to diff.</Text>;
+  }
+  const { lines, cut } = cutDiff(lineDiff(diff.before, diff.after));
+  return (
+    <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 56 }}>
+      {lines.map((line, index) => (
+        <Text
+          key={index}
+          style={[
+            styles.line,
+            {
+              color: line.kind === "add" ? c.success : line.kind === "del" ? c.destructive : c.foreground,
+              backgroundColor: line.kind === "same" ? "transparent" : c.muted,
+            },
+          ]}
+        >
+          {line.kind === "add" ? "+ " : line.kind === "del" ? "− " : "  "}
+          {line.text}
+        </Text>
+      ))}
+      {cut && (
+        <Text style={[styles.cut, { color: c.mutedForeground }]}>This diff is cut. The rest is not shown.</Text>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  pad: { marginTop: 24 },
+  note: { fontSize: 14, fontFamily: font.regular, padding: 16, textAlign: "center" },
+  line: { fontFamily: font.mono, fontSize: 12, lineHeight: 18 },
+  cut: { fontSize: 13, fontFamily: font.regular, marginTop: 12 },
+  back: { borderTopWidth: 1, paddingTop: 12, alignItems: "center" },
+  backLabel: { fontSize: 15, fontFamily: font.medium },
+});

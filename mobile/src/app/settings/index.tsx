@@ -6,7 +6,8 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LabelStrip, TileRow, monoLabel } from "@/components/grid";
-import { ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
+import { Bot, ChevronRight, CreditCard, KeyRound, type LucideIcon, Plug, Sparkles, SunMoon, User } from "@/components/icons";
+import { showBotsEntry } from "@/lib/bots-view";
 import { UserAvatar, useDisplayName } from "@/components/user-avatar";
 import { api } from "@/lib/api";
 import { font, useColors } from "@/lib/theme";
@@ -45,6 +46,7 @@ export default function Settings() {
   // No credit account until the first metered run: that's the free plan.
   const credits = useQuery(api.credits.getMine);
   const plan = credits === undefined ? undefined : (credits?.plan ?? "free");
+  const botsPage = useQuery(api.botViews.pageState);
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
@@ -66,7 +68,10 @@ export default function Settings() {
       {SECTIONS.map((section) => (
         <View key={section.title} style={[styles.section, { backgroundColor: c.card, borderColor: c.border }]}>
           <LabelStrip label={section.title} />
-          {section.items.map(({ href, label, detail, icon }) => (
+          {(section.title === "Agent" && showBotsEntry(botsPage)
+            ? [...section.items, { href: "/settings/bots" as const, label: "Your bots", detail: "State, schedule and last run", icon: Bot }]
+            : section.items
+          ).map(({ href, label, detail, icon }) => (
             <TileRow
               key={label}
               icon={icon}
