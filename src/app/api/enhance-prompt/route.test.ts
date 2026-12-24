@@ -106,14 +106,6 @@ describe("POST /api/enhance-prompt", () => {
     expect(sent).toContain("todo app");
   });
 
-  it("keeps the files the text points at, also when the model drops one", async () => {
-    mocks.generateObject.mockResolvedValue({ object: { ...SPEC, features: ["Larger buttons in @src/Header.tsx"] } });
-
-    const { prompt } = await (await post({ prompt: 'larger buttons in @src/Header.tsx, like @"Hero one.tsx"' })).json();
-
-    expect(prompt.endsWith('\n\nFiles: @"Hero one.tsx"')).toBe(true);
-  });
-
   it("returns 500 JSON when generation fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.generateObject.mockRejectedValue(new Error("boom"));

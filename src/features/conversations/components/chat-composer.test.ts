@@ -148,3 +148,11 @@ it("still picks a skill with /", async () => {
   expect(textarea().value).toBe("/review ");
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it("keeps the files the text points at when Enhance drops one", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ prompt: "Larger buttons in @Header.tsx" }))));
+  await type('bigger buttons in @Header.tsx and @"Dockerfile"');
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Enhance prompt"]')!.click());
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+  expect(textarea().value).toBe('Larger buttons in @Header.tsx\n\nFiles: @"Dockerfile"');
+});
