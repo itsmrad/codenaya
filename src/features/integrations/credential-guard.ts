@@ -47,7 +47,7 @@ export const DSN_PASSWORD_PATTERN =
  * secret label. This catches custom MCP keys without flagging every long hash or
  * identifier in a coding prompt.
  */
-const LABELED_SECRET_PATTERN =
+export const LABELED_SECRET_PATTERN =
   /\b(?:api[ _-]?key|access[ _-]?token|secret(?:[ _-]?key)?|auth(?:orization)?[ _-]?token)\b\s*(?:=|:)\s*["']?(?!process\.env\b|import\.meta\.env\b|\$\{|\[?redacted\b|your[ _-]|example\b|placeholder\b|<)[A-Za-z0-9_./+=~-]{16,}/gi;
 
 const MCP_INTENT_PATTERN = /\b(?:mcp|model context protocol)\b/i;
