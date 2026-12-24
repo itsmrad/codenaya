@@ -579,7 +579,7 @@ describe("a run and its message", () => {
       [() => removeBot(t, botId), byOwner],
     ] as const) {
       const { runId, messageId } = await begin(t, botId);
-      expect(await stop(runId)).toEqual([{ runId, messageId }]);
+      expect(await stop(runId)).toEqual([{ runId, messageId, projectId }]);
       expect(await getRun(t, runId)).toMatchObject(how);
       expect(await getMessage(t, messageId)).toMatchObject({ status: "cancelled" });
     }

@@ -531,6 +531,14 @@ describe("processMessage swarm mode", () => {
     expect(forcedRequests(outcome.inferenceBodies)).toEqual([]);
   });
 
+  it("keeps an edit that points at a file with @ solo: the note about it is not judged", async () => {
+    const outcome = await swarm([{ data: text("Done.") }], [], undefined, "Change the title in @src/App.tsx to Hello");
+
+    expect(JSON.stringify(outcome.inferenceBodies[0])).toContain("The user pointed at these project files");
+    const steps = mutationArgs("system:upsertMessageSteps").flatMap(({ steps }) => steps as AgentStep[]);
+    expect(swarmSoloReason(steps)).toBe("a small edit");
+  });
+
   it("keeps a tiny follow-up to a completed reply solo", async () => {
     recentMessages = [
       { _id: "u0", role: "user", content: PIZZERIA },

@@ -78,6 +78,13 @@ export const BOT_TOOLS: ReadonlySet<string> = new Set([
   SAVE_NOTES_TOOL,
 ]);
 
+/** Those of them that only look at the project's files: all a trial gets. */
+export const READ_TOOLS: readonly string[] = ["listFiles", "readFiles", "searchFiles"];
+
+/** What a bot's whole reply is when it changed nothing and its owner needs to know nothing. */
+export const NOTHING_TO_REPORT = "Nothing to report.";
+export const saysNothingToReport = (reply: string) => /^nothing to report\.?$/i.test(reply.trim());
+
 const isCreditCap = (credits: number) => Number.isSafeInteger(credits) && credits > 0;
 
 /** Returns the first reason the bot is invalid, or null when it is valid. */
