@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/convex-client", async () => {
   const { withEnvPlatform, withEntitlement } = await import("@/features/ai-providers/server/active-platform.mock");
-  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog, undefined, mocks.reply), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement) } };
+  return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation, undefined, mocks.entitlement, mocks.reply) } };
 });
 
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
@@ -140,6 +140,30 @@ describe("access before each new inference", () => {
     expect(outcome.data).toMatchObject({ success: false });
     expect(outcome.inferenceBodies).toHaveLength(1);
     expect(reply()).toMatchObject({ content, outcome: "error" });
+  });
+});
+
+describe("what a call costs if the user stops it", () => {
+  type Started = { call?: { source: string; inputTokens: number; inputUsd: number } };
+  const started = () => mocks.reply.mock.calls.map(([args]) => args as Started);
+
+  it("is stored before each coding call, and closed by its usage but not by the title's", async () => {
+    state.title = DEFAULT_CONVERSATION_TITLE;
+    await drive({ modelId: "big" }, [withUsage(text("Title")), ...TURNS]);
+
+    // A replay asks again for an inference that is still running, so the title can show up more than once.
+    const calls = started().map(({ call }) => call);
+    expect(calls).toContain(undefined);
+    const coding = calls.filter((call) => call !== undefined);
+    expect(coding.length).toBeGreaterThan(0);
+    for (const call of coding) {
+      expect(call.source).toBe("platform");
+      expect(call.inputTokens).toBeGreaterThan(1_000);
+      expect(call.inputUsd).toBeCloseTo((call.inputTokens * 10) / 1e6, 10);
+    }
+    const ends = mutationArgs("credits:recordRunUsage").map(({ endsCall }) => endsCall);
+    expect(ends.filter((ended) => !ended)).toHaveLength(1);
+    expect(ends.at(-1)).toBe(true);
   });
 });
 

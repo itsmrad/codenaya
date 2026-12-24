@@ -1,9 +1,9 @@
 import type { Middleware } from "inngest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ requireRunAllowed: vi.fn(), query: vi.fn() }));
+const mocks = vi.hoisted(() => ({ requireRunAllowed: vi.fn(), startModelCall: vi.fn() }));
 
-vi.mock("@/lib/convex-client", () => ({ convex: { query: mocks.query } }));
+vi.mock("@/lib/convex-client", () => ({ convex: { mutation: mocks.startModelCall } }));
 vi.mock("./resolve-run-model", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./resolve-run-model")>()),
   requireRunAllowed: mocks.requireRunAllowed,
@@ -26,7 +26,7 @@ const start = (stepType: Middleware.StepType = "ai.infer", memoized = false) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.query.mockResolvedValue({ status: "processing" });
+  mocks.startModelCall.mockResolvedValue({ running: true });
   vi.useFakeTimers();
 });
 afterEach(() => vi.useRealTimers());
@@ -57,14 +57,20 @@ describe("inference gate", () => {
     const gate = createInferenceGate(RUN);
     await gate.run(start);
     await gate.run(() => start("ai.infer", true));
-    expect(mocks.query).toHaveBeenCalledOnce();
+    expect(mocks.startModelCall).toHaveBeenCalledOnce();
     expect(gate.replyEnded()).toBe(false);
 
-    mocks.query.mockResolvedValue({ status: "cancelled" });
+    mocks.startModelCall.mockResolvedValue({ running: false });
     await expect(gate.run(start)).rejects.toBeInstanceOf(InferenceRefusedError);
     expect(gate.replyEnded()).toBe(true);
     expect(gate.signal.aborted).toBe(true);
     expect(mocks.requireRunAllowed).toHaveBeenCalledOnce();
+  });
+
+  it("stores the price of the inference about to be made", async () => {
+    const call = { source: "platform" as const, inputTokens: 1, cacheReadTokens: 0, inputUsd: 0.1, outputUsdPerMTok: 1 };
+    await createInferenceGate({ ...RUN, agentTaskId: "t1" as never }).run(start, () => call);
+    expect(mocks.startModelCall).toHaveBeenCalledWith(expect.anything(), { internalKey: "ik", messageId: "m1", agentTaskId: "t1", call });
   });
 
   it("asks a run's own check last, so its yes is always followed by the inference", async () => {
@@ -82,7 +88,7 @@ describe("inference gate", () => {
 
   it("decides nothing when the reply can't be read", async () => {
     const gate = createInferenceGate(RUN);
-    mocks.query.mockRejectedValue(new Error("Convex down"));
+    mocks.startModelCall.mockRejectedValue(new Error("Convex down"));
     const failed = Promise.allSettled([gate.run(start)]);
     await vi.runAllTimersAsync();
     expect(await failed).toMatchObject([{ status: "rejected", reason: expect.any(AccessUnconfirmedError) }]);

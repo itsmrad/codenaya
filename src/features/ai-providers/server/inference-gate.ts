@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Middleware, NonRetriableError } from "inngest";
 
+import type { OpenModelCall } from "@/features/billing/credits";
 import { convex } from "@/lib/convex-client";
 
 import { api } from "../../../../convex/_generated/api";
@@ -69,20 +70,22 @@ export class InferenceGateMiddleware extends Middleware.BaseMiddleware {
 }
 
 /** One gate for all of a run's agents: a refusal also stops its summary, title and repairs. */
-export function createInferenceGate({ messageId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
+export function createInferenceGate({ messageId, agentTaskId, refusalOf, ...args }: Parameters<typeof requireRunAllowed>[0] & {
   /** The assistant message the run answers in; a swarm worker's is its parent's. */
   messageId: Id<"messages">;
+  /** The swarm worker's own task. */
+  agentTaskId?: Id<"agentTasks">;
   /** One more reason the run may have to end, asked right before every inference (a bot's run). */
   refusalOf?: () => Promise<string | null>;
 }) {
   const stop = new AbortController();
   let ended = false;
   let approval: { at: number; check: Promise<unknown> } | undefined;
-  const check = async () => {
+  const check = async (call?: OpenModelCall) => {
     if (!stop.signal.aborted) {
-      const reply = await confirmed(() =>
-        convex.query(api.system.getMessageById, { internalKey: args.internalKey, messageId }));
-      if (reply?.status !== "processing") {
+      const { running } = await confirmed(() =>
+        convex.mutation(api.credits.startModelCall, { internalKey: args.internalKey, messageId, agentTaskId, call }));
+      if (!running) {
         ended = true;
         stop.abort("The reply has already ended.");
       }
@@ -116,6 +119,8 @@ export function createInferenceGate({ messageId, refusalOf, ...args }: Parameter
     refusal: () => (stop.signal.aborted ? String(stop.signal.reason) : undefined),
     /** The reply ended without this run: nothing more may be written to it. */
     replyEnded: () => ended,
-    run: <T>(fn: () => Promise<T>) => activeCheck.run(check, fn),
+    /** `callOf` prices the inference about to be made, so a Stop during it can be charged. */
+    run: <T>(fn: () => Promise<T>, callOf?: () => OpenModelCall | undefined) =>
+      activeCheck.run(() => check(callOf?.()), fn),
   };
 }

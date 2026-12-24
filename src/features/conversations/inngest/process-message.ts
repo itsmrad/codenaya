@@ -1,4 +1,3 @@
-import { creditLimitsEnforced } from "@/features/billing/credits";
 import { createAgent, createNetwork, type Tool } from '@inngest/agent-kit';
 
 import { inngest } from "@/inngest/client";
@@ -59,9 +58,9 @@ import {
   runStartRefusal,
 } from '@/features/ai-providers/server/resolve-run-model';
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from '@/features/ai-providers/server/inference-gate';
-import { forceToolCall, withoutToolCalls, withPromptCache } from '@/features/ai-providers/server/agentkit-model';
+import { forceToolCall, withoutToolCalls, withPromptCache, withRequestSeen } from '@/features/ai-providers/server/agentkit-model';
 import type { ModelPricing } from '@/features/ai-providers/catalog';
-import { costUsd, creditsForCost, usageOfResponse } from '@/features/billing/credits';
+import { CHARS_PER_TOKEN, costUsd, creditLimitsEnforced, creditsForCost, estimateCall, usageOfResponse } from '@/features/billing/credits';
 import {
   type AgentStep,
   buildCheckLabel,
@@ -155,6 +154,9 @@ interface MessageEvent {
 
 /** The agent that runs the last step, with tools off. */
 const SUMMARY_AGENT_NAME = "codenaya-summary";
+
+/** The title's usage record: it runs alongside the coding agent, so it never ends that agent's call. */
+const TITLE_USAGE_ID = "record-usage-title";
 
 /**
  * The model's reasoning, which AgentKit drops when it parses the response.
@@ -390,6 +392,14 @@ export const processMessage = inngest.createFunction(
     // nothing, and one that failed is caught up by the next (or the final one).
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 };
     let usageRecords = 0;
+    // Input the prompt cache holds, 0 when the model has none: set once the coding model is known.
+    let cachedTokens = 0;
+    // The coding or repair request being made, never the title's.
+    let requestBody: unknown;
+    const seeRequest = (body: unknown) => { requestBody = body; };
+    /** For the gate: what a call costs if the user stops it. The user's own key has no price. */
+    const callAt = (pricing: ModelPricing | undefined) => () =>
+      pricing && { source: runModel.metering.source, ...estimateCall(requestBody, pricing, cachedTokens) };
     const sendUsage = (id: string) => {
       const totals = { ...usage };
       return step.run(id, async () => {
@@ -398,6 +408,7 @@ export const processMessage = inngest.createFunction(
             internalKey,
             messageId,
             source: runModel.metering.source,
+            endsCall: id !== TITLE_USAGE_ID,
             ...totals,
           });
         } catch (error) {
@@ -418,7 +429,8 @@ export const processMessage = inngest.createFunction(
       usage.cacheWriteTokens += tokens.cacheWriteTokens ?? 0;
       const cost = pricing ? costUsd(pricing, tokens) : 0;
       usage.costUsd += cost;
-      if (id !== "record-usage-title") {
+      if (id !== TITLE_USAGE_ID) {
+        if (cachedTokens > 0) cachedTokens = tokens.inputTokens;
         codingCostUsd += cost;
         codingTokens += tokensToward(tokens);
       }
@@ -874,7 +886,10 @@ export const processMessage = inngest.createFunction(
     // Re-validated at run start and by resolveRunModel: the event is the boundary this function
     // trusts, and anything holding the event key can send one.
     // The base prompt is the same for every run on the same framework, so runs share its cache.
-    const codingModel = withPromptCache(runModel.coding(0.3), basePrompt);
+    const uncachedModel = runModel.coding(0.3);
+    const cachedModel = withPromptCache(uncachedModel, basePrompt);
+    const codingModel = withRequestSeen(cachedModel, seeRequest);
+    if (cachedModel !== uncachedModel) cachedTokens = Math.floor(basePrompt.length / CHARS_PER_TOKEN);
 
     // Create the coding agent with file tools
     const agentOptions: Parameters<typeof createAgent>[0] = {
@@ -1105,7 +1120,7 @@ export const processMessage = inngest.createFunction(
             request,
             recordUsage: (raw) => {
               titleUsageRecorded = true;
-              return recordUsage(raw, runModel.metering.title, "record-usage-title");
+              return recordUsage(raw, runModel.metering.title, TITLE_USAGE_ID);
             },
             internalKey,
             conversationId,
@@ -1126,7 +1141,7 @@ export const processMessage = inngest.createFunction(
     try {
       result = await gate.run(() => network.run(
         starterNote ? `${request}\n\n${starterNote}` : request,
-      ));
+      ), callAt(runModel.metering.coding));
     } catch (error) {
       // Not an ending: Inngest retries from here, and onFailure closes the message if that runs out.
       if (error instanceof AccessUnconfirmedError) {
@@ -1172,7 +1187,7 @@ export const processMessage = inngest.createFunction(
     // that fails. When the utility model is the run's model, there is no fallback.
     const modelName = (model: typeof codingModel) => ((model.options ?? {}) as { model?: string }).model;
     const utility = repairNeeded ? runModel.title(0.3) : undefined;
-    const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? utility : undefined;
+    const cheapRepair = utility && modelName(utility) !== modelName(codingModel) ? withRequestSeen(utility, seeRequest) : undefined;
     const repair = repairNeeded && !outOfCredits()
       ? await gate.run(() => repairBuild({
           messageId,
@@ -1192,7 +1207,8 @@ export const processMessage = inngest.createFunction(
           recordSteps: async (build) => {
             await recordSteps("record-repair-steps", build, false);
           },
-        }))
+          // The cheap model's price, also when the run's model takes over: an estimate stays low.
+        }), callAt(cheapRepair ? runModel.metering.title : runModel.metering.coding))
       : null;
 
     await settleRun("record-usage-final");

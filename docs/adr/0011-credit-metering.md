@@ -38,7 +38,12 @@ Constraints:
   replayed step is a no-op, and a failed one is caught up by the next, or by the
   `record-usage-final` step at the end of a finished run. A cancelled or failed run
   is charged for what it used. A failure to record is logged and never
-  fails the run. The owner comes from the message's project, not from the caller.
+  fails the run. A call still running when the owner presses Stop (or sends a message that
+  replaces the reply) never reaches the run, so Convex charges an estimate: its input, plus
+  the reply text already written. The run stores that input's price right before each call
+  (`openModelCalls`), its usage record removes it, and `endRun` charges what is left in the
+  transaction that stops the reply. Usage that still arrives replaces the estimate. A failed
+  or lost call isn't charged, and nothing the provider writes after the Stop is. The owner comes from the message's project, not from the caller.
 - **Cost is the catalog price.** `costUsd(route pricing, tokens)` for the coding model and
   the utility (title) model. `RunModel.metering` carries `source` and both prices. The
   env's curated catalog has no prices: enforced agent routes reject these instead of
@@ -88,6 +93,9 @@ Constraints:
 ## Consequences
 
 - Admitted Free swarms may incur provider cost beyond the grant within their existing run bounds.
+- A stopped call's text is known only when it is streamed through Convex. Without that only its
+  input is charged, and we pay for the rest of the reply. Hidden reasoning and tool arguments are
+  never in the estimate.
 - Editor AI (autocomplete, quick edit, prompt enhance) stays unmetered, with a platform zero-balance gate and rate limits. Meter it if its spend matters.
 - Pro has no way to be bought yet: `plan` is always "free" until Polar (#105) sets it.
 - Revisit for top-ups and Pro rollover (#105), or if per-inference writes on the run path

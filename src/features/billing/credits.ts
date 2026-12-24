@@ -1,6 +1,6 @@
 import type { Infer } from "convex/values";
 
-import type { runSourceValidator } from "../../../convex/schema";
+import type { openModelCallValidator, runSourceValidator } from "../../../convex/schema";
 import type { ModelPricing } from "../ai-providers/catalog";
 import type { EntitlementView } from "./entitlement";
 import { CREDIT_VALUE_USD, type Plan } from "./plans";
@@ -16,6 +16,9 @@ export const CREDIT_MARKUP = 1.5;
 
 /** Who pays for a run. Only "platform" runs cost credits. */
 export type RunSource = Infer<typeof runSourceValidator>;
+
+/** A model call as stored while it runs. */
+export type OpenModelCall = Infer<typeof openModelCallValidator>;
 
 export interface TokenUsage {
   /** All input tokens, cache reads and writes included. */
@@ -90,6 +93,33 @@ export const costUsd = (pricing: ModelPricing, usage: TokenUsage) =>
   pricing.mode === "blended"
     ? ((pricedInputTokens(usage) + usage.outputTokens) * pricing.usdPerMTok) / 1e6
     : (pricedInputTokens(usage) * pricing.inputUsdPerMTok + usage.outputTokens * pricing.outputUsdPerMTok) / 1e6;
+
+/** Low for code and English, so an estimate stays under what the provider counts. */
+export const CHARS_PER_TOKEN = 4;
+
+/** Characters of text in a request body. Images sent inline are left out: they aren't priced by length. */
+const textLength = (value: unknown): number => {
+  if (typeof value === "string") return value.startsWith("data:") ? 0 : value.length;
+  if (Array.isArray(value)) return value.reduce<number>((sum, item) => sum + textLength(item), 0);
+  if (!record(value) || value.type === "base64") return 0;
+  return Object.values(value).reduce<number>((sum, item) => sum + textLength(item), 0);
+};
+
+/**
+ * What a model call will cost before its answer, for a call the owner stops
+ * (`openModelCalls`). `cachedTokens` of it, already in the prompt cache, count
+ * at the read price.
+ */
+export function estimateCall(body: unknown, pricing: ModelPricing, cachedTokens = 0) {
+  const inputTokens = Math.floor(textLength(body) / CHARS_PER_TOKEN);
+  const cacheReadTokens = Math.min(inputTokens, cachedTokens);
+  return {
+    inputTokens,
+    cacheReadTokens,
+    inputUsd: costUsd(pricing, { inputTokens, outputTokens: 0, cacheReadTokens }),
+    outputUsdPerMTok: pricing.mode === "blended" ? pricing.usdPerMTok : pricing.outputUsdPerMTok,
+  };
+}
 
 /** Credits for a run's total cost, rounded up so a paid run is never free. */
 export const creditsForCost = (usd: number) =>
