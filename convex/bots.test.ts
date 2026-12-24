@@ -207,6 +207,19 @@ describe("a bot's notes", () => {
     expect(await getBot(t, botId)).not.toHaveProperty("notes");
   });
 
+  test("a run from before the notes were cleared can't bring them back, and the next one can save", async () => {
+    const { t, alice, botId, save } = await running();
+    expect(await save("Seen a.ts")).toBeNull();
+    await alice.mutation(api.bots.clearNotes, { botId });
+    expect(await save("Seen a.ts")).toMatch(/owner cleared the notes/);
+    expect(await getBot(t, botId)).not.toHaveProperty("notes");
+
+    // The same run, now from after the clearing.
+    await t.run((ctx) => ctx.db.patch("bots", botId, { notesClearedAt: 1 }));
+    expect(await save("Seen b.ts")).toBeNull();
+    expect(await getBot(t, botId)).toMatchObject({ notes: "Seen b.ts" });
+  });
+
   test("a save that is too long keeps what was there, and an empty one deletes it", async () => {
     const { t, botId, save } = await running();
     const full = "x".repeat(BOT_NOTES_MAX_LENGTH);

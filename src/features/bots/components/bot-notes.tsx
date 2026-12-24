@@ -22,7 +22,11 @@ export const BotNotes = ({ bot }: { bot: BotView }) => {
   const [open, setOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!bot.notes && !bot.toolNames.includes(SAVE_NOTES_TOOL)) return null;
+  if (!bot.notes && !bot.toolNames.includes(SAVE_NOTES_TOOL)) {
+    // Or the dialog would open by itself when the button comes back.
+    if (open) setOpen(false);
+    return null;
+  }
 
   const clear = async () => {
     if (clearing) return;
@@ -55,7 +59,7 @@ export const BotNotes = ({ bot }: { bot: BotView }) => {
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">Notes of {bot.name}</DialogTitle>
           <DialogDescription>
-            The bot writes these for its next run, so they can be wrong. A run in progress can still save new ones.
+            The bot writes these for its next run, so they can be wrong. If you clear them, a run in progress can&apos;t save any.
           </DialogDescription>
         </DialogHeader>
         {bot.notes ? (

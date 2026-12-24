@@ -164,14 +164,14 @@ export const update = mutation({
   },
 });
 
-/** Forgets what the bot noted. A run in progress can still save new notes. */
+/** Forgets what the bot noted. A run in progress was given the old notes, so `saveNotes` refuses it from here on. */
 export const clearNotes = mutation({
   args: { botId: v.id("bots") },
   returns: v.null(),
   handler: async (ctx, { botId }) => {
     const identity = await verifyAuth(ctx);
     const { bot } = await getOwnedBot(ctx, botId, identity.subject);
-    await ctx.db.patch("bots", bot._id, { notes: undefined });
+    await ctx.db.patch("bots", bot._id, { notes: undefined, notesClearedAt: Date.now() });
     return null;
   },
 });
@@ -191,6 +191,9 @@ export const saveNotes = mutation({
     if (!bot || run.status !== "running") return "This run was stopped.";
     // The owner may have unticked it since the run started.
     if (!bot.toolNames.includes(SAVE_NOTES_TOOL)) return "This bot may no longer keep notes.";
+    if (bot.notesClearedAt !== undefined && run._creationTime <= bot.notesClearedAt) {
+      return "The owner cleared the notes during this run, so it can't save any. The next run can.";
+    }
     const notes = args.notes.trim();
     if (notes.length > BOT_NOTES_MAX_LENGTH) {
       return `The notes are ${notes.length} characters and can be at most ${BOT_NOTES_MAX_LENGTH}. Nothing was saved: shorten them and call again.`;
