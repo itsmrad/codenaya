@@ -44,6 +44,10 @@ export function createRunPress(botId: string, newId: () => string = () => crypto
   };
 }
 
+/** Gives the bot a web address, or the one it has a new secret. Resolves with the secret, which no later call returns. */
+export const makeHookSecret = async (botId: string, kind: "bearer" | "signature") =>
+  (await ky.put(`/api/bots/${botId}/hook`, { json: { kind }, timeout: TIMEOUT }).json<{ secret: string }>()).secret;
+
 export const stopBotRun = (runId: string) =>
   ky.post("/api/bots/stop", { json: { scope: "run", runId }, timeout: TIMEOUT });
 
