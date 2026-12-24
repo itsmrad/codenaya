@@ -12,6 +12,9 @@ export const providerName = (providerId: string) => getProvider(providerId)?.dis
 export const needsYouQuestion = (row: Pick<WaitingApproval, "providerId" | "toolName">) =>
   `${providerName(row.providerId)} wants to run ${row.toolName}`;
 
+/** "14:05", in the phone's own time format: when the agent stops waiting. */
+export const formatDeadline = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
 /** Still waiting: the web withdraws a lapsed one on the client's clock. */
 export const waitingNeedsYou = (rows: WaitingApproval[], now: number) =>
   rows.filter((row) => row.expiresAt > now).sort((a, b) => a.expiresAt - b.expiresAt);

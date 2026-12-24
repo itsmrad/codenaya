@@ -1,5 +1,7 @@
 // Web app code the phone reuses as is. Metro reaches it through `watchFolders`
 // in metro.config.js.
+import { type AgentStep, FILE_WRITE_TOOLS } from "../../../src/features/conversations/agent-steps";
+
 export {
   type AgentStep,
   BUILD_VERIFIED,
@@ -48,6 +50,7 @@ export {
   hasRootPackageJson,
 } from "../../../src/features/sandbox-preview/utils/file-tree";
 export { type BootPhase, isBootPhase } from "../../../src/features/sandbox-preview/utils/boot-phase";
+export { SANDBOX_GONE } from "../../../src/features/sandbox-preview/utils/sandbox-error";
 export { BOOT_OUT_OF_TIME, afterBootStream } from "../../../src/features/sandbox-preview/utils/boot-stream-end";
 export { PLATFORM_UNAVAILABLE_MESSAGE } from "../../../src/features/billing/credits";
 export { formatCredits } from "../../../src/features/billing/plans";
@@ -60,3 +63,11 @@ export const formatDuration = (ms: number) => {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${seconds % 60}s`;
 };
+
+/** How many files finished steps wrote, renamed or deleted: same as the web's run-rows.ts. */
+export const changedCount = (steps: AgentStep[]) =>
+  new Set(
+    steps
+      .filter((step) => step.status === "done" && FILE_WRITE_TOOLS.has(step.tool ?? ""))
+      .flatMap((step) => (step.tool === "renameFile" ? (step.targets ?? []).slice(0, 1) : (step.targets ?? []))),
+  ).size;

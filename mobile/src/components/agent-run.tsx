@@ -26,7 +26,7 @@ import {
 import { useConnectionLost } from "@/components/connection-banner";
 import { monoLabel } from "@/components/grid";
 import { fadeUp, staggerDelay } from "@/lib/motion";
-import { type AgentStep, BUILD_VERIFIED, closeOpenSteps, formatDuration, unfinishedLabel, unfinishedStep } from "@/lib/shared";
+import { type AgentStep, BUILD_VERIFIED, changedCount, closeOpenSteps, formatDuration, unfinishedLabel, unfinishedStep } from "@/lib/shared";
 import { type Colors, font, useColors } from "@/lib/theme";
 
 // ponytail: labels and row merging are ported from the web's agent-run.tsx
@@ -37,8 +37,6 @@ interface ToolMeta {
   icon: LucideIcon;
   running: string;
   done: string;
-  /** Changes project files (counted in "N files changed"). */
-  writes?: boolean;
   /** Consecutive finished calls collapse into one row. */
   mergeable?: boolean;
 }
@@ -46,12 +44,14 @@ interface ToolMeta {
 const TOOL_META: Record<string, ToolMeta> = {
   readFiles: { icon: FileSearch, running: "Reading", done: "Read", mergeable: true },
   listFiles: { icon: FolderOpen, running: "Listing files", done: "Listed files", mergeable: true },
-  createFiles: { icon: FilePlus2, running: "Creating", done: "Created", writes: true },
+  writeFiles: { icon: FilePlus2, running: "Writing", done: "Wrote" },
+  createFiles: { icon: FilePlus2, running: "Creating", done: "Created" },
   createFolder: { icon: FolderPlus, running: "Creating folder", done: "Created folder" },
   scaffoldViteApp: { icon: FolderPlus, running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
-  updateFile: { icon: FilePen, running: "Editing", done: "Edited", writes: true },
-  renameFile: { icon: FileSymlink, running: "Renaming", done: "Renamed", writes: true },
-  deleteFiles: { icon: FileX2, running: "Deleting", done: "Deleted", writes: true },
+  updateFile: { icon: FilePen, running: "Editing", done: "Edited" },
+  editFile: { icon: FilePen, running: "Editing", done: "Edited" },
+  renameFile: { icon: FileSymlink, running: "Renaming", done: "Renamed" },
+  deleteFiles: { icon: FileX2, running: "Deleting", done: "Deleted" },
   scrapeUrls: { icon: Globe, running: "Fetching", done: "Fetched" },
   // Removed tool, kept so older runs still render; their steps record the key only.
   setEnvVar: { icon: KeyRound, running: "Setting env", done: "Set env" },
@@ -192,7 +192,7 @@ function Chevron({ open, c, style }: { open: boolean; c: Colors; style?: object 
 }
 
 /** Tools whose targets are project files: the row shows the path. */
-const FILE_TOOLS = new Set(["readFiles", "createFiles", "updateFile", "renameFile", "deleteFiles"]);
+const FILE_TOOLS = new Set(["readFiles", "writeFiles", "createFiles", "updateFile", "editFile", "renameFile", "deleteFiles"]);
 
 // Tailwind's purple, blue, amber, sky, yellow, teal and indigo 500s: they
 // read on both themes, beside the theme's own green, orange and red.
@@ -208,8 +208,8 @@ const TINTS: Record<string, string> = {
 
 /** The icon's tint by what the step did: added green, edited orange, removed red, the rest their own colour. */
 const toolTint = (tool = "", c: Colors) =>
-  ["createFiles", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
-  : tool === "updateFile" || tool === "renameFile" ? c.brandText
+  ["writeFiles", "createFiles", "createFolder", "scaffoldViteApp"].includes(tool) ? c.success
+  : ["updateFile", "editFile", "renameFile"].includes(tool) ? c.brandText
   : tool === "deleteFiles" ? c.destructive
   : (TINTS[tool] ?? (tool.includes("__") ? "#6366f1" : c.mutedForeground));
 
@@ -350,12 +350,7 @@ export function AgentRun({
   }
   const toolSteps = steps.filter((step) => step.kind === "tool");
   const errors = toolSteps.filter((step) => step.status === "error" && unfinishedStep(step) !== "stopped").length;
-  const changed = new Set(
-    toolSteps
-      .filter((step) => toolMeta(step.tool).writes && step.status === "done")
-      .map((step) => step.targets?.[0])
-      .filter(Boolean),
-  ).size;
+  const changed = changedCount(toolSteps);
   const verified = toolSteps.some((step) => step.tool === "checkBuild" && step.text === BUILD_VERIFIED);
 
   // While it runs, one line says what it is doing, e.g. "Editing habit-card.tsx…".
