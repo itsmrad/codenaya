@@ -41,19 +41,22 @@ const READ_TOOLS: ReadonlySet<string> = new Set(["listFiles", "readFiles", "sear
 /** The tools the build repair after a run uses (`repairTools`). */
 export const REPAIR_TOOLS = ["readFiles", "writeFiles", "editFile", "deleteFiles"] as const;
 
+/** The owner's picks. Checked again here: a stored name may have left BOT_TOOLS since. */
+const pickedTools = ({ toolNames }: BotRunPolicy) => toolNames.filter((name) => BOT_TOOLS.has(name));
+
+/** Whether the run may change files. A bot that can only read needs no checkpoint. */
+export const mayWriteFiles = (policy: Policy) =>
+  !policy || pickedTools(policy).some((name) => !READ_TOOLS.has(name));
+
 /**
  * The built-in tools this bot gets: the owner's picks, the build check once it
  * may edit files, and the hand-off once it has a bot to hand work to.
  */
-const builtInTools = ({ toolNames, handoffBots }: BotRunPolicy) => {
-  // Checked again here: a stored name may have left BOT_TOOLS since.
-  const picked = toolNames.filter((name) => BOT_TOOLS.has(name));
-  return [
-    ...picked,
-    ...(picked.some((name) => !READ_TOOLS.has(name)) ? ["checkBuild"] : []),
-    ...(handoffBots ? [HAND_OFF_TOOL] : []),
-  ];
-};
+const builtInTools = (policy: BotRunPolicy) => [
+  ...pickedTools(policy),
+  ...(mayWriteFiles(policy) ? ["checkBuild"] : []),
+  ...(policy.handoffBots ? [HAND_OFF_TOOL] : []),
+];
 
 /**
  * Deny by default: of `tools`, a bot keeps the built-in ones it was given,

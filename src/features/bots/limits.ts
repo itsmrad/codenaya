@@ -5,6 +5,7 @@
  * only: the mobile typecheck compiles convex/, where "@/" is another folder.
  */
 import { BOT_MARKS } from "../../components/glyph/glyphs";
+import { detectCredential } from "../integrations/credential-guard";
 
 /** Bot runs that may start below the first one in a chain: depths 0, 1 and 2. */
 export const MAX_BOT_DEPTH = 2;
@@ -96,6 +97,10 @@ export function validateBot(bot: {
   }
   if (bot.instructions.length < 1 || bot.instructions.length > BOT_INSTRUCTIONS_MAX_LENGTH) {
     return `Bot instructions must be 1-${BOT_INSTRUCTIONS_MAX_LENGTH.toLocaleString("en-US")} characters`;
+  }
+  // As in the chat: both go to the model.
+  if (detectCredential(`${bot.name}\n${bot.instructions}`).detected) {
+    return "A bot can't hold credentials. Remove the secret and add the connection through Integrations instead";
   }
   if (bot.toolNames.some((name) => !BOT_TOOLS.has(name))) {
     return "Bots can only use the tools that read, search and edit project files or keep notes";

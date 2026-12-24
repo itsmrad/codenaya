@@ -34,6 +34,7 @@ import { createAgent } from "@inngest/agent-kit";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
+import { NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
 import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
@@ -94,6 +95,14 @@ beforeEach(() => {
 });
 
 describe("swarmWorker", () => {
+  it("stops after two replies in a row with nothing in them, and says so", async () => {
+    const empty = { choices: [{ message: { role: "assistant", content: null }, finish_reason: "length" }] };
+    const outcome = await run([{ data: toolCall("listFiles") }, { data: empty }]);
+
+    expect(outcome.inferenceBodies).toHaveLength(3);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${NO_ANSWER_MESSAGE}` });
+  });
+
   it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
     const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
 
@@ -465,9 +474,8 @@ describe("swarmWorker", () => {
     expect(mutationArgs("credits:recordRunUsage")[0].costUsd).toBeCloseTo(0.6, 10);
   });
 
-  it.each([
-    { left: 0, final: false }, { left: 3, final: false }, { left: 4, final: false }, { left: 2, final: true },
-  ])("stops at a $left-credit balance and preserves a final answer: $final", async ({ left, final }) => {
+  /** An enforced balance of `left` credits, on a model at $10/MTok. */
+  const creditsLeft = (left: number) => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
     const now = Date.now();
     mocks.account.mockReturnValue({ plan: "free", periodStartsAt: Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1),
@@ -482,6 +490,12 @@ describe("swarmWorker", () => {
       }],
       defaultModelId: "anthropic/claude-haiku-5.5", utilityModelId: "anthropic/claude-haiku-5.5",
     });
+  };
+
+  it.each([
+    { left: 0, final: false }, { left: 3, final: false }, { left: 4, final: false }, { left: 2, final: true },
+  ])("stops at a $left-credit balance and preserves a final answer: $final", async ({ left, final }) => {
+    creditsLeft(left);
     const outcome = await run([
       ...(left > 0 ? [{ data: withUsage(final ? text("The real final answer.") : toolCall("listFiles")) }] : []), // 3 credits
       ...(left > 3 ? [{ data: withUsage(toolCall("listFiles")) }] : []),
@@ -496,6 +510,20 @@ describe("swarmWorker", () => {
     const limitStep = createHash("sha1").update("get-worker-credit-limit").digest("hex");
     expect(outcome.stepState[limitStep]).toMatchObject({ data: left });
     expect(mocks.selfCheckWorker.mock.calls[0][0].signal.aborted).toBe(true);
+  });
+
+  it("ends a repair at the run's credit limit, well under the cost cap", async () => {
+    creditsLeft(10);
+    mocks.selfCheckWorker.mockImplementation(async ({ onResponse, signal }) => {
+      expect(signal.aborted).toBe(false);
+      await onResponse(JSON.stringify({ usage: { prompt_tokens: 5_000, completion_tokens: 5_000 } }));
+      expect(signal.aborted).toBe(true);
+      return { selfCheck: "skipped (cost budget)", filesChanged: [] };
+    });
+    const outcome = await run([{ data: withUsage(text("Built the page.")) }]);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringContaining("ran out of credits") });
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ agentTaskId: "t1", inputTokens: 6_000, outputTokens: 6_000 });
+    expect(mutationArgs("credits:recordRunUsage").at(-1)?.costUsd).toBeCloseTo(0.12, 10);
   });
 
   it("ends quietly when its task row is gone", async () => {

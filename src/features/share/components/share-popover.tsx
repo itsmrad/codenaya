@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { useProject } from "@/features/projects/hooks/use-projects";
@@ -17,6 +18,7 @@ import type { SecurityGateState } from "@/features/security/hooks/use-security-g
 
 import type { AcceptedFindings, ShareFinding } from "../share-findings";
 import { sharePath } from "../utils";
+import { PublishSiteRow } from "./publish-site";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -209,6 +211,8 @@ export const SharePopover = ({ projectId, trigger, className }: { projectId: Id<
             </Button>
           </div>
         )}
+        <Separator />
+        <PublishSiteRow projectId={projectId} />
       </PopoverContent>
     </Popover>
   );

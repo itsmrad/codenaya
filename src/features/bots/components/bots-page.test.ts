@@ -68,7 +68,9 @@ vi.mock("./bot-picks", async (original) => ({
   ProjectPicks: () => null,
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => router,
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
@@ -134,6 +136,20 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+test("a run's chat opens in its project", async () => {
+  const { useChatStore } = await import("@/features/conversations/store/use-chat-store");
+  harness.pages.set(undefined, {
+    runs: [{ ...run("r1", "Tidy"), status: "completed", conversationId: "c9" }, { ...run("r2", "Unstarted"), status: "failed" }],
+    olderThan: null,
+  });
+  await draw();
+  await press("Open the chat of Tidy");
+  expect(useChatStore.getState().selectedConversations.p1).toBe("c9");
+  expect(router.push).toHaveBeenCalledWith("/projects/p1");
+  // It never got one.
+  expect(() => button("Open the chat of Unstarted")).toThrow();
 });
 
 test("without a page there is no menu link either", async () => {

@@ -7,3 +7,21 @@ test("index names fit Convex's identifier limit", () => {
   expect(names.length).toBeGreaterThan(0);
   expect(names.filter(name => name.length > 64)).toEqual([]);
 });
+
+// A field missing from `isStorageReferenced` (projectCascade.ts) loses its blobs to the daily cleanup.
+// Add its lookup there, and a case to `pruneUnusedUploads` in maintenance.test.ts, before listing it here.
+test("every field that holds a storage id is known to the upload cleanup", () => {
+  const holders = Object.entries(schema.tables).flatMap(([table, { validator }]) =>
+    Object.entries("fields" in validator ? validator.fields : { "*": validator })
+      .filter(([, field]) => JSON.stringify(field).includes('"_storage"'))
+      .map(([field]) => `${table}.${field}`));
+  expect(holders.sort()).toEqual([
+    "chatImages.storageId",
+    "checkpointFiles.storageId",
+    "feedbackReports.pictureId",
+    "files.storageId",
+    "messages.images", // Each id also has a `chatImages` row (`assertOwnedImages`).
+    "queuedMessages.images", // The same.
+    "showcaseProjects.previewImageId",
+  ]);
+});
