@@ -181,3 +181,16 @@ test("a question beside the lead's run starts nothing", async () => {
   await t.run((ctx) => ctx.db.patch("messages", messageId, { aside: true }));
   expect(await start("Page")).toHaveProperty("refused");
 });
+
+test("running the lead's request again holds back the chats it started that still wait", async () => {
+  const requestId = await t.run((ctx) => ctx.db.insert("messages", { conversationId: leadId, projectId, role: "user", content: "Start" }));
+  const replyId = await reply(leadId);
+  await t.run((ctx) => ctx.db.patch("messages", messageId, { status: "completed" }));
+  await start("Page", "Build it", replyId);
+  await t.run((ctx) => ctx.db.patch("messages", replyId, { status: "completed" }));
+  await t.mutation(api.messageQueue.send, {
+    internalKey, ownerId: ALICE, conversationId: leadId, content: "Start", runModel: { modelId: "m", label: "M" },
+    replace: { messageId: requestId, checkpointId: null, lastSeenId: replyId },
+  });
+  expect((await overview())?.chats).toMatchObject([{ title: "Page", state: "paused" }]);
+});
