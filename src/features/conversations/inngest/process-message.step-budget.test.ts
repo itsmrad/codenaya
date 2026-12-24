@@ -220,6 +220,11 @@ describe("processMessage step budget", () => {
     expect(requests).toHaveLength(MAX_AGENT_STEPS);
     expect(requests.at(-2)?.messages.at(-1)).toEqual({ role: "user", content: BUILD_CHECK_NUDGE });
 
+    // The answer the gate sent back stays in the run block; the last one is the reply.
+    expect(recordedSteps().filter((step) => step.id.startsWith("words-"))).toMatchObject([
+      { id: `words-final-${MAX_AGENT_STEPS - 3}`, text: "**What was built:** a cleanup." },
+    ]);
+
     const last = requests.at(-1);
     expect(last?.tool_choice).toBe("none");
     expect(last?.messages.at(-1)).toEqual({ role: "user", content: STEP_BUDGET_NOTE });
