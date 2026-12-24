@@ -8,7 +8,7 @@ import { closeOpenTasks } from "./agentTasks";
 import { endBotRun, runOfMessage } from "./botRunEnd";
 import { answerChatApp } from "./chatApps";
 import { endGoalRound } from "./chatGoals";
-import { settleOpenCalls } from "./credits";
+import { countLeadCredits, settleOpenCalls } from "./credits";
 import { QUEUE_PAUSES, pauseQueue, releaseSteers } from "./messageQueue";
 import { mergeMessageSteps, readLiveText, readRun } from "./messageSteps";
 import { scheduleAlert } from "./pushSubscriptions";
@@ -93,6 +93,7 @@ export async function endRun(
   if (botRun) await endBotRun(ctx, botRun, outcome);
   // Before the live text goes: it says how much a stopped call had written.
   await settleOpenCalls(ctx, message._id, outcome === "cancelled");
+  await countLeadCredits(ctx, message);
   // After the charge, which counts toward the goal's limit. A goal that goes on fixes its own build, so nothing waits for the person.
   const goalGoesOn = await endGoalRound(ctx, message, {
     outcome, stuck: Boolean(fields.stuck), stoppedByLimit, runLimit: fields.ending === "run_limit", round: goalRound,
@@ -130,9 +131,9 @@ export async function endRun(
   // A cancelled run's open rows stay as they are: the board shows them Cancelled, not Error.
   if (outcome !== "cancelled") await closeOpenTasks(ctx, message._id);
   await answerChatApp(ctx, message, outcome);
-  // Not for a cancelled run, whose owner knows it ended, a bot's run that found nothing, an answer while
-  // the run goes on, or a goal's round that another follows.
-  if (outcome !== "cancelled" && !quiet && !message.aside && !goalGoesOn) {
+  // Not for a cancelled run, whose owner knows it ended, a bot's run that found nothing unless a pipeline waits
+  // for its owner, an answer while the run goes on, or a goal's round that another follows.
+  if (outcome !== "cancelled" && (!quiet || botRun?.pipelineRunId) && !message.aside && !goalGoesOn) {
     await scheduleAlert(ctx, message.projectId, outcome === "ok" || buildUnchecked ? "finished" : "failed");
   }
 }

@@ -250,11 +250,13 @@ export const send = mutation({
   ),
   handler: async (ctx, { internalKey, ownerId, queued, steer, aside, goal: limits, replace, runModel, ...message }) => {
     validateInternalKey(internalKey);
-    const { conversationId, content, images, elements, mode, model, source } = message;
+    const { conversationId, content, images, elements, model, source } = message;
     const conversation = await ctx.db.get("conversations", conversationId);
     if (!conversation) throw appError("NOT_FOUND", "Conversation not found");
     const { projectId } = conversation;
     const project = await getOwnedProject(ctx, projectId, ownerId);
+    // A lead chat only plans and starts other chats.
+    const mode = conversation.lead ? "plan" as const : message.mode;
     if (images?.length) await assertOwnedImages(ctx, images, { projectId, ownerId });
 
     const row = queued && (await ctx.db.get("queuedMessages", queued.id));
@@ -333,6 +335,7 @@ export const send = mutation({
       // Read-only whatever the caller says: two runs never write the same files.
       ...(beside ? { aside: true, mode: "plan" } as const : {}),
       ...(goalId ? { goalId } : {}),
+      ...(row?.leadId ? { leadId: row.leadId } : {}),
     });
     if (!beside) await recordRunStarted(ctx, projectId);
     await ctx.db.patch("conversations", conversationId, { updatedAt: Date.now(), archivedAt: undefined });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { contextText, documentContext } from "./attached-documents";
 import {
   MAX_FILE_SUGGESTIONS,
   fileMention,
@@ -11,6 +12,11 @@ import {
 } from "./file-mentions";
 
 describe("parseFileMentions", () => {
+  it("reads the user's words after an attached Markdown file, not the file", () => {
+    const file = "Text\n```\nsee @src/Old.tsx";
+    expect(parseFileMentions(`${contextText(documentContext("a.md", file))}\n\nFix @src/App.tsx`)).toEqual(["src/App.tsx"]);
+  });
+
   it.each([
     ["@src/App.tsx is broken", ["src/App.tsx"]],
     ["fix @src/App.tsx.", ["src/App.tsx"]],

@@ -23,6 +23,7 @@ import {
   LayoutTemplateIcon,
   ListTodoIcon,
   ListXIcon,
+  NetworkIcon,
   Loader2Icon,
   type LucideIcon,
   MoonIcon,
@@ -71,6 +72,7 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "show-preview": EyeIcon,
   "toggle-chat": PanelLeftIcon,
   "new-conversation": PlusIcon,
+  "new-lead-chat": NetworkIcon,
   "start-from-task": ListTodoIcon,
   "past-conversations": HistoryIcon,
   "version-history": ClockArrowUpIcon,
@@ -86,6 +88,7 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
 /** Actions that act on the chat, so a hidden chat panel is shown first. */
 const CHAT_COMMANDS = new Set<ProjectCommandId>([
   "new-conversation",
+  "new-lead-chat",
   "start-from-task",
   "past-conversations",
   "version-history",

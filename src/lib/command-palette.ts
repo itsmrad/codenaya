@@ -14,6 +14,7 @@ export const PROJECT_COMMANDS = [
   { id: "show-preview", label: "Show preview" },
   { id: "toggle-chat", label: "Toggle chat panel" },
   { id: "new-conversation", label: "New conversation" },
+  { id: "new-lead-chat", label: "New lead chat" },
   { id: "start-from-task", label: "Start from a task" },
   { id: "past-conversations", label: "Past conversations" },
   { id: "version-history", label: "Version history" },

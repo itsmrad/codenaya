@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 import { CopyIcon } from "lucide-react";
@@ -18,9 +19,11 @@ import type { SecurityGateState } from "@/features/security/hooks/use-security-g
 
 import type { AcceptedFindings, ShareFinding } from "../share-findings";
 import { sharePath } from "../utils";
-import { PublishSiteRow } from "./publish-site";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+
+// Loads when the popover opens, for the first load budget.
+const PublishSiteRow = dynamic(() => import("./publish-site").then((mod) => mod.PublishSiteRow), { ssr: false });
 
 /**
  * What the scan dialog says for a refused save. `savedVersion`: the scan read the snapshot, not the current files.

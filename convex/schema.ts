@@ -443,6 +443,23 @@ export const botHandoffValidator = v.object({
   runId: v.optional(v.id("botRuns")),
   // Why it started nothing, for the owner to read.
   reason: v.optional(v.string()),
+  // Set when the owner decided it in a pipeline, not the bot.
+  approvedAt: v.optional(v.number()),
+  // Then also: the same stage again, not the next one, and what the owner wrote.
+  sentBack: v.optional(v.literal(true)),
+  note: v.optional(v.string()),
+});
+
+/** One stage of a pipeline: a bot of the project and what it should do there. */
+export const pipelineStageValidator = v.object({ botId: v.id("bots"), instruction: v.string() });
+
+/** What a pipeline's owner wants from one run of a stage. All of it is their own words. */
+export const stageTaskValidator = v.object({
+  instruction: v.string(),
+  // Written when they approved the stage before it, or sent this one back.
+  note: v.optional(v.string()),
+  // This stage ran already, and they want it done again.
+  sentBack: v.optional(v.literal(true)),
 });
 
 /** How the last publish of a project to its owner's host went. */
@@ -760,7 +777,13 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     // The agent reads only messages created from here on. Absent: the whole chat.
     contextStartsAt: v.optional(v.number()),
+    // A lead chat: its owner's limits, and what of them is used. The credits are those of the runs it started (`leadId`).
+    lead: v.optional(v.object({ maxChats: v.number(), started: v.number(), maxCredits: v.number(), creditsUsed: v.number() })),
+    // The lead chat that started this one, and the reply it did so in.
+    startedBy: v.optional(v.id("conversations")),
+    startedByReply: v.optional(v.id("messages")),
   })
+    .index("by_startedBy", ["startedBy"])
     .index("by_project", ["projectId"])
     .index("by_projectId_and_botId", ["projectId", "botId"])
     .index("by_projectId_and_botId_and_archivedAt", ["projectId", "botId", "archivedAt"])
@@ -814,6 +837,8 @@ export default defineSchema({
     firstBuild: v.optional(v.boolean()),
     // Assistant messages only: this run is a round of that goal.
     goalId: v.optional(v.id("chatGoals")),
+    // Assistant messages only: a lead chat started this run, which counts toward that chat's credit limit.
+    leadId: v.optional(v.id("conversations")),
     // Assistant messages only: why the run ended early or badly.
     ending: v.optional(messageEndingValidator),
     // Set when a later request took this message's place. Hidden from the chat and the agent.
@@ -852,6 +877,8 @@ export default defineSchema({
     steer: v.optional(v.id("messages")),
     // The next round of that goal. A project has at most one, after everything else.
     goalId: v.optional(v.id("chatGoals")),
+    // The lead chat whose task it is. Its run gets it.
+    leadId: v.optional(v.id("conversations")),
   })
     .index("by_conversationId_and_position", ["conversationId", "position"])
     .index("by_projectId_and_paused_and_position", ["projectId", "paused", "position"]),
@@ -1049,6 +1076,34 @@ export default defineSchema({
     .index("by_ownerId", ["ownerId"])
     .index("by_schedule_nextRunAt", ["schedule.nextRunAt"]),
 
+  /** Bots of a project that work one after the other, with the owner's approval between them (ADR 0017). */
+  botPipelines: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    name: v.string(),
+    // In order; `MIN_PIPELINE_STAGES` to `MAX_PIPELINE_STAGES`.
+    stages: v.array(pipelineStageValidator),
+    enabled: v.boolean(),
+    updatedAt: v.number(),
+  }).index("by_projectId", ["projectId"]),
+
+  /** One start of a pipeline. Where it stands follows from its last run (`botPipelines.stateOf`). */
+  botPipelineRuns: defineTable({
+    pipelineId: v.id("botPipelines"),
+    projectId: v.id("projects"),
+    ownerId: v.string(),
+    // As they were at the start.
+    stages: v.array(pipelineStageValidator.extend({ name: v.string() })),
+    // In order, at most `MAX_RUNS_PER_PIPELINE`: a stage that was sent back has more than one.
+    runs: v.array(v.object({ stage: v.number(), runId: v.id("botRuns") })),
+    // One per click on Start.
+    requestId: v.string(),
+    // When the owner ended it instead of approving the next stage.
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_pipelineId", ["pipelineId"])
+    .index("by_projectId", ["projectId"]),
+
   /**
    * One row per admitted bot run: the limits are counted here and a run is
    * stopped here. The run itself is an ordinary assistant message. Rows outlive
@@ -1095,6 +1150,9 @@ export default defineSchema({
     filesState: v.optional(v.string()),
     // It changed nothing and said there was nothing to report.
     nothingToReport: v.optional(v.literal(true)),
+    // A stage of that pipeline run, and what its owner wants from it.
+    pipelineRunId: v.optional(v.id("botPipelineRuns")),
+    stageTask: v.optional(stageTaskValidator),
   })
     .index("by_botId_and_startedAt", ["botId", "startedAt"])
     .index("by_botId_and_dedupeKey", ["botId", "dedupeKey"])

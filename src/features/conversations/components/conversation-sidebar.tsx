@@ -81,10 +81,6 @@ import { ChatEmptyState } from "./chat-empty-state";
 import { chatStarters } from "../chat-starters";
 import { type CancelSource, cancelRun, ESC_CONFIRM_MS, escapeToStop, pressToStop, stopAndUndoRun } from "../run-cancel";
 import { type Checkpoint, undoAction, useRestoreCheckpoint, useCheckpoints } from "../hooks/use-checkpoints";
-import {
-  CheckpointHistoryDialog,
-  RestoreCheckpointDialog,
-} from "./checkpoint-dialogs";
 import { useUploadChatImages } from "../hooks/use-chat-images";
 import { type Rerun, RERUN_REFUSALS, rerunOf } from "../rerun";
 import { CONTINUE_MESSAGE } from "../run-progress";
@@ -100,7 +96,18 @@ const GithubIssuesDialog = dynamic(
   () => import("@/features/projects/components/github-issues-dialog").then((mod) => mod.GithubIssuesDialog),
   { ssr: false },
 );
+const CheckpointHistoryDialog = dynamic(
+  () => import("./checkpoint-dialogs").then((mod) => mod.CheckpointHistoryDialog),
+  { ssr: false },
+);
+const RestoreCheckpointDialog = dynamic(
+  () => import("./checkpoint-dialogs").then((mod) => mod.RestoreCheckpointDialog),
+  { ssr: false },
+);
 const RerunDialog = dynamic(() => import("./rerun-dialog").then((mod) => mod.RerunDialog), { ssr: false });
+const LeadChatDialog = dynamic(() => import("./lead-chat").then((mod) => mod.LeadChatDialog), { ssr: false });
+const LeadChatList = dynamic(() => import("./lead-chat").then((mod) => mod.LeadChatList), { ssr: false });
+const LeadLink = dynamic(() => import("./lead-chat").then((mod) => mod.LeadLink), { ssr: false });
 const GoalDialog = dynamic(() => import("./goal-dialog").then((mod) => mod.GoalDialog), { ssr: false });
 
 // One "Press Esc again" hint at a time.
@@ -132,8 +139,6 @@ export const ConversationSidebar = ({
   const chooseMode = useChatStore((state) => state.chooseMode);
   const setMode = (mode: ComposerMode) => chooseMode(projectId, mode);
   const swarmEnabled = useSwarmEnabled();
-  // Swarm switched off mid-draft falls back to Build.
-  const mode = chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
   // A key still loading (or gone) is left to the server to check.
   const modelKeys = useAiProviderKeys();
   const platform = usePlatformModelsOrCatalog();
@@ -155,12 +160,16 @@ export const ConversationSidebar = ({
     showingPendingNew,
     handleCreateConversation,
   } = useOpenChat(projectId);
+  const isLead = Boolean(activeConversation?.lead);
+  // Swarm switched off mid-draft falls back to Build. A lead chat only plans.
+  const mode = isLead ? "plan" : chosenMode === "swarm" && !swarmEnabled ? "build" : chosenMode;
   const [
     pastConversationsOpen,
     setPastConversationsOpen
   ] = useState(false);
 
   const [tasksOpen, setTasksOpen] = useState(false);
+  const [leadOpen, setLeadOpen] = useState(false);
   const [checkpointHistoryOpen, setCheckpointHistoryOpen] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
   const checkpoints = useCheckpoints(projectId);
@@ -395,6 +404,7 @@ export const ConversationSidebar = ({
     "new-conversation": () => {
       if (!creating.current) void handleCreateConversation();
     },
+    "new-lead-chat": () => setLeadOpen(true),
     "start-from-task": () => setTasksOpen(true),
     "past-conversations": () => setPastConversationsOpen(true),
     "version-history": () => setCheckpointHistoryOpen(true),
@@ -735,6 +745,7 @@ export const ConversationSidebar = ({
         checkpoint={restoreTarget}
         onOpenChange={(open) => !open && setRestoreTarget(null)}
       />
+      <LeadChatDialog projectId={projectId} open={leadOpen} onOpenChange={setLeadOpen} onCreated={(id) => selectConversation(projectId, id)} />
       <GoalDialog open={goalOpen} onOpenChange={setGoalOpen} ownKey={Boolean(agentModel.keyId)} onStart={startGoal} />
       <RerunDialog
         rerun={rerun}
@@ -801,6 +812,12 @@ export const ConversationSidebar = ({
             </Button>
           </div>
         </div>
+        {activeConversationId && isLead && (
+          <LeadChatList conversationId={activeConversationId} onSelect={(id) => selectConversation(projectId, id)} />
+        )}
+        {activeConversation?.startedBy && (
+          <LeadLink leadId={activeConversation.startedBy} onSelect={(id) => selectConversation(projectId, id)} />
+        )}
         <ChatTranscript
           projectId={projectId}
           conversationId={activeConversationId}
@@ -816,6 +833,7 @@ export const ConversationSidebar = ({
                 starters={starters}
                 onSelect={(prompt) => void handleSubmit({ text: prompt, files: [] })}
                 onStartFromTask={files?.length ? () => setTasksOpen(true) : undefined}
+                onNewLead={files?.length && !isLead ? () => setLeadOpen(true) : undefined}
               >
                 {idOfPath.has(BRAND_FILE) && (
                   <MakeItMineCard
@@ -842,7 +860,8 @@ export const ConversationSidebar = ({
                   else toast.error(RERUN_REFUSALS.tooFar.error);
                 }
           }
-          onBuildPlan={async (build) => {
+          // A lead chat builds nothing: it starts chats that do.
+          onBuildPlan={isLead ? undefined : async (build) => {
             setMode("build");
             return (await sendMessage(build)) === "sent";
           }}
@@ -863,13 +882,13 @@ export const ConversationSidebar = ({
           onDeliveryChange={setDelivery}
           waitingForMessages={waitingForMessages}
           mode={mode}
-          onModeChange={setMode}
+          onModeChange={isLead ? undefined : setMode}
           swarmEnabled={swarmEnabled}
           model={agentModel}
           onModelChange={setAgentModel}
           acceptsImages={acceptsImages}
           visionSwitch={visionSwitch}
-          onSetGoal={isProcessing || waitingForMessages || goal?.status === "active" ? undefined : () => setGoalOpen(true)}
+          onSetGoal={isLead || isProcessing || waitingForMessages || goal?.status === "active" ? undefined : () => setGoalOpen(true)}
           notices={
             <ChatNotices
               projectId={projectId}
