@@ -9,6 +9,12 @@ export const HEADING_ID = "bots-heading";
 /** Where focus goes when what had it, or would get it back, is gone. */
 export const focusHeading = () => document.getElementById(HEADING_ID)?.focus();
 
+/** After something in `place` was removed on purpose: the heading, unless the user has since gone elsewhere. */
+export const focusHeadingFrom = (place: Element | null) => {
+  const active = document.activeElement;
+  if (!active || active === document.body || place?.contains(active)) focusHeading();
+};
+
 /** The bot's face; a missing or unknown name gets the first one. */
 export const markOf = (mark: string | undefined): GlyphName =>
   BOT_MARKS.find((name) => name === mark) ?? BOT_MARKS[0];

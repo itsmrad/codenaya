@@ -104,7 +104,7 @@ export const runs = query({
   returns: v.object({
     runs: v.array(
       schema.tables.botRuns.validator
-        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt")
+        .pick("botName", "projectId", "status", "stoppedBy", "error", "startedAt", "endedAt", "trigger", "handoff")
         .extend({
           _id: v.id("botRuns"),
           _creationTime: v.number(),
@@ -112,6 +112,8 @@ export const runs = query({
           projectName: v.union(v.null(), v.string()),
           /** Absent once the bot is deleted. */
           mark: v.optional(v.string()),
+          /** The name of the bot that handed this run its work. */
+          sentBy: v.optional(v.string()),
         }),
     ),
     olderThan: v.union(v.null(), v.number()),
@@ -150,14 +152,20 @@ export const runs = query({
     }
 
     return {
-      runs: page.map((run) => {
-        const { _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt } = run;
-        return {
-          _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt,
-          projectName: projects.get(projectId) ?? null,
-          mark: marks.get(run.botId),
-        };
-      }),
+      runs: await Promise.all(
+        page.map(async (run) => {
+          const { _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger } = run;
+          // Admission only chains runs of one owner and project.
+          const sender = run.parentRunId && (await ctx.db.get("botRuns", run.parentRunId));
+          return {
+            _id, _creationTime, botName, projectId, status, stoppedBy, error, startedAt, endedAt, trigger,
+            handoff: run.handoff,
+            sentBy: sender?.botName,
+            projectName: projects.get(projectId) ?? null,
+            mark: marks.get(run.botId),
+          };
+        }),
+      ),
       olderThan: rows.length > RUNS_PAGE_SIZE ? page[page.length - 1]._creationTime : null,
     };
   },

@@ -11,7 +11,8 @@ async function failure(error: unknown) {
   const body = await error.response
     .json<{ error?: string; code?: string }>()
     .catch(() => ({ error: undefined, code: undefined }));
-  return { error: body.error ?? FALLBACK, code: body.code };
+  // A crashed or timed-out route can answer with an object here, which a row can't render.
+  return { error: typeof body.error === "string" ? body.error : FALLBACK, code: body.code };
 }
 
 export const requestError = async (error: unknown) => (await failure(error)).error;
@@ -45,6 +46,10 @@ export function createRunPress(botId: string, newId: () => string = () => crypto
 
 export const stopBotRun = (runId: string) =>
   ky.post("/api/bots/stop", { json: { scope: "run", runId }, timeout: TIMEOUT });
+
+/** Also ends a hand-off that waits after its run completed. */
+export const stopBotChain = (runId: string) =>
+  ky.post("/api/bots/stop", { json: { scope: "chain", runId }, timeout: TIMEOUT });
 
 export const stopAllBotRuns = () => ky.post("/api/bots/stop", { json: { scope: "all" }, timeout: TIMEOUT });
 

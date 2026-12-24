@@ -64,6 +64,11 @@ test("a retry answered with a run that had already ended says so", async () => {
   expect(sentIds()).toEqual(["id1", "id1", "id2"]);
 });
 
+test("an error that isn't text is not shown as one", async () => {
+  post.mockReturnValueOnce(refusal({ error: { code: "504" } } as never, 504));
+  expect(await press()()).toBe("Something went wrong. Please try again.");
+});
+
 test("stops go to the stop route", async () => {
   await stopBotRun("run1");
   await stopAllBotRuns();

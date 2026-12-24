@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/user-menu";
 
-import { MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { MAX_OWN_KEY_TOKENS_PER_RUN, MISSES_TO_STOP_SCHEDULE } from "../limits";
+import { BOT_REFUSALS, HANDOFF_ENDS } from "../refusals";
 import { Bots, BotsView } from "./bots-view";
 import type { BotView } from "./bot-row";
 
@@ -18,8 +20,12 @@ const harness = vi.hoisted(() => ({
   /** Run pages by their `before`; a missing one is still loading. */
   pages: new Map<number | undefined, unknown>(),
   keys: [] as unknown[],
-  press: vi.fn(async (): Promise<string | null> => null),
+  press: vi.fn<(endedRunId?: string) => Promise<string | null>>(async () => null),
+  create: vi.fn<(args: unknown) => Promise<string>>(async () => "new-bot"),
+  update: vi.fn<(args: unknown) => Promise<null>>(async () => null),
+  setSchedule: vi.fn<(args: unknown) => Promise<null>>(async () => null),
   stop: vi.fn(async () => {}),
+  stopChain: vi.fn(async () => {}),
   stopAll: vi.fn(async () => {}),
   remove: vi.fn(async () => {}),
 }));
@@ -30,25 +36,34 @@ vi.mock("../hooks/use-bots", () => ({
   useBots: () => ({ projects, bots: harness.bots, truncated: false }),
   useBotRuns: (before?: number) => harness.pages.get(before),
   useRunningBotCount: () => harness.running,
-  useCreateBot: () => vi.fn(),
-  useUpdateBot: () => vi.fn(),
+  useCreateBot: () => harness.create,
+  useUpdateBot: () => harness.update,
+  useSetBotSchedule: () => harness.setSchedule,
 }));
 vi.mock("../requests", () => ({
   createRunPress: () => harness.press,
   stopBotRun: harness.stop,
+  stopBotChain: harness.stopChain,
   stopAllBotRuns: harness.stopAll,
   deleteBot: harness.remove,
   requestError: async () => "",
 }));
-const platform = { models: [{ id: "auto", name: "Auto" }], defaultModelId: "auto", lockedModelIds: [], promoModelIds: [] };
+const platform = vi.hoisted(() => ({
+  current: undefined as undefined | { models: { id: string; name: string }[]; defaultModelId: string; lockedModelIds: string[] },
+}));
+const catalog = { models: [{ id: "auto", name: "Auto" }], defaultModelId: "auto", lockedModelIds: ["locked"], promoModelIds: [] };
 vi.mock("@/features/ai-providers/hooks/use-ai-providers", () => ({
   useAiPreferences: () => undefined,
   useAiProviderKeys: () => harness.keys,
-  usePlatformModels: () => platform,
-  usePlatformModelsOrCatalog: () => platform,
+  usePlatformModels: () => platform.current,
+  usePlatformModelsOrCatalog: () => platform.current ?? catalog,
 }));
 vi.mock("@/features/conversations/components/agent-model-select", () => ({ AgentModelSelect: () => null }));
-vi.mock("./bot-picks", () => ({ CheckList: () => null, ProjectPicks: () => null }));
+// The hand-off picks are real; the others need their own queries.
+vi.mock("./bot-picks", async (original) => ({
+  ...(await original<typeof import("./bot-picks")>()),
+  ProjectPicks: () => null,
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -97,13 +112,16 @@ const press = async (name: string) => {
   });
   await settle();
 };
+/** The dialog's confirm button has the same name as its trigger. */
+const confirmStopAll = () => [...document.querySelectorAll('[role="alertdialog"] button')].at(-1) as HTMLButtonElement;
 const text = () => document.body.textContent ?? "";
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   Object.assign(harness, { enabled: true, bots: [bot()], running: 0, keys: [] });
+  platform.current = catalog;
   harness.pages = new Map([[undefined, { runs: [], olderThan: null }]]);
-  harness.press.mockClear();
+  vi.clearAllMocks();
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -141,6 +159,7 @@ test("on the owner's own key the limit is told in tokens, not credits", async ()
 
   await press("Edit Tidy");
   expect(text()).toContain(`With your own key, a run stops at about ${tokens} tokens.`);
+  expect(text()).toContain("how many runs a day it gets, 20 at most");
 });
 
 test("on credits the row says its numbers are limits", async () => {
@@ -155,10 +174,86 @@ test.each([
   harness.bots = [bot({ model: model as BotView["model"] })];
   await draw();
   await press("Edit Tidy");
-  const group = [...document.querySelectorAll("fieldset")].find(
-    (element) => element.querySelector("legend")?.textContent === "Model",
-  );
+  const group = modelGroup();
   expect(group?.textContent).toContain(name);
+  // Told to a screen reader on the group, since the picker itself has no value to read.
+  expect(document.getElementById(group?.getAttribute("aria-describedby") ?? "")?.textContent).toContain(name);
+});
+
+const modelGroup = () =>
+  [...document.querySelectorAll("fieldset")].find((element) => element.querySelector("legend")?.textContent === "Model");
+
+test.each([
+  ["a locked model, which the picker explains", { modelId: "locked" }, {}],
+  ["Auto, even when the list leaves it out", { modelId: "auto" }, { platform: { ...catalog, models: [{ id: "other", name: "Other" }], defaultModelId: "other" } }],
+  ["a list still loading", { modelId: "old-model" }, { platform: undefined }],
+  ["keys still loading", { keyId: "k1", modelId: "m1" }, { keys: undefined }],
+])("no model is called gone for %s", async (_name, model, state: { platform?: typeof catalog; keys?: unknown }) => {
+  if ("platform" in state) platform.current = state.platform;
+  if ("keys" in state) harness.keys = state.keys as unknown[];
+  harness.bots = [bot({ model: model as BotView["model"] })];
+  await draw();
+  await press("Edit Tidy");
+  expect(modelGroup()?.textContent).not.toContain("Unavailable model");
+  expect(modelGroup()?.getAttribute("aria-describedby")).toBeNull();
+});
+
+test("a running last run is not passed to the press as an ended one", async () => {
+  harness.bots = [bot({ lastRun: { runId: "r9", status: "running", at: 1 } as BotView["lastRun"] })];
+  await draw();
+  await press("Run Tidy");
+  expect(harness.press).toHaveBeenCalledWith(undefined);
+});
+
+test("cancelling a delete or Stop all hands focus back to its button", async () => {
+  harness.running = 1;
+  await draw();
+  await press("Delete Tidy");
+  await press("Cancel");
+  expect(document.activeElement).toBe(button("Delete Tidy"));
+  await press("Stop all");
+  await press("Keep running");
+  expect(document.activeElement).toBe(button("Stop all"));
+});
+
+test("a failed delete or Stop all leaves focus where the action is", async () => {
+  harness.running = 1;
+  harness.remove.mockRejectedValueOnce(new Error("no"));
+  harness.stopAll.mockRejectedValueOnce(new Error("no"));
+  await draw();
+  await press("Delete Tidy");
+  await press("Delete bot");
+  expect(document.activeElement).toBe(button("Delete Tidy"));
+  await press("Stop all");
+  await act(async () => confirmStopAll().click());
+  await settle();
+  expect(document.activeElement).toBe(button("Stop all"));
+});
+
+test("a dialog whose bot or runs vanish leaves focus on the heading", async () => {
+  await draw();
+  await press("Delete Tidy");
+  harness.bots = [];
+  await draw();
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector("h1"));
+
+  harness.running = 1;
+  await draw();
+  await press("Stop all");
+  harness.running = 0;
+  await draw();
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector("h1"));
+});
+
+test("discarding the edits hands focus back to what opened the editor", async () => {
+  await draw();
+  await press("Edit Tidy");
+  await act(async () => document.getElementById("bot-enabled")?.click());
+  await press("Cancel");
+  await press("Discard");
+  expect(document.activeElement).toBe(button("Edit Tidy"));
 });
 
 test("closing the editor hands focus back to what opened it", async () => {
@@ -195,13 +290,22 @@ test("after deleting, focus goes to the heading", async () => {
   expect(document.activeElement).toBe(document.querySelector("h1"));
 });
 
+test("an answer that comes after the dialog closed moves focus too", async () => {
+  let answer = () => {};
+  harness.remove.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+  await draw();
+  await press("Delete Tidy");
+  await press("Delete bot");
+  expect(document.activeElement).toBe(button("Delete Tidy"));
+  await act(async () => answer());
+  expect(document.activeElement).toBe(document.querySelector("h1"));
+});
+
 test("after Stop all, focus goes to the heading", async () => {
   harness.running = 2;
   await draw();
   await press("Stop all");
-  // The dialog's confirm button has the same name as its trigger.
-  const confirm = [...document.querySelectorAll('[role="alertdialog"] button')].at(-1) as HTMLButtonElement;
-  await act(async () => confirm.click());
+  await act(async () => confirmStopAll().click());
   await settle();
   expect(harness.stopAll).toHaveBeenCalled();
   expect(document.activeElement).toBe(document.querySelector("h1"));
@@ -255,4 +359,344 @@ test("a run ended by a limit is told neutrally", async () => {
   ]);
   await draw();
   expect(text()).toContain("Reached a limit");
+});
+
+/** Types into a field the way React hears it. */
+const type = (id: string, value: string) =>
+  act(async () => {
+    const input = document.getElementById(id) as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const flipSchedule = () => act(async () => document.getElementById("bot-schedule")?.click());
+/** 03:30 UTC is 09:00 in Kolkata: a time told on the wrong clock shows. */
+const at = Date.UTC(2026, 11, 25, 3, 30);
+const schedule = { every: "day", time: "09:00", timeZone: "Asia/Kolkata", misses: 0, nextRunAt: at };
+const scheduled = (changes: object = {}, fields: Partial<BotView> = {}) =>
+  bot({ schedule: { ...schedule, ...changes } as BotView["schedule"], ...fields });
+
+test("a row shows the next start on the schedule's own clock", async () => {
+  harness.bots = [scheduled()];
+  await draw();
+  expect(text()).toMatch(/Next start: Fri,? 25 Dec,? 09:00 \(Asia\/Kolkata\)/);
+});
+
+test("a bot that is off shows that nothing starts, not a next start", async () => {
+  harness.bots = [scheduled({}, { enabled: false })];
+  await draw();
+  expect(text()).toContain("Scheduled, but the bot is off, so nothing starts.");
+  expect(text()).not.toContain("Next start");
+});
+
+test("a row says why the schedule switched itself off, once, with when", async () => {
+  const reason = "That key no longer works.";
+  harness.bots = [scheduled({ nextRunAt: undefined, offReason: reason, lastSkip: { at, reason } }, { enabled: false })];
+  await draw();
+  expect(text()).toMatch(/Schedule switched itself off on Fri,? 25 Dec,? 09:00: That key no longer works\./);
+  expect(text()).toContain("Switching the bot on doesn't switch the schedule on");
+  expect(text().split(reason)).toHaveLength(2);
+});
+
+test("a row shows the last skipped time and why", async () => {
+  harness.bots = [scheduled({ lastSkip: { at, reason: "This project already had a run going." } })];
+  await draw();
+  expect(text()).toMatch(/Last skipped Fri,? 25 Dec,? 09:00: This project already had a run going\./);
+  expect(text()).toContain("Next start");
+});
+
+test("a schedule the owner switched off says nothing on the row", async () => {
+  harness.bots = [scheduled({ nextRunAt: undefined, lastSkip: { at, reason: "Old news" } })];
+  await draw();
+  expect(text()).not.toContain("Old news");
+  expect(text()).not.toContain("Next start");
+});
+
+test("runs started by a schedule are marked", async () => {
+  harness.pages = new Map([
+    [undefined, { runs: [{ ...run("r2", "Timed"), trigger: "schedule" }, { ...run("r1", "Byhand"), trigger: "manual" }], olderThan: null }],
+  ]);
+  await draw();
+  const row = (name: string) => [...document.querySelectorAll("li")].find((li) => li.textContent?.includes(name));
+  expect(row("Timed")?.textContent).toContain("Scheduled");
+  expect(row("Byhand")?.textContent).not.toContain("Scheduled");
+});
+
+test("switching a schedule on says what it costs and saves it apart from the bot", async () => {
+  await draw();
+  await press("Edit Tidy");
+  expect(text()).not.toContain("with nobody watching");
+  await flipSchedule();
+  expect(text()).toContain("spends your credits with nobody watching");
+  expect(text()).toContain("each run ends at about 5 credits; it runs at most 20 times a UTC day");
+  expect(text()).toContain(
+    "switches off after 3 scheduled runs in a row that fail or reach a limit. Runs you stop and skipped times don't count.",
+  );
+  expect(text()).toContain("Next start:");
+  await press("Save changes");
+  expect(harness.setSchedule).toHaveBeenCalledWith({
+    botId: "b1",
+    on: true,
+    schedule: { every: "day", time: "09:00", timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone },
+  });
+  expect(harness.update).not.toHaveBeenCalled(); // nothing about the bot changed
+});
+
+test("an untouched schedule is not saved again", async () => {
+  harness.bots = [scheduled()];
+  await draw();
+  await press("Edit Tidy");
+  await type("bot-name", "Tidier");
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", name: "Tidier" });
+  expect(harness.setSchedule).not.toHaveBeenCalled();
+});
+
+test("a time the server would refuse saves nothing", async () => {
+  await draw();
+  await press("Edit Tidy");
+  await flipSchedule();
+  await type("schedule-time", "");
+  await press("Save changes");
+  expect(text()).toContain("The time must look like 09:30");
+  expect(harness.setSchedule).not.toHaveBeenCalled();
+});
+
+test("when only the schedule fails to save, the owner is told and saving again makes no second bot", async () => {
+  harness.setSchedule.mockRejectedValueOnce(new Error("offline"));
+  await draw();
+  await press("New bot");
+  await type("bot-name", "Nightly");
+  await type("bot-instructions", "Tidy up");
+  await type("bot-creditsPerRun", "5");
+  await type("bot-creditsPerDay", "40");
+  await flipSchedule();
+  await press("Create bot");
+  expect(text()).toContain("The bot is saved, but its schedule isn't.");
+
+  await press("Save changes");
+  expect(harness.create).toHaveBeenCalledOnce();
+  expect(harness.update).not.toHaveBeenCalled();
+  expect(harness.setSchedule).toHaveBeenLastCalledWith(expect.objectContaining({ botId: "new-bot", on: true }));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+const scheduleSwitch = () => document.getElementById("bot-schedule")?.getAttribute("aria-checked");
+const offReason = "3 scheduled runs in a row didn't finish.";
+const openThenSwitchedOff = async () => {
+  harness.bots = [scheduled()];
+  await draw();
+  await press("Edit Tidy");
+  await type("bot-name", "Tidier");
+  await type("schedule-time", "10:00");
+  harness.bots = [scheduled({ nextRunAt: undefined, offReason })];
+  await draw();
+};
+
+test("a schedule that switches itself off while the editor is open is not switched on by saving", async () => {
+  await openThenSwitchedOff();
+  expect(scheduleSwitch()).toBe("false");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(`switched itself off: ${offReason}`);
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", name: "Tidier" });
+  expect(harness.setSchedule).not.toHaveBeenCalled();
+});
+
+test("switching it on again after seeing that keeps the owner's new time", async () => {
+  await openThenSwitchedOff();
+  await flipSchedule();
+  await press("Save changes");
+  expect(harness.setSchedule).toHaveBeenCalledWith({
+    botId: "b1",
+    on: true,
+    schedule: { every: "day", time: "10:00", timeZone: "Asia/Kolkata" },
+  });
+});
+
+test("a schedule switched on elsewhere comes into the open editor with its own times", async () => {
+  harness.bots = [scheduled({ nextRunAt: undefined })];
+  await draw();
+  await press("Edit Tidy");
+  harness.bots = [scheduled({ time: "18:00" })];
+  await draw();
+  expect(scheduleSwitch()).toBe("true");
+  expect((document.getElementById("schedule-time") as HTMLInputElement).value).toBe("18:00");
+  await type("bot-name", "Tidier");
+  await press("Save changes");
+  expect(harness.setSchedule).not.toHaveBeenCalled();
+});
+
+test("the next start preview counts from the last change of the schedule, not from opening", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 25, 7, 0));
+  onTestFinished(() => clock.mockRestore());
+  harness.bots = [scheduled({ timeZone: "UTC", time: "07:15", nextRunAt: undefined })];
+  await draw();
+  await press("Edit Tidy");
+  await flipSchedule();
+  expect(text()).toMatch(/Next start: Fri,? 25 Dec,? 07:15/);
+  clock.mockReturnValue(Date.UTC(2026, 11, 25, 7, 20));
+  await type("schedule-time", "07:16");
+  expect(text()).toMatch(/Next start: Sat,? 26 Dec,? 07:16/);
+});
+
+test("UTC can always be picked as the time zone", async () => {
+  harness.bots = [scheduled()];
+  await draw();
+  await press("Edit Tidy");
+  const zones = [...(document.getElementById("schedule-zone") as HTMLSelectElement).options].map((o) => o.value);
+  expect(zones.filter((zone) => zone === "UTC")).toHaveLength(1);
+});
+
+const other = (id: string, name: string, fields: Partial<BotView> = {}) =>
+  bot({ _id: id as BotView["_id"], name, ...fields });
+/** The tick box of the bot named `name` in the editor. */
+const pick = (name: string) =>
+  [...document.querySelectorAll("label")]
+    .find((label) => label.textContent?.startsWith(name))
+    ?.querySelector<HTMLButtonElement>('[role="checkbox"]');
+
+test("the editor offers the project's other bots and leaves deleted ones out of the save", async () => {
+  harness.bots = [
+    bot({ handoffBotIds: ["deleted"] as unknown as BotView["handoffBotIds"] }),
+    other("b2", "Review"),
+    other("b3", "Elsewhere", { projectId: "p2" as BotView["projectId"] }),
+    other("b4", "Sleeper", { enabled: false }),
+    other("b5", "Stuck", { handoffMisses: MISSES_TO_STOP_SCHEDULE }),
+  ];
+  await draw();
+  await press("Edit Tidy");
+  expect(pick("Tidy")).toBeUndefined();
+  expect(pick("Elsewhere")).toBeUndefined();
+  expect(pick("Sleeper")?.parentElement?.textContent).toContain("Off: it gets no work");
+  expect(pick("Stuck")?.parentElement?.textContent).toContain("Paused");
+  await act(async () => pick("Review")?.click());
+  await press("Save changes");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1", handoffBotIds: ["b2"] });
+});
+
+test("a paused bot says why and can be allowed again without changing it", async () => {
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE })];
+  await draw();
+  expect(text()).toContain("Other bots can't hand work to this one");
+  // The text kept on the run that asked names this button.
+  expect(BOT_REFUSALS.handoff_paused).toContain("Allow hand-offs again");
+  await press("Allow hand-offs again: Tidy");
+  expect(harness.update).toHaveBeenCalledWith({ botId: "b1" });
+  expect(document.activeElement).toBe(button("Run Tidy"));
+});
+
+test("a bot that isn't paused says nothing about it", async () => {
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE - 1 })];
+  await draw();
+  expect(text()).not.toContain("Allow hand-offs again");
+});
+
+const handoff = { botId: "b2", botName: "Review", brief: "Check <b>form.ts</b>", status: "waiting" };
+const showRuns = async (...runs: object[]) => {
+  harness.pages = new Map([[undefined, { runs, olderThan: null }]]);
+  await draw();
+};
+const runRow = (name: string) => [...document.querySelectorAll("li")].find((li) => li.textContent?.includes(name));
+
+test("a handed-over run says which bot sent it", async () => {
+  await showRuns({ ...run("r2", "Second"), trigger: "handoff", sentBy: "Tidy" });
+  expect(runRow("Second")?.textContent).toContain("Handed over by Tidy");
+});
+
+test("the run that asked shows why nothing started, and the brief as plain text", async () => {
+  await showRuns({
+    ...run("r1", "First"),
+    status: "completed",
+    handoff: { ...handoff, status: "refused", reason: BOT_REFUSALS.daily_runs },
+  });
+  const row = runRow("First");
+  expect(row?.textContent).toContain(`Review didn't start. ${BOT_REFUSALS.daily_runs}`);
+  // Run is refused too for some reasons, such as this one, so it isn't promised.
+  expect(row?.textContent).toContain("You can try Run on that bot, but the same reason may stop it.");
+  expect(row?.textContent).not.toContain("To run it anyway");
+  expect(row?.querySelector("details")?.textContent).toContain(handoff.brief);
+  expect(row?.querySelector("b")).toBeNull();
+  expect(row?.textContent).not.toContain("Stop chain");
+});
+
+test("no run by hand is offered for a bot that was deleted", async () => {
+  await showRuns({
+    ...run("r1", "First"),
+    status: "completed",
+    handoff: { ...handoff, status: "refused", reason: HANDOFF_ENDS.deleted },
+  });
+  expect(runRow("First")?.textContent).toContain(HANDOFF_ENDS.deleted);
+  expect(runRow("First")?.textContent).not.toContain("try Run");
+});
+
+test("a completed run whose hand-off waits offers Stop chain", async () => {
+  await showRuns({ ...run("r1", "First"), status: "completed", handoff });
+  expect(text()).toContain("About to start Review.");
+  await press("Stop chain: First");
+  expect(harness.stopChain).toHaveBeenCalledWith("r1");
+  expect(harness.stop).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(runRow("First"));
+});
+
+test.each([
+  ["running", "waiting", "Will hand work to Review when this run finishes."],
+  ["completed", "started", "Handed work to Review."],
+])("a %s run with a %s hand-off says so", async (status, state, line) => {
+  await showRuns({ ...run("r1", "First"), status, handoff: { ...handoff, status: state } });
+  expect(text()).toContain(line);
+  expect(text()).not.toContain("Stop chain");
+});
+
+test("a schedule switched on elsewhere doesn't bring back a change the owner had undone", async () => {
+  harness.bots = [scheduled({ nextRunAt: undefined })];
+  await draw();
+  await press("Edit Tidy");
+  await flipSchedule();
+  await type("schedule-time", "10:00");
+  await flipSchedule(); // off again: nothing is unsaved
+  harness.bots = [scheduled({ time: "09:00" })];
+  await draw();
+  expect((document.getElementById("schedule-time") as HTMLInputElement).value).toBe("09:00");
+});
+
+// The failures that pause a bot also switch it off, and allowing hand-offs doesn't switch it on.
+const pausedAndOff = { handoffMisses: MISSES_TO_STOP_SCHEDULE, enabled: false };
+
+test("allowing hand-offs to a bot that is off says it still has to be switched on", async () => {
+  harness.bots = [bot(pausedAndOff)];
+  await draw();
+  await press("Allow hand-offs again: Tidy");
+  expect(toast.success).toHaveBeenCalledWith(
+    "Hand-offs to Tidy are allowed again. Switch it on before other bots can hand work to it.",
+  );
+});
+
+test("the editor's note on a paused bot that is off names both", async () => {
+  harness.bots = [bot(), other("b2", "Stuck", pausedAndOff)];
+  await draw();
+  await press("Edit Tidy");
+  expect(pick("Stuck")?.parentElement?.textContent).toContain(
+    "Paused and off: it gets no work until you allow hand-offs again and switch it on",
+  );
+});
+
+const never = () => new Promise<never>(() => {});
+
+test.each([
+  ["Stop", "Stop First", { status: "running" }, harness.stop],
+  ["Stop chain", "Stop chain: First", { status: "completed", handoff }, harness.stopChain],
+])("a second press on %s while the first is open sends nothing", async (_name, label, fields, send) => {
+  send.mockImplementationOnce(never);
+  await showRuns({ ...run("r1", "First"), ...fields });
+  await press(label);
+  await press(label);
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test("a second press on Allow hand-offs again while the first is open sends nothing", async () => {
+  harness.update.mockImplementationOnce(never);
+  harness.bots = [bot({ handoffMisses: MISSES_TO_STOP_SCHEDULE })];
+  await draw();
+  await press("Allow hand-offs again: Tidy");
+  await press("Allow hand-offs again: Tidy");
+  expect(harness.update).toHaveBeenCalledOnce();
 });

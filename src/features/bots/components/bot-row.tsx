@@ -17,9 +17,11 @@ import { convexErrorMessage } from "@/lib/convex-error";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
 import { useUpdateBot } from "../hooks/use-bots";
-import { FAILURES_TO_DISABLE, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { FAILURES_TO_DISABLE, handoffsPaused, MAX_OWN_KEY_TOKENS_PER_RUN } from "../limits";
+import { HANDOFFS_PAUSED } from "../refusals";
 import { createRunPress, deleteBot, requestError } from "../requests";
-import { BotMark, RunStatus, focusHeading, markOf } from "./bot-look";
+import { BotMark, RunStatus, focusHeading, focusHeadingFrom, markOf } from "./bot-look";
+import { ScheduleStatus } from "./bot-schedule";
 
 export type BotView = FunctionReturnType<typeof api.botViews.list>["bots"][number];
 
@@ -33,7 +35,12 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   // Kept with the bot's version, so editing or switching the bot clears it.
   const [refusal, setRefusal] = useState<{ reason: string; version: number } | null>(null);
   const reason = refusal?.version === bot.updatedAt ? refusal.reason : null;
-  const deleting = useRef(false);
+  const [allowing, setAllowing] = useState(false);
+  const runButton = useRef<HTMLButtonElement>(null);
+  const row = useRef<HTMLLIElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  // A quick answer can come before the dialog has handed focus back.
+  const deleted = useRef(false);
   const autoDisabled = !bot.enabled && bot.consecutiveFailures >= FAILURES_TO_DISABLE;
 
   const run = async () => {
@@ -54,9 +61,31 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
     }
   };
 
+  // Any update ends the pause, so this one changes nothing.
+  const allowHandoffs = async (pressed: Element) => {
+    if (allowing) return;
+    setAllowing(true);
+    try {
+      await updateBot({ botId: bot._id });
+      // The button goes with the pause.
+      if (document.activeElement === pressed || document.activeElement === document.body) runButton.current?.focus();
+      // The failures that pause hand-offs also switch a bot off, and it takes none while off.
+      toast.success(
+        bot.enabled
+          ? `Other bots can hand work to ${bot.name} again`
+          : `Hand-offs to ${bot.name} are allowed again. Switch it on before other bots can hand work to it.`,
+      );
+    } catch (error) {
+      toast.error(convexErrorMessage(error, "Unable to allow hand-offs"));
+    }
+    setAllowing(false);
+  };
+
   const remove = async () => {
     try {
       await deleteBot(bot._id);
+      deleted.current = true;
+      focusHeadingFrom(row.current);
       toast.success(`Deleted ${bot.name}`);
     } catch (error) {
       toast.error(await requestError(error));
@@ -64,7 +93,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
   };
 
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 transition-colors duration-150 last:border-b-0 hover:bg-accent/30 motion-reduce:transition-none sm:px-6 md:px-8">
+    <li ref={row} className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 transition-colors duration-150 last:border-b-0 hover:bg-accent/30 motion-reduce:transition-none sm:px-6 md:px-8">
       <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
         <BotMark mark={markOf(bot.mark)} className={bot.enabled ? undefined : "text-muted-foreground"} />
         <div className="min-w-0">
@@ -98,6 +127,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
         </label>
         <div className="flex items-center gap-1">
           <Button
+            ref={runButton}
             variant="outline"
             size="sm"
             onClick={() => void run()}
@@ -114,15 +144,14 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={`Delete ${bot.name}`}>
+              <Button ref={deleteButton} variant="ghost" size="icon-sm" aria-label={`Delete ${bot.name}`}>
                 <Trash2Icon aria-hidden="true" />
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent
-              // The row, and the button the dialog would focus, are about to go.
+              // The bot can be deleted elsewhere while this is open: then there is no button to go back to.
               onCloseAutoFocus={(event) => {
-                if (!deleting.current) return;
-                deleting.current = false;
+                if (!deleted.current && deleteButton.current?.isConnected) return;
                 event.preventDefault();
                 focusHeading();
               }}
@@ -135,11 +164,7 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => {
-                    deleting.current = true;
-                    void remove();
-                  }}
-                >
+                <AlertDialogAction className={buttonVariants({ variant: "destructive" })} onClick={() => void remove()}>
                   Delete bot
                 </AlertDialogAction>
               </AlertDialogFooter>
@@ -147,6 +172,25 @@ export const BotRow = ({ bot, onEdit }: { bot: BotView; onEdit: (bot: BotView) =
           </AlertDialog>
         </div>
       </div>
+
+      <ScheduleStatus bot={bot} />
+
+      {handoffsPaused(bot) && (
+        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warning-surface px-3 py-2">
+          <p className="min-w-0 flex-1 basis-60 text-sm text-warning">{HANDOFFS_PAUSED}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={(event) => void allowHandoffs(event.currentTarget)}
+            aria-disabled={allowing}
+            aria-label={`Allow hand-offs again: ${bot.name}`}
+            className="aria-disabled:opacity-50"
+          >
+            {allowing && <Spinner />}
+            Allow hand-offs again
+          </Button>
+        </div>
+      )}
 
       {reason ? (
         <p role="alert" className="basis-full rounded-md bg-warning-surface px-3 py-2 text-sm text-warning">

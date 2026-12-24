@@ -8,7 +8,7 @@ import { areUserAccountsEnabled } from "./provider/config";
 import { openUserE2bProvider } from "./provider/e2b";
 import { sharedTimeout } from "./provider/helpers";
 import {
-  type AccountRef, type ConnectedProvider, SandboxAccountBlockedError, SandboxConfigError,
+  type AccountRef, type ConnectedProvider, SandboxConfigError, SandboxRateLimitError, SandboxTimeoutError, SandboxUnreachableError,
 } from "./provider/types";
 
 /**
@@ -50,7 +50,8 @@ export async function getOwnedConnection({ provider, account }: Pick<Target, "pr
   const internalKey = process.env.CODENAYA_CONVEX_INTERNAL_KEY;
   if (!internalKey || !areUserAccountsEnabled()) return null;
   const row = await convex.query(api.sandboxConnections.getSealed, { internalKey, userId, connectionId: account });
-  return row?.provider === provider ? row : null;
+  // Convex also takes other spellings of an id, under which we have no handles or cached sandboxes.
+  return row?.provider === provider && row._id === account ? row : null;
 }
 
 /** Every account of the user's that opens, for finding a preview that may be on any of them. */
@@ -68,13 +69,14 @@ export async function openUserConnections(userId: string): Promise<ConnectedProv
 
 /**
  * Kills the sandbox of a runtime handle registered at `registeredAt`; throws unless it is gone.
- * With a key that no longer works it could never be reached, and its handle would block the
- * project's secret previews for good, so past its maximum life it counts as gone. A provider
- * that doesn't answer is no reason to give up: the next sweep asks again.
+ * A kill the provider refuses would never work, and its handle would block the project's secret
+ * previews for good, so past the sandbox's maximum life it counts as gone. A provider that
+ * doesn't answer or throttles us is no reason to give up: the next sweep asks again.
  */
 export async function killConnected(internalKey: string, { provider, account, nativeId }: Target, registeredAt: number) {
+  // Outside the `try`: a failure of ours is not the provider's answer.
+  const row = await convex.query(api.sandboxConnections.getForCleanup, { internalKey, connectionId: account });
   try {
-    const row = await convex.query(api.sandboxConnections.getForCleanup, { internalKey, connectionId: account });
     if (row?.provider !== provider) throw new SandboxConfigError("The connected account was removed");
     const wasFound = await (await openConnection(row)).kill(nativeId, { requestTimeoutMs: KILL_TIMEOUT_MS });
     // A start under way during the change may still have used the old key.
@@ -82,8 +84,8 @@ export async function killConnected(internalKey: string, { provider, account, na
       throw new SandboxConfigError("Not found with the connected account's new key, which may open another account");
     }
   } catch (error) {
-    const isUnreachableForGood = error instanceof SandboxConfigError || error instanceof SandboxAccountBlockedError;
-    if (!isUnreachableForGood || Date.now() - registeredAt <= MAX_LIFE_MS) throw error;
+    const mayWorkLater = [SandboxUnreachableError, SandboxTimeoutError, SandboxRateLimitError].some((type) => error instanceof type);
+    if (mayWorkLater || Date.now() - registeredAt <= MAX_LIFE_MS) throw error;
   }
 }
 
