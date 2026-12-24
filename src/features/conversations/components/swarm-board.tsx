@@ -12,12 +12,14 @@ import type { Doc } from "../../../../convex/_generated/dataModel";
 import { runWrittenPaths } from "../agent-steps";
 import { groupSwarmTasks, type SwarmTask, swarmElapsed, swarmHeader, swarmRowStart, swarmSelfCheckStatus, swarmSoloReason, swarmTaskStatus } from "../swarm-status";
 import { AgentRunLog, FileChip } from "./agent-run";
+import { SwarmTaskActions, SwarmTaskBrief } from "./swarm-task-panel";
 
 const STATUS_LABELS = {
   queued: "Queued",
   running: "Running",
   done: "Done",
   error: "Error",
+  stopped: "Stopped",
   cancelled: "Cancelled",
 };
 
@@ -41,7 +43,12 @@ const SwarmRow = ({
   nested?: boolean;
   children?: ReactNode;
 }) => {
-  const status = swarmTaskStatus(task.status, parent.status ?? "completed");
+  const status = task.stoppedByUser ? "stopped" : swarmTaskStatus(task.status, parent.status ?? "completed");
+  // The orchestrator's row is the run itself: no brief, and the chat's own Stop.
+  const { _id, brief, ownedPaths, role: taskRole, status: taskStatus } = task;
+  const helper = _id && brief !== undefined && ownedPaths && taskRole !== "orchestrator" && taskStatus !== "cancelled"
+    ? { _id, brief, ownedPaths, role: taskRole, status: taskStatus, title: task.title, stoppedByUser: task.stoppedByUser }
+    : undefined;
   const paths = runWrittenPaths(task.steps);
   const startedAt = swarmRowStart(task, status);
   const end = task.endedAt ?? (status === "running" || status === "queued" ? now : parent.completedAt ?? task.updatedAt);
@@ -79,11 +86,13 @@ const SwarmRow = ({
       </CollapsibleTrigger>
       <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
         <div className="space-y-2 px-2 pb-3 pt-1">
+          {helper && <SwarmTaskBrief task={helper} onOpenFile={onOpenFile} />}
           {children ?? <AgentRunLog steps={task.steps} live={status === "running"} failed={status === "error"} onOpenFile={onOpenFile} />}
           {task.steps.length === 0 && <p className="pr-2 pl-10 text-xs text-muted-foreground">{status === "queued" || status === "running" ? (task.role === "worker" ? "Starting…" : "Planning…") : "No activity recorded"}</p>}
           {selfCheck && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">Self-check: {task.selfCheck}</p>}
           {task.summary && <p className="pr-2 pl-10 text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.summary}</p>}
-          {task.error && <p className="pr-2 pl-10 text-xs text-destructive [overflow-wrap:anywhere]">{task.error}</p>}
+          {task.error && <p className={cn("pr-2 pl-10 text-xs [overflow-wrap:anywhere]", status === "stopped" ? "text-muted-foreground" : "text-destructive")}>{task.error}</p>}
+          {helper && <SwarmTaskActions task={helper} message={parent} />}
         </div>
       </CollapsibleContent>
     </Collapsible>
