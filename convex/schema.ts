@@ -866,6 +866,8 @@ export default defineSchema({
     options: v.array(v.object({ id: v.string(), label: v.string() })),
     // The owner may also answer in their own words.
     allowText: v.optional(v.boolean()),
+    // Asks for this environment variable. Its value never comes here: the owner saves it with the project's others.
+    envVarName: v.optional(v.string()),
     status: v.union(v.literal("pending"), v.literal("answered"), v.literal("expired")),
     answer: v.optional(v.object({ optionId: v.optional(v.string()), text: v.optional(v.string()) })),
     expiresAt: v.number(),

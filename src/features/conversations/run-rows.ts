@@ -54,6 +54,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
   // Removed tool, kept so older runs still render; their steps record the key only.
   setEnvVar: { running: "Setting env", done: "Set env" },
   setEnvVarFromRef: { running: "Setting env", done: "Set env" },
+  requestEnvVar: { running: "Asking for", done: "Asked for" },
   loadSkill: { running: "Loading skill", done: "Used skill" },
   delegateTasks: { running: "Delegating", done: "Delegated" },
   askUser: { running: "Waiting for your answer", done: "Asked you" },

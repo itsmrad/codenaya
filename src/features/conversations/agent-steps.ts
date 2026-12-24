@@ -169,6 +169,7 @@ export const describeToolCall = (
       break;
     // The name only; the ref is noise and the value never reaches the args.
     case "setEnvVarFromRef":
+    case "requestEnvVar":
       targets = str(input.name) ? [str(input.name)] : [];
       break;
     case "loadSkill":

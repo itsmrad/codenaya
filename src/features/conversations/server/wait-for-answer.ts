@@ -19,6 +19,8 @@ export interface RunQuestion {
   options: { id: string; label: string }[];
   /** The owner may answer in their own words instead. */
   allowText?: boolean;
+  /** Asks for this environment variable: the owner saves its value with the project's others, and only which option they chose comes back. */
+  envVarName?: string;
 }
 
 /**
@@ -55,7 +57,7 @@ export function createWaitForAnswer({ internalKey, messageId, agentTaskId }: {
 
   return async (
     step: unknown,
-    { question, detail, options, allowText }: RunQuestion,
+    { question, detail, options, allowText, envVarName }: RunQuestion,
     timeoutMs = ANSWER_TIMEOUT_MS,
   ): Promise<QuestionOutcome> => {
     const { invocationId } = tracker.next("question", { question, detail, options, allowText, agentTaskId });
@@ -85,6 +87,7 @@ export function createWaitForAnswer({ internalKey, messageId, agentTaskId }: {
           detail: detail && clip(detail, MAX_QUESTION_DETAIL_LENGTH),
           options,
           allowText,
+          ...(envVarName === undefined ? {} : { envVarName }),
           expiresAt,
         });
         return invocationId;

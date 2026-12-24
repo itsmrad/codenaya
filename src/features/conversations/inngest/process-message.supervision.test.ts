@@ -204,7 +204,7 @@ describe("a supervised run", () => {
     askBefore = "changes";
     const offered = bodies(await run([DONE], { mode: "swarm" }))[0].tools!.map((tool) => tool.function.name);
     // A new tool belongs in this list only when it changes nothing. Otherwise it belongs in CHANGE_TOOLS.
-    const harmless = ["listFiles", "readFiles", "searchFiles", "checkBuild", "scrapeUrls", "loadSkill"];
+    const harmless = ["listFiles", "readFiles", "searchFiles", "checkBuild", "scrapeUrls", "loadSkill", "requestEnvVar"];
     for (const name of offered.filter((tool) => !harmless.includes(tool))) {
       asked = [];
       rows.clear();

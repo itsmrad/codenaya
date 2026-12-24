@@ -19,10 +19,7 @@ import {
   isValidEnvKey,
 } from "@/features/integrations/env-keys";
 import { publicNameLooksSecret, publicValueSecretRule } from "@/features/integrations/credential-guard";
-import {
-  useEnvVars,
-  useSetPublicEnvVar,
-} from "@/features/integrations/hooks/use-integrations";
+import { useEnvVars } from "@/features/integrations/hooks/use-integrations";
 
 import { SERVER_ROUTE_TIMEOUT_MS } from "@/lib/request-timeouts";
 import { Badge } from "@/components/ui/badge";
@@ -46,6 +43,7 @@ import {
 import { Id } from "../../../../convex/_generated/dataModel";
 
 import { useProject } from "../hooks/use-projects";
+import { publicSecretError, saveErrorMessage, useSaveEnvVar } from "../hooks/use-save-env-var";
 import { missingEnvVarsMessage } from "../utils/import-notice";
 import {
   emptySkipMessage,
@@ -62,7 +60,6 @@ import {
 
 const MASK = "••••••••";
 const PUBLIC_NAME_WARNING = "This name looks like a secret, but its public prefix means it will be visible in the browser. Use a name without the prefix and store it as a secret.";
-const PUBLIC_VALUE_WARNING = "This looks like a secret key and would be published in the browser bundle. Use a name without a public prefix.";
 
 const formSchema = z.object({
   key: z
@@ -107,7 +104,7 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
   const missingNames = (project?.importInfo?.envVarNames ?? []).filter(
     (name) => !envVars?.some((envVar) => envVar.key === name),
   );
-  const setPublicEnvVar = useSetPublicEnvVar();
+  const saveOne = useSaveEnvVar(projectId);
   const existingKeys = new Set(envVars?.map((envVar) => envVar.key) ?? []);
   const plannedRows = draftRows ? planEnvPasteRows(draftRows, existingKeys) : [];
   const savableRows = plannedRows.filter((row) => !row.skipEmpty);
@@ -140,17 +137,6 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
       }
     },
   });
-
-  const saveOne = async (key: string, value: string) => {
-    if (classifyEnvKey(key) === "public") {
-      await setPublicEnvVar({ projectId, key, value });
-      return;
-    }
-    await ky.post("/api/env-vars", {
-      json: { projectId, key, value },
-      timeout: SERVER_ROUTE_TIMEOUT_MS,
-    });
-  };
 
   const applyPaste = (text: string, requireMulti: boolean) => {
     const entries = parseEnvFile(text);
@@ -655,20 +641,3 @@ export const EnvVarsDialog = ({ projectId, open, onOpenChange }: EnvVarsDialogPr
     </Dialog>
   );
 };
-
-function publicSecretError(key: string, value: string): string | undefined {
-  return classifyEnvKey(key) === "public" && publicValueSecretRule(value)
-    ? PUBLIC_VALUE_WARNING
-    : undefined;
-}
-
-async function saveErrorMessage(error: unknown, key: string): Promise<string> {
-  let message = `Unable to save ${key}`;
-  if (error instanceof HTTPError) {
-    const body = await error.response
-      .json<{ error?: string }>()
-      .catch(() => undefined);
-    if (body?.error) message = body.error;
-  }
-  return message;
-}

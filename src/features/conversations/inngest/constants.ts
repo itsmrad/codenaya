@@ -583,9 +583,9 @@ export { OUT_OF_CREDITS_REPLY } from "../failed-run-reply";
 /**
  * The project's environment variable names, for the system prompt. Values never
  * reach the model: the owner types them in the Environment Variables panel.
- * `names` is undefined when they could not be read.
+ * `names` is undefined when they could not be read. `canRequest`: the run has requestEnvVar.
  */
-export const envVarsPromptSection = (names: readonly string[] | undefined) => `
+export const envVarsPromptSection = (names: readonly string[] | undefined, canRequest = false) => `
 
 ## Environment variables
-${names === undefined ? "" : names.length ? `Set in this project (names only): ${names.join(", ")}.\n` : "None are set in this project yet.\n"}You never see, ask for, or store values. When the app needs a variable that is not set, read it in code by name and tell the user its exact name, what it is for, and to add it in the project's Environment Variables panel (the [env-vars] chip opens it). Never ask for a value in chat, repeat one, write one into a file, or invent one. When an integration tool result shows [env-ref:ref_<id> public|secret], store it with setEnvVarFromRef under the name the app reads instead of asking the user; never try to reconstruct the value behind a ref.`;
+${names === undefined ? "" : names.length ? `Set in this project (names only): ${names.join(", ")}.\n` : "None are set in this project yet.\n"}You never see, ask for, or store values. When the app needs a variable that is not set, read it in code by name and ${canRequest ? "then ask for it with requestEnvVar: the user types the value into a private card, and you learn only whether it is saved. If they skip it or don't answer, tell them" : "tell the user"} its exact name, what it is for, and to add it in the project's Environment Variables panel (the [env-vars] chip opens it). Never ask for a value in chat, repeat one, write one into a file, or invent one. When an integration tool result shows [env-ref:ref_<id> public|secret], store it with setEnvVarFromRef under the name the app reads instead of asking the user; never try to reconstruct the value behind a ref.`;

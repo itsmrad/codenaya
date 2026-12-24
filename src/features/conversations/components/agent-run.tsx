@@ -97,7 +97,7 @@ export const FileChip = ({ path, onOpen, label = false, full = false }: FileChip
 const CHIP_LIMIT = 6;
 
 /** Tools whose targets are not project files: their chips never open. */
-const NON_FILE_TOOLS = new Set(["searchFiles", "scrapeUrls", "setEnvVar", "setEnvVarFromRef", "loadSkill", "checkBuild", "delegateTasks", "tellMeWhen"]);
+const NON_FILE_TOOLS = new Set(["searchFiles", "scrapeUrls", "setEnvVar", "setEnvVarFromRef", "requestEnvVar", "loadSkill", "checkBuild", "delegateTasks", "tellMeWhen"]);
 
 const isFileTool = (tool = "") => !NON_FILE_TOOLS.has(tool) && !tool.includes("__");
 
