@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { DESIGN_KITS } from "../../design-kits";
+import type { DesignKit } from "../../design-kits/kit";
 import { NEXT_APP_STARTER } from "../next-starter";
 import { TANSTACK_START_STARTER } from "../tanstack-start-starter";
 import { VITE_REACT_STARTER } from "../vite-starter";
@@ -54,6 +56,28 @@ describe("designFaults", () => {
     expect(faults(sidebar, "clinic app with a fixed sidebar")).toEqual([]);
     expect(faults(sidebar + '<button aria-label="Collapse sidebar" />')).toEqual([]);
     expect(faults("<aside><h2>Related posts</h2></aside>")).toEqual([]);
+  });
+
+  it("finds what is left of the kit's example, unless the app is about the same", () => {
+    const left = (content: string, words: string) => designFaults([file("src/App.tsx", content)], words, "clean-table");
+    expect(left("<h2>To pack</h2>", "repairs for a bike workshop")).toEqual([expect.stringContaining('"To pack" is from the example (a shop\'s orders)')]);
+    expect(left("<h2>To pack</h2>", "orders of my wine shop")).toEqual([]);
+    expect(left("<h2>To fix</h2>", "repairs for a bike workshop")).toEqual([]);
+    expect(designFaults([file("src/App.tsx", "<h2>To pack</h2>")], "repairs for a bike workshop")).toEqual([]);
+  });
+
+  it("wants every drawing place filled, whatever the subject", () => {
+    const place = "const ART = {}; // DRAW HERE: 3 to 6 entries";
+    expect(designFaults([file("src/App.tsx", place)], "a small shop", "bright-shop")).toEqual([expect.stringContaining("DRAW HERE comment is still there")]);
+  });
+
+  it("knows a drawing that came with a kit", () => {
+    const kit: DesignKit = DESIGN_KITS["bright-shop"];
+    const { code } = kit;
+    const drawing = 'd="M12 30C20 10 40 10 48 30S20 50 12 30Z"';
+    kit.code = `<path ${drawing} />`;
+    expect(designFaults([file("src/App.tsx", `<path ${drawing} fill="red" />`)], "website for a bakery", "bright-shop")).toEqual([expect.stringContaining("this drawing is from the example")]);
+    kit.code = code;
   });
 
   it.each([

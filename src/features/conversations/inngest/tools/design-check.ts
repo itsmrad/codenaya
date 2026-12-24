@@ -1,12 +1,14 @@
 import { contrastRatio } from "@/features/projects/theme";
 import type { ProjectFile } from "@/features/sandbox-preview/server/project-sandbox";
 
+import { DESIGN_KITS, type DesignKitName } from "../../design-kits";
+import type { DesignKit } from "../../design-kits/kit";
 import { asks } from "./banned-styles";
 
 /**
- * Three design faults a plain read of the code finds without a model: text
- * under 14px, theme colours that cannot be read on each other, and a sidebar
- * that does not collapse. Runs next to `bannedStyles` on files checkBuild has
+ * Four design faults a plain read of the code finds without a model: text
+ * under 14px, theme colours that cannot be read on each other, a sidebar that
+ * does not collapse, and leftovers of the design kit's example. Runs next to `bannedStyles` on files checkBuild has
  * already read, and never fails the check. When in doubt it says nothing.
  */
 
@@ -95,14 +97,27 @@ const fixedSidebar = (files: ProjectFile[]) => {
   return folds ? [] : sidebars.map(({ path }) => path);
 };
 
-/** The faults as short lines for the agent; `userWords` is all the user wrote for this app. */
-export const designFaults = (allFiles: ProjectFile[], userWords: string): string[] => {
+/** What the app still holds of its kit's example, unless the app is about the same thing; and places left without a drawing. */
+const kitLeftovers = (files: ProjectFile[], userWords: string, kit: DesignKit) => {
+  // Shorter paths are ticks and arrows.
+  const drawings = [...kit.code.matchAll(/\bd="([^"]{16,})"/g)].map(([, path]) => path);
+  const sameSubject = kit.sample.topic.test(userWords);
+  return files.flatMap(({ path, content }) => [
+    ...(content.includes("DRAW HERE") ? [`${path}: a DRAW HERE comment is still there. Draw this app's own things at that place with 3 to 5 flat shapes each, then remove the comment.`] : []),
+    ...(!sameSubject && drawings.some((drawing) => content.includes(drawing)) ? [`${path}: this drawing is from the example (${kit.sample.about}). Draw this app's own things instead.`] : []),
+    ...(sameSubject ? [] : kit.sample.names.filter((name) => content.includes(name)).map((name) => `${path}: "${name}" is from the example (${kit.sample.about}). Write what fits this app.`)),
+  ]);
+};
+
+/** The faults as short lines for the agent; `userWords` is all the user wrote for this app, `kit` the design kit it was given. */
+export const designFaults = (allFiles: ProjectFile[], userWords: string, kit: DesignKitName | null = null): string[] => {
   const files = allFiles.filter(({ path }) => UI_FILE.test(path) && !VENDORED.test(path));
   const small = asks(userWords, /\b(?:(?:small|tiny|little) (?:text|type|print|fonts?|letters)|dense|compact|(?:8|9|1[0-3]) ?px)\b/i) ? [] : smallText(files);
   const sidebars = asks(userWords, /\b(?:fixed|permanent|always (?:open|visible|shown)) (?:left |right )?(?:sidebar|side ?bar|menu|navigation)|(?:sidebar|menu|navigation) (?:is |stays? |that (?:is|stays) )?(?:always |fixed|permanent)/i) ? [] : fixedSidebar(files);
   return [
     ...(small.length ? [`Text under ${MIN_PX}px. Use text-sm or larger:\n  ${small.slice(0, MAX_LINES).join("\n  ")}${small.length > MAX_LINES ? `\n  and ${small.length - MAX_LINES} more lines` : ""}`] : []),
     ...weakContrast(files).map((line) => `${line}, it must be at least 4.5:1. Change one of the two tokens.`),
+    ...(kit ? kitLeftovers(files, userWords, DESIGN_KITS[kit]).slice(0, MAX_LINES) : []),
     ...sidebars.map((path) => `${path}: the sidebar cannot collapse. Add a button that folds it to icons and keep the choice in localStorage.`),
   ];
 };
