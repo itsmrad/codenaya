@@ -212,32 +212,41 @@ test.describe("landing model and key", () => {
   });
 });
 
-test.describe("landing social proof", () => {
-  test("shows real showcase projects and the live project count", async ({ page }) => {
+test.describe("the end of the landing page", () => {
+  test("opens an answer from the keyboard", async ({ page }) => {
     await page.goto("/");
-
-    const community = page.getByRole("region", { name: "Built with Codenaya" });
-    await expect(community).toBeVisible({ timeout: 30_000 });
-    await expect(community.getByText(/\d[\d,]* projects built/)).toBeVisible();
-
-    const cards = community.locator('a[href^="/showcase/"]');
-    expect(await cards.count()).toBeLessThanOrEqual(6);
+    const faq = page.getByRole("region", { name: "Before you start" });
+    await expect(faq.getByText("Your app runs online, with a live preview and a terminal.")).toBeVisible();
+    const answer = faq.getByText("A skill is a SKILL.md with your instructions.");
+    await expect(answer).toBeHidden();
+    await faq.locator("summary", { hasText: "Can I teach it how I work?" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(answer).toBeVisible();
   });
 
-  // #253: at tablet width the strip shows full rows, never a lone card.
-  test("leaves no orphan card in the strip at 768px", async ({ page }) => {
-    await page.setViewportSize({ width: 768, height: 1024 });
+  test("the closing button puts the cursor in the hero's prompt box", async ({ page }) => {
     await page.goto("/");
+    const close = page.getByRole("region", { name: "Say the word" });
+    await close.scrollIntoViewIfNeeded();
+    await close.getByRole("link", { name: "Write your first prompt" }).press("Enter");
+    const box = page.getByRole("textbox", { name: "Describe what you want to build" });
+    await expect(box).toBeFocused();
+    await expect(box).toBeInViewport();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+    await page.keyboard.type("A reading log");
+    await expect(box).toHaveValue("A reading log");
+  });
 
-    const community = page.getByRole("region", { name: "Built with Codenaya" });
-    await expect(community).toBeVisible({ timeout: 30_000 });
-    const cards = community.locator('a[href^="/showcase/"]:visible');
-    const tops = await cards.evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
-    test.skip(tops.length < 2, "Needs at least two showcase entries");
-
-    const perRow = new Map<number, number>();
-    for (const top of tops) perRow.set(top, (perRow.get(top) ?? 0) + 1);
-    expect([...perRow.values()].every((count) => count >= 2)).toBe(true);
+  // The strip shows only with three pictured projects (community-strip.test.ts).
+  test("shares its last row's bottom edge between the large picture and the small ones", async ({ page }) => {
+    await page.goto("/");
+    const pictures = page.getByRole("region", { name: "Built with Codenaya" }).locator("img");
+    // The projects come over a socket, which "networkidle" does not wait for.
+    const shown = await pictures.first().waitFor({ timeout: 5_000 }).then(() => true, () => false);
+    test.skip(!shown, "Needs three showcase entries with a picture");
+    const [large, , last] = await pictures.evaluateAll((images) => images.map((image) => image.getBoundingClientRect()));
+    expect(Math.abs(large.bottom - last.bottom)).toBeLessThan(1);
+    expect(large.width / large.height).toBeCloseTo(1.6, 1);
   });
 });
 
@@ -279,6 +288,9 @@ test.describe("landing hero picture", () => {
     await expect(page.getByText("Your habit tracker is running.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Replay" })).toBeHidden();
     await expect(page.getByRole("heading", { level: 2, name: "Your model, your key" })).toBeVisible();
+    await page.locator("summary", { hasText: "What can it build?" }).click();
+    await expect(page.getByText("Web apps in React")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Write your first prompt" })).toHaveAttribute("href", "#top");
     await expect(page.getByText("Supabase wants to run")).toBeVisible();
     await page.getByText("Deny", { exact: true }).click();
     await expect(page.getByText("Denied. Nothing ran.")).toBeVisible();

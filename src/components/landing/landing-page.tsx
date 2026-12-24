@@ -15,12 +15,9 @@ export const LandingPage = () => {
       <YourModel />
       <FromGithub />
       <InControl />
-      {/* The older sections keep the shell's framed column, which the ones above step out of (sections.css). */}
-      <div className="mx-auto w-full max-w-[1200px] border-x border-t border-border">
-        <LandingCommunityStrip />
-        <LandingFaq />
-        <LandingCTA />
-      </div>
+      <LandingCommunityStrip />
+      <LandingFaq />
+      <LandingCTA />
     </PublicShell>
   );
 };
