@@ -191,7 +191,7 @@ const openConversation = async (title: string) => {
 };
 const attachImage = async (name = "shot.png") => {
   const file = new File([new Uint8Array([137, 80, 78, 71])], name, { type: "image/png" });
-  const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
   await act(async () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -768,7 +768,7 @@ describe("sending", () => {
       },
     );
     const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
     await act(async () => {
       Object.defineProperty(input, "files", { value: [file] });
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -975,7 +975,7 @@ describe("during a run", () => {
       return "c2";
     });
     const file = new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Upload files"]')!;
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Message attachments"]')!;
     await act(async () => {
       Object.defineProperty(input, "files", { value: [file] });
       input.dispatchEvent(new Event("change", { bubbles: true }));

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
-import { SquareIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { TriangleAlertIcon, XIcon } from "lucide-react";
 
+import { Glyph } from "@/components/glyph/glyph";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -11,17 +12,16 @@ import { useNow } from "@/hooks/use-now";
 import { cn } from "@/lib/utils";
 
 import type { SendFailure } from "../send-failure";
-import { LoaderGrid } from "./run-loader";
 
 /** What the chat is doing right now, tucked behind the top edge of the composer: one row each. */
 export const ComposerTray = ({ children }: { children: ReactNode }) => (
-  <div className="mx-2 mt-2 -mb-3 divide-y divide-border overflow-hidden rounded-t-xl border border-b-0 bg-secondary pb-3 empty:hidden">
+  <div className="mx-2.25 mt-2 -mb-3 divide-y divide-border overflow-hidden rounded-t-[14px] border border-b-0 bg-muted pb-3 empty:hidden">
     {children}
   </div>
 );
 
-export const ROW = "flex min-h-10 items-center gap-2 py-1 pr-1 pl-3 text-[13px] max-md:min-h-12 pointer-coarse:min-h-12";
-export const ROW_BUTTON = "h-8 rounded-lg px-2.5 max-md:h-11 pointer-coarse:h-11";
+export const ROW = "flex min-h-10.25 items-center gap-2 py-1 pr-1.25 pl-3 text-[13.5px] max-md:min-h-12 pointer-coarse:min-h-12";
+export const ROW_BUTTON = "h-8 rounded-sm px-2.5 max-md:h-11 pointer-coarse:h-11";
 export const ROW_ICON_BUTTON = cn(ROW_BUTTON, "w-8 px-0 max-md:w-11 pointer-coarse:w-11");
 
 /** Stopping is its own control, away from Send, so neither is ever hit for the other. */
@@ -38,14 +38,14 @@ export const RunRow = ({
   stoppingAndUndoing: boolean;
 }) => (
   <div className={ROW}>
-    <LoaderGrid />
-    <span className="min-w-0 flex-1 truncate font-medium">Working</span>
+    <Glyph name="running" size={15} animate className="shrink-0 text-brand-text" />
+    <span className="min-w-0 flex-1 truncate font-semibold">Working</span>
     {onStopAndUndo && (
       <Button
         type="button"
         size="sm"
         variant="ghost"
-        className={ROW_BUTTON}
+        className={cn(ROW_BUTTON, "text-[13.5px] text-muted-foreground hover:text-foreground")}
         disabled={stoppingAndUndoing || stopping}
         onClick={onStopAndUndo}
       >
@@ -62,14 +62,14 @@ export const RunRow = ({
           aria-label={stopping ? undefined : "Stop"}
           // Not `disabled`, which would drop keyboard focus.
           aria-disabled={stopping || undefined}
-          className={cn(ROW_BUTTON, "bg-card dark:bg-card", stopping && "cursor-default opacity-50")}
+          className={cn(ROW_BUTTON, "h-7.5 gap-1.75 px-3 text-[13px] has-[>svg]:px-3 border-input bg-card shadow-none dark:border-input dark:bg-card", stopping && "cursor-default opacity-50")}
           onClick={() => { if (!stopping) onStop(); }}
         >
           {stopping ? (
             "Stopping…"
           ) : (
             <>
-              <SquareIcon className="size-3 fill-current" aria-hidden />
+              <Glyph name="stopped" size={15} />
               Stop
             </>
           )}

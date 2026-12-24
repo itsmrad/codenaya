@@ -82,7 +82,7 @@ interface ChatComposerProps {
  * and not the messages above it.
  */
 export const ChatComposer = (props: ChatComposerProps) => {
-  const { projectId, conversationId, mode, model, notices, children, adoptNewDraft = true } = props;
+  const { projectId, conversationId, notices, children, adoptNewDraft = true } = props;
   const draftKey = chatDraftKey(projectId, conversationId);
   const draft = useChatDraft(draftKey);
   const setText = (text: string) => updateChatDraft(draftKey, { text, unconfirmed: undefined });
@@ -103,12 +103,12 @@ export const ChatComposer = (props: ChatComposerProps) => {
 
   return (
     <div
-      className="chat-composer px-3 pt-1 pb-[max(10px,env(safe-area-inset-bottom))]"
+      className="chat-composer px-3 pb-[max(12px,env(safe-area-inset-bottom))]"
       style={keyboardInset ? { paddingBottom: keyboardInset } : undefined}
     >
       {notices}
       <ComposerTray>{children}</ComposerTray>
-      <div className="relative mt-2">
+      <div className="relative">
         {slashMenu.open && (
           <SkillSlashMenu
             items={slashMenu.items}
@@ -134,15 +134,6 @@ export const ChatComposer = (props: ChatComposerProps) => {
           <ComposerBox {...props} draftKey={draftKey} draft={draft} setText={setText} slashMenu={slashMenu} />
         </PromptInput>
       </div>
-      {/* Lines up with the icons and the send button inside the box. */}
-      <div className="mt-2 flex items-center justify-between gap-2 px-[7px]">
-        <AgentModelSelect
-          triggerClassName="w-auto min-w-16 shrink rounded-lg px-2 text-[13px] focus-visible:ring-2 focus-visible:ring-ring max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
-          value={model}
-          onValueChange={props.onModelChange}
-        />
-        <PlanModeToggle mode={mode} onModeChange={props.onModeChange} swarm={props.swarmEnabled} />
-      </div>
     </div>
   );
 };
@@ -157,6 +148,8 @@ const ComposerBox = ({
   waitingForMessages,
   mode,
   onModeChange,
+  swarmEnabled,
+  model,
   onModelChange,
   acceptsImages,
   visionSwitch,
@@ -208,7 +201,7 @@ const ComposerBox = ({
           ref={textareaRef}
           placeholder="Describe a change or ask a question…"
           // 16 px where a finger taps it: iOS zooms the page into anything smaller.
-          className="min-h-16 px-3.5 pt-3 pb-1 text-base/6 max-md:max-h-36 md:text-[15px]/6 pointer-coarse:text-base/6"
+          className="min-h-15.5 px-4 pt-3.25 pb-1 text-base/6 max-md:max-h-36 max-md:min-h-10.5 md:text-[15px]/6 pointer-coarse:text-base/6"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             // Send stays disabled until the POST finishes; Enter should still say why.
@@ -237,45 +230,49 @@ const ComposerBox = ({
           disabled={enhancer.isEnhancing}
         />
       </PromptInputBody>
-      <PromptInputFooter className="px-1.5 pt-0.5 pb-1.5">
-        <PromptInputTools className="gap-0.5">
-          <ComposerAttachButton />
-          {/* Keyed, so moving to another conversation drops words still being heard. */}
-          <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
-          <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />
-        </PromptInputTools>
-        <div className="flex shrink-0 items-center gap-2.5">
-          <span className="hidden text-xs font-normal @[480px]:inline pointer-coarse:hidden">
-            {steers ? "Enter to add to this work" : running ? "Enter to queue" : "Enter to send, Shift+Enter for a new line"}
-          </span>
-          <div className="flex">
+      <PromptInputFooter className="flex-col items-stretch gap-1 px-2 pt-0 pb-2">
+        <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />
+        <div className="flex items-center">
+          <AgentModelSelect
+            triggerClassName="w-auto min-w-16 shrink gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
+            value={model}
+            onValueChange={onModelChange}
+          />
+          <PromptInputTools className="ml-auto shrink-0 gap-0">
+            <ComposerAttachButton />
+            {/* Keyed, so moving to another conversation drops words still being heard. */}
+            <PromptInputSpeechButton key={draftKey} onTranscriptionChange={setText} className={TOOL_BUTTON} />
+            <EnhancePromptButton enhancer={enhancer} value={text} className={TOOL_BUTTON} />
+          </PromptInputTools>
+          <div className={cn("ml-1.5 flex shrink-0 rounded-[9px]", running && "bg-muted")}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <PromptInputSubmit
                   size="sm"
-                  variant={running ? "outline" : "default"}
+                  variant={running ? "ghost" : "default"}
                   disabled={
                     enhancer.isEnhancing || sending || waitingForMessages || isEmpty || (imageCount > 0 && !acceptsImages)
                   }
                   aria-label={steers ? "Add to this work" : running ? "Queue message" : "Send"}
                   className={cn(
-                    "h-9 min-w-20 rounded-lg font-medium max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
-                    running && "rounded-r-none border-r-0 border-brand/40 bg-card text-brand-text hover:text-brand-text dark:border-brand/40 dark:bg-card",
+                    "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "min-w-18.5",
                   )}
                 >
                   {steers ? "Add" : running ? "Queue" : "Send"}
-                  {steers ? <ListPlusIcon className="size-4" /> : running ? <ListEndIcon className="size-4" /> : <ArrowUpIcon className="size-4" />}
+                  {/* On a phone the model's name needs the room. */}
+                  {steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : running ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>
-              <TooltipContent>{steers ? "Add to this work (Enter)" : running ? "Queue (Enter)" : "Send (Enter)"}</TooltipContent>
+              <TooltipContent>
+                {steers
+                  ? "Add to this work (Enter)"
+                  : running
+                    ? "Queue (Enter). It waits until this run ends."
+                    : "Send (Enter). Shift+Enter starts a new line."}
+              </TooltipContent>
             </Tooltip>
-            {running && (
-              <DeliveryMenu
-                delivery={delivery}
-                onDeliveryChange={onDeliveryChange}
-                className="h-9 rounded-l-none rounded-r-lg border-brand/40 bg-card text-brand-text hover:text-brand-text max-md:h-11 pointer-coarse:h-11 dark:border-brand/40 dark:bg-card"
-              />
-            )}
+            {running && <DeliveryMenu delivery={delivery} onDeliveryChange={onDeliveryChange} />}
           </div>
         </div>
       </PromptInputFooter>

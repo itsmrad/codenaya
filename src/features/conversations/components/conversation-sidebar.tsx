@@ -1,4 +1,5 @@
 import ky from "ky";
+import Link from "next/link";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClockArrowUpIcon, HistoryIcon, PlusIcon } from "lucide-react";
@@ -10,8 +11,10 @@ import {
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
+import { CodenayaLogo } from "@/components/codenaya-logo";
 import { Button } from "@/components/ui/button";
 import { useCommandPalette, useProjectCommands } from "@/lib/command-palette";
+import { cn } from "@/lib/utils";
 import { ApprovalPrompt } from "@/features/integrations/components/approval-prompt";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import {
@@ -710,39 +713,48 @@ export const ConversationSidebar = ({
       />
       <LiveStepsPreload projectId={projectId} />
       <div ref={panelRef} data-testid="chat-panel" className="@container flex flex-col h-full bg-sidebar">
-        <div className="h-8.75 flex items-center justify-between border-b">
-          <div className="text-sm font-medium truncate pl-3">
+        {/* As high as the top bar beside it, so one line runs under both. */}
+        <div className={cn("flex shrink-0 items-center border-b pl-4 pr-2", actionsInSheet ? "h-10" : "h-13")}>
+          {!actionsInSheet && (
+            <Link href="/" className="mr-3.5 shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <CodenayaLogo size={22} />
+            </Link>
+          )}
+          <div className="min-w-0 flex-1 truncate text-sm font-medium">
             {activeConversation?.title ?? DEFAULT_CONVERSATION_TITLE}
           </div>
-          <div className={actionsInSheet ? "hidden @3xl/ide:flex items-center px-1 gap-1" : "flex items-center px-1 gap-1"}>
+          <div className={actionsInSheet ? "hidden @3xl/ide:flex items-center" : "flex items-center"}>
             <Button
-              size="icon-xs"
-              variant="highlight"
+              size="icon-sm"
+              variant="ghost"
               aria-label="Version history"
               title="Version history"
+              className="rounded-sm text-muted-foreground hover:text-foreground"
               onClick={() => setCheckpointHistoryOpen(true)}
             >
-              <ClockArrowUpIcon className="size-3.5" />
+              <ClockArrowUpIcon className="size-4" />
             </Button>
             <Button
-              size="icon-xs"
-              variant="highlight"
+              size="icon-sm"
+              variant="ghost"
               aria-label="Past conversations"
               title="Past conversations"
+              className="rounded-sm text-muted-foreground hover:text-foreground"
               onClick={() => setPastConversationsOpen(true)}
             >
-              <HistoryIcon className="size-3.5" />
+              <HistoryIcon className="size-4" />
             </Button>
             <Button
-              size="icon-xs"
-              variant="highlight"
+              size="icon-sm"
+              variant="ghost"
               aria-label="New conversation"
               title="New conversation"
+              className="rounded-sm text-muted-foreground hover:text-foreground"
               onClick={() => {
                 if (!creating.current) void handleCreateConversation();
               }}
             >
-              <PlusIcon className="size-3.5" />
+              <PlusIcon className="size-4" />
             </Button>
           </div>
         </div>
@@ -760,7 +772,7 @@ export const ConversationSidebar = ({
           </ChatEmptyState>
         ) : (
         <Conversation className="flex-1">
-          <ConversationContent className="gap-6 px-4 py-4 pb-12">
+          <ConversationContent className="gap-5.5 px-4 pt-5.5 pb-10">
             {conversationMessages?.map((message, messageIndex) =>
               message.role === "user" ? (
                 <UserMessage
@@ -821,12 +833,6 @@ export const ConversationSidebar = ({
                   checkpointId={
                     checkpoints && (checkpointByMessage.get(message._id)?._id ?? null)
                   }
-                  onStopAndUndo={
-                    message._id === processingMessage?._id && checkpointByMessage.has(message._id)
-                      ? () => void handleStopAndUndo()
-                      : undefined
-                  }
-                  stoppingAndUndoing={stoppingAndUndoing}
                   revertDisabled={isProcessing}
                   onRestore={
                     checkpointByMessage.has(message._id) && !isProcessing

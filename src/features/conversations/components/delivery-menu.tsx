@@ -8,8 +8,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
-
 import type { Delivery } from "../message-queue";
 
 const CHOICES = [
@@ -24,19 +22,17 @@ const CHOICES = [
 export const DeliveryMenu = ({
   delivery,
   onDeliveryChange,
-  className,
 }: {
   delivery: Delivery;
   onDeliveryChange: (delivery: Delivery) => void;
-  className?: string;
 }) => (
   <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <PromptInputButton
         size="sm"
-        variant="outline"
         aria-label="When to send during a run"
-        className={cn("group w-8 px-0 max-md:w-11 pointer-coarse:w-11", className)}
+        // The hairline sets the arrow apart from the button it shares a shape with.
+        className="group relative h-8.5 w-7 rounded-l-none rounded-r-[9px] px-0 text-muted-foreground before:absolute before:inset-y-2 before:left-0 before:w-px before:bg-input hover:text-foreground has-[>svg]:px-0 max-md:h-11 max-md:w-11 pointer-coarse:h-11 pointer-coarse:w-11"
       >
         <ChevronDownIcon className="size-4 transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
       </PromptInputButton>

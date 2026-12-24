@@ -164,7 +164,7 @@ test.describe.serial("agent checkBuild", () => {
     await openRunBlock();
     await test.info().attach("run-block", { body: await page.screenshot(), contentType: "image/png" });
 
-    await expect(page.getByText("Checked build")).toBeVisible();
+    await expect(page.getByText("The build failed", { exact: true })).toBeVisible();
     await expect(page.getByText(/Static checks failed/)).toBeVisible();
     await expect(page.getByText(/The build still has errors after the fix attempts/)).toBeVisible();
 
