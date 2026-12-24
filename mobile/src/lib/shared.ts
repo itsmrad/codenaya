@@ -37,6 +37,7 @@ export {
   pickerKeys,
   runModelLabel,
 } from "../../../src/features/ai-providers/registry";
+export { userMessageBlocks } from "../../../src/features/conversations/user-message";
 export { splitSlashSkills } from "../../../src/features/skills/parse-slash";
 export { type Todo, liveTodoProgress, todoStateLabel } from "../../../src/features/conversations/run-todos";
 export { getProvider, listVisibleProviders } from "../../../src/features/integrations/catalog";
