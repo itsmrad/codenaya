@@ -41,7 +41,7 @@ test("the question card takes an answer", async ({ app }) => {
   await page.getByRole("textbox", { name: "Your answer" }).fill("By phone");
   await page.getByRole("button", { name: "Send answer" }).click();
   await expect(page.getByRole("button", { name: "Only an email" })).toHaveCount(0);
-  await ask("q2", { question: "The form needs a key from your email service.", envVarName: "RESEND_API_KEY" });
+  await ask("q2", { question: "The form needs a key from your email service.", envVarName: "RESEND_API_KEY", options: [{ id: "saved", label: "I've added it" }, { id: "skip", label: "Not now" }] });
   await app.refresh();
   await expect(page.getByRole("button", { name: "Not now" })).toBeVisible();
   await app.look("question-key");
@@ -249,7 +249,7 @@ test("version history and a restore", async ({ app }) => {
   await app.look("restore");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement?.tagName), "focus after Restore closes").not.toBe("BODY");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), "focus after Restore closes").not.toBe("BODY");
 });
 
 test("a bot pipeline that waits", async ({ app }) => {
