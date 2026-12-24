@@ -1,6 +1,6 @@
 import type { FunctionReturnType } from "convex/server";
 import { PencilIcon, PlayIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { api } from "../../../../convex/_generated/api";
@@ -23,10 +24,12 @@ import {
   useCreatePipeline, useEndPipelineRun, usePipelines, useRemovePipeline, useUpdatePipeline,
 } from "../hooks/use-pipelines";
 import {
-  BOT_NAME_MAX_LENGTH, MAX_PIPELINES_PER_PROJECT, MAX_PIPELINE_STAGES, PIPELINE_NOTE_MAX_LENGTH, validatePipeline,
+  BOT_NAME_MAX_LENGTH, MAX_PIPELINES_PER_PROJECT, MAX_PIPELINE_STAGES, MIN_PIPELINE_STAGES, PIPELINE_NOTE_MAX_LENGTH,
+  STAGE_INSTRUCTION_MAX_LENGTH, validatePipeline,
 } from "../limits";
-import { approvePipelineStage, requestError, startPipeline, stopBotRun } from "../requests";
+import { decidePipelineStage, requestError, startPipeline, stopBotRun } from "../requests";
 import { BOTS_OFF_ID, focusHeading } from "./bot-look";
+import { OpenChat } from "./open-chat";
 
 export type PipelineView = FunctionReturnType<typeof api.botPipelines.list>[number];
 type PipelineRun = NonNullable<PipelineView["run"]>;
@@ -46,7 +49,7 @@ export const Pipelines = ({ projectId, bots }: { projectId: Id<"projects">; bots
         <div className="min-w-0 flex-1 basis-64">
           <h3 className="text-sm font-medium">Pipelines</h3>
           <p className="text-xs text-muted-foreground">
-            Bots that work one after the other. Each next one waits until you approve.
+            Bots that work one after the other. After each one you approve the next, or send the work back. One runs at a time.
           </p>
         </div>
         {bots.length >= 2 && pipelines.length < MAX_PIPELINES_PER_PROJECT && (
@@ -59,7 +62,7 @@ export const Pipelines = ({ projectId, bots }: { projectId: Id<"projects">; bots
       {pipelines.length > 0 && (
         <ul className="border-t">
           {pipelines.map((pipeline) => (
-            <PipelineRow key={pipeline._id} pipeline={pipeline} onEdit={() => setEditing(pipeline)} />
+            <PipelineRow key={pipeline._id} projectId={projectId} pipeline={pipeline} onEdit={() => setEditing(pipeline)} />
           ))}
         </ul>
       )}
@@ -68,8 +71,8 @@ export const Pipelines = ({ projectId, bots }: { projectId: Id<"projects">; bots
           <DialogHeader>
             <DialogTitle>{editing === "new" ? "New pipeline" : "Edit pipeline"}</DialogTitle>
             <DialogDescription>
-              Up to {MAX_PIPELINE_STAGES} bots of this project, in order. After each one you look at the result and
-              approve the next. A run that is going keeps the bots it started with.
+              {MIN_PIPELINE_STAGES} to {MAX_PIPELINE_STAGES} stages, in order. After each one you look at the result and
+              decide how it goes on. A run that is going keeps the stages it started with.
             </DialogDescription>
           </DialogHeader>
           {editing && (
@@ -86,7 +89,8 @@ export const Pipelines = ({ projectId, bots }: { projectId: Id<"projects">; bots
   );
 };
 
-const NO_STAGE = "none";
+type StageDraft = { botId: string; instruction: string };
+const NO_STAGE: StageDraft = { botId: "", instruction: "" };
 
 const PipelineForm = ({ projectId, bots, pipeline, onDone }: {
   projectId: Id<"projects">; bots: readonly Bot[]; pipeline?: PipelineView; onDone: () => void;
@@ -94,26 +98,31 @@ const PipelineForm = ({ projectId, bots, pipeline, onDone }: {
   const create = useCreatePipeline();
   const update = useUpdatePipeline();
   const [name, setName] = useState(pipeline?.name ?? "");
-  const [picks, setPicks] = useState<string[]>(() =>
-    Array.from({ length: MAX_PIPELINE_STAGES }, (_, i) => {
-      const stage = pipeline?.stages[i];
-      // One that was deleted has to be picked again.
-      return stage?.name ? stage.botId : "";
-    }));
+  const [stages, setStages] = useState<StageDraft[]>(() =>
+    // A bot that was deleted has to be picked again.
+    pipeline?.stages.map((stage) => ({ botId: stage.name === null ? "" : stage.botId, instruction: stage.instruction })) ??
+    Array.from({ length: MIN_PIPELINE_STAGES }, () => NO_STAGE));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const change = (at: number, fields: Partial<StageDraft>) =>
+    setStages(stages.map((stage, i) => (i === at ? { ...stage, ...fields } : stage)));
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const botIds = bots.length ? picks.flatMap((pick) => bots.find(({ _id }) => _id === pick)?._id ?? []) : [];
-    const invalid = !picks[0] || !picks[1] ? "Pick a bot for the first two stages" : validatePipeline({ name: name.trim(), botIds });
+    const picked = stages.flatMap(({ botId, instruction }) => {
+      const bot = bots.find(({ _id }) => _id === botId);
+      return bot ? [{ botId: bot._id, instruction: instruction.trim() }] : [];
+    });
+    const invalid = picked.length < stages.length
+      ? "Pick a bot for every stage"
+      : validatePipeline({ name: name.trim(), stages: picked });
     setError(invalid);
     if (invalid) return;
     setSaving(true);
     try {
-      if (pipeline) await update({ pipelineId: pipeline._id, name, botIds });
-      else await create({ projectId, name, botIds });
+      if (pipeline) await update({ pipelineId: pipeline._id, name, stages: picked });
+      else await create({ projectId, name, stages: picked });
       onDone();
     } catch (failure) {
       setError(convexErrorMessage(failure, "Unable to save the pipeline"));
@@ -127,25 +136,52 @@ const PipelineForm = ({ projectId, bots, pipeline, onDone }: {
         <FieldLabel htmlFor="pipeline-name">Name</FieldLabel>
         <Input id="pipeline-name" value={name} maxLength={BOT_NAME_MAX_LENGTH} onChange={(event) => setName(event.target.value)} />
       </Field>
-      {picks.map((pick, i) => (
-        <Field key={i}>
-          <FieldLabel htmlFor={`pipeline-stage-${i}`}>Stage {i + 1}{i > 1 && " (optional)"}</FieldLabel>
-          <Select
-            value={pick}
-            onValueChange={(picked) => setPicks(picks.map((old, at) => (at === i ? (picked === NO_STAGE ? "" : picked) : old)))}
-          >
-            <SelectTrigger id={`pipeline-stage-${i}`} className="w-full">
-              <SelectValue placeholder={i > 1 ? "No third stage" : "Pick a bot"} />
+      {stages.map(({ botId, instruction }, i) => (
+        <div key={i} role="group" aria-label={`Stage ${i + 1}`} className="flex flex-col gap-3">
+          <div className="flex min-h-8 items-center justify-between gap-3">
+            <p className="text-sm font-medium">Stage {i + 1}</p>
+            {stages.length > MIN_PIPELINE_STAGES && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Remove stage ${i + 1}`}
+                onClick={() => {
+                  setStages(stages.filter((_, at) => at !== i));
+                  // The button goes with its stage.
+                  document.getElementById(`pipeline-stage-${Math.max(i - 1, 0)}`)?.focus();
+                }}
+              >
+                <Trash2Icon aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+          <Select value={botId} onValueChange={(picked) => change(i, { botId: picked })}>
+            <SelectTrigger id={`pipeline-stage-${i}`} aria-label={`Bot of stage ${i + 1}`} className="w-full">
+              <SelectValue placeholder="Pick a bot" />
             </SelectTrigger>
             <SelectContent position="popper">
-              {i > 1 && <SelectItem value={NO_STAGE}>No third stage</SelectItem>}
               {bots.map((bot) => (
                 <SelectItem key={bot._id} value={bot._id}>{bot.name}</SelectItem>
               ))}
             </SelectContent>
           </Select>
-        </Field>
+          <Textarea
+            aria-label={`What stage ${i + 1} should do`}
+            placeholder="What the bot should do in this stage."
+            value={instruction}
+            maxLength={STAGE_INSTRUCTION_MAX_LENGTH}
+            className="max-h-48"
+            onChange={(event) => change(i, { instruction: event.target.value })}
+          />
+        </div>
       ))}
+      {stages.length < MAX_PIPELINE_STAGES && (
+        <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setStages([...stages, NO_STAGE])}>
+          <PlusIcon aria-hidden="true" />
+          Add a stage
+        </Button>
+      )}
       {!pipeline && <p className="text-sm text-muted-foreground">A new pipeline is off until you switch it on.</p>}
       {error && <FieldError>{error}</FieldError>}
       <DialogFooter>
@@ -166,7 +202,8 @@ const STATE: Record<PipelineRun["state"], string> = {
   ended: "Ended by you",
 };
 
-const PipelineRow = ({ pipeline, onEdit }: { pipeline: PipelineView; onEdit: () => void }) => {
+const PipelineRow = ({ projectId, pipeline, onEdit }: { projectId: Id<"projects">; pipeline: PipelineView; onEdit: () => void }) => {
+  const row = useRef<HTMLLIElement>(null);
   const { _id: pipelineId, name, enabled, run, stages } = pipeline;
   const off = useBotsOff();
   const update = useUpdatePipeline();
@@ -193,7 +230,11 @@ const PipelineRow = ({ pipeline, onEdit }: { pipeline: PipelineView; onEdit: () 
   };
 
   return (
-    <li className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 last:border-b-0 sm:px-6 md:px-8">
+    <li
+      ref={row}
+      tabIndex={-1}
+      className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 outline-hidden last:border-b-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6 md:px-8"
+    >
       <div className="min-w-0 flex-1 basis-64">
         <h4 className="truncate text-[15px] font-medium">{name}</h4>
         <p className="text-sm wrap-anywhere text-muted-foreground">
@@ -258,8 +299,17 @@ const PipelineRow = ({ pipeline, onEdit }: { pipeline: PipelineView; onEdit: () 
       {reason && (
         <p role="alert" className="basis-full rounded-md bg-warning-surface px-3 py-2 text-sm text-warning">{reason}</p>
       )}
-      {/* A new stage starts with an empty note. */}
-      {run && <PipelineProgress key={`${run._id}:${doneStages(run)}`} run={run} />}
+      {/* A new run of a stage starts with an empty note. */}
+      {run && (
+        <PipelineProgress
+          key={`${run._id}:${run.stages[doneStages(run) - 1]?.runId}`}
+          projectId={projectId}
+          run={run}
+          onDecided={(pressed) => {
+            if (document.activeElement === pressed || document.activeElement === document.body) row.current?.focus();
+          }}
+        />
+      )}
     </li>
   );
 };
@@ -267,19 +317,28 @@ const PipelineRow = ({ pipeline, onEdit }: { pipeline: PipelineView; onEdit: () 
 const doneStages = ({ stages }: PipelineRun) => stages.filter(({ runId }) => runId).length;
 
 /** The newest run of a pipeline: where it stands, and the owner's decision when it waits for one. */
-const PipelineProgress = ({ run }: { run: PipelineRun }) => {
+const PipelineProgress = ({ projectId, run, onDecided }: {
+  projectId: Id<"projects">; run: PipelineRun;
+  /** The pressed button goes once the run moves on. */
+  onDecided: (pressed: Element) => void;
+}) => {
   const end = useEndPipelineRun();
   const [note, setNote] = useState("");
+  const [noteMissing, setNoteMissing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   const started = doneStages(run);
   const last = run.stages[started - 1];
   const next = run.stages[started];
 
-  const act = async (work: () => Promise<unknown>, message: (error: unknown) => string | Promise<string>) => {
+  const act = async (
+    { currentTarget: pressed }: MouseEvent, work: () => Promise<unknown>, message: (error: unknown) => string | Promise<string>,
+  ) => {
     if (busy) return;
     setBusy(true);
     try {
       await work();
+      onDecided(pressed);
     } catch (error) {
       toast.error(await message(error));
     }
@@ -294,36 +353,71 @@ const PipelineProgress = ({ run }: { run: PipelineRun }) => {
       </p>
       <ol className="flex flex-col gap-1 text-muted-foreground">
         {run.stages.map((stage, i) => (
-          <li key={i} className="wrap-anywhere">
-            {i + 1}. {stage.name}:{" "}
-            {i >= started ? "not started" : i < started - 1 || run.state === "waiting" || run.state === "completed" ? "done" : STATE[run.state].toLowerCase()}
+          <li key={i} className="flex flex-wrap items-center gap-x-3 wrap-anywhere">
+            <span className="min-w-0">
+              {i + 1}. {stage.name}:{" "}
+              {i >= started ? "not started" : i < started - 1 || run.state === "waiting" || run.state === "completed" ? "done" : STATE[run.state].toLowerCase()}
+            </span>
+            {stage.conversationId && <OpenChat botName={stage.name} projectId={projectId} conversationId={stage.conversationId} />}
           </li>
         ))}
       </ol>
       {run.reason && <p className="wrap-anywhere text-warning">{run.reason}</p>}
       {run.state === "waiting" && last?.runId && next && (
         <>
-          <p className="text-muted-foreground">Look at what {last.name} did in the list of runs below, then decide.</p>
+          <p className="wrap-anywhere text-muted-foreground">
+            Open the chat of {last.name} to see what it did. Then approve it, or say in the note what should change and send it back.
+          </p>
           <Field>
-            <FieldLabel htmlFor={`note-${run._id}`} className="font-normal">Note for {next.name} (optional)</FieldLabel>
-            <Input id={`note-${run._id}`} value={note} maxLength={PIPELINE_NOTE_MAX_LENGTH} onChange={(event) => setNote(event.target.value)} />
+            <FieldLabel htmlFor={`note-${run._id}`} className="font-normal">Note</FieldLabel>
+            <Textarea
+              ref={noteRef}
+              id={`note-${run._id}`}
+              value={note}
+              maxLength={PIPELINE_NOTE_MAX_LENGTH}
+              aria-invalid={noteMissing}
+              aria-describedby={noteMissing ? `note-error-${run._id}` : undefined}
+              className="max-h-48"
+              onChange={(event) => {
+                setNote(event.target.value);
+                setNoteMissing(false);
+              }}
+            />
+            {noteMissing && <FieldError id={`note-error-${run._id}`}>Say what should change.</FieldError>}
           </Field>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               aria-disabled={busy}
               className="h-auto min-h-8 whitespace-normal aria-disabled:opacity-50"
-              onClick={() => void act(() => approvePipelineStage(run._id, last.runId!, note), requestError)}
+              onClick={(event) => void act(event, () => decidePipelineStage(run._id, { runId: last.runId!, note }), requestError)}
             >
               {busy && <Spinner />}
               Approve and start {next.name}
             </Button>
+            {run.canSendBack && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-disabled={busy}
+                className="h-auto min-h-8 whitespace-normal aria-disabled:opacity-50"
+                onClick={(event) => {
+                  if (note.trim()) {
+                    return void act(event, () => decidePipelineStage(run._id, { runId: last.runId!, note, sendBack: true }), requestError);
+                  }
+                  setNoteMissing(true);
+                  noteRef.current?.focus();
+                }}
+              >
+                Send back to {last.name}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
               aria-disabled={busy}
               className="aria-disabled:opacity-50"
-              onClick={() => void act(() => end({ pipelineRunId: run._id }), (error) => convexErrorMessage(error, "Unable to end it"))}
+              onClick={(event) => void act(event, () => end({ pipelineRunId: run._id }), (error) => convexErrorMessage(error, "Unable to end it"))}
             >
               End here
             </Button>
@@ -336,7 +430,7 @@ const PipelineProgress = ({ run }: { run: PipelineRun }) => {
           size="sm"
           aria-disabled={busy}
           className="self-start aria-disabled:opacity-50"
-          onClick={() => void act(() => stopBotRun(last.runId!), requestError)}
+          onClick={(event) => void act(event, () => stopBotRun(last.runId!), requestError)}
         >
           Stop
         </Button>

@@ -228,3 +228,13 @@ describe("buildBotSection", () => {
     expect(buildBotSection(policy())).not.toContain("notes");
   });
 });
+
+it("gives a pipeline's stage the owner's task and note as theirs, and the reply before it as data", () => {
+  const stage = policy({ stageTask: { instruction: "Check the footer", note: "Mind the links", sentBack: true } });
+  const section = buildBotSection(stage);
+  expect(section).toContain("<stage_task>\nCheck the footer\n</stage_task>");
+  expect(section).toContain("the owner sent it back");
+  expect(section).toContain("<owner_note>\nMind the links\n</owner_note>");
+  expect(policyRequest(stage, "Its reply")).toMatch(/do the task of this stage[\s\S]*<outside_data>\nIts reply/);
+  expect(buildBotSection(policy())).not.toContain("stage_task");
+});

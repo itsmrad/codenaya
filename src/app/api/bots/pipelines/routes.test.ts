@@ -12,11 +12,11 @@ vi.mock("@/features/bots/server/start-bot-run", () => ({ startBotRun: harness.st
 vi.mock("@/features/bots/server/hand-off", () => ({ runHandoff: harness.runHandoff }));
 
 import { POST as start } from "./[pipelineId]/run/route";
-import { POST as approve } from "./runs/[pipelineRunId]/approve/route";
+import { POST as decide } from "./runs/[pipelineRunId]/decide/route";
 
 const request = (body: object) => new Request("http://localhost", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 const pressStart = () => start(request({ requestId: "click", ownerId: "bob" }), { params: Promise.resolve({ pipelineId: "p1" }) });
-const pressApprove = () => approve(request({ runId: "run1", note: "Go", ownerId: "bob" }), { params: Promise.resolve({ pipelineRunId: "r1" }) });
+const pressApprove = (more = {}) => decide(request({ runId: "run1", note: "Go", ownerId: "bob", ...more }), { params: Promise.resolve({ pipelineRunId: "r1" }) });
 const called = () => harness.mutation.mock.calls.map(([reference]) => getFunctionName(reference));
 
 beforeEach(() => {
@@ -61,5 +61,13 @@ it("starts nothing when nothing waits, or the run is someone else's", async () =
   expect((await pressApprove()).status).toBe(409);
   harness.mutation.mockRejectedValue(new ConvexError({ code: "NOT_FOUND", message: "Pipeline run not found" }));
   expect((await pressApprove()).status).toBe(404);
+  expect(harness.runHandoff).not.toHaveBeenCalled();
+});
+
+it("sends a stage back, and says why it can't", async () => {
+  harness.mutation.mockRejectedValue(new ConvexError({ code: "INVALID_ARGUMENT", message: "Say in the note what should change" }));
+  const response = await pressApprove({ sendBack: true });
+  expect(harness.mutation.mock.calls[0][1]).toMatchObject({ runId: "run1", note: "Go", sendBack: true });
+  expect([response.status, await response.json()]).toEqual([400, { error: "Say in the note what should change" }]);
   expect(harness.runHandoff).not.toHaveBeenCalled();
 });

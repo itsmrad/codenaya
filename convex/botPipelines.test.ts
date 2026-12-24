@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { MAX_PIPELINES_PER_PROJECT, RUN_START_TIMEOUT_MS } from "../src/features/bots/limits";
+import { MAX_PIPELINES_PER_PROJECT, MAX_RUNS_PER_PIPELINE, RUN_START_TIMEOUT_MS } from "../src/features/bots/limits";
 import { BOT_REFUSALS, HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -20,6 +20,8 @@ const FIELDS = {
   creditsPerRun: 5, creditsPerDay: 1_000, enabled: true,
 };
 
+const stagesOf = (botIds: Id<"bots">[]) => botIds.map((botId, i) => ({ botId, instruction: `Task ${i + 1}` }));
+
 /** Alice's bots Write, Check and Polish, and a pipeline of them that is switched on. */
 const setup = async () => {
   const t = convexTest(schema, modules);
@@ -29,7 +31,7 @@ const setup = async () => {
   const projectId = await addProject();
   const addBot = (name: string, of = projectId) => alice.mutation(api.bots.create, { projectId: of, ...FIELDS, name });
   const bots = [await addBot("Write"), await addBot("Check"), await addBot("Polish")];
-  const pipelineId = await alice.mutation(api.botPipelines.create, { projectId, name: "Release", botIds: bots });
+  const pipelineId = await alice.mutation(api.botPipelines.create, { projectId, name: "Release", stages: stagesOf(bots) });
   await alice.mutation(api.botPipelines.update, { pipelineId, enabled: true });
 
   const view = async () => (await alice.query(api.botPipelines.list, { projectId }))[0].run;
@@ -49,8 +51,8 @@ const setup = async () => {
   };
   const finish = (messageId: Id<"messages">, content = "Done", more: { outcome?: "error" } = {}) =>
     t.mutation(api.system.updateMessageContent, { internalKey: KEY, messageId, content, ...more });
-  const approve = (pipelineRunId: string, runId: string, more: { note?: string; ownerId?: string } = {}) =>
-    t.mutation(api.botPipelines.approve, { internalKey: KEY, ownerId: ALICE, pipelineRunId, runId, ...more });
+  const approve = (pipelineRunId: string, runId: string, more: { note?: string; ownerId?: string; sendBack?: true } = {}) =>
+    t.mutation(api.botPipelines.decide, { internalKey: KEY, ownerId: ALICE, pipelineRunId, runId, ...more });
   /** What `runHandoff` does with an approval. */
   const next = async (messageId: Id<"messages">) => {
     const handoff = (await t.query(api.botHandoffs.toStart, { internalKey: KEY, messageId }))!;
@@ -64,7 +66,12 @@ const setup = async () => {
     const conversationId = await ctx.db.insert("conversations", { projectId, title: "Chat", updatedAt: 1 });
     await ctx.db.insert("messages", { conversationId, projectId, role: "user", content: "Hi" });
   });
-  return { t, alice, bob, addProject, addBot, projectId, bots, pipelineId, view, begin, open, start, finish, approve, next, write };
+  const taskOf = async (messageId: Id<"messages">) => {
+    const { conversationId } = (await t.run((ctx) => ctx.db.get("messages", messageId)))!;
+    const answer = await t.query(api.botPolicy.getForRun, { internalKey: KEY, messageId, conversationId, projectId });
+    return answer.allowed ? answer.policy.stageTask : answer;
+  };
+  return { t, alice, bob, addProject, taskOf, addBot, projectId, bots, pipelineId, view, begin, open, start, finish, approve, next, write };
 };
 
 beforeEach(() => {
@@ -78,15 +85,20 @@ afterEach(() => {
 });
 
 describe("setting up a pipeline", () => {
-  test("starts switched off, with two or three bots of its project", async () => {
+  test("starts switched off, with two to six stages of its project's bots", async () => {
     const { alice, projectId, bots: [a, b, c], addProject, addBot } = await setup();
-    const create = (botIds: Id<"bots">[], name = "P") => alice.mutation(api.botPipelines.create, { projectId, name, botIds });
+    const create = (botIds: Id<"bots">[], name = "P") => alice.mutation(api.botPipelines.create, { projectId, name, stages: stagesOf(botIds) });
     await create([a, b]);
     expect((await alice.query(api.botPipelines.list, { projectId }))[1]).toMatchObject({ name: "P", enabled: false, run: null });
     const elsewhere = await addBot("Other", await addProject());
-    for (const wrong of [[a], [a, b, c, a], [a, elsewhere]]) await expect(create(wrong)).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    for (const wrong of [[a], [a, b, c, a, b, c, a], [a, elsewhere]]) await expect(create(wrong)).rejects.toMatchObject(code("INVALID_ARGUMENT"));
     await expect(create([a, b], " ")).rejects.toMatchObject(code("INVALID_ARGUMENT"));
-    for (let i = 2; i < MAX_PIPELINES_PER_PROJECT; i++) await create([a, b]);
+    for (const instruction of [" ", "x".repeat(1_001), `Use sk_live_${"a1B2".repeat(8)}`]) {
+      await expect(alice.mutation(api.botPipelines.create, { projectId, name: "P", stages: [...stagesOf([a]), { botId: b, instruction }] }))
+        .rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    }
+    await create([a, b, c, a, b, c]);
+    for (let i = 3; i < MAX_PIPELINES_PER_PROJECT; i++) await create([a, b]);
     await expect(create([a, b])).rejects.toMatchObject(code("LIMIT_EXCEEDED"));
   });
 
@@ -102,7 +114,7 @@ describe("setting up a pipeline", () => {
       () => approve(pipelineRunId, runId, { ownerId: BOB }),
     ];
     await expect(bob.query(api.botPipelines.list, { projectId })).rejects.toMatchObject(code("FORBIDDEN"));
-    await expect(bob.mutation(api.botPipelines.create, { projectId, name: "P", botIds: bots })).rejects.toMatchObject(code("FORBIDDEN"));
+    await expect(bob.mutation(api.botPipelines.create, { projectId, name: "P", stages: stagesOf(bots) })).rejects.toMatchObject(code("FORBIDDEN"));
     for (const call of refused) await expect(call()).rejects.toMatchObject(code("NOT_FOUND"));
     await expect(t.query(api.botPipelines.list, { projectId })).rejects.toThrow();
     await expect(t.mutation(api.botPipelines.begin, { internalKey: "wrong", ownerId: ALICE, pipelineId, requestId: "x" })).rejects.toThrow();
@@ -111,7 +123,7 @@ describe("setting up a pipeline", () => {
 
 describe("a pipeline run", () => {
   test("waits for an approval after each stage and hands the reply on", async () => {
-    const { t, view, start, finish, approve, next, open } = await setup();
+    const { t, view, start, finish, approve, next, open, taskOf } = await setup();
     const first = await start();
     expect(await view()).toMatchObject({ state: "running", stages: [{ name: "Write", runId: first.runId }, { name: "Check" }, { name: "Polish" }] });
     // Nothing to approve while the stage runs.
@@ -127,10 +139,12 @@ describe("a pipeline run", () => {
     // A second click starts nothing more.
     expect(await approve(first.pipelineRunId, first.runId)).toBeNull();
     const handoff = await t.query(api.botHandoffs.toStart, { internalKey: KEY, messageId: first.messageId });
-    expect(handoff?.brief).toBe("Note from the owner: Mind the footer\n\nIts reply:\nWrote the page.");
+    expect(handoff?.brief).toBe("Its reply:\nWrote the page.");
     const second = await next(first.messageId);
     if (!second.admitted) throw new Error(second.reason);
     const secondMessage = await open(second.runId);
+    // The owner's words reach the bot as theirs, not as data from the bot before it.
+    expect(await taskOf(secondMessage)).toEqual({ instruction: "Task 2", note: "Mind the footer" });
     await finish(secondMessage);
     // A late click on the first stage doesn't approve the second.
     expect(await approve(first.pipelineRunId, first.runId)).toBeNull();
@@ -139,6 +153,69 @@ describe("a pipeline run", () => {
     if (!third.admitted) throw new Error(third.reason);
     await finish(await open(third.runId));
     expect(await view()).toMatchObject({ state: "completed", stages: [{ runId: first.runId }, { runId: second.runId }, { runId: third.runId }] });
+  });
+
+  test("goes through all of six stages, though bots hand work on only twice by themselves", async () => {
+    const { t, alice, projectId, pipelineId, bots: [a, b], start, finish, approve, next, open } = await setup();
+    await alice.mutation(api.botPipelines.update, { pipelineId, stages: stagesOf([a, b, a, b, a, b]) });
+    const { pipelineRunId, ...first } = await start();
+    let { runId, messageId } = first;
+    for (let stage = 1; stage < 6; stage++) {
+      await finish(messageId);
+      await approve(pipelineRunId, runId);
+      const run = await next(messageId);
+      if (!run.admitted) throw new Error(run.reason);
+      runId = run.runId;
+      messageId = await open(runId);
+    }
+    await finish(messageId);
+    expect((await alice.query(api.botPipelines.list, { projectId }))[0].run?.state).toBe("completed");
+    expect((await t.run((ctx) => ctx.db.get("botRuns", runId)))?.depth).toBe(0);
+  });
+
+  test("does a stage again when it is sent back with a note, a limited number of times", async () => {
+    const { view, start, finish, approve, next, open, taskOf } = await setup();
+    let { runId, messageId } = await start();
+    const pipelineRunId = (await view())!._id;
+    await finish(messageId);
+    await expect(approve(pipelineRunId, runId, { sendBack: true, note: " " })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    await expect(approve(pipelineRunId, runId, { note: `sk_live_${"a1B2".repeat(8)}` })).rejects.toMatchObject(code("INVALID_ARGUMENT"));
+    let sentBack = 0;
+    while ((await view())!.canSendBack) {
+      await approve(pipelineRunId, runId, { sendBack: true, note: "Shorter" });
+      const again = await next(messageId);
+      if (!again.admitted) throw new Error(again.reason);
+      sentBack++;
+      runId = again.runId;
+      messageId = await open(runId);
+      expect(await taskOf(messageId)).toEqual({ instruction: "Task 1", note: "Shorter", sentBack: true });
+      await finish(messageId);
+      expect(await view()).toMatchObject({ state: "waiting", stages: [{ runId }, { name: "Check" }, { name: "Polish" }] });
+    }
+    expect(sentBack).toBe(MAX_RUNS_PER_PIPELINE - 3);
+    await expect(approve(pipelineRunId, runId, { sendBack: true, note: "Again" })).rejects.toMatchObject(code("LIMIT_EXCEEDED"));
+    // What is left is enough to finish.
+    for (let stage = 1; stage < 3; stage++) {
+      await approve(pipelineRunId, runId);
+      const run = await next(messageId);
+      if (!run.admitted) throw new Error(run.reason);
+      runId = run.runId;
+      messageId = await open(runId);
+      await finish(messageId);
+    }
+    expect((await view())?.state).toBe("completed");
+  });
+
+  test("is the only one going in its project", async () => {
+    const { t, alice, projectId, bots, start, finish } = await setup();
+    const other = await alice.mutation(api.botPipelines.create, { projectId, name: "Other", stages: stagesOf(bots) });
+    await alice.mutation(api.botPipelines.update, { pipelineId: other, enabled: true });
+    const beginOther = () => t.mutation(api.botPipelines.begin, { internalKey: KEY, ownerId: ALICE, pipelineId: other, requestId: "other" });
+    const { pipelineRunId, messageId } = await start();
+    await finish(messageId);
+    expect(await beginOther()).toEqual({ refused: 'The pipeline "Release" is still going. Finish or end it first.' });
+    await alice.mutation(api.botPipelines.end, { pipelineRunId });
+    expect(await beginOther()).toHaveProperty("pipelineRunId");
   });
 
   test("gives its bots no hand-off of their own", async () => {

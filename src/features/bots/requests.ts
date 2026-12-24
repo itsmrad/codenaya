@@ -63,6 +63,6 @@ export const deleteBot = (botId: string) => ky.delete(`/api/bots/${botId}`, { ti
 export const startPipeline = (pipelineId: string, requestId: string) =>
   ky.post(`/api/bots/pipelines/${pipelineId}/run`, { json: { requestId }, timeout: TIMEOUT });
 
-/** Starts the next bot. `runId` is the stage the owner looked at. */
-export const approvePipelineStage = (pipelineRunId: string, runId: string, note: string) =>
-  ky.post(`/api/bots/pipelines/runs/${pipelineRunId}/approve`, { json: { runId, note }, timeout: TIMEOUT });
+/** Starts the next bot, or with `sendBack` the same one again. `runId` is the run the owner looked at. */
+export const decidePipelineStage = (pipelineRunId: string, decision: { runId: string; note: string; sendBack?: true }) =>
+  ky.post(`/api/bots/pipelines/runs/${pipelineRunId}/decide`, { json: decision, timeout: TIMEOUT });

@@ -21,6 +21,7 @@ import {
   MAX_PARALLEL_RUNS_PER_OWNER,
   MAX_RUNS_PER_BOT_PER_DAY,
   MAX_RUNS_PER_CHAIN,
+  MAX_RUNS_PER_PIPELINE,
   RUN_START_TIMEOUT_MS,
 } from "../src/features/bots/limits";
 import { BOT_REFUSALS, HANDOFF_ENDS, type BotRefusal } from "../src/features/bots/refusals";
@@ -159,28 +160,33 @@ export const admitBotRun = mutation({
     if (trigger === "schedule" && bot.schedule?.nextRunAt === undefined) return refuse("schedule_off");
 
     const parent = parentRunId && (await getOwnedRun(ctx, parentRunId, ownerId));
-    const depth = parent ? parent.depth + 1 : 0;
+    // The owner's decision in a pipeline stands above what the bot may do by itself.
+    const approved = parent?.handoff?.approvedAt !== undefined;
+    // Depth counts the bots that start each other; here a person did.
+    const depth = parent && !approved ? parent.depth + 1 : 0;
     if (parent) {
       if (parent.projectId !== bot.projectId) return refuse("other_project");
       const chain = await chainOf(ctx, parent);
       if (chain.some((run) => run.status === "stopped")) return refuse("chain_stopped");
       if (depth > MAX_BOT_DEPTH) return refuse("depth_limit");
-      if (chain.length >= MAX_RUNS_PER_CHAIN) return refuse("chain_limit");
+      if (chain.length >= (approved ? MAX_RUNS_PER_PIPELINE : MAX_RUNS_PER_CHAIN)) return refuse("chain_limit");
       // A stop or the timeout may have ended the hand-off, and its owner may have withdrawn the
       // permission. A parent that is still running is refused below: it keeps the project busy.
       const from = await ctx.db.get("bots", parent.botId);
-      // The owner's approval of this very step stands above what the bot may do by itself.
-      const allowed = parent.handoff?.approvedAt !== undefined || from?.handoffBotIds?.includes(botId);
+      const allowed = approved || from?.handoffBotIds?.includes(botId);
       if (parent.handoff?.status !== "waiting" || parent.handoff.botId !== botId || !allowed) {
         return refuse("handoff_not_allowed");
       }
-      if (handoffsPaused(bot)) return refuse("handoff_paused");
+      // That pause is for bots nobody watches.
+      if (!approved && handoffsPaused(bot)) return refuse("handoff_paused");
     }
     const pipelineRunId = parent ? parent.pipelineRunId : args.pipelineRunId;
     const pipelineRun = pipelineRunId && (await ctx.db.get("botPipelineRuns", pipelineRunId));
-    // Ended or deleted meanwhile, or not the stage that is next.
+    const stage = pipelineRun ? stageToStart(pipelineRun, parent?.handoff) : 0;
+    const task = pipelineRun?.stages[stage];
+    // Ended or deleted meanwhile, or not the stage that is due.
     if (pipelineRunId && (
-      pipelineRun?.ownerId !== ownerId || pipelineRun.endedAt !== undefined || pipelineRun.stages[pipelineRun.runIds.length]?.botId !== botId
+      pipelineRun?.ownerId !== ownerId || pipelineRun.endedAt !== undefined || task?.botId !== botId
     )) return refuse("chain_stopped");
 
     if ((await runningOfOwner(ctx, ownerId)).length >= MAX_PARALLEL_RUNS_PER_OWNER) {
@@ -233,9 +239,12 @@ export const admitBotRun = mutation({
       ...(trial ? { trial } : {}),
       ...(suggests ? { suggests } : {}),
       ...(files !== undefined ? { filesState: files } : {}),
-      ...(pipelineRunId ? { pipelineRunId } : {}),
+      ...(pipelineRunId && task ? {
+        pipelineRunId,
+        stageTask: { instruction: task.instruction, note: parent?.handoff?.note, sentBack: parent?.handoff?.sentBack },
+      } : {}),
     });
-    if (pipelineRun) await ctx.db.patch("botPipelineRuns", pipelineRun._id, { runIds: [...pipelineRun.runIds, runId] });
+    if (pipelineRun) await ctx.db.patch("botPipelineRuns", pipelineRun._id, { runs: [...pipelineRun.runs, { stage, runId }] });
     if (parent?.handoff) await ctx.db.patch("botRuns", parent._id, { handoff: { ...parent.handoff, status: "started", runId } });
     // A starter that dies before the run has a message would block the project for good.
     await ctx.scheduler.runAfter(RUN_START_TIMEOUT_MS, internal.botRuns.closeUnstarted, { runId });
@@ -377,6 +386,12 @@ async function userWroteSince(ctx: MutationCtx, projectId: Id<"projects">, since
   return false;
 }
 
+/** The stage that is due after `handoff`, the owner's decision about the last one: the next, or the same again. */
+export function stageToStart({ runs }: Doc<"botPipelineRuns">, handoff?: { sentBack?: true }) {
+  const last = runs.at(-1);
+  return last ? last.stage + (handoff?.sentBack ? 0 : 1) : 0;
+}
+
 /** Every run in `run`'s chain, the first one included. */
 async function chainOf(ctx: MutationCtx, run: Doc<"botRuns">) {
   const rootId = run.rootRunId ?? run._id;
@@ -384,7 +399,7 @@ async function chainOf(ctx: MutationCtx, run: Doc<"botRuns">) {
   const rest = await ctx.db
     .query("botRuns")
     .withIndex("by_rootRunId", (q) => q.eq("rootRunId", rootId))
-    .take(MAX_RUNS_PER_CHAIN);
+    .take(Math.max(MAX_RUNS_PER_CHAIN, MAX_RUNS_PER_PIPELINE));
   return root ? [root, ...rest] : rest;
 }
 
