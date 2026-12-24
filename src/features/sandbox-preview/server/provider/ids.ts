@@ -1,7 +1,7 @@
 import { type AccountRef, PROVIDER_IDS, type ProviderId, type SandboxProvider } from "./types";
 
 /** What a provider's own id, or a connection id, may contain: E2B ids are lowercase alphanumeric. */
-const NATIVE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export const NATIVE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** E2B's snapshot ids also carry a namespace and a tag (`team/name:default`). */
 const SNAPSHOT_ID = /^[A-Za-z0-9_.:/-]{1,256}$/;
 
