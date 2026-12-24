@@ -3,7 +3,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
-export type ShowcaseSort = "newest" | "upvotes" | "imports" | "week";
+export type ShowcaseSort = "newest" | "upvotes" | "imports" | "week" | "picks";
 
 export type ShowcaseFilters = {
   category?: string;

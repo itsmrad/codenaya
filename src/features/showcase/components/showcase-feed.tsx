@@ -16,6 +16,7 @@ import {
 import { ShowcaseCard } from "./showcase-card";
 
 const SEARCH_DEBOUNCE_MS = 250;
+const SORT_LABELS: Record<ShowcaseSort, string> = { newest: "New", week: "This week", upvotes: "Top", imports: "Popular", picks: "Staff picks" };
 
 /** The full community showcase: search, sort, tag filters and a paginated card grid. */
 export const ShowcaseFeed = () => {
@@ -65,7 +66,7 @@ export const ShowcaseFeed = () => {
 
           {/* Sort */}
           <div className="flex items-center p-0.5 bg-muted/30 rounded-lg border border-border/40">
-            {(["newest", "week", "upvotes", "imports"] as ShowcaseSort[]).map((s) => (
+            {(["newest", "week", "upvotes", "imports", "picks"] as ShowcaseSort[]).map((s) => (
               <button
                 key={s}
                 onClick={() => setSortBy(s)}
@@ -78,7 +79,7 @@ export const ShowcaseFeed = () => {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {s === "newest" ? "New" : s === "week" ? "This week" : s === "upvotes" ? "Top" : "Popular"}
+                {SORT_LABELS[s]}
               </button>
             ))}
           </div>
@@ -174,7 +175,9 @@ export const ShowcaseFeed = () => {
                   ? "No projects match your filters"
                   : sortBy === "week"
                     ? "No activity this week yet. Explore New to find projects."
-                    : "No showcase projects yet"}
+                    : sortBy === "picks"
+                      ? "No staff picks yet. Explore New to find projects."
+                      : "No showcase projects yet"}
             </p>
           </div>
         ) : (

@@ -361,6 +361,27 @@ describe("showcase.getFeatured", () => {
   });
 });
 
+describe("showcase.list staff picks", () => {
+  test("pages through featured published entries only, newest first, by category", async () => {
+    const t = convexTest(schema, modules);
+    await seed(t, [
+      { title: "old pick", publishedAt: 1, featured: true },
+      { title: "game pick", publishedAt: 2, featured: true, category: "game" },
+      { title: "new pick", publishedAt: 3, featured: true },
+      { title: "unpicked", publishedAt: 4 },
+      { title: "unlisted pick", publishedAt: 5, featured: true, status: "unlisted" },
+    ]);
+
+    const first = await t.query(api.showcase.list, { sortBy: "picks", paginationOpts: page(2) });
+    expect(titles(first.page)).toEqual(["new pick", "game pick"]);
+    const rest = await t.query(api.showcase.list, { sortBy: "picks", paginationOpts: page(2, first.continueCursor) });
+    expect(titles(rest.page)).toEqual(["old pick"]);
+
+    const games = await t.query(api.showcase.list, { sortBy: "picks", category: "game", paginationOpts: page(12) });
+    expect(titles(games.page)).toEqual(["game pick"]);
+  });
+});
+
 describe("showcase.setFeatured", () => {
   test("is internal, so no client can call it", () => {
     expect(setFeatured.isInternal).toBe(true);
