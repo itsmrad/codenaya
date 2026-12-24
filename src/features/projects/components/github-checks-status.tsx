@@ -1,7 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect, useRef, useState } from "react";
-import ky, { HTTPError } from "ky";
+import ky, { HTTPError, TimeoutError } from "ky";
 import { CircleCheckIcon, CircleDashedIcon, CircleXIcon, ExternalLinkIcon, LoaderIcon, RefreshCwIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -12,12 +12,15 @@ import { githubReplyMessage } from "../utils/github-reply";
 import { GithubNotLinkedAlert } from "./github-not-linked-alert";
 
 const POLL_MS = 30_000;
-/** GitHub lists a commit's checks a little after the push, so "none" may still change this long. */
-const CHECKS_START_MS = 2 * 60_000;
+/**
+ * GitHub lists checks in stages: a little after the push, and a job only once the
+ * jobs it needs are done. So a finished result is final when it stayed the same this long.
+ */
+const SETTLE_MS = 2 * 60_000;
 
 type Answer = { at: number } & (
-  | { checks: GithubChecks; error?: undefined }
-  | { checks?: undefined; error: string; notLinked?: boolean }
+  | { checks: GithubChecks; error?: undefined; temporary?: undefined }
+  | { checks?: undefined; error: string; notLinked?: boolean; temporary?: boolean }
 );
 
 const askGithub = async (projectId: Id<"projects">, signal: AbortSignal): Promise<Answer> => {
@@ -26,7 +29,13 @@ const askGithub = async (projectId: Id<"projects">, signal: AbortSignal): Promis
     return { at: Date.now(), checks };
   } catch (error) {
     if (!(error instanceof HTTPError)) {
-      return { at: Date.now(), error: "Couldn't load the checks. See if you are online, then check again." };
+      return {
+        at: Date.now(),
+        error: error instanceof TimeoutError
+          ? "GitHub is taking too long to answer. Trying again shortly."
+          : "Couldn't load the checks. See if you are online.",
+        temporary: true,
+      };
     }
     // A proxy or a crash can answer with HTML.
     const body = await error.response.json<{ code?: string }>().catch(() => null);
@@ -39,6 +48,8 @@ const askGithub = async (projectId: Id<"projects">, signal: AbortSignal): Promis
         fallback: "Couldn't load the checks.",
       }),
       notLinked: body?.code === GITHUB_NOT_LINKED,
+      // GitHub or our host was out of reach. A 500 is our own fault and would repeat.
+      temporary: error.response.status > 500,
     };
   }
 };
@@ -69,28 +80,31 @@ const plural = (count: number) => `${count} check${count === 1 ? "" : "s"}`;
 
 /**
  * How GitHub's automatic checks went for one pushed commit. Give it the commit
- * as `key`. Asks GitHub only while it can be seen and checks are unfinished.
+ * as `key`. Asks GitHub only while it can be seen and the result may still change.
  */
-export const GithubChecksStatus = ({ projectId, repo, sha, sentAt }: {
+export const GithubChecksStatus = ({ projectId, repo, sha }: {
   projectId: Id<"projects">;
   repo: string;
   sha: string;
-  sentAt: number;
 }) => {
   const box = useRef<HTMLDivElement>(null);
   const visible = useIsVisible(box);
   // Null until the first answer, and again after "Check again".
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  // `since` is when this result was first seen, by the same clock as `at`.
+  const [answer, setAnswer] = useState<(Answer & { since: number }) | null>(null);
   const checks = answer?.checks;
-  const starting = checks?.state === "none" && answer !== null && answer.at - sentAt < CHECKS_START_MS;
-  const unfinished = !answer || checks?.state === "running" || starting;
+  const settling = !!answer && !!checks && answer.at - answer.since < SETTLE_MS;
+  const unfinished = !answer || (checks ? checks.state === "running" || settling : answer.temporary);
 
   useEffect(() => {
     if (!visible || !unfinished) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       const next = await askGithub(projectId, controller.signal);
-      if (!controller.signal.aborted) setAnswer(next);
+      if (controller.signal.aborted) return;
+      const same = answer?.checks && next.checks
+        && answer.checks.state === next.checks.state && answer.checks.total === next.checks.total;
+      setAnswer({ ...next, since: same ? answer.since : next.at });
     }, answer ? Math.max(0, answer.at + POLL_MS - Date.now()) : 0);
     return () => {
       clearTimeout(timer);
@@ -112,7 +126,7 @@ export const GithubChecksStatus = ({ projectId, repo, sha, sentAt }: {
       case "failed":
         return { icon: <CircleXIcon className="text-destructive" />, text: `${checks.failedCount} of ${plural(checks.total)} failed` };
       case "none":
-        return { icon: <CircleDashedIcon className="text-muted-foreground" />, text: starting ? "No checks yet. They can take a minute to start." : "No checks ran for this commit" };
+        return { icon: <CircleDashedIcon className="text-muted-foreground" />, text: settling ? "No checks for this commit so far" : "No checks ran for this commit" };
     }
   };
   const { icon, text } = row();

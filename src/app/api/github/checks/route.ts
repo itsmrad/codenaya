@@ -11,7 +11,7 @@ import {
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
 import {
   commitChecksUrl,
-  lastPushedCommit,
+  lastPushedSha,
   summarizeChecks,
 } from "@/features/projects/utils/github-checks";
 import { parseJsonBody } from "@/lib/parse-json-body";
@@ -60,16 +60,15 @@ export async function POST(request: Request) {
   // By default Octokit waits out a rate limit, up to an hour, before it answers.
   const octokit = new Octokit({ auth: token, throttle: { enabled: false }, retry: { enabled: false } });
   const [owner, repo] = sync.repo.split("/");
-  const { sha } = lastPushedCommit(sync);
+  const sha = lastPushedSha(sync);
   const commit = { owner, repo, ref: sha, per_page: 100 };
   try {
-    const [runs, combined] = await Promise.all([
+    const [runs, statuses] = await Promise.all([
       octokit.paginate(octokit.rest.checks.listForRef, commit),
-      // shortcut: the first 100 commit statuses only; page through them if a repository has more.
-      octokit.rest.repos.getCombinedStatusForRef(commit),
+      octokit.paginate("GET /repos/{owner}/{repo}/commits/{ref}/status", commit, ({ data }) => data.statuses),
     ]);
     return NextResponse.json(
-      summarizeChecks(runs, combined.data.statuses, commitChecksUrl(sync.repo, sha))
+      summarizeChecks(runs, statuses, commitChecksUrl(sync.repo, sha))
     );
   } catch (error) {
     if (!(error instanceof RequestError)) throw error;

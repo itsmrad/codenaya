@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lastPushedCommit, MAX_FAILED_CHECKS_LISTED, summarizeChecks } from "./github-checks";
+import { lastPushedSha, MAX_FAILED_CHECKS_LISTED, summarizeChecks } from "./github-checks";
 
 const PAGE = "https://github.com/acme/app/commit/abc/checks";
 const run = (name: string, conclusion: string | null, status = "completed") => ({
@@ -55,11 +55,11 @@ describe("summarizeChecks", () => {
   });
 });
 
-it("lastPushedCommit follows the changes to the pull request, the sync branch, or the linked branch", () => {
+it("lastPushedSha follows the changes to the pull request, the sync branch, or the linked branch", () => {
   const linked = { repo: "acme/app", branch: "main", lastSyncedSha: "main", lastSyncedAt: 1 };
   const diverged = { ...linked, syncBranchSha: "sync", syncBranchAt: 2 };
   const pullRequest = { number: 1, url: "https://github.com/acme/app/pull/1", branch: "pr", headSha: "pr", headAt: 3, baseMoved: false };
-  expect(lastPushedCommit(linked)).toEqual({ sha: "main", sentAt: 1 });
-  expect(lastPushedCommit(diverged)).toEqual({ sha: "sync", sentAt: 2 });
-  expect(lastPushedCommit({ ...diverged, pullRequest })).toEqual({ sha: "pr", sentAt: 3 });
+  expect(lastPushedSha(linked)).toBe("main");
+  expect(lastPushedSha(diverged)).toBe("sync");
+  expect(lastPushedSha({ ...diverged, pullRequest })).toBe("pr");
 });

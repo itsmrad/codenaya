@@ -16,11 +16,8 @@ export const MAX_FAILED_CHECKS_LISTED = 20;
 const MAX_NAME_LENGTH = 120;
 
 /** The commit last sent to GitHub, wherever it went. No push goes out while a pull request is open. */
-export const lastPushedCommit = ({ pullRequest, syncBranchSha, syncBranchAt, lastSyncedSha, lastSyncedAt }: GithubSync) => {
-  if (pullRequest) return { sha: pullRequest.headSha, sentAt: pullRequest.headAt };
-  if (syncBranchSha) return { sha: syncBranchSha, sentAt: syncBranchAt ?? lastSyncedAt };
-  return { sha: lastSyncedSha, sentAt: lastSyncedAt };
-};
+export const lastPushedSha = ({ pullRequest, syncBranchSha, lastSyncedSha }: GithubSync) =>
+  pullRequest?.headSha ?? syncBranchSha ?? lastSyncedSha;
 
 /** The commit's own page on GitHub, which lists all its checks. */
 export const commitChecksUrl = (repo: string, sha: string) =>

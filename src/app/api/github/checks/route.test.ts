@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   getUserOauthAccessToken: vi.fn(),
   query: vi.fn(),
-  listForRef: vi.fn(),
-  getCombinedStatusForRef: vi.fn(),
+  checkRuns: vi.fn<(url: URL) => Response>(),
+  statuses: vi.fn<(url: URL) => Response>(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -15,29 +15,21 @@ vi.mock("@clerk/nextjs/server", () => ({
   }),
 }));
 vi.mock("@/lib/convex-client", () => ({ convex: { mutation: vi.fn(), query: mocks.query } }));
-vi.mock("octokit", async (importOriginal) => ({
-  RequestError: (await importOriginal<typeof import("octokit")>()).RequestError,
-  Octokit: class {
-    rest = {
-      checks: { listForRef: mocks.listForRef },
-      repos: { getCombinedStatusForRef: mocks.getCombinedStatusForRef },
-    };
-    paginate = (method: (options: object) => unknown, options: object) => method(options);
-  },
-}));
 
-import { RequestError } from "octokit";
 import { GITHUB_NOT_LINKED } from "@/features/projects/constants";
 import { GITHUB_CHECKS_RATE_LIMIT, resetRateLimits } from "@/lib/rate-limit";
 import { POST } from "./route";
 
 const githubError = (status: number, message = "GitHub error", headers: Record<string, string> = {}) =>
-  new RequestError(message, status, {
-    request: { method: "GET", url: "https://api.github.com", headers: {} },
-    response: { status, url: "https://api.github.com", data: null, headers },
-  });
+  Response.json({ message }, { status, headers });
 
 const LINKED = { repo: "octocat/widgets", branch: "main", lastSyncedSha: "abc", lastSyncedAt: 1 };
+
+const COMMIT = "/repos/octocat/widgets/commits/abc";
+const checkRunsPage = (check_runs: object[]) => Response.json({ total_count: check_runs.length, check_runs });
+// GitHub's combined status has a `url`, which makes Octokit page it differently.
+const statusesPage = (statuses: object[], headers: Record<string, string> = {}) =>
+  Response.json({ state: "success", statuses, total_count: 101, url: `https://api.github.com${COMMIT}/status` }, { headers });
 
 const ask = (body: object = { projectId: "p1" }) =>
   POST(new Request("http://localhost/api/github/checks", { method: "POST", body: JSON.stringify(body) }));
@@ -50,17 +42,23 @@ describe("POST /api/github/checks", () => {
     mocks.auth.mockResolvedValue({ userId: "user_1", has: () => false });
     mocks.getUserOauthAccessToken.mockResolvedValue({ data: [{ token: "gho_test" }] });
     mocks.query.mockResolvedValue({ _id: "p1", ownerId: "user_1", githubSync: LINKED });
-    mocks.listForRef.mockResolvedValue([]);
-    mocks.getCombinedStatusForRef.mockResolvedValue({ data: { statuses: [] } });
+    mocks.checkRuns.mockImplementation(() => checkRunsPage([]));
+    mocks.statuses.mockImplementation(() => statusesPage([]));
+    vi.stubGlobal("fetch", async (input: string) => {
+      const url = new URL(input);
+      const answer = { [`${COMMIT}/check-runs`]: mocks.checkRuns, [`${COMMIT}/status`]: mocks.statuses }[url.pathname];
+      if (!answer) throw new Error(`Unexpected request: ${url}`);
+      // Octokit reads the address, which a hand-made Response leaves empty.
+      return Object.defineProperty(answer(url), "url", { value: input });
+    });
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("answers for the commit last sent, from both kinds of checks", async () => {
-    mocks.listForRef.mockResolvedValue([
+    mocks.checkRuns.mockImplementation(() => checkRunsPage([
       { name: "test", status: "completed", conclusion: "failure", html_url: "https://github.com/octocat/widgets/runs/1" },
-    ]);
-    mocks.getCombinedStatusForRef.mockResolvedValue({
-      data: { statuses: [{ context: "deploy", state: "success", target_url: null }] },
-    });
+    ]));
+    mocks.statuses.mockImplementation(() => statusesPage([{ context: "deploy", state: "success", target_url: null }]));
 
     const res = await ask();
 
@@ -71,9 +69,18 @@ describe("POST /api/github/checks", () => {
       failedCount: 1,
       failed: [{ name: "test", url: "https://github.com/octocat/widgets/runs/1" }],
     });
-    const commit = expect.objectContaining({ owner: "octocat", repo: "widgets", ref: "abc" });
-    expect(mocks.listForRef).toHaveBeenCalledWith(commit);
-    expect(mocks.getCombinedStatusForRef).toHaveBeenCalledWith(commit);
+  });
+
+  it("reads every page of commit statuses, so a late failure counts", async () => {
+    mocks.statuses.mockImplementation((url) => url.searchParams.get("page") === "2"
+      ? statusesPage([{ context: "last", state: "failure", target_url: null }])
+      : statusesPage(
+          Array.from({ length: 100 }, (_, i) => ({ context: `${i}`, state: "success", target_url: null })),
+          { link: `<https://api.github.com${COMMIT}/status?per_page=100&page=2>; rel="next"` }
+        ));
+    expect(await (await ask()).json()).toMatchObject({
+      state: "failed", total: 101, failedCount: 1, failed: [{ name: "last" }],
+    });
   });
 
   it("refuses signed-out callers, other people's projects, bad input and unlinked projects before asking GitHub", async () => {
@@ -88,14 +95,14 @@ describe("POST /api/github/checks", () => {
     const unlinked = await ask();
     expect(unlinked.status).toBe(400);
     expect(await unlinked.json()).toMatchObject({ code: GITHUB_NOT_LINKED });
-    expect(mocks.listForRef).not.toHaveBeenCalled();
+    expect(mocks.checkRuns).not.toHaveBeenCalled();
   });
 
   it("limits how often one user asks", async () => {
     for (let i = 0; i < GITHUB_CHECKS_RATE_LIMIT.limit; i++) await ask();
     const res = await ask();
     expect(res.status).toBe(429);
-    expect(mocks.listForRef).toHaveBeenCalledTimes(GITHUB_CHECKS_RATE_LIMIT.limit);
+    expect(mocks.checkRuns).toHaveBeenCalledTimes(GITHUB_CHECKS_RATE_LIMIT.limit);
   });
 
   it.each([
@@ -107,7 +114,7 @@ describe("POST /api/github/checks", () => {
     ["a commit GitHub no longer has", githubError(422, "No commit found for SHA: abc"), 404, "no longer on GitHub"],
     ["an outage", githubError(500), 502, "couldn't be reached"],
   ])("explains %s, even when only one of the two reads fails", async (_, error, status, message) => {
-    mocks.getCombinedStatusForRef.mockRejectedValue(error);
+    mocks.statuses.mockReturnValue(error);
     const res = await ask();
     expect(res.status).toBe(status);
     expect((await res.json()).error).toContain(message);

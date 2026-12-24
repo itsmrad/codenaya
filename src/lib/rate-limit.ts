@@ -288,7 +288,7 @@ export const GITHUB_PR_DRAFT_RATE_LIMIT: RateLimitConfig = {
   windowMs: 60_000,
 };
 
-/** The source control pane asks about once every 30 seconds while checks run. */
+/** The source control pane asks about once every 30 seconds until the result is final. */
 export const GITHUB_CHECKS_RATE_LIMIT: RateLimitConfig = {
   scope: "github-checks",
   limit: 20,
