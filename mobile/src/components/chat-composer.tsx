@@ -304,6 +304,8 @@ export function ChatComposer({
       selectionLimit: MAX_CHAT_IMAGES - images.length,
       // Below 1, the picker re-encodes as JPEG: smaller uploads and no HEIC.
       quality: 0.8,
+      // iOS: Compatible asks for JPEG/PNG instead of the original HEIC.
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     });
     if (!result.canceled) {
       const key = draftKeyRef.current;
