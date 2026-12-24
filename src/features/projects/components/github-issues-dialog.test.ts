@@ -7,6 +7,8 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { GITHUB_NOT_LINKED, NO_GITHUB_REPOSITORY } from "../constants";
 import { GithubIssuesDialog } from "./github-issues-dialog";
 
+vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: null }) }));
+
 const fetchMock = vi.fn<(request: Request) => Promise<Response>>();
 const onPick = vi.fn();
 let host: HTMLDivElement;

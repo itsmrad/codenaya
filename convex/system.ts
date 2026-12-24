@@ -69,7 +69,7 @@ import {
 } from "../src/features/projects/constants";
 import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
-import { lockedPathMessage, turnHeartbeat } from "../src/features/conversations/agent-steps";
+import { lockedPathMessage, runWrittenPaths, turnHeartbeat } from "../src/features/conversations/agent-steps";
 
 /** Most messages `getRecentMessages` returns as agent context (#53). */
 const MAX_RECENT_MESSAGES = 50;
@@ -393,6 +393,7 @@ export const createProjectCheckpoint = mutation({
       projectId: args.projectId,
       messageId: args.messageId,
       label: args.label,
+      byBot: (await ctx.db.get("conversations", message.conversationId))?.botId !== undefined,
     });
   },
 });
@@ -867,12 +868,15 @@ export const getGithubPushPlan = query({
       // result is still right: a newer run would have invalidated it.
       planAt: Date.now(),
       more,
-      runs: await Promise.all(
+      runs: (await Promise.all(
         runs.map(async (run) => {
           const checkpoint = await ctx.db
             .query("checkpoints")
             .withIndex("by_message", (q) => q.eq("messageId", run._id))
             .first();
+          // A bot that can only read has no checkpoint and changed nothing: there is nothing to commit.
+          if (!checkpoint && runWrittenPaths(run.steps ?? []).length === 0
+            && (await ctx.db.get("conversations", run.conversationId))?.botId) return [];
           return {
             messageId: run._id,
             createdAt: run._creationTime,
@@ -886,7 +890,7 @@ export const getGithubPushPlan = query({
             checkpointId: checkpoint?._id ?? null,
           };
         }),
-      ),
+      )).flat(),
     };
   },
 });
