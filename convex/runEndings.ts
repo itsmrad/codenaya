@@ -1,4 +1,4 @@
-import { type AgentStep, PARTIAL_STEP, clampStepText, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
+import { type AgentStep, PARTIAL_STEP, closeOpenSteps, sanitizeAgentText } from "../src/features/conversations/agent-steps";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { recordRunFinished } from "./activationEvents";
@@ -29,8 +29,9 @@ function partialTextStep(text: Doc<"runText">, content: string): AgentStep[] {
     id: `${PARTIAL_STEP}${text.turn}`,
     kind: "thinking",
     words: true,
-    // Only the end of a long text is stored, and it says so.
-    text: clampStepText(text.start > 0 ? `…${text.text}` : text.text),
+    // Whole, as it was on screen: one step a run, and at most `MAX_LIVE_TEXT`
+    // characters, 96 KB of a document's 1 MB. Of a longer text only the end is stored, and it says so.
+    text: text.start > 0 ? `…${shown}` : shown,
     status: "done",
     startedAt: text._creationTime,
   }];

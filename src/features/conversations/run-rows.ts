@@ -199,7 +199,7 @@ const wholeOrCut = (text: string) => (text.length >= MAX_STEP_TEXT - 1 ? `${text
 export const splitKeptText = (steps: AgentStep[]) => {
   const last = steps.at(-1);
   return last?.words && last.id.startsWith(PARTIAL_STEP)
-    ? { steps: steps.slice(0, -1), keptText: wholeOrCut(last.text ?? "") }
+    ? { steps: steps.slice(0, -1), keptText: last.text ?? "" }
     : { steps, keptText: "" };
 };
 
