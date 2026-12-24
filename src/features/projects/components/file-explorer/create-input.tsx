@@ -47,7 +47,7 @@ export const CreateInput = ({
         aria-label={`New ${type} name`}
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        className="flex-1 bg-transparent text-sm outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
+        className="min-w-0 flex-1 bg-transparent text-sm outline-none focus:ring-1 focus:ring-inset focus:ring-ring"
         onBlur={() => handleSubmit()}
         onKeyDown={(e) => onEntryKeyDown(e, handleSubmit, onCancel)}
       />
