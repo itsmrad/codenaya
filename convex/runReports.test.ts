@@ -150,8 +150,8 @@ describe("runReports", () => {
   });
 });
 
-/** Another finished run of the same project, which rewrote `name` from `before`. */
-const addRun = (t: T, projectId: Id<"projects">, name: string, before: string) =>
+/** Another finished run of the same project, which rewrote `name` to `after`. */
+const addRun = (t: T, projectId: Id<"projects">, name: string, after: string) =>
   t.run(async (ctx) => {
     const conversation = (await ctx.db.query("conversations").first())!;
     const messageId = await ctx.db.insert("messages", {
@@ -162,8 +162,9 @@ const addRun = (t: T, projectId: Id<"projects">, name: string, before: string) =
     const files = await ctx.db.query("files").withIndex("by_project", (q) => q.eq("projectId", projectId)).collect();
     for (const file of files) {
       await ctx.db.insert("checkpointFiles", {
-        checkpointId, projectId, path: file.name, type: "file", content: file.name === name ? before : file.content,
+        checkpointId, projectId, path: file.name, type: "file", content: file.content,
       });
+      if (file.name === name) await ctx.db.patch("files", file._id, { content: after });
     }
     return messageId;
   });
@@ -183,10 +184,10 @@ describe("a review by another model", () => {
     const { t, alice } = setup();
     const { projectId, messageId: first } = await seedRun(t);
     for (const name of ["a.ts", "b.ts"]) {
-      await t.run((ctx) => ctx.db.insert("files", { projectId, name, type: "file", content: "new", updatedAt: 1 }));
+      await t.run((ctx) => ctx.db.insert("files", { projectId, name, type: "file", content: "old", updatedAt: 1 }));
     }
-    const second = await addRun(t, projectId, "a.ts", "old");
-    const third = await addRun(t, projectId, "b.ts", "old");
+    const second = await addRun(t, projectId, "a.ts", "new");
+    const third = await addRun(t, projectId, "b.ts", "new");
 
     expect(await paths(t, third)).toEqual(["b.ts"]);
     expect((await alice.query(api.runReports.get, { messageId: third, kind: "review" })).runs).toBe(1);
@@ -205,7 +206,7 @@ describe("a review by another model", () => {
     const { projectId, messageId: first } = await seedRun(t);
     await writeReview(t, first);
     let last = first;
-    for (let i = 0; i <= MAX_REVIEW_RUNS; i++) last = await addRun(t, projectId, "index.html", "old");
+    for (let i = 0; i <= MAX_REVIEW_RUNS; i++) last = await addRun(t, projectId, "index.html", `<h1>${i}</h1>`);
 
     expect((await alice.query(api.runReports.get, { messageId: last, kind: "review" })).runs).toBe(MAX_REVIEW_RUNS);
   });
