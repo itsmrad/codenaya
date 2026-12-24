@@ -34,6 +34,31 @@ test("a chat with answers, a chart, a quote and an attached file", async ({ app 
   await app.look("chat-file");
 });
 
+test("a wide code block and table scroll with the keyboard", async ({ app, browserName }) => {
+  await app.message("user", "How do I start it?");
+  await app.message("assistant", `Run this:\n\n\`\`\`sh\nnpm run dev\n\`\`\`\n\nThen this:\n\n\`\`\`sh\nnpm run seed -- ${"--with-a-long-option ".repeat(12)}\n\`\`\`\n\n| ${"Column | ".repeat(24)}\n|${" --- |".repeat(24)}\n| ${"value | ".repeat(24)}`);
+  await app.open();
+  const code = app.page.getByRole("group", { name: "Code, scrolls sideways" });
+  const table = app.page.getByRole("group", { name: "Table, scrolls sideways" });
+  // The short block is no stop of its own.
+  await expect(code).toHaveCount(1);
+  await expect(table).toHaveCount(1);
+  await expect(app.page.locator("[data-streamdown=code-block-body]", { hasText: "npm run dev" })).not.toHaveAttribute("tabindex");
+  // Safari's Tab key leaves out the buttons, so the way there starts at the block before it.
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await app.page.getByRole("button", { name: "Copy Code" }).last().focus();
+  for (const [name, wide] of [["code", code], ["table", table]] as const) {
+    await expect(async () => {
+      if (!(await wide.evaluate((box) => box === document.activeElement))) await app.page.keyboard.press(tab);
+      await expect(wide).toBeFocused({ timeout: 200 });
+    }).toPass({ timeout: 10_000 });
+    expect(await wide.evaluate((box) => getComputedStyle(box).outlineStyle), "focus ring").toBe("solid");
+    await app.page.keyboard.press("ArrowRight");
+    await expect.poll(() => wide.evaluate((box) => box.scrollLeft)).toBeGreaterThan(0);
+    await app.look(`wide-${name}`);
+  }
+});
+
 test("the question card takes an answer", async ({ app }) => {
   const { page } = app;
   await app.message("user", "Build the order form");

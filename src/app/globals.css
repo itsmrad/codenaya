@@ -370,8 +370,13 @@ html.lenis, html.lenis body {
 .chat-prose [data-streamdown="code-block-body"] {
   @apply overflow-x-auto rounded-none border-0 bg-transparent p-3 font-mono text-[12.5px] leading-5;
 }
+/* As wide as its longest line, so that a change of that is a change of size (wide-blocks.ts). */
 .chat-prose [data-streamdown="code-block-body"] pre {
-  @apply bg-transparent;
+  @apply w-max min-w-full bg-transparent;
+}
+/* An outline inside the box: the block cuts off what is around it. */
+.chat-prose :is([data-streamdown="code-block-body"], :has(> [data-streamdown="table"])):focus-visible {
+  @apply outline-2 -outline-offset-2 outline-ring;
 }
 /* After the block rules above, which otherwise beat Streamdown's layered
    first/last-child resets and pad the reply box (#467). */
