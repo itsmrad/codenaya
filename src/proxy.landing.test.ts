@@ -19,14 +19,14 @@ import proxy from "./proxy";
 const HTML = "text/html,application/xhtml+xml,*/*;q=0.8";
 const now = () => Math.floor(Date.now() / 1000);
 
-const sessionToken = (expiresAt: number) => {
+const sessionToken = (expiresAt: number, claims = {}) => {
   const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const unsigned = `${part({ alg: "RS256", typ: "JWT", kid: "ins_test" })}.${part({
-    iss: "https://clerk.example.com", sub: "user_1", sid: "sess_1", iat: expiresAt - 60, nbf: expiresAt - 60, exp: expiresAt,
+    iss: "https://clerk.example.com", sub: "user_1", sid: "sess_1", iat: expiresAt - 60, nbf: expiresAt - 60, exp: expiresAt, ...claims,
   })}`;
   return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
 };
-const session = (expiresAt: number) => `__session=${sessionToken(expiresAt)}; __client_uat=${expiresAt - 60}`;
+const session = (expiresAt: number, claims = {}) => `__session=${sessionToken(expiresAt, claims)}; __client_uat=${expiresAt - 60}`;
 
 const visit = async (path: string, { cookie = "", headers = {} }: { cookie?: string; headers?: Record<string, string> } = {}) => {
   const request = new NextRequest(`https://codenaya.com${path}`, {
@@ -73,8 +73,14 @@ describe("the home page", () => {
 
   it("does not trust a session cookie Clerk did not sign", async () => {
     const [header, payload] = sessionToken(now() + 60).split(".");
-    const response = await visit("/", { cookie: `__session=${header}.${payload}.AAAA` });
-    expect(response.serves === "/landing" || response.location?.includes("/handshake")).toBe(true);
+    // Without __client_uat, Clerk redirects to its handshake before our code runs.
+    const cookie = `__session=${header}.${payload}.AAAA; __client_uat=${now()}`;
+    expect(await visit("/", { cookie })).toMatchObject({ status: 200, serves: "/landing", location: null });
+  });
+
+  it("is the landing page for a session Clerk still holds as pending", async () => {
+    const cookie = session(now() + 60, { v: 2, sts: "pending" });
+    expect(await visit("/", { cookie })).toMatchObject({ status: 200, serves: "/landing", location: null });
   });
 
   it("leaves the router's own fetches to the page, signed out, in or expired", async () => {
