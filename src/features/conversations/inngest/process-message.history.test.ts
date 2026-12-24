@@ -121,9 +121,7 @@ describe("processMessage conversation history", () => {
   const SWARM: Record<string, unknown> = { mode: "swarm", ownerId: "user_1" };
   /** The first coding request's messages after the system prompt, as the model got them. */
   const firstCall = async (request: string, event: Record<string, unknown>) => {
-    // A new chat titles itself first; that inference never carries tools.
-    const titled = conversationTitle === DEFAULT_CONVERSATION_TITLE ? [{ data: text("Pizzeria"), held: true }] : [];
-    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [...titled, { data: text("Done.") }], request, event);
+    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [{ data: text("Done.") }], request, event);
     const body = firstCodingRequest(outcome.inferenceBodies)!;
     expect(body.messages[0].role).toBe("system");
     return body.messages.slice(1).map(({ role, content }) => ({ role, content }));

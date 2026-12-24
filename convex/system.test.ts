@@ -244,6 +244,15 @@ describe("updateConversationTitle names a generated project", () => {
   const project = (t: T, projectId: Awaited<ReturnType<typeof create>>["projectId"]) =>
     t.run((ctx) => ctx.db.get("projects", projectId));
 
+  test("never replaces a title the chat already has", async () => {
+    const t = convexTest(schema, modules);
+    const { projectId, conversationId } = await create(t, true);
+    await t.run((ctx) => ctx.db.patch("conversations", conversationId, { title: "Mine" }));
+    await title(t, conversationId, "Generated");
+    expect((await t.run((ctx) => ctx.db.get("conversations", conversationId)))?.title).toBe("Mine");
+    expect(await project(t, projectId)).toMatchObject({ name: "democratic-mule-coral" });
+  });
+
   test("renames a generated name to the title, once", async () => {
     const t = convexTest(schema, modules);
     const { projectId, conversationId } = await create(t, true);

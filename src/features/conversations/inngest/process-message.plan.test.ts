@@ -75,7 +75,7 @@ describe("processMessage in plan mode", () => {
   it("registers no write tools and replies with the plan", async () => {
     const outcome = await drive(
       { modelId: "x-ai/grok-4.7" },
-      [{ data: text("Todo app") }, { data: text(PLAN) }],
+      [{ data: text(PLAN) }],
       "todo app",
       { mode: "plan" },
     );
@@ -95,7 +95,6 @@ describe("processMessage in plan mode", () => {
 
   it("keeps the write tools and checkpoint in build mode", async () => {
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: text("Todo app") },
       { data: text("Built it.") },
     ]);
 

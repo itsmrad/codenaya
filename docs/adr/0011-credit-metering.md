@@ -32,8 +32,10 @@ Constraints:
   and promo runs are recorded at 0 credits, for usage history.
 - **Charges set totals, they don't add.** `process-message` keeps the run's running
   totals in memory, rebuilt from memoized inferences on every replay, and after each
-  inference (the title included) a `record-usage-N` step sends them to
-  `credits.recordRunUsage`. The mutation ignores totals that didn't grow and charges
+  inference a `record-usage-N` step sends them to
+  `credits.recordRunUsage`. The chat title is made by a function of its own (`generate-title`), so
+  that no turn waits for it. It sends its usage once, and the row keeps that part in `title` and
+  adds it to the run's totals. A Stop doesn't cancel the title: a call that was made is charged. The mutation ignores totals that didn't grow and charges
   the account only `creditsForCost(total) − creditsForCost(previous provider cost)`. A retried or
   replayed step is a no-op, and a failed one is caught up by the next, or by the
   `record-usage-final` step at the end of a finished run. A cancelled or failed run

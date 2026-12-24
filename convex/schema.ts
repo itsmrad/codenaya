@@ -1400,6 +1400,14 @@ export default defineSchema({
     cacheReadTokens: v.optional(v.number()),
     cacheWriteTokens: v.optional(v.number()),
     costUsd: v.number(),
+    /** The chat title's part of the totals above. The run doesn't know it: its own totals never hold it. */
+    title: v.optional(v.object({
+      inputTokens: v.number(),
+      outputTokens: v.number(),
+      cacheReadTokens: v.optional(v.number()),
+      cacheWriteTokens: v.optional(v.number()),
+      costUsd: v.number(),
+    })),
     credits: v.number(),
     updatedAt: v.number(),
   })
