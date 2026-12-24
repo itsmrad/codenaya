@@ -23,8 +23,8 @@ export const stepList: DesignKit = {
 export type State = "running" | "done" | "failed" | "waiting";
 export const WORDS: Record<State, string> = { running: "Running", done: "Done", failed: "Failed", waiting: "Waiting" };
 export function StateMark({ state }: { state: State }) {
-  if (state === "running") return <span aria-hidden className="size-[18px] shrink-0 rounded-full border-3 border-field-1 border-t-transparent motion-safe:animate-spin" />;
-  if (state === "waiting") return <span aria-hidden className="size-[18px] shrink-0 rounded-full border-2 border-dashed border-muted-foreground" />;
+  if (state === "running") return <span aria-hidden className="block size-[18px] shrink-0 rounded-full border-3 border-field-1 border-t-transparent motion-safe:animate-spin" />;
+  if (state === "waiting") return <span aria-hidden className="block size-[18px] shrink-0 rounded-full border-2 border-dashed border-muted-foreground" />;
   const Icon = state === "done" ? Check : X;
   return <span aria-hidden className={cn("grid size-[18px] shrink-0 place-items-center rounded-full text-field-foreground", state === "done" ? "bg-field-2" : "bg-field-3")}><Icon className="size-3" strokeWidth={3.5} /></span>;
 }
