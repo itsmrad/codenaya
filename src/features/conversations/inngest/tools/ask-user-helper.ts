@@ -84,8 +84,9 @@ export const createAskUserTool = ({
         allowText: true,
       }, waitMs);
       addSteps(outcome.skippedSleeps);
-      if (outcome.state === "expired") return goOn("The user did not answer in time");
-      if (outcome.state === "unavailable") return `Error: ${goOn("The user could not be asked")}`;
+      if (outcome.state !== "answered") {
+        return outcome.state === "expired" ? goOn("The user did not answer in time") : `Error: ${goOn("The user could not be asked")}`;
+      }
 
       const answer = JSON.stringify(outcome.text ?? options[Number(outcome.optionId) - 1]);
       report = `The user answered ${JSON.stringify(question)} with: ${answer}.`;
