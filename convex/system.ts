@@ -65,6 +65,7 @@ import {
   MAX_SKIPPED_FILE_PATH_LENGTH,
   MAX_SKIPPED_FILES_LISTED,
 } from "../src/features/projects/constants";
+import { DEFAULT_CONVERSATION_TITLE } from "../src/features/conversations/constants";
 import { HANDOFF_ENDS } from "../src/features/bots/refusals";
 import { lockedPathMessage } from "../src/features/conversations/agent-steps";
 
@@ -312,6 +313,9 @@ export const updateConversationTitle = mutation({
    handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
 
+    // Only a chat nobody has named yet.
+    const untitled = await ctx.db.get("conversations", args.conversationId);
+    if (untitled?.title !== DEFAULT_CONVERSATION_TITLE) return;
     await ctx.db.patch("conversations", args.conversationId, {
       title: args.title,
       updatedAt: Date.now(),

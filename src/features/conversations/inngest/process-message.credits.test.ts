@@ -77,30 +77,26 @@ beforeEach(() => {
 });
 
 describe("processMessage credit metering", () => {
-  it("records the title and each coding inference as running totals, each at its route's price", async () => {
+  it("records each coding inference as running totals, at its route's price", async () => {
     await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Todo app", 900, 100) }, // title on mini: $0.001
       { data: withUsage("Built it.", 1_000, 1_000) }, // coding on grok: $0.02
     ]);
 
     const records = usageRecords();
     // One per inference, then the final one that catches up a failed last record.
-    expect(records).toHaveLength(3);
+    expect(records).toHaveLength(2);
     expect(records[0]).toEqual({
       internalKey: "ik",
       messageId: "m1",
       source: "platform",
-      endsCall: false,
-      inputTokens: 900,
-      outputTokens: 100,
+      endsCall: true,
+      inputTokens: 1_000,
+      outputTokens: 1_000,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
-      costUsd: 0.001,
+      costUsd: 0.02,
     });
-    expect(records[1]).toMatchObject({ inputTokens: 1_900, outputTokens: 1_100 });
-    expect(records[1].costUsd).toBeCloseTo(0.021, 10);
-    expect(records[1].endsCall).toBe(true);
-    expect(records[2]).toEqual(records[1]);
+    expect(records[1]).toEqual(records[0]);
   });
 
   it("still finishes the run when recording usage fails", async () => {
@@ -110,7 +106,6 @@ describe("processMessage credit metering", () => {
     });
 
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Todo app", 1, 1) },
       { data: withUsage("Built it.", 1, 1) },
     ]);
 
@@ -182,21 +177,6 @@ describe("processMessage credit limit", () => {
     expect(reply.outcome).not.toBe("error");
   });
 
-  it.each([false, true])("excludes title cost from routing even when its completion is held: %s", async (held) => {
-    mocks.query.mockImplementation(async (ref) => QUERIES[getFunctionName(ref)]?.());
-    const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Expensive title", 100_000, 100_000), held }, // $0.20 on mini exceeds the balance
-      { data: { ...toolCall("listFiles"), usage: { prompt_tokens: 100, completion_tokens: 100 } } },
-      { data: withUsage("The real final answer.", 100, 100) }, // coding total $0.004 stays below it
-    ]);
-    expect(outcome.finalType).toBe("function-resolved");
-    expect(outcome.inferenceBodies).toHaveLength(3); // title plus two coding turns, no summary
-    expect(JSON.stringify(outcome.inferenceBodies)).not.toContain("ran out of credits");
-    const reply = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:updateMessageContent")?.[1];
-    expect(reply.content).toBe("The real final answer.");
-    expect(usageRecords().at(-1).costUsd).toBeCloseTo(0.204, 10); // settlement still bills the title
-  });
-
   it.each(["promo", "unenforced"])("leaves %s runs uncapped", async (kind) => {
     if (kind === "promo") mocks.catalog.mockReturnValue({ ...CATALOG, models: CATALOG.models.map((m) => ({ ...m, access: "promo_unlimited" })) });
     else vi.stubEnv("CREDIT_LIMITS_ENFORCED", "");
@@ -246,7 +226,6 @@ describe("execution admission", () => {
       return null;
     });
     const outcome = await drive({ modelId: "x-ai/grok-4.7" }, [
-      { data: withUsage("Title", 1, 1) },
       { data: withUsage("Finished past zero.", 100_000, 100_000) },
     ], "List files", { mode: "swarm" });
     expect(outcome.finalType).toBe("function-resolved");
