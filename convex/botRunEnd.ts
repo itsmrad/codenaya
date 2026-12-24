@@ -62,6 +62,8 @@ export async function finishRun(ctx: MutationCtx, run: Doc<"botRuns">, end: RunE
     end.status === "failed" ? { ...end, error: end.error.slice(0, RUN_ERROR_MAX_LENGTH) } : end,
   );
   if (!ended) return false;
+  // Trying a bot out neither switches it off nor clears what went wrong before.
+  if (run.trial) return true;
   const bot = await ctx.db.get("bots", run.botId);
   if (!bot) return true;
 
