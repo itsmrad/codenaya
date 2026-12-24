@@ -210,10 +210,14 @@ describe("the steps script", () => {
     };
     window.Element.prototype.scrollIntoView = () => {};
     Object.assign(window.document, { elementFromPoint: () => (onTop ? window.document.querySelector(onTop) : null) });
-    const run = source("prepareStep", "location", "document", "getComputedStyle")(
-      window.location, window.document, window.getComputedStyle.bind(window),
+    const events: string[] = [];
+    for (const type of ["input", "change"]) window.document.addEventListener(type, () => events.push(type));
+    const run = source("prepareStep", "location", "document", "getComputedStyle", "Event")(
+      window.location, window.document, window.getComputedStyle.bind(window), window.Event,
     ) as (origin: string, step: TryStep) => Ready;
-    return { ready: run(origin, step), focused: window.document.activeElement?.id };
+    const ready = run(origin, step);
+    const select = window.document.querySelector("select");
+    return { ready, focused: window.document.activeElement?.id, ...(select ? { chosen: select.value, events } : {}) };
   };
 
   it("finds a control by the words a visitor reads, the exact ones first", () => {
@@ -231,6 +235,21 @@ describe("the steps script", () => {
     const html = '<label for="n">Name</label><input id="n"><textarea id="m" placeholder="Your message"></textarea>';
     expect(prepare(html, { action: "type", target: "Name" })).toEqual({ ready: {}, focused: "n" });
     expect(prepare(html, { action: "type", target: "Your message" })).toEqual({ ready: {}, focused: "m" });
+  });
+
+  it("focuses the field to press Enter in, and keeps what is in it", () => {
+    const html = '<input id="n" placeholder="New task" value="Buy milk">';
+    expect(prepare(html, { action: "enter", target: "New task" })).toEqual({ ready: {}, focused: "n" });
+  });
+
+  it("chooses an option by its words and tells the app", () => {
+    const html = '<label for="s">Size</label><select id="s"><option disabled>Pick one</option><option value="xl">Extra large</option><option value="l">Large</option></select>';
+    const choose = (text?: string) => prepare(html, { action: "choose", target: "Size", text });
+    expect(choose("large")).toMatchObject({ ready: {}, chosen: "l", events: ["input", "change"] });
+    expect(choose("extra")).toMatchObject({ ready: {}, chosen: "xl" });
+    for (const text of ["Small", "Pick one", undefined]) {
+      expect(choose(text)).toMatchObject({ ready: { problem: "option", saw: "Extra large | Large" }, events: [] });
+    }
   });
 
   it("says why a step can't be done", () => {
@@ -266,6 +285,15 @@ describe("the steps script", () => {
       ["Input.dispatchMouseEvent", "mouseMoved"], ["Input.dispatchMouseEvent", "mousePressed"], ["Input.dispatchMouseEvent", "mouseReleased"],
     ]);
     expect(calls[2][1]).toMatchObject({ x: 5, y: 6, button: "left", clickCount: 1 });
+  });
+
+  it("presses Enter with a real key event", async () => {
+    const { tried, calls } = await tryThem([{ action: "enter", target: "New task" }], [{}]);
+    expect(tried).toEqual([{}]);
+    expect(calls).toEqual([
+      ["Input.dispatchKeyEvent", expect.objectContaining({ type: "keyDown", key: "Enter", text: "\r" })],
+      ["Input.dispatchKeyEvent", expect.objectContaining({ type: "keyUp", key: "Enter" })],
+    ]);
   });
 
   it("stops at the first step that does not work", async () => {
