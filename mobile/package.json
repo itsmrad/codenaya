@@ -55,6 +55,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "lint": "expo lint",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "private": true

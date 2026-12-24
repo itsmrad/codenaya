@@ -1,8 +1,6 @@
 import { Glyph } from "@/components/glyph/glyph";
 
-import type { Todo } from "../run-todos";
-
-const STATE = { done: "Done", in_progress: "In progress", pending: "To do" };
+import { type Todo, todoStateLabel } from "../run-todos";
 
 /**
  * A run's task checklist (#257). Not a live region: a screen reader reads it when
@@ -23,7 +21,7 @@ export const RunTodoList = ({ todos, live }: { todos: Todo[]; live: boolean }) =
           )}
         </span>
         <span className={status === "done" ? "text-muted-foreground [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>
-          <span className="sr-only">{status === "in_progress" && !live ? "Not finished" : STATE[status]}: </span>
+          <span className="sr-only">{todoStateLabel(status, live)}: </span>
           {title}
         </span>
       </li>

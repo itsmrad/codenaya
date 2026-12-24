@@ -17,6 +17,7 @@ Next.js API as the web app; nothing runs on the phone except the UI.
    (`--go` because expo-dev-client is installed; drop it once you use a dev build).
 
 `npm run typecheck` type-checks the app, including its calls into `../convex`.
+`npm test` runs the tests in `src/lib`, with the repo root's packages.
 
 ## Installable builds (EAS)
 
