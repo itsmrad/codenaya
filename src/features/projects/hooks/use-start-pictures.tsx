@@ -41,6 +41,9 @@ export const useStartPictures = (): PromptPictures => {
   };
 };
 
+/** Whether that box holds a picture: it shows how the app should look. */
+export const hasStartPictures = async () => (await loadDraftImages(START_DRAFT_KEY)).files.length > 0;
+
 /** Uploads those pictures for the project about to be created; `sent` then takes them out of the box. */
 export const useUploadStartPictures = () => {
   const generateUploadUrl = useMutation(api.chatImages.generateStartUploadUrl);

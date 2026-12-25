@@ -48,15 +48,25 @@ export const OUT_OF_CREDITS_REPLY = "This run stopped because you ran out of cre
 
 // Added to the reply of a run whose changes did not end on a verified build.
 export const BUILD_FAILED_NOTE =
-  "**Build check:** The check still finds errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix them to try again.";
-/** The same note as stored before the check also opened the app. */
-export const OLD_BUILD_FAILED_NOTE =
-  "**Build check:** The build still has errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix the build errors to try again.";
+  "**App check:** There are still mistakes in the app after the tries I had to fix them, so it may not work yet. Ask me to fix them and I'll try again.";
 export const BUILD_UNVERIFIED_NOTE =
-  "**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.";
+  "**App check:** The app was not fully checked after the last changes, so it may not work yet. Ask me to check it.";
 // Another check would not build it either (no build sandbox, or a framework checkBuild does not build).
 export const BUILD_NOT_BUILT_NOTE =
+  "**App check:** I read through the code and found no mistakes, but I couldn't put the app together here to see if it works. Try it in the preview before you rely on it.";
+
+/** The same notes in the words of earlier replies, which stay stored. */
+export const OLD_BUILD_FAILED_NOTES = [
+  "**Build check:** The check still finds errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix them to try again.",
+  "**Build check:** The build still has errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix the build errors to try again.",
+];
+export const OLD_BUILD_UNVERIFIED_NOTE =
+  "**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.";
+export const OLD_BUILD_NOT_BUILT_NOTE =
   "**Build check:** Static checks passed, but the app could not be built here, so it has not been verified. Check the preview before relying on it.";
+
+/** Nobody can build this app here, so asking for another check would not help. */
+export const endsNotBuilt = (content: string) => content.endsWith(BUILD_NOT_BUILT_NOTE) || content.endsWith(OLD_BUILD_NOT_BUILT_NOTE);
 
 /** Ends the reply of a run that was refused, whatever the reason before it says. */
 export const RUN_REFUSED_SUFFIX = "The run ended before it finished.";

@@ -36,7 +36,7 @@ describe("runProgress", () => {
       build: { passed: false, result: "Error: a.ts(1,1)", outdated: false },
     });
     expect(progressSummary(progress)).toBe(
-      "Done so far: changed a.ts, b.ts; gave 2 tasks to helpers; used github: create_issue. The last build check found errors.",
+      "Done so far: changed a.ts, b.ts; gave 2 tasks to helpers; used github: create_issue. The last check of the app found mistakes.",
     );
     expect(progressNote(progress)).toContain("- Last build check: failed (Error: a.ts(1,1))");
   });

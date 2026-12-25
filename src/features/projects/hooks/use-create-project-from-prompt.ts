@@ -26,7 +26,7 @@ import type { ProjectFramework } from "../utils/project-framework";
 import { clearPendingPrompt } from "../utils/pending-prompt";
 import { getProjectGeneration, isCurrentProjectGeneration } from "../utils/project-handoff";
 import { useUpdateProjectInstructions } from "./use-projects";
-import { useUploadStartPictures } from "./use-start-pictures";
+import { hasStartPictures, useUploadStartPictures } from "./use-start-pictures";
 
 /** The create-with-prompt body; build omits the mode, as the chat composer does. */
 export const createWithPromptBody = (
@@ -121,7 +121,7 @@ export const useCreateProjectFromPrompt = () => {
         // A first prompt that implies services, or a short one, gets the setup
         // questions first (#344); a template already made those choices.
         // With the plan first they are not shown, so nothing may be picked for the user either.
-        const questions = templateId || planFirst ? [] : setupQuestionsFor(text, Boolean(designKit));
+        const questions = templateId || planFirst ? [] : setupQuestionsFor(text, Boolean(designKit) || (await hasStartPictures().catch(() => false)));
         const choices = questions.length || planFirst
           ? await askSetupQuestions({ questions, prompt: text, designKit, plan: planFirst, owner: generation })
           : null;

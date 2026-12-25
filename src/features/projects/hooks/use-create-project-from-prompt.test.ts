@@ -55,11 +55,11 @@ vi.mock("react", async (importOriginal) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/features/conversations/hooks/use-agent-model", () => ({ useAgentModel: () => [model] }));
-vi.mock("./use-start-pictures", () => ({ useUploadStartPictures: () => mocks.upload }));
+vi.mock("./use-start-pictures", () => ({ hasStartPictures: () => mocks.hasPictures(), useUploadStartPictures: () => mocks.upload }));
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
 vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: (ask: unknown) => mocks.ask(ask), forgetSetup: () => mocks.forget() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
-  setupQuestionsFor: () => [{ id: "q" }],
+  setupQuestionsFor: (_: string, hasLook: boolean) => (hasLook ? [{ id: "q" }] : [{ id: "q" }, { id: "feel" }]),
   withSetupAnswers: (text: string) => text,
   withSetupDecisions: () => undefined,
 }));
@@ -70,7 +70,7 @@ vi.mock("ky", async (importOriginal) => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-  ask: vi.fn(), forget: vi.fn(), post: vi.fn(), push: vi.fn(), sent: vi.fn(),
+  hasPictures: vi.fn(async () => false), ask: vi.fn(), forget: vi.fn(), post: vi.fn(), push: vi.fn(), sent: vi.fn(),
   upload: vi.fn(async (): Promise<{ images: string[]; sent: () => void }> => ({ images: [], sent: () => {} })),
   toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
@@ -133,6 +133,16 @@ describe("createProject failure contract and submission lock", () => {
     const { json } = mocks.post.mock.calls[1][1];
     expect(json).toMatchObject({ prompt: "A blog\n\nBuild this plan:", designKit: "arcade" });
     expect(json).not.toHaveProperty("mode");
+  });
+
+  it.each([
+    ["a picture in the box is a look, so the feeling is not asked", async () => true, ["q"]],
+    ["without one it is asked", async () => false, ["q", "feel"]],
+    ["pictures that can't be read cost no more than the question", async () => { throw new Error("no storage"); }, ["q", "feel"]],
+  ])("%s", async (_, hasPictures, ids) => {
+    mocks.hasPictures.mockImplementationOnce(hasPictures);
+    expect(await useCreateProjectFromPrompt().createProject("A blog")).toBe(true);
+    expect(mocks.ask.mock.calls[0][0].questions.map(({ id }: { id: string }) => id)).toEqual(ids);
   });
 
   it("opens on the plan without questions when asked to plan first; Skip then builds the prompt as typed", async () => {

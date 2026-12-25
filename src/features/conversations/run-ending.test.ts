@@ -78,6 +78,21 @@ describe("endingOfReply", () => {
     ],
     ["an unchecked build", `Built it.\n\n${BUILD_UNVERIFIED_NOTE}`, "build_unverified"],
     ["an app that can't be built here", `Built it.\n\n${BUILD_NOT_BUILT_NOTE}`, "build_unverified"],
+    [
+      "a failed build, in the words before these",
+      "Built it.\n\n**Build check:** The check still finds errors after the fix attempts this run allows, so the preview may not work yet. Ask me to fix them to try again.",
+      "build_failed",
+    ],
+    [
+      "an unchecked build, in the words stored before",
+      "Built it.\n\n**Build check:** The build was not verified after the last changes, so the preview may not work yet. Ask me to check the build to verify it.",
+      "build_unverified",
+    ],
+    [
+      "an app that can't be built here, in the words stored before",
+      "Built it.\n\n**Build check:** Static checks passed, but the app could not be built here, so it has not been verified. Check the preview before relying on it.",
+      "build_unverified",
+    ],
     ["an answer", "Built it. Pick another model if you like.", undefined],
     ["a bot at its own limit", `Half done.\n\n${policyLimitTexts(policy, 5)!.reply}`, undefined],
   ])("%s", (_, content, ending) => {

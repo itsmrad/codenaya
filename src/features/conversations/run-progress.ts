@@ -92,7 +92,7 @@ export const progressSummary = ({ files, tasks, calls, build }: RunProgress) => 
   ].filter(Boolean);
   return [
     done.length > 0 && `Done so far: ${done.join("; ")}.`,
-    build && !build.outdated && `The last build check ${build.passed ? "passed" : "found errors"}.`,
+    build && !build.outdated && `The last check of the app ${build.passed ? "passed" : "found mistakes"}.`,
   ]
     .filter(Boolean)
     .join(" ");

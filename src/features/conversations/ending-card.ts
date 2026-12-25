@@ -6,7 +6,7 @@ import { type usageView, formatResetTime } from "../billing/usage";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
 import { type AgentModelChoice, nextTier } from "./agent-models";
 import { type Platform, creditsNeeded } from "./credits-needed";
-import { AGENT_FAILURE_MESSAGE, BUILD_NOT_BUILT_NOTE, OUT_OF_CREDITS_REPLY } from "./failed-run-reply";
+import { AGENT_FAILURE_MESSAGE, OUT_OF_CREDITS_REPLY, endsNotBuilt } from "./failed-run-reply";
 import { SWARM_MODE } from "./plan-mode";
 import { type RunEnding, endingOf } from "./run-ending";
 import { progressOfReply, progressSummary } from "./run-progress";
@@ -62,19 +62,19 @@ const ROWS: Record<RunEnding | "stopped", EndingRow> = {
   key: { action: { kind: "link", label: "Open AI providers", href: AI_PROVIDERS_SETTINGS_URL } },
   refused: { action: { kind: "model", label: "Pick another model" } },
   build_failed: {
-    text: "The build check still finds errors, so the preview may not work yet.",
+    text: "There are still mistakes in the app, so it may not work yet.",
     replacesBuildNote: true,
-    action: { kind: "send", label: "Fix the build", message: "Fix the errors the build check found." },
+    action: { kind: "send", label: "Fix the app", message: "Fix the errors you found in the app." },
   },
   build_unverified: {
-    text: "The build was not checked after the last changes, so the preview may not work yet.",
+    text: "The app was not fully checked after the last changes, so it may not work yet.",
     replacesBuildNote: true,
-    action: { kind: "send", label: "Check the build", message: "Check the build." },
+    action: { kind: "send", label: "Check the app", message: "Check the app for errors." },
   },
 };
 
-/** The last paragraph of a reply, about the build. */
-const BUILD_NOTE = /(?:^|\n\n)\*\*Build check:\*\*[^\n]*$/;
+/** The last paragraph of a reply, about the build; earlier replies call it "Build check". */
+const BUILD_NOTE = /(?:^|\n\n)\*\*(?:App|Build) check:\*\*[^\n]*$/;
 
 /** The reason a run was refused or stopped is its reply's last paragraph, before a note about the build. */
 const splitReason = (content: string) => {
@@ -102,7 +102,7 @@ export const endingCard = (
 ) => {
   if (message.status === "processing" || message.stuck) return null;
   const ending = endingOf(message) ?? (message.status === "cancelled" ? "stopped" : undefined);
-  if (!ending || (ending === "build_unverified" && message.content.endsWith(BUILD_NOT_BUILT_NOTE))) return null;
+  if (!ending || (ending === "build_unverified" && endsNotBuilt(message.content))) return null;
   const { text, replacesBuildNote, needsProgress, action: usual } = ROWS[ending];
   const progress = progressOfReply(message);
   const action = (needsProgress && !progress) || (forgotten && usual.label === CONTINUE.label) ? TRY_AGAIN : usual;

@@ -162,7 +162,7 @@ describe("a goal", () => {
     await run(broken, report(true), toolCall("checkBuild"), text("Done."));
     const [goal] = await goals();
     expect(goal).toMatchObject({ status: "active", round: 2 });
-    expect((await messages()).filter(({ role }) => role === "assistant")[0].content).toContain("**Build check:**");
+    expect((await messages()).filter(({ role }) => role === "assistant")[0].content).toContain("**App check:**");
     expect(rounds()).toHaveLength(2);
     expect(await waiting()).toEqual([]);
   });

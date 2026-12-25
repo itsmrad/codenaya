@@ -48,7 +48,7 @@ export const BUILD_RESERVE_NUDGE =
 export { BUILD_FAILED_NOTE, BUILD_NOT_BUILT_NOTE, BUILD_UNVERIFIED_NOTE };
 // The run ended on a failed or missing check, and the repair after it passed.
 export const BUILD_REPAIRED_NOTE =
-  "**Build check:** The check found errors after these changes, so they were fixed automatically; the type check and production build now pass.";
+  "**App check:** I found mistakes after these changes and fixed them. The finished app now goes together without errors.";
 
 type ToolCalls = { toolCalls: Array<{ tool: { name: string }; content: unknown }> };
 

@@ -6,12 +6,13 @@ import { ACCOUNT_DELETED_MESSAGE, PLATFORM_UNAVAILABLE_MESSAGE, isCreditRefusal 
 import {
   AI_UNAVAILABLE,
   BUILD_FAILED_NOTE,
-  BUILD_NOT_BUILT_NOTE,
   BUILD_UNVERIFIED_NOTE,
   KEY_FAILURE_SUFFIX,
-  OLD_BUILD_FAILED_NOTE,
+  OLD_BUILD_FAILED_NOTES,
+  OLD_BUILD_UNVERIFIED_NOTE,
   OUT_OF_CREDITS_REPLY,
   RUN_IMAGES_REFUSED_MESSAGE,
+  endsNotBuilt,
   isFailedRunReply,
 } from "./failed-run-reply";
 
@@ -43,8 +44,8 @@ export const endingOfReply = (content: string): RunEnding | undefined => {
   if (isFailedRunReply(content)) return refusalEnding(content);
   // A note about the build may follow it.
   if (content.includes(OUT_OF_CREDITS_REPLY)) return "credits";
-  if (content.endsWith(BUILD_FAILED_NOTE) || content.endsWith(OLD_BUILD_FAILED_NOTE)) return "build_failed";
-  if (content.endsWith(BUILD_UNVERIFIED_NOTE) || content.endsWith(BUILD_NOT_BUILT_NOTE)) return "build_unverified";
+  if ([BUILD_FAILED_NOTE, ...OLD_BUILD_FAILED_NOTES].some((note) => content.endsWith(note))) return "build_failed";
+  if (content.endsWith(BUILD_UNVERIFIED_NOTE) || content.endsWith(OLD_BUILD_UNVERIFIED_NOTE) || endsNotBuilt(content)) return "build_unverified";
   return undefined;
 };
 

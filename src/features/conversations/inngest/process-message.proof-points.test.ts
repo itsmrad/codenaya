@@ -106,7 +106,7 @@ describe("processMessage proof points", () => {
     expect(reply).toContain("All done!");
     expect(reply).toContain("1 of 1 points failed");
     // Beside the note on the build, not in its place.
-    expect(reply.includes("**Build check:**")).toBe(turns.length > 0);
+    expect(reply.includes("**App check:**")).toBe(turns.length > 0);
   });
 
   it("says that nothing was checked after a change, but not under a mere answer", async () => {
