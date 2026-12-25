@@ -609,7 +609,7 @@ export const processMessage = inngest.createFunction(
       projectNotes = project?.notes;
       projectTheme = project?.theme;
       chosenKit = project?.designKit;
-      pickedWorld = (project as { styleWorld?: typeof pickedWorld } | null)?.styleWorld;
+      pickedWorld = project?.styleWorld;
 
       let entries = policyConnections(policy, await convex.query(api.system.getProjectMcpConnections, {
         internalKey,
@@ -873,7 +873,9 @@ export const processMessage = inngest.createFunction(
         const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
         if (files.length > 0 && starterFramework(files) === null) return null;
         if (isDesignKit(chosenKit)) return chosenKit;
-        return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId);
+        return pickDesignKit([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message].join("\n"), projectId)
+          // Words that name a look no kit has do not undo a style picked on a card.
+          ?? (pickedWorld ? worldNamed(pickedWorld.name, "", pickedWorld.seed)?.kit ?? null : null);
       } catch (error) {
         console.error("[process-message] design kit failed", error);
         return null;
@@ -896,9 +898,10 @@ export const processMessage = inngest.createFunction(
     };
     const reads = !policy && !planMode && (starter !== null || pickedKit !== null);
     const composes = pickedKit !== null && !isDesignKit(chosenKit);
-    // The name of a picked style is no wish: a colour word in it is not theirs.
-    const words = [...new Set([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message])].join("\n\n").replace(PICKED_WORLD_LINE, "");
-    const lookRequest = firstRequest.replace(PICKED_WORLD_LINE, "");
+    // The name of a picked style is no wish: a colour word in it is not theirs. Cut, because all this runs again on every replay.
+    const ownWords = (text: string) => text.slice(0, MAX_READING_REQUEST).replace(PICKED_WORLD_LINE, "");
+    const words = ownWords([...new Set([...recentMessages.filter(({ role }) => role === "user").map(({ content }) => content), message])].join("\n\n"));
+    const lookRequest = ownWords(firstRequest);
     // Kept for every replay: other projects of the owner may start meanwhile.
     const recentStyles = (composes && await step.run("recent-styles", () =>
       convex.query(api.system.getRecentStyles, { internalKey, projectId }).catch((error) => {
@@ -906,11 +909,11 @@ export const processMessage = inngest.createFunction(
         return null;
       }))) || [];
     const picked = composes && pickedWorld ? worldNamed(pickedWorld.name, words, pickedWorld.seed) : null;
-    const worlds = picked ? [picked] : worldsFor(words, projectId, recentStyles.flatMap((used) => Object.values(used)), STARTING_WORLDS);
+    const worlds = picked ? [picked] : !reads ? [] : worldsFor(words, projectId, recentStyles.flatMap((used) => Object.values(used)), STARTING_WORLDS);
     // What the person means (feeling, wishes, look), read once an app is to be started: nothing is built yet, or only the starter.
     const readPerson = async (): Promise<Reading | null> => {
       try {
-        const read = parseReading(await askSmallModel(READING_AGENT_NAME, readingPrompt(worlds), words.slice(0, MAX_READING_REQUEST), "record-reading-usage"), worlds);
+        const read = parseReading(await askSmallModel(READING_AGENT_NAME, readingPrompt(worlds), words, "record-reading-usage"), worlds);
         // A saved theme already holds the colours they picked.
         return read && projectTheme ? { ...read, coloursAsked: false } : read;
       } catch (error) {
@@ -923,10 +926,8 @@ export const processMessage = inngest.createFunction(
     const reading = reads ? await readPerson() : null;
     // The colours they asked for: null means none, undefined that nobody read the request, so the kit looks for them in the words.
     const askedColours = reading ? (reading.coloursAsked && reading.style?.colours) || null : undefined;
-    const composed = composes ? reading?.style ?? parseStyle({}, worlds) : null;
-    // A style picked from a card stays as it was shown, but for a colour of their own and what is drawn from their subject.
-    const style: Style | null = composed && picked
-      ? { ...parseStyle({}, [picked])!, colours: askedColours ?? picked.colours, signature: composed.signature } : composed;
+    // A style picked on a card is the only starting point, so it stays as shown but for what their own words change.
+    const style: Style | null = composes ? reading?.style ?? parseStyle({}, worlds) : null;
     // The user's own pick of a kit, else the style made for them.
     const look = composes ? style : pickedKit;
     const designKit = style?.kit ?? pickedKit;

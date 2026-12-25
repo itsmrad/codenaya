@@ -10,7 +10,8 @@ vi.mock("@/lib/convex-client", async () => {
   return { convex: { query: withEnvPlatform(mocks.query, mocks.catalog), mutation: withEntitlement(mocks.mutation) } };
 });
 
-import { worldNamed, worldsFor } from "../design-kits/style";
+import { designKitNote } from "../design-kits";
+import { parseStyle, worldNamed, worldsFor } from "../design-kits/style";
 import { PROOF_SYSTEM_PROMPT } from "./lib/proof-points";
 import { drive, text, toolCall } from "./process-message.driver";
 import { VITE_REACT_STARTER } from "./vite-starter";
@@ -20,6 +21,8 @@ const model = (id: string, usdPerMTok: number) => ({
   pricing: { mode: "blended", usdPerMTok }, access: "everyone", hidden: false,
 });
 const MODEL = { modelId: "x-ai/grok-4.7" };
+/** The project of `drive`. */
+const PROJECT = "p1";
 const REQUEST = "something for my bees, honey yellow but gentle";
 const READING = {
   language: "English", feel: "For a beekeeper at the hive: calm and quick", wants: ["a page per hive", "write down the honey"],
@@ -69,7 +72,8 @@ describe("processMessage reads the person", () => {
     expect(JSON.stringify(readings[0])).toContain('"mini"');
     expect(JSON.stringify(readings[0])).toContain(REQUEST);
     const sent = coder(inferenceBodies);
-    expect(kitOf(sent)).toBe("big-buttons");
+    // From our list: the model names another one.
+    expect(kitOf(sent)).toBe(worldsFor(REQUEST, PROJECT)[0].kit);
     for (const words of ["calm and quick", "1. a page per hive", "2. write down the honey", "a bee that sleeps in winter", "tiny text"]) expect(sent).toContain(words);
     // The colour is in the kit's tokens, and nowhere a second time in other words.
     expect(sent).toContain("These are the colours I asked for, soft on the eyes");
@@ -116,6 +120,25 @@ describe("processMessage reads the person", () => {
     expect(kitOf(coder(inferenceBodies))).toBe(world.kit);
     expect(coder(inferenceBodies)).toContain("These are the colours I asked for");
     expect(calls("system:saveStyleUsed")[0].style).toEqual({ world: world.name, kit: world.kit, fonts: world.fonts });
+  });
+
+  it("builds in the card's own colours, also when their words name a look that no kit has", async () => {
+    const styleWorld = { name: "Tea house at dusk", seed: "card-1" };
+    project = { ownerId: "user_1", styleWorld };
+    const words = "minimalist page for my bees";
+    const world = worldNamed(styleWorld.name, words, styleWorld.seed)!;
+    const { inferenceBodies } = await drive(MODEL, BUILT, words, {}, { reading: answer({ style: { start: world.name } }) });
+    const look = parseStyle({}, [world]);
+    expect(kitOf(coder(inferenceBodies))).toBe(world.kit);
+    expect(coder(inferenceBodies)).toContain(JSON.stringify(designKitNote(look, PROJECT, words, null)).slice(1, -1));
+  });
+
+  it("neither reads nor looks for a style once the app has files of its own", async () => {
+    files = [...files, { _id: "page", name: "bees.tsx", type: "file" }];
+    const { readings, inferenceBodies } = await drive(MODEL, BUILT, REQUEST);
+    expect(readings).toEqual([]);
+    expect(coder(inferenceBodies)).not.toContain("<design_kit");
+    expect(calls("system:saveStyleUsed")).toEqual([]);
   });
 
   it("says that a colour was asked for only when it was", async () => {

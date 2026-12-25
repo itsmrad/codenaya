@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { DESIGN_KITS } from "./design-kits";
 import { STYLE_WORLDS, type StyleWorld } from "./design-kits/style";
 import { PICKED_WORLD_LINE, READING_SYSTEM_PROMPT, parseReading, readingPrompt, readingSection } from "./reading";
 
@@ -35,12 +34,22 @@ describe("parseReading", () => {
   });
 
   it("takes what the words change over the starting point, and the first one when none is named", () => {
-    expect(read({ style: { start: STYLE_WORLDS[1].name, fonts: "special-elite", corners: "sharp", kit: "front-page" } })!.style).toMatchObject({
-      name: STYLE_WORLDS[1].name, colours: STYLE_WORLDS[1].colours, fonts: "special-elite", corners: "sharp", kit: "front-page",
+    expect(read({ style: { start: STYLE_WORLDS[1].name, fonts: "special-elite", corners: "sharp" } })!.style).toMatchObject({
+      name: STYLE_WORLDS[1].name, colours: STYLE_WORLDS[1].colours, fonts: "special-elite", corners: "sharp",
     });
     for (const style of [undefined, null, "sorry", { start: "no such look", kit: "toString" }]) {
       expect(read({ style })).toMatchObject({ style: { name: WORLDS[0].name, kit: WORLDS[0].kit }, coloursAsked: false });
     }
+  });
+
+  it("keeps the page frame of the starting point, whatever the model says", () => {
+    const worlds = WORLDS.map((world, index) => ({ ...world, kit: (["loud-poster", "drawn-site", "front-page"] as const)[index] }));
+    expect(read({ style: { start: worlds[1].name, kit: "invitation" } }, worlds)!.style!.kit).toBe("drawn-site");
+  });
+
+  it("keeps the starting point's whole colours when the model repeats only the main one", () => {
+    const { name, colours } = STYLE_WORLDS[1];
+    expect(read({ style: { start: name, colours: { main: colours.main.toLowerCase(), strength: "strong" } } })!.style!.colours).toEqual(colours);
   });
 
   it.each([
@@ -67,9 +76,9 @@ describe("parseReading", () => {
   });
 });
 
-it("offers every page frame, and the looks to start from", () => {
-  for (const name of Object.keys(DESIGN_KITS)) expect(READING_SYSTEM_PROMPT).toContain(`\n- ${name}: `);
+it("offers the looks to start from, without their page frames", () => {
   const prompt = readingPrompt(WORLDS);
+  for (const { kit } of WORLDS) expect(prompt).not.toContain(kit);
   for (const { name, signature } of WORLDS) expect(prompt).toMatch(new RegExp(`\\n- ${name}: .*${signature.slice(0, 20)}`));
 });
 
@@ -78,7 +87,7 @@ it("keeps the rules a real try-out showed to be missing", () => {
     expect(READING_SYSTEM_PROMPT).toContain(rule);
   }
   // It goes out before every first build: room for a rule, not for a rule per person.
-  expect(READING_SYSTEM_PROMPT.length).toBeLessThan(6_500);
+  expect(READING_SYSTEM_PROMPT.length).toBeLessThan(4_700);
 });
 
 describe("readingSection", () => {
