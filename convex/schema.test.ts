@@ -22,6 +22,7 @@ test("every field that holds a storage id is known to the upload cleanup", () =>
     "files.storageId",
     "messages.images", // Each id also has a `chatImages` row (`assertOwnedImages`).
     "messages.proofPoints", // The same for each picture (`proofPoints.finish`).
+    "projectPictures.storageId",
     "queuedMessages.images", // The same.
     "showcaseProjects.previewImageId",
   ]);

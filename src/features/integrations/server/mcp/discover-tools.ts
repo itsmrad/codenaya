@@ -38,7 +38,7 @@ import {
   type ToolDrift,
   type ToolFingerprint,
 } from "./fingerprint";
-import { createGuardedFetch } from "./guarded-fetch";
+import { createGuardedFetch, mcpErrorMessage } from "./guarded-fetch";
 import type { ResolvedMcpServer } from "./resolve-servers";
 
 const CLIENT_INFO = { name: "codenaya", version: "1.0.0" } as const;
@@ -197,7 +197,7 @@ export async function openMcpClient(
       // Nothing to release.
     }
     return {
-      error: error instanceof Error ? error.message : String(error),
+      error: mcpErrorMessage(error),
     };
   }
 }
@@ -288,7 +288,7 @@ export async function discoverTools(
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: mcpErrorMessage(error),
     };
   } finally {
     try {

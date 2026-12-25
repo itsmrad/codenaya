@@ -24,6 +24,7 @@ import { exists, remove, runOrThrow } from "@/features/sandbox-preview/server/pr
 import type { Sandbox } from "@/features/sandbox-preview/server/provider/types";
 import type { Framework } from "@/features/sandbox-preview/utils/framework";
 import { convex } from "@/lib/convex-client";
+import { saveCover } from "@/features/projects/server/save-cover";
 import { readBuildFiles } from "@/features/projects/server/read-build-files";
 
 import { api } from "../../../../convex/_generated/api";
@@ -301,9 +302,12 @@ const verify = async (
   }
   // Unknown counts as having some: a page is then never called broken for lack of them.
   const hasEnvVars = opened && (await convex.query(api.system.getEnvVarsForSandbox, opened).then((vars) => vars.length > 0, () => true));
+  const covers: Uint8Array[] = [];
   const text = await checkProjectBuild({
     files: snap.files, paths: snap.paths, sandbox, sourceDir: dir, secrets, deadline, open: opened !== undefined, hasEnvVars,
+    ...(opened && { onCover: (picture: Uint8Array) => covers.push(picture) }),
   });
+  if (covers[0] && opened) await saveCover(opened.internalKey, opened.projectId, covers[0]);
   const paths = [...snap.paths];
   const scope = buildCheckScope(text);
   const checks = scope && { checks: scope };
