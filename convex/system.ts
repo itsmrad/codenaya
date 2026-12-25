@@ -17,6 +17,7 @@ import {
   styleUsedValidator,
   stuckRunValidator,
   runModelValidator,
+  styleWorldValidator,
   todoValidator,
 } from "./schema";
 import { finishRun, refuseHandoff, runOfMessage } from "./botRunEnd";
@@ -1195,6 +1196,7 @@ export const createProjectWithConversation = mutation({
     firstBuildPending: v.optional(v.boolean()),
     nameSource: v.optional(v.literal("generated")),
     designKit: v.optional(v.string()),
+    styleWorld: v.optional(styleWorldValidator),
   },
   handler: async (ctx, args) => {
     validateInternalKey(args.internalKey);
@@ -1208,6 +1210,7 @@ export const createProjectWithConversation = mutation({
       ...(args.firstBuildPending ? { firstBuildPending: true } : {}),
       ...(args.nameSource ? { nameSource: args.nameSource } : {}),
       ...(args.designKit ? { designKit: args.designKit } : {}),
+      ...(args.styleWorld ? { styleWorld: args.styleWorld } : {}),
     });
     await countProjectBuilt(ctx);
     await recordProjectEvent(ctx, projectId, {

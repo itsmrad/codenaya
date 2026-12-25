@@ -8,7 +8,7 @@ import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
  * (`means`). Asked in the client before the first prompt is sent. Pure, so the
  * rules are unit-tested.
  * shortcut: keyword matching, not a model; misses unusual wording and most
- * languages, which then only get asked for the feeling. An `askUser` agent tool
+ * languages, which then only get asked for the style. An `askUser` agent tool
  * can replace it later (#344, option A).
  */
 
@@ -23,24 +23,37 @@ export interface SetupQuestion {
   recommended?: string;
   /** What an option tells the agent, where its words are not enough. */
   means?: Readonly<Record<string, string>>;
+  /** Shown in an empty field for an answer in their own words. */
+  ownWords?: string;
 }
 
-/** None is picked up front: without an answer the agent reads the feeling from the request. */
-const FEEL: SetupQuestion = {
-  id: "style",
-  label: "How should it feel?",
-  topic: "How it should feel",
-  options: ["Calm and soft", "Cute and cosy", "Bright and fun", "Dark and cool", "Elegant", "Simple and clear"],
+/** The longest answer in their own words. */
+export const MAX_OWN_WORDS = 160;
+
+/** Only for a request that names a website or an app and nothing else. */
+const PURPOSE: SetupQuestion = {
+  id: "purpose",
+  label: "What is it for?",
+  topic: "What it is for",
+  options: ["My shop or business", "To show my work", "A party or an event", "A club or a group", "Just for me"],
+  ownWords: "My bakery, with prices and opening hours",
 };
 
-const AUDIENCE: SetupQuestion = { id: "audience", label: "Who is it for?", topic: "Audience", options: ["Just me", "A small team", "My customers", "Anyone online"] };
+/** Its options are style worlds, which the window draws; the picked one is the answer `world`. */
+const STYLE: SetupQuestion = {
+  id: "style",
+  label: "Which of these feels like you?",
+  topic: "How it should feel",
+  options: [],
+  ownWords: "Like an old cookbook, with warm colors",
+};
 
-/** Asked for any app, whatever it does. */
-export const SETUP_QUESTIONS: readonly SetupQuestion[] = [FEEL, AUDIENCE];
+/** The run leaves out the line that starts with this topic when it looks for colours they asked for. */
+const WORLD = { id: "world", topic: "Style", means: undefined };
 
 const STORAGE = /\b(supabase|convex|firebase|neon|postgres\w*|mysql|sqlite|mongo\w*|airtable|google sheets?|local ?storage|in (the|my) browser)\b/i;
 
-/** What the app may need, the words that imply it, and the words that already answer it. Most important first. */
+/** What the app may need, the words that imply it, and the words that already answer it. Only the first one that applies is asked. */
 const NEEDS: readonly (SetupQuestion & { match: RegExp; settled: RegExp })[] = [
   {
     id: "inbox",
@@ -119,29 +132,44 @@ const LOOK = new RegExp(`(?<!\\p{L})(?:${[
 
 export const MAX_SETUP_QUESTIONS = 3;
 
-/** Prompts with fewer words than this ("a CRM", "habit tracker for runners") get asked who it is for, too. */
-export const SETUP_QUESTIONS_WORD_LIMIT = 8;
+/** Whoever writes this many words has said what matters to them, and is asked nothing. */
+export const ENOUGH_WORDS = 40;
 
-const isShort = (prompt: string) => prompt.trim().split(/\s+/).filter(Boolean).length < SETUP_QUESTIONS_WORD_LIMIT;
+/** Words that ask for a website or an app without saying what for, in a few languages. */
+const FILLER = new RegExp(`^(?:${[
+  "a|an|the|me|my|i|we|our|us|you|it|for|to|of|with|and|please|pls|can|could|would|will|like|want|need|have|make|build|create|design|get|give|help|just|some|something|new|own|good|great|nice|beautiful|first",
+  "web|site|website|webpage|homepage|page|pages|landing|online|app|apps|application|mobile|business|company|personal|project",
+  "ich|m[oö]chte|will|brauche|eine?n?|mir|bitte|webseite|seite|mach|erstelle?",
+  "quiero|necesito|hazme|crea|una?|por|favor|p[aá]gina|sitio|para|mi|quero|preciso|uma?|je|veux|voudrais|cr[eé]er?|fais|moi|mon|site|internet",
+  "mujhe|ek|banao|bana|do|chahiye|मुझे|एक|वेबसाइट|ऐप|चाहिए|बनाओ|बना|दो",
+].join("|")})$`, "iu");
+
+const wordsOf = (prompt: string) => prompt.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 /**
- * The questions for a first prompt, at most 3: what the app needs, then how it should feel
- * unless they said so or picked a style (`hasLook`), then who it is for. Empty means build straight away.
+ * The questions for a first prompt, one after the other and at most 3: what it is for, only when
+ * they named nothing at all; which style, unless they said so or picked one (`hasLook`); and the
+ * one thing the app needs to know. Empty means build straight away.
  */
 export function setupQuestionsFor(prompt: string, hasLook = false): SetupQuestion[] {
-  if (!prompt.trim()) return [];
-  const feel = hasLook || LOOK.test(prompt) ? [] : [FEEL];
-  const needs: SetupQuestion[] = NEEDS.filter(({ match, settled }) => match.test(prompt) && !settled.test(prompt))
-    // One question about keeping things is enough.
-    .filter(({ id }, _, all) => id !== "data" || !all.some((need) => need.id === "inbox"));
-  return [...needs.slice(0, MAX_SETUP_QUESTIONS - feel.length), ...feel, ...(isShort(prompt) ? [AUDIENCE] : [])].slice(0, MAX_SETUP_QUESTIONS);
+  const words = wordsOf(prompt);
+  if (!words.length || words.length >= ENOUGH_WORDS) return [];
+  const need = NEEDS.find(({ match, settled }) => match.test(prompt) && !settled.test(prompt));
+  return [
+    ...(words.every((word) => FILLER.test(word) || LOOK.test(word)) ? [PURPOSE] : []),
+    ...(hasLook || LOOK.test(prompt) ? [] : [STYLE]),
+    ...(need ? [need] : []),
+  ];
 }
 
-/** Question id → chosen option. Unanswered questions are left out. */
+/** Question id → chosen option or their own words, and `world` → the picked style. Unanswered questions are left out. */
 export type SetupAnswers = Record<string, string>;
 
 const decisionLines = (answers: SetupAnswers) =>
-  [...SETUP_QUESTIONS, ...NEEDS].flatMap(({ id, topic, means }) => (answers[id] ? [`- ${topic}: ${means?.[answers[id]] ?? answers[id]}`] : []));
+  [PURPOSE, WORLD, STYLE, ...NEEDS].flatMap(({ id, topic, means }) => {
+    const answer = answers[id]?.replace(/\s+/g, " ").trim().slice(0, MAX_OWN_WORDS);
+    return answer ? [`- ${topic}: ${means?.[answer] ?? answer}`] : [];
+  });
 
 const HEADING = "Decisions from setup";
 

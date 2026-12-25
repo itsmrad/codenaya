@@ -34,7 +34,7 @@ type T = ReturnType<typeof setup>;
 const create = (
   t: T,
   files: readonly { path: string; content: string }[],
-  { prompt, internalKey = INTERNAL_KEY, designKit, images }: { prompt?: string; internalKey?: string; designKit?: string; images?: Id<"_storage">[] } = {},
+  { prompt, internalKey = INTERNAL_KEY, designKit, styleWorld, images }: { prompt?: string; internalKey?: string; designKit?: string; styleWorld?: { name: string; seed: string }; images?: Id<"_storage">[] } = {},
 ) =>
   t.mutation(api.projectCreate.createSeededProject, {
     internalKey,
@@ -46,6 +46,7 @@ const create = (
       ? { nameSource: "generated" as const, message: { content: prompt, mode: "plan" as const, ...(images ? { images } : {}) } }
       : {}),
     ...(designKit ? { designKit } : {}),
+    ...(styleWorld ? { styleWorld } : {}),
     files: [...files],
   });
 
@@ -127,6 +128,15 @@ describe("createSeededProject", () => {
     const { projects } = await readAll(t);
     expect(projects[0].designKit).toBe("arcade");
     expect(projects[1]).not.toHaveProperty("designKit");
+  });
+
+  test("keeps the picked style world on the project, and no field without one", async () => {
+    const t = setup();
+    await create(t, VITE_REACT_STARTER, { prompt: "Build it", styleWorld: { name: "Old cookbook", seed: "k3" } });
+    await create(t, VITE_REACT_STARTER, { prompt: "Build it" });
+    const { projects } = await readAll(t);
+    expect(projects[0].styleWorld).toEqual({ name: "Old cookbook", seed: "k3" });
+    expect(projects[1]).not.toHaveProperty("styleWorld");
   });
 
   // convex-test leaves contentType unset; the real upload sets it.

@@ -607,6 +607,9 @@ export const askBeforeValidator = v.union(v.literal("deletes"), v.literal("chang
 /** How hard the agent thinks. Absent: the model's own default. */
 export const thinkingEffortValidator = v.union(v.literal("quick"), v.literal("deep"));
 
+/** A style world by its name, and the seed that chose its colours. */
+export const styleWorldValidator = v.object({ name: v.string(), seed: v.string() });
+
 export default defineSchema({
   /**
    * First-party product events on the way from sign-up to a first preview
@@ -709,6 +712,8 @@ export default defineSchema({
     // The style the first build got, so that the owner's next apps look different. Names from our
     // own lists only, nothing the owner wrote; `world` is absent when it matches none of them.
     styleUsed: v.optional(styleUsedValidator),
+    // The style card picked in the questions before the first build. Never together with a kit.
+    styleWorld: v.optional(styleWorldValidator),
     // What the agent asks the owner about before doing it. Absent: nothing.
     askBefore: v.optional(askBeforeValidator),
     // The most credits one run may use, set by the owner. Absent: all they have left.

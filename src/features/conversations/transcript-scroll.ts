@@ -32,7 +32,7 @@ const ignoreOwnResize = (state: ReturnType<typeof useStickToBottomContext>["stat
  * inside `<Conversation>`, whose auto-scroll would otherwise take the view back.
  */
 export const useTranscriptScroll = () => {
-  const { state, stopScroll, scrollToBottom, scrollRef, escapedFromLock } = useStickToBottomContext();
+  const { state, stopScroll, scrollRef, escapedFromLock } = useStickToBottomContext();
   /** Jumped, and not moved by the reader since. */
   const held = useRef(false);
 
@@ -54,28 +54,15 @@ export const useTranscriptScroll = () => {
     if (held.current && !escapedFromLock) stopScroll();
   }, [escapedFromLock, stopScroll]);
 
-  /** How far `target` is below the place `scrollTo` puts it; negative above it. */
-  const offsetOf = useCallback(
-    (target: Pick<Element, "getBoundingClientRect">) =>
-      target.getBoundingClientRect().top - (scrollRef.current?.getBoundingClientRect().top ?? 0) - TOP_GAP_PX,
-    [scrollRef],
-  );
-
   /** Puts a message, or a range of its text, at the top of the view, `gap` below its edge. */
   const scrollTo = useCallback(
     (target: Pick<Element, "getBoundingClientRect">, gap = TOP_GAP_PX) => {
       held.current = true;
       stopScroll();
-      moveBy(state, offsetOf(target) + TOP_GAP_PX - gap);
+      moveBy(state, target.getBoundingClientRect().top - (scrollRef.current?.getBoundingClientRect().top ?? 0) - gap);
     },
-    [offsetOf, state, stopScroll],
+    [scrollRef, state, stopScroll],
   );
 
-  /** To the end, and along with a run from there. */
-  const scrollToEnd = useCallback(() => {
-    held.current = false;
-    void scrollToBottom();
-  }, [scrollToBottom]);
-
-  return { offsetOf, scrollTo, scrollToEnd };
+  return { scrollTo };
 };

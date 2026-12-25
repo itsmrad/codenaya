@@ -12,6 +12,7 @@ import { useMarkProjectSeen } from "../hooks/use-project-marks";
 import { usePaneShare } from "../hooks/use-pane-share";
 import { useChatPanelStore } from "../store/use-chat-panel-store";
 import { loadIdeLayout, saveIdeLayout } from "../utils/ide-session";
+import { Panes } from "./panes";
 
 import { Id } from "../../../../convex/_generated/dataModel";
 
@@ -51,7 +52,7 @@ export const ProjectIdLayout = ({
         <div className="flex-1 min-h-0 flex overflow-hidden" onDoubleClick={chatPane.onDoubleClick}>
         {/* One tree at every width: swapping it for a plain div below the compact
             breakpoint remounted the project view, and its preview booted a new sandbox (#777). */}
-        <Allotment
+        <Panes
           className="flex-1"
           {...chatPane.panes}
           // Dragging the chat shut hides it like "Toggle chat panel" does.
@@ -76,7 +77,7 @@ export const ProjectIdLayout = ({
               {children}
             </div>
           </Allotment.Pane>
-        </Allotment>
+        </Panes>
         </div>
       </div>
     </ProjectIntegrationsProvider>

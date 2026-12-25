@@ -21,6 +21,7 @@ import {
   NetworkIcon,
   PanelLeftOpenIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   Share2Icon,
   SunIcon,
@@ -66,6 +67,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, underlineTabClassName } from "@/components/ui/tabs";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { ExportPopover } from "./export-popover";
+import { Panes } from "./panes";
 import { PreviewView } from "./preview-view";
 import { SharePopover } from "@/features/share/components/share-popover";
 import { ImportNotice } from "./import-notice";
@@ -79,6 +81,7 @@ import { useFiles } from "../hooks/use-files";
 import { useFileUpload } from "../hooks/use-file-upload";
 import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useQuietChat } from "@/features/conversations/hooks/use-quiet-chat";
+import { useChatStore } from "@/features/conversations/store/use-chat-store";
 import { useBuildSignals } from "@/hooks/use-build-signals";
 import { useOpenedOnce } from "@/hooks/use-opened-once";
 import { useWantedOrIdle } from "@/hooks/use-wanted-or-idle";
@@ -348,6 +351,7 @@ export const ProjectIdView = ({
   const pendingAction = useRef<(() => void) | null>(null);
   const commands = useCommandPalette((state) => state.commands);
   const { quiet } = useQuietChat();
+  const openFind = useChatStore((state) => state.openFind);
   const closeForAction = (action: () => void) => {
     pendingAction.current = action;
     setActionsOpen(false);
@@ -694,6 +698,9 @@ export const ProjectIdView = ({
                     <Icon aria-hidden="true" /> {label}
                   </Button>
                 ))}
+                <Button variant="ghost" className={SHEET_ROW} disabled={!openFind} onClick={() => closeForAction(() => { selectView("chat"); openFind?.(); })}>
+                  <SearchIcon aria-hidden="true" /> Find in this chat
+                </Button>
                 <Button variant="ghost" className={SHEET_ROW} aria-pressed={quiet} disabled={!commands["quiet-chat"]} onClick={() => commands["quiet-chat"]?.()}>
                   <ListXIcon aria-hidden="true" /> Hide technical steps
                   <span aria-hidden="true" className="ml-auto font-normal text-muted-foreground">{quiet ? "On" : "Off"}</span>
@@ -749,7 +756,7 @@ export const ProjectIdView = ({
           onDoubleClick={isMobile ? undefined : explorerPane.onDoubleClick}
         >
           {/* Phones stack the explorer above the editor. */}
-          <Allotment
+          <Panes
             key={isMobile ? "stacked" : "side-by-side"}
             vertical={isMobile}
             {...(isMobile ? { defaultSizes: STACKED_SIZES } : explorerPane.panes)}
@@ -787,7 +794,7 @@ export const ProjectIdView = ({
                 {editorMounted ? <EditorView projectId={projectId} /> : <EditorLoading />}
               </div>
             </Allotment.Pane>
-          </Allotment>
+          </Panes>
         </div>
         )}
         {mode === "board" && (

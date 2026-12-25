@@ -33,7 +33,7 @@ const useSetMemory = (conversationId: Id<"conversations">) => {
   return { saving, setMemory };
 };
 
-/** How much of this chat the agent still has in mind, and a way to clear it. */
+/** Says when the agent no longer knows all of this chat, with a way to clear the rest. Nothing while it knows everything. */
 export const ChatMemory = ({ conversationId }: { conversationId: Id<"conversations"> }) => {
   const messages = useMessages(conversationId);
   const conversation = useConversation(conversationId);
@@ -43,7 +43,7 @@ export const ChatMemory = ({ conversationId }: { conversationId: Id<"conversatio
 
   const { whole, short, total } = memoryCount(messages, conversation.contextStartsAt);
   const known = whole + short;
-  if (total === 0) return null;
+  if (known >= total) return null;
   const running = messages.some(({ status }) => status === "processing");
   const label = `Remembers ${known} of ${total} ${total === 1 ? "request" : "requests"}`;
 

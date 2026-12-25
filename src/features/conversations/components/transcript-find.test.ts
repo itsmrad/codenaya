@@ -5,7 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Conversation, ConversationContent, type ConversationProps } from "@/components/ai-elements/conversation";
 
+import type { ChatMessage } from "../hooks/use-conversations";
 import { shouldEscapeCancelRun } from "../run-cancel";
+import { useChatStore } from "../store/use-chat-store";
 import { TranscriptTools } from "./transcript-tools";
 
 let root: Root;
@@ -19,7 +21,7 @@ const LongRequest = () => {
     createElement("button", { "aria-expanded": open, onClick: () => setOpen(!open) }, "Show more"),
   );
 };
-const render = (reply: string) =>
+const render = (reply: string, messages = [{ _id: "m1", role: "user" }] as ChatMessage[]) =>
   act(async () =>
     root.render(
       createElement("div", { ref: panelRef },
@@ -29,7 +31,7 @@ const render = (reply: string) =>
             createElement("div", { "data-message-text": true }, createElement("p", null, reply)),
             createElement("details", { "data-message-text": true }, createElement("summary", null, "prices.csv"), createElement("pre", null, "bread")),
           ),
-          createElement(TranscriptTools, { conversationId: null, messages: [], panelRef }),
+          createElement(TranscriptTools, { conversationId: null, messages, panelRef }),
         ),
         createElement("textarea"),
       ),
@@ -76,6 +78,13 @@ it("opens with Ctrl+F in the chat, and leaves the browser's own search alone els
 
   expect((await open()).defaultPrevented).toBe(true);
   expect(document.activeElement).toBe(input());
+});
+
+it("lets a button elsewhere open it while the chat has messages", async () => {
+  await act(async () => useChatStore.getState().openFind!());
+  expect(document.activeElement).toBe(input());
+  await render("The page is a page.", []);
+  expect(useChatStore.getState().openFind).toBeNull();
 });
 
 it("counts the places and goes round them with Enter, Shift+Enter and the buttons", async () => {
