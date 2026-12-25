@@ -78,7 +78,7 @@ describe("paletteFrom", () => {
 
 describe("coloursInWords", () => {
   it.each([
-    ["a habit tracker in baby pink", "#F4C2CB", "soft"], ["light sky blue water reminder, very soft on the eyes", "#8CCBEE", "soft"],
+    ["a recipe box in baby pink", "#F4C2CB", "soft"], ["light sky blue water reminder, very soft on the eyes", "#8CCBEE", "soft"],
     ["lavender skincare tracker", "#CFC3EE", "soft"], ["for a six-year-old who loves green", "#4FA35A", "normal"], ["wedding page, royal, maroon and gold", "#7B1F2E", "normal", "#D4A62A"],
     ["bold red gym app", "#D2342E", "strong"], ["neon green please", "#39FF14", "strong"], ["navy, not too bright", "#1F3A63", "soft"], ["not too dark, lilac", "#CDB2E3", "soft"],
     ["a purple planner, nothing flashy", "#7E46B0", "soft"], ["mujhe gulabi rang ka app chahiye", "#F484AD", "normal"], ["halka neela app", "#8DB3E5", "soft"], ["ekta golapi diary", "#F484AD", "normal"],
@@ -140,9 +140,9 @@ describe("a kit in the user's colours", () => {
   it("uses the same colours in the note, the section and the first picture", () => {
     const { light, fields } = paletteFrom("#F4C2CB", "soft");
     for (const name of NAMES) {
-      const note = designKitNote(name, "a", "my journal in baby pink");
-      for (const hex of [light[0], light[4], fields[0]]) { expect(note).toContain(hex); expect(designKitSection(name, "a", "my journal in baby pink")).toContain(hex); }
-      expect(openingPalette(name, "a", "my journal in baby pink")).toEqual(light);
+      const note = designKitNote(name, "a", "my recipe box in baby pink");
+      for (const hex of [light[0], light[4], fields[0]]) { expect(note).toContain(hex); expect(designKitSection(name, "a", "my recipe box in baby pink")).toContain(hex); }
+      expect(openingPalette(name, "a", "my recipe box in baby pink")).toEqual(light);
     }
     const given = { main: "#7B1F2E", strength: "normal", second: "#D4A62A" } as const;
     expect(designKitSection("invitation", "a", "in baby pink", given)).toContain("--primary: #7B1F2E; ");

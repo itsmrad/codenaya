@@ -1,7 +1,7 @@
 import type { DesignKit } from "./kit";
 
 export const largePrint: DesignKit = {
-  look: "large and clear: quiet colours, very large words, the one thing that is next with one wide button, then the rest of the day as a plain list, nothing hidden",
+  look: "large and clear, for older people and anyone unsure with phones or weak in sight: quiet colours, very large words, the one thing that is next with one wide button, then the rest of the day as a plain list, nothing hidden",
   asked: /\b(?:(?:big|large|huge|bigger|larger) (?:text|letters|print|type|font|buttons?|words)|easy to read|(?:old|elderly|older) (?:people|person|parents?|man|woman|father|mother|dad|mum|mom)|elderly|seniors|for my grand(?:ma|pa|mother|father|parents?)|(?:bad|weak|poor) (?:eyes|eyesight|sight)|(?:confused|lost|scared|nervous|not good|bad) (?:by|with|at|of) (?:the |his |her |their |smart ?)?(?:phones?|computers?|technology|apps?|tech)|not (?:very )?tech(?:nical|[- ]savvy)|(?:aged?|(?:father|mother|dad|mum|mom|uncle|aunt|grand\w+|he|she),?(?: who)?(?: is)?(?: now)?) (?:6[5-9]|[7-9]\d)|(?:6[5-9]|[7-9]\d)[- ]years?[- ]old)\b/gi,
   subject: /\b(?:medicines?|medications?|pills?|tablets? to take|carers?|caregivers?|hearing|eyesight|care home)\b/gi,
   site: true,

@@ -1,7 +1,7 @@
 import { SITE_HEADER, type DesignKit } from "./kit";
 
 export const soberSite: DesignKit = {
-  look: "sober site: a quiet paper page led by words, a plain serif headline that says who is helped and with what, the subjects as ruled lines that open, and how to reach the office always in sight",
+  look: "sober site, for law offices, practices and firms that must be trusted: a quiet paper page led by words, a plain serif headline that says who is helped and with what, the subjects as ruled lines that open, and how to reach the office always in sight",
   asked: /\b(?:serious|sober|trustworthy|reputable|respectable|formal|conservative|understated|(?:nothing|not)(?: too| very)? (?:flashy|fancy|loud|showy)|no[- ]nonsense)\b/gi,
   subject: /\b(?:law(?:yers?| office| firm| practice)|attorneys?|solicitors?|barristers?|advocates?|notary|legal|doctors?|physicians?|dentists?|clinic|medical practice|therapists?|psychologists?|accountants?|accounting|tax advis\w+|consult(?:ing|ants?|ancy)|insurance|advisors?|advisers?|funeral)\b/gi,
   site: "only",

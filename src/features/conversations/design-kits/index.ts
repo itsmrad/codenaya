@@ -84,7 +84,7 @@ const ANY_SITE: DesignKitName[] = ["drawn-site", "software-site"];
 /** Looks a user can name that no kit has: the recipes in STYLE_GUIDE cover those. A new kit for one takes its word out here. */
 const OTHER_LOOK = /\b(?:minimal(?:ist|istic|ism)?|terminal style|glass(?:morphism|y)?|skeuomorph\w*|material design|swiss|art deco|vaporwave|cyberpunk)\b/i;
 
-/** A public page, not a tool: "website to track my habits" and "website where I write my day" are apps. */
+/** A public page, not a tool: "website to track my habits" and "website where I note my dreams" are apps. */
 const LANDING = /\b(?:landing|home) ?page\b/i;
 const WEBSITE = /\bweb ?(?:site|page)\b|(?<!\b(?:construction|building|job|camp|on|off)[- ])\bsite\b/i;
 const TOOL = new RegExp([
@@ -94,7 +94,7 @@ const TOOL = new RegExp([
 ].map(({ source }) => source).join("|"), "i");
 const isSite = (words: string) => asks(words, LANDING) || (asks(words, WEBSITE) && !TOOL.test(words));
 /** A journal with a wish for how it feels is no plain white page. */
-const FEELING = /\b(?:cute|cos[yi]e?|cozy|warm|happy|dreamy|sweet|romantic|playful|colou?rful|fun|magical|pretty|beautiful|lovely|aesthetic)\b/i;
+const FEELING = /\b(?:cute|cos[yi]e?|cozy|warm|happy|dreamy|sweet|romantic|playful|colou?rful|fun|magical|pretty(?! (?:much|simple|basic|plain|clean|minimal))|beautiful|lovely)\b/i;
 
 const hits = (words: string, pattern: RegExp | undefined) => (pattern ? words.match(pattern)?.length ?? 0 : 0);
 const hash = (text: string) => [...text].reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) >>> 0, 7);
