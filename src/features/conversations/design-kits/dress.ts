@@ -2,7 +2,7 @@ import { FONT_PAIRS, type FontPairName, type Style } from "./style";
 
 /** Each kind of part: what the agent reads about it. The code below is changed to match. */
 const SAYS = {
-  corners: { sharp: "square corners, only circles are round", soft: "corners of 10-12px", round: "28px on boxes, full on buttons" },
+  corners: { sharp: "square corners, circles stay round", soft: "corners of 10-12px", round: "28px on boxes, full on buttons" },
   lines: { none: "no lines, space separates", thin: "1px lines in border-border", thick: "3px lines in border-foreground" },
   depth: { flat: "no shadows", lifted: "soft shadows", hard: "boxes with a hard 6px shadow" },
   space: { airy: "a third more space between sections", normal: "", dense: "a third less space, controls stay 44px" },
@@ -16,7 +16,7 @@ const WIDE: readonly FontPairName[] = ["unbounded", "bungee", "orbitron", "chang
 const tile = (size: number, shape: string) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${size}'%3E${shape}%3C/svg%3E")`;
 const TILES: Record<Style["texture"], string> = {
   plain: "",
-  paper: tile(44, "%3Cpath d='M4 9l5 1M27 5l1 5M15 30l5-2M38 24l-3 3' stroke='%23888' opacity='.22'/%3E"),
+  paper: tile(160, "%3Cfilter id='g'%3E%3CfeTurbulence baseFrequency='.7'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 .3 0 0 0 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E"),
   dots: tile(22, "%3Ccircle cx='3' cy='3' r='1.5' fill='%23888' opacity='.28'/%3E"),
   grid: tile(28, "%3Cpath d='M0 .5h28M.5 0v28' stroke='%23888' opacity='.2'/%3E"),
   stripes: tile(28, "%3Cpath d='M0 0h14v28H0z' fill='%23888' opacity='.07'/%3E"),
@@ -43,10 +43,11 @@ const inClasses = (classes: string, { corners, lines, depth }: Style): string =>
 
 /** The kit's code in this style. Only strings change, so it stays the code that was checked. */
 export const codeInStyle = (code: string, style: Style) => {
-  const shaped = code.replace(/"[^"\n]*"/g, (classes) => `"${inClasses(classes.slice(1, -1), style)}"`);
+  const shaped = code.replace(/"[^"\n]*"/g, (classes) => `"${inClasses(classes.slice(1, -1), style)}"`)
+    .replace(/(<rect[^>]*?) rx="\d\d"/g, style.corners === "sharp" ? "$1" : "$&");
   // A face with one weight is not made bold by the browser.
   const [, weights] = FONT_PAIRS[style.fonts].heading;
-  return Math.max(...weights) > 400 ? shaped : shaped.replace(/(<h[1-4][^>]*?)(?<![\w-])font-(?:medium|semibold|bold|extrabold|black)(?![\w-])/g, "$1font-normal");
+  return Math.max(...weights) > 400 ? shaped : shaped.replace(/(<h[1-4][^>]*?|text-\[clamp[^"]*? )(?<![\w-])font-(?:medium|semibold|bold|extrabold|black)(?![\w-])/g, "$1font-normal");
 };
 
 /** The style brings its own faces: a line, not a serif line. */
@@ -63,9 +64,10 @@ export const radiusOf = ({ corners }: Style) => RADIUS[corners];
 
 /** What goes into the theme file beside the tokens. */
 export const cssOf = ({ texture, fonts }: Style) =>
-  `h1, h2, h3 { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; } (no bg-background on wrappers)` : ""}${WIDE.includes(fonts) ? "\nA wide face: headings a third smaller than in the code." : ""}`;
+  // Big names in a list or a link are headings to the eye, whatever their tag.
+  `h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; } (no bg-background on wrappers)` : ""}${WIDE.includes(fonts) ? "\nA wide face: headings a third smaller than in the code." : ""}`;
 
 /** The parts in words, and the one idea as data. */
 export const styleLines = (style: Style) =>
-  `Shape, over any line below: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
-Signature, drawn where people look first: "${style.signature}".`;
+  `Shape, over all below: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
+Signature, large at the top: "${style.signature}".`;

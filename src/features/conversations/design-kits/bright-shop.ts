@@ -14,7 +14,7 @@ export const brightShop: DesignKit = {
   radius: "1.625rem",
   rules: [
     "First screen: two halves, min-h-[700px]. The h1 is clamp(56px,8.6vw,132px) font-bold leading-[0.9] tracking-[-0.045em], one short sentence; one line of plain text; one 64px pill button that names the thing and its price.",
-    "The drawing is as tall as the screen half, flat, made of the shop's own products in 6-8 colours.",
+    "The drawing is flat, one to three of the shop's own products in 6-8 colours.",
     "Second screen: bg-primary from edge to edge, py-20. The product tiles stand in it, each in its own pale field, the picked ones ringed; the running total and the buy button below.",
     "Then ruled rows (3px lines) for how it works. No review quotes, logos or numbers you do not have.",
     "Vary: what is drawn, which side it stands on, the accent, and how people pick (tiles, a shelf, a box that fills up).",
@@ -31,18 +31,18 @@ export const around = (count: number, draw: (angle: number) => ReactNode, start 
 export const ART: Record<string, ReactNode> = {};
 
 // src/components/shop-hero.tsx
-// The products as one large still life on a counter: x, y and scale of each place, back to front.
-const PLACES = [[280, 500, 3.7], [105, 520, 2.3], [455, 520, 2.3], [195, 585, 2], [385, 590, 2.1], [290, 635, 1.6]];
-// products: 4 to 6 names from ART, the largest first.
+// The products on a counter, with air between them: x, y and scale of each place.
+const PLACES = [[170, 560, 2.6], [425, 545, 1.9], [375, 645, 0.8]];
+// products: 1 to 3 names from ART, the largest first.
 export function ShopHero({ title, text, action, products }: { title: string; text: string; action: string; products: string[] }) {
   return (
-    <section className="mx-auto grid min-h-[700px] max-w-[1360px] items-center gap-5 px-5 md:grid-cols-[1.08fr_1fr] md:px-11">
+    <section className="mx-auto grid min-h-[700px] max-w-[1360px] items-center gap-5 px-5 py-10 md:grid-cols-[1.08fr_1fr] md:px-11">
       <div>
         <h1 className="text-[clamp(56px,8.6vw,132px)] leading-[0.9] font-bold tracking-[-0.045em] text-balance">{title}</h1>
         <p className="mt-7 mb-8 max-w-md text-[21px] text-muted-foreground">{text}</p>
         <a href="#pick" className="inline-grid h-16 place-items-center rounded-full bg-primary px-7 text-xl font-bold whitespace-nowrap text-primary-foreground transition duration-200 hover:scale-[1.03]">{action}</a>
       </div>
-      <svg viewBox="0 90 560 570" aria-hidden="true" className="max-h-[640px] w-full">
+      <svg viewBox="0 90 560 570" aria-hidden="true" className="max-h-[640px] w-full overflow-visible">
         <rect y="455" width="560" height="205" rx="26" className="fill-field-2" />
         {products.slice(0, PLACES.length).map((name, index) => <g key={name} transform={"translate(" + PLACES[index][0] + " " + PLACES[index][1] + ") scale(" + PLACES[index][2] + ")"}>{ART[name]}</g>)}
       </svg>
@@ -65,7 +65,7 @@ export function Picker({ title, items, onBuy }: { title: string; items: Item[]; 
             const on = picked.includes(id);
             return (
               <button key={id} aria-pressed={on} onClick={() => setPicked(on ? picked.filter((other) => other !== id) : [...picked, id])}
-                className={cn("rounded-[26px] px-3 pt-6 pb-5 text-center font-semibold text-field-foreground transition duration-200 hover:-translate-y-1.5 aria-pressed:ring-5 aria-pressed:ring-primary-foreground", TILES[index % TILES.length])}>
+                className={cn("rounded-[26px] px-3 pt-6 pb-5 text-center font-semibold text-field-foreground transition duration-200 hover:-translate-y-1.5 border border-primary-foreground/20 aria-pressed:ring-5 aria-pressed:ring-primary-foreground", TILES[index % TILES.length])}>
                 <svg viewBox="-60 -110 120 120" aria-hidden="true" className="mx-auto mb-2 size-32">{ART[art]}</svg>
                 {name}<span className="block text-[15px] font-medium">{on ? "In your order" : "Add, $" + price}</span>
               </button>

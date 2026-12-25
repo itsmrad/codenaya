@@ -182,9 +182,12 @@ describe("a kit in somebody's style", () => {
   it("keeps circles round and code whole, whatever the shape", () => {
     expect(codeInStyle('<i className="size-4 rounded-full" /><p className="rounded-full px-3 shadow-lg border-b border-border">border</p>', style)).toBe('<i className="size-4 rounded-full" /><p className="rounded-none px-3 shadow-lg border-b-3 border-foreground">border</p>');
     expect(codeInStyle('<p className="flex border-b border-border shadow-lg md:border-l">', { ...style, lines: "none", depth: "flat" })).toBe('<p className="flex">');
+    expect(codeInStyle('<a className="text-[clamp(40px,6vw,90px)] leading-none font-medium">', { ...style, fonts: "gloock" })).toContain("leading-none font-normal");
+    expect(codeInStyle('<rect y="4" rx="26" className="fill-field-2" />', { ...style, corners: "sharp" })).toBe('<rect y="4" className="fill-field-2" />');
+    expect(codeInStyle('<rect y="4" rx="26" className="fill-field-2" />', { ...style, corners: "round" })).toContain('rx="26"');
     expect(codeInStyle('<h1 className="text-6xl font-extrabold">', { ...style, fonts: "gloock" })).toContain("text-6xl font-normal");
     for (const name of names) for (const world of STYLE_WORLDS.filter((_, index) => index % 20 === 0)) {
-      const [own, code] = [DESIGN_KITS[name].code, codeInStyle(DESIGN_KITS[name].code, world)].map((text) => text.replace(/"[^"\n]*"/g, "").replace(/font-\w+/g, ""));
+      const [own, code] = [DESIGN_KITS[name].code, codeInStyle(DESIGN_KITS[name].code, world)].map((text) => text.replace(/ rx="\d\d"/g, "").replace(/"[^"\n]*"/g, "").replace(/font-\w+/g, ""));
       expect(code).toBe(own);
       expect(designKitSection({ ...world, kit: name }, "a", "", null)).not.toMatch(/\bserif\b|text-field-\d/);
       const theme = designKitSection({ ...world, kit: name }, "a", "", null).split("Theme file, over")[1].split("Light and dark")[0];

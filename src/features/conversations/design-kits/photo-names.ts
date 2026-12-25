@@ -16,7 +16,7 @@ export const photoNames: DesignKit = {
   rules: [
     "First screen: min-h-dvh, the person's name is the h1, small at the top left (text-base font-medium, not display size), the photo under a plain dark layer, white text. The names are clamp(40px,6.7vw,98px) font-medium leading-[1.02] tracking-[-0.055em], the picked one full white and moved in by 26px. One sentence on what the person does and one fact at the bottom.",
     "Second screen: the ground, py-28, an h2 at clamp(40px,5.2vw,76px), then photos of different sizes: 7 to 5 columns, the second starts 150px lower, the third goes across. Square corners, no cards, captions as name and year.",
-    "Last: bg-foreground text-background, one line and one enormous underlined link to write to them.",
+    "Last: bg-foreground text-background, one line and one enormous underlined link that says what it does (Write to us), the address small below it.",
     "Photos must be the user's own or real ones that fit the names. Where there is none, a flat field in its place and size; never a grey box with an icon.",
     "Vary: four to six names, where the list stands, the order of large and small photos.",
   ],

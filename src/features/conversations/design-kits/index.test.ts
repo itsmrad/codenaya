@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
 import { DESIGN_KITS, designKitNote, designKitSection, isDesignKit, kitTheme, kitTokens, kitsByFit, pickDesignKit, type DesignKitName } from "./index";
 import { SIDEBAR, THEME_SWITCH, type DesignKit } from "./kit";
+import { worldNamed } from "./style";
 import { KIT_NAMES, isPickableKit, kitPicture } from "./names";
 
 const KITS = Object.entries(DESIGN_KITS) as [DesignKitName, DesignKit][];
@@ -335,6 +336,16 @@ describe("the kit a new app gets", () => {
     const section = designKitSection("ribbon-rows", "a");
     expect(section).toContain("border-3 border-input");
     expect(section).not.toContain("borderColor");
+  });
+
+  it("sets big names in the heading face, never an address, and keeps the headline clear", () => {
+    const world = worldNamed("Tea house at dusk", "", "a")!;
+    for (const [name] of KITS) {
+      const section = designKitSection({ ...world, kit: name }, "a");
+      expect(section, name).toContain('[class*="[clamp"] { font-family: var(--font-display);');
+      expect(section, name).toContain("No large e-mail address");
+      expect(section, name).toContain("32px clear of what is above");
+    }
   });
 
   it("asks for an outline first, and for a photo or type where a drawing would be bad", () => {
