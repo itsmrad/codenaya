@@ -1,12 +1,20 @@
 /* eslint-disable react-hooks/purity */
 
-import { useMutation, useQuery } from "convex/react";
+import { useMemo } from "react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 
 export const useProject = (projectId: Id<"projects">) => {
   return useQuery(api.projects.getById, { id: projectId });
+};
+
+/** The address of the last picture the agent's check took of the app. A failed query reads as none: `useQueries` doesn't throw it. */
+export const useProjectCover = (projectId: Id<"projects">): string | undefined => {
+  const queries = useMemo(() => ({ cover: { query: api.projectPictures.cover, args: { projectId } } }), [projectId]);
+  const { cover } = useQueries(queries);
+  return typeof cover === "string" ? cover : undefined;
 };
 
 /** Agent runs not pushed to the linked GitHub repo yet (#343). */
