@@ -11,7 +11,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { PROOF_SYSTEM_PROMPT } from "./lib/proof-points";
-import { drive, text } from "./process-message.driver";
+import { drive, text, toolCall } from "./process-message.driver";
 import { TODO_PROMPT } from "./tools/update-todos";
 
 const model = (id: string, usdPerMTok: number) => ({
@@ -82,6 +82,17 @@ describe("processMessage proof points", () => {
     expect(finalType).toBe("function-resolved");
     expect(JSON.stringify(inferenceBodies.at(-1))).toContain("updateTodos");
     expect(calls("proofPoints:start")).toEqual([]);
+  });
+
+  it("adds the failed points to the reply, whatever the model says", async () => {
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "proofPoints:standing"
+      ? [{ text: "It shows a form", status: "failed" }] : QUERIES[getFunctionName(ref)]?.());
+    await drive(MODEL, [
+      { data: text("- It shows a form") }, { data: toolCall("createFiles", { files: [{ path: "src/a.ts", content: "export {};" }] }) }, { data: text("All done!") },
+    ], "Add a form");
+    const reply = calls("system:updateMessageContent").at(-1);
+    expect(reply.content).toContain("All done!");
+    expect(reply.content).toContain("1 of 1 points failed");
   });
 
   it("has none in plan mode", async () => {

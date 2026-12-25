@@ -47,6 +47,7 @@ import { createCheckBuildTool } from './tools/check-build';
 import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
 import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
+import { proofNote } from '../proof-points';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -1465,7 +1466,16 @@ export const processMessage = inngest.createFunction(
     const refusal = limitReached || verified ? undefined : gate.refusal();
     const stopNote = limitReached ? limitTexts().reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
-    const reply = content || DEFAULT_REPLY_MESSAGE;
+    // Said by us, so a summary can't call the work done over a point that failed.
+    const pointsNote = proofPoints.length === 0 || !wroteFiles(result.state.results) ? undefined : await step.run("note-proof-points", async () => {
+      try {
+        return proofNote(await convex.query(api.proofPoints.standing, { internalKey, messageId })) ?? null;
+      } catch (error) {
+        console.error("[process-message] could not read what came of the points", error);
+        return null;
+      }
+    });
+    const reply = [content || DEFAULT_REPLY_MESSAGE, pointsNote].filter(Boolean).join("\n\n");
     // Only says why, what most needs doing first. A stuck run has its own card.
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined

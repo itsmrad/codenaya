@@ -296,4 +296,22 @@ describe("what a run has to prove (#348)", () => {
   it("says after the run what was not checked", () => {
     expect(renderToStaticMarkup(createElement(ProofPointList, { points: proofPoints, live: false }))).toContain("Not checked");
   });
+
+  const failed = { text: "Sending it shows a thank you", status: "failed" as const, note: "The text did not come up.", steps: ['Click "<b>Send</b>"'], changed: true as const };
+  const receipt = (extra: object = {}) => header([], { status: "completed", projectId: "p1" as Id<"projects">, proofPoints: [proofPoints[0], failed], proofPictureUrls: [null, "https://pictures.example/1"], ...extra });
+
+  it("keeps the receipt in view after the run, with its steps as text, its picture and who chose the steps", () => {
+    const html = receipt();
+    expect(html).toContain('aria-label="What this run proved"');
+    expect(html).toContain("Click &quot;&lt;b&gt;Send&lt;/b&gt;&quot;");
+    expect(html).toContain("The agent changed these steps after the first try.");
+    expect(html).toContain('src="https://pictures.example/1"');
+    expect(html).toContain("The agent chose the steps.");
+  });
+
+  it("offers to fix only a failed point, and only where the chat can be written in", () => {
+    expect(receipt({ canFixPoints: true }).match(/Fix this one: /g)).toHaveLength(1);
+    expect(receipt({ canFixPoints: true })).toContain('aria-label="Fix this one: Sending it shows a thank you"');
+    expect(receipt()).not.toContain("Fix this one");
+  });
 });

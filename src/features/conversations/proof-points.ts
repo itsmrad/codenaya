@@ -48,3 +48,31 @@ export const currentProof = (points: ProofPoint[], checkedAt: number | undefined
     (check < 0 ? startedAt > checkedAt : index > check));
   return outdated ? points.map((point) => point.status === "unchecked" ? point : { ...point, status: "unchecked", note: PROOF_OUTDATED }) : points;
 };
+
+const count = (points: Pick<ProofPoint, "status">[], status: ProofPoint["status"]) => points.filter((point) => point.status === status).length;
+
+/** "1 of 4 points failed", "3 of 4 points verified", or null when all are, which is for the build to say. */
+export const proofOutcome = (points: Pick<ProofPoint, "status">[]) => {
+  const failed = count(points, "failed");
+  if (failed > 0) return `${failed} of ${points.length} points failed`;
+  const verified = count(points, "verified");
+  return verified === points.length ? null : `${verified} of ${points.length} points verified`;
+};
+
+/** Text of a point inside Markdown, as nothing but text. */
+const plain = (text: string) => text.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
+
+/** Added to the reply whatever the model wrote, so no summary can pass over a point that is not true. */
+export const proofNote = (points: Pick<ProofPoint, "text" | "status">[]) => {
+  const outcome = proofOutcome(points);
+  if (!outcome) return undefined;
+  const list = (status: ProofPoint["status"], title: string) => {
+    const texts = points.filter((point) => point.status === status).map(({ text }) => `- ${plain(text)}`);
+    return texts.length > 0 ? `\n\n${title}:\n${texts.join("\n")}` : "";
+  };
+  return `**Points:** ${outcome}.${list("failed", "Failed")}${list("unchecked", "Not checked")}`;
+};
+
+/** The request behind "Fix this one": that point and nothing else. */
+export const fixPointMessage = ({ text, note }: Pick<ProofPoint, "text" | "note">) =>
+  `Fix this one point: ${text}${note ? `\n\nWhat the check in the app found: ${note}` : ""}\n\nLeave everything else as it is.`;
