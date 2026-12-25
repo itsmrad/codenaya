@@ -66,7 +66,8 @@ export const ProviderCatalog = ({
           className="pl-9"
         />
       </div>
-      <div role="group" aria-label="Integration categories" ref={categoryRow} className="flex min-w-0 w-full max-w-full flex-nowrap gap-1.5 overflow-x-auto p-1">
+      {/* Fades at the right edge, so a cut name shows that the row goes on. */}
+      <div role="group" aria-label="Integration categories" ref={categoryRow} className="flex min-w-0 w-full max-w-full flex-nowrap gap-1.5 overflow-x-auto p-1 pr-9 mask-r-from-[calc(100%-2rem)]">
         {[undefined, ...categories].map((value) => (
           <Button
             key={value ?? "all"}

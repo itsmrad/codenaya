@@ -23,7 +23,7 @@ test.describe("project environment variables", () => {
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Key").fill("NEXT_PUBLIC_DEMO");
     await dialog.getByLabel("Value").fill("1");
-    await dialog.getByRole("button", { name: "Save Variable" }).click();
+    await dialog.getByRole("button", { name: "Save variable" }).click();
 
     const key = dialog.getByText("NEXT_PUBLIC_DEMO", { exact: true });
     await expect(key).toBeVisible();

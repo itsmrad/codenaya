@@ -23,7 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { SettingsFacts, SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
 import { ConnectApiKeyForm } from "./connect-api-key-form";
@@ -54,7 +54,7 @@ export interface ConnectionSummary {
 /** Every status has its own text, so none relies on colour alone. */
 const STATUS_LABELS = {
   active: { state: "done", label: "Active" },
-  needs_reauth: { state: "waiting", label: "Needs reauth" },
+  needs_reauth: { state: "waiting", label: "Needs reconnecting" },
   revoked: { state: "failed", label: "Revoked" },
   error: { state: "failed", label: "Error" },
 } as const satisfies Record<ConnectionSummary["status"], { state: "done" | "waiting" | "failed"; label: string }>;
@@ -193,6 +193,7 @@ export const ConnectionCard = ({ connection }: ConnectionCardProps) => {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
               disabled={deleting}
               onClick={(e) => {
                 // Keep the dialog mounted while the mutation is in flight so the

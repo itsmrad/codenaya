@@ -7,7 +7,6 @@ import { usePathname } from "next/navigation";
 import { MenuIcon, SearchIcon } from "lucide-react";
 
 import { useLandingTheme } from "@/components/landing/landing-theme";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import {
   Sheet,
   SheetContent,
@@ -19,6 +18,8 @@ import {
 import { useIsMac } from "@/lib/hooks/use-is-mac";
 import { isCommandPaletteKey } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+
+import { Keys } from "./keys";
 
 type NavGroup = { title: string; links: { href: string; title: string }[] };
 
@@ -97,12 +98,7 @@ const DocsSearch = ({ shortcut = false, className }: { shortcut?: boolean; class
       >
         <SearchIcon aria-hidden className="size-4 shrink-0" />
         <span className="flex-1 text-left">Search docs</span>
-        {shortcut && (
-          <KbdGroup>
-            <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>
-            <Kbd>K</Kbd>
-          </KbdGroup>
-        )}
+        {shortcut && <Keys combo="mod+k" />}
       </button>
       {used && <SearchDialog open={open} onOpenChange={setOpen} />}
     </>

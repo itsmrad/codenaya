@@ -86,9 +86,7 @@ export const MarketingNavbar = ({
         overScene ? "fixed inset-x-0 transition-[padding,background-color] duration-200 motion-reduce:transition-none" : "sticky",
         onSky
           ? "border-transparent pt-1 [--ring:var(--foreground)] min-[701px]:pt-3 dark:[--primary-foreground:#0b1220] dark:[--primary:#ffd83d]"
-          : "border-border bg-background/80 backdrop-blur-xl backdrop-saturate-150",
-        // The scene's greens would tint the glass.
-        overScene && scrolled && "bg-background/95",
+          : "border-border bg-background/95 backdrop-blur-xl backdrop-saturate-150",
       )}
     >
       {/* A hairline under the bar that fills as the page scrolls. */}

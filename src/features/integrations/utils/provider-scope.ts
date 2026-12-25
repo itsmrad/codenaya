@@ -30,14 +30,11 @@ export const LIST_FIELD_LABELS: Record<ScopeListField, string> = {
 interface DeclaredScopeFields {
   strings: readonly ScopeStringField[];
   lists: readonly ScopeListField[];
-  /** The wire name a field is sent under, shown so the user can verify it. */
-  wireNames: Partial<Record<ScopeStringField | ScopeListField, string>>;
 }
 
 const EMPTY_FIELDS: DeclaredScopeFields = {
   strings: [],
   lists: [],
-  wireNames: {},
 };
 
 /**
@@ -53,23 +50,19 @@ export const collectDeclaredFields = (
 
   const strings: ScopeStringField[] = [];
   const lists: ScopeListField[] = [];
-  const wireNames: Partial<Record<ScopeStringField | ScopeListField, string>> =
-    {};
 
-  const note = (source: ScopeValueSource, wireName: string) => {
+  const note = (source: ScopeValueSource) => {
     if (source.kind === "string") {
       if (!strings.includes(source.field)) strings.push(source.field);
-      wireNames[source.field] ??= wireName;
       return;
     }
     if (source.kind === "list") {
       if (!lists.includes(source.field)) lists.push(source.field);
-      wireNames[source.field] ??= wireName;
     }
   };
 
-  for (const rule of provider.scope.queryParams) note(rule.value, rule.param);
-  for (const rule of provider.scope.headers) note(rule.value, rule.header);
+  for (const rule of provider.scope.queryParams) note(rule.value);
+  for (const rule of provider.scope.headers) note(rule.value);
 
   const path = provider.scope.path;
   if (path?.kind === "segments") {
@@ -78,7 +71,7 @@ export const collectDeclaredFields = (
     }
   }
 
-  return { strings, lists, wireNames };
+  return { strings, lists };
 };
 
 /** Trim, drop blanks, de-duplicate, sort — the normalisation the URL builder does. */

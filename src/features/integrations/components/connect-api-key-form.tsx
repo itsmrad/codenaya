@@ -290,6 +290,8 @@ export const ConnectApiKeyForm = ({
   const apiKeyPanelId = React.useId();
 
   const [success, setSuccess] = React.useState<ConnectSuccess | null>(null);
+  /** Why the last try failed. `atKey` when the key itself was refused, so it is shown under that field. */
+  const [failure, setFailure] = React.useState<{ message: string; atKey: boolean } | null>(null);
 
   const form = useForm({
     defaultValues: {
@@ -301,6 +303,7 @@ export const ConnectApiKeyForm = ({
       onSubmit: buildSchema(isCustom, noAuth),
     },
     onSubmit: async ({ value }) => {
+      setFailure(null);
       try {
         const result = await ky
           .post("/api/integrations/connect", {
@@ -333,11 +336,11 @@ export const ConnectApiKeyForm = ({
             .catch(() => ({ error: undefined, kind: undefined }));
 
           const mapped = body.kind ? KIND_MESSAGES[body.kind] : undefined;
-          toast.error(mapped ?? body.error ?? FALLBACK_MESSAGE);
+          setFailure({ message: mapped ?? body.error ?? FALLBACK_MESSAGE, atKey: body.kind === "unauthorized" && !noAuth });
           return;
         }
 
-        toast.error(FALLBACK_MESSAGE);
+        setFailure({ message: FALLBACK_MESSAGE, atKey: false });
       }
     },
   });
@@ -410,6 +413,7 @@ export const ConnectApiKeyForm = ({
     return (
       <div className="space-y-3">
         <p className="text-xs text-muted-foreground">No sign-in. Connect to verify the public documentation tools.</p>
+        {failure && <FieldError>{failure.message}</FieldError>}
         <form.Subscribe selector={(state) => state.isSubmitting}>
           {(isSubmitting) => (
             <Button size="sm" disabled={isSubmitting} onClick={() => void form.handleSubmit()}>
@@ -497,7 +501,7 @@ export const ConnectApiKeyForm = ({
         <form.Field name="apiKey">
           {(field) => {
             const isInvalid =
-              field.state.meta.isTouched && !field.state.meta.isValid;
+              failure?.atKey || (field.state.meta.isTouched && !field.state.meta.isValid);
 
             return (
               <Field data-invalid={isInvalid}>
@@ -509,11 +513,16 @@ export const ConnectApiKeyForm = ({
                   autoComplete="off"
                   value={field.state.value}
                   onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.target.value)}
+                  onChange={(e) => {
+                    setFailure(null);
+                    field.handleChange(e.target.value);
+                  }}
                   aria-invalid={isInvalid}
                   placeholder={provider?.apiKey?.hint ?? "Paste your API key"}
                 />
-                {isInvalid && <FieldError errors={field.state.meta.errors} />}
+                {isInvalid && (
+                  <FieldError errors={failure?.atKey ? [failure] : field.state.meta.errors} />
+                )}
               </Field>
             );
           }}
@@ -543,6 +552,8 @@ export const ConnectApiKeyForm = ({
         </form.Field>}
 
         {notes}
+
+        {failure && !failure.atKey && <FieldError>{failure.message}</FieldError>}
 
         <form.Subscribe
           selector={(state) => [state.canSubmit, state.isSubmitting]}

@@ -51,7 +51,7 @@ export const CatalogTile = ({
       >
         <span className={cn("flex min-w-0 items-center gap-2.5 text-sm font-medium text-foreground", corner && "pr-16")}>
           {icon}
-          <span className="truncate">{name}</span>
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{name}</span>
         </span>
         <span id={`${idPrefix}-description`} className="break-words text-xs leading-relaxed text-muted-foreground">{description}</span>
         <span className="mt-auto flex w-full flex-wrap items-center justify-between gap-2 pt-1">

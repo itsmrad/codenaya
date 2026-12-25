@@ -23,6 +23,9 @@ import { ShowcaseCard } from "./showcase-card";
 const SEARCH_DEBOUNCE_MS = 250;
 const SORT_LABELS: Record<ShowcaseSort, string> = { newest: "New", week: "This week", upvotes: "Top", imports: "Popular", picks: "Staff picks" };
 
+/** Taller on a phone, to touch. */
+const FILTER_TAG = "cursor-pointer px-2 py-0 text-[11px] max-sm:min-h-8 max-sm:px-3";
+
 /** The full community showcase: search, sort, tag filters and a paginated card grid. */
 export const ShowcaseFeed = () => {
   const [sortBy, setSortBy] = useState<ShowcaseSort>("newest");
@@ -81,7 +84,7 @@ export const ShowcaseFeed = () => {
                 aria-pressed={!searching && sortBy === s}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors disabled:opacity-50 disabled:pointer-events-none ${
                   !searching && sortBy === s
-                    ? "bg-background text-foreground shadow-sm"
+                    ? "bg-background text-foreground shadow-sm dark:bg-accent"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -115,7 +118,7 @@ export const ShowcaseFeed = () => {
                     key={cat.value}
                     asChild
                     variant={selectedCategory === cat.value ? "default" : "outline"}
-                    className="cursor-pointer text-[11px] px-2 py-0"
+                    className={FILTER_TAG}
                   >
                     <button type="button" aria-pressed={selectedCategory === cat.value} onClick={() => setSelectedCategory(selectedCategory === cat.value ? undefined : cat.value)}>
                       {cat.label}
@@ -126,14 +129,14 @@ export const ShowcaseFeed = () => {
             </div>
             {/* Tech */}
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Tech Stack</p>
+              <p className="text-xs text-muted-foreground">Tech stack</p>
               <div className="flex flex-wrap gap-1">
                 {TECH_STACK_OPTIONS.map((tag) => (
                   <Badge
                     key={tag}
                     asChild
                     variant={selectedTech.includes(tag) ? "default" : "outline"}
-                    className="cursor-pointer text-[11px] px-2 py-0"
+                    className={FILTER_TAG}
                   >
                     <button type="button" aria-pressed={selectedTech.includes(tag)} onClick={() => setSelectedTech((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag])}>
                       {tag}
@@ -144,14 +147,14 @@ export const ShowcaseFeed = () => {
             </div>
             {/* Design */}
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Design Style</p>
+              <p className="text-xs text-muted-foreground">Design style</p>
               <div className="flex flex-wrap gap-1">
                 {DESIGN_STYLE_OPTIONS.map((tag) => (
                   <Badge
                     key={tag}
                     asChild
                     variant={selectedDesign.includes(tag) ? "default" : "outline"}
-                    className="cursor-pointer text-[11px] px-2 py-0"
+                    className={FILTER_TAG}
                   >
                     <button type="button" aria-pressed={selectedDesign.includes(tag)} onClick={() => setSelectedDesign((prev) => prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag])}>
                       {tag}

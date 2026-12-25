@@ -120,7 +120,8 @@ const ShortcutTable = ({ scope }: { scope: ShortcutScope }) => (
   <Table>
     <thead>
       <tr>
-        <th>Action</th>
+        {/* The same in every table, so the keys line up down the page. */}
+        <th className="w-1/2">Action</th>
         <th>Keys</th>
       </tr>
     </thead>

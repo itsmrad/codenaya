@@ -62,7 +62,7 @@ test("an export that fails, is tried again and cancelled", async ({ app }) => {
   app.routes["/api/github/export"] = async () => { await status("exporting"); };
   app.routes["/api/github/export/reset"] = async () => { await status(); };
   app.routes["/api/github/export/cancel"] = async () => { await status("cancelled"); };
-  const create = page.getByRole("button", { name: "Create Repository" });
+  const create = page.getByRole("button", { name: "Create repository" });
   const sent = (route: string) => app.posts.filter((post) => post.path === `/api/github/export${route}`).map(({ body }) => body);
 
   await app.open();
@@ -81,7 +81,7 @@ test("an export that fails, is tried again and cancelled", async ({ app }) => {
   // Retry closes the panel. A phone is then back in the project menu, which has the same button.
   await expect(create).toHaveCount(0);
   await page.getByRole("button", { name: "Export", exact: true }).click();
-  await page.getByLabel("Repository Name").fill("bakery-2");
+  await page.getByLabel("Repository name").fill("bakery-2");
   await create.click();
   await expect.poll(() => sent("").length).toBe(2);
   expect(sent("")[1]).toMatchObject({ projectId, repoName: "bakery-2" });

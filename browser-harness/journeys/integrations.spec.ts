@@ -37,12 +37,14 @@ test("connect a service with an API key, after a refused one", async ({ app }) =
 
   await key.fill("bad-key");
   await send.click();
-  await expect(page.getByText("The provider rejected that credential.")).toBeVisible();
-  await expect(key, "the form stays, to try another key").toBeVisible();
+  const refused = dialog.getByText("The provider rejected that credential.");
+  await expect(refused, "said in the form, not in a corner").toBeVisible();
+  await expect(key, "the form stays, to try another key").toHaveAttribute("aria-invalid", "true");
   await app.look("connect-refused");
   expect(await rows()).toEqual({ connections: [], links: [] });
 
   await key.fill("good-key");
+  await expect(refused).toHaveCount(0);
   await send.click();
   await expect(page.getByText("Connected Context7 to this project with read-only access")).toBeVisible();
   await app.refresh();
