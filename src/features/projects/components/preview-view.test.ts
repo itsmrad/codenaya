@@ -13,6 +13,8 @@ vi.mock("convex/react", async (original) => ({
   ...(await original<object>()),
   useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) =>
     args === "skip" ? undefined : mocks.results[getFunctionName(query)],
+  useQueries: (queries: Record<string, { query: Parameters<typeof getFunctionName>[0] }>) =>
+    Object.fromEntries(Object.entries(queries).map(([key, { query }]) => [key, mocks.results[getFunctionName(query)]])),
   useMutation: () => () => undefined,
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/projects/p", useSearchParams: () => new URLSearchParams() }));
@@ -24,7 +26,7 @@ import { PreviewView } from "./preview-view";
 
 const render = (firstBuild: boolean) =>
   renderToStaticMarkup(createElement(PreviewView, {
-    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {}, onOpenFile: () => {}, onShowChat: () => {},
   }));
 const booted = () => mocks.useSandbox.mock.lastCall?.[0].enabled;
 
@@ -44,6 +46,18 @@ beforeEach(() => {
 
 it("lists the files the live run wrote while the first build runs", () => {
   expect(render(true)).toContain("src/hero.tsx");
+});
+
+it("shows the app's last picture while the preview starts, and the steps without one (#361)", () => {
+  mocks.results = {};
+  mocks.useSandbox.mockReturnValue({ ...mocks.useSandbox(), status: "installing", phase: "install" });
+  expect(render(false)).toContain("Install dependencies");
+  mocks.results["projectPictures:cover"] = new Error("not deployed yet");
+  expect(render(false)).toContain("Install dependencies");
+  mocks.results["projectPictures:cover"] = "https://files.test/cover";
+  const html = render(false);
+  expect(html).toContain('src="https://files.test/cover"');
+  expect(html).toContain("Installing dependencies. This is a picture from the agent");
 });
 
 it("holds the sandbox until the shell's run state is in, which sets firstBuild", () => {

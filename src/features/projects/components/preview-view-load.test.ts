@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   results: {} as Record<string, unknown>,
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
-vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: (query: Parameters<typeof getFunctionName>[0]) => mocks.results[getFunctionName(query)], useMutation: () => async () => undefined }));
+vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useQuery: (query: Parameters<typeof getFunctionName>[0]) => mocks.results[getFunctionName(query)], useQueries: () => ({}), useMutation: () => async () => undefined }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/projects/p", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/features/sandbox-preview/hooks/use-sandbox", () => ({
   useSandbox: ({ enabled }: { enabled: boolean }) => {
@@ -44,7 +44,7 @@ let root: ReturnType<typeof createRoot>;
 const render = (previewUrl: string, firstBuild = false, sandbox: Record<string, unknown> = {}) => {
   mocks.sandbox = { ...running(previewUrl), ...sandbox };
   return act(async () => root.render(createElement(PreviewView, {
-    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {}, onOpenFile: () => {}, onShowChat: () => {},
   })));
 };
 const loadFrame = () => act(async () => { document.querySelector("iframe")!.dispatchEvent(new Event("load")); });
@@ -90,7 +90,7 @@ it("says why a project with too much text has no preview, and offers nothing tha
   mocks.files = "This project has more than 14 MB of text." as never;
   mocks.sandbox = { ...running(""), status: "idle", previewUrl: null };
   await act(async () => root.render(createElement(PreviewView, {
-    projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+    projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {}, onOpenFile: () => {}, onShowChat: () => {},
   })));
   mocks.files = before;
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("This project has more than 14 MB of text.");
@@ -113,7 +113,7 @@ it("offers the install and start commands from the menu and on the failed start"
   const show = (errorKind: string) => {
     mocks.sandbox = { ...running(""), status: "error", previewUrl: null, error: "Could not detect dev server port.", errorKind };
     return act(async () => root.render(createElement(PreviewView, {
-      key: errorKind, projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+      key: errorKind, projectId: "p" as Id<"projects">, firstBuild: false, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {}, onOpenFile: () => {}, onShowChat: () => {},
     })));
   };
   const button = () => [...document.querySelectorAll("button")].find((one) => one.textContent === "Install and start commands");

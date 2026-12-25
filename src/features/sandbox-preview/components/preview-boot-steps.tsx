@@ -30,6 +30,7 @@ export const PreviewBootSteps = ({
   log,
   firstStepLabel,
   template,
+  cover,
 }: {
   projectId: string;
   /** The phase in progress; `null` before the first one is reported. */
@@ -41,6 +42,8 @@ export const PreviewBootSteps = ({
   firstStepLabel?: string;
   /** The template this app still is, untouched: a picture of it stands in for the landscape. */
   template?: string;
+  /** The last picture the agent's check took of this app; stands in the same way. */
+  cover?: string;
 }) => {
   const [startedAt] = useState(() => Date.now());
   const now = useNow(true);
@@ -52,6 +55,9 @@ export const PreviewBootSteps = ({
     setMarks({ ...observedMarks, [key]: { at: now } });
   const marks = history ?? observedMarks;
   const line = lastLogLine(log);
+  const [brokenCover, setBrokenCover] = useState<string>();
+  const picture = cover !== brokenCover ? cover : undefined;
+  const doing = current === 0 && firstStepLabel ? firstStepLabel : STEPS[current].now;
 
   const stepTime = (index: number) => {
     const start = marks[STEPS[index].phase]?.at;
@@ -59,19 +65,34 @@ export const PreviewBootSteps = ({
     return start !== undefined && end !== undefined ? formatDuration(end - start) : null;
   };
 
-  if (template) {
+  if (template || picture) {
     return (
       <div role="status" aria-label="Starting preview" className="relative size-full overflow-hidden bg-white">
-        <picture>
-          <source media="(max-width: 767px)" srcSet={templatePicture(template, "phone")} />
-          {/* eslint-disable-next-line @next/next/no-img-element -- already small and in its final size */}
-          <img src={templatePicture(template, "wide")} alt="" decoding="async" className="size-full object-cover object-top" />
-        </picture>
+        {template ? (
+          <picture>
+            <source media="(max-width: 767px)" srcSet={templatePicture(template, "phone")} />
+            {/* eslint-disable-next-line @next/next/no-img-element -- already small and in its final size */}
+            <img src={templatePicture(template, "wide")} alt="" decoding="async" className="size-full object-cover object-top" />
+          </picture>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element -- Convex storage URL
+          <img
+            src={picture}
+            // The project page can require it (COEP), as for the chat's pictures.
+            crossOrigin="anonymous"
+            alt=""
+            decoding="async"
+            onError={() => setBrokenCover(picture)}
+            className="size-full object-cover object-top"
+          />
+        )}
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t bg-background px-5 py-3.5">
           <Glyph name="working" size={24} animate className="shrink-0 text-brand-text" />
           <p className="min-w-0 text-sm text-muted-foreground">
             <span className="font-semibold text-foreground">Starting your app. </span>
-            This is a picture of it. You can use it in a moment.
+            {template
+              ? "This is a picture of it. You can use it in a moment."
+              : `${doing}. This is a picture from the agent's last check.`}
           </p>
           <span aria-hidden="true" className="ml-auto text-sm text-muted-foreground tabular-nums">
             {formatDuration(now - (marks.create?.at ?? startedAt))}
@@ -93,7 +114,7 @@ export const PreviewBootSteps = ({
             </span>
           </p>
           <p className="mt-1.5 text-[15px] leading-[22px] text-muted-foreground">
-            {current === 0 && firstStepLabel ? firstStepLabel : STEPS[current].now}. The preview appears as soon as your app starts.
+            {doing}. The preview appears as soon as your app starts.
           </p>
           {/* Its row is kept, so the first line does not move the page. */}
           <p aria-hidden="true" className="mt-2 h-5 truncate font-mono text-[12.5px] leading-5 text-muted-foreground">{line}</p>

@@ -562,6 +562,32 @@ describe("POST /api/sandbox after ready (#492)", () => {
     }
   });
 
+  it.each([["true", "true", true], ["true", undefined, false], [undefined, "true", false]])("tells Expo its public address only while phones are on: EXPO_ENABLED %s, EXPO_PHONE_ENABLED %s (#345)", async (enabled, phone, told) => {
+    vi.stubEnv("EXPO_ENABLED", enabled);
+    vi.stubEnv("EXPO_PHONE_ENABLED", phone);
+    const boot = bootableSandbox("sbx_phone");
+    mocks.sandboxCreate.mockResolvedValue(boot.sandbox);
+    const client = new AbortController();
+    const res = await POST(new Request("http://localhost/api/sandbox", {
+      method: "POST",
+      body: JSON.stringify({ files: [{ path: "package.json", content: JSON.stringify({ dependencies: { expo: "58.1.5" } }) }] }),
+      signal: client.signal,
+    }));
+    const reader = res.body!.getReader();
+    try {
+      await vi.waitFor(() => expect(boot.pendingInstalls()).toBe(1));
+      boot.finishInstall();
+      await readUntil(reader, "ready");
+      const envs = boot.run.mock.calls.find(([cmd]) => cmd === DEV_START_COMMAND)![1]!.envs!;
+      expect(envs.EXPO_PACKAGER_PROXY_URL).toBe(told ? "https://4000-sbx.e2b.app" : undefined);
+    } finally {
+      vi.unstubAllEnvs();
+      client.abort();
+      await drain(reader);
+      forgetSandbox("sbx_phone");
+    }
+  });
+
   it("says that Expo was not started when its preview can't be prepared", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const boot = bootableSandbox("sbx_unprepared");

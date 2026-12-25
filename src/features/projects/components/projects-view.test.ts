@@ -53,6 +53,7 @@ vi.mock("./projects-grid", () => ({ ProjectsGrid: "div" }));
 vi.mock("./recent-chats", () => ({ RecentChats: () => null }));
 
 import { PENDING_RETRY_TOAST_ID, getProjectHandoff, resetProjectHandoff } from "../utils/project-handoff";
+import { savePendingImport } from "../utils/pending-import";
 import { ProjectsView } from "./projects-view";
 import { PENDING_PROMPT_KEY, clearPendingPrompt, peekPendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 
@@ -200,6 +201,16 @@ describe("landing prompt resume effect", () => {
     render()();
     await vi.waitFor(() => expect(harness.create).toHaveBeenCalledWith("A blog", undefined, true, undefined, "next", undefined));
   });
+
+  it.each([["", true, undefined], ["octocat/Hello-World", true, "octocat/Hello-World"], ["not a repo", false, undefined]])(
+    "opens the import for a wish kept across sign-in: %j", (repo, open, shown) => {
+      savePendingImport(repo);
+      harness.render();
+      ProjectsView({});
+      harness.effects.forEach((effect) => { try { effect(); } catch { /* the keyboard one needs a document */ } });
+      expect(harness.states.includes(true)).toBe(open);
+      if (shown) expect(harness.states).toContain(shown);
+    });
 
   it("renders the dashboard at once when no handoff is pending", () => {
     harness.render();
