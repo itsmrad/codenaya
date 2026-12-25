@@ -135,7 +135,7 @@ describe("the new looks for people", () => {
   });
 
   it("shows placed stickers with a name and keys, and works without any", () => {
-    const page = (placed: object[]) => renderToString(createElement(book.StickerPage, { placed, onChange: () => {}, children: "My day" }));
+    const page = (placed: object[]) => renderToString(createElement(book.StickerPage, { placed, onChange: () => {} }, "My day"));
     expect(page([{ id: "a", name: "bow", x: 10, y: 20 }])).toContain("bow sticker. Arrow keys move it, Delete takes it off");
     expect(page([])).toContain("Add a sticker");
   });
