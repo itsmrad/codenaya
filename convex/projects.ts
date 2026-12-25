@@ -20,7 +20,7 @@ import { deleteProjectBatch, hideShowcaseEntries } from "./projectCascade";
 import { coverUrls } from "./projectPictures";
 import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
-import { markEntryChanged } from "./showcaseEntry";
+import { markEntryChanged, unreadCount } from "./showcaseEntry";
 import { goingOn } from "./waitingMessages";
 import { assertCanCopy, copyProjectFiles, remixProject } from "./projectCopy";
 import { userSkillKey } from "../src/features/skills/types";
@@ -269,8 +269,8 @@ export const getPartial = query({
 });
 
 /**
- * The user's projects, each with optional `published`, `lastRun`,
- * `runFinishedAt` and `coverUrl` for its dashboard card (#318). All come from a fixed number
+ * The user's projects, each with optional `published`, `unreadComments`,
+ * `lastRun`, `runFinishedAt` and `coverUrl` for its dashboard card (#318). All come from a fixed number
  * of reads per user, not per project.
  */
 export const get = query({
@@ -293,8 +293,8 @@ export const get = query({
       .query("showcaseProjects")
       .withIndex("by_owner", (q) => q.eq("ownerId", userId))
       .take(MAX_PROJECTS_LISTED);
-    const published = new Set<string>(
-      showcase.filter((entry) => entry.status === "published").map((entry) => entry.projectId),
+    const published = new Map(
+      showcase.filter((entry) => entry.status === "published").map((entry) => [entry.projectId, entry]),
     );
 
     const runEvents = (name: "run_started" | "run_finished") =>
@@ -317,13 +317,17 @@ export const get = query({
     const covers = await coverUrls(ctx, userId, MAX_PROJECTS_LISTED);
 
     // Unset rather than false/absent values, so older clients see the same docs.
-    return projects.map((project) => ({
-      ...project,
-      published: published.has(project._id) || undefined,
-      lastRun: lastRun.get(project._id),
-      runFinishedAt: finishedAt.get(project._id),
-      coverUrl: covers.get(project._id),
-    }));
+    return projects.map((project) => {
+      const entry = published.get(project._id);
+      return {
+        ...project,
+        published: entry ? true : undefined,
+        unreadComments: entry && unreadCount(entry),
+        lastRun: lastRun.get(project._id),
+        runFinishedAt: finishedAt.get(project._id),
+        coverUrl: covers.get(project._id),
+      };
+    });
   },
 });
 

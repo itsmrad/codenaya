@@ -1357,6 +1357,11 @@ export default defineSchema({
      * last updated; absent when they didn't. Private to the owner.
      */
     filesChangedAt: v.optional(v.number()),
+    /**
+     * Comments by others the owner hasn't seen: how many, and when the first of
+     * them came. Absent when there are none. Private to the owner.
+     */
+    unreadComments: v.optional(v.object({ count: v.number(), since: v.number() })),
     publishedAt: v.number(),
     updatedAt: v.number(),
   })
