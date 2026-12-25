@@ -299,7 +299,15 @@ const ComposerBox = ({
         {onModeChange && <PlanModeToggle mode={mode} onModeChange={onModeChange} swarm={swarmEnabled} />}
         <div className="flex items-center">
           <AgentModelSelect
-            triggerClassName="w-auto min-w-16 shrink-[99] gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11"
+            withIcons
+            // The name, or the vendor's mark alone where the name would be cut to a letter or two:
+            // on a phone, and beside the wider buttons of a run. A screen reader still gets the name.
+            triggerClassName={cn(
+              "w-auto shrink-[99] gap-1.5 rounded-sm px-2 text-[13px] font-semibold text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[size=sm]:h-8.5 [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>svg]:opacity-100 max-md:data-[size=sm]:h-11 pointer-coarse:data-[size=sm]:h-11",
+              running
+                ? "min-w-12 [&_[data-slot=select-value]_.truncate]:sr-only"
+                : "min-w-12 max-md:[&_[data-slot=select-value]_.truncate]:sr-only md:[&_[data-slot=select-value]_[aria-hidden]]:hidden",
+            )}
             value={model}
             onValueChange={onModelChange}
           />
@@ -324,11 +332,11 @@ const ComposerBox = ({
                   aria-label={asks ? "Ask now" : steers ? "Add to this work" : queues ? "Queue message" : "Send"}
                   className={cn(
                     "h-8.5 gap-1.5 rounded-[9px] px-3 text-[13.5px] font-semibold has-[>svg]:px-3 max-md:h-11 pointer-coarse:h-11 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
-                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "max-md:w-11 md:min-w-18.5",
+                    running ? "rounded-r-none pr-2 text-brand-text hover:text-brand-text has-[>svg]:pr-2" : "w-8.5 max-md:w-11 pointer-coarse:w-11 md:@md:w-auto md:@md:min-w-18.5",
                   )}
                 >
-                  {/* On a phone the other buttons and the model's name need the room. */}
-                  {asks ? "Ask" : steers ? "Add" : queues ? "Queue" : <span className="max-md:hidden">Send</span>}
+                  {/* On a phone and in a narrow panel the other buttons and the model's name need the room. */}
+                  {asks ? "Ask" : steers ? "Add" : queues ? "Queue" : <span className="hidden md:@md:inline">Send</span>}
                   {asks ? <MessageCircleQuestionMarkIcon className="size-4 max-md:hidden" /> : steers ? <ListPlusIcon className="size-4 max-md:hidden" /> : queues ? <ListEndIcon className="size-4 max-md:hidden" /> : <ArrowUpIcon className="size-4" />}
                 </PromptInputSubmit>
               </TooltipTrigger>

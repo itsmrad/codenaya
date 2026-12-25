@@ -30,6 +30,7 @@ import { readBuildFiles } from "@/features/projects/server/read-build-files";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { isSecretPath } from "../../../../convex/secretFiles";
+import { type HeldFiles, heldChanges, heldRepairTools } from "./held-repair";
 
 /**
  * Build check and model repair for one caller-owned sandbox (SWARM workers,
@@ -45,6 +46,7 @@ import { isSecretPath } from "../../../../convex/secretFiles";
  * the event's `checks` list, no more; the built app is opened too, except for a
  * worker (`filterErrors`), whose project is not whole yet.
  *
+ * With `hold`, a repair reaches the project only once its check passed (`held-repair.ts`). Without:
  * Repairs write through the agent's own Convex file tools, so they reach the
  * project the user sees (and every later integration); the files they wrote
  * are then copied from Convex into the sandbox before it is checked again.
@@ -120,6 +122,12 @@ export type RepairResult = {
   /** Repairs run. */
   attempts: number;
   reason?: string;
+  /** With `hold`: the changes that were tried and are not in the project. */
+  held?: {
+    paths: string[];
+    /** They passed, but this file is no longer as the repair found it. */
+    changedMeanwhile?: string;
+  };
 };
 
 /** One verify's outcome: plain JSON, so a step can memoize it. */
@@ -169,6 +177,8 @@ export type VerifyAndFixOptions = {
   filterErrors?: (errors: BuildError[]) => BuildError[];
   /** The paths the repair may write, edit or delete; a call naming any other is refused whole. */
   allowedPaths?: (path: string) => boolean;
+  /** Keeps the repairs out of the project until a check passes; then all of them go in together, or none. */
+  hold?: boolean;
   /** The owner is asked before files are deleted, and nobody asks here: the repair can't delete. */
   supervised?: boolean;
   /**
@@ -417,7 +427,7 @@ export const repairTools = ({
  * `allowedPaths` are refused whole, as SWARM's own guard does.
  */
 const repair = async ({
-  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, supervised, onResponse, written,
+  projectId, internalKey, messageId, model, name, errors, paths, framework, sources = [], signal, allowedPaths, supervised, onResponse, written, hold,
 }: {
   projectId: Id<"projects">;
   internalKey: string;
@@ -434,12 +444,18 @@ const repair = async ({
   onResponse?: (raw: string | undefined) => Promise<void>;
   /** The caller's: holds what was written even when the repair throws. */
   written: string[];
+  hold?: { held: HeldFiles; connect: () => Promise<Sandbox>; dir: string };
 }) => {
   const agent = refuseUnknownTools(createAgent({
     name,
     system: repairSystem(framework),
     model,
-    tools: repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, supervised, written }),
+    tools: hold
+      ? heldRepairTools({
+          ...hold, projectId, internalKey, name, signal, supervised, written,
+          mayTouch: (path) => readable(path) && (allowedPaths?.(path) ?? true),
+        }).map(decodeJsonArgs)
+      : repairTools({ projectId, internalKey, messageId, name, signal, allowedPaths, supervised, written }),
     lifecycle: {
       onResponse: async ({ agent, result }) => {
         renameInvalidCalls(result.output, agent.tools.keys());
@@ -473,34 +489,40 @@ const repair = async ({
   return [...new Set(written)];
 };
 
-/**
- * Copies `paths` from the project in Convex into the sandbox: written files
- * are overwritten, deleted ones removed. Returns the paths whose sandbox copy
- * changed. Files with no text (uploads) are left as they are.
- */
-const mirror = async (
-  sandbox: Sandbox,
-  dir: string,
-  { projectId, internalKey }: { projectId: Id<"projects">; internalKey: string },
-  paths: string[],
-) => {
+/** A file's text after a repair: null when it is gone, undefined for one without text (an upload). */
+type ContentOf = (path: string) => string | null | undefined;
+
+const projectContents = async (internalKey: string, projectId: Id<"projects">): Promise<ContentOf> => {
   const rows = await readBuildFiles(internalKey, projectId);
   const pathOf = buildPathIndex(rows);
   const byPath = new Map(rows.map((row) => [pathOf(row._id), row]));
+  return (path) => {
+    const row = byPath.get(path);
+    if (!row) return null;
+    return row.type === "file" && typeof row.content === "string" ? row.content : undefined;
+  };
+};
+
+/**
+ * Copies `paths` as they are after a repair into the sandbox: written files
+ * are overwritten, deleted ones removed. Returns the paths whose sandbox copy
+ * changed. Files with no text (uploads) are left as they are.
+ */
+const mirror = async (sandbox: Sandbox, dir: string, contentOf: ContentOf, paths: string[]) => {
   const opts = { requestTimeoutMs: SHORT_CALL_MS };
   const changed: string[] = [];
   for (const path of paths) {
     if (!readable(path)) continue;
-    const row = byPath.get(path);
+    const content = contentOf(path);
     const target = `${dir}/${path}`;
-    if (!row) {
+    if (content === null) {
       if (await exists(sandbox, target, opts)) {
         await remove(sandbox, target, opts);
         changed.push(path);
       }
-    } else if (row.type === "file" && typeof row.content === "string") {
-      if ((await sandbox.readFile(target, "text", opts).catch(() => undefined)) !== row.content) {
-        await sandbox.writeFiles([{ path: target, data: row.content }], opts);
+    } else if (content !== undefined) {
+      if ((await sandbox.readFile(target, "text", opts).catch(() => undefined)) !== content) {
+        await sandbox.writeFiles([{ path: target, data: content }], opts);
         changed.push(path);
       }
     }
@@ -527,6 +549,7 @@ export const verifyAndFix = async ({
   filterErrors,
   allowedPaths,
   supervised,
+  hold = false,
   signal,
   secrets,
   onEvent,
@@ -538,7 +561,11 @@ export const verifyAndFix = async ({
   const cap = Number.isFinite(maxAttempts)
     ? Math.min(Math.max(Math.trunc(maxAttempts), 0), MAX_REPAIR_ATTEMPTS)
     : MAX_REPAIR_ATTEMPTS;
+  /** In the project, not only in the sandbox. */
   const filesChanged = new Set<string>();
+  const held: HeldFiles = new Map();
+  /** What a repair's row says it changed: nothing while its changes are held. */
+  const inProject = (paths: string[]) => (hold || paths.length === 0 ? {} : { filesChanged: paths });
   let errors: BuildError[] = [];
   let attempts = 0;
 
@@ -549,13 +576,16 @@ export const verifyAndFix = async ({
   const emit = async (event: Omit<RepairEvent, "id">) => {
     await onEvent?.({ id: `${prefix}:${event.phase}:${event.attempt}`, ...event });
   };
-  const result = (status: RepairResult["status"], reason?: string): RepairResult => ({
+  const result = (status: RepairResult["status"], reason?: string, changedMeanwhile?: string): RepairResult => ({
     ok: status === "verified",
     status,
     errors,
     filesChanged: [...filesChanged],
     attempts,
     ...(reason ? { reason } : {}),
+    ...(status !== "verified" && heldChanges(held).length > 0
+      ? { held: { paths: heldChanges(held).map(({ path }) => path), ...(changedMeanwhile ? { changedMeanwhile } : {}) } }
+      : {}),
   });
 
   let escalated = false;
@@ -573,6 +603,24 @@ export const verifyAndFix = async ({
       errors = outcome.errors;
       const checks = outcome.checks && { checks: outcome.checks };
 
+      const changes = heldChanges(held);
+      if (outcome.status === "passed" && changes.length > 0) {
+        // Before the check's row says "verified", which is about the project.
+        let conflict: string | null = null;
+        let reason: string | undefined;
+        try {
+          conflict = await durable("apply", () => convex.mutation(api.system.applyHeldRepair, { internalKey, projectId, messageId, changes }));
+          if (conflict) reason = `${conflict} was changed meanwhile, so the repair was not added`;
+        } catch (error) {
+          reason = failure("Could not add the repair to the project", error);
+        }
+        if (reason) {
+          await emit({ phase: "verify", attempt, status: "error", reason });
+          return result("unverified", reason, conflict ?? undefined);
+        }
+        changes.forEach(({ path }) => filesChanged.add(path));
+        await emit({ phase: "repair", attempt: attempts, status: "done", filesChanged: [...filesChanged] });
+      }
       if (outcome.status === "passed") {
         await emit({ phase: "verify", attempt, status: "done", ...checks });
         return result("verified");
@@ -606,6 +654,7 @@ export const verifyAndFix = async ({
         projectId, internalKey, messageId, model: escalation?.model ?? model, name: `${prefix}:repair:${attempt}`,
         errors: owned, paths: outcome.paths, framework: outcome.framework, sources: outcome.sources,
         signal, supervised, allowedPaths: (path) => path !== ROUTE_TREE && (allowedPaths?.(path) ?? true), onResponse: onResponse && ((raw) => onResponse(raw, onFallback)), written: wrote,
+        ...(hold && { hold: { held, connect, dir } }),
       });
     } catch (error) {
       // No verdict on the repair: the whole run is retried, this turn included.
@@ -623,22 +672,23 @@ export const verifyAndFix = async ({
     let changed: string[];
     try {
       changed = written.length
-        ? await durable(`sync:${attempt}`, async () => mirror(await connect(), dir, { projectId, internalKey }, written))
+        ? await durable(`sync:${attempt}`, async () =>
+            mirror(await connect(), dir, hold ? (path) => held.get(path)?.content : await projectContents(internalKey, projectId), written))
         : [];
     } catch (error) {
-      // The repair is in Convex; only this sandbox's copy is behind.
-      written.forEach((path) => filesChanged.add(path));
+      // Unless it is held, the repair is in Convex; only this sandbox's copy is behind.
+      if (!hold) written.forEach((path) => filesChanged.add(path));
       const reason = failure("Could not copy the repair into the sandbox", error);
-      await emit({ phase: "repair", attempt, status: "error", filesChanged: written, reason });
+      await emit({ phase: "repair", attempt, status: "error", ...inProject(written), reason });
       return result("unverified", reason);
     }
-    changed.forEach((path) => filesChanged.add(path));
+    if (!hold) changed.forEach((path) => filesChanged.add(path));
     if (signal?.aborted) {
-      await emit({ phase: "repair", attempt, status: "error", filesChanged: changed, reason: "Cancelled" });
+      await emit({ phase: "repair", attempt, status: "error", ...inProject(changed), reason: "Cancelled" });
       return result("unverified", "Cancelled");
     }
     if (crashed) {
-      await emit({ phase: "repair", attempt, status: "error", reason: crashed, ...(changed.length ? { filesChanged: changed } : {}) });
+      await emit({ phase: "repair", attempt, status: "error", reason: crashed, ...inProject(changed) });
       escalated = true;
       // Checked again only when its writes changed the sandbox.
       if (changed.length === 0) checked = outcome;
@@ -653,6 +703,6 @@ export const verifyAndFix = async ({
       }
       return result("failed", "Repair made no changes");
     }
-    await emit({ phase: "repair", attempt, status: "done", filesChanged: changed });
+    await emit({ phase: "repair", attempt, status: "done", ...inProject(changed) });
   }
 };

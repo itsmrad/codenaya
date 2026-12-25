@@ -4,12 +4,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { Checkpoint } from "../hooks/use-checkpoints";
 import { CheckpointHistoryDialog, RestoreCheckpointDialog } from "./checkpoint-dialogs";
+import { versionSteps } from "./version-pictures";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const useRestoreInfo = vi.hoisted(() => vi.fn());
 const files = vi.hoisted(() => ({ changes: [] as { path: string; status: string }[], edited: [] as string[] }));
+const useVersionPictures = vi.hoisted(() => vi.fn());
 vi.mock("../hooks/use-checkpoints", () => ({
-  useForkFromCheckpoint: () => vi.fn(), useRestoreCheckpoint: () => vi.fn(), useRunChanges: () => files.changes, useManualEdits: () => files.edited, useRestoreInfo,
+  useForkFromCheckpoint: () => vi.fn(), useRestoreCheckpoint: () => vi.fn(), useRunChanges: () => files.changes, useManualEdits: () => files.edited, useRestoreInfo, useVersionPictures,
 }));
 vi.mock("@/components/ui/alert-dialog", () => {
   const wrapper = ({ children }: { children: ReactNode }) => createElement("div", null, children);
@@ -27,7 +29,7 @@ vi.mock("@/components/ui/dialog", () => {
 });
 
 const render = (checkpoints?: Checkpoint[]) => renderToStaticMarkup(createElement(CheckpointHistoryDialog, {
-  checkpoints, open: true, onOpenChange: () => {}, onRestore: () => {}, disabled: false,
+  projectId: "project" as never, checkpoints, open: true, onOpenChange: () => {}, onRestore: () => {}, disabled: false,
 }));
 
 it("announces loading instead of an empty list while history is unresolved", () => {
@@ -67,7 +69,12 @@ const renderRestore = () => renderToStaticMarkup(createElement(RestoreCheckpoint
 }));
 const API = { repo: "octocat/api", path: "api", sendsTo: "octocat/site" };
 
-beforeEach(() => { useRestoreInfo.mockReset(); files.changes = []; files.edited = []; });
+beforeEach(() => {
+  useRestoreInfo.mockReset();
+  files.changes = [];
+  files.edited = [];
+  useVersionPictures.mockReset().mockReturnValue({ now: null, versions: [] });
+});
 
 it("shows how the app looked before a restore", () => {
   useRestoreInfo.mockReturnValue({ picture: { url: "https://files.test/1", takenAt: 0 }, oldRepository: null });
@@ -100,4 +107,38 @@ it("marks the files that lose the user's own edits, and lists them first", () =>
   expect(html.match(/Loses your edits/g)).toHaveLength(1);
   expect(html).toMatch(/>b\.ts<\/span><span[^>]*>Loses your edits<.*>a\.ts</);
   expect(html).not.toContain("same-as-before.ts");
+});
+
+const saved = (id: string, label: string, messageId?: string) =>
+  ({ _id: id, _creationTime: 0, label, fileCount: 1, ...(messageId && { messageId }) }) as Checkpoint;
+const picture = (url: string) => ({ url: `https://files.test/${url}`, takenAt: 0 });
+
+it("starts the slider at now, and shows the picture of now", () => {
+  useVersionPictures.mockReturnValue({ now: picture("new"), versions: [{ checkpointId: "a", ...picture("old") }] });
+  const html = render([saved("b", "Add a map", "m2"), saved("a", "Add prices", "m1")]);
+  expect(html).toMatch(/<input type="range" min="0" max="2" aria-label="Version" aria-valuetext="Now\. Picture from [^"]+"[^>]*value="2"/);
+  expect(html).toMatch(/<img src="https:\/\/files\.test\/new"/);
+  expect(html).toContain('<button type="button" aria-pressed="false" title="Add prices"');
+});
+
+it("looks as before when there are fewer than two different pictures, or they failed to load", () => {
+  const checkpoints = [saved("b", "Add a map", "m2"), saved("a", "Add prices", "m1")];
+  const without = render(checkpoints);
+  expect(without).not.toMatch(/type="range"|<img|aria-pressed/);
+  useVersionPictures.mockReturnValue({ now: picture("one"), versions: [{ checkpointId: "a", ...picture("one") }] });
+  expect(render(checkpoints)).toBe(without);
+  useVersionPictures.mockReturnValue(new Error("offline"));
+  expect(render(checkpoints)).toBe(without);
+});
+
+it("names each version by what came after it, and says when its picture is not new", () => {
+  const checkpoints = [saved("d", "Before restore"), saved("c", "Add a map", "m3"), saved("b", "Add prices", "m2"), saved("a", "A shop", "m1")];
+  const steps = versionSteps(checkpoints, {
+    now: picture("second"),
+    versions: [["d", "second"], ["c", "first"], ["b", "first"]].map(([id, url]) => ({ checkpointId: id as Checkpoint["_id"], ...picture(url) })),
+  })!;
+  expect(steps.map(({ title }) => title)).toEqual(["Before: A shop", "Before: Add prices", "Before: Add a map", "Before restore", "Now"]);
+  expect(steps.map(({ note }) => note.split(/ (?:from|since) /)[0])).toEqual([
+    "No picture of this version", "Picture", "No new picture", "Picture", "No new picture",
+  ]);
 });

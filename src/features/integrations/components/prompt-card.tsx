@@ -114,8 +114,8 @@ export const PromptCard = ({
               <span className="sr-only">
                 , expires at {format(expiresAt, "HH:mm")}
               </span>
-              <span aria-hidden="true">
-                {" "}
+              {" "}
+              <span aria-hidden="true" className="whitespace-nowrap">
                 (expires {format(expiresAt, "HH:mm")})
               </span>
             </p>

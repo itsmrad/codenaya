@@ -21,6 +21,7 @@ import {
 } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
+import { assertNotDeleted } from "./feedback";
 
 /**
  * The browsers a person turned alerts on in, so runs can reach them while
@@ -84,6 +85,7 @@ export const save = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { subject: userId } = await verifyAuth(ctx);
+    await assertNotDeleted(ctx, userId);
     if (!isPushEndpoint(args.endpoint) || !isPublicKey(args.p256dh) || !isAuthSecret(args.auth)) {
       throw appError("INVALID_ARGUMENT", "This browser's alerts service is not supported.");
     }

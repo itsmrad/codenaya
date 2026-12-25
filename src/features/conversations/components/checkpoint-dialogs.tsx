@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
@@ -24,12 +24,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { convexErrorMessage } from "@/lib/convex-error";
+import { cn } from "@/lib/utils";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-import { type Checkpoint, undoAction, useManualEdits, useRestoreCheckpoint, useRestoreInfo, useRunChanges } from "../hooks/use-checkpoints";
+import { type Checkpoint, undoAction, useManualEdits, useRestoreCheckpoint, useRestoreInfo, useRunChanges, useVersionPictures } from "../hooks/use-checkpoints";
 import { restorePlan } from "../restore-plan";
 import { ForkCheckpointButton } from "./fork-checkpoint-button";
+import { VersionPictures, versionSteps } from "./version-pictures";
 
 /** How the app looked then, and a warning when files of a removed second repository come back (#363). */
 const RestoreNotes = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
@@ -167,49 +169,73 @@ export const RestoreCheckpointDialog = ({
   );
 };
 
-/** The project's checkpoints, newest first, each restorable. */
-export const CheckpointHistoryDialog = ({
-  checkpoints,
-  open,
-  onOpenChange,
-  onRestore,
-  disabled,
-}: {
+interface HistoryProps {
+  projectId: Id<"projects">;
   checkpoints: Checkpoint[] | undefined;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   onRestore: (checkpoint: Checkpoint) => void;
   /** An agent run is in progress. */
   disabled: boolean;
-}) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle>Version history</DialogTitle>
-        <DialogDescription>
-          A checkpoint is saved before each agent run. Restore one to undo the
-          run and everything after it, or fork one into a new project.
-        </DialogDescription>
-      </DialogHeader>
-      {checkpoints === undefined ? (
-        <p role="status" className="py-6 text-center text-sm text-muted-foreground">
-          Loading version history…
-        </p>
-      ) : checkpoints.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          No checkpoints yet.
-        </p>
-      ) : (
-        <ul className="-mx-2 max-h-80 overflow-y-auto">
-          {checkpoints?.map((checkpoint) => (
+}
+
+/** The window's content: mounted while it is open, so the pictures load only then. */
+const History = ({ projectId, checkpoints, onRestore, disabled }: HistoryProps) => {
+  const pictures = useVersionPictures(projectId);
+  // Null: the project as it is now.
+  const [chosen, setChosen] = useState<Id<"checkpoints"> | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  // Not scrollIntoView: on a low screen it would also move the picture out of sight.
+  useEffect(() => {
+    const row = list.current?.querySelector("[aria-pressed=true]")?.closest("li");
+    if (!list.current || !row) return;
+    const top = row.offsetTop - list.current.offsetTop;
+    const { scrollTop, clientHeight } = list.current;
+    if (top < scrollTop) list.current.scrollTop = top;
+    else if (top + row.offsetHeight > scrollTop + clientHeight) list.current.scrollTop = top + row.offsetHeight - clientHeight;
+  }, [chosen]);
+
+  // With the pictures, so the list does not jump down when they arrive.
+  if (checkpoints === undefined || pictures === undefined) {
+    return (
+      <p role="status" className="py-6 text-center text-sm text-muted-foreground">
+        Loading version history…
+      </p>
+    );
+  }
+  if (checkpoints.length === 0) {
+    return (
+      <p className="py-6 text-center text-sm text-muted-foreground">
+        No checkpoints yet.
+      </p>
+    );
+  }
+  const steps = pictures instanceof Error ? null : versionSteps(checkpoints, pictures);
+  return (
+    <>
+      {steps && <VersionPictures steps={steps} chosen={chosen} onChoose={setChosen} />}
+      <ul ref={list} className={cn("-mx-2 overflow-y-auto", steps ? "max-h-52" : "max-h-80")}>
+        {checkpoints.map((checkpoint) => {
+          const label = checkpoint.label || "Agent run";
+          const isChosen = steps !== null && checkpoint._id === chosen;
+          return (
             <li
               key={checkpoint._id}
-              className="flex flex-wrap items-center gap-2 rounded-md px-2 py-2 hover:bg-accent/40"
+              className={cn("flex flex-wrap items-center gap-2 rounded-md px-2 py-2 hover:bg-accent/40", isChosen && "bg-accent")}
             >
               <div className="min-w-0 flex-1 max-sm:basis-full">
-                <p className="truncate text-sm" title={checkpoint.label}>
-                  {checkpoint.label || "Agent run"}
-                </p>
+                {steps ? (
+                  <button
+                    type="button"
+                    aria-pressed={isChosen}
+                    title={checkpoint.label}
+                    onClick={() => setChosen(checkpoint._id)}
+                    className="block max-w-full truncate rounded-sm text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  <p className="truncate text-sm" title={checkpoint.label}>{label}</p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {checkpoint.version !== undefined && `v${checkpoint.version} · `}
                   {formatDistanceToNow(checkpoint._creationTime, { addSuffix: true })}
@@ -228,9 +254,32 @@ export const CheckpointHistoryDialog = ({
                 Restore
               </Button>
             </li>
-          ))}
-        </ul>
-      )}
+          );
+        })}
+      </ul>
+    </>
+  );
+};
+
+/** The project's checkpoints, newest first, each restorable, with the app's pictures to step through (#352). */
+export const CheckpointHistoryDialog = ({
+  open,
+  onOpenChange,
+  ...history
+}: HistoryProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => (
+  <Dialog open={open} onOpenChange={onOpenChange}>
+    <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle>Version history</DialogTitle>
+        <DialogDescription>
+          A checkpoint is saved before each agent run. Restore one to undo the
+          run and everything after it, or fork one into a new project.
+        </DialogDescription>
+      </DialogHeader>
+      <History {...history} />
     </DialogContent>
   </Dialog>
 );

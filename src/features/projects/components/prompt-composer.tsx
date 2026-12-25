@@ -122,7 +122,7 @@ interface PromptComposerProps {
   initialFramework?: ProjectFramework;
   initialDesignKit?: DesignKitName;
   /** Resolves to true when the prompt was accepted; the box is then cleared. */
-  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName) => Promise<boolean>;
+  onSubmit: (prompt: string, mode: ComposerMode, framework?: ProjectFramework, designKit?: DesignKitName, planFirst?: boolean) => Promise<boolean>;
   isSubmitting?: boolean;
   /** Show the agent model chip (shares the chat's saved choice). */
   showModelSelect?: boolean;
@@ -206,9 +206,10 @@ export const PromptComposer = ({
   const files = pictures?.fileState[0] ?? [];
   const picturesHoldStart = Boolean(pictures?.blocked) || files.length > MAX_CHAT_IMAGES || files.some((file) => file.prepare);
 
-  const handleSubmit = async (message: PromptInputMessage) => {
+  // Without `files` from "Plan pages first", which is not a submit of the box.
+  const handleSubmit = async (message: Pick<PromptInputMessage, "text"> & Partial<PromptInputMessage>, planFirst?: boolean) => {
     if (!message.text.trim() || isBusy || picturesHoldStart) return;
-    if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined)) {
+    if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined, planFirst)) {
       setInput("");
       setDesignKit(undefined);
     } else if (message.files?.length) {
@@ -229,7 +230,7 @@ export const PromptComposer = ({
         className="composer-window relative rounded-xl border border-input bg-card p-2 shadow-card transition-[box-shadow,border-color] duration-150 has-[textarea:focus]:border-ring has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-ring/20 motion-reduce:transition-none"
       >
         <PromptInput
-          onSubmit={handleSubmit}
+          onSubmit={(message) => handleSubmit(message)}
           {...(pictures && { ...PICTURE_LIMITS, fileState: pictures.fileState })}
         >
           <PromptInputBody>
@@ -283,6 +284,17 @@ export const PromptComposer = ({
                       !signedIn && "@max-[560px]:[&>span]:hidden",
                     )}
                   />
+                )}
+                {/* In the style button's place: a list of pages to edit before the first build (#351). */}
+                {signedIn && !stylable && (
+                  <button
+                    type="button"
+                    disabled={isBusy || !input.trim() || picturesHoldStart}
+                    onClick={() => void handleSubmit({ text: input }, true)}
+                    className={cn(TOOL, "relative min-w-0 text-foreground pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1")}
+                  >
+                    <span className="block truncate">Plan pages first</span>
+                  </button>
                 )}
                 {/* Here, so the row with the model's name stays as it was. */}
                 {pictures && (pictures.button ?? (

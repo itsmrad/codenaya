@@ -7,6 +7,7 @@ import { MAX_PROMPT_LENGTH } from "../src/lib/prompt-limit";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { chatTitle } from "./conversations";
 import { leadCreditsLeft } from "./credits";
 import { appError } from "./errors";
 import { validateInternalKey } from "./internalKey";
@@ -59,7 +60,7 @@ export const create = mutation({
     if (!areLeadLimits({ maxChats, maxCredits })) {
       throw appError("INVALID_ARGUMENT", `A lead chat can start 1 to ${MAX_LEAD_CHATS} chats, which may use at least 1 credit.`);
     }
-    return await ctx.db.insert("conversations", { projectId, title, updatedAt: Date.now(), lead: { maxChats, started: 0, maxCredits, creditsUsed: 0 } });
+    return await ctx.db.insert("conversations", { projectId, title: chatTitle(title), updatedAt: Date.now(), lead: { maxChats, started: 0, maxCredits, creditsUsed: 0 } });
   },
 });
 

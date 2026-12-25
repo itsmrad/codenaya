@@ -72,6 +72,14 @@ export const useManualEdits = (checkpointId: Id<"checkpoints">): string[] => {
   return Array.isArray(edits) ? edits : [];
 };
 
+/** How the app looked at each checkpoint and now. An Error when it failed to load (not thrown, see above). */
+export const useVersionPictures = (
+  projectId: Id<"projects">,
+): FunctionReturnType<typeof api.checkpoints.pictures> | Error | undefined => {
+  const queries = useMemo(() => ({ pictures: { query: api.checkpoints.pictures, args: { projectId } } }), [projectId]);
+  return useQueries(queries).pictures;
+};
+
 /** One file's diff, or an Error when it failed to load (not thrown, see above). */
 export const useFileDiff = (
   checkpointId: Id<"checkpoints">,

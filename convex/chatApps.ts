@@ -20,6 +20,7 @@ import {
 } from "./_generated/server";
 import { verifyAuth } from "./auth";
 import { appError } from "./errors";
+import { assertNotDeleted } from "./feedback";
 import { validateInternalKey } from "./internalKey";
 import { getOwnedProject } from "./projects";
 
@@ -137,6 +138,7 @@ export const saveCode = mutation({
   returns: v.null(),
   handler: async (ctx, { internalKey, userId, codeHash }) => {
     validateInternalKey(internalKey);
+    await assertNotDeleted(ctx, userId);
     const code = { codeHash, codeExpiresAt: Date.now() + CODE_TTL_MS };
     const link = await linkOf(ctx, userId);
     if (link) await ctx.db.patch("chatAppLinks", link._id, code);

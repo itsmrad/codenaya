@@ -38,6 +38,25 @@
   padding-bottom: 28px;
 }
 
+/* The card is too narrow for everything in one row: the modes get their own, and the model's name fits beside Start. */
+.auth-ask [data-slot="input-group-addon"]:has([data-testid="prompt-composer-tools"]) {
+  height: auto;
+  flex-wrap: wrap;
+}
+.auth-ask [data-testid="prompt-composer-tools"] {
+  display: contents;
+}
+.auth-ask [data-testid="prompt-composer-tools"] > :first-child {
+  width: 100%;
+}
+.auth-ask [aria-label^="Model:"] {
+  height: 36px;
+  border-radius: 8px;
+}
+.auth-ask [aria-label^="Model:"] > span {
+  display: block;
+}
+
 @media (max-width: 555px) {
   /* The words and links end before the sun, which at night is a moon as light as they are. */
   .not-found-in-app .auth-words p,

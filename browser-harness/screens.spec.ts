@@ -27,6 +27,9 @@ test("pages that are not there, and pages that fail", async ({ app }) => {
     const home = (await page.getByRole("link", { name: "Back to home" }).boundingBox())!;
     expect(home.x + home.width, "ends before the sun").toBeLessThan(342);
   }
+  const model = page.getByRole("button", { name: /^Model:/ });
+  await expect(model).toBeVisible({ timeout: 30_000 });
+  expect((await model.boundingBox())!.width, "room for the model's name").toBeGreaterThan(100);
   await app.look("not-found");
   await page.goto("/broken");
   await expect(page.getByRole("heading", { level: 1, name: "Something went wrong" })).toBeVisible();

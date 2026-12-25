@@ -15,17 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemFooter,
-  ItemTitle,
-} from "@/components/ui/item";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -34,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { SettingsListItem, SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import { AI_PROVIDERS, IMAGES_PER_RUN_OPTIONS } from "../registry";
@@ -46,21 +37,10 @@ import {
 import type { AiProviderKeySummary } from "../../../../convex/aiProviders";
 
 /** Each status carries its own text so it never relies on colour alone. */
-const STATUS_BADGES: Record<
-  AiProviderKeySummary["status"],
-  { label: string; className: string }
-> = {
-  active: {
-    label: "Active",
-    className:
-      "border-success/30 bg-success-surface text-success",
-  },
-  invalid: {
-    label: "Invalid",
-    className:
-      "border-destructive/30 bg-destructive-surface text-destructive",
-  },
-};
+const STATUS_LABELS = {
+  active: { state: "done", label: "Active" },
+  invalid: { state: "failed", label: "Invalid" },
+} as const satisfies Record<AiProviderKeySummary["status"], { state: "done" | "failed"; label: string }>;
 
 interface ProviderKeyCardProps {
   providerKey: AiProviderKeySummary;
@@ -84,14 +64,16 @@ const PicturesPerRun = ({ providerKey }: ProviderKeyCardProps) => {
   };
 
   return (
-    <ItemFooter className="flex-wrap border-t pt-3">
-      <div className="min-w-56 flex-1 space-y-1">
-        <Label htmlFor={id}>Pictures per run</Label>
-        <p id={`${id}-help`} className="text-xs text-muted-foreground">
+    <SettingsRow
+      label="Pictures per run"
+      htmlFor={id}
+      help={(
+        <p id={`${id}-help`}>
           The agent can make pictures for your app with this key.{" "}
           {AI_PROVIDERS[providerKey.provider].label} bills you for each one.
         </p>
-      </div>
+      )}
+    >
       <Select
         value={String(providerKey.imagesPerRun ?? 0)}
         onValueChange={(value) => void handleChange(value)}
@@ -108,7 +90,7 @@ const PicturesPerRun = ({ providerKey }: ProviderKeyCardProps) => {
           ))}
         </SelectContent>
       </Select>
-    </ItemFooter>
+    </SettingsRow>
   );
 };
 
@@ -120,7 +102,7 @@ export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
   const [deleting, setDeleting] = useState(false);
 
   const { label, provider, maskedPreview, status, lastTestedAt } = providerKey;
-  const badge = STATUS_BADGES[status];
+  const { state, label: statusLabel } = STATUS_LABELS[status];
   const providerLabel = AI_PROVIDERS[provider].label;
 
   const handleTest = async () => {
@@ -150,46 +132,46 @@ export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
   };
 
   return (
-    <Item role="listitem" aria-label={label} variant="outline" size="sm">
-      {/* Wide enough that the actions wrap below the details on phones. */}
-      <ItemContent className="min-w-56">
-        <ItemTitle className="w-full min-w-0">
-          <span className="truncate" title={label}>
-            {label}
+    <SettingsListItem label={label}>
+      <SettingsRow
+        label={(
+          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="max-w-full truncate" title={label}>
+              {label}
+            </span>
+            <SettingsStatus state={state}>{statusLabel}</SettingsStatus>
           </span>
-          <Badge className={badge.className}>{badge.label}</Badge>
-        </ItemTitle>
-        <ItemDescription className="flex flex-wrap gap-x-2 gap-y-0.5">
-          <span>{providerLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span className="font-mono">{maskedPreview}</span>
-          {lastTestedAt !== undefined && (
-            <>
+        )}
+        help={(
+          <div className="space-y-1">
+            <p className="flex flex-wrap gap-x-2 gap-y-0.5">
+              <span>{providerLabel}</span>
               <span aria-hidden="true">·</span>
-              <span>
-                Tested {formatDistanceToNow(lastTestedAt, { addSuffix: true })}
-              </span>
-            </>
-          )}
-        </ItemDescription>
-        {providerKey.baseUrl && (
-          <ItemDescription
-            className="truncate font-mono text-xs"
-            title={providerKey.baseUrl}
-          >
-            {providerKey.baseUrl}
-          </ItemDescription>
+              <span className="font-mono">{maskedPreview}</span>
+              {lastTestedAt !== undefined && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Tested {formatDistanceToNow(lastTestedAt, { addSuffix: true })}
+                  </span>
+                </>
+              )}
+            </p>
+            {providerKey.baseUrl && (
+              <p className="truncate font-mono" title={providerKey.baseUrl}>
+                {providerKey.baseUrl}
+              </p>
+            )}
+            {/* A key is only marked invalid when the provider rejected it. */}
+            {status === "invalid" && (
+              <p className="text-destructive">
+                {providerLabel} rejected this key. Runs that use it fail until you
+                replace it.
+              </p>
+            )}
+          </div>
         )}
-        {/* A key is only marked invalid when the provider rejected it. */}
-        {status === "invalid" && (
-          <p className="text-xs text-destructive">
-            {providerLabel} rejected this key. Runs that use it fail until you
-            replace it.
-          </p>
-        )}
-      </ItemContent>
-
-      <ItemActions>
+      >
         <Button
           size="sm"
           variant="outline"
@@ -209,7 +191,7 @@ export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
         >
           <Trash2Icon aria-hidden="true" />
         </Button>
-      </ItemActions>
+      </SettingsRow>
 
       {AI_PROVIDERS[provider].imageModel && <PicturesPerRun providerKey={providerKey} />}
 
@@ -237,6 +219,6 @@ export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Item>
+    </SettingsListItem>
   );
 };

@@ -53,10 +53,15 @@ test("a card gets its project's newest picture, and the one before is deleted", 
 });
 
 test("nobody else is given it", async () => {
-  const { projectId, newProject, upload, save, cards } = await setup();
+  const { t, projectId, newProject, upload, save, cards } = await setup();
   const bobs = await newProject(BOB);
   await save(projectId, await upload());
   expect([...(await cards(BOB))]).toEqual([[bobs, undefined]]);
+  const cover = (subject: string, id = projectId) => t.withIdentity({ subject }).query(api.projectPictures.cover, { projectId: id });
+  expect(await cover(ALICE)).toBe((await cards()).get(projectId));
+  expect(await cover(BOB, bobs)).toBeNull();
+  await expect(cover(BOB)).rejects.toThrow();
+  await expect(t.query(api.projectPictures.cover, { projectId })).rejects.toThrow();
 });
 
 test("refuses a wrong key, another type, a blob that is in use and a project being deleted", async () => {
@@ -123,4 +128,23 @@ test("a checkpoint's picture goes with the last one that shows it", async () => 
   await drop(ids[1]);
   expect(await blobs()).toEqual([second]);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
+});
+
+test("the owner gets the pictures of all versions, and equal ones have one address", async () => {
+  const { t, projectId, upload, save } = await setup();
+  const alice = t.withIdentity({ subject: ALICE });
+  const snapshot = (label: string) => t.run((ctx) => createCheckpoint(ctx, { projectId, label }));
+  await snapshot("none");
+  expect(await alice.query(api.checkpoints.pictures, { projectId })).toEqual({ now: null, versions: [] });
+  await save(projectId, await upload());
+  const [a, b] = [await snapshot("a"), await snapshot("b")];
+  await save(projectId, await upload());
+  const { now, versions } = await alice.query(api.checkpoints.pictures, { projectId });
+  expect(versions.map(({ checkpointId }) => checkpointId)).toEqual([b, a]);
+  expect(versions[0].url).toBe(versions[1].url);
+  expect(now).toEqual({ url: expect.any(String), takenAt: expect.any(Number) });
+  expect(now!.url).not.toBe(versions[0].url);
+
+  await expect(t.withIdentity({ subject: BOB }).query(api.checkpoints.pictures, { projectId })).rejects.toThrow(/Unauthorized/);
+  await expect(t.query(api.checkpoints.pictures, { projectId })).rejects.toThrow(/Unauthorized/);
 });

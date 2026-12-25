@@ -31,5 +31,6 @@ export default defineConfig({
       use: { ...browsers.chromium, viewport: { width: 768, height: 1024 }, colorScheme },
     })),
   ],
-  webServer: { command: "npx next start browser-harness -p 3123", cwd: "..", url: `${baseURL}/logo.svg` },
+  // Made up: it only makes the Slack settings show.
+  webServer: { env: { SLACK_SIGNING_SECRET: "harness" }, command: "npx next start browser-harness -p 3123", cwd: "..", url: `${baseURL}/logo.svg` },
 });

@@ -128,7 +128,7 @@ describe("landing prompt resume effect", () => {
     expect(harness.create).toHaveBeenCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "arcade");
     harness.create.mockResolvedValueOnce(true);
     expect(await props!.onSubmit("A portfolio site", mode, "next", "bright-shop")).toBe(true);
-    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "bright-shop");
+    expect(harness.create).toHaveBeenLastCalledWith("A portfolio site", undefined, true, mode === "build" ? undefined : mode, "next", "bright-shop", undefined);
     expect(getProjectHandoff().phase).toBe("navigating");
     expect(peekPendingPrompt()).toBeNull();
   });
@@ -289,7 +289,7 @@ describe("landing prompt resume effect", () => {
     expect(props.initialPrompt).toBe("A blog");
     expect(props.initialFramework).toBe(framework);
     await props.onSubmit("A blog", "build", props.initialFramework);
-    expect(harness.create).toHaveBeenLastCalledWith("A blog", "blog", false, "build", framework, undefined);
+    expect(harness.create).toHaveBeenLastCalledWith("A blog", "blog", false, "build", framework, undefined, undefined);
   });
 
   it("drops a stale draft when a template wins, so no second project is created", async () => {

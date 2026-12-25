@@ -62,6 +62,15 @@ test("a repeated call starts nothing twice, and a deleted chat gives no new one"
   expect(await start("Third")).toHaveProperty("refused");
 });
 
+test("a lead chat's name has the limit of a rename", async () => {
+  const named = (title: string) => as(ALICE).mutation(api.leadChats.create, { projectId, title, maxChats: 1, maxCredits: 1 });
+  for (const title of [" ", "x".repeat(101)]) {
+    await expect(named(title)).rejects.toMatchObject({ data: { code: "INVALID_ARGUMENT" } });
+  }
+  const id = await named(` ${"x".repeat(100)} `);
+  expect((await t.run((ctx) => ctx.db.get("conversations", id)))?.title).toBe("x".repeat(100));
+});
+
 test("shows how each chat is doing", async () => {
   const chat = await started("Page");
   const state = async () => (await overview())?.chats[0].state;
