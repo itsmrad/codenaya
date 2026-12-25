@@ -1324,6 +1324,7 @@ export default defineSchema({
     .index("by_status_and_upvotes", ["status", "upvotes"])
     .index("by_status_and_importCount", ["status", "importCount"])
     .index("by_owner", ["ownerId"])
+    .index("by_ownerId_and_status_and_publishedAt", ["ownerId", "status", "publishedAt"])
     .index("by_projectId_and_status", ["projectId", "status"])
     .index("by_previewImageId", ["previewImageId"])
     .index("by_status_and_category_and_publishedAt", ["status", "category", "publishedAt"])
@@ -1334,6 +1335,17 @@ export default defineSchema({
       searchField: "title",
       filterFields: ["status", "category"],
     }),
+
+  /**
+   * The handle a person chose for their public profile, /u/<handle>. No row, no
+   * profile. Apart from `users`, which the Clerk webhook replaces.
+   */
+  creatorProfiles: defineTable({
+    userId: v.string(),
+    handle: v.string(),
+  })
+    .index("by_userId", ["userId"])
+    .index("by_handle", ["handle"]),
 
   showcaseEvents: defineTable({
     showcaseProjectId: v.id("showcaseProjects"),
