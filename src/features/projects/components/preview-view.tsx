@@ -131,6 +131,7 @@ import {
   usePublicEnvVars,
   useWithheldSecretCount,
 } from "@/features/integrations/hooks/use-integrations";
+import { useSketch } from "@/features/genesis/hooks/use-sketch";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -139,6 +140,8 @@ const PreviewNotes = dynamic(
   () => import("@/features/sandbox-preview/components/preview-notes").then((mod) => mod.PreviewNotes),
   { ssr: false },
 );
+
+const SketchCover = dynamic(() => import("@/features/genesis/components/sketch-cover"), { ssr: false });
 
 const ProjectSetupDialog = dynamic(
   () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
@@ -648,13 +651,18 @@ export const PreviewView = ({
   const [brokenDuringBuild, setBrokenDuringBuild] = useState(false);
   if (brokenDuringBuild && !firstBuildRun) setBrokenDuringBuild(false);
   if (!brokenDuringBuild && firstBuildRun && appError) setBrokenDuringBuild(true);
+  // Null while there is none, which is always so with sketches switched off (#347).
+  const sketch = useSketch(projectId, firstBuildRun !== null && !coveringTransientError && !brokenDuringBuild);
   const buildingRun = coveringTransientError ? activeRun : firstBuildRun;
   const building =
     buildingRun &&
     status !== "error" &&
     !ended &&
     (coveringTransientError || status !== "running" || !previewUrl || starterPage || brokenDuringBuild) ? (
-      <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
+      <>
+        <PreviewBuilding projectId={projectId} steps={buildingRun.steps} />
+        {sketch && <SketchCover content={sketch} step={liveStepLabel(buildingRun.steps)} />}
+      </>
     ) : null;
   // The preview waits for the agent's first files; the user sees a build, not an idle app.
   const shownStatus = building && status === "idle" ? "building" : status;
