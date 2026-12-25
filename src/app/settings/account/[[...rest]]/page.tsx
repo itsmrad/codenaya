@@ -9,8 +9,8 @@ import { ACCOUNT_SETTINGS_URL } from "@/features/settings/nav";
 // Blocks on the session in the settings layout; see `instant` there.
 export const instant = false;
 
-// Brand theme comes from ClerkProvider; these fit the card to the page and
-// match the other settings cards. Clerk's navbar is replaced by AccountTabs,
+// Brand theme comes from ClerkProvider; these take away Clerk's card, so its
+// rows stand on the page like the other settings. Clerk's navbar is replaced by AccountTabs,
 // which also keeps its Billing page out of the UI (#144). Style objects,
 // not classes, where Clerk's own rule would win (see providers.tsx).
 const appearance = {
@@ -19,17 +19,18 @@ const appearance = {
     cardBox: {
       width: "100%",
       maxWidth: "none",
-      border: "1px solid var(--border)",
-      // rounded-md, like the other settings cards.
-      borderRadius: "calc(var(--radius) - 2px)",
+      border: "none",
+      borderRadius: "0",
       height: "auto",
       boxShadow: "none",
+      backgroundColor: "transparent",
     },
-    scrollBox: { borderRadius: "inherit", boxShadow: "none" },
+    scrollBox: { borderRadius: "inherit", boxShadow: "none", backgroundColor: "transparent" },
+    pageScrollBox: { padding: "0" },
     navbar: { display: "none" },
     // `&&` outranks Clerk's mobile rule that shows the row again.
     navbarMobileMenuRow: { "&&": { display: "none" } },
-    // The device icons are hard-coded dark grey, invisible on a dark card.
+    // The device icons are hard-coded dark grey, invisible in the dark.
     activeDeviceIcon: { ".dark &": { filter: "invert(0.8)" } },
   },
 };

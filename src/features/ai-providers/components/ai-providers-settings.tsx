@@ -1,40 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { KeyRoundIcon, PlusIcon, WalletIcon } from "lucide-react";
+import { PlusIcon, WalletIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import { ItemGroup } from "@/components/ui/item";
-import { Spinner } from "@/components/ui/spinner";
+import { SettingsLoading, SettingsRow, SettingsRows, SettingsSection } from "@/features/settings/components/settings-section";
 
 import { useAiPreferences, useAiProviderKeys } from "../hooks/use-ai-providers";
 import { AddProviderKeyDialog } from "./add-provider-key-dialog";
 import { DefaultModelSelect } from "./default-model-select";
 import { ProviderKeyCard } from "./provider-key-card";
-
-const Loading = ({ label }: { label: string }) => (
-  <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-    <Spinner className="size-4" />
-    {label}
-  </div>
-);
 
 export const AiProvidersSettings = () => {
   const keys = useAiProviderKeys();
@@ -43,40 +19,12 @@ export const AiProvidersSettings = () => {
 
   const openDialog = () => setDialogOpen(true);
 
-  const renderKeys = () => {
-    if (keys === undefined) return <Loading label="Loading keys..." />;
-
-    if (keys.length === 0) {
-      return (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <KeyRoundIcon />
-            </EmptyMedia>
-            <EmptyTitle>No API keys yet</EmptyTitle>
-            <EmptyDescription>
-              Add a key from OpenRouter, OpenAI, Anthropic or any
-              OpenAI-compatible endpoint to run your agent on it.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button size="sm" onClick={openDialog}>
-              <PlusIcon aria-hidden="true" />
-              Add key
-            </Button>
-          </EmptyContent>
-        </Empty>
-      );
-    }
-
-    return (
-      <ItemGroup aria-label="API keys" className="gap-2">
-        {keys.map((key) => (
-          <ProviderKeyCard key={key._id} providerKey={key} />
-        ))}
-      </ItemGroup>
-    );
-  };
+  const addButton = (
+    <Button size="sm" variant={keys?.length ? "outline" : "default"} onClick={openDialog}>
+      <PlusIcon aria-hidden="true" />
+      Add key
+    </Button>
+  );
 
   return (
     <>
@@ -92,44 +40,42 @@ export const AiProvidersSettings = () => {
         </AlertDescription>
       </Alert>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>API keys</CardTitle>
-          <CardDescription>
-            Keys are encrypted at rest. Only the last four characters are ever
-            shown.
-          </CardDescription>
-          {keys && keys.length > 0 && (
-            <CardAction>
-              <Button size="sm" variant="outline" onClick={openDialog}>
-                <PlusIcon aria-hidden="true" />
-                Add key
-              </Button>
-            </CardAction>
-          )}
-        </CardHeader>
-        <CardContent>{renderKeys()}</CardContent>
-      </Card>
+      <SettingsSection
+        title="API keys"
+        description="Keys are encrypted at rest. Only the last four characters are ever shown."
+        actions={keys && keys.length > 0 && addButton}
+      >
+        {keys === undefined ? (
+          <SettingsLoading>Loading keys...</SettingsLoading>
+        ) : keys.length === 0 ? (
+          <SettingsRows>
+            <SettingsRow
+              label="No API keys yet"
+              help="Add a key from OpenRouter, OpenAI, Anthropic or any OpenAI-compatible endpoint to run your agent on it."
+            >
+              {addButton}
+            </SettingsRow>
+          </SettingsRows>
+        ) : (
+          <SettingsRows label="API keys">
+            {keys.map((key) => (
+              <ProviderKeyCard key={key._id} providerKey={key} />
+            ))}
+          </SettingsRows>
+        )}
+      </SettingsSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Default model</CardTitle>
-          <CardDescription>
-            The model new agent runs start with.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {keys === undefined || preferences === undefined ? (
-            <Loading label="Loading models..." />
-          ) : (
-            <DefaultModelSelect
-              keys={keys}
-              defaultKeyId={preferences.defaultKeyId}
-              defaultModelId={preferences.defaultModelId}
-            />
-          )}
-        </CardContent>
-      </Card>
+      <SettingsSection title="Default model" description="The model new agent runs start with.">
+        {keys === undefined || preferences === undefined ? (
+          <SettingsLoading>Loading models...</SettingsLoading>
+        ) : (
+          <DefaultModelSelect
+            keys={keys}
+            defaultKeyId={preferences.defaultKeyId}
+            defaultModelId={preferences.defaultModelId}
+          />
+        )}
+      </SettingsSection>
 
       <AddProviderKeyDialog open={dialogOpen} onOpenChange={setDialogOpen} />
     </>
