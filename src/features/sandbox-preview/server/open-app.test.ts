@@ -91,6 +91,7 @@ const fakeBrowser = (events: Array<[method: string, params: object]>, visible: u
       const message = JSON.parse(text) as Message;
       calls.push(message);
       const results: Record<string, object> = {
+        "Target.createBrowserContext": { browserContextId: "c" },
         "Target.createTarget": { targetId: "t" },
         "Target.attachToTarget": { sessionId: "s" },
         "Runtime.evaluate": { result: { value: visible } },
@@ -248,7 +249,8 @@ describe("the point script", () => {
     expect(JSON.stringify(answer)).not.toContain("Buy milk");
     const methods = calls.map(({ method }) => method);
     expect(methods[0]).toBe("Target.createBrowserContext");
-    expect(methods.at(-1)).toBe("Target.disposeBrowserContext");
+    expect(calls[1]).toMatchObject({ method: "Target.createTarget", params: { browserContextId: "c" } });
+    expect(calls.at(-1)).toMatchObject({ method: "Target.disposeBrowserContext", params: { browserContextId: "c" } });
   });
 
   it("is not done when its time is up", async () => {
