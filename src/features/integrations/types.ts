@@ -151,6 +151,8 @@ export interface ApiKeyPlacement {
   readonly valuePrefix: string;
   /** Human-readable hint for the connect form, e.g. a key prefix. */
   readonly hint?: string;
+  /** The vendor's page about this key, linked from the connect form. */
+  readonly docsUrl?: string;
 }
 
 /** Environment variable names for a pre-registered OAuth client. */

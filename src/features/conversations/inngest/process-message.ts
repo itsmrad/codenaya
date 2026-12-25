@@ -8,6 +8,7 @@ import { api } from "../../../../convex/_generated/api";
 import {
   CODING_AGENT_PROMPT_NO_SCAFFOLD,
   CODING_AGENT_SYSTEM_PROMPT,
+  EXPO_NOTE,
   TANSTACK_START_NOTE,
   BUILD_CHECK_RESERVE_INNGEST_STEPS,
   MAX_AGENT_STEPS,
@@ -42,11 +43,13 @@ import { createSetEnvVarFromRefTool } from './tools/set-env-var-from-ref';
 import { createLoadSkillTool } from './tools/load-skill';
 import { LEAD_PROMPT, LEAD_TOOLS, createLeadTools } from './tools/lead-chats';
 import { createTellMeWhenTool } from './tools/tell-me-when';
+import { createScaffoldExpoAppTool } from './tools/scaffold-expo-app';
 import { createScaffoldViteAppTool } from './tools/scaffold-vite-app';
 import { createCheckBuildTool } from './tools/check-build';
 import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
 import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
+import { proofNote } from '../proof-points';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -56,6 +59,7 @@ import {
   createBuildCheckGate,
   needsBuildRepair,
   unverifiedBuildNote,
+  mayHaveWritten,
   wroteFiles,
 } from './build-check-gate';
 import { repairBuild, repairOutcome } from './build-repair';
@@ -127,8 +131,9 @@ import {
 } from '@/features/bots/server/run-policy';
 import { buildProjectInstructionsSection, buildRepositoryInstructionsSection, REPOSITORY_INSTRUCTION_PATHS } from '@/features/projects/instructions';
 import type { ProjectTheme } from '@/features/projects/theme';
+import { expoEnabled } from './expo-starter';
 import { promptFramework, starterFramework } from './starter-only';
-import { detectFramework } from '@/features/sandbox-preview/utils/framework';
+import { detectFramework, type Framework } from '@/features/sandbox-preview/utils/framework';
 import { requestTitle } from './generate-title';
 import { parseSlashSkills } from '@/features/skills/parse-slash';
 import { IMAGE_ONLY_PROMPT, withImageParts } from './lib/image-prompt';
@@ -743,7 +748,7 @@ export const processMessage = inngest.createFunction(
                 connectionId: connectionId as Id<"userConnections">,
                 status: "needs_reauth",
                 statusMessage:
-                  "The provider rejected this OAuth authorization. Reconnect the integration.",
+                  "The provider rejected this key or sign-in. Reconnect the integration.",
               });
             }
           });
@@ -838,9 +843,26 @@ export const processMessage = inngest.createFunction(
 
     // Swarm workers get the same text (see swarmRun).
     const projectGuidance = buildProjectInstructionsSection(projectInstructions, projectNotes, projectTheme) + repositoryInstructions;
+    const firstRequest = recentMessages.find(({ role }) => role === "user")?.content ?? message;
+    // A modified app still has a framework even when it no longer matches a starter.
+    const detected = await step.run("check-project-framework", async () => {
+      const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
+      const pathOf = buildPathIndex(files);
+      const paths = files.filter((file) => file.type === "file").flatMap((file) => {
+        const path = pathOf(file._id);
+        return path ? [path] : [];
+      });
+      return { starter: starterFramework(files), framework: detectFramework(paths) };
+    });
+    // With the switch off an Expo project runs as one of a framework we don't know, as it did before.
+    const known = (value: Framework | null) => value === "expo" && !expoEnabled() ? null : value;
+    const starter = known(detected.starter);
+    const framework = known(detected.framework);
+    // A failed seed must not turn an explicit Next or Start request into a Vite app on retry.
+    const app = starter ?? framework ?? promptFramework(firstRequest);
     // A new app gets one design to build from, the user's pick or ours. A saved theme or a picture already sets the look,
-    // and an app with files of its own is never restyled.
-    const designKit = policy || planMode || projectTheme || imageUrls.length > 0 ? null : await step.run("pick-design-kit", async () => {
+    // and an app with files of its own is never restyled. The kits are web code, so a phone app gets none.
+    const designKit = policy || planMode || projectTheme || imageUrls.length > 0 || app === "expo" ? null : await step.run("pick-design-kit", async () => {
       try {
         const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
         if (files.length > 0 && starterFramework(files) === null) return null;
@@ -851,8 +873,8 @@ export const processMessage = inngest.createFunction(
         return null;
       }
     });
-    const firstRequest = recentMessages.find(({ role }) => role === "user")?.content ?? message;
-    const guidance = projectGuidance + designKitSection(designKit, projectId, firstRequest);
+    // The Expo rules ride only on Expo runs, and reach swarm workers this way too.
+    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(designKit, projectId, firstRequest);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -894,18 +916,6 @@ export const processMessage = inngest.createFunction(
       "check-first-build",
       () => convex.query(api.projects.conversationNeedsFirstBuildForServer, { internalKey, conversationId }),
     );
-    // A modified app still has a framework even when it no longer matches a starter.
-    const { starter, framework } = await step.run("check-project-framework", async () => {
-      const files = await convex.query(api.system.getProjectFiles, { internalKey, projectId });
-      const pathOf = buildPathIndex(files);
-      const paths = files.filter((file) => file.type === "file").flatMap((file) => {
-        const path = pathOf(file._id);
-        return path ? [path] : [];
-      });
-      return { starter: starterFramework(files), framework: detectFramework(paths) };
-    });
-    // A failed seed must not turn an explicit Next or Start request into a Vite app on retry.
-    const app = starter ?? framework ?? promptFramework(firstRequest);
     const recoveryNote = starter === null && framework === null ? STARTER_NOTES[app].recovery : undefined;
     const firstBuildNote = recoveryNote ?? STARTER_NOTES[app].firstBuild;
     // Start's rules ride only on Start runs; the static prompt stays lean for every other app.
@@ -1067,6 +1077,7 @@ export const processMessage = inngest.createFunction(
       createCreateFilesTool({ projectId, internalKey, messageId, registry }),
       createCreateFolderTool({ projectId, internalKey, messageId }),
       ...(app === "vite" ? [createScaffoldViteAppTool({ projectId, internalKey, messageId })] : []),
+      ...(app === "expo" ? [createScaffoldExpoAppTool({ projectId, internalKey, messageId })] : []),
       createRenameFileTool({ projectId, internalKey, messageId }),
       createDeleteFilesTool({ projectId, internalKey, messageId }),
       createCheckBuildTool({
@@ -1467,7 +1478,19 @@ export const processMessage = inngest.createFunction(
     const refusal = limitReached || verified ? undefined : gate.refusal();
     const stopNote = limitReached ? limitTexts().reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
-    const reply = content || DEFAULT_REPLY_MESSAGE;
+    // Said by us, so a summary can't call the work done over a point that failed.
+    const pointsNote = proofPoints.length === 0 ? undefined : await step.run("note-proof-points", async () => {
+      try {
+        const points = await convex.query(api.proofPoints.standing, { internalKey, messageId });
+        // An answer that changed nothing and checked nothing has nothing to say about them.
+        const isDue = mayHaveWritten(result.state.results) || points.some(({ status }) => status !== "unchecked");
+        return (isDue && proofNote(points)) || null;
+      } catch (error) {
+        console.error("[process-message] could not read what came of the points", error);
+        return null;
+      }
+    });
+    const reply = [content || DEFAULT_REPLY_MESSAGE, pointsNote].filter(Boolean).join("\n\n");
     // Only says why, what most needs doing first. A stuck run has its own card.
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined

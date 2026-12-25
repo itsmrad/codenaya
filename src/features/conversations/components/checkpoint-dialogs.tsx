@@ -1,6 +1,7 @@
 "use client";
 
-import { formatDistanceToNow } from "date-fns";
+import { useState } from "react";
+import { format, formatDistanceToNow } from "date-fns";
 import { Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,12 +27,57 @@ import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-import { type Checkpoint, undoAction, useRestoreCheckpoint, useRunChanges } from "../hooks/use-checkpoints";
+import { type Checkpoint, undoAction, useRestoreCheckpoint, useRestoreInfo, useRunChanges } from "../hooks/use-checkpoints";
 import { restorePlan } from "../restore-plan";
 import { ForkCheckpointButton } from "./fork-checkpoint-button";
 
-/** What a restore will do to the files, from the live-vs-checkpoint comparison (#363). */
-export const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
+/** How the app looked then, and a warning when files of a removed second repository come back (#363). */
+const RestoreNotes = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
+  const info = useRestoreInfo(checkpointId);
+  const [brokenUrl, setBrokenUrl] = useState<string>();
+  if (!info || info instanceof Error) return null;
+  const { picture, oldRepository } = info;
+  return (
+    <>
+      {oldRepository && (
+        <p className="rounded-md bg-warning-surface px-3 py-2 text-sm text-warning wrap-anywhere">
+          This brings back the folder <strong className="font-medium">{oldRepository.path}</strong>, which came from{" "}
+          {oldRepository.repo}. That repository is no longer connected, so the files come back as ordinary files of this project.{" "}
+          {oldRepository.sendsTo
+            ? `Your next push sends them to ${oldRepository.sendsTo}.`
+            : "A push of this project to GitHub can include them."}
+        </p>
+      )}
+      {picture && picture.url !== brokenUrl && (
+        <figure className="space-y-1.5">
+          {/* eslint-disable-next-line @next/next/no-img-element -- Convex storage URL */}
+          <img
+            src={picture.url}
+            // The project page can require it (COEP), as for the chat's pictures.
+            crossOrigin="anonymous"
+            alt="The app's first page before this checkpoint"
+            onError={() => setBrokenUrl(picture.url)}
+            className="aspect-video w-full rounded-md border object-cover object-top"
+          />
+          <figcaption className="text-xs text-muted-foreground">
+            The app on {format(picture.takenAt, "MMM d, h:mm a")}. Changes between then and the checkpoint don&apos;t show here.
+          </figcaption>
+        </figure>
+      )}
+    </>
+  );
+};
+
+/** What a restore brings back, and what it does to the files. */
+export const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => (
+  <>
+    <RestoreNotes checkpointId={checkpointId} />
+    <FileChanges checkpointId={checkpointId} />
+  </>
+);
+
+/** From the live-vs-checkpoint comparison (#363). */
+const FileChanges = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
   const changes = useRunChanges(checkpointId, "project");
   if (changes === undefined) {
     return <p role="status" className="text-sm text-muted-foreground">Checking what will change…</p>;
@@ -72,6 +118,8 @@ export const RestoreCheckpointDialog = ({
   onOpenChange: (open: boolean) => void;
 }) => {
   const restore = useRestoreCheckpoint();
+  // Loaded before the button works, so nobody confirms ahead of a warning.
+  const loading = useRestoreInfo(checkpoint?._id) === undefined;
 
   const handleRestore = () => {
     if (!checkpoint) return;
@@ -92,7 +140,7 @@ export const RestoreCheckpointDialog = ({
 
   return (
     <AlertDialog open={checkpoint !== null} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>{checkpoint?.messageId ? "Restore to before this run?" : "Restore this checkpoint?"}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -105,7 +153,7 @@ export const RestoreCheckpointDialog = ({
         {checkpoint && <RestorePlan checkpointId={checkpoint._id} />}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={handleRestore}>Restore</AlertDialogAction>
+          <AlertDialogAction disabled={loading} onClick={handleRestore}>Restore</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -156,6 +204,7 @@ export const CheckpointHistoryDialog = ({
                   {checkpoint.label || "Agent run"}
                 </p>
                 <p className="text-xs text-muted-foreground">
+                  {checkpoint.version !== undefined && `v${checkpoint.version} · `}
                   {formatDistanceToNow(checkpoint._creationTime, { addSuffix: true })}
                   {" · "}
                   {checkpoint.fileCount} {checkpoint.fileCount === 1 ? "file" : "files"}

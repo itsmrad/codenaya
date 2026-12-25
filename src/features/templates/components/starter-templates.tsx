@@ -10,7 +10,7 @@ import { SIGN_UP_URL } from "@/features/auth/constants";
 import { useCreateProjectFromPrompt } from "@/features/projects/hooks/use-create-project-from-prompt";
 import { authRedirectUrl } from "@/features/showcase/hooks/use-remix";
 
-import { STARTER_TEMPLATES, type StarterTemplate } from "../templates";
+import { EXPO_TEMPLATE, STARTER_TEMPLATES, type StarterTemplate } from "../templates";
 import { savePendingTemplate } from "../utils/pending-template";
 
 interface TemplateCardsProps {
@@ -23,7 +23,7 @@ interface TemplateCardsProps {
 /** The template cards: a sideways-scrolling row on phones, a grid above. */
 const TemplateCards = ({ onSelect, pendingId, disabled }: TemplateCardsProps) => (
   <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-x-6 sm:gap-y-8 sm:overflow-visible sm:px-0 lg:grid-cols-3">
-    {STARTER_TEMPLATES.map((template) => (
+    {(process.env.SHOW_EXPO_TEMPLATE === "true" ? [...STARTER_TEMPLATES, EXPO_TEMPLATE] : STARTER_TEMPLATES).map((template) => (
       <div key={template.id} className="w-[78%] shrink-0 snap-start sm:w-auto">
         <button
           type="button"

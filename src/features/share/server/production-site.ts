@@ -14,7 +14,7 @@ export async function startProductionSite(sandbox: Sandbox, files: File[], envs:
   if (!pkgFile || typeof pkgFile.data !== "string") throw new Error("Missing package.json");
   const pkg = JSON.parse(pkgFile.data);
   const framework = detectFramework(files.map(file => file.path), pkg);
-  if (!framework) throw new Error("Unsupported framework");
+  if (!framework || framework === "expo") throw new Error("Unsupported framework");
   await sandbox.run(`mkdir -p ${WORK_DIR}`);
   await sandbox.writeFiles(files.map(file => ({ ...file, path: `${WORK_DIR}/${file.path}` })));
   const options = { cwd: WORK_DIR, envs: { ...envs, NODE_ENV: "production", NODE_OPTIONS: "--max-old-space-size=640", GENERATE_SOURCEMAP: "false" }, timeoutMs: 240_000 };

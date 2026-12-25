@@ -29,7 +29,7 @@ export const SWARM_DELEGATE_AGENT_NAME = "codenaya-delegate";
 /** A forced call whose plan is refused is forced once more; after that the run builds solo. */
 export const MAX_FORCED_DELEGATIONS = 2;
 
-const FOUNDATION_WRITE_TOOLS = new Set(["writeFiles", "editFile", "updateFile", "scaffoldViteApp"]);
+const FOUNDATION_WRITE_TOOLS = new Set(["writeFiles", "editFile", "updateFile", "scaffoldViteApp", "scaffoldExpoApp"]);
 const wrote = (result: AgentResult) =>
   result.toolCalls.some(({ tool, content }) => FOUNDATION_WRITE_TOOLS.has(tool.name) && !toolResultError(content));
 

@@ -11,6 +11,8 @@ const SEALED = { kekProvider: "local", kekKeyId: "k", wrappedDek: "w", ciphertex
 const published = (app: App, title: string, more: object = {}) =>
   app.t.run(async (ctx) => {
     const projectId = await ctx.db.insert("projects", { name: title, ownerId: "user_bob", updatedAt: 1 });
+    const bob = await ctx.db.query("users").withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", "user_bob")).unique();
+    if (!bob) await ctx.db.insert("users", { clerkUserId: "user_bob", name: "Bob Builder", updatedAt: 1 });
     return ctx.db.insert("showcaseProjects", {
       projectId, ownerId: "user_bob", ownerName: "Bob Builder", title,
       description: "Shows the opening hours, the bread of the day and a form for orders, in one page that also works offline.",
@@ -123,6 +125,19 @@ test("the showcase", async ({ app }) => {
   await page.getByLabel("Search showcase").fill("garden");
   await expect(page.getByRole("link", { name: /Bread of the day/ })).toHaveCount(0);
   await app.look("showcase-search");
+  await page.getByRole("button", { name: "Your profile" }).click();
+  const profile = page.getByRole("dialog");
+  await profile.getByLabel("Handle").fill("Admin");
+  await page.keyboard.press("Enter");
+  await expect(profile.getByText("This handle is reserved. Choose another one.")).toBeVisible();
+  await app.look("profile-refused");
+  await profile.getByLabel("Handle").fill("Alice-Bakes");
+  await profile.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Profile saved")).toBeVisible();
+  await page.getByRole("button", { name: "Your profile" }).click();
+  await expect(profile.getByRole("link", { name: "Open profile" })).toHaveAttribute("href", "/u/alice-bakes");
+  await app.look("profile");
+  await closeWithEsc(page, "dialog", "Your profile");
   await page.getByLabel("Search showcase").fill("nothing like it");
   await expect(page.getByRole("link", { name: /Garden planner/ })).toHaveCount(0);
   await app.look("showcase-empty");

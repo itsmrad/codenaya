@@ -1,5 +1,7 @@
 /** Shared prefix for every saved chat draft. Kept here so sign-out can clear them without loading the draft store. */
 export const CHAT_DRAFT_KEY_PREFIX = "codenaya:chat-draft:";
+/** The pictures of the prompt that starts a project (projects/hooks/use-start-pictures.tsx). No project has this id. */
+export const START_DRAFT_KEY = `${CHAT_DRAFT_KEY_PREFIX}start:new`;
 /** The unsent comments on lines of code (editor/store/use-line-comments.ts), cleared with the drafts. */
 export const LINE_COMMENTS_KEY = "codenaya:line-comments";
 /** The pictures of those drafts (draft-images.ts), an IndexedDB database. */

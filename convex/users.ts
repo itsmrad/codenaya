@@ -19,6 +19,7 @@ import {
   releaseStorageIfUnreferenced,
 } from "./projectCascade";
 import { recordSignedUp } from "./activationEvents";
+import { profileOf } from "./creatorProfiles";
 import { markBillingDeleted } from "./billingDeletion";
 import { stopOwnerBotRuns, stopProjectBotRuns } from "./botRuns";
 import { stopProjectReplies } from "./runEndings";
@@ -181,6 +182,9 @@ export const markDeleted = internalMutation({
         updatedAt: now,
       });
     }
+
+    const profile = await profileOf(ctx, clerkUserId);
+    if (profile) await ctx.db.delete("creatorProfiles", profile._id);
 
     await markBillingDeleted(ctx, clerkUserId, now);
     await stopOwnerBotRuns(ctx, clerkUserId);

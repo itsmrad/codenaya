@@ -1,0 +1,30 @@
+name: Expo starter
+
+# Installs, type-checks and exports the Expo starter for the web. Only when it or its check changes.
+on:
+  pull_request:
+    paths:
+      - src/features/conversations/inngest/expo-starter.ts
+      - scripts/check-vite-starter.ts
+      - .github/workflows/expo-starter.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: expo-starter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Expo starter builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run -s check:starter -- expo

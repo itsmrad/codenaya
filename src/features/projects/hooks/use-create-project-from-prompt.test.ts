@@ -55,6 +55,7 @@ vi.mock("react", async (importOriginal) => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/features/conversations/hooks/use-agent-model", () => ({ useAgentModel: () => [model] }));
+vi.mock("./use-start-pictures", () => ({ useUploadStartPictures: () => mocks.upload }));
 vi.mock("./use-projects", () => ({ useUpdateProjectInstructions: () => vi.fn() }));
 vi.mock("@/features/conversations/components/setup-questions-dialog", () => ({ askSetupQuestions: () => mocks.ask() }));
 vi.mock("@/features/conversations/setup-questions", () => ({
@@ -69,7 +70,8 @@ vi.mock("ky", async (importOriginal) => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-  ask: vi.fn(), post: vi.fn(), push: vi.fn(),
+  ask: vi.fn(), post: vi.fn(), push: vi.fn(), sent: vi.fn(),
+  upload: vi.fn(async (): Promise<{ images: string[]; sent: () => void }> => ({ images: [], sent: () => {} })),
   toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
 }));
 
@@ -103,7 +105,7 @@ describe("createProject failure contract and submission lock", () => {
     expect(await createProject("A blog")).toBe(false);
     expect(mocks.ask).toHaveBeenCalledTimes(1);
     answer(null);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(mocks.post).toHaveBeenCalled());
     expect(await createProject("A blog")).toBe(false);
     expect(mocks.post).toHaveBeenCalledTimes(1);
     finish({ projectId: "project-1" });
@@ -180,6 +182,40 @@ describe("createProject failure contract and submission lock", () => {
     const { createProject } = useCreateProjectFromPrompt();
     expect(await createProject("A blog")).toBe(true);
     expect(mocks.push).toHaveBeenCalledWith("/projects/project-1");
+  });
+
+  describe("the pictures in the box", () => {
+    beforeEach(() => {
+      mocks.upload.mockResolvedValue({ images: ["s1"], sent: mocks.sent });
+    });
+    afterEach(() => {
+      mocks.upload.mockResolvedValue({ images: [], sent: () => {} });
+    });
+
+    it("go with the prompt, and leave the box once the project exists", async () => {
+      expect(await useCreateProjectFromPrompt().createProject("Build this")).toBe(true);
+      expect(mocks.post.mock.calls[0][1].json).toMatchObject({ prompt: "Build this", images: ["s1"] });
+      expect(mocks.sent).toHaveBeenCalledTimes(1);
+    });
+
+    it("stay in the box when nothing was created", async () => {
+      mocks.post.mockReturnValueOnce({ json: async () => { throw new Error("offline"); } });
+      expect(await useCreateProjectFromPrompt().createProject("Build this")).toBe(false);
+      expect(mocks.sent).not.toHaveBeenCalled();
+    });
+
+    it("stop the start when they can't be uploaded, instead of going missing", async () => {
+      mocks.upload.mockRejectedValueOnce(new Error("offline"));
+      expect(await useCreateProjectFromPrompt().createProject("Build this")).toBe(false);
+      expect(mocks.post).not.toHaveBeenCalled();
+      expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("couldn't be sent"));
+    });
+
+    it("stay in the box when a template starts", async () => {
+      expect(await useCreateProjectFromPrompt().createProject("A shop", "todo" as never)).toBe(true);
+      expect(mocks.upload).not.toHaveBeenCalled();
+      expect(mocks.sent).not.toHaveBeenCalled();
+    });
   });
 
   describe("credential refusals and the saved landing draft", () => {

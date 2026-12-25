@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useReducedMotion } from "motion/react";
 import { Loader2Icon, XIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   PromptInput,
@@ -12,11 +13,16 @@ import {
   PromptInputSpeechButton,
   PromptInputTextarea,
   PromptInputTools,
+  type PromptInputFileState,
   type PromptInputMessage,
+  type PromptInputProps,
 } from "@/components/ai-elements/prompt-input";
 import type { ProjectFramework } from "../utils/project-framework";
 import { PROMPT_EXAMPLES } from "../utils/prompt-examples";
+import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
+import { CHAT_IMAGE_ACCEPT, prepareChatImage, refusedImagesMessage } from "@/features/conversations/prepare-chat-image";
 import { AgentModelSelect } from "@/features/conversations/components/agent-model-select";
+import { ComposerAttachButton } from "@/features/conversations/components/composer-attach-button";
 import { EnhancePromptButton } from "@/features/conversations/components/enhance-prompt-button";
 import { FreeLimitsNote } from "@/features/billing/components/free-limits-note";
 import { LowCreditsNotice } from "@/features/conversations/components/low-credits-notice";
@@ -126,9 +132,40 @@ interface PromptComposerProps {
   tools?: ReactNode;
   /** Shown instead of the ideas that type themselves out. */
   placeholder?: string;
+  /** Set to take pictures with the prompt. */
+  pictures?: PromptPictures;
   autoFocus?: boolean;
   className?: string;
 }
+
+/** As in the chat, but without its text files. */
+const PICTURE_LIMITS: Partial<PromptInputProps> = {
+  accept: CHAT_IMAGE_ACCEPT,
+  multiple: true,
+  maxFiles: MAX_CHAT_IMAGES,
+  maxFileSize: MAX_CHAT_IMAGE_BYTES,
+  prepareFile: prepareChatImage,
+  onError: ({ code, files }) =>
+    toast.error(
+      code === "max_files"
+        ? `Attach up to ${MAX_CHAT_IMAGES} images per message.`
+        : refusedImagesMessage(code, files, "pictures"),
+    ),
+};
+
+export interface PromptPictures {
+  /** Kept by the caller, past a submit that takes the box off the screen. */
+  fileState: PromptInputFileState;
+  /** They can't be sent now: still being read back, or the model can't read them. */
+  blocked?: boolean;
+  /** Instead of the plain attach button. */
+  button?: ReactNode;
+  /** Shows them above the text. */
+  render: (focusBox: () => void) => ReactNode;
+}
+
+/** A component of its own, so the box's ref is not handed on while rendering. */
+const PicturesRow = ({ render, focusBox }: Pick<PromptPictures, "render"> & { focusBox: () => void }) => render(focusBox);
 
 /**
  * The "describe what to build" box: the prompt, and under it the mode, the model, Enhance,
@@ -146,6 +183,7 @@ export const PromptComposer = ({
   signedIn = true,
   tools,
   placeholder,
+  pictures,
   autoFocus,
   className,
 }: PromptComposerProps) => {
@@ -165,11 +203,17 @@ export const PromptComposer = ({
   // A plan is not built from a kit, so the button is hidden there.
   const stylable = mode !== "plan";
 
+  const files = pictures?.fileState[0] ?? [];
+  const picturesHoldStart = Boolean(pictures?.blocked) || files.length > MAX_CHAT_IMAGES || files.some((file) => file.prepare);
+
   const handleSubmit = async (message: PromptInputMessage) => {
-    if (!message.text.trim() || isBusy) return;
+    if (!message.text.trim() || isBusy || picturesHoldStart) return;
     if (await onSubmit(message.text, mode, initialFramework, stylable ? designKit : undefined)) {
       setInput("");
       setDesignKit(undefined);
+    } else if (message.files?.length) {
+      // PromptInput drops the files of a submit that ends well.
+      throw new Error("Not started");
     }
   };
 
@@ -184,8 +228,13 @@ export const PromptComposer = ({
         data-testid="prompt-composer"
         className="composer-window relative rounded-xl border border-input bg-card p-2 shadow-card transition-[box-shadow,border-color] duration-150 has-[textarea:focus]:border-ring has-[textarea:focus]:ring-[3px] has-[textarea:focus]:ring-ring/20 motion-reduce:transition-none"
       >
-        <PromptInput onSubmit={handleSubmit}>
+        <PromptInput
+          onSubmit={handleSubmit}
+          {...(pictures && { ...PICTURE_LIMITS, fileState: pictures.fileState })}
+        >
           <PromptInputBody>
+            {/* pr-10: room for Clear, in the corner. */}
+            {pictures && <div className="w-full pr-10 empty:hidden"><PicturesRow render={pictures.render} focusBox={() => textareaRef.current?.focus()} /></div>}
             <PromptInputTextarea
               ref={textareaRef}
               aria-label="Describe what you want to build"
@@ -235,6 +284,14 @@ export const PromptComposer = ({
                     )}
                   />
                 )}
+                {/* Here, so the row with the model's name stays as it was. */}
+                {pictures && (pictures.button ?? (
+                  <ComposerAttachButton
+                    label="Attach pictures"
+                    hint="Attach pictures"
+                    className={cn(TOOL, "w-9 shrink-0 px-0 has-[>svg]:px-0")}
+                  />
+                ))}
               </div>
               {tools}
               {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}
@@ -270,7 +327,7 @@ export const PromptComposer = ({
                 <XIcon className="size-3.5" />
               </button>
               <PromptInputSubmit
-                disabled={!input.trim() || isBusy}
+                disabled={!input.trim() || isBusy || picturesHoldStart}
                 aria-label={isSubmitting ? "Starting" : "Start"}
                 className="h-9 w-auto rounded-lg px-4 text-sm/[1.333] font-semibold disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 @max-[330px]:px-3"
               >
