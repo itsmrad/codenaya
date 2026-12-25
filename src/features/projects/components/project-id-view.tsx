@@ -795,6 +795,10 @@ export const ProjectIdView = ({
                 openFile(projectId, fileId, { pinned: true });
                 selectView("editor");
               }}
+              onShowChat={() => {
+                if (isCompact) selectView("chat");
+                else setChatHidden(false);
+              }}
             />
           </div>
         )}

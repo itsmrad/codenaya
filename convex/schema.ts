@@ -771,6 +771,8 @@ export default defineSchema({
     // Lets project-wide reads and cascades use one index range.
     projectId: v.id("projects"),
     content: v.string(),
+    // When the text was last written, by anyone. Unset on rows from before it was recorded.
+    updatedAt: v.optional(v.number()),
   })
     .index("by_file", ["fileId"])
     .index("by_project", ["projectId"]),

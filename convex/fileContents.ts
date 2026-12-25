@@ -46,7 +46,7 @@ export const writeFileContent = async (
   if (content === undefined) {
     if (row) await ctx.db.delete("fileContents", row._id);
   } else if (row) {
-    await ctx.db.patch("fileContents", row._id, { content });
+    await ctx.db.patch("fileContents", row._id, { content, updatedAt: Date.now() });
   } else {
     await insertFileContent(ctx, file._id, file.projectId, content);
   }
@@ -62,7 +62,7 @@ export const insertFileContent = (
   fileId: Id<"files">,
   projectId: Id<"projects">,
   content: string,
-) => ctx.db.insert("fileContents", { fileId, projectId, content });
+) => ctx.db.insert("fileContents", { fileId, projectId, content, updatedAt: Date.now() });
 
 /** Most text read at once: one row more, and the caller's own reads, still fit in a transaction's 16 MiB. */
 const MAX_CONTENT_BYTES = 14 * 1024 * 1024;

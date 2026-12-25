@@ -323,7 +323,7 @@ export const getFile = query({
   },
 });
 
-const filePathOf = async (ctx: QueryCtx, file: Doc<"files">) => {
+export const filePathOf = async (ctx: QueryCtx, file: Doc<"files">) => {
   const parts = [file.name];
   let parentId = file.parentId;
   while (parentId) {
