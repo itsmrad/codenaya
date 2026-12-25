@@ -116,7 +116,11 @@ it("boots and syncs files without manual command settings", async () => {
 
 it("sends what the agent wrote while the sandbox was starting, once it runs (#338)", async () => {
   const boot = deferred<Response>();
-  vi.mocked(fetch).mockImplementationOnce(() => boot.promise);
+  // By method: the restart also sends a DELETE for the old sandbox.
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (init?.method === "POST") return boot.promise;
+    return init?.method === "PATCH" ? patch(url, init) : Response.json({ success: true });
+  });
   render().restart();
   files = [file("starter")];
   render();
