@@ -42,8 +42,10 @@ export const proofPointValidator = v.object({
   steps: v.optional(v.array(v.string())),
   // The steps are not the ones it was first checked with.
   changed: v.optional(v.literal(true)),
-  // The app after the last step. Also has a `chatImages` row; gone after a while.
+  // The app after the last step. Also has a `chatImages` row.
   pictureId: v.optional(v.id("_storage")),
+  // It had a picture, which made room for those of newer runs.
+  pictureGone: v.optional(v.literal(true)),
 });
 
 /**
@@ -711,6 +713,8 @@ export default defineSchema({
     shareEnabled: v.optional(v.boolean()),
     shareMode: v.optional(v.union(v.literal("snapshot"), v.literal("latest"))),
     shareCheckpointId: v.optional(v.id("checkpoints")),
+    // The number the newest checkpoint got; the next one counts on from here.
+    lastVersion: v.optional(v.number()),
     shareKeepLiveMinutes: v.optional(v.union(v.literal(0), v.literal(15), v.literal(30), v.literal(60))),
     shareKeepLiveUntil: v.optional(v.number()),
     // Set when the owner chose "Continue anyway" on the share link's secret scan:
@@ -784,6 +788,8 @@ export default defineSchema({
     // The prompt that started the run, for the history list.
     label: v.string(),
     fileCount: v.number(),
+    // Counts up within the project, for the user to tell them apart. Unset on older ones.
+    version: v.optional(v.number()),
     // On a snapshot taken before a restore: the endings that restore replaced, so
     // undoing it puts them back. Small: the runs since the restored checkpoint.
     replacedEndings: v.optional(v.array(v.object({ messageId: v.id("messages"), ending: v.optional(messageEndingValidator) }))),

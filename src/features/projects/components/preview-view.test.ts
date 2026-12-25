@@ -55,6 +55,26 @@ it("holds the sandbox until the shell's run state is in, which sets firstBuild",
   expect(booted()).toBe(true);
 });
 
+it("boots at once on an untouched starter of a pending first build, and waits for the files to settle otherwise (#338)", () => {
+  const packageJson = mocks.files;
+  const page = { _id: "a", name: "App.tsx", type: "file", content: '<h1 className="tracking-tight">App</h1>', updatedAt: 1_005 };
+  const project = { _creationTime: 1_000, firstBuildPending: true };
+  const bootedWith = (state: object, files: object[]) => {
+    mocks.results["projects:getById"] = state;
+    mocks.files = files as typeof mocks.files;
+    render(true);
+    return booted();
+  };
+  try {
+    const seeded = packageJson.map((file) => ({ ...file, updatedAt: 1_005 }));
+    expect(bootedWith(project, [...seeded, page])).toBe(true);
+    expect(bootedWith({ _creationTime: 1_000 }, [...seeded, page])).toBe(false);
+    expect(bootedWith(project, [...seeded, page, { ...page, _id: "b", name: "hero.tsx", content: "x", updatedAt: 9_000 }])).toBe(false);
+  } finally {
+    mocks.files = packageJson;
+  }
+});
+
 it.each([
   [true, "Previews stop after an hour. Your files are saved."],
   [false, "This preview is no longer running. Your files are saved."],

@@ -8,8 +8,8 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id, TableNames } from "./_generated/dataModel";
 import { createCheckpoint } from "./checkpoints";
 import { deleteProjectBatch } from "./projectCascade";
-import { MAX_PICTURED_RUNS } from "./proofPoints";
 import schema from "./schema";
+import { MAX_PICTURED_RUNS } from "../src/features/conversations/proof-points";
 
 const modules = import.meta.glob("./**/*.ts");
 const internalKey = "key";
@@ -106,7 +106,7 @@ test("keeps the pictures of the newest runs; an older receipt keeps its words", 
   const runs = [];
   for (let run = 0; run < MAX_PICTURED_RUNS + 2; run++) runs.push(await pictured());
   expect(await Promise.all(runs.map(({ pictureId }) => isStored(pictureId)))).toEqual(runs.map((_, index) => index >= 2));
-  expect(await point(runs[0].messageId)).toEqual({ text: "It shows a form", status: "verified", steps: ['Look for "Name"'] });
+  expect(await point(runs[0].messageId)).toEqual({ text: "It shows a form", status: "verified", steps: ['Look for "Name"'], pictureGone: true });
 });
 
 test("never goes into a copy, a fork, a share link or a remix", async () => {

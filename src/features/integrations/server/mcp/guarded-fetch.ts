@@ -38,6 +38,16 @@ export interface GuardedFetchOptions {
   trustedHosts?: readonly string[];
 }
 
+/**
+ * A failed MCP request's message with its HTTP status, which the SDK keeps in
+ * `code` only: without it a refused key looks like any other failure.
+ */
+export function mcpErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const { code } = error as { code?: unknown };
+  return typeof code === "number" && code >= 400 && code < 600 ? `HTTP ${code}: ${error.message}` : error.message;
+}
+
 function urlOf(input: string | URL | Request): string {
   if (typeof input === "string") return input;
   if (input instanceof URL) return input.toString();

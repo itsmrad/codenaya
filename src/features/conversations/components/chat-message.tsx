@@ -34,7 +34,7 @@ import { useChatSendBlock } from "../hooks/use-queue-chat-message";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
 import { useLiveReply } from "../hooks/use-conversations";
 import { buildPlanMessage, isPlanReply } from "../plan-mode";
-import { currentProof } from "../proof-points";
+import { currentProof, proofOutcome } from "../proof-points";
 import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
 import { splitKeptText } from "../run-rows";
@@ -255,7 +255,7 @@ export const UserMessage = ({
 
 interface AssistantMessageProps {
   /** `imageUrls`: the pictures the agent took of the app it tried. */
-  message: Doc<"messages"> & { imageUrls?: string[] };
+  message: Doc<"messages"> & { imageUrls?: string[]; proofPictureUrls?: (string | null)[] };
   /** What the user added while this reply's run was going. */
   added?: AddedMessage[];
   /** Last message in the conversation: gets the retry action. */
@@ -279,6 +279,9 @@ interface AssistantMessageProps {
   onRestore?: () => void;
   /** The checkpoint taken before this run; null once pruned (#225). */
   checkpointId?: Id<"checkpoints"> | null;
+  /** That checkpoint's number in Version history; older ones have none. */
+  version?: number;
+  onOpenHistory?: () => void;
   /** An agent run is in progress, so files can't be reverted. */
   revertDisabled?: boolean;
   /** A plan-mode reply (#120): sends the plan, as is or edited (#527), as the next build message. */
@@ -310,6 +313,8 @@ export const AssistantMessage = ({
   onDiagnose,
   onSuggestion,
   checkpointId,
+  version,
+  onOpenHistory,
   revertDisabled,
 }: AssistantMessageProps) => {
   const message = useLiveReply(saved) ?? saved;
@@ -324,6 +329,9 @@ export const AssistantMessage = ({
   const status = message.status ?? "completed";
   const { steps, keptText } = splitKeptText(message.steps ?? []);
   const verdict = runVerdict(message);
+  const proofPoints = message.proofPoints && currentProof(message.proofPoints, message.proofCheckedAt, message.steps);
+  // The points say more than a build that passed. What went wrong otherwise is said first.
+  const outcomeText = verdict && (((verdict === "verified" || verdict === "unverified") && proofPoints && proofOutcome(proofPoints)) || RUN_VERDICT_LABELS[verdict]);
   const content = sanitizeAgentText(message.content, pathOf);
   // It takes what it says out of the reply's text.
   const ending = isLast && onRetry ? endingCard(message, content, credits, forgotten) : null;
@@ -363,6 +371,17 @@ export const AssistantMessage = ({
   );
   const forkAction = checkpointId && <ForkCheckpointButton checkpointId={checkpointId} iconClassName={MESSAGE_ACTION} />;
 
+  const versionAction = version !== undefined && onOpenHistory && (
+    <MessageAction
+      label={`Version ${version}, from before this run. Open version history`}
+      tooltip="The files from before this run"
+      onClick={onOpenHistory}
+      className={cn(MESSAGE_ACTION, "w-auto px-1.5 text-xs tabular-nums max-md:w-auto max-md:min-w-10")}
+    >
+      v{version}
+    </MessageAction>
+  );
+
   const rerunAction = isLast && onRerun && (
     <MessageAction
       label="Try again with another model"
@@ -374,9 +393,9 @@ export const AssistantMessage = ({
     </MessageAction>
   );
 
-  const outcome = verdict && (
-    <span role="status" aria-label={`Run outcome: ${RUN_VERDICT_LABELS[verdict]}`} className="text-[13px]/[19px] text-muted-foreground">
-      {RUN_VERDICT_LABELS[verdict]}
+  const outcome = outcomeText && (
+    <span role="status" aria-label={`Run outcome: ${outcomeText}`} className="text-[13px]/[19px] text-muted-foreground">
+      {outcomeText}
     </span>
   );
 
@@ -403,7 +422,10 @@ export const AssistantMessage = ({
     <AgentRun
       steps={steps}
       todos={message.todos}
-      proofPoints={message.proofPoints && currentProof(message.proofPoints, message.proofCheckedAt, message.steps)}
+      proofPoints={proofPoints}
+      proofPictureUrls={saved.proofPictureUrls}
+      proofTried={message.proofCheckedAt !== undefined}
+      canFixPoints={isLast && Boolean(onRetry)}
       added={added}
       status={status}
       startedAt={message._creationTime}
@@ -436,6 +458,7 @@ export const AssistantMessage = ({
           {rerunAction}
           {restoreAction}
           {forkAction}
+          {versionAction}
         </MessageActions>
       )}
       {!run && outcome}
@@ -549,6 +572,7 @@ export const AssistantMessage = ({
             {/* The stuck card offers it already. */}
             {!message.stuck && restoreAction}
             {forkAction}
+            {versionAction}
           </MessageActions>
           {/* Only under the latest build reply; a plan has "Build this plan". */}
           {isLast && onSuggestion && message.mode !== "plan" && !message.stuck && message.suggestions?.length ? (
