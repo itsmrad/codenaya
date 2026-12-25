@@ -32,6 +32,10 @@ import { ribbonRows } from "./ribbon-rows";
 import { sidePanel } from "./side-panel";
 import { smallDrawings } from "./small-drawings";
 import { soberSite } from "./sober-site";
+import { actionTiles } from "./action-tiles";
+import { dayProgramme } from "./day-programme";
+import { fixedSide } from "./fixed-side";
+import { priceBoard } from "./price-board";
 import { softwareSite } from "./software-site";
 import { stepList } from "./step-list";
 import { stickerBook } from "./sticker-book";
@@ -70,6 +74,10 @@ export const DESIGN_KITS = {
   "calm-step": calmStep,
   "large-print": largePrint,
   "sober-site": soberSite,
+  "price-board": priceBoard,
+  "fixed-side": fixedSide,
+  "day-programme": dayProgramme,
+  "action-tiles": actionTiles,
 } satisfies Record<string, DesignKit>;
 export type DesignKitName = keyof typeof DESIGN_KITS;
 

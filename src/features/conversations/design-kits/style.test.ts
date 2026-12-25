@@ -78,6 +78,30 @@ describe("worldsFor", () => {
     expect(kitsOf("a social feed for our club")).toEqual(new Set(["photo-feed", "photo-market"]));
   });
 
+  it.each(["make me a website for my cafe", "a website for my candle shop", "a website for our choir"])("gives a hundred people with the same few words many skeletons, none to more than a quarter: %s", (words) => {
+    const kits = Array.from({ length: 100 }, (_, index) => worldsFor(words, `person-${index}`)[0].kit);
+    const counts = [...new Set(kits)].map((kit) => kits.filter((one) => one === kit).length);
+    expect(counts.length).toBeGreaterThanOrEqual(8);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(25);
+  });
+
+  it("has six skeletons or more for a site without photos, in every tone", () => {
+    const tones = new Map<string, Set<string>>();
+    for (const { name, tone } of STYLE_WORLDS) for (let index = 0; index < 30; index++) tones.set(tone, (tones.get(tone) ?? new Set()).add(worldNamed(name, "make me a website", `person-${index}`)!.kit));
+    for (const [tone, kits] of tones) expect(kits.size, tone).toBeGreaterThanOrEqual(6);
+  });
+
+  it("gives the next project of the same person a skeleton they have not had", () => {
+    for (const id of IDS) {
+      const had: string[] = [];
+      for (let project = 0; project < 5; project++) {
+        const [{ kit, name, fonts }] = worldsFor("make me a website for my cafe", `${id}-${project}`, had);
+        expect(had).not.toContain(kit);
+        had.push(kit, name, fonts);
+      }
+    }
+  });
+
   it.each(["make me a website for my cafe", "a habit tracker", "something for our choir"])("leaves no more than two thirds of the pages nearly white: %s", (words) => {
     const pages = Array.from({ length: 100 }, (_, index) => worldsFor(words, `person-${index}`)[0].colours).map(({ main, strength, second }) => paletteFrom(main, strength, second).light[0]);
     const white = pages.filter((hex) => hex.slice(1).match(/../g)!.every((part) => parseInt(part, 16) >= 0xf0)).length;

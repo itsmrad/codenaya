@@ -65,9 +65,9 @@ export const radiusOf = ({ corners }: Style) => RADIUS[corners];
 /** What goes into the theme file beside the tokens. */
 export const cssOf = ({ texture, fonts }: Style) =>
   // Big names in a list or a link are headings to the eye, whatever their tag.
-  `h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; } (no bg-background on wrappers)` : ""}${WIDE.includes(fonts) ? "\nA wide face: headings a third smaller than in the code." : ""}`;
+  `h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; } (no bg-background on wrappers)` : ""}${WIDE.includes(fonts) ? "\nA wide face: headings a third smaller than here." : ""}`;
 
 /** The parts in words, and the one idea as data. */
 export const styleLines = (style: Style) =>
-  `Shape, over all below: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
-Signature, large at the top: "${style.signature}".`;
+  `Shape, over all else: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
+Signature, large on top: "${style.signature}".`;

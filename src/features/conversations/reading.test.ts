@@ -42,6 +42,20 @@ describe("parseReading", () => {
     }
   });
 
+  it("stays with the first starting point when the words are one bare request, so that no favourite of the model wins everywhere", () => {
+    const other = STYLE_WORLDS[1];
+    const bare = (style: object) => read({ wants: ["a website for my cafe"], style: { start: other.name, signature: "a paper bag", ...style } })!;
+    const { suits: _suits, tone: _tone, ...first } = WORLDS[0];
+    // Also when it repeats the parts of the one it took.
+    for (const style of [{}, { corners: other.corners, lines: other.lines, depth: other.depth, texture: other.texture, space: other.space, fonts: other.fonts, colours: other.colours }]) {
+      expect(bare(style)).toMatchObject({ style: first, coloursAsked: false });
+    }
+    // What is neither one's own is a wish and stays.
+    expect(bare({ fonts: "special-elite", colours: { main: "#7A1F2B" } })).toMatchObject({
+      style: { name: first.name, kit: first.kit, fonts: "special-elite", colours: { main: "#7A1F2B" } }, coloursAsked: true,
+    });
+  });
+
   it("keeps the page frame of the starting point, whatever the model says", () => {
     const worlds = WORLDS.map((world, index) => ({ ...world, kit: (["loud-poster", "drawn-site", "front-page"] as const)[index] }));
     expect(read({ style: { start: worlds[1].name, kit: "invitation" } }, worlds)!.style!.kit).toBe("drawn-site");

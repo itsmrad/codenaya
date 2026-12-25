@@ -84,11 +84,17 @@ export const parseReading = (answer: string, worlds: readonly StyleWorld[]): Rea
   }
   const wants = lines(raw.wants, MAX_WANTS);
   if (wants.length === 0) return null;
-  const { start, colours, ...changes } = (raw.style ?? {}) as { start?: unknown; colours?: { main?: unknown } | null };
-  const from = worlds.find(({ name }) => name === start) ?? worlds[0];
+  const { start, colours, ...changes } = (raw.style ?? {}) as Record<string, unknown> & { start?: unknown; colours?: { main?: unknown } | null };
+  const named = worlds.find(({ name }) => name === start) ?? worlds[0];
+  // One bare request gives no reason to leave the first in line; the model's own favourites would win for everyone.
+  const from = wants.length > 1 ? named : worlds[0];
+  if (from !== named) {
+    delete changes.signature;
+    for (const key of Object.keys(changes)) if (changes[key] === named[key as keyof StyleWorld]) delete changes[key];
+  }
   const main = String(colours?.main).toUpperCase();
   // The starting point's own colour, repeated, is no wish and changes nothing. Where the words name a colour, every starting point has it.
-  const repeated = from?.colours.main === main;
+  const repeated = [from, named].some((world) => world?.colours.main === main);
   const theirs = !repeated || worlds.every((world) => world.colours.main === main);
   return {
     language: line(raw.language, 40),
