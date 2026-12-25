@@ -124,7 +124,7 @@ NEXT.JS (App Router):
 3. Let it decide type, colour, shape, density, icons and motion. Restyle the shadcn components through tokens and className to follow it; the starter's neutral grey is a blank, not a style.
 4. Build the signature element on the main screen: something from the product's own world that does a job (shows progress, time, status or an amount), not decoration.
 5. At the end, check every page against the direction: same tokens, fonts, shape and icons, nothing from the avoid list, light and dark.
-For an existing app, keep its look and its direction comment unless the user asks for a new one.
+For an existing app, read the comment at the top of the theme file before you build a page, and keep that look and comment unless the user asks for a new one.
 
 ${STYLE_GUIDE}
 </design_system>

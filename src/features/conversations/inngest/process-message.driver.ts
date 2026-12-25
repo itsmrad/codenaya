@@ -10,6 +10,7 @@ import { StepMode } from "inngest/types";
 
 import { inngest } from "@/inngest/client";
 
+import { READING_SYSTEM_PROMPT } from "../reading";
 import { processMessage } from "./process-message";
 
 // No event leaves a test. One that looks at them spies on it.
@@ -37,7 +38,13 @@ export const toolCall = (name: string, args: Record<string, unknown> = {}) => ({
 /** One inference result: memoized data, or a failed AI gateway step. */
 export type Inference = { data: unknown } | { error: unknown };
 
+/** The small model's call that reads the request before a first build. */
+const READING_START = JSON.stringify(READING_SYSTEM_PROMPT).slice(1, 80);
+const isReading = (body: unknown) => (JSON.stringify(body) ?? "").includes(READING_START);
+
 export interface Outcome {
+  /** The request bodies of the reading before a first build, which count in none of the lists below. */
+  readings: unknown[];
   finalType: string;
   /** Every persisted step result (what Inngest stores). */
   stepState: Record<string, unknown>;
@@ -64,7 +71,9 @@ export async function drive(
   /** More event fields, such as `mode`. */
   extra: Record<string, unknown> = {},
   /** `cancelWhen`: stop between steps once it holds, like `cancelOn` (finalType "cancelled"). */
-  { cancelWhen, onSleep, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+  { reading = { error: { name: "Error", message: "No reading in this test" } }, cancelWhen, onSleep, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+    /** The answer to the reading before a first build. It fails unless given, and the run goes on without one. */
+    reading?: Inference;
     /** Allows durable sleeps, which end at once; called for each with its length as Inngest gets it. */
     onSleep?: (length: string) => void;
     /** Which try of the function this is, of Inngest's default 4; retry a failed one from its `stepState`. */
@@ -91,6 +100,7 @@ export async function drive(
   };
   const stepState: Record<string, unknown> = { ...initialStepState };
   const order: string[] = Object.keys(initialStepState);
+  const readings: unknown[] = [];
   const inferenceUrls: string[] = [];
   const inferenceHeaders: Outcome["inferenceHeaders"] = [];
   const inferenceBodies: unknown[] = [];
@@ -101,6 +111,7 @@ export async function drive(
   const outcome = (finalType: string): Outcome => ({
     finalType,
     stepState,
+    readings,
     inferenceUrls,
     inferenceHeaders,
     inferenceBodies,
@@ -155,6 +166,13 @@ export async function drive(
     }
 
     if (result.type === "steps-found" && result.steps) {
+      const read = result.steps.find((found) => found.op === "AIGateway" && isReading(found.opts?.body));
+      if (read) {
+        readings.push(read.opts?.body);
+        stepState[read.id] = { id: read.id, ...reading };
+        order.push(read.id);
+        continue;
+      }
       const gateways = result.steps.filter((found) => found.op === "AIGateway");
       for (const found of gateways) {
         if (assigned.has(found.id)) continue;

@@ -41,7 +41,7 @@ const withUsage = (body: object) => ({ data: { ...body, usage: { prompt_tokens: 
 const TURNS = [withUsage(toolCall("listFiles")), withUsage(text("Listed the files."))];
 
 /** What Convex answers besides the entitlement; a test changes it mid-run. */
-let state: { title: string; project: Record<string, unknown>; claimed: boolean };
+let state: { title: string; project: Record<string, unknown>; claimed: boolean; files: unknown[] };
 
 const mutationArgs = (name: string) =>
   mocks.mutation.mock.calls.filter(([ref]) => getFunctionName(ref) === name).map(([, args]) => args);
@@ -61,14 +61,16 @@ beforeEach(() => {
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "ik");
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  state = { title: "Existing chat", project: { ownerId: "user_1" }, claimed: true };
+  state = { title: "Existing chat", project: { ownerId: "user_1" }, claimed: true,
+    // An app of its own, so nothing is read before the first turn.
+    files: [{ _id: "f1", name: "index.ts", type: "file" }] };
   mocks.query.mockImplementation(async (ref) => ({
     "system:getConversationById": { title: state.title },
     "system:getProjectById": state.project,
     "promoClaims:hasClaimForProjectOwner": state.claimed,
     "system:getRecentMessages": [],
     "system:getProjectMcpConnections": [],
-    "system:getProjectFiles": [],
+    "system:getProjectFiles": state.files,
     "system:getProjectSkills": [],
   } as Record<string, unknown>)[getFunctionName(ref)]);
   mocks.mutation.mockResolvedValue(null);
@@ -166,6 +168,59 @@ describe("what a call costs if the user stops it", () => {
     const cached = started().map(({ call }) => call!.cacheReadTokens);
     expect(cached.length).toBeGreaterThan(1);
     for (const tokens of cached) expect(tokens).toBeGreaterThan(1_000);
+  });
+});
+
+describe("the reading before a first build", () => {
+  const READING = withUsage(text(JSON.stringify({ wants: ["a page per hive"], kit: "big-buttons" })));
+  const build = () => {
+    state.files = [];
+    return drive({ modelId: "big" }, TURNS, "something for my bees", {}, { reading: READING });
+  };
+  const charged = () => mutationArgs("credits:recordRunUsage").at(-1);
+  /** Ends the run's right to go on while the reading is being answered: its usage is in, nothing after it has run. */
+  const duringReading = (change: () => void) => mocks.mutation.mockImplementation(async (ref) => {
+    if (getFunctionName(ref) === "credits:recordRunUsage") change();
+    return null;
+  });
+
+  it("is priced for a Stop like any other call, and comes first in the run's total", async () => {
+    const outcome = await build();
+    expect(outcome.readings).toHaveLength(1);
+    const calls = mocks.reply.mock.calls.map(([{ call }]) => call);
+    expect(calls.map(({ before }) => before.costUsd)).toEqual([0, expect.closeTo(0.02, 10), expect.closeTo(0.04, 10)]);
+    expect(calls[0]).toMatchObject({ source: "platform", inputTokens: expect.any(Number) });
+  });
+
+  it("ends the run at a hold that comes during it, with its own usage and no other call", async () => {
+    duringReading(() => mocks.entitlement.mockReturnValue(HOLD));
+    const outcome = await build();
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false }, inferenceBodies: [] });
+    expect(outcome.readings).toHaveLength(1);
+    expect(charged()).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+    expect(reply()).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error", ending: "account" });
+  });
+
+  it("ends the run at a Stop during it, and leaves the stopped reply alone", async () => {
+    duringReading(() => mocks.reply.mockReturnValue({ status: "cancelled" }));
+    const outcome = await build();
+    expect(outcome).toMatchObject({ finalType: "function-resolved", data: { success: false }, inferenceBodies: [] });
+    expect(charged()).toMatchObject({ inputTokens: 1_000, outputTokens: 1_000 });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
+  });
+
+  it("is not made for a run that is refused before it, and neither is any other call", async () => {
+    mocks.entitlement.mockReturnValueOnce(view("pro")).mockReturnValue(HOLD);
+    const outcome = await build();
+    expect(outcome).toMatchObject({ data: { success: false }, readings: [], inferenceBodies: [] });
+    expect(charged()?.costUsd ?? 0).toBe(0);
+    expect(reply()).toMatchObject({ content: refusedRunReply(PLATFORM_UNAVAILABLE_MESSAGE), outcome: "error", ending: "account" });
+  });
+
+  it("leaves the run to Inngest's retry when access can't be read", async () => {
+    mocks.entitlement.mockReturnValueOnce(view("pro")).mockImplementation(() => { throw new Error("Policy unavailable"); });
+    expect(await build()).toMatchObject({ finalType: "function-rejected", retriable: true, readings: [], inferenceBodies: [] });
+    expect(mutationArgs("system:updateMessageContent")).toEqual([]);
   });
 });
 

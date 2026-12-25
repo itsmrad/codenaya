@@ -693,7 +693,7 @@ describe("processMessage swarm mode", () => {
     it("stops instead of building solo when the forced turn is refused", async () => {
       const allowed = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
       // Run start and the two foundation turns, then a hold.
-      for (let i = 0; i < 3; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
+      for (let i = 0; i < 4; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
       mocks.entitlement.mockReturnValue({ ...allowed, platformAllowed: false, reason: "on_hold" });
       const outcome = await swarm([{ data: FOUNDATION }, { data: PAGE }, { data: PAGE }], []);
 
@@ -740,7 +740,7 @@ describe("processMessage swarm mode", () => {
 
     it("fails for a retry instead of building solo when the forced turn's access can't be read", async () => {
       const allowed = { plan: "pro", platformAllowed: true, reason: null, creditsLeft: 20, dayLeft: null };
-      for (let i = 0; i < 3; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
+      for (let i = 0; i < 4; i += 1) mocks.entitlement.mockReturnValueOnce(allowed);
       mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
       const outcome = await swarm([{ data: FOUNDATION }, { data: PAGE }, { data: PAGE }], []);
 
