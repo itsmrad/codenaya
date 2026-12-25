@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         version: [old, new]
     steps:
@@ -44,7 +45,14 @@ jobs:
       - name: Build the signed-in screens in the browser harness
         run: |
           tools/perf/harness.sh ${{ matrix.version }}
-          cd ${{ matrix.version }} && npx next build browser-harness
+          cd ${{ matrix.version }}
+          # The build fetches a font, and that answer is not always usable.
+          for i in 1 2 3 4; do
+            rm -rf browser-harness/.next
+            npx next build browser-harness && exit 0
+            sleep 20
+          done
+          exit 1
         env:
           NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
