@@ -769,7 +769,7 @@ describe("weekly showcase", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ showcaseProjectId: id, kind: "upvote", userId: "user_bob", createdAt: now });
     expect(await t.query(api.showcase.getTopCreators, { now })).toEqual([
-      { name: "Alice", avatarUrl: null, score: 1 },
+      { name: "Alice", avatarUrl: null, score: 1, handle: null },
     ]);
   });
 

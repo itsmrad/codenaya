@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import { verifyAuth } from "./auth";
+import { profileOf, profileWithHandle } from "./creatorProfiles";
 import { appError } from "./errors";
 import { getOwnedProject } from "./projects";
 import { remixProject } from "./projectCopy";
@@ -12,6 +13,7 @@ import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { recordProjectEvent } from "./activationEvents";
 import schema from "./schema";
 import { findingLocations, projectTextFiles, publicEnvVars } from "./secretScan";
+import { normalizeHandle } from "../src/features/showcase/handle";
 import { scanProject } from "../src/features/security/scan-project";
 
 // ─── Queries ───
@@ -70,7 +72,7 @@ const matchesTags = (item: Doc<"showcaseProjects">, tags: ShowcaseTags) =>
  * project and owner ids stay private: API routes act on a project id, so a
  * public one would hand every visitor a target (#208). The preview's storage
  * id stays private too: it is a handle on the blob, the URL is all a viewer
- * needs (#211).
+ * needs (#211). `ownerHandle` is null unless the owner chose one.
  */
 const toPublicEntry = async (
   ctx: QueryCtx,
@@ -80,7 +82,8 @@ const toPublicEntry = async (
   const previewUrl = previewImageId
     ? await ctx.storage.getUrl(previewImageId)
     : null;
-  return { ...entry, previewUrl };
+  const ownerHandle = (await profileOf(ctx, ownerId))?.handle ?? null;
+  return { ...entry, previewUrl, ownerHandle };
 };
 
 /** A project's showcase entry with this status, if it has one. */
@@ -131,6 +134,7 @@ const publicEntryValidator = schema.tables.showcaseProjects.validator
     _id: v.id("showcaseProjects"),
     _creationTime: v.number(),
     previewUrl: v.union(v.string(), v.null()),
+    ownerHandle: v.union(v.string(), v.null()),
   });
 
 /** Shared bounded weekly scores; no counter writes or extra reads on the vote path. */
@@ -159,7 +163,9 @@ const weeklyRanking = async (ctx: QueryCtx, now: number) => {
 
 export const getTopCreators = query({
   args: { now: v.number(), limit: v.optional(v.number()) },
-  returns: v.array(v.object({ name: v.string(), avatarUrl: v.union(v.string(), v.null()), score: v.number() })),
+  returns: v.array(v.object({
+    name: v.string(), avatarUrl: v.union(v.string(), v.null()), score: v.number(), handle: v.union(v.string(), v.null()),
+  })),
   handler: async (ctx, args) => {
     const ranked = await weeklyRanking(ctx, args.now);
     const creators = new Map<string, { name: string; avatarUrl: string | null; score: number }>();
@@ -169,7 +175,10 @@ export const getTopCreators = query({
       else creators.set(item.ownerId, { name: item.ownerName, avatarUrl: item.ownerAvatarUrl ?? null, score });
     }
     const limit = Number.isFinite(args.limit ?? 5) ? Math.min(5, Math.max(1, Math.floor(args.limit ?? 5))) : 5;
-    return [...creators.values()].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+    const top = [...creators].sort(([, a], [, b]) => b.score - a.score || a.name.localeCompare(b.name)).slice(0, limit);
+    return await Promise.all(top.map(async ([ownerId, creator]) => ({
+      ...creator, handle: (await profileOf(ctx, ownerId))?.handle ?? null,
+    })));
   },
 });
 
@@ -246,6 +255,68 @@ export const getById = query({
     }
 
     return await toPublicEntry(ctx, item);
+  },
+});
+
+/** Most entries on a profile page: the newest ones. */
+const PROFILE_MAX = 60;
+
+/**
+ * A creator's public profile, or null for an unknown handle and for someone
+ * with nothing published. The name and picture are those of their newest
+ * entry, so the page never shows one that isn't public already.
+ */
+export const getProfile = query({
+  args: { handle: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      handle: v.string(),
+      name: v.string(),
+      avatarUrl: v.union(v.string(), v.null()),
+      entries: v.array(publicEntryValidator),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const profile = await profileWithHandle(ctx, normalizeHandle(args.handle));
+    if (!profile) return null;
+    // shortcut: no paging; add it when somebody publishes more than PROFILE_MAX.
+    const entries = await ctx.db
+      .query("showcaseProjects")
+      .withIndex("by_ownerId_and_status_and_publishedAt", (q) =>
+        q.eq("ownerId", profile.userId).eq("status", "published"))
+      .order("desc")
+      .take(PROFILE_MAX);
+    if (entries.length === 0) return null;
+    const [{ ownerName, ownerAvatarUrl }] = entries;
+    return {
+      handle: profile.handle,
+      // A Clerk nickname can be an email address.
+      name: ownerName.includes("@") ? profile.handle : ownerName,
+      avatarUrl: ownerAvatarUrl ?? null,
+      entries: await Promise.all(entries.map((entry) => toPublicEntry(ctx, entry))),
+    };
+  },
+});
+
+/** Entries listed in the sitemap: the newest ones. */
+const SITEMAP_MAX = 500;
+
+/** What /sitemap.xml links to: published entries, and the profiles of their owners. */
+export const getSitemap = query({
+  args: {},
+  returns: v.object({
+    entries: v.array(v.object({ id: v.id("showcaseProjects"), publishedAt: v.number() })),
+    handles: v.array(v.string()),
+  }),
+  handler: async (ctx) => {
+    const entries = await publishedInOrder(ctx, "newest").take(SITEMAP_MAX);
+    const owners = [...new Set(entries.map(({ ownerId }) => ownerId))];
+    const profiles = await Promise.all(owners.map((ownerId) => profileOf(ctx, ownerId)));
+    return {
+      entries: entries.map(({ _id, publishedAt }) => ({ id: _id, publishedAt })),
+      handles: profiles.flatMap((profile) => (profile ? [profile.handle] : [])),
+    };
   },
 });
 
