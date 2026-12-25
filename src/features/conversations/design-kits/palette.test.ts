@@ -6,6 +6,7 @@ import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
 import { coloursInWords, wantsSoft } from "./colour-words";
 import { DESIGN_KITS, designKitNote, designKitSection, kitTheme, kitTokens, openingPalette, type DesignKitName } from "./index";
 import { FIELD_TEXT, paletteFrom, toOklch } from "./palette";
+import { STYLE_WORLDS } from "./style";
 
 const hsl = (hue: number, saturation: number, lightness: number) => {
   const part = (n: number) => {
@@ -63,6 +64,14 @@ describe("paletteFrom", () => {
     expect(paletteFrom(PLAIN.cream, "normal", PLAIN.maroon).light[4]).toBe(PLAIN.maroon);
     const black = paletteFrom(PLAIN.ink, "normal", PLAIN.gold);
     expect([black.first, black.dark![4]]).toEqual(["dark", PLAIN.gold]);
+  });
+
+  it("makes no muddy field in any style: no mid grey, and deep browns end in a clean light tone", () => {
+    const muddy = STYLE_WORLDS.flatMap(({ name, colours: { main, strength, second } }) => paletteFrom(main, strength, second).fields
+      .filter((hex) => { const [l, c] = toOklch(hex); return c < 0.1 && l < 0.78; }).map((hex) => `${name} ${hex}`));
+    expect(muddy).toEqual([]);
+    // Black beside a colour is for text and lines; the colour keeps its place among the fields.
+    expect(paletteFrom("#FF9731", "normal", PLAIN.ink).fields[1]).toBe("#FF9731");
   });
 
   it("brings no purple to people who named none", () => {

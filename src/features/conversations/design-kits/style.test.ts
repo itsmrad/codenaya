@@ -210,6 +210,8 @@ describe("a kit in somebody's style", () => {
     expect(codeInStyle('<rect y="4" rx="26" className="fill-field-2" />', { ...style, corners: "sharp" })).toBe('<rect y="4" className="fill-field-2" />');
     expect(codeInStyle('<rect y="4" rx="26" className="fill-field-2" />', { ...style, corners: "round" })).toContain('rx="26"');
     expect(codeInStyle('<h1 className="text-6xl font-extrabold">', { ...style, fonts: "gloock" })).toContain("text-6xl font-normal");
+    expect(codeInStyle('<span className="font-display text-2xl font-semibold">', { ...style, fonts: "league-gothic" })).toContain("text-2xl font-normal");
+    for (const [fonts, stops] of [["league-gothic", true], ["fredoka", false]] as const) expect(designKitSection({ ...style, fonts }, "a").includes("font-synthesis: none")).toBe(stops);
     for (const name of names) for (const world of STYLE_WORLDS.filter((_, index) => index % 20 === 0)) {
       const [own, code] = [DESIGN_KITS[name].code, codeInStyle(DESIGN_KITS[name].code, world)].map((text) => text.replace(/ rx="\d\d"/g, "").replace(/"[^"\n]*"/g, "").replace(/font-\w+/g, ""));
       expect(code).toBe(own);

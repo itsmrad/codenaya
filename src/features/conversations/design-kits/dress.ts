@@ -2,10 +2,10 @@ import { FONT_PAIRS, type FontPairName, type Style } from "./style";
 
 /** Each kind of part: what the agent reads about it. The code below is changed to match. */
 const SAYS = {
-  corners: { sharp: "square corners, circles stay round", soft: "corners of 10-12px", round: "28px on boxes, full on buttons" },
-  lines: { none: "no lines, space separates", thin: "1px lines in border-border", thick: "3px lines in border-foreground" },
-  depth: { flat: "no shadows", lifted: "soft shadows", hard: "boxes with a hard 6px shadow" },
-  space: { airy: "a third more space between sections", normal: "", dense: "a third less space, controls stay 44px" },
+  corners: { sharp: "square corners, circles stay round", soft: "10-12px corners", round: "28px boxes, full buttons" },
+  lines: { none: "no lines", thin: "1px border-border lines", thick: "3px border-foreground lines" },
+  depth: { flat: "no shadows", lifted: "soft shadows", hard: "hard 6px box shadows" },
+  space: { airy: "a third more space", normal: "", dense: "a third less space, controls 44px" },
 } satisfies { [Part in "corners" | "lines" | "depth" | "space"]: Record<Style[Part], string> };
 
 const RADIUS = { sharp: "0rem", soft: "0.625rem", round: "1.5rem" };
@@ -41,13 +41,14 @@ const inClasses = (classes: string, { corners, lines, depth }: Style): string =>
   return result === classes ? result : result.trim();
 };
 
+/** The browser would smear such a heading face into a bold one. */
+const oneWeight = (fonts: FontPairName) => Math.max(...FONT_PAIRS[fonts].heading[1]) <= 400;
+
 /** The kit's code in this style. Only strings change, so it stays the code that was checked. */
 export const codeInStyle = (code: string, style: Style) => {
   const shaped = code.replace(/"[^"\n]*"/g, (classes) => `"${inClasses(classes.slice(1, -1), style)}"`)
     .replace(/(<rect[^>]*?) rx="\d\d"/g, style.corners === "sharp" ? "$1" : "$&");
-  // A face with one weight is not made bold by the browser.
-  const [, weights] = FONT_PAIRS[style.fonts].heading;
-  return Math.max(...weights) > 400 ? shaped : shaped.replace(/(<h[1-4][^>]*?|text-\[clamp[^"]*? )(?<![\w-])font-(?:medium|semibold|bold|extrabold|black)(?![\w-])/g, "$1font-normal");
+  return !oneWeight(style.fonts) ? shaped : shaped.replace(/(<h[1-4][^>]*?|(?:text-\[clamp|font-display)[^"]*? )(?<![\w-])font-(?:medium|semibold|bold|extrabold|black)(?![\w-])/g, "$1font-normal");
 };
 
 /** The style brings its own faces: a line, not a serif line. */
@@ -65,9 +66,9 @@ export const radiusOf = ({ corners }: Style) => RADIUS[corners];
 /** What goes into the theme file beside the tokens. */
 export const cssOf = ({ texture, fonts }: Style) =>
   // Big names in a list or a link are headings to the eye, whatever their tag.
-  `h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; } (no bg-background on wrappers)` : ""}${WIDE.includes(fonts) ? "\nA wide face: headings a third smaller than here." : ""}`;
+  `${oneWeight(fonts) ? "* { font-synthesis: none; }\n" : ""}h1, h2, h3, [class*="[clamp"] { font-family: var(--font-display); overflow-wrap: break-word; }${TILES[texture] ? `\nbody { background-image: ${TILES[texture]}; } (no bg-background wrappers)` : ""}${WIDE.includes(fonts) ? "\nWide face: headings a third smaller." : ""}`;
 
 /** The parts in words, and the one idea as data. */
 export const styleLines = (style: Style) =>
-  `Shape, over all else: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
-Signature, large on top: "${style.signature}".`;
+  `Shape, above all: ${[SAYS.corners[style.corners], SAYS.lines[style.lines], SAYS.depth[style.depth], SAYS.space[style.space]].filter(Boolean).join("; ")}.
+One signature, whole, large on top: "${style.signature}".`;
