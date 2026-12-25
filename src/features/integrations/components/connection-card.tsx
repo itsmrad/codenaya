@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import { Trash2Icon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
 import { convexErrorMessage } from "@/lib/convex-error";
 import {
   AlertDialog,
@@ -26,6 +25,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
 import { ConnectApiKeyForm } from "./connect-api-key-form";
 import { getProvider } from "../catalog";
 import { useConnectionProjects, useDeleteUserConnection } from "../hooks/use-integrations";
@@ -51,35 +51,13 @@ export interface ConnectionSummary {
   updatedAt: number;
 }
 
-/**
- * Status presentation. Every entry carries its own text so the pill never
- * relies on colour alone to convey state.
- */
-const STATUS_STYLES: Record<
-  ConnectionSummary["status"],
-  { label: string; className: string }
-> = {
-  active: {
-    label: "Active",
-    className:
-      "bg-success-surface text-success border-success/30",
-  },
-  needs_reauth: {
-    label: "Needs reauth",
-    className:
-      "bg-warning-surface text-warning border-warning/30",
-  },
-  revoked: {
-    label: "Revoked",
-    className:
-      "bg-destructive-surface text-destructive border-destructive/30",
-  },
-  error: {
-    label: "Error",
-    className:
-      "bg-destructive-surface text-destructive border-destructive/30",
-  },
-};
+/** Every status has its own text, so none relies on colour alone. */
+const STATUS_LABELS = {
+  active: { state: "done", label: "Active" },
+  needs_reauth: { state: "waiting", label: "Needs reauth" },
+  revoked: { state: "failed", label: "Revoked" },
+  error: { state: "failed", label: "Error" },
+} as const satisfies Record<ConnectionSummary["status"], { state: "done" | "waiting" | "failed"; label: string }>;
 
 interface ConnectionCardProps {
   connection: ConnectionSummary;
@@ -95,7 +73,7 @@ export const ConnectionCard = ({ connection }: ConnectionCardProps) => {
 
   const provider = getProvider(connection.providerId);
   const providerName = provider?.displayName ?? connection.providerId;
-  const status = STATUS_STYLES[connection.status];
+  const status = STATUS_LABELS[connection.status];
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -120,67 +98,60 @@ export const ConnectionCard = ({ connection }: ConnectionCardProps) => {
   };
 
   const statusPill = (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium",
-        status.className
-      )}
-    >
-      {status.label}
+    <span>
+      <SettingsStatus state={status.state}>{status.label}</SettingsStatus>
     </span>
   );
 
   return (
-    <div className="flex items-start gap-3 p-3 rounded-lg border border-border/60 bg-card">
-      <div className="flex-1 min-w-0 space-y-1.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-medium text-foreground truncate">
-            {connection.label}
+    <div>
+      <SettingsRow
+        label={(
+          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="max-w-full truncate">
+              {connection.label}
+            </span>
+            {connection.statusMessage ? (
+              <Tooltip>
+                <TooltipTrigger asChild>{statusPill}</TooltipTrigger>
+                <TooltipContent>{connection.statusMessage}</TooltipContent>
+              </Tooltip>
+            ) : (
+              statusPill
+            )}
           </span>
-          {connection.statusMessage ? (
-            <Tooltip>
-              <TooltipTrigger asChild>{statusPill}</TooltipTrigger>
-              <TooltipContent>{connection.statusMessage}</TooltipContent>
-            </Tooltip>
-          ) : (
-            statusPill
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-          <span>{providerName}</span>
-          <span aria-hidden="true" className="text-muted-foreground/40">
-            ·
-          </span>
-          <span className="font-mono">{connection.maskedPreview}</span>
-          <span aria-hidden="true" className="text-muted-foreground/40">
-            ·
-          </span>
-          <span>
-            {connection.authMode === "none" ? "No sign-in" : connection.authMode === "oauth" ? "OAuth" : "API key"}
-          </span>
-          <span aria-hidden="true" className="text-muted-foreground/40">
-            ·
-          </span>
-          <span>
-            Added{" "}
-            {formatDistanceToNow(connection.createdAt, { addSuffix: true })}
-          </span>
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          {connection.lastUsedAt === undefined ? "Not used yet" : `Last used ${formatDistanceToNow(connection.lastUsedAt, { addSuffix: true })}`}
-        </p>
-        <div className="text-[11px] text-muted-foreground space-y-1">
-          <p>Projects{projects?.length === 0 ? ": None. Link from a project's Integrations dialog." : ":"}</p>
-          {projects?.map((project) => (
-            <p key={project.projectId} className="break-words">
-              <Link className="underline" href={`/projects/${project.projectId}`}>{project.name}</Link>
-              {" — "}{project.readOnly ? "Read-only" : "Read-write"}{!project.enabled && " (disabled)"}
-              {Object.entries(project.providerScope).map(([key, value]) => ` · ${key}: ${Array.isArray(value) ? value.join(", ") : value}`).join("")}
-              {project.allowedTools && ` · Tools: ${project.allowedTools.join(", ")}`}
+        )}
+        help={(
+          <div className="space-y-1">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>{providerName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono">{connection.maskedPreview}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {connection.authMode === "none" ? "No sign-in" : connection.authMode === "oauth" ? "OAuth" : "API key"}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Added{" "}
+                {formatDistanceToNow(connection.createdAt, { addSuffix: true })}
+              </span>
             </p>
-          ))}
-        </div>
+            <p>
+              {connection.lastUsedAt === undefined ? "Not used yet" : `Last used ${formatDistanceToNow(connection.lastUsedAt, { addSuffix: true })}`}
+            </p>
+            <p>Projects{projects?.length === 0 ? ": None. Link from a project's Integrations dialog." : ":"}</p>
+            {projects?.map((project) => (
+              <p key={project.projectId} className="break-words">
+                <Link className="underline" href={`/projects/${project.projectId}`}>{project.name}</Link>
+                {" — "}{project.readOnly ? "Read-only" : "Read-write"}{!project.enabled && " (disabled)"}
+                {Object.entries(project.providerScope).map(([key, value]) => ` · ${key}: ${Array.isArray(value) ? value.join(", ") : value}`).join("")}
+                {project.allowedTools && ` · Tools: ${project.allowedTools.join(", ")}`}
+              </p>
+            ))}
+          </div>
+        )}
+      >
         {connection.authMode !== "none" && connection.status !== "active" && (
           <Button
             size="sm"
@@ -191,7 +162,16 @@ export const ConnectionCard = ({ connection }: ConnectionCardProps) => {
             Reconnect
           </Button>
         )}
-      </div>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={`Remove ${connection.label} connection`}
+          onClick={() => setConfirmOpen(true)}
+          className="text-muted-foreground hover:text-destructive"
+        >
+          <Trash2Icon aria-hidden="true" />
+        </Button>
+      </SettingsRow>
 
       <Dialog open={reconnectOpen} onOpenChange={setReconnectOpen}>
         <DialogContent>
@@ -202,15 +182,6 @@ export const ConnectionCard = ({ connection }: ConnectionCardProps) => {
           <ConnectApiKeyForm providerId={connection.providerId} connection={connection} onConnected={() => setReconnectOpen(false)} />
         </DialogContent>
       </Dialog>
-
-      <button
-        type="button"
-        aria-label={`Remove ${connection.label} connection`}
-        onClick={() => setConfirmOpen(true)}
-        className="shrink-0 flex items-center justify-center size-7 rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <Trash2Icon aria-hidden="true" className="size-3.5" />
-      </button>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

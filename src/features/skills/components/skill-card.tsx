@@ -1,11 +1,4 @@
-import { Badge } from "@/components/ui/badge";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
+import { SettingsListItem, SettingsRow } from "@/features/settings/components/settings-section";
 
 import type { SkillSource } from "../types";
 
@@ -33,15 +26,22 @@ export const SkillCard = ({
   meta,
   actions,
 }: SkillCardProps) => (
-  <Item role="listitem" aria-label={name} variant="outline" size="sm">
-    <ItemContent className="min-w-56">
-      <ItemTitle className="w-full min-w-0">
-        <span className="truncate font-mono">{name}</span>
-        <Badge variant="secondary">{SOURCE_LABELS[source]}</Badge>
-      </ItemTitle>
-      <ItemDescription>{description}</ItemDescription>
-      {meta && <p className="text-xs text-muted-foreground">{meta}</p>}
-    </ItemContent>
-    <ItemActions>{actions}</ItemActions>
-  </Item>
+  <SettingsListItem label={name}>
+    <SettingsRow
+      label={(
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="max-w-full truncate font-mono">{name}</span>
+          <span className="text-sm font-normal text-muted-foreground">{SOURCE_LABELS[source]}</span>
+        </span>
+      )}
+      help={(
+        <div className="space-y-1">
+          <p className="line-clamp-2">{description}</p>
+          {meta && <p>{meta}</p>}
+        </div>
+      )}
+    >
+      {actions}
+    </SettingsRow>
+  </SettingsListItem>
 );

@@ -10,7 +10,6 @@ import {
   PencilIcon,
   PlusIcon,
   SearchIcon,
-  ScrollTextIcon,
   Trash2Icon,
 } from "lucide-react";
 
@@ -27,28 +26,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { ItemGroup } from "@/components/ui/item";
-import { Spinner } from "@/components/ui/spinner";
+import { SettingsLoading, SettingsRow, SettingsRows, SettingsSection } from "@/features/settings/components/settings-section";
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import { BUILTIN_SKILL_ATTRIBUTIONS, BUILTIN_SKILLS } from "../builtin";
@@ -117,54 +99,51 @@ export const SkillsGallery = () => {
 
   const builtins = BUILTIN_SKILLS.filter((skill) => matches(skill, search));
 
+  const libraryActions = (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        title="Import from GitHub or skills.sh"
+        onClick={() => setImportOpen(true)}
+      >
+        <DownloadIcon aria-hidden="true" />
+        Import
+      </Button>
+      <Button size="sm" onClick={openCreate}>
+        <PlusIcon aria-hidden="true" />
+        New skill
+      </Button>
+    </>
+  );
+
   const renderLibrary = () => {
-    if (library === undefined) {
-      return (
-        <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-          <Spinner className="size-4" />
-          Loading skills...
-        </div>
-      );
-    }
+    if (library === undefined) return <SettingsLoading>Loading skills...</SettingsLoading>;
 
     if (library.length === 0) {
       return (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ScrollTextIcon />
-            </EmptyMedia>
-            <EmptyTitle>No skills in your library yet</EmptyTitle>
-            <EmptyDescription>
-              Write a skill once and enable it in any project: conventions,
-              recipes or checklists the agent should follow.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
-              <DownloadIcon aria-hidden="true" />
-              Import
-            </Button>
-            <Button size="sm" onClick={openCreate}>
-              <PlusIcon aria-hidden="true" />
-              New skill
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <SettingsRows>
+          <SettingsRow
+            label="No skills in your library yet"
+            help="Write a skill once and enable it in any project: conventions, recipes or checklists the agent should follow."
+          >
+            {libraryActions}
+          </SettingsRow>
+        </SettingsRows>
       );
     }
 
     const shown = library.filter((skill) => matches(skill, search));
     if (shown.length === 0) {
       return (
-        <p className="py-4 text-center text-sm text-muted-foreground">
+        <p className="py-4 text-[15px] text-muted-foreground">
           No skills match &ldquo;{search.trim()}&rdquo;.
         </p>
       );
     }
 
     return (
-      <ItemGroup aria-label="Library skills" className="gap-2">
+      <SettingsRows label="Library skills">
         {shown.map((skill) => (
           <SkillCard
             key={skill._id}
@@ -198,7 +177,7 @@ export const SkillsGallery = () => {
             }
           />
         ))}
-      </ItemGroup>
+      </SettingsRows>
     );
   };
 
@@ -228,114 +207,84 @@ export const SkillsGallery = () => {
         />
       </InputGroup>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>Built-in</h2>
-          </CardTitle>
-          <CardDescription>
-            Read-only skills that ship with Codenaya. Duplicate one to change
-            it.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {builtins.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">
-              No built-in skills match &ldquo;{search.trim()}&rdquo;.
-            </p>
-          ) : (
-            <ItemGroup aria-label="Built-in skills" className="gap-2">
-              {builtins.map((skill) => {
-                const attribution = BUILTIN_SKILL_ATTRIBUTIONS[skill.name];
-                return (
-                  <SkillCard
-                    key={skill.name}
-                    name={skill.name}
-                    description={skill.description}
-                    source="builtin"
-                    meta={
-                      attribution && (
-                        <>
-                          Adapted from{" "}
-                          <a
-                            href={attribution.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="underline underline-offset-2 hover:text-foreground"
-                          >
-                            {attribution.label}
-                          </a>{" "}
-                          · {attribution.license} license
-                        </>
-                      )
-                    }
-                    actions={
+      <SettingsSection
+        title="Built-in"
+        description="Read-only skills that ship with Codenaya. Duplicate one to change it."
+      >
+        {builtins.length === 0 ? (
+          <p className="py-4 text-[15px] text-muted-foreground">
+            No built-in skills match &ldquo;{search.trim()}&rdquo;.
+          </p>
+        ) : (
+          <SettingsRows label="Built-in skills">
+            {builtins.map((skill) => {
+              const attribution = BUILTIN_SKILL_ATTRIBUTIONS[skill.name];
+              return (
+                <SkillCard
+                  key={skill.name}
+                  name={skill.name}
+                  description={skill.description}
+                  source="builtin"
+                  meta={
+                    attribution && (
                       <>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          aria-label={`View ${skill.name}`}
-                          onClick={() =>
-                            setEditorTarget({ kind: "builtin", name: skill.name })
-                          }
+                        Adapted from{" "}
+                        <a
+                          href={attribution.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline underline-offset-2 hover:text-foreground"
                         >
-                          <EyeIcon aria-hidden="true" />
-                          View
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Duplicate ${skill.name}`}
-                          onClick={() =>
-                            setEditorTarget({
-                              kind: "create",
-                              scope: "library",
-                              initial: { ...skill, name: `${skill.name}-copy` },
-                            })
-                          }
-                        >
-                          <CopyIcon aria-hidden="true" />
-                          Duplicate
-                        </Button>
+                          {attribution.label}
+                        </a>{" "}
+                        · {attribution.license} license
                       </>
-                    }
-                  />
-                );
-              })}
-            </ItemGroup>
-          )}
-        </CardContent>
-      </Card>
+                    )
+                  }
+                  actions={
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`View ${skill.name}`}
+                        onClick={() =>
+                          setEditorTarget({ kind: "builtin", name: skill.name })
+                        }
+                      >
+                        <EyeIcon aria-hidden="true" />
+                        View
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Duplicate ${skill.name}`}
+                        onClick={() =>
+                          setEditorTarget({
+                            kind: "create",
+                            scope: "library",
+                            initial: { ...skill, name: `${skill.name}-copy` },
+                          })
+                        }
+                      >
+                        <CopyIcon aria-hidden="true" />
+                        Duplicate
+                      </Button>
+                    </>
+                  }
+                />
+              );
+            })}
+          </SettingsRows>
+        )}
+      </SettingsSection>
 
-      <Card>
-        <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
-          <CardTitle>
-            <h2>My library</h2>
-          </CardTitle>
-          <CardDescription>
-            Skills you can enable in any of your projects.
-          </CardDescription>
-          {/* Below the description on phones so it keeps its width. */}
-          {library && library.length > 0 && (
-            <CardAction className="flex gap-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:justify-self-start">
-              <Button
-                size="sm"
-                variant="outline"
-                title="Import from GitHub or skills.sh"
-                onClick={() => setImportOpen(true)}
-              >
-                <DownloadIcon aria-hidden="true" />
-                Import
-              </Button>
-              <Button size="sm" onClick={openCreate}>
-                <PlusIcon aria-hidden="true" />
-                New skill
-              </Button>
-            </CardAction>
-          )}
-        </CardHeader>
-        <CardContent>{renderLibrary()}</CardContent>
-      </Card>
+      <SettingsSection
+        title="My library"
+        description="Skills you can enable in any of your projects."
+        actions={library && library.length > 0 && libraryActions}
+      >
+        {renderLibrary()}
+      </SettingsSection>
 
       <SkillEditorDialog target={editorTarget} onTargetChange={setEditorTarget} />
       <ImportSkillDialog open={importOpen} onOpenChange={setImportOpen} />

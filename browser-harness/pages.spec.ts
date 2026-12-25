@@ -5,7 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { ALICE, type App, expect, KEY, test } from "./harness";
 
-const SEALED = { kekProvider: "local", kekKeyId: "k", wrappedDek: "w", ciphertext: "c", iv: "i", authTag: "a" };
+const SEALED = { kekProvider: "local" as const, kekKeyId: "k", wrappedDek: "w", ciphertext: "c", iv: "i", authTag: "a" };
 
 /** An app somebody else published. */
 const published = (app: App, title: string, more: object = {}) =>
@@ -298,6 +298,46 @@ test("environment variables", async ({ app }) => {
   await value.press("Enter");
   await expect(page.getByText('"NEXT_PUBLIC_NEW" is stored as a secret.')).toBeVisible();
   await app.look("env-vars-refused");
+});
+
+test("the settings for keys, skills and Slack", async ({ app }) => {
+  const { page, t, alice, projectId } = app;
+  await page.goto("/settings/ai-providers");
+  await expect(page.getByText("No API keys yet")).toBeVisible({ timeout: 30_000 });
+  await app.look("settings-keys-empty");
+  const addKey = (key: { provider: "openai" | "custom"; label: string; maskedPreview: string; baseUrl?: string }) =>
+    t.mutation(api.system.createAiProviderKey, { internalKey: KEY, userId: ALICE, secretRef: "n", ...key, ...SEALED });
+  await addKey({ provider: "openai", label: "Work key", maskedPreview: "••••1234" });
+  await addKey({ provider: "custom", label: "The key of the office's own model server", maskedPreview: "••••5678", baseUrl: "https://models.example.com/v1" });
+  await t.run(async (ctx) => {
+    const own = (await ctx.db.query("aiProviderKeys").collect()).find(({ provider }) => provider === "custom")!;
+    await ctx.db.patch(own._id, { status: "invalid" });
+  });
+  await app.refresh();
+  await expect(page.getByRole("list", { name: "API keys" }).getByRole("listitem")).toHaveCount(2);
+  await app.look("settings-keys");
+
+  await page.goto("/settings/skills");
+  await expect(page.getByText("No skills in your library yet")).toBeVisible({ timeout: 30_000 });
+  await app.look("settings-skills-empty");
+  await alice.mutation(api.skills.create, { name: "house-style", description: "How we write headings, buttons and prices.", body: "Do it." });
+  await app.refresh();
+  const library = page.getByRole("list", { name: "Library skills" });
+  await library.scrollIntoViewIfNeeded();
+  await expect(library.getByRole("listitem", { name: "house-style" })).toBeVisible();
+  await app.look("settings-skills");
+
+  await page.goto("/settings/integrations");
+  const create = page.getByRole("button", { name: "Create code" });
+  await expect(create).toBeVisible({ timeout: 30_000 });
+  await create.scrollIntoViewIfNeeded();
+  await app.look("settings-slack");
+  await t.run((ctx) => ctx.db.insert("chatAppLinks", {
+    userId: ALICE, teamId: "T1", teamName: "Bakery", slackUserId: "U1", slackUserName: "alice", projectId, dailyLimit: 10,
+  }));
+  await app.refresh();
+  await page.getByLabel("Requests per day").scrollIntoViewIfNeeded();
+  await app.look("settings-slack-connected");
 });
 
 test("two accounts of one service", async ({ app }) => {
