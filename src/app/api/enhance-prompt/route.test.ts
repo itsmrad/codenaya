@@ -113,6 +113,14 @@ describe("POST /api/enhance-prompt", () => {
     expect(mocks.generateObject).not.toHaveBeenCalled();
   });
 
+  it("says a prompt is too long in plain words", async () => {
+    const res = await post({ prompt: "x".repeat(4_001) });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/too long to enhance.*4,000 characters/);
+    expect(mocks.generateObject).not.toHaveBeenCalled();
+  });
+
   it("returns 422 and never calls the model for credential-looking input", async () => {
     const res = await post({
       prompt: "todo app with key ghp_abcdefghijklmnopqrstuvwxyz123456",

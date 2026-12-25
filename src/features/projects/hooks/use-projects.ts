@@ -91,6 +91,14 @@ export const useSetAskBefore = () => {
   });
 };
 
+/** Whether runs prove their points; shown right away. */
+export const useSetProof = () => {
+  return useMutation(api.projects.setProof).withOptimisticUpdate((localStore, { id, proof }) => {
+    const project = localStore.getQuery(api.projects.getById, { id });
+    if (project) localStore.setQuery(api.projects.getById, { id }, { ...project, proof: proof || undefined });
+  });
+};
+
 /** How hard the agent thinks; shown right away. */
 export const useSetThinkingEffort = () => {
   return useMutation(api.projects.setThinkingEffort).withOptimisticUpdate((localStore, { id, effort }) => {

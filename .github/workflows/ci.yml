@@ -15,6 +15,8 @@ concurrency:
 # The signed-in Playwright specs (`npm run test:e2e`) are intentionally not run
 # here: they need a live Convex deployment, the Clerk test-user pool and other
 # real secrets. Run them locally (see docs/DEVELOPMENT.md, "Running e2e tests").
+# The main journeys run without any of that: see browser-harness/README.md.
+# The specs that need no account run too: see playwright.public.config.ts.
 
 jobs:
   check:
@@ -136,3 +138,40 @@ jobs:
       - run: npm run typecheck && npm run lint && npm test
         if: steps.changes.outputs.mobile == 'true'
         working-directory: mobile
+
+  journeys:
+    name: Main user journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npx next build browser-harness
+        env:
+          # The same non-secret placeholders as above. Nothing is called.
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+
+      # A wide screen and a phone. All browsers run when the harness itself changes.
+      - run: npx playwright test -c browser-harness journeys/ --project=chromium-1440-light --project=chromium-390-dark
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: journeys
+          path: |
+            browser-harness/shots
+            browser-harness/results
+          retention-days: 7
