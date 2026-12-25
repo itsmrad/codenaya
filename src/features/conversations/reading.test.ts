@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DESIGN_KITS } from "./design-kits";
-import { READING_SYSTEM_PROMPT, parseReading, readingNote, readingSection } from "./reading";
+import { READING_SYSTEM_PROMPT, parseReading, readingSection } from "./reading";
 
 const ANSWER = {
   language: "German",
@@ -57,17 +57,26 @@ it("offers every kit by name", () => {
 
 describe("readingSection", () => {
   it("gives all wishes in order, the feeling and the colour, and the touches last", () => {
-    const section = readingSection(read());
+    const section = readingSection(read(), false);
     const places = ["calm and quick", "#F2C14E, soft", "1. a page per hive", "2. write down the honey", "- tiny text", "- a small bee"].map((words) => section.indexOf(words));
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(readingNote(read())).toContain("#F2C14E");
   });
 
   it("says nothing without a reading, and nothing of what was not named", () => {
-    expect(readingSection(null) + readingNote(null)).toBe("");
+    expect(readingSection(null, false)).toBe("");
     const bare = read({ colours: null, touches: [], avoid: [] });
-    expect(readingSection(bare)).not.toMatch(/colour:|Not for them|Small touches/);
-    expect(readingNote(bare)).toBe("");
+    expect(readingSection(bare, false)).not.toMatch(/colour:|Not for them|Small touches/);
+  });
+
+  it("leaves the colour to the tokens of a kit", () => {
+    expect(readingSection(read(), true)).not.toMatch(/#F2C14E|colour:/);
+  });
+
+  it("has the theme file's comment describe the app and never the person", () => {
+    const section = readingSection(read(), true);
+    expect(section).toContain("comment at the top of the theme file how the app should feel and what to leave out");
+    expect(section).toContain("describe the app");
+    expect(section).toContain("never the person, so no age, illness, exam, family or name");
   });
 });

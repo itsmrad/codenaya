@@ -414,7 +414,7 @@ export const ConnectionScopeForm = ({
 
         return (
           <FieldSet key={field} data-invalid={invalid} className="gap-2">
-            <FieldLegend variant="label" className="mb-0 text-xs">
+            <FieldLegend variant="label" className="mb-2 text-xs">
               {legend}
             </FieldLegend>
             <FieldDescription className="text-[11px] leading-relaxed">

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 
 import { Glyph } from "@/components/glyph/glyph";
 import type { GlyphName } from "@/components/glyph/glyphs";
@@ -66,6 +66,21 @@ export const SettingsRow = ({ label, htmlFor, help, children }: {
       {help && <div className="text-sm text-pretty text-muted-foreground">{help}</div>}
     </div>
     {children && <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>}
+  </div>
+);
+
+/** Short facts in one line with dots between them. A line that wraps never starts or ends with a dot. */
+export const SettingsFacts = ({ children }: { children: ReactNode }) => (
+  <div className="overflow-hidden">
+    <p className="-ml-4 flex flex-wrap gap-y-0.5">
+      {Children.toArray(children).map((fact, index) => (
+        <span key={index} className="relative min-w-0 pl-4">
+          {/* In the margin, so the one before a line's first fact is cut off. */}
+          <span aria-hidden="true" className="absolute left-1.5">·</span>
+          {fact}
+        </span>
+      ))}
+    </p>
   </div>
 );
 

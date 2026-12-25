@@ -66,7 +66,10 @@ describe("processMessage reads the person", () => {
     expect(JSON.stringify(readings[0])).toContain(REQUEST);
     const sent = coder(inferenceBodies);
     expect(kitOf(sent)).toBe("big-buttons");
-    for (const words of ["calm and quick", "1. a page per hive", "2. write down the honey", "a bee that sleeps in winter", "tiny text", "My colour is #F2C14E"]) expect(sent).toContain(words);
+    for (const words of ["calm and quick", "1. a page per hive", "2. write down the honey", "a bee that sleeps in winter", "tiny text"]) expect(sent).toContain(words);
+    // The colour is in the kit's tokens, and nowhere a second time in other words.
+    expect(sent).toContain("These are the colours I asked for, soft on the eyes");
+    expect(sent).not.toContain("Their colour:");
     // 2k tokens at $1.
     expect(calls("credits:recordRunUsage")[0].costUsd).toBeCloseTo(0.002);
   });
@@ -87,6 +90,13 @@ describe("processMessage reads the person", () => {
     expect(await kit(answer({ kit: null }))).toBeUndefined();
     project = { ownerId: "user_1", designKit: "arcade" };
     expect(await kit(answer())).toBe("arcade");
+  });
+
+  it("takes a colour of the reading over the words, also when it says that none is wished for, and names it itself without a kit", async () => {
+    const sent = async (reading?: ReturnType<typeof answer>) => coder((await drive(MODEL, BUILT, "a pink page for my clinic", {}, reading && { reading })).inferenceBodies);
+    expect(await sent()).toContain("These are the colours I asked for");
+    expect(await sent(answer({ colours: null }))).not.toContain("These are the colours I asked for");
+    expect(await sent(answer({ kit: null }))).toContain("Their colour: #F2C14E, soft");
   });
 
   it("leaves the look to a saved theme, but passes the wishes on", async () => {
@@ -117,7 +127,7 @@ describe("processMessage reads the person", () => {
       reading: answer(), invokeResults: [1, 2].map(() => ({ status: "done", summary: "Done", writtenPaths: [] })),
     });
     expect(invocations).toHaveLength(2);
-    for (const invocation of invocations) for (const words of ["calm and quick", "#F2C14E", "tiny text"]) expect(JSON.stringify(invocation)).toContain(words);
+    for (const invocation of invocations) for (const words of ["calm and quick", "The tokens below already hold the colours", "tiny text"]) expect(JSON.stringify(invocation)).toContain(words);
   });
 
   it("writes the points to prove from the wishes, so the request is read once", async () => {

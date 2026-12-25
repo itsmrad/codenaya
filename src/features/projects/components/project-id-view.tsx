@@ -81,6 +81,7 @@ import { useRunState } from "@/features/conversations/hooks/use-conversations";
 import { useQuietChat } from "@/features/conversations/hooks/use-quiet-chat";
 import { useBuildSignals } from "@/hooks/use-build-signals";
 import { useOpenedOnce } from "@/hooks/use-opened-once";
+import { useWantedOrIdle } from "@/hooks/use-wanted-or-idle";
 import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
 import { DeleteProjectDialog, ProjectActionsMenu } from "./project-actions";
@@ -97,9 +98,16 @@ import {
 import { activeViewFor, buildMayOpenPreview, visibleViews } from "../utils/workspace-mode";
 import { useWorkspaceMode } from "@/features/settings/hooks/use-workspace-mode";
 
+/** Shown when Code opens before the editor's code is here. */
+const EditorLoading = () => (
+  <div className="flex h-full items-center justify-center gap-2 text-[13.5px] text-muted-foreground">
+    <LoaderIcon aria-hidden="true" className="size-4 animate-spin" />
+    <p role="status">Opening the editor…</p>
+  </div>
+);
 const EditorView = dynamic(
   () => import("@/features/editor/components/editor-view").then((mod) => mod.EditorView),
-  { ssr: false },
+  { ssr: false, loading: EditorLoading },
 );
 // These stay out of the project page until they are opened.
 const AppMap = dynamic(() => import("@/features/app-map/components/app-map").then((mod) => mod.AppMap), { ssr: false });
@@ -138,16 +146,21 @@ const Tab = ({
   label,
   isActive,
   onClick,
+  onReach,
 }: {
   label: string;
   isActive: boolean;
   onClick: () => void;
+  /** The pointer or the focus is on the tab. */
+  onReach?: () => void;
 }) => (
   <button
     type="button"
     role="tab"
     aria-selected={isActive}
     onClick={onClick}
+    onPointerEnter={onReach}
+    onFocus={onReach}
     className={cn(underlineTabClassName, "text-[15px]")}
   >
     {label}
@@ -222,6 +235,12 @@ export const ProjectIdView = ({
   const [previewOpened, setPreviewOpened] = useState(openOnPreview);
   if (activeView === "preview" && !previewOpened) setPreviewOpened(true);
   const mapOpened = useOpenedOnce(activeView === "map");
+  // The editor is large, so it waits for its turn unless Code is what the user sees or is about to
+  // open. While hydrating, the view the user left the project on is not known yet.
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const [codeReached, setCodeReached] = useState(false);
+  const reachCode = () => setCodeReached(true);
+  const editorMounted = useWantedOrIdle(codeReached || (hydrated && activeView === "editor"));
 
   // A run is writing the first build when the project was seeded and no run
   // has written files yet, or when it starts before package.json exists.
@@ -541,6 +560,7 @@ export const ProjectIdView = ({
                 label={label}
                 isActive={activeView === view}
                 onClick={() => selectView(view)}
+                onReach={view === "editor" ? reachCode : undefined}
               />
             ))}
           </div>
@@ -764,7 +784,7 @@ export const ProjectIdView = ({
             </Allotment.Pane>
             <Allotment.Pane>
               <div className="h-full bg-background overflow-hidden flex flex-col relative">
-                <EditorView projectId={projectId} />
+                {editorMounted ? <EditorView projectId={projectId} /> : <EditorLoading />}
               </div>
             </Allotment.Pane>
           </Allotment>
@@ -827,6 +847,8 @@ export const ProjectIdView = ({
               role="tab"
               aria-selected={activeView === view}
               onClick={() => selectView(view)}
+              onPointerEnter={view === "editor" ? reachCode : undefined}
+              onFocus={view === "editor" ? reachCode : undefined}
               className="relative flex h-[57px] flex-col items-center justify-center gap-[5px] text-xs font-medium text-muted-foreground outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring before:absolute before:-top-px before:h-0.5 before:w-11 aria-selected:font-semibold aria-selected:text-foreground aria-selected:before:bg-foreground"
             >
               <Glyph name={glyph} size={20} />

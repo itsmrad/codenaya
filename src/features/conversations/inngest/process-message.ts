@@ -50,7 +50,7 @@ import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
 import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
 import { proofNote } from '../proof-points';
-import { MAX_READING_REQUEST, READING_AGENT_NAME, READING_SYSTEM_PROMPT, parseReading, readingNote, readingSection, type Reading } from '../reading';
+import { MAX_READING_REQUEST, READING_AGENT_NAME, READING_SYSTEM_PROMPT, parseReading, readingSection, type Reading } from '../reading';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -908,8 +908,9 @@ export const processMessage = inngest.createFunction(
     const reading = !policy && !planMode && (starter !== null || pickedKit !== null) ? await readPerson() : null;
     // The user's own pick, else the reading's, also when it says that none fits. The words decide only without a reading.
     const designKit = kitAllowed && reading && !isDesignKit(chosenKit) ? reading.kit : pickedKit;
+    // Without a reading the colours are undefined, and the kit looks for them in the words; null means none is wished for.
     // The Expo rules ride only on Expo runs, and reach swarm workers this way too.
-    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(designKit, projectId, firstRequest) + readingSection(reading);
+    const guidance = (app === "expo" ? EXPO_NOTE : "") + projectGuidance + designKitSection(designKit, projectId, firstRequest, reading?.colours) + readingSection(reading, designKit !== null);
 
     // Most stable first, so the cacheable prefix is shared across runs (#295):
     // base, project instructions, the project's instruction file, skill index and integrations, then the project tree, forced
@@ -980,7 +981,7 @@ export const processMessage = inngest.createFunction(
 
     // A project seeded with the starter says so in the request, not the
     // system prompt, so the first turn builds on it (#338).
-    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId), readingNote(reading)].filter(Boolean).join("\n\n");
+    const starterNote = policy || aside ? "" : [starter ? STARTER_NOTES[starter].inPlace : recoveryNote, designKitNote(designKit, projectId, firstRequest, reading?.colours)].filter(Boolean).join("\n\n");
 
 
     // Display only: mirrors the agent's tool calls onto the assistant message

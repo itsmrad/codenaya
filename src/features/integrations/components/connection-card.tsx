@@ -25,7 +25,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
+import { SettingsFacts, SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
 import { ConnectApiKeyForm } from "./connect-api-key-form";
 import { getProvider } from "../catalog";
 import { useConnectionProjects, useDeleteUserConnection } from "../hooks/use-integrations";
@@ -123,20 +123,17 @@ export const ConnectionCard = ({ connection }: ConnectionCardProps) => {
         )}
         help={(
           <div className="space-y-1">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <SettingsFacts>
               <span>{providerName}</span>
-              <span aria-hidden="true">·</span>
               <span className="font-mono">{connection.maskedPreview}</span>
-              <span aria-hidden="true">·</span>
               <span>
                 {connection.authMode === "none" ? "No sign-in" : connection.authMode === "oauth" ? "OAuth" : "API key"}
               </span>
-              <span aria-hidden="true">·</span>
               <span>
                 Added{" "}
                 {formatDistanceToNow(connection.createdAt, { addSuffix: true })}
               </span>
-            </p>
+            </SettingsFacts>
             <p>
               {connection.lastUsedAt === undefined ? "Not used yet" : `Last used ${formatDistanceToNow(connection.lastUsedAt, { addSuffix: true })}`}
             </p>

@@ -56,7 +56,7 @@ export const CatalogTile = ({
         <span id={`${idPrefix}-description`} className="break-words text-xs leading-relaxed text-muted-foreground">{description}</span>
         <span className="mt-auto flex w-full flex-wrap items-center justify-between gap-2 pt-1">
           <span id={`${idPrefix}-meta`} className="flex flex-wrap items-center gap-1">{meta}</span>
-          <span className="text-xs font-medium text-foreground">{action}</span>
+          <span className="ml-auto text-xs font-medium text-foreground">{action}</span>
         </span>
       </button>
       {corner && <span className="absolute right-3 top-3">{corner}</span>}

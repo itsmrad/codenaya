@@ -1,4 +1,5 @@
 import { DESIGN_KITS, isDesignKit, type DesignKitName } from "./design-kits";
+import type { Colours } from "./design-kits/colour-words";
 
 /** What the person meant, in whatever words: read once by a small model before the first build. Never stored on its own. */
 export interface Reading {
@@ -11,7 +12,7 @@ export interface Reading {
   /** Null when no kit fits. */
   kit: DesignKitName | null;
   /** The colour they mean as #RRGGBB, and the one they named beside it; null when they named none. */
-  colours: { main: string; second?: string; strength: "soft" | "normal" | "strong" } | null;
+  colours: Colours | null;
   /** Small extras this person would love and did not ask for. */
   touches: string[];
   /** What they turned down, and what would hurt them. */
@@ -95,20 +96,17 @@ const STRENGTHS = {
 
 const list = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 
-/** For the coding agent and its helpers. */
-export const readingSection = (reading: Reading | null) => {
+/** For the coding agent and its helpers. With a kit its tokens hold the colours already, so they are not named again. */
+export const readingSection = (reading: Reading | null, hasKit: boolean) => {
   if (!reading) return "";
   const { language, feel, wants, colours, touches, avoid } = reading;
   return `
 
 <the_user>
 What the user means, read from their own words. These are their wishes: where the design kit or the style guide says otherwise, they win.
-${feel ? `How it should feel: ${feel} That goes for the whole app, every page, button, empty state and word, not for one corner.\n` : ""}${language ? `Language of the app and of your answers, unless they ask for another: ${language}.\n` : ""}${colours ? `Their colour: ${colours.main}, ${STRENGTHS[colours.strength]}.${colours.second ? ` Beside it, in small amounts: ${colours.second}.` : ""} It leads the app: put it in the tokens in place of the kit's accent and fields.\n` : ""}All they asked for, in this order. Build every one (a helper: those in its task):
+${feel ? `How it should feel: ${feel} That goes for the whole app, every page, button, empty state and word, not for one corner.\n` : ""}${language ? `Language of the app and of your answers, unless they ask for another: ${language}.\n` : ""}${colours && !hasKit ? `Their colour: ${colours.main}, ${STRENGTHS[colours.strength]}.${colours.second ? ` Beside it, in small amounts: ${colours.second}.` : ""} It leads the app.\n` : ""}All they asked for, in this order. Build every one (a helper: those in its task):
 ${wants.map((want, index) => `${index + 1}. ${want}`).join("\n")}
 What they want to do themselves, such as putting stickers, is a feature they use in the app, not decoration.
+Say in the comment at the top of the theme file how the app should feel and what to leave out, so that later changes keep it. That file can be published: describe the app ("soft, calm, large text; no countdowns"), never the person, so no age, illness, exam, family or name.
 ${avoid.length > 0 ? `Not for them:\n${list(avoid)}\n` : ""}${touches.length > 0 ? `Small touches they would love. Build these last, and only once every wish above works:\n${list(touches)}\n` : ""}</the_user>`;
 };
-
-/** Goes with the request, after the kit's own note: a small model follows what it read last. */
-export const readingNote = (reading: Reading | null) =>
-  reading?.colours ? `My colour is ${reading.colours.main} (${reading.colours.strength}): it leads the whole app${reading.colours.second ? `, with ${reading.colours.second} beside it` : ""}, in place of the kit's accent and fields.` : "";
