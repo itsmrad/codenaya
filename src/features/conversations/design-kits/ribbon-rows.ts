@@ -13,7 +13,7 @@ export const ribbonRows: DesignKit = {
   rules: [
     "Page: max-w-[1200px] px-4 md:px-8, a small name and the theme button on top, no sidebar, no cards, only 1px lines between rows.",
     "The h1 is clamp(44px,6vw,80px) font-bold leading-none tracking-[-0.045em] and counts today: how many of how many are done. Under it 22px text names what is still to do.",
-    "A row is 94px: a 54px drawing and the name at 22px, seven days, the run at the right as a 30px number. Each row owns one field colour for its drawing, ribbon and ring.",
+    "A row is 94px: a 54px drawing and the name at 22px, seven days, the run at the right as a 30px number. Each row owns one field colour for its drawing and ribbon; the empty ring of today is border-input, to be seen on every ground.",
     "Days that have not come are small dots. A finished day can be undone by pressing it again.",
     "Vary: weeks instead of days, people as rows, a note under today's ring.",
   ],
@@ -52,7 +52,7 @@ export function RibbonRows({ rows, days, today, onToggle }: { rows: Row[]; days:
                   <button key={day} disabled={index > today} aria-pressed={Boolean(on)} aria-label={name + ", " + day} onClick={() => onToggle(id, index)}
                     style={on ? { background: colour } : undefined}
                     className={cn("grid h-12 place-items-center text-field-foreground md:h-[58px]", on && !open && "rounded-l-full", on && !shut && "rounded-r-full")}>
-                    {on ? <Check className="size-6" strokeWidth={3.5} /> : <span style={index === today ? { borderColor: colour } : undefined} className={index === today ? "size-11 rounded-full border-3 md:size-[52px]" : "size-3.5 rounded-full bg-border"} />}
+                    {on ? <Check className="size-6" strokeWidth={3.5} /> : <span className={index === today ? "size-11 rounded-full border-3 border-input md:size-[52px]" : "size-3.5 rounded-full bg-border"} />}
                   </button>
                 );
               })}
