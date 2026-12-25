@@ -10,7 +10,6 @@ import {
   DEV_COMMAND_ENV,
   DEV_SERVER_ENVS,
   SHORT_CALL_MS,
-  isPortOpen,
   runDevServer,
   stopDevServers,
 } from "@/features/sandbox-preview/server/dev-server";
@@ -92,8 +91,7 @@ const tryIn = async (
     envs: { ...DEV_SERVER_ENVS, [DEV_COMMAND_ENV]: setup.devCommand },
   }, { onStdout: collect("stdout"), onStderr: collect("stderr") });
   const port = await waitForServerPort(sandbox, () => detectedPort, within(deadline, PORT_WAIT_MS), setup.port);
-  // Without a port of its own the wait can end on one that was only printed.
-  if (!port || !(await isPortOpen(sandbox, port))) {
+  if (!port) {
     return failed(`The app did not open ${setup.port ? `port ${setup.port}` : "a port"} after the start command. Its output:`, output);
   }
 

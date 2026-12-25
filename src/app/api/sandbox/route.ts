@@ -1041,8 +1041,6 @@ server.listen(PROXY_PORT, '0.0.0.0', () => {
     envs: { [PROXY_TARGET_ENV]: String(targetPort) },
   });
 
-  // Give proxy a split second to bind
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  
+  // Not bound yet: the caller polls its public URL until it answers (`waitForPublicUrl`).
   return proxyPort;
 }

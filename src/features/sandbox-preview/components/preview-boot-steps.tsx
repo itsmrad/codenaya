@@ -8,6 +8,7 @@ import { useNow } from "@/hooks/use-now";
 import { formatDuration } from "@/lib/format-duration";
 import { cn } from "@/lib/utils";
 import { BOOT_PHASES, type BootHistory, type BootPhase } from "@/features/sandbox-preview/utils/boot-phase";
+import { templatePicture } from "@/features/templates/template-pictures";
 import { lastLogLine } from "@/features/sandbox-preview/utils/last-log-line";
 
 const STEPS: { phase: BootPhase; label: string; now: string }[] = [
@@ -28,6 +29,7 @@ export const PreviewBootSteps = ({
   history,
   log,
   firstStepLabel,
+  template,
 }: {
   projectId: string;
   /** The phase in progress; `null` before the first one is reported. */
@@ -37,6 +39,8 @@ export const PreviewBootSteps = ({
   log: string;
   /** WebContainer boots in the page, so its first step isn't a sandbox. */
   firstStepLabel?: string;
+  /** The template this app still is, untouched: a picture of it stands in for the landscape. */
+  template?: string;
 }) => {
   const [startedAt] = useState(() => Date.now());
   const now = useNow(true);
@@ -54,6 +58,28 @@ export const PreviewBootSteps = ({
     const end = index === current ? now : marks[BOOT_PHASES[index + 1]]?.at;
     return start !== undefined && end !== undefined ? formatDuration(end - start) : null;
   };
+
+  if (template) {
+    return (
+      <div role="status" aria-label="Starting preview" className="relative size-full overflow-hidden bg-white">
+        <picture>
+          <source media="(max-width: 767px)" srcSet={templatePicture(template, "phone")} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- already small and in its final size */}
+          <img src={templatePicture(template, "wide")} alt="" decoding="async" className="size-full object-cover object-top" />
+        </picture>
+        <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 border-t bg-background px-5 py-3.5">
+          <Glyph name="working" size={24} animate className="shrink-0 text-brand-text" />
+          <p className="min-w-0 text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">Starting your app. </span>
+            This is a picture of it. You can use it in a moment.
+          </p>
+          <span aria-hidden="true" className="ml-auto text-sm text-muted-foreground tabular-nums">
+            {formatDuration(now - (marks.create?.at ?? startedAt))}
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div role="status" aria-label="Starting preview" className="size-full">
