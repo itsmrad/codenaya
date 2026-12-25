@@ -79,6 +79,7 @@ import {
   type FixAttempts,
 } from "@/features/sandbox-preview/utils/app-error";
 import { MAX_SELECTED_ELEMENTS, selectedElementSchema } from "@/features/conversations/selected-elements";
+import type { PickedSources } from "@/features/app-map/components/element-origin";
 import { addChatElement } from "@/features/conversations/store/chat-drafts";
 import {
   PREVIEW_MESSAGE_SOURCE,
@@ -141,6 +142,11 @@ const PreviewNotes = dynamic(
   { ssr: false },
 );
 
+const ElementOrigin = dynamic(
+  () => import("@/features/app-map/components/element-origin").then((mod) => mod.ElementOrigin),
+  { ssr: false },
+);
+
 const ProjectSetupDialog = dynamic(
   () => import("./project-setup-dialog").then((mod) => mod.ProjectSetupDialog),
   { ssr: false },
@@ -175,6 +181,8 @@ export const PreviewView = ({
   visible,
   onOpenEnvVars,
   onElementPicked,
+  onOpenFile,
+  onShowChat,
 }: {
   projectId: Id<"projects">;
   /** Its tab is on screen; the IDE keeps it mounted, invisible, behind others. */
@@ -184,6 +192,8 @@ export const PreviewView = ({
   /** Opens the env vars dialog, which ProjectIdView owns so the palette can open it too. */
   onOpenEnvVars: () => void;
   onElementPicked: () => void;
+  onOpenFile: (fileId: Id<"files">) => void;
+  onShowChat: () => void;
 }) => {
   const origin = useSyncExternalStore(subscribeOrigin, () => window.location.origin, () => "");
   const pathname = usePathname();
@@ -282,6 +292,7 @@ export const PreviewView = ({
   // Select mode (#227) is off whenever the app isn't running, so a restart never leaves it on.
   const [selectChosen, setSelectChosen] = useState(false);
   if (selectChosen && (status !== "running" || !visible)) setSelectChosen(false);
+  const [picked, setPicked] = useState<PickedSources | null>(null);
   const selecting = selectChosen && status === "running" && visible;
   // One at a time: a click selects, draws, or uses the app.
   const [notesOpen, setNotesOpen] = useState(false);
@@ -373,9 +384,9 @@ export const PreviewView = ({
         (error) => setRuntimeError((prev) => error ? mergeAppError(prev, error) : null),
         (element) => {
           // Rect is only bridge metadata; chat keeps the existing quoted-data shape.
-          if (!addChatElement(selectedElementSchema.parse(element))) {
-            toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
-          }
+          const key = addChatElement(selectedElementSchema.parse(element));
+          if (!key) toast.error(`You can attach up to ${MAX_SELECTED_ELEMENTS} elements`);
+          setPicked(key && element.sources ? { key, sources: element.sources } : null);
           setSelectChosen(false);
           onElementPicked();
         },
@@ -967,6 +978,9 @@ export const PreviewView = ({
 
       <div className="flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0 relative">
+          {picked && (
+            <ElementOrigin projectId={projectId} picked={picked} onOpenFile={onOpenFile} onShowChat={onShowChat} onClose={() => setPicked(null)} />
+          )}
           {/* Resize the logs pane without moving or remounting the preview. */}
           <Allotment
             vertical

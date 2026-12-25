@@ -103,7 +103,7 @@ describe("chat drafts", () => {
 
   it("take at most the elements a message may have", () => {
     drafts.setActiveChatDraft(a);
-    expect([1, 2, 3, 4, 5, 6].map(() => drafts.addChatElement(element))).toEqual([true, true, true, true, true, false]);
+    expect([1, 2, 3, 4, 5, 6].map(() => Boolean(drafts.addChatElement(element)))).toEqual([true, true, true, true, true, false]);
     expect(drafts.addChatNote(element, "bigger")).toBe(false);
     expect(drafts.readChatDraft(a).text).toBe("");
     drafts.setActiveChatDraft(null);

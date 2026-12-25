@@ -24,7 +24,7 @@ import { PreviewView } from "./preview-view";
 
 const render = (firstBuild: boolean) =>
   renderToStaticMarkup(createElement(PreviewView, {
-    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {},
+    projectId: "p" as Id<"projects">, firstBuild, visible: true, onOpenEnvVars: () => {}, onElementPicked: () => {}, onOpenFile: () => {}, onShowChat: () => {},
   }));
 const booted = () => mocks.useSandbox.mock.lastCall?.[0].enabled;
 

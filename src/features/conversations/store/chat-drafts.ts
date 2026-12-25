@@ -192,13 +192,14 @@ export const addChatContext = (context: Omit<ChatContext, "id">) => {
   updateChatDraft(activeKey, { contexts: [...contexts, { ...context, id: crypto.randomUUID() }] });
 };
 
-/** False, adding nothing, when the message already has the most elements. */
-export const addChatElement = (element: SelectedElement) => {
+/** The key it got in the draft, or false, adding nothing, when the message already has the most elements. */
+export const addChatElement = (element: SelectedElement): string | false => {
   if (!activeKey) return false;
   const { elements } = readChatDraft(activeKey);
   if (elements.length >= MAX_SELECTED_ELEMENTS) return false;
-  updateChatDraft(activeKey, { elements: [...elements, { ...element, key: crypto.randomUUID() }] });
-  return true;
+  const key = crypto.randomUUID();
+  updateChatDraft(activeKey, { elements: [...elements, { ...element, key }] });
+  return key;
 };
 
 /** Attaches the element, and writes the user's note on it below what is typed, where it can still be changed. False like `addChatElement`. */
@@ -242,6 +243,10 @@ onClearChatDrafts(() => {
 export const useChatDraft = (key: string) =>
   // Server render has no storage; the client re-renders with the saved draft.
   useSyncExternalStore(subscribe, () => readChatDraft(key), () => EMPTY_DRAFT);
+
+/** Whether a message not sent yet still holds the element: false once it is removed or sent. */
+export const useChatElementAttached = (key: string) =>
+  useSyncExternalStore(subscribe, () => [...drafts.values()].some(({ elements }) => elements.some((element) => element.key === key)), () => false);
 
 /** Only the unanswered-send flag, so its reader does not re-render as the user types. */
 export const useUnconfirmed = (key: string) =>
