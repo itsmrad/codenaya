@@ -1,10 +1,10 @@
 import { MAX_SETUP_QUESTIONS } from "@/features/conversations/setup-questions";
 
-Before the first build, Codenaya may show **A few quick choices**. Your answers save you a rebuild later, because things like sign-in and saved data are hard to add afterwards.
+Before the first build, Codenaya may show **A few quick choices**. They are about what the app does for you and how it feels, never about technology.
 
 ## When you see them
 
-They appear for a new project when your message is very short, or when it mentions something that needs a service, such as accounts, saved data or payments. There are never more than {MAX_SETUP_QUESTIONS}. Projects from a template have none.
+They appear for a new project when your message leaves something open: how it should feel, whether it should remember things on all your devices, where bookings should arrive, or whether people pay in it. What you already said, a colour or a service by name, is not asked again. There are never more than {MAX_SETUP_QUESTIONS}. Projects from a template have none.
 
 ## Answer or skip
 
@@ -13,7 +13,7 @@ They appear for a new project when your message is very short, or when it mentio
 
 Or press **Skip, just build**. The agent then uses sensible defaults. Closing the window does the same.
 
-**Decide later** is a good answer if you don't know yet. The agent builds the app without choosing a service for that part.
+Leave **How should it feel?** empty if you don't know. Codenaya then takes the feeling from your message.
 
 ## Plan the pages before the first build
 
@@ -27,7 +27,7 @@ If you close the window, your rows stay until you reload the page. **Draft again
 
 They are added to your first message, and to the project's [instructions](/docs/instructions) if there is room. So the agent still knows them in later conversations. You can change them there.
 
-The answers don't connect anything. If you chose a service such as Supabase, link it under [Integrations](/docs/integrations) or add its keys as [environment variables](/docs/environment-variables).
+The answers don't connect anything. Some need a service: "On all my devices" uses Supabase, for example. The agent tells you when that is so. Link the service under [Integrations](/docs/integrations) or add its keys as [environment variables](/docs/environment-variables).
 
 ## Ask for more questions yourself
 

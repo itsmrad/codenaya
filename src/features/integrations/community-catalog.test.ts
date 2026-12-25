@@ -132,7 +132,7 @@ describe("visibleCommunityServers", () => {
     const setup = setupQuestionsFor("a booking site with payments, login, email, analytics and hosting");
     const text = [
       JSON.stringify(setup),
-      withSetupAnswers("bookings", { data: "Supabase", payments: "Yes, add a payment step" }),
+      withSetupAnswers("bookings", { data: "On all my devices", payments: "Yes, they pay online" }),
       JSON.stringify(splitSuggestions("<suggestions>\nConnect a database\n</suggestions>")),
       CODING_AGENT_SYSTEM_PROMPT,
     ].join("\n");

@@ -2,115 +2,146 @@ import { MAX_PROJECT_INSTRUCTIONS_LENGTH } from "@/features/projects/instruction
 import { MAX_PROMPT_LENGTH } from "@/lib/prompt-limit";
 
 /**
- * Clarifying questions before the first build of an empty project (#344): the
- * services the prompt implies (a keyword classifier), plus audience, first
- * screen and style for a short prompt. Asked in the client before the first
- * prompt is sent. Pure, so the rules are unit-tested.
- * shortcut: keyword matching, not a model; misses unusual wording. An `askUser`
- * agent tool can replace it later (#344, option A).
+ * Questions before the first build of an empty project (#344), for people who
+ * have never heard of a database: what the app should do for them, never which
+ * service does it. An answer that needs a service names it to the agent only
+ * (`means`). Asked in the client before the first prompt is sent. Pure, so the
+ * rules are unit-tested.
+ * shortcut: keyword matching, not a model; misses unusual wording and most
+ * languages, which then only get asked for the feeling. An `askUser` agent tool
+ * can replace it later (#344, option A).
  */
 
 export interface SetupQuestion {
   id: string;
-  /** Shown above the chips and used as the answer's label. */
+  /** Shown above the chips. */
   label: string;
+  /** Names the answer for the agent. */
   topic: string;
   options: readonly string[];
   /** Picked up front; the owner can change it or Skip. */
   recommended?: string;
+  /** What an option tells the agent, where its words are not enough. */
+  means?: Readonly<Record<string, string>>;
 }
 
-export const DECIDE_LATER = "Decide later";
+/** None is picked up front: without an answer the agent reads the feeling from the request. */
+const FEEL: SetupQuestion = {
+  id: "style",
+  label: "How should it feel?",
+  topic: "How it should feel",
+  options: ["Calm and soft", "Cute and cosy", "Bright and fun", "Dark and cool", "Elegant", "Simple and clear"],
+};
 
-export const SETUP_QUESTIONS: readonly SetupQuestion[] = [
-  { id: "audience", label: "Who is it for?", topic: "Audience", options: ["Just me", "A small team", "My customers", "Anyone online"] },
-  { id: "focus", label: "What should the first screen be?", topic: "First screen", options: ["A dashboard", "A list to manage", "A landing page", "A form or tool"] },
-  { id: "style", label: "What style?", topic: "Style", options: ["Minimal", "Bold and colorful", "Playful", "Professional"] },
-];
+const AUDIENCE: SetupQuestion = { id: "audience", label: "Who is it for?", topic: "Audience", options: ["Just me", "A small team", "My customers", "Anyone online"] };
 
-/** A service the app needs, and the words that imply it. Most important first. */
-const NEEDS: readonly (SetupQuestion & { match: RegExp })[] = [
+/** Asked for any app, whatever it does. */
+export const SETUP_QUESTIONS: readonly SetupQuestion[] = [FEEL, AUDIENCE];
+
+const STORAGE = /\b(supabase|convex|firebase|neon|postgres\w*|mysql|sqlite|mongo\w*|airtable|google sheets?|local ?storage|in (the|my) browser)\b/i;
+
+/** What the app may need, the words that imply it, and the words that already answer it. Most important first. */
+const NEEDS: readonly (SetupQuestion & { match: RegExp; settled: RegExp })[] = [
+  {
+    id: "inbox",
+    label: "When someone books or writes to you, where should it arrive?",
+    topic: "What visitors send",
+    options: ["In a list only I can see", "In my email", "Nowhere yet, just show how it looks"],
+    recommended: "In a list only I can see",
+    means: {
+      "In a list only I can see": "saved in Supabase, with a page behind a sign-in where the owner reads it",
+      "In my email": "sent to the owner by email with Resend; no database",
+      "Nowhere yet, just show how it looks": "an example in the browser for now; don't connect a service",
+    },
+    match: /\b(reserv\w*|book(ing|ings)?|appointments?|forms?|contact|sign[- ]?ups?|waitlist|newsletter|submissions?|rsvp|guestbook)\b/i,
+    settled: STORAGE,
+  },
   {
     id: "data",
-    label: "Where should form entries, bookings and other data be saved?",
-    topic: "Data storage",
-    options: ["Supabase", "Convex", "Just email me", DECIDE_LATER],
-    recommended: "Supabase",
-    match: /\b(reserv\w*|book(ing|ings)?\b|appointments?|schedul\w*|forms?|contact|sign[- ]?ups?|waitlist|newsletter|inventory|database|crm|submissions?|rsvp|guestbook|comments?)\b/i,
+    label: "Should it remember things on all your devices, or only on this one?",
+    topic: "Where it is kept",
+    options: ["Only on this one, ready at once", "On all my devices"],
+    // Works in the first build, without connecting anything.
+    recommended: "Only on this one, ready at once",
+    means: {
+      "Only on this one, ready at once": "in the browser of this device; no sign-in and no service",
+      "On all my devices": "saved in Supabase behind a sign-in, so it is the same on every device",
+    },
+    match: /\b(track\w*|journal|diary|notes?|to-?dos?|habits?|planner|budget|expenses?|inventory|stock|database|crm|schedul\w*|remember|reminders?|collection)\b/i,
+    settled: STORAGE,
   },
   {
     id: "payments",
-    label: "Take online payments?",
+    label: "Should people be able to pay in it?",
     topic: "Payments",
-    // Provider-neutral: the payment provider is not decided, so no name is recommended.
-    options: ["Yes, add a payment step", "Not now", DECIDE_LATER],
-    recommended: "Yes, add a payment step",
-    match: /\b(pay(ment|ments|ing)?|checkout|cart|e-?commerce|shop|online store|sell\w*|subscriptions?|donat\w*|tickets?|deposits?|order online|online orders?)\b/i,
+    options: ["Yes, they pay online", "Not now"],
+    recommended: "Yes, they pay online",
+    // Provider-neutral: the payment provider is not decided.
+    means: { "Yes, they pay online": "add a payment step" },
+    match: /\b(payments?|checkout|cart|e-?commerce|shop|online store|sell\w*|subscriptions?|donat\w*|tickets?|deposits?|order online|online orders?)\b/i,
+    settled: /\b(stripe|paypal|razorpay|paddle|lemon ?squeezy|no payments?)\b/i,
   },
   {
     id: "auth",
-    label: "Should people sign in?",
+    label: "Should everyone have an account of their own?",
     topic: "Sign-in",
-    options: ["Supabase Auth", "No sign-in", DECIDE_LATER],
-    recommended: "Supabase Auth",
-    match: /\b(log ?in|sign ?in|accounts?|members?(hip)?|auth\w*|user profiles?|admin (panel|area|dashboard))\b/i,
+    options: ["Yes, everyone signs in", "No, it is open to all"],
+    recommended: "Yes, everyone signs in",
+    means: { "Yes, everyone signs in": "sign-in with Supabase Auth", "No, it is open to all": "no sign-in" },
+    match: /\b(accounts|members?(hip)?|user profiles?|admin (panel|area|dashboard))\b/i,
+    settled: /\b(log ?in|sign ?in|supabase|firebase|clerk|auth0|oauth)\b/i,
   },
   {
-    id: "hosting",
-    label: "Where will you host it?",
-    topic: "Hosting",
-    // Vercel only records the choice: it has no connect action (#540).
-    options: ["Codenaya publish", "Netlify", "Vercel", DECIDE_LATER],
-    recommended: "Codenaya publish",
-    match: /\b(website|web ?site|site|landing page|portfolio|homepage|domain|restaurant|pizzeria|cafe|bakery|salon|clinic|studio|agency|my business|small business|publish|host\w*|deploy\w*|go live)\b/i,
-  },
-  {
-    id: "email",
-    label: "Send emails (confirmations, reminders)?",
-    topic: "Email",
-    options: ["Resend", "Not now", DECIDE_LATER],
-    recommended: "Resend",
-    match: /\b(e-?mails?|newsletter|reminders?|notif\w*|confirmations?)\b/i,
-  },
-  {
-    id: "analytics",
-    label: "Track visitors?",
-    topic: "Analytics",
-    options: ["PostHog", "Not now", DECIDE_LATER],
-    recommended: "PostHog",
-    match: /\b(analytics|track (visitors|traffic|usage)|metrics|page views)\b/i,
+    id: "remind",
+    label: "How should it remind you?",
+    topic: "Reminders",
+    options: ["On the screen, while it is open", "By email"],
+    recommended: "On the screen, while it is open",
+    means: { "On the screen, while it is open": "messages in the app; no service", "By email": "emails sent with Resend" },
+    match: /\b(remind\w*|notif\w*|alerts?)\b/i,
+    settled: /\b(e-?mails?|sms|whatsapp|push|resend|sendgrid|twilio)\b/i,
   },
 ];
 
-export const MAX_SETUP_QUESTIONS = 4;
-
 /**
- * Prompts with fewer words than this ("a CRM", "habit tracker for runners")
- * leave the big decisions open, so they get audience, screen and style too.
+ * Words that say how it should look or feel. Common colours in a few languages; one that is
+ * missed costs a question that can be left empty.
  */
+const LOOK = new RegExp(`(?<!\\p{L})(?:${[
+  "look(?:s|ing)? like|styled?|theme|aesthetic|feel(?:s|ing)?|eyes|flashy|fancy",
+  "cute|co[sz]y|calm|soft|gentle|pastel|warm|bright|fun|colou?rful|playful|bold|cool|elegant|royal|luxur\\w+|classy|minimal\\w*|simple|clean|modern|professional|serious|sober|retro|vintage|pixel|brutalist|editorial|dark(?! mode)",
+  "pink|red|blue|green|yellow|orange|purple|violet|lavender|lilac|maroon|teal|turquoise|beige|brown|gold(?:en)?|silver|black|white|gr[ae]y|#[0-9a-f]{6}",
+  "ros[ae]|roj[oa]|azul|verde|amarillo|morado|negr[oa]|blanc[oa]|bonit[oa]|tranquil[oa]|elegante|sencill[oa]|rosado|vermelho|preto|simples",
+  "rosafarben|rot|blau|gr[uü]n|gelb|lila|schwarz|wei(?:ß|ss)|schlicht|gem[uü]tlich|ruhig|bunt",
+  "rouge|bleue?|verte?|jaune|violette?|noire?|blanche?|doux|douce|mignonn?e?|sobre",
+  "gulabi|neela|hara|laal|safed|kaala|pyara|pyari|sundar|गुलाबी|नीला|हरा|लाल|सफेद|काला|प्यारा",
+].join("|")})(?![\\p{L}\\p{M}])`, "iu");
+
+export const MAX_SETUP_QUESTIONS = 3;
+
+/** Prompts with fewer words than this ("a CRM", "habit tracker for runners") get asked who it is for, too. */
 export const SETUP_QUESTIONS_WORD_LIMIT = 8;
 
 const isShort = (prompt: string) => prompt.trim().split(/\s+/).filter(Boolean).length < SETUP_QUESTIONS_WORD_LIMIT;
 
 /**
- * The questions for a first prompt, at most 4: the services it implies first,
- * then the short-prompt ones. Empty means build straight away.
+ * The questions for a first prompt, at most 3: what the app needs, then how it should feel
+ * unless they said so or picked a style (`hasLook`), then who it is for. Empty means build straight away.
  */
-export function setupQuestionsFor(prompt: string): SetupQuestion[] {
+export function setupQuestionsFor(prompt: string, hasLook = false): SetupQuestion[] {
   if (!prompt.trim()) return [];
-  const needs: SetupQuestion[] = NEEDS.filter(({ match }) => match.test(prompt));
-  return [...needs, ...(isShort(prompt) ? SETUP_QUESTIONS : [])].slice(0, MAX_SETUP_QUESTIONS);
+  const feel = hasLook || LOOK.test(prompt) ? [] : [FEEL];
+  const needs: SetupQuestion[] = NEEDS.filter(({ match, settled }) => match.test(prompt) && !settled.test(prompt))
+    // One question about keeping things is enough.
+    .filter(({ id }, _, all) => id !== "data" || !all.some((need) => need.id === "inbox"));
+  return [...needs.slice(0, MAX_SETUP_QUESTIONS - feel.length), ...feel, ...(isShort(prompt) ? [AUDIENCE] : [])].slice(0, MAX_SETUP_QUESTIONS);
 }
 
 /** Question id → chosen option. Unanswered questions are left out. */
 export type SetupAnswers = Record<string, string>;
 
-const TOPICS = new Map([...SETUP_QUESTIONS, ...NEEDS].map(({ id, topic }) => [id, topic]));
-
 const decisionLines = (answers: SetupAnswers) =>
-  [...TOPICS]
-    .filter(([id]) => answers[id])
-    .map(([id, topic]) => `- ${topic}: ${answers[id] === DECIDE_LATER ? "not chosen yet; don't wire a provider" : answers[id]}`);
+  [...SETUP_QUESTIONS, ...NEEDS].flatMap(({ id, topic, means }) => (answers[id] ? [`- ${topic}: ${means?.[answers[id]] ?? answers[id]}`] : []));
 
 const HEADING = "Decisions from setup";
 
