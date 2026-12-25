@@ -442,6 +442,13 @@ export const FEEDBACK_RATE_LIMIT: RateLimitConfig = {
   windowMs: 10 * 60_000,
 };
 
+/** Showcase comments: enough for a conversation, too few for a flood. */
+export const SHOWCASE_COMMENT_RATE_LIMIT: RateLimitConfig = {
+  scope: "showcase-comment",
+  limit: 5,
+  windowMs: 60_000,
+};
+
 /** Calls to one bot's web address, right secret or not. What is stored has its own limit in Convex. */
 export const BOT_EVENT_RATE_LIMIT: RateLimitConfig = {
   scope: "bot-event",

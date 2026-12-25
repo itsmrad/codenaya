@@ -304,6 +304,12 @@ async function purgeUserDataBatch(
     .take(CASCADE_BATCH_SIZE);
   if (await deleteRows(ctx, "showcaseEvents", events)) return false;
 
+  const comments = await ctx.db
+    .query("showcaseComments")
+    .withIndex("by_authorId", (q) => q.eq("authorId", userId))
+    .take(CASCADE_BATCH_SIZE);
+  if (await deleteRows(ctx, "showcaseComments", comments)) return false;
+
   const views = await ctx.db
     .query("showcaseViews")
     .withIndex("by_userId_and_showcaseProjectId", (q) => q.eq("userId", userId))

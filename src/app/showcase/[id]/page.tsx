@@ -8,6 +8,7 @@ import { fetchQuery } from "convex/nextjs";
 
 import { PublicShell } from "@/components/landing/public-shell";
 import { Spinner } from "@/components/ui/spinner";
+import { ShowcaseComments } from "@/features/showcase/components/showcase-comments";
 import { ShowcaseDetail } from "@/features/showcase/components/showcase-detail";
 
 import { api } from "../../../../convex/_generated/api";
@@ -64,9 +65,12 @@ const ShowcaseIdContent = async ({ params }: ShowcaseIdPageProps) => {
   if (!project) notFound();
 
   return (
-    <article className="overflow-hidden rounded-xl border border-border/50 bg-card">
-      <ShowcaseDetail project={project} />
-    </article>
+    <>
+      <article className="overflow-hidden rounded-xl border border-border/50 bg-card">
+        <ShowcaseDetail project={project} />
+      </article>
+      <ShowcaseComments showcaseProjectId={project._id} title={project.title} />
+    </>
   );
 };
 
