@@ -18,7 +18,7 @@ import { FILES_ONLY_SCOPE, builtScope, scopeLines } from "@/features/conversatio
 import { resolveProjectEnv, secretValuesFrom } from "@/features/integrations/server/env/resolve-env";
 import { redact } from "@/features/integrations/server/env/stream-redactor";
 import { saveCover } from "@/features/projects/server/save-cover";
-import { MAX_TRY_STEPS, type OpenedApp, type PointOutcome, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
+import { MAX_TRY_STEPS, type OpenedApp, type PageOutcome, type PointOutcome, type TryStep, openApp, tryStepSchema } from "@/features/sandbox-preview/server/open-app";
 import {
   MAX_LIVE_SANDBOXES,
   type ProjectFile,
@@ -185,6 +185,9 @@ type BuildJob = {
   /** The steps of each point to prove in the opened app, and what came of them. */
   points?: TryStep[][];
   onPoints?: (outcomes: PointOutcome[]) => void;
+  /** Paths of the opened app to take a picture of, and what came of them, also when its first page is broken. */
+  pages?: string[];
+  onPages?: (outcomes: PageOutcome[]) => void;
   /** The project has variables; the check runs without them. */
   hasEnvVars: boolean;
 };
@@ -306,7 +309,7 @@ const lint = async (sandbox: Sandbox, dir: string, deadline: number) => {
 const buildIn = async (
   sandbox: Sandbox,
   dir: string,
-  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, onCover, points, onPoints, hasEnvVars }: BuildJob,
+  { files, paths, deadline, secrets, notes, framework, setup, open, steps, onPicture, onCover, points, onPoints, pages, onPages, hasEnvVars }: BuildJob,
   path: Where["path"],
 ) => {
   const buildDeadline = Math.min(Date.now() + CHECK_TIMEOUT_MS, deadline);
@@ -340,8 +343,9 @@ const buildIn = async (
   const lintNotes = linted?.notes ? `\nLint notes (these do not fail the check):\n${redact(linted.notes, secrets)}` : "";
 
   const app = open
-    ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points, withCover: !!onCover })
+    ? await openApp(sandbox, dir, { framework, hasEnvVars, timeLeftMs: buildDeadline - Date.now(), steps, points, pages, withCover: !!onCover })
     : null;
+  if (app?.pages) onPages?.(app.pages);
   if (app?.tried?.picture) onPicture?.(app.tried.picture);
   if (app?.cover) onCover?.(app.cover);
   if (app?.cutShort) await killBuildProcesses(sandbox, dir);
@@ -597,6 +601,9 @@ type CheckOptions = {
   /** Like `steps`, for each point of the run. */
   points?: TryStep[][];
   onPoints?: BuildJob["onPoints"];
+  /** Like `points`: pages to take a picture of. */
+  pages?: string[];
+  onPages?: BuildJob["onPages"];
   /** The project has environment variables, or may have: a page that fails without them is no error. */
   hasEnvVars?: boolean;
 };
@@ -628,6 +635,8 @@ export const checkProjectBuild = async ({
   onCover,
   points,
   onPoints,
+  pages,
+  onPages,
   hasEnvVars = false,
 }: CheckOptions): Promise<string> => {
   const problems = [
@@ -660,6 +669,8 @@ export const checkProjectBuild = async ({
     onCover,
     points,
     onPoints,
+    pages,
+    onPages,
     // The project's own .env files are kept out of every check too.
     hasEnvVars: hasEnvVars || [...paths].some((path) => /\.env/i.test(path) && isSecretPath(path)),
   };
@@ -704,7 +715,7 @@ export const checkProjectBuild = async ({
   // Next, Start and Expo builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
   // Commands of the project's own can be as heavy, and may keep no node_modules at the root to copy.
   const isHeavy = framework === "next" || framework === "tanstack-start" || framework === "expo" || setup?.installCommand || setup?.buildCommand;
-  const warmPreview = isHeavy || steps.length > 0 || points ? undefined : preview;
+  const warmPreview = isHeavy || steps.length > 0 || points || pages ? undefined : preview;
   if (warmPreview) {
     if (!warmWasSlow(warmPreview.projectId)) {
       // Not opened here: whether a browser fits in memory beside the user's dev server is unknown.

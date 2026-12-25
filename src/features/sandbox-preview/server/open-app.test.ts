@@ -8,7 +8,7 @@ import { Window } from "happy-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type TryStep, judgeOpenedApp, judgePoint, openApp, parseProbe, reportTriedSteps } from "./open-app";
-import { BROWSER_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
+import { BROWSER_SOURCE, PICTURE_PAGE_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import type { Sandbox } from "./provider/types";
 
 const page = (extra: object = {}) => ({ exceptions: [], failedAssets: [], visible: true, ...extra });
@@ -367,6 +367,27 @@ describe("the steps script", () => {
   });
 });
 
+describe("the page picture script", () => {
+  const picturePage = new Function("require", `${BROWSER_SOURCE}${PICTURE_PAGE_SOURCE}; return picturePage;`)(() => ({})) as
+    (browser: Client, url: string, limits: object) => Promise<{ data?: string; problem?: string }>;
+  const fast = { pageMs: 2_000, page: limits };
+
+  it("opens the page at a fixed size in a context of its own, before anything loads, and closes that", async () => {
+    const { client, calls } = fakeBrowser([], true);
+    await picturePage(client, `${ORIGIN}/pricing`, fast);
+    const methods = calls.map(({ method }) => method);
+    expect(methods[0]).toBe("Target.createBrowserContext");
+    expect(methods.indexOf("Emulation.setDeviceMetricsOverride")).toBeLessThan(methods.indexOf("Page.navigate"));
+    expect(calls.find(({ method }) => method === "Page.navigate")?.params).toEqual({ url: `${ORIGIN}/pricing` });
+    expect(calls.find(({ method }) => method === "Page.captureScreenshot")?.params).toMatchObject({ clip: { width: 1280 } });
+    expect(methods.at(-1)).toBe("Target.disposeBrowserContext");
+  });
+
+  it.each([["blank", false], ["left", null], ["status", { status: 404, height: 10 }]])("says when it is %s", async (problem, shown) => {
+    expect(await picturePage(fakeBrowser([], shown).client, `${ORIGIN}/`, fast)).toEqual({ problem: shown && typeof shown === "object" ? "left" : problem });
+  });
+});
+
 /** Runs the real script in this machine's Node, with stand-ins for npx and the browser. */
 describe("openApp", () => {
   let dir: string;
@@ -488,6 +509,25 @@ describe("openApp", () => {
       { status: "unchecked", note: "The agent gave no steps for it." },
     ]);
     expect(await open()).not.toHaveProperty("points");
+  });
+
+  it("takes a picture of each page, also when the first page is broken", { timeout: 30_000 }, async () => {
+    serves(200);
+    browser(true, "TypeError: items.map is not a function");
+    const app = await openApp({ id: "sbx", run, readFile } as unknown as Sandbox, dir, {
+      framework: "vite", hasEnvVars: false, timeLeftMs: 60_000, pages: ["/", "/pricing"],
+    });
+    expect(app).toMatchObject({ failed: true, pages: [{ picture: new Uint8Array(JPEG) }, { picture: new Uint8Array(JPEG) }] });
+    expect(await open()).not.toHaveProperty("pages");
+  });
+
+  it("says in our own words why a page has no picture", async () => {
+    run.mockResolvedValue({ exitCode: 0, stdout: '{"status":200,"pages":[{"problem":"status"}]}', stderr: "" });
+    const { pages } = await openApp({ id: "sbx", run, readFile } as unknown as Sandbox, dir, {
+      framework: "vite", hasEnvVars: false, timeLeftMs: 120_000, pages: ["/a", "/b"],
+    });
+    expect(pages).toEqual([{ note: "The app has no such page, or it answers with an error." }, { note: "The page did not open in time." }]);
+    expect(run).toHaveBeenCalledWith(expect.stringContaining('"budgetMs":55000'), expect.anything());
   });
 
   it("gives the points time of their own", async () => {
