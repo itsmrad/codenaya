@@ -229,7 +229,7 @@ export async function startOAuthFlow(
   let clientInformation: OAuthClientInformationFull;
   const documentUrl = metadata?.client_id_metadata_document_supported === true ? clientMetadataUrl(redirectUri) : undefined;
   const known = preRegisteredClientFor(provider, redirectUri, metadata)
-    ?? (documentUrl && { ...clientMetadataFor(redirectUri), client_id: documentUrl });
+    ?? (documentUrl ? { ...clientMetadataFor(redirectUri), client_id: documentUrl } : undefined);
   try {
     clientInformation = known ?? await registerClient(serverInfo.authorizationServerUrl, {
       metadata,
