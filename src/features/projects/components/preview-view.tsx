@@ -441,6 +441,8 @@ export const PreviewView = ({
   const runActive = Boolean(activeRun);
   const [seenRun, setSeenRun] = useState<{ run: NonNullable<typeof activeRun>; files: typeof files } | null>(null);
   const [pendingRunReload, setPendingRunReload] = useState(false);
+  // The last files take longer than the errors may stay hidden; the reload still waits for them.
+  const [reloadLate, setReloadLate] = useState(false);
   if (activeRun && (seenRun?.run !== activeRun || (!seenRun.files && files))) {
     // The files as the run found them.
     setSeenRun({ run: activeRun, files: seenRun?.files ?? files });
@@ -452,7 +454,7 @@ export const PreviewView = ({
   }
   if (pendingRunReload && (runActive || status === "error")) setPendingRunReload(false);
   // Still loading counts as running, so a run's errors never flash.
-  const settling = activeRun !== null || pendingRunReload;
+  const settling = activeRun !== null || (pendingRunReload && !reloadLate);
   const { serviceFailed, recovering: recoveringEsbuild } = useEsbuildRecovery({
     sandboxId: activeEngine === "sandbox" && status === "running" ? sandbox.sandboxId : null,
     framework,
@@ -555,7 +557,8 @@ export const PreviewView = ({
   // Before paint, so the error a run left never flashes before "Fixing" covers it.
   useLayoutEffect(() => {
     autoFixer.update({
-      errorId: shownError && canFix ? appErrorId : null,
+      // Before that reload it may be the half-written page's, and a fix costs the user credits.
+      errorId: shownError && canFix && !pendingRunReload ? appErrorId : null,
       // A loading run counts as none, so a page load doesn't look like a run ending.
       runActive,
       chatBusy: chatBlock !== null,
@@ -565,7 +568,7 @@ export const PreviewView = ({
         fixAppError();
       },
     });
-  }, [autoFixer, shownError, canFix, appErrorId, runActive, chatBlock, files, fixAppError]);
+  }, [autoFixer, shownError, canFix, pendingRunReload, appErrorId, runActive, chatBlock, files, fixAppError]);
 
   const errorBanner =
     shownError && serviceFailed ? (
@@ -619,8 +622,11 @@ export const PreviewView = ({
   // Files that never arrive must not hide the app's errors for good.
   useEffect(() => {
     if (!pendingRunReload) return;
-    const timer = setTimeout(() => setPendingRunReload(false), RUN_END_RELOAD_LIMIT_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => setReloadLate(true), RUN_END_RELOAD_LIMIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setReloadLate(false);
+    };
   }, [pendingRunReload]);
 
   // A frame that loads again may be showing the provider's own page for a sandbox that is gone.
