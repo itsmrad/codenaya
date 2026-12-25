@@ -80,6 +80,14 @@ describe("worldsFor", () => {
   });
 });
 
+describe("worldNamed", () => {
+  it("gives a card's colours and shapes again for the same words and seed", () => {
+    for (const words of BARE) for (const card of worldsFor(words, "a", ["invitation", "fraunces"])) {
+      expect(worldNamed(card.name, words, "a"), card.name).toMatchObject({ ...card, kit: expect.any(String), fonts: expect.any(String) });
+    }
+  });
+});
+
 describe("parseStyle", () => {
   const worlds = worldsFor("a website for my cafe", "a");
 
