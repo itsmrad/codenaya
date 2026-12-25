@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, FIRST_STEP_HINT_MS, SLOW_RUN_MS, turnHeartbeat } from "../agent-steps";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import { AgentRun, AgentRunLog } from "./agent-run";
 import { ProofPointList } from "./proof-point-list";
 import { RunTodoList } from "./run-todo-list";
@@ -307,6 +308,20 @@ describe("what a run has to prove (#348)", () => {
     expect(html).toContain("The agent changed these steps after the first try.");
     expect(html).toContain('src="https://pictures.example/1"');
     expect(html).toContain("The agent chose the steps.");
+  });
+
+  it("says when a picture goes, and when it is gone", () => {
+    expect(receipt()).toMatch(/This picture goes once (<!-- -->)?10(<!-- -->)? newer runs/);
+    const gone = receipt({ proofPoints: [{ ...failed, pictureGone: true as const }], proofPictureUrls: [null] });
+    expect(gone).toContain("The picture is gone.");
+    expect(gone).not.toContain("<img");
+  });
+
+  it("says of a run stopped halfway that nothing was tried", () => {
+    const html = receipt({ status: "cancelled", proofPoints: [proofPoints[1]], proofPictureUrls: undefined, proofTried: false });
+    expect(html).toContain("Not checked");
+    expect(html).toContain("This run ended before its points were tried in the app.");
+    expect(html).not.toContain("The agent chose the steps.");
   });
 
   it("offers to fix only a failed point, and only where the chat can be written in", () => {

@@ -5,7 +5,7 @@ import { Glyph } from "@/components/glyph/glyph";
 import { Button } from "@/components/ui/button";
 
 import { useChatSendBlock, useQueueChatMessage } from "../hooks/use-queue-chat-message";
-import { PROOF_LABELS, type ProofPoint, fixPointMessage } from "../proof-points";
+import { MAX_PICTURED_RUNS, PROOF_LABELS, type ProofPoint, fixPointMessage } from "../proof-points";
 
 const FixPoint = ({ projectId, point }: { projectId: string; point: ProofPoint }) => {
   const queueChatMessage = useQueueChatMessage();
@@ -28,7 +28,7 @@ const FixPoint = ({ projectId, point }: { projectId: string; point: ProofPoint }
 };
 
 /** The steps and the picture behind a result. The steps' words are the agent's: text, never markup. */
-const Evidence = ({ point: { text, steps = [], changed }, pictureUrl }: { point: ProofPoint; pictureUrl?: string | null }) => (
+const Evidence = ({ point: { text, steps = [], changed, pictureGone }, pictureUrl }: { point: ProofPoint; pictureUrl?: string | null }) => (
   <details className="group/proof mt-0.5 text-[13px]/[19px] text-muted-foreground">
     <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
       How it was checked<span className="sr-only">: {text}</span>
@@ -51,6 +51,8 @@ const Evidence = ({ point: { text, steps = [], changed }, pictureUrl }: { point:
         />
       </a>
     )}
+    {pictureUrl && <p className="mt-1">This picture goes once {MAX_PICTURED_RUNS} newer runs of this project have pictures.</p>}
+    {pictureGone && <p className="mt-1">The picture is gone. Only the newest {MAX_PICTURED_RUNS} runs with pictures keep theirs.</p>}
   </details>
 );
 
@@ -61,10 +63,12 @@ interface ProofPointListProps {
   pictureUrls?: (string | null)[];
   /** Set where a failed point can be sent back to the agent. */
   fixIn?: string;
+  /** The points were tried in the app. */
+  tried?: boolean;
 }
 
 /** What the run has to prove (#348), and after it the receipt. Stands where the task checklist would, never beside it. */
-export const ProofPointList = ({ points, live, pictureUrls = [], fixIn }: ProofPointListProps) => (
+export const ProofPointList = ({ points, live, pictureUrls = [], fixIn, tried = true }: ProofPointListProps) => (
   <div className="mt-1 mb-2">
     <ul aria-label={live ? "What this run should prove" : "What this run proved"} className="space-y-1.5 text-[13.5px]/[19px]">
       {points.map((point, index) => {
@@ -90,6 +94,7 @@ export const ProofPointList = ({ points, live, pictureUrls = [], fixIn }: ProofP
         );
       })}
     </ul>
+    {!live && !tried && <p className="mt-2 text-[13px]/[19px] text-muted-foreground">This run ended before its points were tried in the app.</p>}
     {!live && points.some(({ steps }) => steps?.length) && (
       <p className="mt-2 text-[13px]/[19px] text-muted-foreground">The agent chose the steps. Codenaya tried them and gave the results.</p>
     )}

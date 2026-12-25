@@ -473,6 +473,8 @@ interface AgentRunProps {
   /** The picture of each point, and whether a failed one can be sent back to the agent. */
   proofPictureUrls?: (string | null)[];
   canFixPoints?: boolean;
+  /** Whether the points were tried in the app at all. */
+  proofTried?: boolean;
   /** Oldest first. In their places while the run is open, under its summary when it is folded. */
   added?: AddedMessage[];
   status: "processing" | "completed" | "cancelled";
@@ -536,6 +538,7 @@ export const AgentRun = ({
   proofPoints = [],
   proofPictureUrls,
   canFixPoints = false,
+  proofTried,
   added = [],
   status,
   startedAt,
@@ -794,7 +797,13 @@ export const AgentRun = ({
       {/* The receipt stays in view when the run folds: it is what the run was asked to show. */}
       {!live && proofPoints.length > 0 && (
         <div className="mt-2.25">
-          <ProofPointList points={proofPoints} live={false} pictureUrls={proofPictureUrls} fixIn={canFixPoints ? projectId : undefined} />
+          <ProofPointList
+            points={proofPoints}
+            live={false}
+            tried={proofTried}
+            pictureUrls={proofPictureUrls}
+            fixIn={canFixPoints ? projectId : undefined}
+          />
         </div>
       )}
       {scope && <CheckScope {...scope} />}

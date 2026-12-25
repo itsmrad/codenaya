@@ -408,6 +408,7 @@ export const AssistantMessage = ({
       todos={message.todos}
       proofPoints={proofPoints}
       proofPictureUrls={saved.proofPictureUrls}
+      proofTried={message.proofCheckedAt !== undefined}
       canFixPoints={isLast && Boolean(onRetry)}
       added={added}
       status={status}

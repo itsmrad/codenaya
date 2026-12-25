@@ -7,10 +7,7 @@ import { readRun } from "./messageSteps";
 import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { proofPointValidator } from "./schema";
 import { MAX_CHAT_IMAGE_BYTES, isChatImageType } from "../src/features/conversations/chat-images";
-import { MAX_PROOF_POINTS, clampProofResult, clampProofTexts, currentProof } from "../src/features/conversations/proof-points";
-
-/** Runs of a project whose pictures are kept. Older receipts keep their words. */
-export const MAX_PICTURED_RUNS = 10;
+import { MAX_PICTURED_RUNS, MAX_PROOF_POINTS, clampProofResult, clampProofTexts, currentProof } from "../src/features/conversations/proof-points";
 
 const runningReply = async (ctx: MutationCtx, messageId: Id<"messages">) => {
   const message = await ctx.db.get("messages", messageId);
@@ -83,7 +80,8 @@ export const finish = mutation({
     for (const id of old) {
       const reply = await ctx.db.get("messages", id);
       if (reply?.proofPoints) {
-        await ctx.db.patch("messages", id, { proofPoints: reply.proofPoints.map((point) => ({ ...point, pictureId: undefined })) });
+        await ctx.db.patch("messages", id, { proofPoints: reply.proofPoints.map(({ pictureId, ...point }) => pictureId ? { ...point, pictureGone: true as const } : point),
+        });
       }
     }
     await dropImages(ctx, kept.filter(({ proofOf }) => proofOf && old.has(proofOf)));

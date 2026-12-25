@@ -6,6 +6,8 @@ import { type AgentStep, FILE_WRITE_TOOLS } from "./agent-steps";
 /** What a run has to prove (#348): points taken from the request, on its reply as `proofPoints`. */
 export const MAX_PROOF_POINTS = 5;
 export const MAX_PROOF_TEXT = 100;
+/** Runs of a project whose pictures are kept. Older receipts keep their words. */
+export const MAX_PICTURED_RUNS = 10;
 
 export type ProofPoint = Infer<typeof proofPointValidator>;
 
