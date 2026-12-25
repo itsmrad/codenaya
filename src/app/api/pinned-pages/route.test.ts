@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", "key");
   vi.stubEnv("PINNED_PAGES_ENABLED", "true");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  mocks.auth.mockResolvedValue({ userId: "user_1" });
+  mocks.auth.mockReset().mockResolvedValue({ userId: "user_1" });
   mocks.query.mockReset().mockResolvedValue({ _id: "p1" });
   mocks.mutation.mockReset().mockResolvedValue("pin_1");
   mocks.send.mockReset().mockResolvedValue({});
