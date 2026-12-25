@@ -190,6 +190,20 @@ The same mechanism serves any catalog provider without dynamic registration. Giv
 the entry `preRegisteredClient: { clientIdEnv, clientSecretEnv }` (variable names
 only) and, if its authorization server is cross-site, `trustedAuthorizationServerOrigins`.
 
+## How Codenaya names itself to a provider
+
+With `OAUTH_CLIENT_METADATA=true` (off by default), an authorization server that
+advertises `client_id_metadata_document_supported: true` gets the address of our
+client metadata document as the client ID, and no client is registered with it: `/api/integrations/oauth/client-metadata`, on the host of
+`INTEGRATIONS_REDIRECT_URI`. The document exists in the Vercel production environment
+over https only. Preview deployments, local development and every other server keep
+dynamic client registration.
+
+The document is served whether or not the variable is set, so look at it first, then
+set the variable, redeploy and try one service. If a service refuses it, unset the
+variable and redeploy: new sign-ins register a client again, and connections made with
+the document keep refreshing with it.
+
 ## Client-access prerequisites (Figma, Slack, Square)
 
 These three hosted servers admit only clients the vendor has approved. They are
