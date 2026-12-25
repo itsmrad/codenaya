@@ -15,8 +15,9 @@ import { CommunityRail } from "@/features/showcase/components/community-rail";
 import { StarterTemplates } from "@/features/templates/components/starter-templates";
 import { takePendingTemplate } from "@/features/templates/utils/pending-template";
 
-import { useProjects } from "../hooks/use-projects";
+import { useArchivedProjects, useProjects } from "../hooks/use-projects";
 import { useDashboardTab } from "../hooks/use-dashboard-tab";
+import { useLinkedPrompt } from "../hooks/use-linked-prompt";
 import { useCreateProjectFromPrompt } from "../hooks/use-create-project-from-prompt";
 import { clearPendingPrompt, peekPendingPrompt, peekPendingPromptDraft, resumePendingPrompt, savePendingPrompt } from "../utils/pending-prompt";
 import {
@@ -30,13 +31,14 @@ import { ImportGithubDialog } from "./import-github-dialog";
 import { NewProjectDialog } from "./new-project-dialog";
 import { PromptComposer } from "./prompt-composer";
 import { ProjectsGrid } from "./projects-grid";
+import { RecentChats } from "./recent-chats";
 
 const LINK =
   "flex h-9 w-fit items-center gap-2 rounded-lg text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
 
 /** A tab as a heading: the chosen one is in ink. */
 const TAB =
-  "h-full flex-none rounded-lg border-0 px-0 text-lg font-semibold tracking-[-0.02em] sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
+  "h-full flex-none rounded-lg border-0 px-0 text-base font-semibold tracking-[-0.02em] max-[359px]:text-sm sm:text-xl data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:bg-transparent";
 
 interface ProjectsViewProps {
   /** A validated `owner/repo` from an "Open in Codenaya" link (`/?import=`). */
@@ -53,11 +55,15 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
   const allProjects = useProjects();
   const { createProject, isSubmitting } = useCreateProjectFromPrompt();
   const [tab, setTab] = useDashboardTab();
+  const [linkedPrompt, dropLinkedPrompt] = useLinkedPrompt(true);
+  // The archived list is only needed on that tab, or to tell a first visit from "everything is archived".
+  const archivedProjects = useArchivedProjects(tab === "archived" || allProjects?.length === 0);
 
   // Start behind a neutral shell even on the server: storage is only readable after mount.
   const handoff = useSyncExternalStore(subscribeProjectHandoff, getProjectHandoff, getServerProjectHandoff);
   const generation = useSyncExternalStore(subscribeProjectHandoff, getProjectGeneration, getServerProjectGeneration);
   const didResume = useRef(false);
+  const composerRef = useRef<HTMLDivElement>(null);
   const createProjectRef = useRef(createProject);
   useEffect(() => {
     createProjectRef.current = createProject;
@@ -82,7 +88,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       const started = getProjectGeneration();
       const created = await runProjectHandoff(draft, async () =>
         await resumePendingPrompt((pending) =>
-          createProjectRef.current(pending.prompt, undefined, true, pending.mode, pending.framework),
+          createProjectRef.current(pending.prompt, undefined, true, pending.mode, pending.framework, pending.designKit),
         ) === true,
         peekPendingPromptDraft,
       );
@@ -150,27 +156,30 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
     );
   }
 
-  const firstRun = allProjects?.length === 0;
+  const firstRun =
+    allProjects?.length === 0 && archivedProjects !== undefined && archivedProjects.length === 0;
   const lone = allProjects?.length === 1;
   const composer = (
     <PromptComposer
-      key={generation}
-      initialPrompt={handoff.draft?.prompt}
+      key={`${generation}:${linkedPrompt ?? ""}`}
+      initialPrompt={handoff.draft?.prompt ?? linkedPrompt}
       initialMode={handoff.draft?.mode}
       initialFramework={handoff.draft?.framework}
-      onSubmit={(prompt, mode, framework) => {
+      initialDesignKit={handoff.draft?.designKit}
+      onSubmit={(prompt, mode, framework, designKit) => {
+        dropLinkedPrompt();
         // An unedited template prompt still creates from its template.
         const templateId = handoff.draft?.prompt === prompt ? handoff.draft?.templateId : undefined;
-        const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, templateId };
+        const draft = { prompt, mode: mode === "build" ? undefined : mode, framework, designKit, templateId };
         const hadPending = peekPendingPrompt() !== null;
         return runProjectHandoff(draft, async () => {
           if (hadPending) {
-            savePendingPrompt(prompt, draft.mode, framework);
+            savePendingPrompt(prompt, draft.mode, framework, designKit);
             return await resumePendingPrompt((pending) =>
-              createProject(pending.prompt, undefined, true, pending.mode, pending.framework),
+              createProject(pending.prompt, undefined, true, pending.mode, pending.framework, pending.designKit),
             ) === true;
           }
-          return createProject(prompt, templateId, false, mode, framework);
+          return createProject(prompt, templateId, false, mode, framework, designKit);
         }, () => hadPending ? peekPendingPromptDraft() : draft);
       }}
       isSubmitting={isSubmitting}
@@ -183,7 +192,13 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
       <Kbd className="max-lg:hidden">{isMac ? "⌘I" : "Ctrl+I"}</Kbd>
     </button>
   );
-  const checklist = <FirstRunChecklist projects={allProjects} />;
+  // Not when every project is archived: their steps say nothing about a first visit.
+  const checklist = allProjects && (firstRun || allProjects.length > 0) && (
+    <FirstRunChecklist
+      projects={allProjects}
+      onCreate={() => composerRef.current?.querySelector("textarea")?.focus()}
+    />
+  );
   const templates = (
     <StarterTemplates
       title="Start from a template"
@@ -221,11 +236,11 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           {firstRun && (["day", "night"] as const).map((hour) => (
             <picture key={hour} className={cn("absolute inset-0 -z-10", hour === "day" ? "dark:hidden" : "hidden dark:block")}>
               {/* As in the hero, each width has the drawing whose sun and cypresses stand clear of the box. */}
-              <source media="(width < 40rem)" srcSet={`/landing/phone-${hour}.webp`} />
-              <source media="(width < 64rem)" srcSet={`/landing/t1024-${hour}.webp`} />
+              <source media="(width < 40rem)" srcSet={`/landing/v2/phone-${hour}.webp`} />
+              <source media="(width < 64rem)" srcSet={`/landing/v2/t1024-${hour}.webp`} />
               {/* A plain img, lazy, so only the shown theme's drawing is fetched. */}
               <img
-                src={`/landing/d1440-${hour}.webp`}
+                src={`/landing/v2/d1440-${hour}.webp`}
                 alt=""
                 loading="lazy"
                 className="size-full object-cover object-top min-[480px]:object-[0_14%] sm:object-none sm:object-[100%_24%] sm:[image-rendering:pixelated] lg:object-[100%_12%]"
@@ -240,7 +255,7 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
           >
             What will <span className={firstRun ? "block" : "lg:block"}>you build?</span>
           </h2>
-          <div className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
+          <div ref={composerRef} className={firstRun ? "max-w-3xl" : "lg:col-span-2 lg:row-span-2 xl:col-span-3"}>{composer}</div>
           {!firstRun && (
             <div className="mt-2 flex flex-wrap gap-x-6 lg:flex-col lg:self-end">
               {importLink}
@@ -254,26 +269,38 @@ export const ProjectsView = ({ linkedRepo = null }: ProjectsViewProps) => {
         </section>
         {firstRun ? (
           <div className="space-y-12">
-            {importLink}
+            <div className="space-y-6">
+              {importLink}
+              {checklist}
+            </div>
             {templates}
             <CommunityRail />
           </div>
         ) : (
           <>
             <Tabs value={tab} onValueChange={setTab} className="relative gap-5">
-              <TabsList className="h-9 gap-5 bg-transparent p-0 max-sm:gap-4">
+              <TabsList className="h-9 gap-5 bg-transparent p-0 pointer-coarse:h-11 max-sm:gap-3 max-[359px]:gap-2">
                 <TabsTrigger value="projects" className={TAB}>Projects</TabsTrigger>
                 <TabsTrigger value="templates" className={TAB}>Templates</TabsTrigger>
                 <TabsTrigger value="community" className={TAB}>Community</TabsTrigger>
+                <TabsTrigger value="archived" className={TAB}>Archived</TabsTrigger>
               </TabsList>
               <TabsContent value="projects">
                 {/* Beside a lone project, where the row is empty (below it on narrow screens). */}
                 <ProjectsGrid projects={allProjects} aside={lone && <div className="max-lg:col-span-full">{checklist}</div>} />
+                <RecentChats />
               </TabsContent>
               <TabsContent value="templates">{templates}</TabsContent>
               <TabsContent value="community" className="group">
                 <CommunityRail />
                 <p className="text-muted-foreground group-has-[section]:hidden">Nothing has been shared yet.</p>
+              </TabsContent>
+              <TabsContent value="archived">
+                {archivedProjects?.length === 0 ? (
+                  <p className="text-muted-foreground">No archived projects.</p>
+                ) : (
+                  <ProjectsGrid projects={archivedProjects} />
+                )}
               </TabsContent>
             </Tabs>
 

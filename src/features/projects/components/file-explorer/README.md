@@ -13,6 +13,7 @@ Render `<FileExplorer>` once inside the IDE layout's left sidebar whenever a pro
 | Prop        | Type               | Required | Description                                      |
 |-------------|-------------------|----------|--------------------------------------------------|
 | `projectId` | `Id<"projects">`   | yes      | Convex document ID for the project to display.   |
+| `upload`    | `FileUploads["upload"]` | yes | From `useFileUpload` in the project view, so an upload outlives this panel. |
 
 ### Internal sub-components (not imported directly)
 
@@ -46,12 +47,14 @@ The component tree uses these hooks internally; you can also import them elsewhe
 
 ```tsx
 import { FileExplorer } from "@/features/projects/components/file-explorer";
+import { useFileUpload } from "@/features/projects/hooks/use-file-upload";
 import { Id } from "@/convex/_generated/dataModel";
 
 export function IDESidebar({ projectId }: { projectId: Id<"projects"> }) {
+  const { upload } = useFileUpload(projectId);
   return (
     <aside className="w-64 border-r overflow-y-auto">
-      <FileExplorer projectId={projectId} />
+      <FileExplorer projectId={projectId} upload={upload} />
     </aside>
   );
 }
@@ -59,11 +62,11 @@ export function IDESidebar({ projectId }: { projectId: Id<"projects"> }) {
 
 ## Indentation constants
 
-`constants.ts` exports `BASE_PADDING = 12`, `LEVEL_PADDING = 12`, and a helper `getItemPadding(level, isFile)` that adds an extra 16 px for files (since they skip the chevron). Import these if you need to match the tree's indentation in a custom row component.
+`constants.ts` exports `BASE_PADDING = 8`, `LEVEL_PADDING = 14`, and a helper `getItemPadding(level, isFile)` that adds an extra 19 px for files (since they skip the chevron). `ROW` holds the classes of one line. Import these if you need to match the tree's indentation in a custom row component.
 
 ## Known limitations
 
 - **No drag-and-drop reordering.** Files and folders are always sorted: folders first, then alphabetical within each group.
 - **No multi-select.** Only one item at a time can be created, renamed, or deleted.
 - **WebContainer not wired here.** The explorer manages Convex-backed metadata only; syncing to the in-browser WebContainer file system is handled separately by `src/features/webcontainer-preview`.
-- **Context menu is right-click only.** There is no touch / long-press equivalent, so the create/rename/delete actions are inaccessible on touch-only devices.
+- **Touch menu.** Press and hold still uses the context menu’s own touch handling. On a coarse pointer, a more button on each row also opens that menu. Keyboard rename with Enter is unchanged.

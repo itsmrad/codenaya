@@ -15,6 +15,9 @@ export const savePendingIntent = (intent: { kind: string; [field: string]: strin
   }
 };
 
+const readPendingIntent = () =>
+  JSON.parse(localStorage.getItem(PENDING_INTENT_KEY) ?? "null") as Record<string, unknown> | null;
+
 /**
  * Returns the saved intent if it is of `kind`, at most once: taking it clears
  * the slot. An intent of another kind is left for the page that owns it (the
@@ -22,13 +25,21 @@ export const savePendingIntent = (intent: { kind: string; [field: string]: strin
  */
 export const takePendingIntent = (kind: string): Record<string, unknown> | null => {
   try {
-    const raw = localStorage.getItem(PENDING_INTENT_KEY);
-    const intent = raw ? (JSON.parse(raw) as Record<string, unknown> | null) : null;
+    const intent = readPendingIntent();
     if (intent?.kind !== kind) return null;
     localStorage.removeItem(PENDING_INTENT_KEY);
     return intent;
   } catch {
     return null;
+  }
+};
+
+/** Whether an intent of `kind` waits, without taking it. */
+export const hasPendingIntent = (kind: string) => {
+  try {
+    return readPendingIntent()?.kind === kind;
+  } catch {
+    return false;
   }
 };
 
@@ -40,10 +51,11 @@ export interface PendingStart {
   savedAt: number;
   framework?: string;
   mode?: string;
+  designKit?: string;
 }
 
 export const savePendingStart = (
-  key: string, value: string, choices: { framework?: string; mode?: string } = {},
+  key: string, value: string, choices: { framework?: string; mode?: string; designKit?: string } = {},
 ) => {
   localStorage.setItem(key, JSON.stringify({ value, savedAt: Date.now(), ...choices }));
 };
@@ -78,6 +90,7 @@ export const readPendingStart = (
       value: saved.value, savedAt: saved.savedAt,
       ...("framework" in saved && typeof saved.framework === "string" ? { framework: saved.framework } : {}),
       ...("mode" in saved && typeof saved.mode === "string" ? { mode: saved.mode } : {}),
+      ...("designKit" in saved && typeof saved.designKit === "string" ? { designKit: saved.designKit } : {}),
     };
   }
   const { value, ...choices } = migrate(raw);

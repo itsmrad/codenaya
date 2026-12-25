@@ -55,3 +55,43 @@ test.each([
     if (status === 429) expect(output).not.toContain("Busy");
   } finally { cleanup?.(); }
 });
+
+const reply = (status: string, code = 200) => new Response(JSON.stringify({ status, url: "https://site.test" }), { status: code });
+
+/** Shows a ready site, then returns a way to run the next 30-second check. */
+async function showSite() {
+  mocks.fetch.mockResolvedValueOnce(reply("ready"));
+  render();
+  const cleanup = mocks.effect!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.states[0]).toMatchObject({ status: "ready" });
+  return { check: () => vi.advanceTimersByTimeAsync(30_000), cleanup };
+}
+
+test("a site stays up until three checks in a row fail", async () => {
+  vi.useFakeTimers();
+  const { check, cleanup } = await showSite();
+  mocks.fetch.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(reply("error", 503))
+    .mockResolvedValueOnce(reply("ready"))
+    .mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new Error("offline"));
+  for (let i = 0; i < 5; i++) {
+    await check();
+    expect(mocks.states[0]).toMatchObject({ status: "ready" });
+  }
+  await check();
+  expect(mocks.states[0]).toEqual({ status: "error" });
+  expect(mocks.fetch).toHaveBeenCalledTimes(7);
+  cleanup?.();
+  vi.useRealTimers();
+});
+
+test("a site that is gone disappears at once", async () => {
+  vi.useFakeTimers();
+  const { check, cleanup } = await showSite();
+  mocks.fetch.mockResolvedValueOnce(reply("missing", 404));
+  await check();
+  expect(text(render())).toContain("This share link is unavailable.");
+  cleanup?.();
+  vi.useRealTimers();
+});

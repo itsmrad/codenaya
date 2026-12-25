@@ -10,13 +10,8 @@ import { useColors } from "@/lib/theme";
 /** A short blip (the app resuming, a network switch) isn't worth a banner. */
 const GRACE_MS = 3000;
 
-/**
- * A grid tag at the top while Convex is unreachable, so a dropped connection
- * reads as "reconnecting" instead of a screen that silently stops updating.
- */
-export function ConnectionBanner() {
-  const c = useColors();
-  const insets = useSafeAreaInsets();
+/** True once Convex has been unreachable for longer than a blip. */
+export const useConnectionLost = () => {
   const { isWebSocketConnected } = useConvexConnectionState();
   const [lost, setLost] = useState(false);
 
@@ -26,6 +21,17 @@ export function ConnectionBanner() {
     const timer = setTimeout(() => setLost(true), GRACE_MS);
     return () => clearTimeout(timer);
   }, [isWebSocketConnected]);
+  return lost;
+};
+
+/**
+ * A grid tag at the top while Convex is unreachable, so a dropped connection
+ * reads as "reconnecting" instead of a screen that silently stops updating.
+ */
+export function ConnectionBanner() {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const lost = useConnectionLost();
 
   if (!lost) return null;
   return (

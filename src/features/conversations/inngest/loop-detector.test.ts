@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   PREVIOUS_ERROR_HINT,
+  REPEATED_CALLS_HINT,
   createLoopGuard,
   detectLoop,
   errorSignature,
 } from "./loop-detector";
-import { BUILD_CHECK_UNFINISHED } from "../agent-steps";
+import { BUILD_CHECK_UNFINISHED, MAX_SAME_CALLS } from "../agent-steps";
+import { INVALID_ARGS_ERROR } from "./lib/json-args";
+import { OUTPUT_LIMIT_ERROR } from "./lib/output-limit";
 import { SYNTAX_ERRORS_NOTE } from "./tools/syntax-error";
 
 const ID_A = "k57b9c2xq1m4n8p0r3s6t9v2w5y8z1ab";
@@ -300,6 +303,18 @@ describe("detectLoop", () => {
     expect(detectLoop([batch("Error: service failed")])).toMatchObject({ reason: "repeated-error" });
   });
 
+  it.each([INVALID_ARGS_ERROR, OUTPUT_LIMIT_ERROR])("stops only on replies in a row whose calls never ran: %s", (error) => {
+    const refused = () => {
+      const calls = times(3, () => call("writeFiles", error));
+      return { output: calls.flatMap((c) => c.output), toolCalls: calls.flatMap((c) => c.toolCalls) };
+    };
+    expect(detectLoop([refused(), refused()])).toBeNull();
+    expect(detectLoop(times(4, () => [refused(), write(ID_A)]).flat())).toBeNull();
+    expect(detectLoop([refused(), refused(), refused()])).toMatchObject({ reason: "repeated-error" });
+    // Another tool that works does not make the refused one any better.
+    expect(detectLoop(times(3, (i) => [refused(), call("listFiles", `${i}`)]).flat())).toMatchObject({ reason: "repeated-error" });
+  });
+
   it("counts a turn's parallel calls one by one", () => {
     const calls = [
       ...["alpha", "beta", "gamma"].flatMap((what) => [write(ID_A), failedBuild(what)]),
@@ -376,6 +391,33 @@ describe("createLoopGuard", () => {
     expect(guard.takeHint()).toBeUndefined();
     guard.check([notFound, notFound]);
     expect(guard.takeHint()).toBeUndefined();
+  });
+
+  it("hints when replies repeat the same calls and results, then stops the run", () => {
+    const guard = createLoopGuard();
+    const hints: Array<string | undefined> = [];
+    const results: ReturnType<typeof call>[] = [];
+    while (!guard.stuck && results.length < 2 * MAX_SAME_CALLS) {
+      results.push(call("listFiles", "a.ts"));
+      guard.check(results);
+      hints.push(guard.takeHint());
+    }
+    expect(guard.stuck).toEqual({ reason: "repeated-calls" });
+    expect(hints).toHaveLength(MAX_SAME_CALLS);
+    expect(hints.flatMap((hint, i) => (hint ? [[i + 1, hint]] : []))).toEqual([[MAX_SAME_CALLS / 2, REPEATED_CALLS_HINT]]);
+  });
+
+  it("lets the same call go on while its results or the calls between change", () => {
+    expect(detectLoop(times(30, (i) => call("readFiles", `v${i}`, { paths: ["a.ts"] })))).toBeNull();
+    expect(detectLoop(times(30, (i) => call("readFiles", "same", { paths: [`${i % 2}.ts`] })))).toBeNull();
+  });
+
+  it("does not add up one error met now and then in a long run", () => {
+    const missing = () => call("readFiles", "Error: File not found.");
+    const work = (i: number) => call("readFiles", `v${i}`, { paths: ["a.ts"] });
+    const spread = [missing(), ...times(20, work), missing(), ...times(20, work), missing()];
+    expect(detectLoop(spread)).toBeNull();
+    expect(detectLoop(spread.slice(21).concat(missing()))).toMatchObject({ reason: "repeated-error" });
   });
 
   it("hints when an id-addressed write repeats the previous run's path-based syntax error", () => {

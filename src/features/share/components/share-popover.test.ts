@@ -157,11 +157,24 @@ test.each([
   await click("Generate link");
   expect(dialog().pending).toMatchObject({ findings, failed });
   expect(dialog().pending!.title).toBe(title);
-  if (failed) expect(dialog().pending!.description).toContain("without a check for as long as it stays this large");
   await dialog().pending!.proceed(true);
   const [first, second] = sent();
   expect(first).not.toHaveProperty("acceptedFindings");
   expect(second).toEqual({ ...first, acceptedFindings: { ids: findings.map(({ id }) => id), tooLarge: failed } });
+});
+
+// A saved version over 4 MiB can't be copied (`copyCheckpointFiles`), so the dialog must not promise Remix.
+test.each(["snapshot", "latest"])("the too large dialog says what visitors can Remix: %s", async mode => {
+  const select = render().find(element => typeof element.props.onValueChange === "function")!;
+  (select.props.onValueChange as (value: string) => void)(mode);
+  refuse("scan_too_large", []);
+  await click("Generate link");
+  const { description } = dialog().pending!;
+  if (mode === "latest") expect(description).toContain("visitors can Remix it without a check for as long as it stays this large");
+  else {
+    expect(description).toContain("Visitors can’t Remix a saved version over 4 MB");
+    expect(description).not.toContain("visitors can Remix it without a check");
+  }
 });
 
 test("a finding that appears during the review opens it again", async () => {
@@ -218,4 +231,14 @@ test("the shared files are only checked while the popover is open", () => {
   openPopover();
   render();
   expect(mocks.query.mock.lastCall![1]).toEqual({ projectId: "project" });
+});
+
+test("saving options on a link that is off says it turns the link on", () => {
+  mocks.project.shareToken = "a".repeat(32);
+  mocks.project.shareEnabled = false;
+  const selects = render().filter(element => typeof element.props.onValueChange === "function");
+  (selects[0].props.onValueChange as (value: string) => void)("latest");
+  const labels = render().map(element => element.props.children);
+  expect(labels).toContain("Update and turn on link");
+  expect(labels).not.toContain("Update link");
 });

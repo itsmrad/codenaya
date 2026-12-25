@@ -34,9 +34,11 @@ import { createAgent } from "@inngest/agent-kit";
 import { PLATFORM_UNAVAILABLE_MESSAGE } from "@/features/billing/credits";
 import { selfCheckStep } from "../swarm-sandbox";
 import { TURN_HEARTBEAT_ID } from "../agent-steps";
+import { AI_NOT_CONFIGURED_MESSAGE, NO_ANSWER_MESSAGE } from "../failed-run-reply";
 import { MAX_ORIGINAL_PROMPT_CHARS, WORKER_MAX_STEPS, capOriginalPrompt } from "../swarm";
-import { WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
+import { SWARM_SUBORCH_NOTE, SWARM_WORKER_NOTE, WRITE_BATCH_FILES, WRITE_BATCH_LINES } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
+import { buildProjectInstructionsSection, buildRepositoryInstructionsSection } from "@/features/projects/instructions";
 import { swarmWorker } from "./swarm-worker";
 import { createDelegateTasksTool } from "./tools/delegate-tasks";
 
@@ -88,11 +90,87 @@ beforeEach(() => {
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-platform");
   mocks.query.mockImplementation(async (ref) =>
     getFunctionName(ref) === "system:getProjectById" ? { ownerId: "user_1" } :
-      ["system:getProjectFiles", "files:getBuildFiles"].includes(getFunctionName(ref)) ? [] : null);
+      ["system:getProjectFiles", "files:getBuildFiles", "agentTasks:listStopped"].includes(getFunctionName(ref)) ? [] : null);
   mocks.mutation.mockImplementation(async (ref, args) => MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
 });
 
 describe("swarmWorker", () => {
+  it("stops after two replies in a row with nothing in them, and says so", async () => {
+    const empty = { choices: [{ message: { role: "assistant", content: null }, finish_reason: "length" }] };
+    const outcome = await run([{ data: toolCall("listFiles") }, { data: empty }]);
+
+    expect(outcome.inferenceBodies).toHaveLength(3);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${NO_ANSWER_MESSAGE}` });
+  });
+
+  it.each(["worker", "sub-orchestrator"])("can't delete as a supervised %s, and passes that on", async (role) => {
+    MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role });
+    MUTATIONS["agentTasks:createTasks"] = ({ tasks }) => (tasks as unknown[]).map((_, i) => `child_${i}`);
+    const plan = { tasks: ["a", "b"].map((id) => ({ id, title: id, brief: `Build ${id}.`, ownedPaths: [`src/pages/${id}.tsx`] })) };
+    const done = { status: "done", summary: "Built it.", writtenPaths: ["src/pages/a.tsx"] };
+    const start = (extra: object) => run(role === "worker"
+      ? [{ data: text("Built the home page.") }] : [{ data: toolCall("delegateTasks", plan) }, { data: text("Built it.") }], { ...extra }, [done, done]);
+    const seen = (outcome: Awaited<ReturnType<typeof start>>) => {
+      const body = outcome.inferenceBodies[0] as { messages: unknown[]; tools: Array<{ function: { name: string } }> };
+      return {
+        deletes: body.tools.some((tool) => tool.function.name === "deleteFiles"),
+        told: JSON.stringify(body.messages).includes("You can't delete files in this run"),
+        children: (outcome.invocations as Array<{ payload: { data: { supervised?: true } } }>).map(({ payload }) => payload.data.supervised),
+        repair: mocks.selfCheckWorker.mock.calls.at(-1)?.[0].supervised,
+      };
+    };
+    const children = (value?: true) => role === "worker" ? [] : [value, value];
+    try {
+      expect(seen(await start({}))).toEqual({ deletes: true, told: false, children: children(), repair: undefined });
+      expect(seen(await start({ supervised: true }))).toEqual({ deletes: false, told: true, children: children(true), repair: true });
+    } finally {
+      MUTATIONS["agentTasks:startTask"] = () => TASK;
+    }
+  });
+
+  describe("the limit of the whole run", () => {
+    const spent = (credits: () => number) => {
+      const other = mocks.query.getMockImplementation()!;
+      mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "credits:runCreditsForServer" ? credits() : other(ref));
+    };
+
+    it("makes no model call once the others have used it up", async () => {
+      spent(() => 50);
+      const outcome = await run([], { runCreditLimit: 50 });
+      expect(outcome.inferenceBodies).toEqual([]);
+      expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringContaining("limit for one run (credits: 50)") });
+      expect(mutationArgs("agentTasks:finishTask")).toHaveLength(1);
+    });
+
+    it("sums up when the run reaches it", async () => {
+      spent(() => mutationArgs("credits:recordRunUsage").length ? 50 : 10);
+      const outcome = await run([{ data: toolCall("listFiles") }, { data: text("Half of it.") }], { runCreditLimit: 50 });
+      expect(outcome.inferenceBodies).toHaveLength(2);
+      expect(JSON.stringify(outcome.inferenceBodies.at(-1))).toContain("limit for one run (credits: 50)");
+      expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringContaining("Half of it.") });
+    });
+
+    it("is passed on to a sub-orchestrator's own workers", async () => {
+      MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role: "sub-orchestrator" });
+      MUTATIONS["agentTasks:createTasks"] = ({ tasks }) => (tasks as unknown[]).map((_, i) => `child_${i}`);
+      spent(() => 1);
+      const plan = { tasks: ["a", "b"].map((id) => ({ id, title: id, brief: `Build ${id}.`, ownedPaths: [`src/pages/${id}.tsx`] })) };
+      const done = { status: "done", summary: "Built it.", writtenPaths: ["src/pages/a.tsx"] };
+      try {
+        const outcome = await run([{ data: toolCall("delegateTasks", plan) }, { data: text("Built it.") }], { runCreditLimit: 50 }, [done, done]);
+        expect((outcome.invocations as Array<{ payload: { data: object } }>).map(({ payload }) => payload.data))
+          .toEqual([expect.objectContaining({ runCreditLimit: 50 }), expect.objectContaining({ runCreditLimit: 50 })]);
+      } finally {
+        MUTATIONS["agentTasks:startTask"] = () => TASK;
+      }
+    });
+  });
+
+  it("thinks as hard as its run does", async () => {
+    const outcome = await run([{ data: text("Built it.") }], { model: { modelId: "x-ai/grok-4.7", effort: "quick" } });
+    expect(outcome.inferenceBodies[0]).toMatchObject({ reasoning: { effort: "low" } });
+  });
+
   it("answers a call to a tool it doesn't have with an error, and finishes", async () => {
     const outcome = await run([{ data: toolCall("checkBuild") }, { data: text("Built the home page.") }]);
 
@@ -179,7 +257,7 @@ describe("swarmWorker", () => {
     }>;
     // Path-based tools only: no rename, move, id-based writes, build, env or MCP.
     expect(request.tools.map((tool) => tool.function.name).sort()).toEqual(
-      ["deleteFiles", "editFile", "listFiles", "readFiles", "searchFiles", "writeFiles"],
+      ["askUser", "deleteFiles", "editFile", "listFiles", "readFiles", "searchFiles", "writeFiles"],
     );
     // The shared system block is cached; the task line follows it uncached.
     const [shared, taskLine, ...more] = request.messages[0].content as SystemBlock[];
@@ -208,6 +286,60 @@ describe("swarmWorker", () => {
       messageId: "m1", steps: [expect.objectContaining({ id: TURN_HEARTBEAT_ID })],
     })]);
     expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ agentTaskId: "t1", status: "done" })]);
+  });
+
+  describe("asking the user", () => {
+    const ASK = { question: "Sell to shops or to guests?", options: ["Guests", "Shops"] };
+    /** `ended` is how the question ends once the worker has slept twice. */
+    const askRun = (ended: { status: string; answer?: { optionId: string } }, onSleep = () => {}) => {
+      let sleeps = 0;
+      const query = mocks.query.getMockImplementation()!;
+      mocks.query.mockImplementation(async (ref, args) => getFunctionName(ref) === "runQuestions:get"
+        ? { status: sleeps < 2 ? "pending" : ended.status, expiresAt: Date.now() + 60_000 } : query(ref, args));
+      mocks.mutation.mockImplementation(async (ref, args) => getFunctionName(ref) === "runQuestions:expire"
+        ? (ended.answer ? { answer: ended.answer } : {}) : MUTATIONS[getFunctionName(ref)]?.(args) ?? null);
+      return drive({ modelId: "x-ai/grok-4.7" }, [
+        { data: withUsage(toolCall("askUser", { ...ASK, options: JSON.stringify(ASK.options) })) },
+        { data: text("Built the shop page.") },
+      ], "", { parentMessageId: "m1", agentTaskId: "t1", ownerId: "user_1", planOverview: "## Plan" },
+      { fn: swarmWorker, onSleep: () => { sleeps += 1; onSleep(); } });
+    };
+
+    it("waits outside any model call, gives the model the answer and reports it", async () => {
+      const outcome = await askRun({ status: "answered", answer: { optionId: "2" } });
+
+      expect(outcome.finalType).toBe("function-resolved");
+      expect(mutationArgs("runQuestions:create")).toEqual([expect.objectContaining({
+        messageId: "m1", agentTaskId: "t1", question: ASK.question, detail: expect.stringContaining("Pages"), allowText: true,
+        options: [{ id: "1", label: "Guests" }, { id: "2", label: "Shops" }],
+      })]);
+      expect(outcome.inferenceBodies).toHaveLength(2);
+      expect(JSON.stringify(outcome.inferenceBodies[1])).toContain("The user answered:");
+      expect(outcome.data).toMatchObject({
+        status: "done", summary: 'Built the shop page.\n\nThe user answered "Sell to shops or to guests?" with: "Shops".',
+      });
+      // The call that asked is recorded and closed before the wait, and the next starts after it: a wait costs nothing.
+      const at = (name: string) =>
+        mocks.mutation.mock.invocationCallOrder[mocks.mutation.mock.calls.findIndex(([ref]) => getFunctionName(ref) === name)];
+      const [first, second] = mocks.reply.mock.invocationCallOrder; // credits.startModelCall
+      expect(mutationArgs("credits:recordRunUsage")[0]).toMatchObject({ endsCall: true });
+      const order = [first, at("credits:recordRunUsage"), at("runQuestions:create"), at("runQuestions:expire"), second];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(mocks.reply).toHaveBeenCalledTimes(2);
+      expect(taskSteps()).toContainEqual(expect.objectContaining({ id: "call_askUser", status: "done" }));
+    });
+
+    it("without an answer it goes on, and its report names the assumption", async () => {
+      const outcome = await askRun({ status: "expired" });
+      expect(outcome.data).toMatchObject({ status: "done", summary: expect.stringContaining('Assumption: "Guests" for the question') });
+    });
+
+    it("Stop during the wait: it ends without an error or another model call", async () => {
+      // As `endRun` leaves it: the reply is over and the question gone, but this worker isn't cancelled yet.
+      const outcome = await askRun({ status: "expired" }, () => mocks.reply.mockReturnValue({ status: "cancelled" }));
+      expect(outcome).toMatchObject({ finalType: "function-resolved", data: { status: "unfinished" } });
+      expect(outcome.inferenceBodies).toHaveLength(1);
+    });
   });
 
   const staticSnapshot = (content: string, shared = "export const site = {};", contract = "", manifest = "") => {
@@ -376,6 +508,37 @@ describe("swarmWorker", () => {
     expect((bare.messages[0].content as SystemBlock[])[0].text).not.toContain("original request");
   });
 
+  it.each([["worker", SWARM_WORKER_NOTE], ["sub-orchestrator", SWARM_SUBORCH_NOTE]])("gives a %s the design direction", async (role, note) => {
+    MUTATIONS["agentTasks:startTask"] = () => ({ ...TASK, role });
+    try {
+      const outcome = await run([{ data: text("Built it.") }], { design: "Ledger: petrol on white. Ban: no purple." });
+      const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+      const system = (request.messages[0].content as SystemBlock[])[0].text;
+      expect(system).toContain(note);
+      expect(system).toContain("## Design direction (binding)\nLedger: petrol on white. Ban: no purple.");
+    } finally {
+      MUTATIONS["agentTasks:startTask"] = () => TASK;
+    }
+  });
+
+  it("puts the project's instructions in the shared cached prompt, below its own rules, and none when absent", async () => {
+    const projectGuidance = buildProjectInstructionsSection("Prices in INR.") + buildRepositoryInstructionsSection("AGENTS.md", "Use tabs.");
+    const outcome = await run([{ data: text("Built it.") }], { projectGuidance });
+    const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+    const [shared, taskLine] = request.messages[0].content as SystemBlock[];
+    expect(shared).toMatchObject({ cache_control: { type: "ephemeral" } });
+    // The sections name <critical_rules>, so the worker's prompt must have it.
+    const order = ["\n</critical_rules>", "[swarm-worker]", "\nPrices in INR.\n", "\n> Use tabs.\n", "## Project files"]
+      .map((marker) => shared.text.indexOf(marker));
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(taskLine.text).toMatch(/^## Your task: /);
+
+    const without = await run([{ data: text("Built it.") }]);
+    const [bare] = without.inferenceBodies as Array<{ messages: Array<{ content: unknown }> }>;
+    expect((bare.messages[0].content as SystemBlock[])[0].text).not.toMatch(/<(project|repository)_instructions>/);
+  });
+
   it("stores its report without a suggestions block (#256)", async () => {
     const outcome = await run([
       { data: text("Built the home page.\n\n<suggestions>\nAdd a footer\n</suggestions>") },
@@ -446,9 +609,8 @@ describe("swarmWorker", () => {
     expect(mutationArgs("credits:recordRunUsage")[0].costUsd).toBeCloseTo(0.6, 10);
   });
 
-  it.each([
-    { left: 0, final: false }, { left: 3, final: false }, { left: 4, final: false }, { left: 2, final: true },
-  ])("stops at a $left-credit balance and preserves a final answer: $final", async ({ left, final }) => {
+  /** An enforced balance of `left` credits, on a model at $10/MTok. */
+  const creditsLeft = (left: number) => {
     vi.stubEnv("CREDIT_LIMITS_ENFORCED", "true");
     const now = Date.now();
     mocks.account.mockReturnValue({ plan: "free", periodStartsAt: Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1),
@@ -463,6 +625,12 @@ describe("swarmWorker", () => {
       }],
       defaultModelId: "anthropic/claude-haiku-5.5", utilityModelId: "anthropic/claude-haiku-5.5",
     });
+  };
+
+  it.each([
+    { left: 0, final: false }, { left: 3, final: false }, { left: 4, final: false }, { left: 2, final: true },
+  ])("stops at a $left-credit balance and preserves a final answer: $final", async ({ left, final }) => {
+    creditsLeft(left);
     const outcome = await run([
       ...(left > 0 ? [{ data: withUsage(final ? text("The real final answer.") : toolCall("listFiles")) }] : []), // 3 credits
       ...(left > 3 ? [{ data: withUsage(toolCall("listFiles")) }] : []),
@@ -477,6 +645,20 @@ describe("swarmWorker", () => {
     const limitStep = createHash("sha1").update("get-worker-credit-limit").digest("hex");
     expect(outcome.stepState[limitStep]).toMatchObject({ data: left });
     expect(mocks.selfCheckWorker.mock.calls[0][0].signal.aborted).toBe(true);
+  });
+
+  it("ends a repair at the run's credit limit, well under the cost cap", async () => {
+    creditsLeft(10);
+    mocks.selfCheckWorker.mockImplementation(async ({ onResponse, signal }) => {
+      expect(signal.aborted).toBe(false);
+      await onResponse(JSON.stringify({ usage: { prompt_tokens: 5_000, completion_tokens: 5_000 } }));
+      expect(signal.aborted).toBe(true);
+      return { selfCheck: "skipped (cost budget)", filesChanged: [] };
+    });
+    const outcome = await run([{ data: withUsage(text("Built the page.")) }]);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: expect.stringContaining("ran out of credits") });
+    expect(mutationArgs("credits:recordRunUsage").at(-1)).toMatchObject({ agentTaskId: "t1", inputTokens: 6_000, outputTokens: 6_000 });
+    expect(mutationArgs("credits:recordRunUsage").at(-1)?.costUsd).toBeCloseTo(0.12, 10);
   });
 
   it("ends quietly when its task row is gone", async () => {
@@ -580,7 +762,7 @@ describe("swarmWorker as a sub-orchestrator", () => {
       { data: withUsage(toolCall("delegateTasks", CHILDREN)) }, // 2,000 tokens at Sonnet's $10/MTok
       { data: toolCall("writeFiles", { files: [{ path: "src/shop/index.tsx", content: "export {};\n" }] }) },
       { data: text("Built the shop.") },
-    ], { originalPrompt: LONG_REQUEST }, [CART, LIST]);
+    ], { originalPrompt: LONG_REQUEST, projectGuidance: "GUIDANCE" }, [CART, LIST]);
 
     expect(outcome.finalType).toBe("function-resolved");
     const [request] = outcome.inferenceBodies as Array<{ messages: Array<{ content: unknown }>; tools: Array<{ function: { name: string } }> }>;
@@ -602,7 +784,7 @@ describe("swarmWorker as a sub-orchestrator", () => {
     expect(payload.data.originalPrompt).toHaveLength(MAX_ORIGINAL_PROMPT_CHARS);
     expect(payload.data.originalPrompt).toMatch(/^\[truncated\] .*NEWEST REQUEST$/);
     expect(outcome.invocations).toEqual([
-      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_0", parentAgentTaskId: "t1", parentMessageId: "m1", ownerId: "user_1", depth: 2, originalPrompt: capOriginalPrompt(LONG_REQUEST) }) }, timeout: "9m" }),
+      expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_0", parentAgentTaskId: "t1", parentMessageId: "m1", ownerId: "user_1", depth: 2, originalPrompt: capOriginalPrompt(LONG_REQUEST), projectGuidance: "GUIDANCE" }) }, timeout: "9m" }),
       expect.objectContaining({ payload: { data: expect.objectContaining({ agentTaskId: "child_1", parentAgentTaskId: "t1", depth: 2 }) }, timeout: "9m" }),
     ]);
     expect(outcome.data).toMatchObject({
@@ -838,6 +1020,16 @@ describe("access changes while a worker runs", () => {
     expect(retried.data).toEqual({ status: "done", summary: "Built it.", writtenPaths: ["src/pages/home.tsx"] });
     expect(retried.inferenceBodies).toHaveLength(1);
     expect(mutationArgs("agentTasks:finishTask")).toEqual([expect.objectContaining({ status: "done", summary: "Built it." })]);
+  });
+
+  it("reports unfinished at the first retry when the provider refuses the platform's key", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 403 })));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const outcome = await run([{ data: text("Built it.") }], {}, [], { attempt: 1 });
+    vi.unstubAllGlobals();
+
+    expect(outcome.inferenceBodies).toEqual([]);
+    expect(outcome.data).toMatchObject({ status: "unfinished", summary: `Unfinished: ${AI_NOT_CONFIGURED_MESSAGE}` });
   });
 
   it("makes no call for a swarm admitted before the hold", async () => {

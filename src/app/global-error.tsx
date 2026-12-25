@@ -9,7 +9,7 @@ import { useEffect } from "react";
 const STYLES = `
   :root { --bg: #fbfcfd; --fg: #0e1526; --primary: #0e1526; --primary-fg: #fbfcfd; --ring: #3e8ede; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #0b1326; --fg: #dce8ff; --primary: #ffd23f; --primary-fg: #0e1526; --ring: #6fb1f2; }
+    :root { --bg: #0a0a0a; --fg: #ededed; --primary: #ededed; --primary-fg: #0a0a0a; --ring: #52a8ff; }
   }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: ui-sans-serif, system-ui, sans-serif; }
   main { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; padding: 0 1.5rem; text-align: center; }

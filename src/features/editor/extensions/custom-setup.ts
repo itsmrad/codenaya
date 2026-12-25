@@ -40,7 +40,8 @@ export const customSetup: Extension = (() => [
     markerDOM(open) {
       const icon = document.createElement("div");
       icon.className =
-        "flex items-center justify-center size-4 cursor-pointer pt-0.5";
+        "flex items-center justify-center h-[22px] w-full cursor-pointer [&_svg]:size-3.5";
+      icon.toggleAttribute("data-open", open);
       icon.innerHTML = open ? foldGutterOpenSvg : foldGutterClosedSvg;
 
       return icon;

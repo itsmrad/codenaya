@@ -62,7 +62,22 @@ export const createScrapeUrlsTool = () => {
             return "No content could be scraped from the provided URLs.";
           }
 
-          return JSON.stringify(results);
+          // The pages share what one page may take: a result stays whole in the history for several turns, and
+          // ten full pages alone would fill many models' context.
+          let left = MAX_SCRAPED_CHARS;
+          const shared = results.map(({ url, content }, i) => {
+            const share = Math.floor(left / (results.length - i));
+            const kept = content.slice(0, share);
+            left -= kept.length;
+            return {
+              url,
+              content: kept.length < content.length
+                ? `${kept}\n[Cut at ${share} characters, because the pages of one call share a limit. Scrape this URL alone to see more.]`
+                : kept,
+            };
+          });
+
+          return JSON.stringify(shared);
         });
       } catch (error) {
         return `Error scraping URLs: ${error instanceof Error ? error.message : "Unknown error"}`;

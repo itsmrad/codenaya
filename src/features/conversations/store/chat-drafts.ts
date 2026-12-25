@@ -3,13 +3,14 @@ import { z } from "zod";
 
 import { detectCredential } from "@/features/integrations/credential-guard";
 
-import type { FollowUp } from "../follow-up";
+import { MAX_CHAT_IMAGES } from "../chat-images";
 import {
   MAX_SELECTED_ELEMENTS,
   type SelectedElement,
+  elementLabel,
   selectedElementSchema,
 } from "../selected-elements";
-import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts } from "./clear-chat-drafts";
+import { CHAT_DRAFT_KEY_PREFIX, onClearChatDrafts, storedChatDraftKeys } from "./clear-chat-drafts";
 
 /**
  * What the chat composer holds before it is sent, one draft per project and
@@ -24,11 +25,8 @@ export interface ChatContext {
   content: string;
   startLine: number;
   endLine: number;
-}
-
-/** A queued follow-up and the page load that queued it; see `isOwnFollowUp`. */
-export interface QueuedFollowUp extends FollowUp {
-  owner: string;
+  /** A text file the user attached, whole, instead of a selection from the project. */
+  document?: true;
 }
 
 export interface ChatDraft {
@@ -37,31 +35,21 @@ export interface ChatDraft {
   contexts: ChatContext[];
   /** Preview elements picked for the message (#227), at most MAX_SELECTED_ELEMENTS. */
   elements: (SelectedElement & { key: string })[];
-  /** Images attached to it. The images themselves are never saved, so a restored draft only knows how many it lost. */
-  imageCount: number;
-  /** The one message typed during a run, sent when it ends (#257). */
-  followUp?: QueuedFollowUp;
+  /** The pictures attached to it, in order. The files are in draft-images.ts, which may have lost some. */
+  imageIds: string[];
   /** The last send got no answer, so this text may already be in the chat. */
   unconfirmed?: true;
 }
 
-export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], imageCount: 0 };
+export const EMPTY_DRAFT: ChatDraft = { text: "", contexts: [], elements: [], imageIds: [] };
 
 export { CHAT_DRAFT_KEY_PREFIX };
 const KEY_PREFIX = CHAT_DRAFT_KEY_PREFIX;
-const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** `null`: the project has no conversation yet (or its list is still loading). */
 export const chatDraftKey = (projectId: string, conversationId: string | null) =>
   `${KEY_PREFIX}${projectId}:${conversationId ?? "new"}`;
-
-/**
- * This page load. A follow-up is sent only by the load that queued it: after a
- * reload, or in a second tab, the user confirms it first. That also keeps two
- * tabs from sending it twice.
- */
-const PAGE_LOAD_ID = crypto.randomUUID();
-export const isOwnFollowUp = (followUp: QueuedFollowUp) => followUp.owner === PAGE_LOAD_ID;
 
 // Each field falls back on its own, so an older or damaged copy keeps what still reads.
 const storedDraftSchema = z.object({
@@ -74,6 +62,7 @@ const storedDraftSchema = z.object({
         content: z.string(),
         startLine: z.number(),
         endLine: z.number(),
+        document: z.literal(true).optional().catch(undefined),
       }),
     )
     .catch([]),
@@ -81,36 +70,35 @@ const storedDraftSchema = z.object({
     .array(selectedElementSchema.extend({ key: z.string() }))
     .max(MAX_SELECTED_ELEMENTS)
     .catch([]),
-  imageCount: z.number().int().nonnegative().catch(0),
-  followUp: z
-    .object({
-      text: z.string().min(1),
-      afterMessageId: z.string(),
-      mode: z.enum(["plan", "swarm"]).optional(),
-      model: z.object({ keyId: z.string().optional(), modelId: z.string() }).optional(),
-      owner: z.string(),
-    })
-    .optional()
-    .catch(undefined),
+  imageIds: z.array(z.string()).catch([]),
+  // Before pictures were saved, a draft only knew how many it had. They are gone, which the composer still says.
+  // shortcut: drop it with `followUp` below.
+  imageCount: z.number().int().min(0).max(MAX_CHAT_IMAGES).catch(0),
+  // A message queued in the browser, before the queue moved to the server (ADR 0020). Its text goes back in the box.
+  // shortcut: drop it once no draft from then is left (DRAFT_MAX_AGE_MS).
+  followUp: z.object({ text: z.string() }).optional().catch(undefined),
   unconfirmed: z.literal(true).optional().catch(undefined),
   savedAt: z.number().optional().catch(undefined),
 });
+
+const joinText = (...parts: string[]) => parts.filter(Boolean).join("\n");
 
 const parseStored = (raw: string | null): ChatDraft => {
   if (!raw) return EMPTY_DRAFT;
   try {
     const parsed = storedDraftSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return EMPTY_DRAFT;
-    const { savedAt, ...draft } = parsed.data;
+    const { savedAt, followUp, imageCount, ...draft } = parsed.data;
     if (savedAt !== undefined && Date.now() - savedAt > DRAFT_MAX_AGE_MS) return EMPTY_DRAFT;
-    return draft as ChatDraft;
+    const lost = Array.from({ length: imageCount }, (_, index) => `lost-${index}`);
+    return { ...draft, imageIds: [...draft.imageIds, ...lost], text: joinText(draft.text, followUp?.text ?? "") } as ChatDraft;
   } catch {
     return EMPTY_DRAFT;
   }
 };
 
-const hasContent = ({ text, contexts, elements, imageCount, followUp, unconfirmed }: ChatDraft) =>
-  Boolean(text || contexts.length || elements.length || imageCount || followUp || unconfirmed);
+const hasContent = ({ text, contexts, elements, imageIds, unconfirmed }: ChatDraft) =>
+  Boolean(text || contexts.length || elements.length || imageIds.length || unconfirmed);
 
 /** The draft without what the credential guard would refuse to send, so no secret is written to disk. */
 const storable = (draft: ChatDraft): ChatDraft => {
@@ -119,10 +107,7 @@ const storable = (draft: ChatDraft): ChatDraft => {
   const elements = draft.elements.filter(
     (element) => !refused(Object.values(element).flat().join("\n")),
   );
-  return {
-    ...(refused(textAndCode) ? EMPTY_DRAFT : { ...draft, elements }),
-    followUp: draft.followUp && !refused(draft.followUp.text) ? draft.followUp : undefined,
-  };
+  return refused(textAndCode) ? EMPTY_DRAFT : { ...draft, elements };
 };
 
 const drafts = new Map<string, ChatDraft>();
@@ -143,6 +128,10 @@ export const readChatDraft = (key: string): ChatDraft => {
   }
   return draft;
 };
+
+/** The pictures of every saved draft, also of chats that are not open. */
+export const savedDraftImageIds = () =>
+  new Set(storedChatDraftKeys().flatMap((key) => parseStored(localStorage.getItem(key)).imageIds));
 
 // shortcut: written on every change, with no debounce to lose or flush; debounce it if
 // very large code selections ever make typing lag.
@@ -165,8 +154,6 @@ export const updateChatDraft = (key: string, patch: Partial<ChatDraft>) => {
   notify();
 };
 
-const joinText = (...parts: string[]) => parts.filter(Boolean).join("\n");
-
 /** Adds text after what is already typed. */
 export const appendChatDraftText = (key: string, text: string) =>
   updateChatDraft(key, { text: joinText(readChatDraft(key).text, text) });
@@ -175,13 +162,12 @@ const merge = (first: ChatDraft, second: ChatDraft): ChatDraft => ({
   text: joinText(first.text, second.text),
   contexts: [...first.contexts, ...second.contexts],
   elements: [...first.elements, ...second.elements].slice(0, MAX_SELECTED_ELEMENTS),
-  imageCount: Math.max(first.imageCount, second.imageCount),
-  followUp: first.followUp ?? second.followUp,
+  imageIds: [...new Set([...first.imageIds, ...second.imageIds])],
   unconfirmed: first.unconfirmed ?? second.unconfirmed,
 });
 
 /** Puts a message that was not sent back, before anything typed since. */
-export const restoreChatDraft = (key: string, message: Omit<ChatDraft, "followUp">) =>
+export const restoreChatDraft = (key: string, message: ChatDraft) =>
   updateChatDraft(key, merge(message, readChatDraft(key)));
 
 /** Moves what was written before the project had a conversation into `conversationId`'s draft. */
@@ -191,17 +177,7 @@ export const adoptNewChatDraft = (projectId: string, conversationId: string) => 
   if (!hasContent(draft)) return;
   const to = chatDraftKey(projectId, conversationId);
   updateChatDraft(to, merge(readChatDraft(to), draft));
-  updateChatDraft(from, { ...EMPTY_DRAFT, followUp: undefined });
-};
-
-export const setFollowUp = (key: string, followUp: FollowUp | null) =>
-  updateChatDraft(key, { followUp: followUp ? { ...followUp, owner: PAGE_LOAD_ID } : undefined });
-
-/** Removes and returns the follow-up, so it is acted on once. */
-export const takeFollowUp = (key: string) => {
-  const { followUp } = readChatDraft(key);
-  if (followUp) setFollowUp(key, null);
-  return followUp ?? null;
+  updateChatDraft(from, EMPTY_DRAFT);
 };
 
 // The draft on screen. The editor and the preview add to it without knowing the conversation.
@@ -222,6 +198,13 @@ export const addChatElement = (element: SelectedElement) => {
   const { elements } = readChatDraft(activeKey);
   if (elements.length >= MAX_SELECTED_ELEMENTS) return false;
   updateChatDraft(activeKey, { elements: [...elements, { ...element, key: crypto.randomUUID() }] });
+  return true;
+};
+
+/** Attaches the element, and writes the user's note on it below what is typed, where it can still be changed. False like `addChatElement`. */
+export const addChatNote = (element: SelectedElement, note: string) => {
+  if (!activeKey || !addChatElement(element)) return false;
+  appendChatDraftText(activeKey, `Note on ${elementLabel(element)}: ${note}`);
   return true;
 };
 
@@ -259,10 +242,6 @@ onClearChatDrafts(() => {
 export const useChatDraft = (key: string) =>
   // Server render has no storage; the client re-renders with the saved draft.
   useSyncExternalStore(subscribe, () => readChatDraft(key), () => EMPTY_DRAFT);
-
-/** Only the follow-up, so its reader does not re-render as the user types. */
-export const useFollowUp = (key: string) =>
-  useSyncExternalStore(subscribe, () => readChatDraft(key).followUp, () => undefined);
 
 /** Only the unanswered-send flag, so its reader does not re-render as the user types. */
 export const useUnconfirmed = (key: string) =>

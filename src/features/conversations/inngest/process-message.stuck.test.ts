@@ -106,6 +106,8 @@ describe("processMessage loop detection", () => {
 
     expect(outcome.finalType).toBe("function-resolved");
     expect(finalUpdate()).toMatchObject({ content: STUCK_FALLBACK_REPLY, stuck: { reason: "repeated-syntax-error" } });
+    // Its own card says why.
+    expect(finalUpdate()).not.toHaveProperty("ending");
   });
 
   it("hints once when the run hits the error the previous run got stuck on", async () => {

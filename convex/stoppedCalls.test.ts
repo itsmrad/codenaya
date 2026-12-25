@@ -173,6 +173,22 @@ describe("a model call that is running at a Stop", () => {
     expect(await used(t)).toBe(45);
   });
 
+  test("is charged when its project is deleted, and only its owner can do that", async () => {
+    const t = setup();
+    const messageId = await seedReply(t);
+    const id = (await t.run((ctx) => ctx.db.get("messages", messageId)))!.projectId;
+    await start(t, messageId);
+
+    await expect(t.withIdentity({ subject: "user_bob" }).mutation(api.projects.remove, { id })).rejects.toThrow();
+    expect(await used(t)).toBe(0);
+    expect(await openCalls(t)).toHaveLength(1);
+
+    await t.withIdentity({ subject: ALICE }).mutation(api.projects.remove, { id });
+    expect(await used(t)).toBe(15);
+    expect(await openCalls(t)).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get("messages", messageId)))?.status).toBe("cancelled");
+  });
+
   test("is charged to the owner of a bot whose run is stopped", async () => {
     vi.stubEnv("BOTS_ENABLED", "true");
     const t = setup();
@@ -207,19 +223,27 @@ describe("a model call that is running at a Stop", () => {
   test("is charged for each swarm worker still running, under its own model", async () => {
     const t = setup();
     const messageId = await seedReply(t, { mode: "swarm" });
-    const task = (taskId: string, status: "running" | "done") => t.run(async (ctx) => {
+    const task = (taskId: string) => t.run(async (ctx) => {
       const { projectId } = (await ctx.db.get("messages", messageId))!;
       return await ctx.db.insert("agentTasks", {
         projectId, messageId, taskId, role: "worker", title: "Task", brief: "", ownedPaths: [],
-        modelId: "big", model: "Big", status, steps: [], updatedAt: NOW,
+        modelId: "big", model: "Big", status: "running", steps: [], updatedAt: NOW,
       });
     });
-    const running = await task("a", "running");
+    const running = await task("a");
     await start(t, messageId, { ...CALL, modelId: "small", model: "Small" }, running);
-    await start(t, messageId, CALL, await task("b", "done"));
+    const ended = await task("b");
+    await start(t, messageId, CALL, ended);
+    await t.run((ctx) => ctx.db.patch("agentTasks", ended, { status: "done" }));
+    // Stopped by the user a moment before the whole run, so its last call is still running.
+    const helper = await task("c");
+    await start(t, messageId, CALL, helper);
+    await t.withIdentity({ subject: ALICE }).mutation(api.agentTasks.stopTask, { agentTaskId: helper });
     await stop(t, messageId);
 
-    expect(await ledger(t)).toMatchObject([{ agentTaskId: running, model: "Small", costUsd: 0.1 }]);
+    expect(await ledger(t)).toMatchObject([
+      { agentTaskId: running, model: "Small", costUsd: 0.1 }, { agentTaskId: helper, costUsd: 0.1 },
+    ]);
     expect(await openCalls(t)).toEqual([]);
   });
 
@@ -269,6 +293,15 @@ describe("nothing is charged", () => {
     expect(await start(t, messageId)).toEqual({ running: true });
     await stop(t, messageId);
     expect(await start(t, messageId)).toEqual({ running: false });
+    expect(await openCalls(t)).toEqual([]);
+  });
+
+  test("for a title: a finished reply lets it go on, a stopped one refuses it", async () => {
+    const t = setup();
+    const startTitle = async (status: Doc<"messages">["status"]) =>
+      t.mutation(api.credits.startModelCall, { internalKey: INTERNAL_KEY, messageId: await seedReply(t, { status }), part: "title" });
+    expect(await startTitle("completed")).toEqual({ running: true });
+    expect(await startTitle("cancelled")).toEqual({ running: false });
     expect(await openCalls(t)).toEqual([]);
   });
 });

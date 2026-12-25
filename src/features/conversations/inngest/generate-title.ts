@@ -2,6 +2,7 @@ import { createAgent } from "@inngest/agent-kit";
 import { NonRetriableError } from "inngest";
 
 import { AccessUnconfirmedError, InferenceGateMiddleware, createInferenceGate } from "@/features/ai-providers/server/inference-gate";
+import { isPlatformKeyRefusal } from "@/features/ai-providers/server/platform-model";
 import { resolveRunModel } from "@/features/ai-providers/server/resolve-run-model";
 import { costUsd, usageOfResponse } from "@/features/billing/credits";
 import { inngest } from "@/inngest/client";
@@ -53,11 +54,11 @@ export const generateTitle = inngest.createFunction(
       (await convex.query(api.system.getConversationById, { internalKey, conversationId }))?.title === DEFAULT_CONVERSATION_TITLE);
     if (!untitled) return;
 
+    // In the body, never in a step: it holds the user's decrypted key. Outside the `try`, so a failed read is retried.
+    const runModel = await resolveRunModel({ internalKey, projectId, choice: model });
     try {
-      // In the body, never in a step: it holds the user's decrypted key.
-      const runModel = await resolveRunModel({ internalKey, projectId, choice: model });
       const { source, title: pricing } = runModel.metering;
-      const gate = createInferenceGate({ internalKey, projectId, messageId, source });
+      const gate = createInferenceGate({ internalKey, projectId, messageId, source, part: "title" });
       const titleAgent = createAgent({ name: "title-generator", system: TITLE_GENERATOR_SYSTEM_PROMPT, model: runModel.title(0) });
       const { output, raw } = await gate.run(() => titleAgent.run(request, { step }));
 
@@ -81,7 +82,8 @@ export const generateTitle = inngest.createFunction(
     } catch (error) {
       // Nothing was sent: Inngest tries again.
       if (error instanceof AccessUnconfirmedError) throw error;
-      // A rejected key is the coding agent's to report.
+      // A rejected key is the coding agent's to report. The platform's is only logged.
+      if (!runModel.key && isPlatformKeyRefusal(error)) return;
       console.error("[generate-title] title generation failed", error);
     }
   },

@@ -9,6 +9,7 @@ import { type ScheduleForm, toSchedule } from "../form";
 import {
   MAX_OWN_KEY_TOKENS_PER_RUN,
   MAX_RUNS_PER_BOT_PER_DAY,
+  MAX_SUGGESTIONS,
   MISSES_TO_STOP_SCHEDULE,
 } from "../limits";
 import { useBotsOff } from "../hooks/use-bots";
@@ -17,6 +18,7 @@ import type { BotView } from "./bot-row";
 
 const EVERY = [
   ["hour", "Every hour"],
+  ["6hours", "Every 6 hours"],
   ["day", "Every day"],
   ["weekdays", "Monday to Friday"],
   ["week", "Every week"],
@@ -171,6 +173,38 @@ export const ScheduleFields = ({
             </Field>
           </div>
 
+          <Field orientation="horizontal">
+            <Switch
+              id="schedule-suggest-only"
+              checked={value.suggestOnly}
+              onCheckedChange={(suggestOnly) => set({ suggestOnly })}
+              aria-describedby="schedule-suggest-only-note"
+            />
+            <FieldLabel htmlFor="schedule-suggest-only" className="font-normal">
+              Only look around and suggest what to do next
+            </FieldLabel>
+          </Field>
+          <FieldDescription id="schedule-suggest-only-note">
+            On its schedule the bot then reads the project&apos;s files, changes nothing and leaves up to {MAX_SUGGESTIONS}{" "}
+            suggestions here, which you can take to a chat. Run still does its whole work.
+          </FieldDescription>
+
+          <Field orientation="horizontal">
+            <Switch
+              id="schedule-only-if-changed"
+              checked={value.onlyIfChanged}
+              onCheckedChange={(onlyIfChanged) => set({ onlyIfChanged })}
+              aria-describedby="schedule-only-if-changed-note"
+            />
+            <FieldLabel htmlFor="schedule-only-if-changed" className="font-normal">
+              Only when a file has changed since its last run
+            </FieldLabel>
+          </Field>
+          <FieldDescription id="schedule-only-if-changed-note">
+            Codenaya looks first, without a model. If nothing changed, the bot skips that time and uses no credits.
+            Leave it off for a bot that watches something outside the project.
+          </FieldDescription>
+
           {value.every === "hour" && (
             <FieldDescription>
               Every hour is more than {MAX_RUNS_PER_BOT_PER_DAY} a day, so hours late in the UTC day can be skipped.
@@ -222,6 +256,7 @@ export const ScheduleStatus = ({ bot }: { bot: BotView }) => {
             ) : enabled ? (
               <>
                 Next start: <Time at={next} timeZone={timeZone} /> ({zoneName(timeZone)})
+                {schedule.onlyIfChanged && ", if a file has changed"}
               </>
             ) : (
               "Scheduled, but the bot is off, so nothing starts."

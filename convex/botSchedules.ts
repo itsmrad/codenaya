@@ -62,10 +62,13 @@ export const claimDue = mutation({
       .take(SCHEDULE_READ_SIZE);
 
     const claimed = [];
-    for (const { _id: botId, ownerId, enabled, schedule } of bots) {
+    for (const { _id: botId, ownerId, enabled, schedule, projectId } of bots) {
       if (claimed.length === SCHEDULE_BATCH_SIZE) break;
       const dueAt = schedule!.nextRunAt!;
       const tooLate = now - dueAt > SCHEDULE_MAX_LATE_MS;
+      const project = await ctx.db.get("projects", projectId);
+      // Archived: move the due time on, but do not start. Restore then waits for the next future time.
+      const archived = project?.archivedAt !== undefined;
       await ctx.db.patch("bots", botId, {
         schedule: {
           ...schedule!,
@@ -73,7 +76,7 @@ export const claimDue = mutation({
           ...(enabled && tooLate ? { lastSkip: { at: dueAt, reason: "Codenaya couldn't start it on time." } } : {}),
         },
       });
-      if (enabled && !tooLate) claimed.push({ botId, ownerId, dueAt });
+      if (enabled && !tooLate && !archived) claimed.push({ botId, ownerId, dueAt });
     }
     return claimed;
   },

@@ -24,6 +24,7 @@ import { MAX_BOTS_PER_PROJECT } from "../limits";
 import { requestError, stopAllBotRuns } from "../requests";
 import { BotEditorDialog, type BotEditorTarget } from "./bot-editor-dialog";
 import { BOTS_OFF_ID, HEADING_ID, focusHeading, focusHeadingFrom } from "./bot-look";
+import { Pipelines } from "./bot-pipelines";
 import { BotRow } from "./bot-row";
 import { RunList } from "./run-list";
 
@@ -152,6 +153,7 @@ export const Bots = () => {
                     <BotRow key={bot._id} bot={bot} onEdit={(picked) => setEditing({ kind: "edit", bot: picked })} />
                   ))}
                 </ul>
+                <Pipelines projectId={project._id} bots={own} />
               </section>
             );
           })

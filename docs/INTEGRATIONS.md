@@ -23,12 +23,11 @@ INTEGRATIONS_REDIRECT_URI=http://localhost:3000/api/integrations/oauth/callback 
 # In production, swap the host for your real domain (https required off localhost).
 ```
 
-Use the **same `CODENAYA_LOCAL_KEK` in every environment**. A different value means
-credentials sealed in one cannot be opened in another, and the failure surfaces as a
-decryption error rather than a configuration one.
-
-**If you lose the key, stored credentials are unrecoverable.** That is the point of
-encryption — keep a copy in a password manager. Users would need to reconnect.
+Use a **separate `CODENAYA_LOCAL_KEK` for each environment**. Credentials sealed
+with one key cannot be opened with another, so each key stays with its environment's
+data; a mismatch surfaces as a decryption error, not a config error. **Lose a key and
+the credentials sealed with it are unrecoverable** — keep a copy of each in a password
+manager. Users would need to reconnect.
 
 ## Optional
 
@@ -203,6 +202,41 @@ the steps below and this section is updated to say admission is verified. Checke
 | Figma | Only clients listed in the [Figma MCP catalog](https://www.figma.com/mcp-catalog) can connect to the remote server. A developer connecting a new MCP client joins the [waitlist](https://form.asana.com/?k=kBG-ejRQTdY8x_H6a4vM3Q&d=10497086658021). [Remote server installation](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/), checked 2026-11-15. | The product owner joins the waitlist and waits to be listed. **Not offered: needs vendor catalog admission.** |
 | Square | Square maintains an allowlist of MCP clients against malicious client registration, and asks to request an addition in the [developer forum](https://developer.squareup.com/forums/c/mcp/14). Remote instances only access production resources; sandbox is a local server. [Square MCP](https://developer.squareup.com/docs/mcp), checked 2026-11-15. | The product owner requests allowlisting. **Not offered: needs vendor allowlisting.** Remote Connect would be production-only. |
 | Slack | The client must be a registered Slack app with a fixed app id. Only directory-published apps or internal apps may use MCP; unlisted apps are prohibited. No dynamic client registration; OAuth is confidential (`client_id` and `client_secret`). Workspace admins approve the app. [Slack MCP server](https://docs.slack.dev/ai/mcp-server), checked 2026-11-15. | Confidential pre-registered client support is merged ([#539](https://github.com/itsmrad/codenaya/issues/539)). Still required: the product owner publishes a Marketplace app, or creates an internal app (that app serves only its own workspace), then sets the pre-registered client variables. **Not offered: needs a directory-published or internal Slack app.** |
+
+## Slack command
+
+People can start work from Slack with a slash command. This is off until the
+operator creates a Slack app and sets its signing secret. It has nothing to do
+with Slack's hosted MCP server above, which needs Slack's approval: the command is
+an ordinary app of the operator's own, and the agent gets no access to Slack.
+
+1. On [api.slack.com/apps](https://api.slack.com/apps), press **Create New App**,
+   **From scratch**, and pick the workspace.
+2. Under **Slash Commands**, create `/codenaya` with the request URL
+   `https://<your-domain>/api/chat-apps/slack` and a usage hint such as
+   `make the header sticky`. Leave **Escape channels, users, and links** off.
+3. Under **Install App**, install it to the workspace. The app needs no scope but
+   `commands`, and Codenaya never uses its token. Other workspaces can only
+   install it once you distribute the app.
+4. Copy **Signing Secret** from **Basic Information** and set it as
+   `SLACK_SIGNING_SECRET` on the Next.js host. `NEXT_PUBLIC_APP_URL` must be the
+   real address, because the answers link to it. Deploy again.
+
+Convex needs no new variable. To turn it off, remove the variable: the endpoint
+answers 404 and the settings card goes.
+
+- **Who may start work.** Slack signs each request (`v0`, at most five minutes
+  old). The Slack user is matched to a Codenaya account by a one-time code from
+  **Settings**, **Integrations**, of which only a hash is stored.
+- **What starts.** The normal send, as that user: same credit check, model rules
+  and charge. Each user picks one project and 1, 5, 10 or 25 requests a day.
+  An action that needs approval still asks in Codenaya; Slack can't approve it.
+- **The answer.** `endRun` in `convex/runEndings.ts` posts the reply to the
+  command's response URL, which Slack accepts for 30 minutes. The URL is stored
+  until it is used or those minutes are over, and is never logged.
+
+Only slash commands are supported: no messages, mentions, files or events, and no
+other chat app.
 
 ## Community catalog (unreviewed)
 

@@ -80,7 +80,6 @@ test.describe("E2B Next.js App Router preview", () => {
   });
 
   test("reports a broken import with a Fix with AI entry", async ({ page }) => {
-    test.fixme(true, "Enable after #710 merges: Next terminal error capture backs up the #712 overlay bridge");
     const projectId = await seedPreviewProject(page, "e2e-preview-e2b-next-errors");
     seeded = projectId;
     const pageId = await seedNextApp(projectId, { pageSource: app("Before Next error") });

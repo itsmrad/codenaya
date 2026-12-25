@@ -6,7 +6,7 @@ import Animated, { useReducedMotion } from "react-native-reanimated";
 
 import { ModelSheet, useEnhancePrompt } from "@/components/chat-composer";
 import { Corners, LabelStrip, Orbit, monoLabel } from "@/components/grid";
-import { ArrowUp, ChevronDown, Paperclip, Undo2, WandSparkles, X } from "@/components/icons";
+import { ArrowUp, ChevronDown, Paperclip, PenLine, Undo2, X } from "@/components/icons";
 import { useAgentModel } from "@/lib/agent-model";
 import { useCreateProject } from "@/lib/create-project";
 import { MAX_CHAT_IMAGES } from "@/lib/shared";
@@ -86,6 +86,8 @@ export function PromptComposer() {
       selectionLimit: MAX_CHAT_IMAGES - images.length,
       // Below 1, the picker re-encodes as JPEG: smaller uploads and no HEIC.
       quality: 0.8,
+      // iOS: Compatible asks for JPEG/PNG instead of the original HEIC.
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     });
     if (!result.canceled) setImages((current) => [...current, ...result.assets].slice(0, MAX_CHAT_IMAGES));
   };
@@ -182,7 +184,7 @@ export function PromptComposer() {
             ) : canUndo ? (
               <Undo2 size={15} color={c.mutedForeground} />
             ) : (
-              <WandSparkles size={15} color={c.mutedForeground} />
+              <PenLine size={15} color={c.mutedForeground} />
             )}
           </Pressable>
           <Pressable

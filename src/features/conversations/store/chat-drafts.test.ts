@@ -3,8 +3,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Id } from "../../../../convex/_generated/dataModel";
-
 /** Newer Node versions define an empty `localStorage` of their own over the test DOM's. */
 class FakeStorage {
   private items = new Map<string, string>();
@@ -27,7 +25,6 @@ type Drafts = Awaited<ReturnType<typeof load>>;
 
 const context = { fileName: "App.tsx", content: "const a = 1;", startLine: 3, endLine: 3 };
 const element = { tag: "button", text: "Save", domPath: "body > button", outerHTML: "<button>Save</button>" };
-const followUp = { text: "Add a footer", afterMessageId: "run" as Id<"messages"> };
 // Built here, so no scanner takes the source for a leak.
 const secret = ["sk", "live", "a1".repeat(12)].join("_");
 
@@ -59,14 +56,14 @@ describe("chat drafts", () => {
     expect((await load()).readChatDraft(a)).toMatchObject({ text: "make it blue", unconfirmed: true });
   });
 
-  it("survive a reload, with code, elements and how many images were lost", async () => {
+  it("survive a reload, with code, elements and which images it had", async () => {
     drafts.setActiveChatDraft(a);
-    drafts.updateChatDraft(a, { text: "make it blue", imageCount: 2 });
+    drafts.updateChatDraft(a, { text: "make it blue", imageIds: ["i1", "i2"] });
     drafts.addChatContext(context);
     drafts.addChatElement(element);
 
     const restored = (await load()).readChatDraft(a);
-    expect(restored).toMatchObject({ text: "make it blue", contexts: [context], elements: [element], imageCount: 2 });
+    expect(restored).toMatchObject({ text: "make it blue", contexts: [context], elements: [element], imageIds: ["i1", "i2"] });
   });
 
   it("leave nothing in storage once empty", () => {
@@ -77,10 +74,10 @@ describe("chat drafts", () => {
 
   it("move into the first conversation, after anything already there", () => {
     const fresh = drafts.chatDraftKey("project_a", null);
-    drafts.updateChatDraft(fresh, { text: "typed early", imageCount: 1 });
+    drafts.updateChatDraft(fresh, { text: "typed early", imageIds: ["i1"] });
     drafts.updateChatDraft(a, { text: "saved" });
     drafts.adoptNewChatDraft("project_a", "conversation_1");
-    expect(drafts.readChatDraft(a)).toMatchObject({ text: "saved\ntyped early", imageCount: 1 });
+    expect(drafts.readChatDraft(a)).toMatchObject({ text: "saved\ntyped early", imageIds: ["i1"] });
     expect(drafts.readChatDraft(fresh).text).toBe("");
     // Nothing left to move, so a second call changes nothing.
     drafts.adoptNewChatDraft("project_a", "conversation_1");
@@ -89,13 +86,26 @@ describe("chat drafts", () => {
 
   it("get an unsent message back before what was typed since", () => {
     drafts.updateChatDraft(a, { text: "next thought" });
-    drafts.restoreChatDraft(a, { text: "not sent", contexts: [{ ...context, id: "c" }], elements: [], imageCount: 0 });
+    drafts.restoreChatDraft(a, { text: "not sent", contexts: [{ ...context, id: "c" }], elements: [], imageIds: [] });
     expect(drafts.readChatDraft(a)).toMatchObject({ text: "not sent\nnext thought", contexts: [context] });
+  });
+
+  it("take notes on elements as text the user can still change", () => {
+    drafts.setActiveChatDraft(a);
+    drafts.updateChatDraft(a, { text: "For the home page:" });
+    expect(drafts.addChatNote({ ...element, tag: "button", text: "Save" }, "more space here")).toBe(true);
+    expect(drafts.addChatNote({ ...element, tag: "h1", text: "" }, "shorter")).toBe(true);
+    expect(drafts.readChatDraft(a)).toMatchObject({
+      text: 'For the home page:\nNote on <button> "Save": more space here\nNote on <h1>: shorter',
+      elements: [{ tag: "button" }, { tag: "h1" }],
+    });
   });
 
   it("take at most the elements a message may have", () => {
     drafts.setActiveChatDraft(a);
-    expect([1, 2, 3, 4].map(() => drafts.addChatElement(element))).toEqual([true, true, true, false]);
+    expect([1, 2, 3, 4, 5, 6].map(() => drafts.addChatElement(element))).toEqual([true, true, true, true, true, false]);
+    expect(drafts.addChatNote(element, "bigger")).toBe(false);
+    expect(drafts.readChatDraft(a).text).toBe("");
     drafts.setActiveChatDraft(null);
     expect(drafts.addChatElement(element)).toBe(false);
   });
@@ -109,7 +119,12 @@ describe("stored drafts", () => {
 
   it("keep what still reads in an older shape", async () => {
     localStorage.setItem(a, JSON.stringify({ text: "kept", contexts: [{ file: "x" }], elements: "none", followUp: {} }));
-    expect((await load()).readChatDraft(a)).toEqual({ ...drafts.EMPTY_DRAFT, text: "kept", followUp: undefined });
+    expect((await load()).readChatDraft(a)).toEqual({ ...drafts.EMPTY_DRAFT, text: "kept" });
+  });
+
+  it("put a message queued before the queue moved to the server back in the box", async () => {
+    localStorage.setItem(a, JSON.stringify({ text: "typed", followUp: { text: "Add a footer", afterMessageId: "run", owner: "o" } }));
+    expect((await load()).readChatDraft(a)).toEqual({ ...drafts.EMPTY_DRAFT, text: "typed\nAdd a footer" });
   });
 
   it("never hold a secret the credential guard refuses", async () => {
@@ -122,11 +137,7 @@ describe("stored drafts", () => {
     expect(localStorage.getItem(a)).toBeNull();
 
     drafts.updateChatDraft(a, { contexts: [] });
-    drafts.setFollowUp(a, { ...followUp, text: `then ${secret}` });
-    expect(localStorage.getItem(a)).not.toContain(secret);
-    const restored = (await load()).readChatDraft(a);
-    expect(restored.text).toBe("clean");
-    expect(restored.followUp).toBeUndefined();
+    expect((await load()).readChatDraft(a).text).toBe("clean");
   });
 
   it("drops only the picked element that holds a key-like string", async () => {
@@ -187,28 +198,6 @@ describe("stored drafts", () => {
   });
 });
 
-describe("queued follow-ups", () => {
-  it("are kept per conversation and taken once, as they were queued", () => {
-    drafts.setFollowUp(a, { ...followUp, mode: "plan", model: { modelId: "m" } });
-    drafts.setFollowUp(b, { ...followUp, text: "for B" });
-    expect(drafts.takeFollowUp(a)).toMatchObject({ text: "Add a footer", mode: "plan", model: { modelId: "m" } });
-    expect(drafts.takeFollowUp(a)).toBeNull();
-    expect(drafts.readChatDraft(b).followUp?.text).toBe("for B");
-  });
-
-  it("belong to the page load that queued them, until the user confirms", async () => {
-    drafts.setFollowUp(a, followUp);
-    expect(drafts.isOwnFollowUp(drafts.readChatDraft(a).followUp!)).toBe(true);
-
-    const reloaded = await load();
-    const restored = reloaded.readChatDraft(a).followUp!;
-    expect(restored.text).toBe("Add a footer");
-    expect(reloaded.isOwnFollowUp(restored)).toBe(false);
-    reloaded.setFollowUp(a, restored);
-    expect(reloaded.isOwnFollowUp(reloaded.readChatDraft(a).followUp!)).toBe(true);
-  });
-});
-
 describe("two tabs", () => {
   /** What the browser does in this tab when another one writes. */
   const fromOtherTab = (key: string | null, value: string | null) => {
@@ -218,32 +207,24 @@ describe("two tabs", () => {
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
   };
 
-  it("show the same draft, and one tab taking the follow-up takes it from both", () => {
+  it("show the same draft, and one tab clearing it clears it in both", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");
     const root = createRoot(host);
     const Probe = () => {
       const draft = drafts.useChatDraft(a);
-      return createElement("p", null, `${draft.text}|${draft.followUp?.text ?? "none"}`);
+      return createElement("p", null, draft.text || "none");
     };
     act(() => root.render(createElement(Probe)));
-    act(() => {
-      drafts.updateChatDraft(a, { text: "here" });
-      drafts.setFollowUp(a, followUp);
-    });
-    expect(host.textContent).toBe("here|Add a footer");
-
-    // The other tab confirms the follow-up: this one stops owning it, so it is sent once.
-    const { followUp: mine } = drafts.readChatDraft(a);
-    fromOtherTab(a, JSON.stringify({ text: "there", followUp: { ...mine, owner: "other tab" } }));
-    expect(host.textContent).toBe("there|Add a footer");
-    expect(drafts.isOwnFollowUp(drafts.readChatDraft(a).followUp!)).toBe(false);
-
+    act(() => drafts.updateChatDraft(a, { text: "here" }));
+    expect(host.textContent).toBe("here");
+    fromOtherTab(a, JSON.stringify({ text: "there" }));
+    expect(host.textContent).toBe("there");
     fromOtherTab(a, null);
-    expect(host.textContent).toBe("|none");
+    expect(host.textContent).toBe("none");
     act(() => drafts.updateChatDraft(a, { text: "again" }));
     fromOtherTab(null, null);
-    expect(host.textContent).toBe("|none");
+    expect(host.textContent).toBe("none");
     act(() => root.unmount());
   });
 
@@ -254,15 +235,15 @@ describe("two tabs", () => {
     const root = createRoot(host);
     const Probe = () => {
       const draft = drafts.useChatDraft(a);
-      return createElement("p", null, draft.followUp?.text ?? "none");
+      return createElement("p", null, draft.text || "none");
     };
     act(() => root.render(createElement(Probe)));
-    act(() => drafts.setFollowUp(a, followUp));
+    act(() => drafts.updateChatDraft(a, { text: "Add a footer" }));
     expect(host.textContent).toBe("Add a footer");
     act(() => root.unmount());
 
     fromOtherTab(a, JSON.stringify({ text: "" }));
-    expect(drafts.readChatDraft(a).followUp).toBeUndefined();
+    expect(drafts.readChatDraft(a).text).toBe("");
 
     const again = createRoot(host);
     act(() => again.render(createElement(Probe)));

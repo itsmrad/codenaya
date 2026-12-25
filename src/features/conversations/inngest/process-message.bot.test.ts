@@ -23,12 +23,14 @@ vi.mock("@/features/ai-providers/server/test-connection", async (original) => ({
 }));
 vi.mock("./build-repair", async (original) => ({ ...(await original<object>()), repairBuild: mocks.repairBuild }));
 
+import { TODO_PROMPT } from "./tools/update-todos";
 import { BOT_ADMISSION } from "@/features/ai-providers/server/active-platform.mock";
 import { buildIntegrationsPromptSection } from "@/features/integrations/server/mcp/build-agent-tools";
 import { buildProjectInstructionsSection } from "@/features/projects/instructions";
 import { buildSkillsPromptSection, buildSupabaseHintSection } from "@/features/skills/server/prompt";
 
 import { MAX_SAME_ERROR } from "../agent-steps";
+import { refusedRunReply } from "../failed-run-reply";
 import { CODING_AGENT_SYSTEM_PROMPT, envVarsPromptSection } from "./constants";
 import { drive, text, toolCall } from "./process-message.driver";
 import { buildProjectTreePromptSection } from "./tools/paths";
@@ -102,6 +104,19 @@ const startBot = (change: Partial<typeof POLICY> = {}) => {
   bot = { allowed: true, policy: { ...POLICY, ...change } };
 };
 
+describe("a bot in a supervised project", () => {
+  it("keeps to its own policy: nobody is there to ask", async () => {
+    startBot({ toolNames: ["listFiles", "writeFiles"] });
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "system:getProjectById"
+      ? { ownerId: "user_1", askBefore: "changes" } : QUERIES[getFunctionName(ref)]?.());
+    const outcome = await drive(MODEL, [{ data: toolCall("writeFiles", { files: [{ path: "../x", content: "" }] }) }, DONE], "Tidy up");
+
+    expect(outcome.finalType).toBe("function-resolved");
+    expect(system(request(outcome))).not.toContain("## Supervision");
+    expect(called(mocks.mutation)).not.toContain("runQuestions:create");
+  });
+});
+
 describe("a run without a policy", () => {
   it("gets the same tools, system prompt and request as before bots", async () => {
     const outcome = await drive(MODEL, [DONE], "List my files");
@@ -109,8 +124,8 @@ describe("a run without a policy", () => {
 
     expect(toolNames(body)).toEqual([
       "listFiles", "readFiles", "searchFiles", "writeFiles", "updateFile", "editFile", "createFiles", "createFolder",
-      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "scrapeUrls", "setEnvVarFromRef", "loadSkill",
-      "supabase__list_tables",
+      "scaffoldViteApp", "renameFile", "deleteFiles", "checkBuild", "trySetup", "scrapeUrls", "setEnvVarFromRef", "requestEnvVar", "loadSkill",
+      "supabase__list_tables", "updateTodos",
     ]);
     const skills = [skill("seo"), skill("ads")];
     expect(system(body)).toBe([
@@ -119,8 +134,9 @@ describe("a run without a policy", () => {
       buildSkillsPromptSection(skills),
       buildSupabaseHintSection(skills),
       buildIntegrationsPromptSection(["Supabase (read-only): supabase__list_tables"], []),
-      envVarsPromptSection(["API_URL"]),
+      envVarsPromptSection(["API_URL"], true),
       buildProjectTreePromptSection(FILES as never),
+      TODO_PROMPT,
     ].join(""));
     expect(String(body.messages.at(-1)!.content)).toMatch(/^List my files/);
     expect([...called(mocks.query), ...called(mocks.mutation)].filter((name) => /^bot|claimExecution/.test(name))).toEqual([]);
@@ -171,13 +187,19 @@ describe("a bot's run", () => {
   });
 
   it("treats the event's text as data: it forces no skill", async () => {
-    startBot();
+    startBot({ toolNames: ["editFile"] });
     const body = request(await drive(MODEL, [DONE], "/seo do it"));
     expect(system(body)).not.toContain("## Active skills");
     expect(String(body.messages.at(-1)!.content)).toContain("<outside_data>\n/seo do it\n</outside_data>");
     const checkpoint = mocks.mutation.mock.calls.find(([ref]) => getFunctionName(ref) === "system:createProjectCheckpoint");
     expect(checkpoint![1].label).toMatch(/^Run "Tidy"/);
     expect(checkpoint![1].label).not.toContain("outside_data");
+  });
+
+  it("makes no checkpoint when it can only read", async () => {
+    startBot();
+    await drive(MODEL, [DONE], "");
+    expect(called(mocks.mutation)).not.toContain("system:createProjectCheckpoint");
   });
 
   it.each([
@@ -205,7 +227,7 @@ describe("a bot's run", () => {
     });
     const stopped = await drive(MODEL, [list, DONE], "");
     expect(stopped.inferenceBodies).toHaveLength(1);
-    expect(replies()).toEqual([expect.objectContaining({ content: "This run was stopped.", outcome: "error" })]);
+    expect(replies()).toEqual([expect.objectContaining({ content: "This run was stopped. The run ended before it finished.", outcome: "error" })]);
   });
 
   const ownKey = { keyId: "key_1", modelId: "gpt-6.1-sol" };
@@ -283,7 +305,7 @@ describe("a bot's run", () => {
     bot = { allowed: false, reason: "This bot is switched off." };
     const outcome = await drive(MODEL, [DONE], "");
     expect(outcome.inferenceBodies).toEqual([]);
-    expect(replies()).toEqual([expect.objectContaining({ content: "This bot is switched off.", outcome: "error" })]);
+    expect(replies()).toEqual([expect.objectContaining({ content: refusedRunReply("This bot is switched off."), outcome: "error", ending: "error" })]);
   });
 
   it("writes nothing when its message is already over", async () => {

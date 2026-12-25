@@ -122,7 +122,12 @@ test.describe("preview terminal", () => {
     };
 
     const strip = page.getByRole("button", { name: /\bShow logs$/ });
-    const toggle = page.getByRole("button", { name: "Toggle terminal" });
+    // A phone's preview bar keeps the logs in its one menu.
+    const toggleLogs = async (width: number, label: string) => {
+      if (width >= 768) return page.getByRole("button", { name: "Toggle terminal" }).click();
+      await page.getByRole("button", { name: "Refresh options" }).click();
+      await page.getByRole("menuitem", { name: label }).click();
+    };
     const terminal = page.locator(".xterm");
     for (const width of [1440, 375]) {
       await page.setViewportSize({ width, height: 900 });
@@ -152,10 +157,10 @@ test.describe("preview terminal", () => {
       await expect(strip).toBeVisible();
       await expect.poll(async () => (await preview.boundingBox())!.height).toBeCloseTo(collapsedHeight, 0);
       await expectStablePreview();
-      await toggle.click();
+      await toggleLogs(width, "Show logs");
       await expect(terminal).toBeVisible();
       await expectStablePreview();
-      await toggle.click();
+      await toggleLogs(width, "Hide logs");
       await expect(strip).toBeVisible();
       await expectStablePreview();
     }

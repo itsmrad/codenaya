@@ -7,6 +7,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
   BOT_TOOLS,
+  SAVE_NOTES_TOOL,
   validateBot,
 } from "./limits";
 
@@ -33,6 +34,9 @@ describe("validateBot", () => {
     ["an empty mark", { mark: "" }],
     ["empty instructions", { instructions: "" }],
     ["instructions one over", { instructions: "a".repeat(BOT_INSTRUCTIONS_MAX_LENGTH + 1) }],
+    ["a key in the instructions", { instructions: `Call the API with ghp_${"a".repeat(36)}` }],
+    ["a password in a connection string", { instructions: "Read postgres://app:hunter2@db.example.com/app" }],
+    ["a key in the name", { name: `ghp_${"a".repeat(36)}` }],
     ["an unknown tool", { toolNames: ["readFiles", "sendEmail"] }],
     ["a tool that delegates", { toolNames: ["delegateTasks"] }],
     ["a tool that reaches the web", { toolNames: ["scrapeUrls"] }],
@@ -53,5 +57,6 @@ test("every bot tool is a real agent tool", () => {
     .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
     .map((file) => readFileSync(join(dir, file), "utf8"))
     .join("\n");
-  for (const name of BOT_TOOLS) expect(source).toContain(`name: "${name}"`);
+  // The bots feature has its own tool for notes.
+  for (const name of BOT_TOOLS) if (name !== SAVE_NOTES_TOOL) expect(source).toContain(`name: "${name}"`);
 });

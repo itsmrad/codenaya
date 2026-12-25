@@ -1,3 +1,5 @@
+import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
+
 import { LandingHero } from "./hero";
 import { WatchItWork } from "./watch-it-work";
 import { YourModel } from "./your-model";
@@ -8,9 +10,10 @@ import { LandingFaq } from "./faq";
 import { LandingCTA } from "./cta-section";
 import { PublicShell } from "./public-shell";
 
+// Server only: the billing switch is read here (at build on static pages) and passed down.
 export const LandingPage = () => {
   return (
-    <PublicShell hero={<LandingHero />}>
+    <PublicShell hero={<LandingHero restrictFree={billingRolloutEnabled()} />}>
       <WatchItWork />
       <YourModel />
       <FromGithub />

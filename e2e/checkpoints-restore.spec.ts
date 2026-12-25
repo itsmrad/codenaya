@@ -154,8 +154,8 @@ test.describe.serial("checkpoints", () => {
       // Keep the provider's reply pending: cancellation must also fence its late completion.
       await expect.poll(() => Boolean(releaseReply)).toBe(true);
       const controls = page.getByRole("button", { name: "Stop & undo", exact: true });
-      await expect(controls).toHaveCount(2);
-      await controls.last().click();
+      await expect(controls).toHaveCount(1);
+      await controls.click();
       await expect(page.getByRole("alertdialog")).toHaveCount(0);
       await expect(page.getByText("Run stopped and restored", { exact: true })).toBeVisible();
       await expect.poll(files).toEqual(before);

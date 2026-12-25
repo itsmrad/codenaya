@@ -1,0 +1,34 @@
+import { RECENT_MESSAGES } from "@/features/conversations/agent-memory";
+import { CREDIT_VALUE_USD } from "@/features/billing/plans";
+
+Seven words come back on every page of these docs. This is what they mean.
+
+## Project
+
+One app: its files, its chats, its environment variables and its settings. Projects are private. Nobody else sees one until you share a link or publish it.
+
+## Conversation
+
+A chat inside a project. A project can have many. They all work on the same files, but the agent only knows what was said in the current one, and there it reads the last {RECENT_MESSAGES} messages and the start of [your older requests](/docs/projects#what-the-agent-remembers). Start a new conversation when you begin something unrelated.
+
+## Run
+
+What happens after you press **Send**. The agent reads your message, works through a number of steps and ends with a reply. While it works, the chat shows each step: files read, files written and checks made. You can stop a run at any time.
+
+A run belongs to a mode. **Build** changes files, **Ask / Plan** only reads, and **Swarm** splits the work between several workers. See [Build, Plan and Swarm](/docs/modes).
+
+## Model
+
+The AI that does the thinking. You choose it under the message box, and you can change it for every message. Models differ in price and strength. See [Choosing a model](/docs/models).
+
+## Sandbox
+
+The private machine that runs your app so that you can see it. It is made when the preview starts and thrown away when it ends. Your files are kept in the project, not in the sandbox, so nothing is lost. See [Live preview](/docs/live-preview).
+
+## Checkpoint
+
+A copy of your files, saved just before a run that may change them. Go back to one if you don't like the result. A project keeps its last 20. See [Checkpoints](/docs/checkpoints).
+
+## Credit
+
+The unit for AI usage: one credit is ${CREDIT_VALUE_USD.toFixed(2)}. A run costs more when the model is expensive or the work is long. Runs on [your own key](/docs/own-key) use no credits. See [Plans and credits](/docs/plans).

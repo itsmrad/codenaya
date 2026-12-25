@@ -6,6 +6,7 @@ import {
 } from "../src/features/billing/credits";
 import { currentFreeAllocation, freeRemaining } from "../src/features/billing/free-allocation";
 import { isInPaidPeriod } from "../src/features/billing/grants";
+import { LEAD_CREDITS_REFUSAL } from "../src/features/conversations/lead-chat";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx, mutation, query } from "./_generated/server";
@@ -18,7 +19,7 @@ import { validateInternalKey } from "./internalKey";
 import { readLiveText } from "./messageSteps";
 import { addModelSpend } from "./modelSpend";
 import { openModelCallValidator, planIdValidator, runSourceValidator, runModelValidator, messageStepValidator } from "./schema";
-import { MAX_SWARM_AGENTS, MAX_SWARM_TASKS } from "./swarm";
+import { MAX_SWARM_AGENTS } from "./swarm";
 
 /**
  * Credit metering (ADR 0011). The send routes read the account to refuse a
@@ -71,10 +72,24 @@ export async function creditsOfRun(ctx: QueryCtx, messageId: Id<"messages">, use
   const rows = await ctx.db
     .query("creditLedger")
     .withIndex("by_messageId_and_agentTaskId", (q) => q.eq("messageId", messageId))
-    .take(MAX_SWARM_TASKS + 1);
+    .take(MAX_SWARM_AGENTS + 1);
   // The row's userId is the project owner, so this is the ownership check.
   const owned = rows.filter((row) => row.userId === userId);
   return owned.length === 0 ? null : owned.reduce((sum, row) => sum + row.credits, 0);
+}
+
+/** What the runs a lead chat starts may still use together. None once it was deleted. */
+export async function leadCreditsLeft(ctx: QueryCtx, leadId: Id<"conversations">) {
+  const lead = (await ctx.db.get("conversations", leadId))?.lead;
+  return lead ? Math.max(0, lead.maxCredits - lead.creditsUsed) : 0;
+}
+
+/** Counts what a run the lead started has used, as it ends and after its charge. */
+export async function countLeadCredits(ctx: MutationCtx, { _id, projectId, leadId }: Doc<"messages">) {
+  const lead = leadId && (await ctx.db.get("conversations", leadId))?.lead;
+  const project = lead && (await ctx.db.get("projects", projectId));
+  const used = project && (await creditsOfRun(ctx, _id, project.ownerId));
+  if (lead && used) await ctx.db.patch("conversations", leadId, { lead: { ...lead, creditsUsed: lead.creditsUsed + used } });
 }
 
 /** `creditsOfRun` for the caller (#526). */
@@ -84,6 +99,18 @@ export const getRunCredits = query({
   handler: async (ctx, { messageId }) => {
     const identity = await verifyAuth(ctx);
     return await creditsOfRun(ctx, messageId, identity.subject);
+  },
+});
+
+/** What a run was charged so far, its helpers included, for the project's limit per run. */
+export const runCreditsForServer = query({
+  args: { internalKey: v.string(), messageId: v.id("messages") },
+  returns: v.number(),
+  handler: async (ctx, { internalKey, messageId }) => {
+    validateInternalKey(internalKey);
+    const message = await ctx.db.get("messages", messageId);
+    const project = message && (await ctx.db.get("projects", message.projectId));
+    return project ? ((await creditsOfRun(ctx, messageId, project.ownerId)) ?? 0) : 0;
   },
 });
 
@@ -98,7 +125,7 @@ export const getForServer = query({
 });
 
 /** Adds `credits` to the user's month and day, resetting a period that has ended. */
-async function chargeAccount(ctx: MutationCtx, userId: string, credits: number, now: number) {
+export async function chargeAccount(ctx: MutationCtx, userId: string, credits: number, now: number) {
   const account = await accountFor(ctx, userId);
   const usage = currentUsage(account, now);
   const next = { ...usage, periodUsed: usage.periodUsed + credits, dayUsed: usage.dayUsed + credits };
@@ -279,6 +306,12 @@ async function addRunUsage(
   }
   if (added > 0) {
     await chargeAccount(ctx, project.ownerId, added, now);
+    // A goal's round is counted as it ends (`endGoalRound`). This came later, e.g. the chat's title.
+    const goal = message.goalId && message.status !== "processing" && (await ctx.db.get("chatGoals", message.goalId));
+    if (goal) await ctx.db.patch("chatGoals", goal._id, { creditsUsed: goal.creditsUsed + added });
+    // The same for a lead's task, which `countLeadCredits` counts as it ends.
+    const lead = message.leadId && message.status !== "processing" && (await ctx.db.get("conversations", message.leadId))?.lead;
+    if (lead) await ctx.db.patch("conversations", message.leadId!, { lead: { ...lead, creditsUsed: lead.creditsUsed + added } });
   }
   // Promo runs cost us too; the user's own key doesn't. shortcut: the run's
   // total includes its title on the utility model, a small overcount.
@@ -300,12 +333,17 @@ export const startModelCall = mutation({
     agentTaskId: v.optional(v.id("agentTasks")),
     /** Left out on the user's own key, and for the title, which is too small to matter. */
     call: v.optional(openModelCallValidator),
+    /** The title's call may come after a short reply is done: only a Stop refuses it. */
+    part: v.optional(v.literal("title")),
   },
   returns: v.object({ running: v.boolean() }),
-  handler: async (ctx, { internalKey, messageId, agentTaskId, call }) => {
+  handler: async (ctx, { internalKey, messageId, agentTaskId, call, part }) => {
     validateInternalKey(internalKey);
     const message = await ctx.db.get("messages", messageId);
-    if (message?.status !== "processing") return { running: false };
+    if (message?.status !== "processing" && !(part === "title" && message?.status === "completed")) return { running: false };
+    // A worker whose task has ended, e.g. one the user stopped, makes no more calls.
+    const task = agentTaskId ? await ctx.db.get("agentTasks", agentTaskId) : null;
+    if (task?.status === "done" || task?.status === "error") return { running: false };
     if (call) {
       const before = await openCall(ctx, messageId, agentTaskId);
       if (before) await ctx.db.delete("openModelCalls", before._id);
@@ -340,8 +378,8 @@ export const chargeStoppedCalls = internalMutation({
     const text = await readLiveText(ctx, messageId);
     for (const { agentTaskId, startedAt, source, modelId, model, before, ...call } of await openCallsOf(ctx, messageId)) {
       const task = agentTaskId ? await ctx.db.get("agentTasks", agentTaskId) : null;
-      // A worker that ended by itself has no call running.
-      if (agentTaskId && task?.status !== "running") continue;
+      // A worker that ended by itself has no call running; one the user stopped can still be on its last.
+      if (agentTaskId && task?.status !== "running" && !task?.stoppedByUser) continue;
       // Text from before the call belongs to an earlier turn or attempt.
       const written = !agentTaskId && text && text.updatedAt >= startedAt ? text.start + text.text.length : 0;
       const outputTokens = Math.floor(written / CHARS_PER_TOKEN);
@@ -438,7 +476,13 @@ export const claimExecution = mutation({
       otherLiveSwarm = active?.status === "processing";
       if (otherLiveSwarm && !grandfathered) return refused("Another swarm is already underway. Let it finish or stop it before starting a new one.");
     }
-    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left);
+    // A goal's round gets at most what is left of the goal's own limit.
+    const goal = message.goalId ? await ctx.db.get("chatGoals", message.goalId) : null;
+    const goalLeft = goal ? Math.max(0, goal.maxCredits - goal.creditsUsed) : left;
+    // A run a lead chat started gets at most what is left of that chat's limit, and nothing once the chat is gone.
+    const leadLeft = message.leadId ? await leadCreditsLeft(ctx, message.leadId) : left;
+    if (message.leadId && !byok && leadLeft < 1) return refused(LEAD_CREDITS_REFUSAL);
+    const limit = byok || swarm ? null : Math.min(left, botRun?.reservedCredits ?? left, goalLeft, leadLeft);
     await ctx.db.patch("messages", message._id, { creditAdmission: { runId: args.runId, limit, swarm } });
     if (swarm && !otherLiveSwarm) {
       if (account) await ctx.db.patch("creditAccounts", account._id, { activeSwarmMessageId: message._id });
@@ -474,7 +518,7 @@ export const workerAdmission = mutation({
     const allowed = Boolean(project && project.deletingAt === undefined && message?.projectId === args.projectId &&
       message.role === "assistant" && message.status === "processing" && message.mode === "swarm" &&
       task?.messageId === args.messageId && task.projectId === args.projectId && (task.workerRunId === undefined || task.workerRunId === args.runId) &&
-      (task.status === "queued" || task.status === "running" || (task.status === "done" && task.workerRunId === args.runId)));
+      (task.status === "queued" || task.status === "running" || ((task.status === "done" || task.stoppedByUser) && task.workerRunId === args.runId)));
     if (allowed && task && !task.workerRunId) await ctx.db.patch("agentTasks", task._id, { workerRunId: args.runId });
     return { allowed, continuation: allowed && (message?.creditAdmission?.swarm === true || !message?.creditAdmission), runModel: allowed ? message?.runModel : undefined, legacyResult: undefined };
   },

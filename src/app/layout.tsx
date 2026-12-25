@@ -4,11 +4,12 @@ import { Suspense } from "react";
 import { Analytics } from "@vercel/analytics/next";
 
 import { Toaster } from "@/components/ui/sonner";
+import { ConnectionNotice } from "@/components/connection-notice";
 import { Providers } from "@/components/providers";
 import { billingRolloutEnabled } from "@/features/billing/server/dodo-config";
 import { ShortcutsDialog } from "@/components/shortcuts-dialog";
 import { SetupQuestionsDialog } from "@/features/conversations/components/setup-questions-dialog";
-import { CommandPalette } from "@/features/projects/components/command-palette";
+import { CommandPaletteGate } from "@/features/projects/components/command-palette-gate";
 import { NeedsYouGate } from "@/features/integrations/components/needs-you-gate";
 import { AuthLoadingView } from "@/features/auth/components/auth-loading-view";
 
@@ -62,17 +63,14 @@ export const metadata: Metadata = {
   title,
   description,
   applicationName: "Codenaya",
+  // No title or description below: each page's own fill the link preview.
   openGraph: {
     type: "website",
     siteName: "Codenaya",
-    title,
-    description,
     images: [ogImage],
   },
   twitter: {
     card: "summary_large_image",
-    title,
-    description,
     images: [ogImage],
   },
 };
@@ -80,7 +78,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#fbfcfd" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1326" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
   ],
 };
 
@@ -91,10 +89,11 @@ export default function RootLayout({
 }>) {
   const app = (
     <Providers>
-      {/* Before the pages, so the keyboard reaches a waiting question first. */}
+      {/* The entry sits in each header, in document order. */}
       <NeedsYouGate />
       {children}
       <Toaster />
+      <ConnectionNotice />
       <ShortcutsDialog />
       {/* Reads the pathname, unknown while prerendering dynamic routes. A boundary around
           the pages would hide their HTML until JS runs, so keep it to this dialog. */}
@@ -102,7 +101,7 @@ export default function RootLayout({
         <SetupQuestionsDialog />
       </Suspense>
       {/* Read at build on static pages, which keeps them static; the send routes read it per request. */}
-      <CommandPalette restrictFree={billingRolloutEnabled()} />
+      <CommandPaletteGate restrictFree={billingRolloutEnabled()} />
     </Providers>
   );
 

@@ -159,6 +159,39 @@ describe("the title's function", () => {
     expect(mocks.mutation).not.toHaveBeenCalled();
   });
 
+  it("logs that the platform's key was refused", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await titleRun(undefined, [{ error: { name: "AIGatewayError", message: "Error making AI request: unsuccessful status code: 403" } }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("the platform's own key with HTTP 403"));
+  });
+
+  it("is still made when the reply is already done", async () => {
+    mocks.reply.mockReturnValue({ status: "completed" });
+    expect((await titleRun()).inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("system:updateConversationTitle")).toMatchObject([{ title: "Todo app" }]);
+  });
+
+  it("is tried again when its model can't be read, and an answered call is charged once", async () => {
+    // Each request reads the catalog again: this one fails right after the model answered.
+    let isAnswered = false;
+    const readCatalog = mocks.catalog.getMockImplementation()!;
+    mocks.catalog.mockImplementation(() => {
+      if (isAnswered) throw new Error("Convex down");
+      return readCatalog();
+    });
+    mocks.reply.mockImplementation(() => { isAnswered = true; return { status: "processing" }; });
+    const failed = await titleRun();
+    expect(failed).toMatchObject({ finalType: "function-rejected", retriable: true });
+    expect(failed.inferenceBodies).toHaveLength(1);
+    expect(mutationArgs("credits:recordRunUsage")).toEqual([]);
+
+    isAnswered = false;
+    const retried = await titleRun(undefined, [], { initialStepState: failed.stepState, attempt: 1 });
+    expect(retried).toMatchObject({ finalType: "function-resolved", inferenceBodies: [] });
+    expect(mutationArgs("credits:recordRunUsage")).toHaveLength(1);
+    expect(mutationArgs("system:updateConversationTitle")).toMatchObject([{ title: "Todo app" }]);
+  });
+
   it("is tried again when access can't be read", async () => {
     mocks.entitlement.mockImplementation(() => { throw new Error("Policy unavailable"); });
     expect(await titleRun()).toMatchObject({ finalType: "function-rejected", retriable: true, inferenceBodies: [] });

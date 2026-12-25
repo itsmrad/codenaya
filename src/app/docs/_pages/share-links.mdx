@@ -1,0 +1,53 @@
+import { PREVIEW_IDLE_MS } from "@/features/share/preview-policy";
+
+A share link shows the running app to anyone who has it. They need no account.
+
+## Create a link
+
+1. Press **Share** in the project bar.
+2. Turn on **Anyone with the link can view**.
+3. Choose what to share and how long it stays live.
+4. Press **Generate link**, then **Copy**.
+
+| Choice | Options |
+| --- | --- |
+| **What to share** | **This version (snapshot now)** keeps showing the app as it is now. **Always the latest saved version** follows your changes. |
+| **How long it stays live** | **Start on visit (no time limit)** starts the app when somebody opens the link. Or keep it running for 15 minutes, 30 minutes or 1 hour. |
+
+If you share one version, press **Update shared version** later to show your newest files.
+
+## What visitors get
+
+Visitors see the running app and a **Remix** button, which copies the code into their own account. They don't see your chat or your secret environment variables.
+
+With **Start on visit**, the first visitor waits about 30 to 60 seconds. The app stops after {PREVIEW_IDLE_MS / 60_000} minutes without visitors and starts again at the next visit.
+
+<Note>
+A share link is for showing work, not for hosting it. For that, see [Put the app on its own address](/docs/share-links#put-the-app-on-its-own-address). It starts slowly, and secret variables are missing, so features that need them won't work.
+</Note>
+
+## Put the app on its own address
+
+To run your app for real visitors, publish it to your own Vercel account. It then stays online when Codenaya is closed, and can use your secret variables.
+
+1. Open **Share** and press **Open** next to **Your own web address**.
+2. Create an access token in Vercel, paste it and press **Connect Vercel**. Codenaya keeps it encrypted.
+3. Choose the name in the address and read **What goes public**.
+4. Decide whether to copy your secret variables to Vercel. They stay hidden from visitors.
+5. Press **Publish**. Codenaya first checks the code for exposed keys. The build on Vercel often takes one to three minutes.
+
+After you change the app, open the same window and press **Publish update**. If an update fails, visitors keep seeing the version before. Under **Use your own domain** you find the steps for a domain that you already have.
+
+Next.js, Vite, TanStack Start and plain HTML apps can be published. A TanStack Start app needs the Nitro plugin; ask the agent to add it.
+
+The site belongs to your Vercel account, with its plan, limits and costs. Deleting the project in Codenaya doesn't take the site offline, and a variable that you delete here stays there. Do both in Vercel. If visitors are asked to sign in to Vercel, turn off **Deployment Protection** in the project's settings there.
+
+## Turn it off
+
+Open **Share** and turn off **Anyone with the link can view**. The link stops working. Turn it on again to use the same settings.
+
+## If something is in the way
+
+- **Remix is paused.** The security check found keys or open data in the code. The app still shows, but nobody can copy it until you have looked at the findings.
+- **This share link is unavailable.** The owner turned it off.
+- **Busy, try again shortly.** Too many shared apps are running. Wait a minute.

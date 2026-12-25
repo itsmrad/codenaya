@@ -36,6 +36,7 @@ describe("classifyRun", () => {
     ["a short follow-up", {}, "edit"],
     ["a follow-up just under the edit limit", { message: "x".repeat(EDIT_MAX_CHARS - 1) }, "edit"],
     ["a follow-up at the edit limit", { message: "x".repeat(EDIT_MAX_CHARS) }, "build"],
+    ["a short follow-up on a long quote", { message: `> ${"x".repeat(EDIT_MAX_CHARS)}\nMake it blue` }, "edit"],
     ["an accepted short plan", { message: buildPlanMessage("- [ ] Add a footer") }, "build"],
   ])("routes %s to %s", (_, overrides, task) => {
     expect(send(overrides)).toBe(task);

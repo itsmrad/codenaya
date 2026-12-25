@@ -227,6 +227,24 @@ describe("activation event writers", () => {
     ]);
   });
 
+  test("project_created is recorded for a fork and for a remix of a frozen share link", async () => {
+    const t = convexTest(schema, modules);
+    const { projectId } = await createProject(t);
+    const alice = t.withIdentity({ subject: ALICE });
+    const token = await alice.action(api.projects.createShareLink, { projectId, options: { mode: "snapshot", minutes: 0 } });
+    const checkpointId = (await t.run((ctx) => ctx.db.get("projects", projectId)))!.shareCheckpointId!;
+    const forkId = await alice.mutation(api.projects.forkFromCheckpoint, { checkpointId });
+    const remixId = await t.withIdentity({ subject: BOB }).mutation(api.projects.remixShared, { token });
+
+    const created = (await listEvents(t)).flatMap((event) =>
+      event.name === "project_created" ? [[event.projectId, event.userId, event.props.source]] : [],
+    );
+    expect(created.slice(1)).toEqual([
+      [forkId, ALICE, "duplicate"],
+      [remixId, BOB, "remix"],
+    ]);
+  });
+
   test("publish and export record first_publish_or_export once per project", async () => {
     const t = convexTest(schema, modules);
     const { projectId } = await createProject(t);

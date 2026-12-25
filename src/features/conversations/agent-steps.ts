@@ -2,11 +2,73 @@ import type { AgentResult } from "@inngest/agent-kit";
 import type { Infer } from "convex/values";
 
 import { recipeIdsIn } from "../sandbox-preview/utils/error-recipes";
+import { TODO_TOOL } from "./run-todos";
 
 import type { messageStepValidator, stuckRunValidator } from "../../../convex/schema";
 
 /** One recorded row of an agent run (see `messageStepValidator`). */
 export type AgentStep = Infer<typeof messageStepValidator>;
+
+interface ToolLabels {
+  running: string;
+  done: string;
+  /** Consecutive finished calls collapse into one line. */
+  mergeable?: boolean;
+}
+
+const TOOL_LABELS: Record<string, ToolLabels> = {
+  searchFiles: { running: "Searching for", done: "Searched for" },
+  readFiles: { running: "Reading", done: "Read", mergeable: true },
+  listFiles: { running: "Listing files", done: "Listed files", mergeable: true },
+  writeFiles: { running: "Writing", done: "Wrote" },
+  createFiles: { running: "Creating", done: "Created" },
+  createImage: { running: "Creating picture", done: "Created picture" },
+  createFolder: { running: "Creating folder", done: "Created folder" },
+  scaffoldViteApp: { running: "Scaffolding Vite app", done: "Scaffolded Vite app" },
+  updateFile: { running: "Editing", done: "Edited" },
+  editFile: { running: "Editing", done: "Edited" },
+  renameFile: { running: "Renaming", done: "Renamed" },
+  deleteFiles: { running: "Deleting", done: "Deleted" },
+  scrapeUrls: { running: "Fetching", done: "Fetched" },
+  // Removed tool, kept so older runs still render; their steps record the key only.
+  setEnvVar: { running: "Setting env", done: "Set env" },
+  setEnvVarFromRef: { running: "Setting env", done: "Set env" },
+  requestEnvVar: { running: "Asking for", done: "Asked for" },
+  loadSkill: { running: "Loading skill", done: "Used skill" },
+  delegateTasks: { running: "Delegating", done: "Delegated" },
+  askUser: { running: "Waiting for your answer", done: "Asked you" },
+  startChats: { running: "Starting chats", done: "Started chats" },
+  readChats: { running: "Looking at the chats", done: "Looked at the chats" },
+  tellMeWhen: { running: "Setting up the wait", done: "Set up the wait" },
+  reportGoal: { running: "Checking the goal", done: "Checked the goal" },
+  handOff: { running: "Handing work to another bot", done: "Handed work to another bot" },
+  saveNotes: { running: "Saving notes", done: "Saved notes" },
+  suggestWork: { running: "Saving suggestions", done: "Saved suggestions" },
+  checkBuild: { running: "Checking build", done: "Checked build" },
+  trySetup: { running: "Trying the install and start commands", done: "Tried the install and start commands" },
+};
+
+/** What a tool's line says while it runs and once it is done, here and on the phone. */
+export const toolLabels = (tool = ""): ToolLabels => {
+  if (TOOL_LABELS[tool]) return TOOL_LABELS[tool];
+  if (tool.includes("__")) {
+    const provider = tool.slice(0, tool.indexOf("__"));
+    return { running: `Calling ${provider}`, done: `Called ${provider}` };
+  }
+  return { running: `Running ${tool}`, done: `Ran ${tool}` };
+};
+
+/**
+ * The text an ended run left unfinished, which stays in place as the reply it
+ * was becoming, and the steps before it. Replies stored without the mark keep
+ * it as a row.
+ */
+export const splitKeptText = (steps: AgentStep[]) => {
+  const last = steps.at(-1);
+  return last?.words && last.id.startsWith(PARTIAL_STEP)
+    ? { steps: steps.slice(0, -1), keptText: last.text ?? "" }
+    : { steps, keptText: "" };
+};
 
 /** Why a run was stopped as stuck (#306, see `stuckRunValidator`). */
 export type StuckRun = Infer<typeof stuckRunValidator>;
@@ -15,6 +77,8 @@ export type StuckRun = Infer<typeof stuckRunValidator>;
 export const MAX_SAME_ERROR = 3;
 export const MAX_SAME_FILE_WRITES = 4;
 export const MAX_SAME_SYNTAX_ERROR = 3;
+/** Replies in a row with the same calls and the same results. The agent is told halfway. */
+export const MAX_SAME_CALLS = 10;
 
 /** The path of the file a stuck run looped on: recorded by path, or by id before #292. */
 export const stuckFilePath = (
@@ -27,6 +91,7 @@ export const STUCK_REASONS: Record<StuckRun["reason"], string> = {
   "repeated-error": `the same error came back ${MAX_SAME_ERROR} times`,
   "repeated-write": `the same file was rewritten ${MAX_SAME_FILE_WRITES} times without fixing it`,
   "repeated-syntax-error": `the same file failed to parse ${MAX_SAME_SYNTAX_ERROR} times`,
+  "repeated-calls": `the same tool calls gave the same results ${MAX_SAME_CALLS} times in a row`,
 };
 
 /** The slice of an AgentKit tool call this module reads. */
@@ -128,6 +193,7 @@ export const describeToolCall = (
       break;
     case "updateFile":
     case "editFile":
+    case "createImage":
       targets = "path" in input ? named([str(input.path)]) : paths([str(input.fileId)]);
       break;
     case "renameFile": {
@@ -165,6 +231,7 @@ export const describeToolCall = (
       break;
     // The name only; the ref is noise and the value never reaches the args.
     case "setEnvVarFromRef":
+    case "requestEnvVar":
       targets = str(input.name) ? [str(input.name)] : [];
       break;
     case "loadSkill":
@@ -192,6 +259,7 @@ export const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "editFile",
   "renameFile",
   "deleteFiles",
+  "createImage",
 ]);
 
 /**
@@ -281,6 +349,8 @@ export const BUILD_NOT_CHECKED = "Build not checked";
 export const BUILD_CHECK_UNFINISHED = "Error: The build check could not finish";
 /** Starts a checkBuild result whose in-process static checks found problems. */
 export const STATIC_CHECKS_FAILED = "Error: Static checks failed";
+/** Starts a checkBuild result whose build passed, but whose first page is broken. */
+export const APP_NOT_OPENING = "Error: The app does not open correctly";
 
 /**
  * The first line of a passing checkBuild result ("Build verified", "Static
@@ -387,17 +457,18 @@ export const sanitizeAgentText = (
     .trim();
 
 /**
- * A run with no recorded progress for this long offers the user a retry (#493).
- * Progress is only recorded between model calls, so this must stay well above
- * one model turn (several minutes on a large write).
+ * Quiet for this long, a run reads as stopped in clients from before this rule
+ * was dropped (open tabs, installed phone apps), and their next message cancels
+ * it. Current clients never call a run stopped because of a clock: nothing is
+ * recorded while a model thinks or an approval waits. The server's heartbeats
+ * stay well under it for the old ones (#493).
  */
 export const STALLED_RUN_MS = 10 * 60_000;
 
 /**
  * A run with no recorded progress for this long is presumed lost (its worker
  * died or the backend dropped it) and is failed server-side, so a reload no
- * longer shows it as running. Twice the stall, so the cron never fails a run
- * the user is still being told to wait for.
+ * longer shows it as running.
  */
 export const LOST_RUN_MS = 2 * STALLED_RUN_MS;
 
@@ -408,8 +479,8 @@ export const PARTIAL_STEP = "partial-";
 export const TURN_HEARTBEAT_ID = "turn-heartbeat";
 
 /**
- * The heartbeat recorded as each model turn starts, so a long turn is not
- * mistaken for a stall. One step per run: the upsert keeps its first
+ * The heartbeat recorded as each model turn starts, so old clients do not
+ * call a quiet run stopped. One step per run: the upsert keeps its first
  * `startedAt`, and `endedAt` carries the latest turn start.
  */
 export const turnHeartbeat = (now: number): AgentStep => ({
@@ -434,23 +505,21 @@ export const lastRunActivity = (startedAt: number, steps: AgentStep[]) =>
  */
 export const previewErrorsNote = (
   status: "processing" | "completed" | "cancelled",
-  stalled: boolean,
   previewErrors: number,
 ) =>
-  status === "completed" && !stalled && previewErrors > 0
+  status === "completed" && previewErrors > 0
     ? `preview has ${previewErrors} ${previewErrors === 1 ? "error" : "errors"}`
     : null;
 
 /** A live run with no step yet gets a planning hint after this long (#478). */
 export const FIRST_STEP_HINT_MS = 20_000;
 
-/** A live run with no progress for this long is called slow, ahead of the stall. */
+/** A live run with no progress for this long is called slow. */
 export const SLOW_RUN_MS = 2 * 60_000;
 
 /**
  * A short, time-based status line for a live run that has gone quiet (#478),
- * or undefined while it is making progress. Past `STALLED_RUN_MS` the run row
- * reports the stall itself.
+ * or undefined while it is making progress.
  */
 export const runWaitHint = ({
   startedAt,
@@ -548,7 +617,8 @@ export const stepsFromResponse = (
   return [
     ...(words ? [{ ...thinking, id: `words-${calls[0].id}`, text: words, words: true as const }] : []),
     ...(thought ? [{ ...thinking, id: `thinking-${calls[0].id}`, text: thought }] : []),
-    ...calls.map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
+    // The checklist is shown as itself, not as a step.
+    ...calls.filter((call) => call.name !== TODO_TOOL).map((call) => ({ id: call.id, kind: "tool" as const, tool: call.name,
       targets: describeToolCall(call, pathOf), status: "running" as const, startedAt: now })),
   ];
 };

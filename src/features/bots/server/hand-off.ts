@@ -10,7 +10,7 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { HANDOFF_BRIEF_MAX_LENGTH } from "../limits";
 import { HANDOFF_ENDS } from "../refusals";
-import { startBotRun } from "./start-bot-run";
+import { type BotStart, startBotRun } from "./start-bot-run";
 
 export const HAND_OFF_TOOL = "handOff";
 
@@ -52,34 +52,40 @@ export const createHandOffTool = ({ bots, ...args }: HandoffArgs & { bots: reado
   });
 
 /**
- * Starts the bot a completed run handed work to. The dedupe key is that run, so
- * a repeated step goes on with the same start. Whatever refuses it is stored on
- * the run that handed on; a hand-off is never queued or tried again later.
+ * Starts the bot a completed run handed work to; null when nothing is handed on. The dedupe key
+ * is that run, so doing it again goes on with the same start. Whatever refuses it is stored on
+ * the run that handed on.
  */
-export async function startHandoff({ step, ...args }: HandoffArgs & { step: GetStepTools<typeof inngest> }) {
+export async function runHandoff(args: HandoffArgs): Promise<BotStart | null> {
   const refuse = (reason: string) => convex.mutation(api.botHandoffs.refuse, { ...args, reason });
+  const handoff = await convex.query(api.botHandoffs.toStart, args);
+  if (!handoff) return null;
+  const { botName, brief, ...run } = handoff;
+  try {
+    const start = await startBotRun({
+      internalKey: args.internalKey, ...run, dedupeKey: `handoff:${run.parentRunId}`, trigger: "handoff",
+      message: `Handed over by the bot "${botName}":\n${brief}`,
+    });
+    if (!start.started) await refuse(start.error);
+    return start;
+  } catch (error) {
+    if (getAppError(error)?.code !== "NOT_FOUND") throw error;
+    await refuse(HANDOFF_ENDS.deleted);
+    return { started: false, code: "NOT_FOUND", error: HANDOFF_ENDS.deleted, status: 404 };
+  }
+}
+
+/** `runHandoff` for the bot's own hand-off, which is never queued or tried again later. */
+export async function startHandoff({ step, ...args }: HandoffArgs & { step: GetStepTools<typeof inngest> }) {
   try {
     await step.run("start-handoff", async () => {
-      const handoff = await convex.query(api.botHandoffs.toStart, args);
-      if (!handoff) return null;
-      const { botName, brief, ...run } = handoff;
-      try {
-        const start = await startBotRun({
-          internalKey: args.internalKey, ...run, dedupeKey: `handoff:${run.parentRunId}`, trigger: "handoff",
-          message: `Handed over by the bot "${botName}":\n${brief}`,
-        });
-        if (start.started) return { runId: start.runId };
-        await refuse(start.error);
-        return { refused: start.code };
-      } catch (error) {
-        if (getAppError(error)?.code !== "NOT_FOUND") throw error;
-        await refuse(HANDOFF_ENDS.deleted);
-        return { refused: "NOT_FOUND" };
-      }
+      const start = await runHandoff(args);
+      return start && (start.started ? { runId: start.runId } : { refused: start.code });
     });
   } catch (error) {
     // Out of retries. If this fails too, the hand-off expires by itself.
     console.error("[bots] a hand-off failed to start", { messageId: args.messageId }, error);
-    await step.run("handoff-not-started", () => refuse(HANDOFF_ENDS.unstarted));
+    await step.run("handoff-not-started", () =>
+      convex.mutation(api.botHandoffs.refuse, { ...args, reason: HANDOFF_ENDS.unstarted }));
   }
 }

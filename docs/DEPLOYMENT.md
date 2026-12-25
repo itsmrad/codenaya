@@ -2,14 +2,57 @@
 
 Production setup for the Next.js host, Convex, Clerk, E2B (plus optional sandbox fallbacks) and Inngest. Variable names and where each one is read are listed in [`.env.example`](../.env.example) and [docs/DEVELOPMENT.md](DEVELOPMENT.md#environment--secrets).
 
-1. **Next.js host env.** Set every Required `[Next]` variable from the Infisical `prod` environment, plus `NEXT_PUBLIC_APP_URL` (or `INTEGRATIONS_REDIRECT_URI`) for the real domain. Use the same `CODENAYA_LOCAL_KEK` as every other environment, or stored credentials cannot be decrypted.
-2. **Convex env.** On the production deployment, set `CLERK_JWT_ISSUER_DOMAIN` (the production Clerk instance), `CLERK_WEBHOOK_SECRET` (step 4) and `CODENAYA_CONVEX_INTERNAL_KEY` (same value as the host).
+1. **Next.js host env.** Set every Required `[Next]` variable from the Infisical `prod` environment, plus `NEXT_PUBLIC_APP_URL` (or `INTEGRATIONS_REDIRECT_URI`) for the real domain. Use a separate `CODENAYA_LOCAL_KEK` for each environment. Credentials sealed with one key cannot be opened with another, so each key stays with its environment's data; a mismatch surfaces as a decryption error, not a config error. Lose a key and the credentials sealed with it are unrecoverable — keep a copy of each in a password manager.
+2. **Convex env.** On the production deployment, set `CLERK_JWT_ISSUER_DOMAIN` (the production Clerk instance), `CLERK_WEBHOOK_SECRET` (step 4) and `CODENAYA_CONVEX_INTERNAL_KEY` (same value as the host). Optional: `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` switch on alerts while Codenaya is closed; `.env.example` has the command that makes a pair. Keep the pair: a new one silences every device until its owner opens Codenaya again.
 3. **Convex deploy + backfill.** Deploy functions and schema with `npx convex deploy --cmd 'npm run build'` (needs `CONVEX_DEPLOY_KEY`; keep `npm run build` as plain `next build`). After the first deploy, backfill the landing-page project counter once: `npx convex run --prod stats:backfillProjectsBuilt '{}'`.
 4. **Clerk webhook.** In the production Clerk instance, add a webhook to `https://<prod-deployment>.convex.site/clerk-users-webhook` with events `user.created`, `user.updated`, `user.deleted`; put its signing secret in Convex as `CLERK_WEBHOOK_SECRET`. Enable "Delete account" under User & authentication > Account settings.
 5. **E2B template.** Run `npm run e2b:template` with the production `E2B_API_KEY` and optional `E2B_TEMPLATE` (build and app default: `codenaya-node22`); set the same name on the host if customized. When unset the app warns and uses `codenaya-node22`; a missing template fails sandbox creation with E2B's not-found error. The template also warms the npm cache for the Next.js starter (ADR 0014); rebuild it when either starter's package.json changes. **Blaxel (only when listed, see below):** set `BL_API_KEY`, `BL_WORKSPACE`, optional `BL_REGION` (default `us-was-1`) and `BLAXEL_IMAGE` (default `codenaya-node22`) on the host, and build the image with `npm run blaxel:template` using the same values; rebuild it with the E2B template.
 6. **Inngest Cloud.** Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on the host, leave `INNGEST_DEV` unset, and sync the app at `https://<your-domain>/api/inngest` (the Inngest Vercel integration does both automatically).
 
 7. **Priced platform catalog before traffic.** Configure Convex `ADMIN_EMAIL` for the admin’s verified Clerk email (optionally pin `ADMIN_USER_ID` to their Clerk user ID), then sign in and save the platform catalog through `/admin` with provider routes and real pricing for the default, Auto and swarm worker models. Configure a priced utility route, or let titles fall back to the priced coding model. Production enforces credit gates automatically and rejects unpriced agent routes with `model_pricing_unavailable`; the environment-only fallback catalog has no prices and is insufficient for platform agent traffic. BYOK remains independent.
+
+## After every production deploy
+
+A restored build cache once served the previous release's `globals.css` under the new
+pages, with a green build. So compare the CSS the site serves with the released commit:
+
+```sh
+SITE=https://<your-domain>
+grep -m1 -- '--background:' src/app/globals.css   # what was released
+for css in $(curl -s "$SITE/" | grep -o '/_next/static/[^"]*\.css' | sort -u); do
+  curl -s "$SITE$css" | grep -o -- '--background:[^;}]*'
+done
+```
+
+The value must be among those served. If this release changed other tokens or fonts
+(`git diff <previous release> -- src/app/globals.css`), look for one of those the same
+way: a token that did not change proves nothing. Then look at the landing page once in a
+browser. If the CSS is old, build the same commit again without the cache:
+`vercel redeploy <deployment-url> --environment production` did that when it happened (in
+the dashboard: Redeploy, without the existing Build Cache). Then check again.
+
+## Rolling back
+
+**Roll back the web app only. Leave Convex as it is, then sync Inngest again.**
+
+Don't roll back with a `git revert` that touches `convex/`, and don't rebuild an older
+commit. The production build runs `convex deploy`, and by then rows hold fields the older
+schema doesn't know, so its schema check fails and nothing is deployed. An older schema
+that did pass would delete the indexes added since.
+
+1. In Vercel, use Instant Rollback on the last good production deployment
+   (`vercel rollback <deployment-url>`). It serves the finished build again, without
+   building or touching Convex. On the Hobby plan only the previous one can be chosen. This works because Convex changes are additive: the older
+   web app keeps working with the newer functions and schema.
+2. Sync `https://<your-domain>/api/inngest` again in Inngest, so it runs the functions the
+   older build has.
+3. Check the CSS as above, sign in, and open a project.
+4. Fix the problem in a new commit that keeps every table, field and index of the
+   released schema, and release that. A fault in Convex itself is fixed the same way,
+   forward.
+5. After a rollback Vercel no longer moves the domain to new production builds by itself.
+   Promote the fixed deployment (`vercel promote <deployment-url>`), then sync Inngest and
+   check the CSS once more.
 
 ## Sandbox provider selection
 
@@ -27,8 +70,8 @@ boot), and the failed one cools down for 10 minutes. A timeout does that only on
 its second boot in a row. The per-user cap, project kills and sandbox lookups span
 every configured provider. The agent paths (check-build, build repair, swarm
 worker sandboxes) follow the same selection. Do not turn on
-`SWARM_WORKER_SANDBOXES` with Blaxel as primary yet: a cancelled swarm run leaves
-its snapshot on the workspace.
+`SWARM_WORKER_SANDBOXES` yet: the cleanup of a cancelled swarm run's snapshot has
+not been tried on a real provider.
 
 **Blaxel keys (runbook).** Set `BL_*` on a host only where Blaxel is meant to be
 live: with its keys set, Blaxel is in the cap, kill and lookup fan-out even when it

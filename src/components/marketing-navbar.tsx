@@ -85,7 +85,7 @@ export const MarketingNavbar = ({
         "top-0 z-50 border-b",
         overScene ? "fixed inset-x-0 transition-[padding,background-color] duration-200 motion-reduce:transition-none" : "sticky",
         onSky
-          ? "border-transparent pt-1 [--ring:var(--foreground)] min-[701px]:pt-3"
+          ? "border-transparent pt-1 [--ring:var(--foreground)] min-[701px]:pt-3 dark:[--primary-foreground:#0b1220] dark:[--primary:#ffd83d]"
           : "border-border bg-background/80 backdrop-blur-xl backdrop-saturate-150",
         // The scene's greens would tint the glass.
         overScene && scrolled && "bg-background/95",
@@ -100,7 +100,7 @@ export const MarketingNavbar = ({
       {/* The side padding is the headline's left edge in the landing hero (hero.css). */}
       <nav
         aria-label="Main"
-        className="flex h-14 items-center gap-6 px-[18px] min-[701px]:px-[3.5vw] lg:gap-[30px] min-[1181px]:px-[3.61vw] [@media(min-width:1181px)_and_(min-aspect-ratio:5/3)]:px-[3.25vw]"
+        className="flex h-14 items-center gap-2 px-[18px] min-[360px]:gap-6 min-[701px]:px-[3.5vw] lg:gap-[30px] min-[1181px]:px-[3.61vw] [@media(min-width:1181px)_and_(min-aspect-ratio:5/3)]:px-[3.25vw]"
       >
         <Brand />
 

@@ -56,6 +56,26 @@ describe("scrapeUrls tool without FIRECRAWL_API_KEY", () => {
     expect(step.run).not.toHaveBeenCalled();
   });
 
+  it("shares one page's limit between the pages of a call, and says which were cut", async () => {
+    vi.stubEnv("FIRECRAWL_API_KEY", "fc-test");
+    const { getFirecrawl } = await import("./firecrawl");
+    const { MAX_SCRAPED_CHARS } = await import("./scrape-limits");
+    const { createScrapeUrlsTool } = await import(
+      "@/features/conversations/inngest/tools/scrape-urls"
+    );
+    const lengths: Record<string, number> = { "https://a.example/": 100, "https://b.example/": 80_000, "https://c.example/": 80_000 };
+    vi.spyOn(getFirecrawl()!, "scrape").mockImplementation(async (url) => ({ markdown: "~".repeat(lengths[String(url)]) }) as never);
+    const tool = createScrapeUrlsTool();
+    const scrape = async (urls: string[]) => JSON.parse(await tool.handler(
+      { urls },
+      { step: { run: (_id: string, fn: () => unknown) => fn() } } as unknown as Parameters<typeof tool.handler>[1]
+    ) as string).map(({ content }: { content: string }) => [content.split("~").length - 1, content.includes("Scrape this URL alone")]);
+
+    const share = (MAX_SCRAPED_CHARS - 100) / 2;
+    expect(await scrape(Object.keys(lengths))).toEqual([[100, false], [share, true], [share, true]]);
+    expect(await scrape(["https://b.example/"])).toEqual([[MAX_SCRAPED_CHARS, false]]);
+  });
+
   it("rejects more than MAX_SCRAPE_URLS URLs before scraping (#242)", async () => {
     const { MAX_SCRAPE_URLS } = await import("./scrape-limits");
     const { createScrapeUrlsTool } = await import(

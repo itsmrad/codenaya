@@ -1,11 +1,12 @@
 import { useSearchParams } from "next/navigation";
 
-export type DashboardTab = "projects" | "templates" | "community";
+export type DashboardTab = "projects" | "templates" | "community" | "archived";
 
 /** The dashboard's tab, in the address: a reload or a shared link keeps it, and a plain visit opens on your projects. */
 export const useDashboardTab = () => {
   const param = useSearchParams().get("tab");
-  const tab: DashboardTab = param === "templates" || param === "community" ? param : "projects";
+  const tab: DashboardTab =
+    param === "templates" || param === "community" || param === "archived" ? param : "projects";
 
   const setTab = (next: string) => {
     const url = new URL(window.location.href);

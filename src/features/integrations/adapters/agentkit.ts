@@ -95,6 +95,8 @@ export type McpApprovalGate = (request: {
   approved: boolean;
   reason?: string;
   approvalId?: string;
+  /** See `ApprovalDecision`. */
+  skippedSleeps?: number;
   /**
    * Atomically marks the approval as spent. Resolves false when it was already
    * spent, which means this exact invocation has already been performed.
@@ -125,7 +127,7 @@ export interface CreateMcpToolsOptions {
  * Returns undefined outside a workflow engine, in which case the handler runs
  * everything inline — correct, just not durable. That is the path unit tests take.
  */
-function toStepRunner(step: unknown): McpStepRunner | undefined {
+export function toStepRunner(step: unknown): McpStepRunner | undefined {
   const tools = step as
     | {
         run?: (id: string, fn: () => unknown) => Promise<unknown>;
@@ -408,8 +410,9 @@ type McpCallOutcome =
  * For a destructive tool, `claim()` is taken as the first act inside the step. It
  * is an atomic single-use transition on the approval row, so it survives exactly
  * the failure that loses a step result. If it comes back false the mutation has
- * already been issued once, and we refuse instead of reapplying — telling the
- * model to verify rather than retry. Failing closed is the only safe direction
+ * already been issued once, or the reply has ended, and we refuse instead of
+ * applying it — telling the model to verify rather than retry.
+ * Failing closed is the only safe direction
  * for a migration: reapplying a `create table` fails loudly, but reapplying an
  * `insert` or a destructive `alter` corrupts data silently.
  *
@@ -429,10 +432,10 @@ async function runMcpCall(params: {
   const { server, tool, args, knownSecrets, storeEnvRefs, runner, claim, trace } = params;
 
   const alreadyApplied =
-    `Not performed: "${tool.name}" on ${server.displayName} was already issued ` +
-    `once for this exact request, and the previous attempt's outcome was not ` +
-    `recorded. It was NOT sent again, because repeating it could duplicate a ` +
-    `change to real data. Do NOT retry this tool. Check the current state of the ` +
+    `Not performed: "${tool.name}" on ${server.displayName} was NOT sent. Either ` +
+    `this reply has ended, or this exact request was already issued once and its ` +
+    `outcome was not recorded, so repeating it could duplicate a change to real ` +
+    `data. Do NOT retry this tool. Check the current state of the ` +
     `database first — for example list the tables or migrations — then tell the ` +
     `user what you found.`;
 

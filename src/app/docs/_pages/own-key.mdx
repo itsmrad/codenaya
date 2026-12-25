@@ -1,0 +1,53 @@
+import { AI_PROVIDERS, IMAGES_PER_RUN_OPTIONS, MAX_CUSTOM_MODEL_IDS } from "@/features/ai-providers/registry";
+
+Add a key from a model provider, and the agent runs on your account there. Those runs use no credits and have no daily limit, on every plan. The provider bills you directly.
+
+## Add a key
+
+1. Create an API key on the website of your provider.
+2. Open **Settings**, **AI providers** and press **Add key**.
+3. Choose the provider, paste the key and give it a label if you like.
+
+Codenaya tests the key with the provider before it saves it.
+
+## Providers
+
+<DataTable head={["Provider", "Models you can pick"]} rows={["openrouter", "openai", "anthropic", "groq"].map((id) => [<strong>{AI_PROVIDERS[id].label}</strong>, AI_PROVIDERS[id].models.map(({ label }) => label).join(", ")])} />
+
+Not every model can read images. The message box tells you when the one you picked can't.
+
+With OpenRouter, one key reaches models from many companies. It is the simplest start.
+
+## Any other provider
+
+**Custom (OpenAI-compatible)** works with every service that offers the OpenAI chat format.
+
+- **Base URL:** the address up to, but without, `/chat/completions`, such as `https://api.example.com/v1`. It must be reachable from the internet.
+- **Model ids:** one per line, up to {MAX_CUSTOM_MODEL_IDS}. Write them exactly as the provider does. The models must support tool calling, or the agent can't work with files.
+
+## Use the key
+
+Your keys appear as groups in the model list under the message box. Pick a model there. To make one the standard, set **Default model** under **Settings**, **AI providers**. Suggestions, quick edits and **Enhance** then use that key too, with a small, fast model of the same provider.
+
+Your own key pays for the model. The rest of Codenaya's limits stay the same, such as the number of previews at a time.
+
+## Pictures for your app
+
+With an OpenAI or OpenRouter key, the agent can make a photo, an illustration or a logo and save it in your project. This is off until you allow it: open **Settings**, **AI providers** and set **Pictures per run** on the key, up to {Math.max(...IMAGES_PER_RUN_OPTIONS)}. Then ask for a picture in the chat. It works with every model you pick there, also one from Codenaya.
+
+Your provider bills you for each picture, and it takes no credits. A picture that failed counts toward the limit too, because it may have been billed. The agent never replaces a file that is already there. Bots and Ask / Plan mode make no pictures.
+
+## If a key stops working
+
+The run ends with a message. Codenaya never switches to your credits by itself.
+
+| Problem | What to do |
+| --- | --- |
+| The key is marked **Invalid** | It was deleted or blocked at the provider. Add a new one. |
+| The key was refused, but looks right | Your account there may be out of money, or the key may not be allowed to use this model. |
+| Too many requests | You reached a limit of your provider. Wait, or raise it there. |
+| Runs with a custom provider do nothing useful | The model probably has no tool calling. Try another one. |
+
+## Is the key safe?
+
+Keys are encrypted before they are stored. The app shows only the last four characters. A key is only used to call its provider, and never reaches your project or its preview. The [Privacy Policy](/privacy) names the services that take part. You can delete a key at any time. If it was your default, new runs go back to the models from Codenaya, which use credits. Set a spending limit at your provider as well.

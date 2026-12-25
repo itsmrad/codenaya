@@ -1,7 +1,8 @@
 import { convex } from "@/lib/convex-client";
-import { resolveProjectEnv } from "@/features/integrations/server/env/resolve-env";
+import { resolveProjectEnv, type ResolvedEnv } from "@/features/integrations/server/env/resolve-env";
 import { buildFlatFileList } from "@/features/sandbox-preview/utils/file-tree";
 import { getInstructionsExportFile } from "@/features/projects/instructions";
+import { readAllFiles } from "@/features/projects/utils/read-all-files";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -19,7 +20,10 @@ export async function scanStoredProject(
   projectId: Id<"projects">,
 ) {
   const [files, env, project] = await Promise.all([
-    convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId }),
+    readAllFiles(
+      () => convex.query(api.system.getProjectFilesWithUrls, { internalKey, projectId }),
+      (cursor) => convex.query(api.system.getProjectFilesPart, { internalKey, projectId, cursor }),
+    ),
     storedScanEnv(internalKey, projectId),
     convex.query(api.system.getProjectById, { internalKey, projectId }),
   ]);
@@ -40,8 +44,11 @@ export async function storedScanEnv(
 
   // A variable that cannot be decrypted is only missing from the stored-secret
   // check; the rest of the scan still runs.
-  const { publicEntries, secretEntries } = await resolveProjectEnv(records);
+  return toScanEnv(await resolveProjectEnv(records));
+}
 
+/** Opened env vars as `scanProject` takes them. */
+export function toScanEnv({ publicEntries, secretEntries }: ResolvedEnv): ScanEnvVar[] {
   return [
     ...publicEntries.map((entry) => ({ ...entry, visibility: "public" as const })),
     ...secretEntries.map((entry) => ({ ...entry, visibility: "secret" as const })),

@@ -129,7 +129,7 @@ const CATALOG = {
     category: "Database",
     logo: "/integrations/supabase.svg",
     mcpUrl: "https://mcp.supabase.com/mcp",
-    authModes: ["oauth"],
+    authModes: ["oauth", "api_key"],
     trustedHostnames: ["mcp.supabase.com"],
     supportsReadOnly: true,
     scope: {
@@ -151,6 +151,8 @@ const CATALOG = {
         { id: "branching", enabledByDefault: true },
         // Storage is the one group Supabase leaves off unless asked for.
         { id: "storage", enabledByDefault: false },
+        { id: "notebooks", enabledByDefault: true },
+        { id: "feedback", enabledByDefault: true },
       ],
     },
     destructiveTools: [
@@ -163,6 +165,11 @@ const CATALOG = {
       "restore_project",
       "deploy_edge_function",
       "update_storage_config",
+      "create_notebook",
+      "run_notebook",
+      "delete_notebook",
+      "submit_feedback",
+      "delete_feedback",
     ],
     // Reads annotated read-only in supabase-community/supabase-mcp src/tools.
     readOnlyTools: [
@@ -174,6 +181,8 @@ const CATALOG = {
       // Returns publishable (anon) keys, which are public by design.
       "get_publishable_keys",
     ],
+    // https://supabase.com/docs/guides/ai-tools/mcp: a personal access token as a Bearer header.
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Scoped access token for one project" },
   },
 
   neon: {
@@ -183,7 +192,9 @@ const CATALOG = {
     category: "Database",
     logo: "/integrations/neon.svg",
     mcpUrl: "https://mcp.neon.tech/mcp",
-    authModes: ["oauth"],
+    authModes: ["oauth", "api_key"],
+    // https://neon.com/docs/ai/neon-mcp-server: an API key as a Bearer header.
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Project-scoped API key" },
     trustedHostnames: ["mcp.neon.tech"],
     supportsReadOnly: true,
     scope: {
@@ -465,7 +476,9 @@ const CATALOG = {
     category: "Dev tools",
     logo: "/integrations/linear.svg",
     mcpUrl: "https://mcp.linear.app/mcp",
-    authModes: ["oauth"],
+    authModes: ["oauth", "api_key"],
+    // https://linear.app/docs/mcp: an API key as a Bearer header.
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "API key with only the Read permission" },
     trustedHostnames: ["mcp.linear.app"],
     supportsReadOnly: true,
     scope: {
@@ -2179,7 +2192,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "PERPLEXITY API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Perplexity API key" },
     notes: "API usage costs apply; research calls can take a long time. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2232,7 +2245,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "BETTERSTACK API TOKEN" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Better Stack API token" },
     notes: "Write/delete/team-management tools; choose a read-scoped API token. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2250,7 +2263,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "CIRCLECI PERSONAL API TOKEN" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "CircleCI personal API token" },
     notes: "Pipeline reruns and rollbacks can consume compute; product page and launch note show different tool inventories. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2268,7 +2281,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "KAGI API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Kagi API key" },
     notes: "Requires a Kagi API key; API usage limits and charges apply. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2286,7 +2299,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "JINA API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Jina API key" },
     notes: "Some tools work keyless at lower limits; search and other tools need API key; initialization alone does not establish free tool access. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2304,7 +2317,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "YDC API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "You.com API key" },
     notes: "Requires a You.com API key; usage charges apply. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2339,7 +2352,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "PULUMI ACCESS TOKEN" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Pulumi access token" },
     notes: "Uses a Pulumi access token. With no organization header, the first accessible organization is selected. Infrastructure agent tools can spend and change infrastructure. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2374,7 +2387,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "SUPERMETRICS API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Supermetrics API key" },
     notes: "API-enabled subscription/trial; campaigns can change ad spend; source accounts require connection. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2392,7 +2405,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "README PROJECT API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "ReadMe project API key" },
     notes: "Open initialize exposes docs; account writes require OAuth or project API key; settings can apply immediately. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2410,7 +2423,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "X-Reka-API-Key", valuePrefix: "", hint: "REKA API KEY" },
+    apiKey: { header: "X-Reka-API-Key", valuePrefix: "", hint: "Reka API key" },
     notes: "X-Reka-API-Key required for tools despite open initialize; indexing costs and delete tools. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2428,7 +2441,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "PRECIP API KEY" },
+    apiKey: { header: "Authorization", valuePrefix: "Bearer ", hint: "Precip API key" },
     notes: "US/Canada coverage; free personal use non-commercial, commercial agreement needed; key requires a plan; paid lookup limits. No URL-level read-only mode; all tools require approval.",
   },
 
@@ -2446,7 +2459,7 @@ const CATALOG = {
     scope: NO_URL_SCOPING,
     destructiveTools: [],
     readOnlyTools: [],
-    apiKey: { header: "X-API-Key", valuePrefix: "", hint: "CLEANVOICE API KEY" },
+    apiKey: { header: "X-API-Key", valuePrefix: "", hint: "Cleanvoice API key" },
     notes: "Edit submissions spend credits; use only one API-key header at a time. No URL-level read-only mode; all tools require approval.",
   },
   // Batch B: vendor-hosted OAuth/DCR endpoints verified 2026-11-15.
@@ -2742,6 +2755,15 @@ export const PROVIDERS: Readonly<Record<ProviderId, ProviderDefinition>> =
 
 /** Stable, declaration-ordered list of provider ids. */
 const PROVIDER_IDS = Object.freeze(Object.keys(CATALOG) as ProviderId[]);
+
+/**
+ * A connection's name: the service, with the user's own label, which tells two accounts on one service apart.
+ * A label that is the service's name, or that name with the number `createUserConnection` adds, stands alone.
+ */
+export const connectionName = (provider: ProviderDefinition | undefined, label: string) =>
+  !provider || (label.startsWith(provider.displayName) && /^( \d+)?$/.test(label.slice(provider.displayName.length)))
+    ? label
+    : `${provider.displayName} (${label})`;
 
 /** Look up a provider, or `undefined` for an unknown id. */
 export function getProvider(

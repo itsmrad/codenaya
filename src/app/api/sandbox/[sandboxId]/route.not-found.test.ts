@@ -38,7 +38,7 @@ describe("a sandbox E2B no longer has (PR3c)", () => {
 
     for (const response of await Promise.all(calls())) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "Sandbox not found" });
+      expect(await response.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
     }
     expect(mocks.connect).toHaveBeenCalledTimes(3);
   });
@@ -60,7 +60,7 @@ describe("a sandbox id that names a connected account, while those are off", () 
   it("gets the unknown-id 404 on every method, without asking E2B for it", async () => {
     for (const response of await Promise.all(calls({ params: Promise.resolve({ sandboxId: "e2b~conn1:sbx_1" }) }))) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({ error: "Sandbox not found" });
+      expect(await response.json()).toEqual({ error: "Sandbox not found", code: "sandbox_gone" });
     }
     expect(mocks.connect).not.toHaveBeenCalled();
   });

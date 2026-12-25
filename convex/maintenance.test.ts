@@ -9,6 +9,8 @@ import {
 } from "../src/features/conversations/agent-steps";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { CASCADE_BATCH_SIZE } from "./projectCascade";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -132,6 +134,29 @@ describe("failLostMessageRuns", () => {
     vi.unstubAllEnvs();
   });
 
+  test("fails many lost runs with large steps in several transactions", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    // About 290 KB: 60 of these are over the 16 MiB one transaction may read.
+    const steps = Array.from({ length: 140 }, (_, i) => ({
+      id: `${i}`, kind: "thinking" as const, text: "x".repeat(2000), status: "done" as const, startedAt: START,
+    }));
+    for (let i = 0; i < 60; i++) {
+      const messageId = await seedMessage(t, { status: "processing" });
+      await t.run(async (ctx) => {
+        const { projectId } = (await ctx.db.get("messages", messageId))!;
+        await ctx.db.insert("runLive", { messageId, projectId, steps, heartbeatAt: START });
+      });
+    }
+
+    vi.setSystemTime(START + LOST_RUN_MS + 1);
+    await t.mutation(internal.maintenance.failLostMessageRuns, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await t.run((ctx) => ctx.db.query("messages").withIndex("by_status", (q) => q.eq("status", "processing")).first())).toBeNull();
+  });
+
   test("ignores finished and cancelled messages", async () => {
     const t = setup();
     await seedMessage(t, { status: "completed", content: "Done" });
@@ -199,5 +224,99 @@ describe("pruneOrphanedProjectConnections", () => {
 
     expect(await t.run((ctx) => ctx.db.get("projectConnections", orphanId))).toBeNull();
     expect(await t.run((ctx) => ctx.db.query("projectConnections").collect())).toHaveLength(250);
+  });
+});
+
+describe("pruneUnusedUploads", () => {
+  const DAY = 24 * 60 * MINUTE;
+  const ALICE = "user_alice";
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** `count` blobs uploaded at START in a project; `hold` may point rows at them. */
+  async function setup(
+    count: number,
+    hold?: (ctx: MutationCtx, projectId: Id<"projects">, storageId: Id<"_storage">) => Promise<unknown>,
+  ) {
+    vi.useFakeTimers();
+    vi.setSystemTime(START);
+    const t = convexTest(schema, modules);
+    const ids = await t.run(async (ctx) => {
+      const projectId = await ctx.db.insert("projects", { name: "A", ownerId: ALICE, updatedAt: START });
+      const stored: Id<"_storage">[] = [];
+      for (let i = 0; i < count; i++) {
+        const storageId = await ctx.storage.store(new Blob([`${i}`]));
+        stored.push(storageId);
+        await hold?.(ctx, projectId, storageId);
+      }
+      return stored;
+    });
+    const left = async () => (await t.run((ctx) => ctx.db.system.query("_storage").collect())).map((row) => row._id);
+    const prune = async (args: { after?: number } = {}) => {
+      const result = await t.mutation(internal.maintenance.pruneUnusedUploads, args);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      return result;
+    };
+    return { t, ids, left, prune };
+  }
+
+  // The fields are listed in schema.test.ts.
+  test.each<[string, Parameters<typeof setup>[1]]>([
+    ["a project file", (ctx, projectId, storageId) =>
+      ctx.db.insert("files", { projectId, name: "a.png", type: "file", storageId, updatedAt: START })],
+    ["a checkpoint", async (ctx, projectId, storageId) => {
+      const checkpointId = await ctx.db.insert("checkpoints", { projectId, label: "Before", fileCount: 1 });
+      await ctx.db.insert("checkpointFiles", { checkpointId, projectId, path: "a.png", type: "file", storageId });
+    }],
+    ["a chat image, sent or waiting", (ctx, projectId, storageId) =>
+      ctx.db.insert("chatImages", { projectId, ownerId: ALICE, storageId })],
+    ["a showcase entry, even an unpublished one", (ctx, projectId, storageId) =>
+      ctx.db.insert("showcaseProjects", {
+        projectId, ownerId: ALICE, ownerName: "Alice", title: "A", description: "", previewImageId: storageId,
+        techStack: [], designStyle: [], category: "app", upvotes: 0, downvotes: 0, viewCount: 0, importCount: 0,
+        status: "removed", publishedAt: START, updatedAt: START,
+      })],
+    ["a problem report", (ctx, _projectId, storageId) =>
+      ctx.db.insert("feedbackReports", { userId: ALICE, message: "Broken", details: {}, pictureId: storageId })],
+  ])("keeps the blob of %s", async (_name, hold) => {
+    const { ids, left, prune } = await setup(1, hold);
+    vi.setSystemTime(START + 2 * DAY);
+
+    expect(await prune()).toEqual({ scanned: 1 });
+    expect(await left()).toEqual(ids);
+  });
+
+  test("deletes an upload nothing took after a day, not before", async () => {
+    const { ids, left, prune } = await setup(1);
+    vi.setSystemTime(START + DAY - MINUTE);
+    await prune();
+    expect(await left()).toEqual(ids);
+
+    vi.setSystemTime(START + DAY + MINUTE);
+    await prune();
+    expect(await left()).toEqual([]);
+  });
+
+  test("goes on past a first batch that is all in use", async () => {
+    let held = 0;
+    const { ids, left, prune } = await setup(CASCADE_BATCH_SIZE + 1, async (ctx, projectId, storageId) => {
+      if (held++ < CASCADE_BATCH_SIZE) await ctx.db.insert("chatImages", { projectId, ownerId: ALICE, storageId });
+    });
+    vi.setSystemTime(START + 2 * DAY);
+
+    expect(await prune()).toEqual({ scanned: CASCADE_BATCH_SIZE });
+    expect(await left()).toEqual(ids.slice(0, CASCADE_BATCH_SIZE));
+  });
+
+  test("leaves uploads older than its look-back alone until asked", async () => {
+    const { ids, left, prune } = await setup(1);
+    vi.setSystemTime(START + 30 * DAY);
+    expect(await prune()).toEqual({ scanned: 0 });
+    expect(await left()).toEqual(ids);
+
+    await prune({ after: 0 });
+    expect(await left()).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, FIRST_STEP_HINT_MS, SLOW_RUN_MS, turnHeartbeat } from "../agent-steps";
 import { AgentRun, AgentRunLog } from "./agent-run";
+import { RunTodoList } from "./run-todo-list";
 
 // The run diff loads from Convex; the header under test doesn't need it.
 vi.mock("../hooks/use-checkpoints", () => ({ useRunChanges: () => undefined }));
@@ -36,24 +37,24 @@ describe("AgentRun header", () => {
       step("d", "updateFile", "done", { targets: ["src/App.tsx"] }),
       step("e", "checkBuild", "done", { text: BUILD_VERIFIED }),
     ]);
-    expect(html).toContain("Fixed the build");
+    expect(html).toContain("fixed the build");
     expect(html).not.toMatch(/\d+ errors?</);
   });
 
   it("still counts a build error the agent did not fix", () => {
     const html = header([step("a", "checkBuild", "error", { error: "Error: Build failed." })]);
-    expect(html).not.toContain("Fixed");
+    expect(html).not.toMatch(/fixed/i);
     expect(html).toContain("1 error");
   });
 
   it("never reads as a success when the run failed, also with no failed step", () => {
     const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] })];
-    expect(header(steps)).toMatch(/lucide-circle-check.*Worked for 1s/);
+    expect(header(steps)).toMatch(/<svg[^>]*text-success.*Worked for 1s/);
     for (const previewErrors of [undefined, { count: 1, fix: null }]) {
       const html = header(steps, { failed: true, previewErrors });
       expect(html).toContain("Failed after 1s");
-      expect(html).toContain("lucide-circle-alert");
-      expect(html).not.toMatch(/lucide-circle-check|Worked|Finished/);
+      expect(html).toMatch(/<svg[^>]*text-destructive/);
+      expect(html).not.toMatch(/text-success|Worked|Finished/);
     }
   });
 
@@ -62,7 +63,44 @@ describe("AgentRun header", () => {
       step("a", "createFiles", "done", { targets: ["a.ts", "b.ts"] }),
       step("b", "updateFile", "done", { targets: ["a.ts"] }),
       step("c", "renameFile", "done", { targets: ["old.ts", "new.ts"] }),
-    ])).toContain("3 files changed");
+    ])).toContain(">3 files<");
+  });
+});
+
+describe("what the last check looked at", () => {
+  const checks = { checked: ["types", "first page opens"], notChecked: ["forms and clicks", "other pages"] };
+  const write = step("a", "updateFile", "done", { targets: ["src/App.tsx"] });
+  const verified = step("b", "checkBuild", "done", { text: BUILD_VERIFIED, checks });
+  const words = (html: string) => html.replace(/<[^>]+>/g, "");
+
+  it("stands under a finished run, folded or not", () => {
+    expect(words(header([write, verified]))).toContain("Checked: types, first page opensNot checked: forms and clicks, other pages");
+  });
+
+  it("claims nothing when the check did not finish", () => {
+    const html = words(header([write, { ...verified, checks: { ...checks, checked: [] } }]));
+    expect(html).toContain("Not checked: forms and clicks, other pages");
+    expect(html).not.toContain("Checked:");
+  });
+
+  it("is left out when files changed after it, while the run goes, and for older runs", () => {
+    for (const html of [
+      header([verified, { ...write, id: "c" }]),
+      header([write, verified], { status: "processing" }),
+      header([write, { ...verified, checks: undefined }]),
+    ]) expect(words(html)).not.toContain("Not checked:");
+  });
+});
+
+describe("a message added to the run", () => {
+  const added = [{ id: "m1", at: 5, node: "Use blue" }];
+  const steps = [step("a", "readFiles", "done", { targets: ["a.ts"] }), step("b", "updateFile", "done", { startedAt: 10, targets: ["b.ts"] })];
+
+  it("sits between the steps while the run is open, and stays in view when it is folded", () => {
+    expect(header(steps, { added, status: "processing" })).toMatch(/a\.ts[^]*Use blue[^]*b\.ts/);
+    const folded = header(steps, { added });
+    expect(folded).toMatch(/data-state="closed"/);
+    expect(folded.split("Use blue")).toHaveLength(2);
   });
 });
 
@@ -92,9 +130,9 @@ describe("AgentRun while live", () => {
       liveText.current = { text };
       return renderToStaticMarkup(createElement(AgentRun, { steps, status: "processing", startedAt: Date.now(), ...ids }));
     };
-    expect(label([], "I built")).toContain("Writing the reply…");
+    expect(label([], "I built")).toContain("Writing…");
     expect(label([], "")).toContain("Thinking…");
-    expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain("Reading a.ts…");
+    expect(label([step("a", "readFiles", "running", { targets: ["a.ts"], endedAt: undefined })], "I built")).toContain(">Reading a.ts<");
     liveText.current = null;
   });
 
@@ -195,5 +233,47 @@ describe("an unfinished step in an ended run", () => {
     ]);
     expect(rows.match(/>Edited</g)).toHaveLength(2);
     expect(rows).toContain("Error: Patch failed");
+  });
+});
+
+describe("the task checklist (#257)", () => {
+  const steps = [step("a", "updateFile", "done", { targets: ["src/App.tsx"] })];
+  const todos = [
+    { title: "Lay out the page", status: "done" as const },
+    { title: "Add the form", status: "in_progress" as const },
+    { title: "Check the build", status: "pending" as const },
+  ];
+
+  it("leaves a run without a list exactly as before", () => {
+    for (const status of ["processing", "completed", "cancelled"] as const) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      expect(header(steps, { status, todos: [] })).toBe(header(steps, { status }));
+      vi.useRealTimers();
+    }
+  });
+
+  it("says in the header which item is being worked on, and each item's state in words", () => {
+    const html = header(steps, { status: "processing", todos });
+    expect(html).toContain("Step 2 of 3 · Add the form");
+    expect(html).toContain('aria-label="Tasks"');
+    expect(html).toMatch(/In progress: <\/span>(<!-- -->)?Add the form/);
+    expect(html).toMatch(/To do: <\/span>(<!-- -->)?Check the build/);
+  });
+
+  it.each([
+    ["askUser", "Waiting for your answer"],
+    ["requestEnvVar", "Asking for"],
+    ["supabase__execute_sql", "Calling supabase"],
+  ])("keeps the %s step in the live line while it may wait for the user", (tool, words) => {
+    const html = header([...steps, step("b", tool, "running")], { status: "processing", todos });
+    expect(html).not.toContain("Step 2 of 3");
+    expect(html).toContain(words);
+  });
+
+  it("does not show an open item of a stopped run as done or still going", () => {
+    // An ended run is folded; the list is inside the fold.
+    const html = header(steps, { status: "cancelled", todos });
+    expect(html).not.toContain("Step 2 of 3");
+    expect(renderToStaticMarkup(createElement(RunTodoList, { todos, live: false }))).toMatch(/Not finished: <\/span>(<!-- -->)?Add the form/);
   });
 });

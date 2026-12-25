@@ -1,0 +1,89 @@
+import { MAX_DOCUMENTS, MAX_DOCUMENT_CHARS } from "@/features/conversations/attached-documents";
+import { MAX_CHAT_IMAGES, MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
+import { MAX_SELECTED_ELEMENTS } from "@/features/conversations/selected-elements";
+import { DICTATION_MAX_MS } from "@/lib/dictation-recorder";
+
+Show the agent what you mean instead of describing it, or speak instead of typing.
+
+## Attach images
+
+Press **Attach files** in the chat, drop pictures on the message box or paste them from the clipboard.
+
+- Up to {MAX_CHAT_IMAGES} images per message
+- PNG, JPEG, WebP, GIF, HEIC or AVIF
+- The model must be able to read images. If it can't, press the button that offers another model.
+
+Phone photos and pictures over {MAX_CHAT_IMAGE_BYTES / 1024 / 1024} MB are turned into a smaller JPEG in your browser before they are sent. Clear parts become white, and a GIF becomes a still picture. The place a JPEG or phone photo was taken is left out. If your browser can't read a HEIC photo, save it as JPEG or open Codenaya in Safari.
+
+Pictures you attached but did not send stay with the text you typed, each in its own chat. They are still there after a reload or when you come back later. They are kept in this browser only, for up to 30 days, and are deleted when you send them, remove them or sign out. In a private window they may last only until a reload.
+
+A picture shows how something should look. Add one sentence about what to do with it:
+
+```prompt
+Make the pricing section look like this picture. Keep our colours and our text.
+```
+
+Pictures and text files work in the chat of a project, not in the box on the dashboard. Create the project first. To use a picture in the app itself, such as a logo, [upload it](/docs/editor#upload-files) to the project's files and name the file in your message.
+
+### Draw on a picture
+
+1. Press the pencil on an attached picture.
+2. Click a spot or drag a box, then write a note such as "make this bigger". Add as many as you need.
+3. Press **Done**.
+
+The numbered marks are now part of the picture, and your notes are in the message box, where you can still change them. Send when you are ready.
+
+## Attach a text file
+
+Press **Attach files**, or drop the file on the message box, to give the agent a brief, a price list or other text. TXT, Markdown, CSV and JSON files work.
+
+- Up to {MAX_DOCUMENTS} files per message, {MAX_DOCUMENT_CHARS.toLocaleString("en-US")} characters in total
+- Files that hold a key or password are refused, like in the message itself
+- The agent reads the text with your message. The file is not added to the project; ask for that if you want it.
+
+```prompt
+Fill the pricing page with the products from the attached price list.
+```
+
+## Attach a part of the app
+
+1. Press **Select element** above the running preview.
+2. Click the part you mean.
+3. Write what should change and send.
+
+You can attach up to {MAX_SELECTED_ELEMENTS} parts. Press <Keys combo="esc" /> to leave without picking.
+
+## Point at a file
+
+Type `@` in the chat and pick a file, so the agent knows exactly which one you mean:
+
+```prompt
+Make the buttons in @src/components/Header.tsx larger.
+```
+
+Type part of the name or folder to search. The files changed last come first. Files that hold secrets are not in the list.
+
+## Attach code
+
+Select lines in the editor and press **Add to Chat**. The message shows the file name and the lines. Files that hold secrets can't be added.
+
+## Speak a message
+
+1. Press **Dictate**, or <Keys combo="alt+v" /> in the message box.
+2. Allow the microphone when the browser asks.
+3. Speak, then press the button again.
+
+The text appears where the cursor is. It is never sent by itself, so you can correct it first. One recording can last {DICTATION_MAX_MS / 60_000} minutes. Leaving the message box ends it.
+
+Dictation can use a small amount of credits. The recording is not stored.
+
+## If dictation does not work
+
+| Message | What to do |
+| --- | --- |
+| **Microphone access is blocked** | Allow the microphone for this site in your browser. |
+| **No microphone found** | Connect one, or check your system settings. |
+| **No speech heard** | Check that the right microphone is chosen, then speak closer to it. |
+| **That recording is too long** | Speak in shorter parts. |
+
+If there is no **Dictate** button, your browser can neither record sound nor recognize speech.

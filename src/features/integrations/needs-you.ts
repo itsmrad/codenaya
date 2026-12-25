@@ -2,15 +2,20 @@ import type { FunctionReturnType } from "convex/server";
 
 import { getAppError } from "@/lib/convex-error";
 
-import { getProvider } from "./catalog";
 import type { api } from "../../../convex/_generated/api";
 
 /** The rules behind the "Needs you" list. */
 
-export type WaitingApproval = FunctionReturnType<typeof api.integrations.listOwnPendingApprovals>[number];
+type ListedApproval = FunctionReturnType<typeof api.integrations.listOwnPendingApprovals>[number];
+/** The name is missing while the web app is deployed ahead of Convex. */
+export type WaitingApproval = Omit<ListedApproval, "providerName"> & Partial<Pick<ListedApproval, "providerName">>;
+/** A question of the agent's own, as `runQuestions.listOwnPending` returns it. */
+export type WaitingQuestion = FunctionReturnType<typeof api.runQuestions.listOwnPending>[number];
+/** Anything a run waits for its owner with. */
+export type WaitingRow = WaitingApproval | WaitingQuestion;
 export type ApprovalDecision = "approved" | "denied";
-export type Outcome = ApprovalDecision | "expired" | "elsewhere";
-export type NeedsYouItem = { row: WaitingApproval; closed?: "Answered" | "Expired"; note?: string };
+export type Outcome = ApprovalDecision | "answered" | "expired" | "elsewhere";
+export type NeedsYouItem = { row: WaitingRow; closed?: "Answered" | "Expired"; note?: string };
 
 /** Most question ids remembered in this browser, so a reload tells nobody twice. */
 const MAX_SEEN = 200;
@@ -18,14 +23,17 @@ const MAX_SEEN = 200;
 const NOTES: Record<Outcome, string> = {
   approved: "You approved it. The agent will run it now.",
   denied: "You denied it. Nothing ran.",
+  answered: "The agent has your answer.",
   expired: "The agent stopped waiting. Nothing ran.",
-  elsewhere: "No longer waiting: it was answered somewhere else.",
+  elsewhere: "No longer waiting.",
 };
 
-export const providerName = (providerId: string) => getProvider(providerId)?.displayName ?? providerId;
+export const isQuestion = (row: WaitingRow): row is WaitingQuestion => "question" in row;
+
+export const providerName = (row: WaitingApproval) => row.providerName ?? row.providerId;
 
 /** Which of these questions the chat on this page is showing right now. */
-export const shownInChat = (rows: WaitingApproval[]) =>
+export const shownInChat = (rows: WaitingRow[]) =>
   new Set<string>(
     rows
       .filter((row) => {
@@ -47,14 +55,14 @@ export const shownInChat = (rows: WaitingApproval[]) =>
  * `offChat` is what was looked for in the chat and not found there.
  */
 export function needsYouItems(
-  rows: WaitingApproval[],
+  rows: WaitingRow[],
   {
     held,
     outcomes,
     offChat,
     now,
   }: {
-    held: WaitingApproval[];
+    held: WaitingRow[];
     outcomes: Record<string, Outcome>;
     offChat: ReadonlySet<string>;
     now: number;
@@ -69,7 +77,9 @@ export function needsYouItems(
     const outcome =
       outcomes[row._id] ?? (row.expiresAt <= now ? "expired" : live.has(row._id) ? undefined : "elsewhere");
     if (!outcome) return { row };
-    return { row, closed: outcome === "expired" ? "Expired" : "Answered", note: NOTES[outcome] };
+    if (outcome !== "expired") return { row, closed: "Answered", note: NOTES[outcome] };
+    // After a question the agent may have gone on by itself, so this doesn't say that nothing ran.
+    return { row, closed: "Expired", note: isQuestion(row) ? "The agent stopped waiting." : NOTES.expired };
   });
 }
 
@@ -80,7 +90,7 @@ export function needsYouItems(
  */
 export function latchElsewhere(
   outcomes: Record<string, Outcome>,
-  { held, rows, now }: { held: WaitingApproval[]; rows: WaitingApproval[]; now: number },
+  { held, rows, now }: { held: WaitingRow[]; rows: WaitingRow[]; now: number },
 ): Record<string, Outcome> {
   const live = new Set<string>(rows.map((row) => row._id));
   const gone = held.filter((row) => !live.has(row._id) && !outcomes[row._id] && row.expiresAt > now);
@@ -104,12 +114,23 @@ export async function answerFromList(
   }
 }
 
+/** The same for a question of the agent's own. */
+export async function answerQuestionFromList(
+  id: WaitingQuestion["_id"],
+  given: { optionId: string } | { text: string },
+  answer: (args: { id: WaitingQuestion["_id"]; optionId?: string; text?: string }) => Promise<"recorded" | "answered" | "expired">,
+): Promise<Outcome> {
+  const result = await answer({ id, ...given });
+  // "answered" is an earlier answer, which stands.
+  return result === "recorded" ? "answered" : result === "answered" ? "elsewhere" : "expired";
+}
+
 /**
  * One notification per new question, to a hidden tab whose owner turned them
  * on. Returns the ids to remember. The text never carries the tool's arguments.
  */
 export function notifyNewApprovals(
-  rows: WaitingApproval[],
+  rows: WaitingRow[],
   {
     seen,
     now,
@@ -121,7 +142,7 @@ export function notifyNewApprovals(
     now: number;
     hidden: boolean;
     enabled: boolean;
-    show: (options: { tag: string; body: string }, projectId: WaitingApproval["projectId"]) => void;
+    show: (options: { tag: string; body: string }, projectId: WaitingRow["projectId"]) => void;
   },
 ): string[] {
   const fresh = rows.filter((row) => row.expiresAt > now && !seen.includes(row._id));
@@ -132,7 +153,9 @@ export function notifyNewApprovals(
         {
           // Shared by every tab, so the browser keeps one.
           tag: `codenaya-approval-${row._id}`,
-          body: `${row.projectName}: ${providerName(row.providerId)} is waiting for your approval.`,
+          body: isQuestion(row)
+            ? `${row.projectName}: the agent has a question for you.`
+            : `${row.projectName}: ${providerName(row)} is waiting for your approval.`,
         },
         row.projectId,
       );
@@ -146,7 +169,7 @@ export function notifyNewApprovals(
  * The `id` keys the message, so the same words twice are read twice.
  */
 export function questionsToAnnounce(
-  rows: WaitingApproval[],
+  rows: WaitingRow[],
   { heard, inChat, now }: { heard: Set<string>; inChat: ReadonlySet<string>; now: number },
 ): { id: string; text: string } | null {
   const fresh = rows.filter((row) => row.expiresAt > now && !heard.has(row._id));
@@ -154,7 +177,9 @@ export function questionsToAnnounce(
   // The chat prompt announces its own.
   const unannounced = fresh.filter((row) => !inChat.has(row._id));
   if (unannounced.length === 0) return null;
-  const [{ _id: id, projectName, toolName }] = unannounced;
+  const [row] = unannounced;
+  const { _id: id, projectName } = row;
   if (unannounced.length > 1) return { id, text: `Needs you: ${unannounced.length} new questions are waiting.` };
-  return { id, text: `Needs you: ${projectName} is waiting for your approval to run ${toolName}.` };
+  if (isQuestion(row)) return { id, text: `Needs you: ${projectName} asks: ${row.question}` };
+  return { id, text: `Needs you: ${projectName} is waiting for your approval to run ${row.toolName}.` };
 }

@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import { getChangedFiles, getRemovedPaths, isRemovablePath } from "./file-tree";
+import { NEXT_APP_STARTER } from "@/features/conversations/inngest/next-starter";
+import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstack-start-starter";
+import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
+import { buildBinaryFileList, getChangedFiles, getRemovedPaths, hasStarterPage, isRemovablePath } from "./file-tree";
+
+describe("buildBinaryFileList", () => {
+  it("lists a stored file with its download URL", () => {
+    const folder = { _id: "dir", name: "public", type: "folder" } as never;
+    const logo = {
+      _id: "logo",
+      name: "logo.png",
+      type: "file",
+      parentId: "dir",
+      storageId: "blob",
+      storageUrl: "https://storage.example/logo",
+    } as never;
+    expect(buildBinaryFileList([folder, logo])).toEqual([
+      { path: "public/logo.png", url: "https://storage.example/logo" },
+    ]);
+  });
+});
 
 describe("getChangedFiles", () => {
   const synced = new Map([
@@ -45,4 +65,19 @@ describe("getRemovedPaths", () => {
   it.each(["a.ts", "src/app/[id]/page.tsx", "it's $(here).ts", "-rf", ".env"])("accepts %j", (path) =>
     expect(isRemovablePath(path)).toBe(true),
   );
+});
+
+describe("hasStarterPage", () => {
+  it.each([
+    ["Vite", VITE_REACT_STARTER, "src/App.tsx"],
+    ["Next.js", NEXT_APP_STARTER, "src/app/page.tsx"],
+    ["TanStack Start", TANSTACK_START_STARTER, "src/routes/index.tsx"],
+  ])("is true for the %s starter until its page is written", (_, starter, page) => {
+    expect(hasStarterPage(starter)).toBe(true);
+    expect(hasStarterPage(starter.map((file) => (file.path === page ? { ...file, content: "<h1>Habits</h1>" } : file)))).toBe(false);
+  });
+
+  it("skips folders and pictures, which have no text", () => {
+    expect(hasStarterPage([{}, { content: "" }])).toBe(false);
+  });
 });

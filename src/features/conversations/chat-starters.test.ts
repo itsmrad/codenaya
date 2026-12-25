@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { chatStarters } from "./chat-starters";
 
 const prompts = (project: Parameters<typeof chatStarters>[0]) =>
-  chatStarters(project).suggestions.map((suggestion) => suggestion.prompt);
+  chatStarters(project).suggestions;
 
 describe("chatStarters", () => {
   it("keeps the build-from-scratch starters for an empty project", () => {
     const starters = chatStarters({ name: "Blank", imported: false, hasFiles: false });
     expect(starters.title).toBe("What do you want to build?");
     expect(starters.suggestions).toHaveLength(4);
-    expect(starters.suggestions[0].prompt).toMatch(/landing page/);
+    expect(starters.suggestions[0]).toMatch(/landing page/);
   });
 
   it("offers codebase starters for an imported project, even before its files load", () => {

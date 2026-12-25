@@ -12,6 +12,10 @@ const tabsListClassName =
 const tabsTriggerClassName =
   "data-[state=active]:bg-card dark:data-[state=active]:bg-accent data-[state=active]:text-foreground data-[state=active]:shadow-card text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring outline-hidden inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 
+/** Tabs as plain words with an ink line on the hairline below them. For role="tab" and aria-current buttons. */
+const underlineTabClassName =
+  "relative flex h-full shrink-0 items-center px-[9px] font-semibold whitespace-nowrap text-muted-foreground outline-none select-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring after:absolute after:inset-x-[9px] after:-bottom-px after:h-0.5 aria-selected:text-foreground aria-selected:after:bg-foreground aria-[current=true]:text-foreground aria-[current=true]:after:bg-foreground"
+
 function Tabs({
   className,
   ...props
@@ -77,4 +81,5 @@ export {
   TabsContent,
   tabsListClassName,
   tabsTriggerClassName,
+  underlineTabClassName,
 }

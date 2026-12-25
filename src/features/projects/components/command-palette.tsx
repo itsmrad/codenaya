@@ -16,10 +16,14 @@ import {
   EyeIcon,
   GitBranchIcon,
   GlobeIcon,
+  GraduationCapIcon,
   HistoryIcon,
   KeyboardIcon,
   KeyRoundIcon,
   LayoutTemplateIcon,
+  ListTodoIcon,
+  ListXIcon,
+  NetworkIcon,
   Loader2Icon,
   type LucideIcon,
   MoonIcon,
@@ -27,7 +31,6 @@ import {
   PlugIcon,
   PlusIcon,
   RocketIcon,
-  SparklesIcon,
   SunIcon,
   UploadIcon,
   UsersIcon,
@@ -69,21 +72,27 @@ const PROJECT_COMMAND_ICONS: Record<ProjectCommandId, LucideIcon> = {
   "show-preview": EyeIcon,
   "toggle-chat": PanelLeftIcon,
   "new-conversation": PlusIcon,
+  "new-lead-chat": NetworkIcon,
+  "start-from-task": ListTodoIcon,
   "past-conversations": HistoryIcon,
   "version-history": ClockArrowUpIcon,
+  "quiet-chat": ListXIcon,
   publish: RocketIcon,
   "download-zip": DownloadIcon,
   "export-github": UploadIcon,
   integrations: PlugIcon,
-  skills: SparklesIcon,
+  skills: GraduationCapIcon,
   "env-vars": KeyRoundIcon,
 };
 
 /** Actions that act on the chat, so a hidden chat panel is shown first. */
 const CHAT_COMMANDS = new Set<ProjectCommandId>([
   "new-conversation",
+  "new-lead-chat",
+  "start-from-task",
   "past-conversations",
   "version-history",
+  "quiet-chat",
 ]);
 
 const ICON_CLASS = "size-4 text-muted-foreground";

@@ -1,11 +1,11 @@
 import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, getConvexSize, v } from "convex/values";
 
-import { runWrittenPaths } from "../src/features/conversations/agent-steps";
+import { FILE_WRITE_TOOLS, runWrittenPaths } from "../src/features/conversations/agent-steps";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { withoutPrivateFiles } from "./projectTransfer";
 import { validateInternalKey } from "./internalKey";
 import { verifyAuth } from "./auth";
@@ -19,7 +19,7 @@ import {
 } from "./fileContents";
 import { readRun } from "./messageSteps";
 import { deleteFileTree, findSibling, getOwnedFile, MAX_PROJECT_FILES } from "./files";
-import { releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
+import { deleteRows, readBatch, releaseBlobs, releaseStorageIfUnreferenced } from "./projectCascade";
 import { getOwnedProject } from "./projects";
 
 /**
@@ -34,13 +34,15 @@ import { getOwnedProject } from "./projects";
 
 /** Checkpoints kept per project; older ones are pruned as new ones are taken. */
 export const MAX_CHECKPOINTS_PER_PROJECT = 20;
+/** Kept on top of those from before bots' runs: what runs unwatched must not push out the owner's own. */
+export const MAX_BOT_CHECKPOINTS_PER_PROJECT = 5;
 
 /** Longest stored label (the prompt that started the run). */
 const MAX_LABEL_LENGTH = 140;
 
 /**
- * Largest project snapshotted, so a snapshot plus the prune of an old one fit
- * in one transaction (#212). No snapshot holds more rows than this.
+ * Largest project snapshotted, so a snapshot fits in one transaction (#212).
+ * No snapshot holds more rows than this.
  */
 export const MAX_CHECKPOINT_FILES = 2000;
 
@@ -80,34 +82,61 @@ async function projectFiles(ctx: MutationCtx, projectId: Id<"projects">) {
   return files;
 }
 
+/** `projectFiles` with each one's text. A caller that needs it twice in a transaction passes it on: the text can fill the read limit. */
+async function projectTree(ctx: MutationCtx, projectId: Id<"projects">) {
+  const files = await projectFiles(ctx, projectId);
+  const text = new Map(
+    (await withContents(ctx, projectId, files)).map((file) => [file._id, file.content]),
+  );
+  return { files, text };
+}
+
 const checkpointRows = (ctx: QueryCtx, checkpointId: Id<"checkpoints">) =>
   ctx.db
     .query("checkpointFiles")
     .withIndex("by_checkpoint_and_path", (q) => q.eq("checkpointId", checkpointId));
 
-/** Deletes a checkpoint and any blob that only it was keeping alive. */
+/**
+ * Deletes a checkpoint. Its row goes now, so nothing can open, restore or remix
+ * it from here on; its files follow in batches, because a snapshot can hold as
+ * much text as the one the caller just took, and both don't fit in one transaction.
+ */
 export async function deleteCheckpoint(
   ctx: MutationCtx,
   checkpoint: Doc<"checkpoints">,
 ) {
-  // ponytail: a pre-#212 snapshot over the cap leaves its extra rows (and
-  // their blobs) to the project cascade; throwing here would fail every later
-  // snapshot of the project.
-  const rows = await checkpointRows(ctx, checkpoint._id).take(MAX_CHECKPOINT_FILES);
-  for (const row of rows) {
-    await ctx.db.delete("checkpointFiles", row._id);
-  }
   await ctx.db.delete("checkpoints", checkpoint._id);
-
-  await releaseBlobs(ctx, rows.map((row) => row.storageId));
+  await ctx.scheduler.runAfter(0, internal.checkpoints.deleteCheckpointFiles, {
+    checkpointId: checkpoint._id,
+  });
 }
+
+/**
+ * One bounded batch of a deleted checkpoint's files, and any blob that only
+ * they kept alive; reschedules itself until done. A checkpoint that still
+ * exists may be in use and is left alone.
+ */
+export const deleteCheckpointFiles = internalMutation({
+  args: { checkpointId: v.id("checkpoints") },
+  returns: v.null(),
+  handler: async (ctx, { checkpointId }) => {
+    if (await ctx.db.get("checkpoints", checkpointId)) return null;
+    const { rows, more } = await readBatch(checkpointRows(ctx, checkpointId));
+    await deleteRows(ctx, "checkpointFiles", rows);
+    await releaseBlobs(ctx, rows.map((row) => row.storageId));
+    if (more) {
+      await ctx.scheduler.runAfter(0, internal.checkpoints.deleteCheckpointFiles, { checkpointId });
+    }
+    return null;
+  },
+});
 
 /**
  * Snapshots the project's files before the run that writes `messageId`, or
  * without one, before a GitHub pull (#343), a restore or a manual delete
  * (#259). Idempotent per message, so a replayed run step doesn't snapshot its
- * own edits. Keeps the newest MAX_CHECKPOINTS_PER_PROJECT, never pruning
- * `keep`.
+ * own edits. Keeps the newest MAX_CHECKPOINTS_PER_PROJECT and, apart from
+ * them, MAX_BOT_CHECKPOINTS_PER_PROJECT of bots' runs, never pruning `keep`.
  */
 export async function createCheckpoint(
   ctx: MutationCtx,
@@ -117,7 +146,9 @@ export async function createCheckpoint(
     label: string;
     /** A checkpoint the caller still needs, e.g. the one being restored. */
     keep?: Id<"checkpoints">;
+    byBot?: boolean;
   },
+  current?: Awaited<ReturnType<typeof projectTree>>,
 ) {
   const existing =
     args.messageId &&
@@ -127,14 +158,14 @@ export async function createCheckpoint(
       .first());
   if (existing) return existing._id;
 
-  const files = withPaths(
-    await withContents(ctx, args.projectId, await projectFiles(ctx, args.projectId)),
-  );
+  const { files: rows, text } = current ?? (await projectTree(ctx, args.projectId));
+  const files = withPaths(rows);
   const checkpointId = await ctx.db.insert("checkpoints", {
     projectId: args.projectId,
     messageId: args.messageId,
     label: args.label.trim().slice(0, MAX_LABEL_LENGTH),
     fileCount: files.filter(({ file }) => file.type === "file").length,
+    ...(args.byBot ? { byBot: true as const } : {}),
   });
   for (const { file, path } of files) {
     await ctx.db.insert("checkpointFiles", {
@@ -142,7 +173,7 @@ export async function createCheckpoint(
       projectId: args.projectId,
       path,
       type: file.type,
-      content: file.content,
+      content: text.get(file._id),
       storageId: file.storageId,
       locked: file.locked,
     });
@@ -152,15 +183,29 @@ export async function createCheckpoint(
     .query("checkpoints")
     .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
     .order("desc")
-    // Every snapshot prunes, so at most one is over the cap, two when the
+    // Every snapshot prunes, so at most one is over its cap, two when the
     // previous snapshot kept a checkpoint past it.
-    .take(MAX_CHECKPOINTS_PER_PROJECT + 2);
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
   const project = await ctx.db.get("projects", args.projectId);
-  for (const checkpoint of stale.slice(MAX_CHECKPOINTS_PER_PROJECT)) {
+  for (const checkpoint of [
+    ...stale.filter(({ byBot }) => !byBot).slice(MAX_CHECKPOINTS_PER_PROJECT),
+    ...stale.filter(({ byBot }) => byBot).slice(MAX_BOT_CHECKPOINTS_PER_PROJECT),
+  ]) {
     if (checkpoint._id !== args.keep && checkpoint._id !== project?.shareCheckpointId) await deleteCheckpoint(ctx, checkpoint);
   }
 
   return checkpointId;
+}
+
+/** A checkpoint before a manual delete or replace, or null when the project is too big for one. */
+export async function createUndoCheckpoint(ctx: MutationCtx, args: { projectId: Id<"projects">; label: string }) {
+  try {
+    return await createCheckpoint(ctx, args);
+  } catch (error) {
+    // Too many files or too much text; thrown before anything is written.
+    if (error instanceof ConvexError && error.data?.code === "LIMIT_EXCEEDED") return null;
+    throw error;
+  }
 }
 
 /** A file or folder to write, by its path from the project root. */
@@ -186,11 +231,9 @@ export async function applyTree(
   projectId: Id<"projects">,
   entries: TreeEntry[],
   keep?: Map<string, TreeEntry["type"]>,
+  current?: Awaited<ReturnType<typeof projectTree>>,
 ) {
-  const files = await projectFiles(ctx, projectId);
-  const text = new Map(
-    (await withContents(ctx, projectId, files)).map((file) => [file._id, file.content]),
-  );
+  const { files, text } = current ?? (await projectTree(ctx, projectId));
   const live = withPaths(files);
   const types = new Map(keep ?? live.map(({ file, path }) => [path, file.type]));
   for (const entry of entries) types.set(entry.path, entry.type);
@@ -256,6 +299,7 @@ export async function applyTree(
 async function restoreCheckpoint(
   ctx: MutationCtx,
   checkpoint: Doc<"checkpoints">,
+  current: Awaited<ReturnType<typeof projectTree>>,
 ) {
   // A pre-#212 snapshot can be over the cap. Restoring part of it would delete
   // every file outside that part, so refuse it whole.
@@ -263,7 +307,47 @@ async function restoreCheckpoint(
   if (rows.length > MAX_CHECKPOINT_FILES) {
     throw appError("LIMIT_EXCEEDED", "This checkpoint is too large to restore");
   }
-  await applyTree(ctx, checkpoint.projectId, rows, new Map(rows.map((row) => [row.path, row.type])));
+  await applyTree(ctx, checkpoint.projectId, rows, new Map(rows.map((row) => [row.path, row.type])), current);
+}
+
+/** Tools that may have changed files, whatever their step says: a stopped write can have saved some. */
+const CHANGING_TOOLS: ReadonlySet<string> = new Set([...FILE_WRITE_TOOLS, "scaffoldViteApp", "delegateTasks"]);
+
+/**
+ * After a restore of `restored`: the runs whose changes it took back end as
+ * "undone", and those it brought back get the ending they had. What it replaces
+ * is kept on `undoId`, the snapshot from before it, for when that is restored.
+ */
+async function markUndoneRuns(ctx: MutationCtx, restored: Doc<"checkpoints">, undoId: Id<"checkpoints">) {
+  const since = await ctx.db
+    .query("checkpoints")
+    .withIndex("by_project", (q) => q.eq("projectId", restored.projectId).gte("_creationTime", restored._creationTime))
+    .order("desc")
+    .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT + 2);
+  const endings = new Map<Id<"messages">, Doc<"messages">["ending"]>();
+  // Newest first, so every restore since then is taken back, down to the endings of that moment.
+  for (const { messageId, ending } of since.flatMap(({ replacedEndings = [] }) => replacedEndings)) endings.set(messageId, ending);
+  for (const { messageId } of since) if (messageId) endings.set(messageId, "undone");
+
+  const replacedEndings: NonNullable<Doc<"checkpoints">["replacedEndings"]> = [];
+  for (const [messageId, ending] of endings) {
+    const message = await ctx.db.get("messages", messageId);
+    if (!message || message.ending === ending) continue;
+    // A run that only answered has nothing to undo.
+    if (ending === "undone" && !message.steps?.some(({ tool }) => tool && CHANGING_TOOLS.has(tool))) continue;
+    replacedEndings.push({ messageId, ending: message.ending });
+    await ctx.db.patch("messages", messageId, { ending });
+  }
+  if (replacedEndings.length > 0) await ctx.db.patch("checkpoints", undoId, { replacedEndings });
+}
+
+/** Restores a checkpoint after a snapshot of the current files, whose id it returns: restoring that undoes it (#259). */
+export async function restoreWithUndo(ctx: MutationCtx, checkpoint: Doc<"checkpoints">, label = "Before restore") {
+  const current = await projectTree(ctx, checkpoint.projectId);
+  const undoCheckpointId = await createCheckpoint(ctx, { projectId: checkpoint.projectId, label, keep: checkpoint._id }, current);
+  await restoreCheckpoint(ctx, checkpoint, current);
+  await markUndoneRuns(ctx, checkpoint, undoCheckpointId);
+  return undoCheckpointId;
 }
 
 /** Refuse large snapshots whole, leaving room for configuration reads and writes. */
@@ -294,7 +378,7 @@ export async function copyCheckpointFiles(
   }
 }
 
-/** The project's checkpoints, newest first. Bounded by the retention cap. */
+/** The project's checkpoints, newest first. Bounded by the retention caps. */
 export const list = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
@@ -305,7 +389,7 @@ export const list = query({
       .query("checkpoints")
       .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
       .order("desc")
-      .take(MAX_CHECKPOINTS_PER_PROJECT);
+      .take(MAX_CHECKPOINTS_PER_PROJECT + MAX_BOT_CHECKPOINTS_PER_PROJECT);
     return checkpoints.map(({ _id, _creationTime, messageId, label, fileCount }) => ({
       _id,
       _creationTime,
@@ -327,14 +411,17 @@ async function getOwnedCheckpoint(ctx: QueryCtx, checkpointId: Id<"checkpoints">
   return checkpoint;
 }
 
-/** The project's agent run in progress, if any. */
-export const runningAgent = (ctx: QueryCtx, projectId: Id<"projects">) =>
-  ctx.db
+/** The project's newest agent run in progress, if any. An answer beside it changes nothing, so it isn't one (ADR 0024). */
+export async function runningAgent(ctx: QueryCtx, projectId: Id<"projects">) {
+  const processing = ctx.db
     .query("messages")
     .withIndex("by_project_status", (q) =>
       q.eq("projectId", projectId).eq("status", "processing"),
     )
-    .first();
+    .order("desc");
+  for await (const message of processing) if (!message.aside) return message;
+  return null;
+}
 
 /** A running agent would keep writing over the restored files. */
 export async function assertNoRunningAgent(
@@ -360,17 +447,11 @@ export const restore = mutation({
   handler: async (ctx, args) => {
     const checkpoint = await getOwnedCheckpoint(ctx, args.checkpointId);
     await assertNoRunningAgent(ctx, checkpoint.projectId, "restoring");
-    const undoCheckpointId = await createCheckpoint(ctx, {
-      projectId: checkpoint.projectId,
-      label: "Before restore",
-      keep: checkpoint._id,
-    });
-    await restoreCheckpoint(ctx, checkpoint);
-    return undoCheckpointId;
+    return await restoreWithUndo(ctx, checkpoint);
   },
 });
 
-/** Server cancel route: restore only a stopped run owned by the authenticated user. */
+/** Server cancel route: restore only an ended run owned by the authenticated user. */
 export const restoreStoppedRun = mutation({
   args: {
     internalKey: v.string(),
@@ -383,21 +464,13 @@ export const restoreStoppedRun = mutation({
     const message = await ctx.db.get("messages", args.messageId);
     if (!message) throw appError("NOT_FOUND", "Message not found");
     await getOwnedProject(ctx, message.projectId, args.ownerId);
+    // Refuses this run too until it has ended. One that finished just before the Stop is restored as well.
     await assertNoRunningAgent(ctx, message.projectId, "restoring");
-    if (message.status !== "cancelled") {
-      throw appError("CONFLICT", "Stop the run before restoring");
-    }
     const checkpoint = await ctx.db.query("checkpoints")
       .withIndex("by_message", (q) => q.eq("messageId", args.messageId))
       .first();
     if (!checkpoint) return null;
-    const undoCheckpointId = await createCheckpoint(ctx, {
-      projectId: checkpoint.projectId,
-      label: "Before restore",
-      keep: checkpoint._id,
-    });
-    await restoreCheckpoint(ctx, checkpoint);
-    return undoCheckpointId;
+    return await restoreWithUndo(ctx, checkpoint);
   },
 });
 
@@ -413,17 +486,10 @@ export const deleteFileWithUndo = mutation({
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
     const { file } = await getOwnedFile(ctx, args.id, identity.subject);
-    let undoCheckpointId: Id<"checkpoints"> | null = null;
-    try {
-      undoCheckpointId = await createCheckpoint(ctx, {
-        projectId: file.projectId,
-        label: `Before deleting ${file.name}`,
-      });
-    } catch (error) {
-      // Over MAX_CHECKPOINT_FILES; thrown before anything is written.
-      const tooBig = error instanceof ConvexError && error.data?.code === "LIMIT_EXCEEDED";
-      if (!tooBig) throw error;
-    }
+    const undoCheckpointId = await createUndoCheckpoint(ctx, {
+      projectId: file.projectId,
+      label: `Before deleting ${file.name}`,
+    });
     await deleteFileTree(ctx, file);
     await ctx.db.patch("projects", file.projectId, { updatedAt: Date.now() });
     return undoCheckpointId;
@@ -439,6 +505,9 @@ export const MAX_DIFF_CHARS = 200_000;
  * over Convex's read limits.
  */
 export const MAX_DIFF_FILES = 200;
+
+/** Most text one side may hold: both sides, one row over each, stay below Convex's 16 MiB. */
+const MAX_DIFF_BYTES = 6 * 1024 * 1024;
 
 /** What `unifiedMergeView` uses by default, so the counts match the dialog. */
 const DIFF_CONFIG = { scanLimit: 500 };
@@ -475,7 +544,7 @@ export function lineDelta(before: string, after: string) {
 const isUnder = (path: string, targets: string[]) =>
   targets.some((target) => path === target || path.startsWith(`${target}/`));
 
-/** The checkpoint's files at or under each target path; null past MAX_DIFF_FILES rows. */
+/** The checkpoint's files at or under each target path; null past MAX_DIFF_FILES rows or MAX_DIFF_BYTES. */
 async function checkpointState(
   ctx: QueryCtx,
   checkpointId: Id<"checkpoints">,
@@ -483,35 +552,35 @@ async function checkpointState(
 ) {
   const state = new Map<string, FileState>();
   let read = 0;
+  let bytes = 0;
   for (const target of targets) {
-    // A file and a folder may share a path, hence 2.
-    const rows = await ctx.db
-      .query("checkpointFiles")
-      .withIndex("by_checkpoint_and_path", (q) =>
-        q.eq("checkpointId", checkpointId).eq("path", target),
-      )
-      .take(2);
-    read += rows.length;
-    if (read > MAX_DIFF_FILES) return null;
-    // "0" sorts right after "/", so this is everything under the folder.
-    const nested = await ctx.db
-      .query("checkpointFiles")
-      .withIndex("by_checkpoint_and_path", (q) =>
-        q.eq("checkpointId", checkpointId).gte("path", `${target}/`).lt("path", `${target}0`),
-      )
-      .take(MAX_DIFF_FILES + 1 - read);
-    read += nested.length;
-    if (read > MAX_DIFF_FILES) return null;
-    for (const row of [...rows, ...nested]) {
-      if (row.type === "file") {
-        state.set(row.path, { content: row.content, storageId: row.storageId });
+    const ranges = [
+      ctx.db
+        .query("checkpointFiles")
+        .withIndex("by_checkpoint_and_path", (q) =>
+          q.eq("checkpointId", checkpointId).eq("path", target),
+        ),
+      // "0" sorts right after "/", so this is everything under the folder.
+      ctx.db
+        .query("checkpointFiles")
+        .withIndex("by_checkpoint_and_path", (q) =>
+          q.eq("checkpointId", checkpointId).gte("path", `${target}/`).lt("path", `${target}0`),
+        ),
+    ];
+    for (const range of ranges) {
+      for await (const row of range) {
+        bytes += getConvexSize(row);
+        if (++read > MAX_DIFF_FILES || bytes > MAX_DIFF_BYTES) return null;
+        if (row.type === "file") {
+          state.set(row.path, { content: row.content, storageId: row.storageId });
+        }
       }
     }
   }
   return state;
 }
 
-/** The project's current files at or under each target path; null past MAX_DIFF_FILES. */
+/** The project's current files at or under each target path; null past MAX_DIFF_FILES or MAX_DIFF_BYTES. */
 async function liveState(ctx: QueryCtx, projectId: Id<"projects">, targets: string[]) {
   const files = await ctx.db
     .query("files")
@@ -522,11 +591,12 @@ async function liveState(ctx: QueryCtx, projectId: Id<"projects">, targets: stri
   );
   if (matches.length > MAX_DIFF_FILES) return null;
   const state = new Map<string, FileState>();
+  let bytes = 0;
   for (const { file, path } of matches) {
-    state.set(path, {
-      content: file.storageId ? undefined : await readFileContent(ctx, file),
-      storageId: file.storageId,
-    });
+    const content = file.storageId ? undefined : await readFileContent(ctx, file);
+    bytes += getConvexSize(content);
+    if (bytes > MAX_DIFF_BYTES) return null;
+    state.set(path, { content, storageId: file.storageId });
   }
   return state;
 }
@@ -542,30 +612,42 @@ const runTargets = async (ctx: QueryCtx, { messageId }: Doc<"checkpoints">) => {
  * `only` when given. Only the paths the run wrote count, so manual edits to
  * other files don't show. After is the snapshot taken before the project's
  * next run, or the live files when this is the latest run. Null when there
- * are too many files to diff.
+ * is too much to diff: too many files, or too much text.
  */
 async function runChanges(ctx: QueryCtx, checkpoint: Doc<"checkpoints">, only?: string) {
+  if (only === undefined) return await changesOfRuns(ctx, [checkpoint]);
   const written = await runTargets(ctx, checkpoint);
-  const targets =
-    only === undefined
-      ? // A file inside a folder the run also wrote is read with the folder.
-        written.filter((target) => !written.some((other) => target.startsWith(`${other}/`)))
-      : isUnder(only, written)
-        ? [only]
-        : [];
+  return await changesBetween(ctx, checkpoint, checkpoint, isUnder(only, written) ? [only] : []);
+}
+
+/** What several runs of a project changed together, given their checkpoints oldest first; see `runChanges`. */
+export async function changesOfRuns(ctx: QueryCtx, runs: Doc<"checkpoints">[]) {
+  const written = [...new Set((await Promise.all(runs.map((run) => runTargets(ctx, run)))).flat())];
+  // A file inside a folder the runs also wrote is read with the folder.
+  const targets = written.filter((target) => !written.some((other) => target.startsWith(`${other}/`)));
+  return await changesBetween(ctx, runs[0], runs[runs.length - 1], targets);
+}
+
+/** What differs at `targets` between `first` and the state after `last`'s run. */
+async function changesBetween(
+  ctx: QueryCtx,
+  first: Doc<"checkpoints">,
+  last: Doc<"checkpoints">,
+  targets: string[],
+) {
   if (targets.length === 0) return [];
 
   const next = await ctx.db
     .query("checkpoints")
     .withIndex("by_project", (q) =>
-      q.eq("projectId", checkpoint.projectId).gt("_creationTime", checkpoint._creationTime),
+      q.eq("projectId", last.projectId).gt("_creationTime", last._creationTime),
     )
     .first();
-  const before = await checkpointState(ctx, checkpoint._id, targets);
+  const before = await checkpointState(ctx, first._id, targets);
   if (!before) return null;
   const after = next
     ? await checkpointState(ctx, next._id, targets)
-    : await liveState(ctx, checkpoint.projectId, targets);
+    : await liveState(ctx, last.projectId, targets);
   if (!after) return null;
 
   return [...new Set([...before.keys(), ...after.keys()])]
@@ -604,7 +686,7 @@ const changeValidator = v.object({
 
 /**
  * The files a run changed, with line counts; no contents (#225). Null when
- * the run touched more than MAX_DIFF_FILES files.
+ * the run touched more than MAX_DIFF_FILES files or MAX_DIFF_BYTES of text.
  */
 export const listChanges = query({
   args: { checkpointId: v.id("checkpoints"), scope: comparisonScope },

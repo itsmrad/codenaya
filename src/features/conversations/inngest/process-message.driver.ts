@@ -64,7 +64,9 @@ export async function drive(
   /** More event fields, such as `mode`. */
   extra: Record<string, unknown> = {},
   /** `cancelWhen`: stop between steps once it holds, like `cancelOn` (finalType "cancelled"). */
-  { cancelWhen, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+  { cancelWhen, onSleep, fn = processMessage, eventName, invokeResults = [], initialStepState = {}, attempt = 0 }: {
+    /** Allows durable sleeps, which end at once; called for each with its length as Inngest gets it. */
+    onSleep?: (length: string) => void;
     /** Which try of the function this is, of Inngest's default 4; retry a failed one from its `stepState`. */
     attempt?: number;
     initialStepState?: Record<string, unknown>;
@@ -140,7 +142,7 @@ export async function drive(
       data?: unknown;
       retriable?: unknown;
       step?: { id: string; data?: unknown; error?: unknown };
-      steps?: Array<{ id: string; op?: string; opts?: { url?: string; body?: unknown } }>;
+      steps?: Array<{ id: string; op?: string; name?: string; opts?: { url?: string; body?: unknown } }>;
     };
 
     requestedRunStep = undefined;
@@ -182,6 +184,13 @@ export async function drive(
         order.push(found.id);
       }
       if (invokes.length) continue;
+      const sleeps = onSleep ? result.steps.filter((found) => found.op === "Sleep") : [];
+      for (const found of sleeps) {
+        onSleep?.(found.name ?? "");
+        stepState[found.id] = { id: found.id, data: null };
+        order.push(found.id);
+      }
+      if (sleeps.length) continue;
       const unexpected = result.steps.find((found) => found.op !== "AIGateway");
       if (unexpected) throw new Error(`Unexpected op ${unexpected.op}`);
 

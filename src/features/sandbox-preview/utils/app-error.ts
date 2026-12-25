@@ -157,18 +157,18 @@ export const appErrorKey = (error: AppError) =>
 
 /**
  * The error the banner shows, or null: not once dismissed, not without a
- * running preview, and not while a new project's first build is still being
- * written, when half-written files are expected to fail (#337).
+ * running preview, and not while a run writes files or its preview has yet to
+ * load again: half-written files are expected to fail (#337).
  */
 export const bannerError = (
   error: AppError | null,
   {
     dismissedId,
     previewReady,
-    firstBuildRunning,
-  }: { dismissedId: string | null; previewReady: boolean; firstBuildRunning: boolean },
+    settling,
+  }: { dismissedId: string | null; previewReady: boolean; settling: boolean },
 ) =>
-  error && previewReady && !firstBuildRunning && appErrorKey(error) !== dismissedId ? error : null;
+  error && previewReady && !settling && appErrorKey(error) !== dismissedId ? error : null;
 
 /**
  * A failed start the app's own output can explain, such as a failed npm

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FilePenIcon, FilePlus2Icon, FileX2Icon, Undo2Icon } from "lucide-react";
+import { FilePenIcon, FilePlus2Icon, FileX2Icon, MessageSquarePlusIcon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { DiffViewer } from "@/features/editor/components/diff-viewer";
+import { type CommentTarget, LineComments } from "@/features/editor/components/line-comments";
 import { convexErrorMessage } from "@/lib/convex-error";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +41,7 @@ import {
   useRevertFile,
   useRunChanges,
 } from "../hooks/use-checkpoints";
+import { LineDelta, totalDelta } from "./run-delta";
 
 const STATUS = {
   added: { icon: FilePlus2Icon, label: "Added", className: "text-emerald-600 dark:text-emerald-400" },
@@ -47,28 +49,18 @@ const STATUS = {
   deleted: { icon: FileX2Icon, label: "Deleted", className: "text-red-600 dark:text-red-400" },
 } as const;
 
-/** "+12 −3", or "binary" / "too large" when the file has no line counts. */
-export const LineDelta = ({ change }: { change: Pick<RunChange, "binary" | "tooLarge" | "additions" | "deletions"> }) =>
-  change.binary || change.tooLarge ? (
-    <span className="text-muted-foreground">{change.binary ? "binary" : "too large"}</span>
-  ) : (
-    <span className="font-mono tabular-nums">
-      <span className="text-emerald-600 dark:text-emerald-400">+{change.additions}</span>{" "}
-      <span className="text-red-600 dark:text-red-400">−{change.deletions}</span>
-    </span>
-  );
-
-/** Sums a run's line counts for its summary line. */
-export const totalDelta = (changes: RunChange[]) =>
-  changes.reduce(
-    (sum, change) => ({
-      additions: sum.additions + (change.additions ?? 0),
-      deletions: sum.deletions + (change.deletions ?? 0),
-    }),
-    { additions: 0, deletions: 0 },
-  );
-
-const DiffBody = ({ checkpointId, path, scope }: { checkpointId: Id<"checkpoints">; path: string; scope?: "project" }) => {
+const DiffBody = ({
+  checkpointId,
+  path,
+  scope,
+  onSelectLines,
+}: {
+  checkpointId: Id<"checkpoints">;
+  path: string;
+  scope?: "project";
+  /** The selected lines of the new version, for a comment. */
+  onSelectLines: (target: CommentTarget) => void;
+}) => {
   const diff = useFileDiff(checkpointId, path, scope);
   const note = (text: string) => (
     <p className="p-6 text-center text-sm text-muted-foreground">{text}</p>
@@ -79,7 +71,15 @@ const DiffBody = ({ checkpointId, path, scope }: { checkpointId: Id<"checkpoints
   if (!("before" in diff)) {
     return note(diff.binary ? "Binary file changed. There is no text diff." : "This file is too large to diff.");
   }
-  return <DiffViewer key={path} fileName={path} before={diff.before} after={diff.after} />;
+  return (
+    <DiffViewer
+      key={path}
+      fileName={path}
+      before={diff.before}
+      after={diff.after}
+      onSelectLines={(lines) => onSelectLines({ path, content: diff.after, ...lines })}
+    />
+  );
 };
 
 /**
@@ -87,6 +87,7 @@ const DiffBody = ({ checkpointId, path, scope }: { checkpointId: Id<"checkpoints
  * Full screen on phones, where the file list becomes a select.
  */
 export const RunDiffDialog = ({
+  projectId,
   checkpointId,
   open,
   onOpenChange,
@@ -94,6 +95,8 @@ export const RunDiffDialog = ({
   scope,
   initialPath,
 }: {
+  /** Lets the user comment on lines; without it the changes can only be read. */
+  projectId?: Id<"projects">;
   checkpointId: Id<"checkpoints">;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -106,6 +109,8 @@ export const RunDiffDialog = ({
   const changes = result instanceof Error ? null : result;
   const [selected, setSelected] = useState<string | undefined>(initialPath);
   const [confirming, setConfirming] = useState<RunChange | null>(null);
+  const [selection, setSelection] = useState<CommentTarget | null>(null);
+  const [commentTarget, setCommentTarget] = useState<CommentTarget | null>(null);
   const revert = useRevertFile();
   const [reverting, setReverting] = useState(false);
   const current = changes?.find((change) => change.path === selected) ?? changes?.[0];
@@ -186,6 +191,18 @@ export const RunDiffDialog = ({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs" title={current.path}>
                   {current.path}
                 </span>
+                {projectId && current.status !== "deleted" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    title="Select lines first, or choose them in the next step"
+                    disabled={selection?.path !== current.path || !selection.content}
+                    onClick={() => setCommentTarget(selection)}
+                  >
+                    <MessageSquarePlusIcon className="size-3.5" />
+                    Comment
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
@@ -198,10 +215,18 @@ export const RunDiffDialog = ({
                 </Button>
               </div>
               <div className="min-h-0 flex-1 overflow-auto">
-                <DiffBody checkpointId={checkpointId} path={current.path} scope={scope} />
+                <DiffBody checkpointId={checkpointId} path={current.path} scope={scope} onSelectLines={setSelection} />
               </div>
             </div>
           </div>
+        )}
+        {projectId && (
+          <LineComments
+            projectId={projectId}
+            target={commentTarget}
+            onTargetChange={setCommentTarget}
+            onSent={() => onOpenChange(false)}
+          />
         )}
       </DialogContent>
       <AlertDialog open={confirming !== null} onOpenChange={(open) => { if (!open) setConfirming(null); }}>

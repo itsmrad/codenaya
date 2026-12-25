@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { MAX_BOTS_PER_PROJECT } from "../src/features/bots/limits";
+import { BOT_NOTES_MAX_LENGTH, CLOSED_SUGGESTIONS_KEPT, MAX_BOTS_PER_PROJECT, SUGGESTION_MAX_LENGTH } from "../src/features/bots/limits";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -80,12 +80,14 @@ describe("bots", () => {
   test("another user is refused on every bot function, and so is a signed-out one", async () => {
     const { t, bob } = setup();
     const { projectId, botId } = await addBot(t);
+    await t.run((ctx) => ctx.db.patch("bots", botId, { notes: "Seen a.ts" }));
 
     const calls = (as: Pick<T, "query" | "mutation">) => [
       () => as.query(api.bots.list, { projectId }),
       () => as.query(api.bots.get, { botId }),
       () => as.mutation(api.bots.create, { projectId, ...FIELDS }),
       () => as.mutation(api.bots.update, { botId, name: "Mine" }),
+      () => as.mutation(api.bots.clearNotes, { botId }),
     ];
     for (const call of calls(bob)) {
       await expect(call()).rejects.toMatchObject({ data: { code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) } });
@@ -93,7 +95,7 @@ describe("bots", () => {
     for (const call of calls(t)) {
       await expect(call()).rejects.toMatchObject(code("UNAUTHENTICATED"));
     }
-    expect(await getBot(t, botId)).toMatchObject({ name: "Tidy" });
+    expect(await getBot(t, botId)).toMatchObject({ name: "Tidy", notes: "Seen a.ts" });
   });
 
   test("create and update refuse invalid fields", async () => {
@@ -167,5 +169,130 @@ describe("bots", () => {
     for (let i = 1; i < MAX_BOTS_PER_PROJECT; i++) await alice.mutation(api.bots.create, { projectId, ...FIELDS });
     await expect(alice.mutation(api.bots.create, { projectId, ...FIELDS })).rejects.toMatchObject(code("LIMIT_EXCEEDED"));
     expect(await alice.query(api.bots.list, { projectId })).toHaveLength(MAX_BOTS_PER_PROJECT);
+  });
+});
+
+describe("what a run saves on its bot", () => {
+  /** Alice's bot that keeps notes, with a run in progress, and another bot of hers beside it. */
+  const running = async () => {
+    const { t, alice, bob } = setup();
+    const { projectId, botId } = await addBot(t, ALICE, { toolNames: ["readFiles", "saveNotes"] });
+    const otherId = await alice.mutation(api.bots.create, { projectId, ...FIELDS, toolNames: ["saveNotes"] });
+    const { runId, messageId } = await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", { projectId, title: "Tidy", updatedAt: 1, botId });
+      const messageId = await ctx.db.insert("messages", {
+        conversationId, projectId, role: "assistant", content: "", status: "processing",
+      });
+      const runId = await ctx.db.insert("botRuns", {
+        botId, botName: "Tidy", projectId, ownerId: ALICE, dedupeKey: "k", depth: 0, status: "running",
+        reservedCredits: 5, conversationId, messageId,
+      });
+      return { runId, messageId };
+    });
+    const save = (notes: string, internalKey = INTERNAL_KEY) =>
+      t.mutation(api.bots.saveNotes, { internalKey, messageId, notes });
+    const suggest = (suggestions: string[], internalKey = INTERNAL_KEY) =>
+      t.mutation(api.bots.saveSuggestions, { internalKey, messageId, suggestions });
+    return { t, alice, bob, projectId, botId, otherId, runId, save, suggest };
+  };
+  /** The same, on a run that only looks around. */
+  const looking = async () => {
+    const all = await running();
+    await all.t.run((ctx) => ctx.db.patch("botRuns", all.runId, { suggests: true }));
+    return all;
+  };
+
+  test("a look around replaces its bot's open suggestions, and those the owner closed don't come back", async () => {
+    const { t, alice, bob, botId, otherId, suggest } = await looking();
+    const { updatedAt } = await getBot(t, botId);
+    expect(await suggest([" Fix a.ts ", "Fix a.ts", "", "Add a test"])).toBeNull();
+    expect(await alice.query(api.bots.get, { botId })).toMatchObject({ suggestions: [{ text: "Fix a.ts" }, { text: "Add a test" }], updatedAt });
+    expect(await getBot(t, otherId)).not.toHaveProperty("suggestions");
+
+    await expect(bob.mutation(api.bots.closeSuggestion, { botId, text: "Fix a.ts" })).rejects.toMatchObject(code("NOT_FOUND"));
+    await expect(t.mutation(api.bots.closeSuggestion, { botId, text: "Fix a.ts" })).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    await alice.mutation(api.bots.closeSuggestion, { botId, text: "Fix a.ts" });
+    await alice.mutation(api.bots.closeSuggestion, { botId, text: "Never suggested" });
+    expect((await getBot(t, botId)).suggestions).toEqual([{ text: "Add a test" }, { text: "Fix a.ts", closed: true }]);
+
+    expect(await suggest(["Fix a.ts", "Rename b.ts"])).toBeNull();
+    expect((await getBot(t, botId)).suggestions).toEqual([{ text: "Rename b.ts" }, { text: "Fix a.ts", closed: true }]);
+    expect(await suggest([])).toBeNull();
+    expect((await getBot(t, botId)).suggestions).toEqual([{ text: "Fix a.ts", closed: true }]);
+  });
+
+  test("only the newest closed suggestions are kept", async () => {
+    const { t, alice, botId, suggest } = await looking();
+    for (let i = 0; i <= CLOSED_SUGGESTIONS_KEPT; i++) {
+      await suggest([`Job ${i}`]);
+      await alice.mutation(api.bots.closeSuggestion, { botId, text: `Job ${i}` });
+    }
+    const { suggestions } = await getBot(t, botId);
+    expect(suggestions).toHaveLength(CLOSED_SUGGESTIONS_KEPT);
+    expect(suggestions?.[0].text).toBe(`Job ${CLOSED_SUGGESTIONS_KEPT}`);
+  });
+
+  test("no suggestion is saved without the key, from another run, too many or too long", async () => {
+    const { t, botId, runId, suggest } = await running();
+    await expect(suggest(["x"], "wrong")).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    expect(await suggest(["x"])).toMatch(/can't suggest work/);
+    await t.run((ctx) => ctx.db.patch("botRuns", runId, { suggests: true }));
+    expect(await suggest(["a", "b", "c", "d"])).toMatch(/At most 3/);
+    expect(await suggest(["x".repeat(SUGGESTION_MAX_LENGTH + 1)])).toMatch(/at most 400/);
+    await t.run((ctx) => ctx.db.patch("botRuns", runId, { status: "completed" }));
+    expect(await suggest(["x"])).toMatch(/was stopped/);
+    expect(await getBot(t, botId)).not.toHaveProperty("suggestions");
+  });
+
+  test("a run replaces its own bot's only, and the owner reads and clears them", async () => {
+    const { t, alice, botId, otherId, save } = await running();
+    const { updatedAt } = await getBot(t, botId);
+    expect(await save("  Seen a.ts ")).toBeNull();
+    expect(await save("Seen a.ts and b.ts")).toBeNull();
+    expect(await alice.query(api.bots.get, { botId })).toMatchObject({ notes: "Seen a.ts and b.ts", updatedAt });
+    expect(await getBot(t, otherId)).not.toHaveProperty("notes");
+    await alice.mutation(api.bots.update, { botId, name: "Renamed" });
+    expect(await getBot(t, botId)).toMatchObject({ notes: "Seen a.ts and b.ts" });
+    await alice.mutation(api.bots.clearNotes, { botId });
+    expect(await getBot(t, botId)).not.toHaveProperty("notes");
+  });
+
+  test("a run from before the notes were cleared can't bring them back, and the next one can save", async () => {
+    const { t, alice, botId, save } = await running();
+    expect(await save("Seen a.ts")).toBeNull();
+    // Within one millisecond the run can count as newer than the clearing.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await alice.mutation(api.bots.clearNotes, { botId });
+    expect(await save("Seen a.ts")).toMatch(/owner cleared the notes/);
+    expect(await getBot(t, botId)).not.toHaveProperty("notes");
+
+    // The same run, now from after the clearing.
+    await t.run((ctx) => ctx.db.patch("bots", botId, { notesClearedAt: 1 }));
+    expect(await save("Seen b.ts")).toBeNull();
+    expect(await getBot(t, botId)).toMatchObject({ notes: "Seen b.ts" });
+  });
+
+  test("a save that is too long keeps what was there, and an empty one deletes it", async () => {
+    const { t, botId, save } = await running();
+    const full = "x".repeat(BOT_NOTES_MAX_LENGTH);
+    expect(await save(full)).toBeNull();
+    expect(await save(`${full}x`)).toMatch(/at most 2000/);
+    expect(await getBot(t, botId)).toMatchObject({ notes: full });
+    expect(await save(" ")).toBeNull();
+    expect(await getBot(t, botId)).not.toHaveProperty("notes");
+  });
+
+  test("nothing is saved without the key, the permission, a running run or the bot", async () => {
+    const { t, alice, botId, runId, save } = await running();
+    await expect(save("x", "wrong")).rejects.toMatchObject(code("UNAUTHENTICATED"));
+    await alice.mutation(api.bots.update, { botId, toolNames: [] });
+    expect(await save("x")).toMatch(/no longer keep notes/);
+    await alice.mutation(api.bots.update, { botId, toolNames: ["saveNotes"] });
+    await t.run((ctx) => ctx.db.patch("botRuns", runId, { status: "completed" }));
+    expect(await save("x")).toMatch(/was stopped/);
+    expect(await getBot(t, botId)).not.toHaveProperty("notes");
+    await t.run((ctx) => ctx.db.patch("botRuns", runId, { status: "running" }));
+    await t.run((ctx) => ctx.db.delete("bots", botId));
+    expect(await save("x")).toMatch(/was stopped/);
   });
 });

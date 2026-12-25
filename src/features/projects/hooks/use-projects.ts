@@ -18,6 +18,18 @@ export const useProjects = () => {
   return useQuery(api.projects.get);
 };
 
+export const useArchivedProjects = (enabled: boolean) => {
+  return useQuery(api.projects.listArchived, enabled ? {} : "skip");
+};
+
+export const useArchiveProject = () => {
+  return useMutation(api.projects.archive);
+};
+
+export const useUnarchiveProject = () => {
+  return useMutation(api.projects.unarchive);
+};
+
 export const useRenameProject = () => {
   return useMutation(api.projects.rename).withOptimisticUpdate(
     (localStore, args) => {
@@ -55,12 +67,36 @@ export const useRenameProject = () => {
   )
 };
 
+export const useUpdateProjectSettings = () => {
+  return useMutation(api.projects.updateSettings);
+};
+
 export const useUpdateProjectInstructions = () => {
   return useMutation(api.projects.updateInstructions);
 };
 
+export const useSetRunCreditLimit = () => {
+  return useMutation(api.projects.setRunCreditLimit);
+};
+
 export const useUpdateProjectTheme = () => {
   return useMutation(api.projects.updateTheme);
+};
+
+/** What the agent asks about first; shown right away. */
+export const useSetAskBefore = () => {
+  return useMutation(api.projects.setAskBefore).withOptimisticUpdate((localStore, { id, askBefore }) => {
+    const project = localStore.getQuery(api.projects.getById, { id });
+    if (project) localStore.setQuery(api.projects.getById, { id }, { ...project, askBefore });
+  });
+};
+
+/** How hard the agent thinks; shown right away. */
+export const useSetThinkingEffort = () => {
+  return useMutation(api.projects.setThinkingEffort).withOptimisticUpdate((localStore, { id, effort }) => {
+    const project = localStore.getQuery(api.projects.getById, { id });
+    if (project) localStore.setQuery(api.projects.getById, { id }, { ...project, thinkingEffort: effort });
+  });
 };
 
 export const useDuplicateProject = () => {

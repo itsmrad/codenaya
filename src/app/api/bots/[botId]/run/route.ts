@@ -11,6 +11,8 @@ export const maxDuration = 60;
 const requestSchema = z.object({
   /** One per click, and the same one on a retry of it. */
   requestId: z.string().min(1).max(100),
+  /** Only reads files, to show what the bot would do. */
+  trial: z.literal(true).optional(),
 });
 
 /** POST /api/bots/:botId/run starts a bot by hand. */
@@ -27,7 +29,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ bot
 
   try {
     const { botId } = await params;
-    const start = await startBotRun({ internalKey, botId, ownerId, dedupeKey: `manual:${data.requestId}`, trigger: "manual" });
+    const start = await startBotRun({
+      internalKey, botId, ownerId, dedupeKey: `manual:${data.requestId}`, trigger: "manual", trial: data.trial,
+    });
     return start.started
       ? NextResponse.json({ success: true, runId: start.runId, messageId: start.messageId })
       : NextResponse.json({ error: start.error, code: start.code }, { status: start.status });

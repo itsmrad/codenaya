@@ -124,6 +124,60 @@ describe("system file functions are scoped to the run's project", () => {
     expect(files).toHaveLength(4);
   });
 
+  test("create functions refuse a missing or deleting project", async () => {
+    const t = convexTest(schema, modules);
+    const { a } = await seedProjects(t);
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["png"])));
+    await t.run((ctx) => ctx.db.patch("projects", a.projectId, { deletingAt: 1 }));
+    const scope = { internalKey: INTERNAL_KEY, projectId: a.projectId };
+
+    await expect(t.mutation(api.system.createFolder, { ...scope, name: "lib" })).rejects.toThrow("Project not found");
+    await expect(
+      t.mutation(api.system.createFiles, { ...scope, files: [{ name: "x.ts", content: "" }] })
+    ).rejects.toThrow("Project not found");
+    await expect(
+      t.mutation(api.system.createBinaryFile, { ...scope, name: "x.png", storageId })
+    ).rejects.toThrow("Project not found");
+    expect(await t.run((ctx) => ctx.db.system.get(storageId))).not.toBeNull();
+  });
+
+  test("releaseUpload deletes an unclaimed blob and leaves a claimed one", async () => {
+    const t = convexTest(schema, modules);
+    const { a } = await seedProjects(t);
+    const claimed = await t.run((ctx) => ctx.storage.store(new Blob(["kept"])));
+    await t.mutation(api.system.createBinaryFile, {
+      internalKey: INTERNAL_KEY,
+      projectId: a.projectId,
+      name: "kept.png",
+      storageId: claimed,
+    });
+    const loose = await t.run((ctx) => ctx.storage.store(new Blob(["gone"])));
+
+    await t.mutation(api.system.releaseUpload, { internalKey: INTERNAL_KEY, storageId: loose });
+    await t.mutation(api.system.releaseUpload, { internalKey: INTERNAL_KEY, storageId: claimed });
+
+    expect(await t.run((ctx) => ctx.db.system.get(loose))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.system.get(claimed))).not.toBeNull();
+  });
+
+  test("createBinaryFile refuses a run that was stopped", async () => {
+    const t = convexTest(schema, modules);
+    const { a } = await seedProjects(t);
+    const { messageId, storageId } = await t.run(async (ctx) => {
+      const conversationId = await ctx.db.insert("conversations", { projectId: a.projectId, title: "Chat", updatedAt: 0 });
+      const messageId = await ctx.db.insert("messages", {
+        projectId: a.projectId, conversationId, role: "assistant", content: "", status: "cancelled",
+      });
+      return { messageId, storageId: await ctx.storage.store(new Blob(["png"])) };
+    });
+
+    await expect(
+      t.mutation(api.system.createBinaryFile, {
+        internalKey: INTERNAL_KEY, projectId: a.projectId, messageId, name: "hero.png", storageId,
+      })
+    ).rejects.toMatchObject({ data: { code: "CONFLICT" } });
+  });
+
   test("createBinaryFile refuses an unknown blob or one another project holds (#211)", async () => {
     const t = convexTest(schema, modules);
     const { a, b } = await seedProjects(t);
@@ -201,6 +255,10 @@ describe("system bounded reads and deletes", () => {
     const capped = await recent(1000);
     expect(capped).toHaveLength(50);
     expect(capped.at(-1)!.content).toBe("m59");
+
+    // A replaced message makes room for an older one.
+    await t.run((ctx) => ctx.db.patch("messages", capped.at(-2)!._id, { replacedAt: 1 }));
+    expect((await recent(3)).map((m) => m.content)).toEqual(["m56", "m57", "m59"]);
   });
 
   // One bounded batch per call; the caller repeats until done (#212).

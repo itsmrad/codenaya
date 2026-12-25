@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { convex } from "@/lib/convex-client";
 import {
+  ACCOUNT_DELETED_MESSAGE,
   INSUFFICIENT_CREDITS_CODE,
   PLATFORM_UNAVAILABLE_MESSAGE,
   type RunSource,
@@ -46,19 +47,20 @@ import {
   runModelLabel,
   titleModelFor,
 } from "../registry";
-import { buildAgentKitModel } from "./agentkit-model";
+import { buildAgentKitModel, withEffort } from "./agentkit-model";
 import { assertSafeProviderBaseUrl } from "./base-url";
 import {
   AI_NOT_CONFIGURED_MESSAGE,
   isPlatformConfigured,
   platformAgentModel,
   platformCatalog,
+  platformKeyRefused,
 } from "./platform-model";
 import { openProviderKey } from "./sealed-key";
 import { OUT_OF_CREDIT_PATTERN, isOutOfCredit, testConnection } from "./test-connection";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
-import { KEY_FAILURE_SUFFIX } from "@/features/conversations/failed-run-reply";
+import { KEY_FAILURE_SUFFIX, RUN_IMAGES_REFUSED_MESSAGE } from "@/features/conversations/failed-run-reply";
 
 /**
  * Which model and key an agent run uses.
@@ -133,7 +135,7 @@ export class ModelChoiceError extends Error {
 async function requirePermission({ internalKey, userId, byok }: { internalKey: string; userId: string; byok: boolean }) {
   const view = await readPlatformPermission({ internalKey, userId });
   if (byok && view.reason === "deleted") {
-    throw new ModelChoiceError("This account has been deleted.", 403);
+    throw new ModelChoiceError(ACCOUNT_DELETED_MESSAGE, 403);
   }
   if (!byok && !view.platformAllowed) {
     throw new ModelChoiceError(PLATFORM_UNAVAILABLE_MESSAGE, 402, INSUFFICIENT_CREDITS_CODE);
@@ -441,16 +443,7 @@ export async function takePromoRun({
 /** A run's key could not be used. `message` is written as the assistant reply. */
 export class ProviderKeyError extends Error {}
 
-export { KEY_FAILURE_SUFFIX };
-
-/**
- * A run whose message has images, when the catalog changed after the send:
- * the model picked for it was removed or hidden (so another one would run) or
- * lost vision. The run never sends the images (#322).
- */
-export const RUN_IMAGES_REFUSED_MESSAGE =
-  "The model picked for this chat can't take images anymore. Pick a model that can read images and send again. " +
-  KEY_FAILURE_SUFFIX;
+export { KEY_FAILURE_SUFFIX, RUN_IMAGES_REFUSED_MESSAGE };
 
 export const keyFailureMessage = (reason: string) =>
   `${reason} Update it in [Settings → AI providers](${AI_PROVIDERS_SETTINGS_PATH}) and try again. ` +
@@ -486,6 +479,8 @@ export interface RunModel {
   key?: Pick<Doc<"aiProviderKeys">, "_id" | "userId" | "label">;
   /** Set for runs on the platform's key alone: whose key it is. */
   platformProvider?: PlatformProviderId;
+  /** The platform's key alone: whether its provider refuses it, for a retry (`platformKeyRefused`). */
+  keyRefused?: () => Promise<boolean>;
   /** The coding agent's model. */
   coding: (temperature?: number) => AgentKitModel;
   /** Its id and "provider · model" label, as metered (a worker's may differ from the choice). */
@@ -540,7 +535,8 @@ export async function requireRunAllowed({ internalKey, projectId, source }: {
 
 /**
  * Why the run may not start, or null: `requireRunAllowed` plus the plan's
- * models. Call it once, inside a step, so replays keep the first answer.
+ * models and whether the provider takes the platform's key. Call it once,
+ * inside a step, so replays keep the first answer.
  */
 export async function runStartRefusal({ internalKey, projectId, choice }: {
   internalKey: string;
@@ -553,10 +549,11 @@ export async function runStartRefusal({ internalKey, projectId, choice }: {
       return null;
     }
     const catalog = await platformCatalog(internalKey);
-    const promo = promoKindOf(resolveCatalogModel(catalog, choice.modelId).access);
+    const { access, provider } = resolveCatalogModel(catalog, choice.modelId);
+    const promo = promoKindOf(access);
     const { plan } = await requireRunAllowed({ internalKey, projectId, source: promo ? "promo" : "platform" });
     requirePlanModel(catalog, planCatalog(catalog, plan, billingRolloutEnabled()), choice.modelId);
-    return null;
+    return (await platformKeyRefused(provider)) ? AI_NOT_CONFIGURED_MESSAGE : null;
   } catch (error) {
     if (error instanceof ModelChoiceError || error instanceof ProviderKeyError) return error.message;
     throw error;
@@ -602,7 +599,9 @@ export async function resolveRunModel({
     const title = isPlatformConfigured(utility.provider) && (!creditLimitsEnforced() || utility.pricing) ? utility : model;
     return {
       platformProvider: model.provider,
-      coding: (temperature) => platformAgentModel(model.provider, model.providerModelId, temperature),
+      keyRefused: () => platformKeyRefused(model.provider, model.providerModelId),
+      coding: (temperature) => withEffort(platformAgentModel(model.provider, model.providerModelId, temperature),
+        { provider: model.provider, model: model.providerModelId, effort: choice.effort }),
       codingModel: { id: model.id, label: platformRunLabel(model) },
       title: (temperature) => platformAgentModel(title.provider, title.providerModelId, temperature),
       acceptsImages: model.vision && model.id === choice.modelId,
@@ -665,7 +664,7 @@ export async function resolveRunModel({
 
   return {
     key: { _id: key._id, userId: key.userId, label: key.label },
-    coding: (temperature) => build(codingModelId, temperature),
+    coding: (temperature) => withEffort(build(codingModelId, temperature), { provider: key.provider, model: codingModelId, effort: choice.effort }),
     codingModel: { id: codingModelId, label: runModelLabel(codingModelId, key) },
     title: (temperature) => build(titleModel, temperature),
     acceptsImages: modelAcceptsImages(choice.modelId, key),

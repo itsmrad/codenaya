@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Octokit, RequestError } from "octokit";
+import { Octokit } from "octokit";
 import { NextResponse } from "next/server";
 import { requireUserId } from "@/features/auth/server/require-user-id";
 import { parseJsonBody } from "@/lib/parse-json-body";
@@ -11,6 +11,7 @@ import {
   githubNotLinkedResponse,
 } from "@/features/projects/server/github-token";
 import { requireOwnedProject } from "@/features/projects/server/require-owned-project";
+import { githubFailure } from "@/features/projects/server/github-failure";
 import { settleStoredSync } from "@/features/projects/server/github-pull-request";
 import { userMessage } from "@/features/projects/server/user-error";
 import { currentFiles } from "@/features/projects/inngest/push-to-github";
@@ -169,32 +170,4 @@ async function pullConflict(
     await files()
   );
   return changed ? "changed" : null;
-}
-
-/** A GitHub API failure as a message the popover shows, or null for anything else. */
-function githubFailure(error: unknown, sync: GithubSync) {
-  if (!(error instanceof RequestError)) return null;
-  const rateLimited =
-    error.status === 429 ||
-    (error.status === 403 && error.response?.headers["x-ratelimit-remaining"] === "0");
-  if (rateLimited) {
-    return NextResponse.json(
-      { error: "GitHub's rate limit was reached. Try again in a few minutes." },
-      { status: 429 }
-    );
-  }
-  if (error.status === 401) {
-    return githubNotLinkedResponse(
-      "GitHub rejected your sign-in. Reconnect GitHub in your account settings."
-    );
-  }
-  if (error.status === 403 || error.status === 404) {
-    return NextResponse.json(
-      {
-        error: `Couldn't read ${sync.repo} (${sync.branch}) on GitHub. It may have been renamed or deleted, or your account lost access.`,
-      },
-      { status: error.status }
-    );
-  }
-  return null;
 }

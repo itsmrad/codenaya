@@ -1,0 +1,32 @@
+diff --git a/node_modules/@inngest/agent-kit/dist/chunk-BSWKEFTT.js b/node_modules/@inngest/agent-kit/dist/chunk-BSWKEFTT.js
+index 23d7828..3c40e57 100644
+--- a/node_modules/@inngest/agent-kit/dist/chunk-BSWKEFTT.js
++++ b/node_modules/@inngest/agent-kit/dist/chunk-BSWKEFTT.js
+@@ -563,9 +563,8 @@ var safeParseOpenAIJson = (str) => {
+       );
+       return JSON.parse(withQuotes);
+     } catch (e2) {
+-      throw new Error(
+-        `Failed to parse JSON with backticks: ${stringifyError(e2)}`
+-      );
++      // As the Anthropic parser does: the run answers the call with an error.
++      return str;
+     }
+   }
+ };
+diff --git a/node_modules/@inngest/agent-kit/dist/index.cjs b/node_modules/@inngest/agent-kit/dist/index.cjs
+index 2dec904..4abf8ef 100644
+--- a/node_modules/@inngest/agent-kit/dist/index.cjs
++++ b/node_modules/@inngest/agent-kit/dist/index.cjs
+@@ -1381,9 +1381,8 @@ var safeParseOpenAIJson = (str) => {
+       );
+       return JSON.parse(withQuotes);
+     } catch (e2) {
+-      throw new Error(
+-        `Failed to parse JSON with backticks: ${stringifyError(e2)}`
+-      );
++      // As the Anthropic parser does: the run answers the call with an error.
++      return str;
+     }
+   }
+ };

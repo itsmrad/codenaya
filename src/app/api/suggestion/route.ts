@@ -4,6 +4,7 @@ import { MAX_FILE_NAME_LENGTH, codeText, parseJsonBody } from "@/lib/parse-json-
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { fillPrompt } from "@/lib/fill-prompt";
 import { withEditorModel } from "@/features/ai-providers/server/editor-model";
 import { isSecretPath } from "../../../../convex/secretFiles";
 import {
@@ -96,15 +97,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ suggestion: "" });
     }
 
-    const prompt = SUGGESTION_PROMPT
-      .replace("{fileName}", fileName)
-      .replace("{code}", code)
-      .replace("{currentLine}", currentLine)
-      .replace("{previousLines}", previousLines ?? "")
-      .replace("{textBeforeCursor}", textBeforeCursor)
-      .replace("{textAfterCursor}", textAfterCursor)
-      .replace("{nextLines}", nextLines ?? "")
-      .replace("{lineNumber}", lineNumber.toString());
+    const prompt = fillPrompt(SUGGESTION_PROMPT, {
+      fileName,
+      code,
+      currentLine,
+      previousLines: previousLines ?? "",
+      textBeforeCursor,
+      textAfterCursor,
+      nextLines: nextLines ?? "",
+      lineNumber: lineNumber.toString(),
+    });
 
     // Ghost text is only useful if it lands in about a second (#320).
     return await withEditorModel({ userId, thinking: false }, async (model) => {
