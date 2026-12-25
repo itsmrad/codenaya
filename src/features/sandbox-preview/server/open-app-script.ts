@@ -95,7 +95,7 @@ const showsSomething = (origin) => {
 };
 
 /** Opens the address in a new tab, of its own context when one is given, and waits until it shows something and has settled. */
-const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs = 1000, browserContextId } = {}) => {
+const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs = 1000, browserContextId, prepare } = {}) => {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
@@ -127,6 +127,7 @@ const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs
     if (failure && failedAssets.length < 5) failedAssets.push(clip(asset, 300) + " (" + clip(failure, 100) + ")");
   });
   await Promise.all([send("Page.enable"), send("Runtime.enable"), send("Network.enable")]);
+  if (prepare) await prepare(send);
   const { errorText } = await send("Page.navigate", { url });
   if (errorText) throw new Error(errorText);
   await Promise.race([load, sleep(loadMs)]);
@@ -296,12 +297,65 @@ const provePoint = async (browser, url, steps, { pointMs, page: limits = { loadM
 `;
 
 /**
+ * Takes a picture of one page, in a browser context of its own and always at the
+ * same size, with nothing moving, so two pictures of an unchanged page look the
+ * same. Gives a reason of ours instead when there is none. Never throws.
+ */
+export const PICTURE_PAGE_SOURCE = String.raw`
+const PICTURE_WIDTH = 1280;
+/** A longer page is cut off here. */
+const PICTURE_MAX_HEIGHT = 4000;
+
+/** Runs in the page: ends what moves and says what was opened. */
+const holdStill = () => {
+  for (const animation of document.getAnimations()) {
+    try {
+      animation.finish();
+    } catch {
+      animation.cancel(); // One that has no end.
+    }
+  }
+  if (document.activeElement) document.activeElement.blur();
+  const [visit] = performance.getEntriesByType("navigation");
+  return { status: (visit && visit.responseStatus) || 0, height: Math.ceil(document.documentElement.scrollHeight) };
+};
+
+const picturePage = async (browser, url, { pageMs, page: limits = { loadMs: 5000, blankMs: 2000, settleMs: 1000 } }) => {
+  let context;
+  const work = async () => {
+    context = (await browser.send("Target.createBrowserContext")).browserContextId;
+    const page = await openPage(browser, url, Object.assign({
+      browserContextId: context,
+      prepare: async (send) => {
+        await send("Emulation.setDeviceMetricsOverride", { width: PICTURE_WIDTH, height: 800, deviceScaleFactor: 1, mobile: false });
+        await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+      },
+    }, limits));
+    const { visible } = page.report();
+    if (!visible) return { problem: visible === false ? "blank" : "left" };
+    const { result } = await page.send("Runtime.evaluate", { expression: "(" + holdStill + ")()", returnByValue: true });
+    const { status, height } = result.value;
+    if (status >= 400) return { problem: "status" };
+    const clip = { x: 0, y: 0, width: PICTURE_WIDTH, height: Math.min(Math.max(height, 800), PICTURE_MAX_HEIGHT), scale: 1 };
+    const { data } = await page.send("Page.captureScreenshot", { format: "jpeg", quality: 80, captureBeyondViewport: true, clip });
+    return { data };
+  };
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ problem: "late" }), pageMs); });
+  const outcome = await Promise.race([work().catch(() => ({ problem: "late" })), late]);
+  clearTimeout(timer);
+  if (context) await browser.send("Target.disposeBrowserContext", { browserContextId: context }).catch(() => {});
+  return outcome;
+};
+`;
+
+/**
  * Serves the build on a free local port, asks for `/`, then opens it when there
- * is a browser, and tries the given steps on a page that shows something, then those of each point. Prints one JSON line (see `probeSchema` in open-app.ts) and kills
+ * is a browser, and tries the given steps on a page that shows something, then those of each point, then takes a picture of each page. Prints one JSON line (see `probeSchema` in open-app.ts) and kills
  * everything it started, by its own deadline at the latest.
  */
 export const OPEN_APP_SOURCE = String.raw`
-const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points = [], pointMs, pointsMs }) => {
+const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points = [], pointMs, pointsMs, pages = [], pageMs, pagesMs }) => {
   const { spawn } = require("node:child_process");
   const { createServer } = require("node:net");
   const result = {};
@@ -402,6 +456,16 @@ const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points
             answer.pictured = true;
           }
           result.points.push(answer);
+        }
+      }
+      if (pages.length) {
+        result.pages = [];
+        const until = Date.now() + pagesMs;
+        for (const [index, path] of pages.entries()) {
+          const left = Math.min(pageMs, until - Date.now());
+          const { data, problem } = left < 2000 ? { problem: "late" } : await picturePage(browser, new URL(path, url).href, { pageMs: left });
+          if (data) require("node:fs").writeFileSync(picture + ".page" + index, Buffer.from(data, "base64"));
+          result.pages.push(data ? {} : { problem });
         }
       }
     }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MAX_CHAT_IMAGE_BYTES } from "@/features/conversations/chat-images";
 
 import type { Framework } from "../utils/framework";
-import { BROWSER_SOURCE, OPEN_APP_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
+import { BROWSER_SOURCE, OPEN_APP_SOURCE, PICTURE_PAGE_SOURCE, PROVE_POINT_SOURCE, TRY_STEPS_SOURCE } from "./open-app-script";
 import { quote } from "./provider/helpers";
 import type { Sandbox } from "./provider/types";
 
@@ -24,6 +24,9 @@ const TRY_BUDGET_MS = 20_000;
 /** On top of that for the points to prove: each, and all together. */
 const POINT_BUDGET_MS = 10_000;
 const POINTS_BUDGET_MS = 40_000;
+/** On top of that for the pages to take a picture of: each, and all together. */
+const PAGE_BUDGET_MS = 8_000;
+const PAGES_BUDGET_MS = 25_000;
 /** For the script to start, kill what it started and answer. */
 const OPEN_SLACK_MS = 5_000;
 /** With less time than this the app would hardly have started. */
@@ -62,6 +65,14 @@ const STEP_PROBLEMS = {
   option: "it has no such option",
   left: "the app had gone to another site, where nothing is tried",
   unanswered: "the page did not answer",
+};
+
+/** Why there is no picture of a page, in our own words. */
+const PAGE_PROBLEMS = {
+  blank: "The page stays blank.",
+  left: "The page leads to another site.",
+  status: "The app has no such page, or it answers with an error.",
+  late: "The page did not open in time.",
 };
 
 const triedSchema = z.array(z.object({
@@ -103,6 +114,8 @@ const probeSchema = z.object({
   covered: z.boolean().optional(),
   /** What came of each point, in order. Absent when none was tried. */
   points: z.array(pointProbeSchema).optional(),
+  /** What came of each page to take a picture of, in order. Absent when there was none, or no browser. */
+  pages: z.array(z.object({ problem: z.enum(["blank", "left", "status", "late"]).optional() })).optional(),
 });
 type Probe = z.infer<typeof probeSchema>;
 
@@ -123,7 +136,12 @@ export interface OpenedApp {
   cover?: Uint8Array;
   /** One for each point given, in order. Absent when the page was not seen in a browser. */
   points?: PointOutcome[];
+  /** One for each page given, in order. Absent when the app was not seen in a browser. */
+  pages?: PageOutcome[];
 }
+
+/** A page's picture as a JPEG, or why there is none, in our own words. */
+export type PageOutcome = { picture: Uint8Array } | { note: string };
 
 export interface PointOutcome {
   status: "verified" | "failed" | "unchecked";
@@ -257,16 +275,18 @@ const readPicture = async (sandbox: Sandbox, path: string) => {
 export const openApp = async (
   sandbox: Sandbox,
   dir: string,
-  { framework, hasEnvVars, timeLeftMs, steps = [], points = [], withCover = false }: {
+  { framework, hasEnvVars, timeLeftMs, steps = [], points = [], pages = [], withCover = false }: {
     framework: Framework; hasEnvVars: boolean; timeLeftMs: number; steps?: TryStep[];
     /** The steps of each point to prove, tried one point after the other. */
     points?: TryStep[][];
+    /** Paths of the app to take a picture of. */
+    pages?: string[];
     withCover?: boolean;
   },
 ): Promise<OpenedApp> => {
   if (timeLeftMs < MIN_OPEN_MS) return { opened: null, failed: false, reason: "The check had no time left to open the app." };
   const budgetMs = Math.min(
-    OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0) + (points.length > 0 ? POINTS_BUDGET_MS : 0),
+    OPEN_BUDGET_MS + (steps.length > 0 ? TRY_BUDGET_MS : 0) + (points.length > 0 ? POINTS_BUDGET_MS : 0) + (pages.length > 0 ? PAGES_BUDGET_MS : 0),
     timeLeftMs - OPEN_SLACK_MS,
   );
   const picturePath = `${dir}/.codenaya-picture.jpg`;
@@ -275,11 +295,12 @@ export const openApp = async (
     serve: SERVE_COMMANDS[framework], budgetMs, profile: `${dir}/.codenaya-browser`, picture: picturePath, steps,
     ...(withCover && { cover: coverPath }),
     ...(points.length > 0 ? { points, pointMs: POINT_BUDGET_MS, pointsMs: POINTS_BUDGET_MS } : {}),
+    ...(pages.length > 0 ? { pages, pageMs: PAGE_BUDGET_MS, pagesMs: PAGES_BUDGET_MS } : {}),
   };
   const timeoutMs = budgetMs + OPEN_SLACK_MS;
   let probe: Probe | null = null;
   try {
-    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${points.length > 0 ? PROVE_POINT_SOURCE : ""}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
+    const script = `${BROWSER_SOURCE}${TRY_STEPS_SOURCE}${points.length > 0 ? PROVE_POINT_SOURCE : ""}${pages.length > 0 ? PICTURE_PAGE_SOURCE : ""}${OPEN_APP_SOURCE}openApp(${JSON.stringify(options)});`;
     const { stdout } = await sandbox.run(`node -e ${quote(script)}`, { cwd: dir, timeoutMs, requestTimeoutMs: timeoutMs });
     probe = parseProbe(stdout);
   } catch (error) {
@@ -297,9 +318,16 @@ export const openApp = async (
     const shot = probe.points?.[index]?.pictured ? await readPicture(sandbox, `${picturePath}.${index}`) : undefined;
     return { ...outcome, ...(shot ? { picture: shot } : {}) };
   }));
+  const pageOutcomes = probe.pages && await Promise.all(pages.map(async (_, index): Promise<PageOutcome> => {
+    const outcome = probe.pages?.[index];
+    if (!outcome || outcome.problem) return { note: PAGE_PROBLEMS[outcome?.problem ?? "late"] };
+    const shot = await readPicture(sandbox, `${picturePath}.page${index}`);
+    return shot ? { picture: shot } : { note: "The picture could not be saved." };
+  }));
   return {
     ...result,
     ...(cover && { cover }),
+    ...(pageOutcomes ? { pages: pageOutcomes } : {}),
     ...(provedPoints ? { points: provedPoints } : {}),
     details: (result.details && withoutPort(result.details)) || undefined,
     ...(tried ? { tried: { ...tried, report: withoutPort(tried.report), ...(picture ? { picture } : {}) } } : {}),

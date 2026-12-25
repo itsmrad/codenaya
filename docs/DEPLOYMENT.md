@@ -124,5 +124,20 @@ paused sandboxes: nobody has confirmed that yet.
 - **Turning it off.** Set it to anything else and redeploy: the next sweeps kill every paused
   preview. Keep `E2B_API_KEY` set until then, since a paused sandbox never ends on its own.
 
+## Pinned pages
+
+Off by default. With `PINNED_PAGES_ENABLED=true` a user can pin up to 5 pages of a project,
+and Codenaya keeps a picture of each. The variable is read when the app is built, so set it and
+deploy again. Users pay no credits for it, so the sandbox time is yours: decide on that first.
+
+- **What it costs.** Each picture is one new sandbox that installs and builds the app, for at
+  most 4 minutes. One user can ask for 10 an hour per server instance, and one runs at a time.
+  Unpinning a page or deleting the project stops a running one within seconds.
+- **What the sandbox gets.** The project's files, without its environment variables. A page that
+  needs them, or a sign-in, is pictured without.
+- **Where pictures are.** In Convex storage, shown to the project's owner only. They go with the
+  pin, the project or the account.
+- **Turning it off.** The button goes, and no more pictures are taken. Pins that exist stay stored.
+
 TODO (privacy): update the subprocessor list BEFORE shipping any non-E2B adapter;
 the privacy page currently names E2B, and sandbox env secrets reach the provider.
