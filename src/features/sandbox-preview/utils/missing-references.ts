@@ -1,6 +1,10 @@
 import { builtinModules } from "node:module";
 import { posix } from "node:path";
 
+import { IMPORT_SPECIFIER, isLocal, localCandidates, RESOLVE_SUFFIXES, SOURCE_FILE, stripComments } from "./import-specifiers";
+
+export { localCandidates, RESOLVE_SUFFIXES, stripComments };
+
 /**
  * A tsconfig.json that references a tsconfig.app.json nobody wrote, an
  * index.html whose entry script doesn't exist, or a vite.config.ts that
@@ -11,13 +15,6 @@ import { posix } from "node:path";
 
 type ProjectFile = { path: string; content: string };
 
-/** Drops line and block comments, leaving string literals (which may contain them) intact. */
-export const stripComments = (text: string) =>
-  text.replace(
-    /("(?:\\.|[^"\\\n\r])*"|'(?:\\.|[^'\\\n\r])*'|`(?:\\.|[^`\\])*`)|(?<!:)\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
-    (match, string: string | undefined) => string ?? "",
-  );
-
 /** tsconfig files are JSONC: drop comments and trailing commas. */
 const parseJsonc = (text: string): unknown => {
   try {
@@ -26,8 +23,6 @@ const parseJsonc = (text: string): unknown => {
     return null;
   }
 };
-
-const isLocal = (target: string) => target.startsWith("./") || target.startsWith("../");
 
 /** Paths a tsconfig points at through `extends` and `references`. */
 const tsconfigTargets = (tsconfig: ProjectFile, paths: Set<string>): string[] => {
@@ -91,14 +86,6 @@ export const missingReferencedFiles = (files: ProjectFile[]): string[] => {
   return missing;
 };
 
-const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
-// `from` counts only after an import/export clause, not in UI copy like "Open from" (#858).
-// The clause is spelled out (`D, { a } from`, `* as ns from`) rather than scanned up to
-// `from`, which is quadratic on big ASI-style files. To stay linear on malformed input too,
-// no two `\s*` touch and `{…}` stops at the next brace. UI copy like `export from "Settings"`
-// still matches; rare enough to leave.
-const IMPORT_SPECIFIER =
-  /(?:\b(?:import|export)\b\s*(?:(?:type|source)\s+)?(?:[\w$]+\s*(?:,\s*)?)?(?:\{[^{}]*\}\s*|\*\s*(?:as\s+[\w$]+\s*)?)?\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["'`]([^"'`\n]+)["'`]/g;
 // Tailwind v4 CSS pulls packages in too: `@import "tw-animate-css"`, `@plugin "@tailwindcss/typography"`.
 const CSS_IMPORT = /@(?:import|plugin)\s+(?:url\(\s*)?["']([^"'\n]+)["']/g;
 const BUILTINS = new Set(builtinModules);
@@ -157,41 +144,6 @@ export const undeclaredPackages = (
   }
 
   return [...undeclared].map(([name, path]) => `${name} (imported by ${path})`);
-};
-
-export const RESOLVE_SUFFIXES = [
-  "",
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".json",
-  "/index.ts",
-  "/index.tsx",
-  "/index.js",
-  "/index.jsx",
-];
-
-/**
- * Project paths a local specifier may name: relative, or `@/` for `src/` (or
- * the root). A `.js` specifier may name its TypeScript source, as in Vite and
- * TypeScript's bundler resolution. Null for anything else, including
- * template-literal and glob imports, which name no single file.
- */
-export const localCandidates = (from: string, specifier: string): string[] | null => {
-  const bare = specifier.split(/[?#]/)[0];
-  if (/\$\{|\*/.test(bare)) return null;
-  const targets = isLocal(bare)
-    ? [posix.normalize(posix.join(posix.dirname(from), bare))]
-    : bare.startsWith("@/")
-      ? [`src/${bare.slice(2)}`, bare.slice(2)]
-      : null;
-  return targets?.flatMap((target) => {
-    const ts = target.replace(/\.([cm]?)js(x?)$/, ".$1ts$2");
-    return ts === target ? [target] : [target, ts];
-  }) ?? null;
 };
 
 /**
