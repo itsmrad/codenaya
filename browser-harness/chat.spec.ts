@@ -181,11 +181,14 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   await app.open();
   const log = page.getByRole("log");
   await expect(log.locator("[data-message-id]").last()).toBeVisible();
-  // The messages' own padding is 16 px.
-  await expect.poll(() => log.evaluate((node) => {
+  /** From the last message to the message box; below 0 while the chat still glides to its end. */
+  const gap = () => log.evaluate((node) => {
     const last = [...node.querySelectorAll("[data-message-id]")].at(-1)!;
     return Math.round(node.parentElement!.querySelector(".chat-composer")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom);
-  }), "no empty strip between the chat and the message box").toBeLessThanOrEqual(40);
+  });
+  await expect.poll(gap, "the chat opens at its end").toBeGreaterThanOrEqual(0);
+  // The messages' own padding is 16 px.
+  expect(await gap(), "no empty strip between the chat and the message box").toBeLessThanOrEqual(40);
   await expect(page.getByText(/^Remembers \d/), "nothing to say while the agent knows it all").toHaveCount(0);
   await app.look("chat-end");
   const model = page.getByRole("combobox", { name: "Agent model" });
@@ -200,8 +203,7 @@ test("find in the chat, typed right after the shortcut", async ({ app, browserNa
   }
   await log.hover();
   await page.mouse.wheel(0, -900);
-  await expect.poll(() => page.locator("[data-message-id]").last().evaluate((node) =>
-    node.getBoundingClientRect().bottom - node.closest("[role=log]")!.getBoundingClientRect().bottom), "scrolled up").toBeGreaterThan(0);
+  await expect.poll(gap, "scrolled up").toBeLessThan(0);
   expect(await log.evaluate((node) => [...node.querySelectorAll("button")].filter((button) => !button.closest("[data-message-id]")).length), "no button over or under the messages").toBe(0);
   await app.look("chat-middle");
   await app.box.click();
