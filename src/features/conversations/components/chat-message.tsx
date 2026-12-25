@@ -34,6 +34,7 @@ import { useChatSendBlock } from "../hooks/use-queue-chat-message";
 import { useAgentTasks } from "../hooks/use-agent-tasks";
 import { useLiveReply } from "../hooks/use-conversations";
 import { buildPlanMessage, isPlanReply } from "../plan-mode";
+import { currentProof } from "../proof-points";
 import { userMessageBlocks } from "../user-message";
 import { isFailedRunReply } from "../failed-run-reply";
 import { splitKeptText } from "../run-rows";
@@ -402,7 +403,7 @@ export const AssistantMessage = ({
     <AgentRun
       steps={steps}
       todos={message.todos}
-      proofPoints={message.proofPoints}
+      proofPoints={message.proofPoints && currentProof(message.proofPoints, message.proofCheckedAt, message.steps)}
       added={added}
       status={status}
       startedAt={message._creationTime}

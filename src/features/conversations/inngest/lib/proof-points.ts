@@ -25,4 +25,5 @@ export const proofPointsPromptSection = (points: string[]) =>
 ## What the user will look at
 The user sees these points on the run and expects each one to be true in the finished app:
 ${points.map((text, index) => `${index + 1}. ${text}`).join("\n")}
+When the work is done, pass checkBuild "points" with steps that show each of them in the app: the check decides which are true, not you. Leave out steps for one that needs a sign-in, a payment or an outside service.
 In the summary, say plainly which of them you did not finish or could not check.`;
