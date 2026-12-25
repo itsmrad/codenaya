@@ -23,6 +23,11 @@ describe("Vite starter UI (#294)", () => {
     expect(files.get("src/components/ui/sonner.tsx")).toContain("useSyncExternalStore(subscribe, isDark, () => false)");
   });
 
+  it("lets a select grow with its text", () => {
+    // A height behind data-[size] beats the h-auto of the caller: the line below a large word then runs through it.
+    expect(files.get("src/components/ui/select.tsx")).toContain(" h-9 data-[size=sm]:h-8 ");
+  });
+
   it("resolves every shipped UI import and pins and prebundles its dependencies", () => {
     for (const name of COMPONENTS) {
       const source = files.get(`src/components/ui/${name}.tsx`)!;
