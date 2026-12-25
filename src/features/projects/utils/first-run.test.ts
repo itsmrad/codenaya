@@ -61,6 +61,7 @@ describe("getFirstRunProgress", () => {
   const empty = {
     projects: [],
     published: [],
+    liveSite: false,
     aiKeyCount: 0,
     skillCount: 0,
     githubConnected: false,
@@ -80,9 +81,10 @@ describe("getFirstRunProgress", () => {
     expect(getFirstRunProgress({ ...empty, skillCount: 1 }).addKeyOrSkill).toBe(true);
   });
 
-  it("counts a live showcase entry or a finished GitHub export as shipped", () => {
+  it("counts a live showcase entry, an app at its own address or a finished GitHub export as shipped", () => {
     expect(getFirstRunProgress({ ...empty, published: [{ status: "removed" }] }).ship).toBe(false);
     expect(getFirstRunProgress({ ...empty, published: [{ status: "published" }] }).ship).toBe(true);
+    expect(getFirstRunProgress({ ...empty, liveSite: true }).ship).toBe(true);
     expect(
       getFirstRunProgress({ ...empty, projects: [{ exportStatus: "failed" }] }).ship,
     ).toBe(false);
