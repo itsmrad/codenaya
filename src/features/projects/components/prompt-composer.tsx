@@ -158,6 +158,8 @@ export interface PromptPictures {
   fileState: PromptInputFileState;
   /** They can't be sent now: still being read back, or the model can't read them. */
   blocked?: boolean;
+  /** Instead of the plain attach button. */
+  button?: ReactNode;
   /** Shows them above the text. */
   render: (focusBox: () => void) => ReactNode;
 }
@@ -280,13 +282,13 @@ export const PromptComposer = ({
                   />
                 )}
                 {/* Here, so the row with the model's name stays as it was. */}
-                {pictures && (
+                {pictures && (pictures.button ?? (
                   <ComposerAttachButton
                     label="Attach pictures"
                     hint="Attach pictures"
                     className={cn(TOOL, "w-9 shrink-0 px-0 has-[>svg]:px-0")}
                   />
-                )}
+                ))}
               </div>
               {tools}
               {showModelSelect && <ComposerModelSelect disabled={isSubmitting} />}
