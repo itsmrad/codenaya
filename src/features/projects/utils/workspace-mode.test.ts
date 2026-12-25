@@ -15,8 +15,8 @@ describe("workspace mode (#524)", () => {
   });
 
   it("maps each mode to its visible tabs", () => {
-    expect(visibleViews("ide", false)).toEqual(["editor", "preview"]);
-    expect(visibleViews("ide", true)).toEqual(["chat", "editor", "preview"]);
+    expect(visibleViews("ide", false)).toEqual(["editor", "preview", "map"]);
+    expect(visibleViews("ide", true)).toEqual(["chat", "editor", "preview", "map"]);
     expect(visibleViews("chat", false)).toEqual(["preview"]);
     expect(visibleViews("chat", true)).toEqual(["chat", "preview"]);
   });
@@ -25,6 +25,12 @@ describe("workspace mode (#524)", () => {
     expect(activeViewFor("editor", "chat", false)).toBe("preview");
     expect(activeViewFor("editor", "chat", true)).toBe("preview");
     expect(activeViewFor("editor", "ide", false)).toBe("editor");
+  });
+
+  it("keeps the map to the layout that has Code (#353)", () => {
+    expect(activeViewFor("map", "ide", true)).toBe("map");
+    expect(activeViewFor("map", "chat", false)).toBe("preview");
+    expect(activeViewFor("map", "board", false)).toBe("board");
   });
 
   it("falls back from the chat to the first desktop tab", () => {

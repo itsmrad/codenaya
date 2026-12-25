@@ -45,6 +45,8 @@ npm run test:e2e                  # starts `next dev` on port 3113 (or reuses a 
 
 Set `E2E_PORT` to use another port. Failure screenshots and traces go to `test-results/`; open the HTML report with `npx playwright show-report`. Specs that need auth or secrets should call `test.skip(!process.env.SOME_VAR, "reason")` so they skip cleanly when the env var is absent.
 
+The specs that need no account also run on every pull request, against a finished build with placeholder keys: `playwright.public.config.ts` names the files and what it leaves out. A test there may not be skipped.
+
 Signed-in specs use `e2e/clerk-auth.ts`, which needs `CLERK_SECRET_KEY` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (run under `infisical run`). Each run signs in as one user from a pool of Clerk DEV test users, `codenaya-e2e-<n>+clerk_test@example.com`, so parallel runs from different worktrees never share a session:
 
 - `n` is `E2E_USER_INDEX` if set, else `E2E_PORT % 6 + 1`; give runs whose ports collide distinct `E2E_USER_INDEX` values. `E2E_EMAIL` pins one specific user instead.

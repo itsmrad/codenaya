@@ -1,0 +1,37 @@
+name: Element source
+
+# A real Vite app in three browsers, to see that a picked element still names its file.
+# Only for the bridge that reads it and the starter whose React writes it.
+on:
+  pull_request:
+    paths:
+      - src/features/sandbox-preview/utils/preview-bridge.ts
+      - src/features/conversations/inngest/vite-starter*.ts
+      - scripts/check-element-source.ts
+      - .github/workflows/element-source.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: element-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Elements name their file
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps chromium webkit firefox
+
+      - run: npm run -s check:element-source

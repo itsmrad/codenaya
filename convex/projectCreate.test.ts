@@ -34,7 +34,7 @@ type T = ReturnType<typeof setup>;
 const create = (
   t: T,
   files: readonly { path: string; content: string }[],
-  { prompt, internalKey = INTERNAL_KEY, designKit }: { prompt?: string; internalKey?: string; designKit?: string } = {},
+  { prompt, internalKey = INTERNAL_KEY, designKit, images }: { prompt?: string; internalKey?: string; designKit?: string; images?: Id<"_storage">[] } = {},
 ) =>
   t.mutation(api.projectCreate.createSeededProject, {
     internalKey,
@@ -43,7 +43,7 @@ const create = (
     ownerId: ALICE,
     source: prompt ? "dashboard" : "template",
     ...(prompt
-      ? { nameSource: "generated" as const, message: { content: prompt, mode: "plan" as const } }
+      ? { nameSource: "generated" as const, message: { content: prompt, mode: "plan" as const, ...(images ? { images } : {}) } }
       : {}),
     ...(designKit ? { designKit } : {}),
     files: [...files],
@@ -127,6 +127,43 @@ describe("createSeededProject", () => {
     const { projects } = await readAll(t);
     expect(projects[0].designKit).toBe("arcade");
     expect(projects[1]).not.toHaveProperty("designKit");
+  });
+
+  // convex-test leaves contentType unset; the real upload sets it.
+  const upload = (t: T, contentType: string) =>
+    t.run(async (ctx) => {
+      const storageId = await ctx.storage.store(new Blob([new Uint8Array(16)]));
+      await ctx.db.patch(storageId as unknown as Id<"chatImages">, { contentType } as never);
+      return storageId;
+    });
+
+  test("puts the uploaded pictures on the first message, as the owner's", async () => {
+    const t = setup();
+    const images = [await upload(t, "image/png"), await upload(t, "image/jpeg")];
+    const { projectId } = await create(t, VITE_REACT_STARTER, { prompt: "Build this", images });
+    const { messages } = await readAll(t);
+    expect(messages.map((message) => message.images)).toEqual([images, undefined]);
+    expect(await t.run((ctx) => ctx.db.query("chatImages").collect())).toEqual(
+      images.map((storageId) => expect.objectContaining({ storageId, projectId, ownerId: ALICE })),
+    );
+  });
+
+  test("refuses a picture another project holds, and a file that is no picture, creating nothing", async () => {
+    const t = setup();
+    const taken = await upload(t, "image/png");
+    await t.run(async (ctx) => {
+      const projectId = await ctx.db.insert("projects", { name: "Bob's", ownerId: "user_bob", updatedAt: 1 });
+      await ctx.db.insert("chatImages", { storageId: taken, projectId, ownerId: "user_bob" });
+    });
+    await expect(create(t, VITE_REACT_STARTER, { prompt: "Build this", images: [taken] })).rejects.toThrow("Upload not found");
+    await expect(create(t, VITE_REACT_STARTER, { prompt: "Build this", images: [await upload(t, "text/html")] })).rejects.toThrow("Images must be");
+    expect((await readAll(t)).projects).toHaveLength(1);
+  });
+
+  test("gives an upload address to signed-in users only", async () => {
+    const t = setup();
+    await expect(t.mutation(api.chatImages.generateStartUploadUrl, {})).rejects.toThrow();
+    expect(await t.withIdentity({ subject: ALICE }).mutation(api.chatImages.generateStartUploadUrl, {})).toMatch(/^http/);
   });
 
   test("leaves nothing behind when the last write fails", async () => {

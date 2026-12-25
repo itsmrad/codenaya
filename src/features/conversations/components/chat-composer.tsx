@@ -43,12 +43,8 @@ import { useDraftImages } from "../store/draft-images";
 import type { VisionSwitch } from "../vision-switch";
 import { AgentModelSelect } from "./agent-model-select";
 import { GoalButton } from "./chat-goal";
-import {
-  ComposerAttachButton,
-  ComposerChips,
-  ComposerImageNotes,
-  TOOL_BUTTON,
-} from "./composer-attachments";
+import { ComposerAttachButton, TOOL_BUTTON } from "./composer-attach-button";
+import { ComposerChips, ComposerImageNotes } from "./composer-attachments";
 import { ComposerSecretNote } from "./composer-secret-note";
 import { ComposerTextMarks } from "./composer-text-marks";
 import { ComposerTray } from "./composer-tray";

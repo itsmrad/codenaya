@@ -47,6 +47,7 @@ import { createCheckBuildTool } from './tools/check-build';
 import { TODO_PROMPT, createUpdateTodosTool } from './tools/update-todos';
 import { TODO_TOOL } from '../run-todos';
 import { MAX_PROOF_REQUEST, PROOF_AGENT_NAME, PROOF_SYSTEM_PROMPT, parseProofPoints, proofPointsPromptSection } from './lib/proof-points';
+import { proofNote } from '../proof-points';
 import { createReportGoalTool } from './tools/report-goal';
 import { createTrySetupTool } from './tools/try-setup';
 import {
@@ -56,6 +57,7 @@ import {
   createBuildCheckGate,
   needsBuildRepair,
   unverifiedBuildNote,
+  mayHaveWritten,
   wroteFiles,
 } from './build-check-gate';
 import { repairBuild, repairOutcome } from './build-repair';
@@ -743,7 +745,7 @@ export const processMessage = inngest.createFunction(
                 connectionId: connectionId as Id<"userConnections">,
                 status: "needs_reauth",
                 statusMessage:
-                  "The provider rejected this OAuth authorization. Reconnect the integration.",
+                  "The provider rejected this key or sign-in. Reconnect the integration.",
               });
             }
           });
@@ -1467,7 +1469,19 @@ export const processMessage = inngest.createFunction(
     const refusal = limitReached || verified ? undefined : gate.refusal();
     const stopNote = limitReached ? limitTexts().reply : refusal;
     const content = [modelReply, stopNote].filter(Boolean).join("\n\n");
-    const reply = content || DEFAULT_REPLY_MESSAGE;
+    // Said by us, so a summary can't call the work done over a point that failed.
+    const pointsNote = proofPoints.length === 0 ? undefined : await step.run("note-proof-points", async () => {
+      try {
+        const points = await convex.query(api.proofPoints.standing, { internalKey, messageId });
+        // An answer that changed nothing and checked nothing has nothing to say about them.
+        const isDue = mayHaveWritten(result.state.results) || points.some(({ status }) => status !== "unchecked");
+        return (isDue && proofNote(points)) || null;
+      } catch (error) {
+        console.error("[process-message] could not read what came of the points", error);
+        return null;
+      }
+    });
+    const reply = [content || DEFAULT_REPLY_MESSAGE, pointsNote].filter(Boolean).join("\n\n");
     // Only says why, what most needs doing first. A stuck run has its own card.
     const buildEnding = verified ? undefined : buildNote === BUILD_FAILED_NOTE ? "build_failed" : "build_unverified";
     const ending: RunEnding | undefined = stuck ? undefined

@@ -11,7 +11,7 @@ vi.mock("@/lib/convex-client", async () => {
 });
 
 import { PROOF_SYSTEM_PROMPT } from "./lib/proof-points";
-import { drive, text } from "./process-message.driver";
+import { drive, text, toolCall } from "./process-message.driver";
 import { TODO_PROMPT } from "./tools/update-todos";
 
 const model = (id: string, usdPerMTok: number) => ({
@@ -82,6 +82,36 @@ describe("processMessage proof points", () => {
     expect(finalType).toBe("function-resolved");
     expect(JSON.stringify(inferenceBodies.at(-1))).toContain("updateTodos");
     expect(calls("proofPoints:start")).toEqual([]);
+  });
+
+  const write = { data: toolCall("createFiles", { parentId: "", files: [{ name: "a.ts", content: "export {};" }] }) };
+  /** The reply of a run that ends on "All done!", when its one point stands as `status`. */
+  const replyWith = async (status: string, turns: Array<{ data: unknown }>, created: unknown = [{ name: "a.ts", fileId: "f1" }]) => {
+    mocks.query.mockImplementation(async (ref) => getFunctionName(ref) === "proofPoints:standing"
+      ? [{ text: "It shows a form", status }] : QUERIES[getFunctionName(ref)]?.());
+    mocks.mutation.mockImplementation(async (ref) => {
+      const name = getFunctionName(ref);
+      return name === "proofPoints:start" ? true : name === "system:createFiles" ? created : null;
+    });
+    await drive(MODEL, [{ data: text("- It shows a form") }, ...turns, { data: text("All done!") }], "Add a form");
+    return calls("system:updateMessageContent").at(-1).content as string;
+  };
+
+  it.each([
+    ["files were written", [write], undefined],
+    ["a write failed halfway", [write], null],
+    ["nothing was written, only checked", [], undefined],
+  ])("adds the failed points to the reply, whatever the model says, when %s", async (_, turns, created) => {
+    const reply = await replyWith("failed", turns, created);
+    expect(reply).toContain("All done!");
+    expect(reply).toContain("1 of 1 points failed");
+    // Beside the note on the build, not in its place.
+    expect(reply.includes("**Build check:**")).toBe(turns.length > 0);
+  });
+
+  it("says that nothing was checked after a change, but not under a mere answer", async () => {
+    expect(await replyWith("unchecked", [write])).toContain("0 of 1 points verified");
+    expect(await replyWith("unchecked", [])).toBe("All done!");
   });
 
   it("has none in plan mode", async () => {

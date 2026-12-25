@@ -8,7 +8,8 @@ import type { IdeView } from "./ide-session";
 export type WorkspaceMode = "ide" | "chat" | "board";
 
 const MODE_VIEWS: Record<WorkspaceMode, IdeView[]> = {
-  ide: ["chat", "editor", "preview"],
+  // A click on the map opens the file in Code, so it is only where Code is.
+  ide: ["chat", "editor", "preview", "map"],
   chat: ["chat", "preview"],
   board: ["chat", "board", "preview"],
 };

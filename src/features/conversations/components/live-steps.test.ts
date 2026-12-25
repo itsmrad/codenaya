@@ -76,3 +76,11 @@ it("keeps a run that has been quiet for long a running run", () => {
   expect(html).toContain('data-run-status="running"');
   expect(html).not.toMatch(/Stopped responding|Taking too long|Stop and retry/);
 });
+
+it("a reply shows its checkpoint's number, and none without one", () => {
+  const html = (version?: number) => renderToStaticMarkup(createElement(AssistantMessage, {
+    message: { ...reply, status: "completed", content: "Done." }, isLast: true, version, onOpenHistory: () => {},
+  }));
+  expect(html(4)).toContain("Version 4, from before this run. Open version history");
+  expect(html()).not.toContain("Open version history");
+});
