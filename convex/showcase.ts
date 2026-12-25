@@ -11,6 +11,7 @@ import { remixProject } from "./projectCopy";
 import { getUnclaimedStorage, releaseBlobs } from "./projectCascade";
 import { recordProjectEvent } from "./activationEvents";
 import schema from "./schema";
+import { entryWithStatus, liveEntry } from "./showcaseEntry";
 import { findingLocations, projectTextFiles, publicEnvVars } from "./secretScan";
 import { scanProject } from "../src/features/security/scan-project";
 
@@ -75,31 +76,13 @@ const matchesTags = (item: Doc<"showcaseProjects">, tags: ShowcaseTags) =>
 const toPublicEntry = async (
   ctx: QueryCtx,
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out on purpose
-  { projectId, ownerId, previewImageId, secretScanAcknowledged, ...entry }: Doc<"showcaseProjects">
+  { projectId, ownerId, previewImageId, secretScanAcknowledged, filesChangedAt, ...entry }: Doc<"showcaseProjects">
 ) => {
   const previewUrl = previewImageId
     ? await ctx.storage.getUrl(previewImageId)
     : null;
   return { ...entry, previewUrl };
 };
-
-/** A project's showcase entry with this status, if it has one. */
-const entryWithStatus = (
-  ctx: QueryCtx,
-  projectId: Id<"projects">,
-  status: Doc<"showcaseProjects">["status"]
-) =>
-  ctx.db
-    .query("showcaseProjects")
-    .withIndex("by_projectId_and_status", (q) =>
-      q.eq("projectId", projectId).eq("status", status)
-    )
-    .first();
-
-/** A project's live entry: an unlisted one is still published as far as its owner is concerned. */
-const liveEntry = async (ctx: QueryCtx, projectId: Id<"projects">) =>
-  (await entryWithStatus(ctx, projectId, "published")) ??
-  (await entryWithStatus(ctx, projectId, "unlisted"));
 
 /** A page of public showcase entries, tag-filtered. */
 const toFeedPage = async (
@@ -126,7 +109,7 @@ const WEEK_MS = 7 * DAY_MS;
 const WEEKLY_EVENT_LIMIT = 500;
 const WEEKLY_PAGE_MAX = 50;
 const publicEntryValidator = schema.tables.showcaseProjects.validator
-  .omit("projectId", "ownerId", "previewImageId", "secretScanAcknowledged")
+  .omit("projectId", "ownerId", "previewImageId", "secretScanAcknowledged", "filesChangedAt")
   .extend({
     _id: v.id("showcaseProjects"),
     _creationTime: v.number(),
@@ -297,6 +280,37 @@ export const isProjectPublished = query({
   },
 });
 
+/**
+ * What the owner published of this project, to edit it, and whether the
+ * project's files changed since; null when it isn't published. Owner-only.
+ */
+export const getOwnEntry = query({
+  args: { projectId: v.id("projects") },
+  returns: v.union(
+    v.null(),
+    schema.tables.showcaseProjects.validator
+      .pick("title", "description", "category", "techStack", "designStyle")
+      .extend({
+        _id: v.id("showcaseProjects"),
+        previewUrl: v.union(v.string(), v.null()),
+        changed: v.boolean(),
+      }),
+  ),
+  handler: async (ctx, args) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, args.projectId, identity.subject);
+
+    const entry = await liveEntry(ctx, args.projectId);
+    if (!entry) return null;
+    const { _id, title, description, category, techStack, designStyle } = entry;
+    return {
+      _id, title, description, category, techStack, designStyle,
+      previewUrl: entry.previewImageId ? await ctx.storage.getUrl(entry.previewImageId) : null,
+      changed: entry.filesChangedAt !== undefined,
+    };
+  },
+});
+
 /** Most entries `getTrending` returns, whatever the client asks for (#212). */
 const TRENDING_MAX = 50;
 
@@ -403,18 +417,20 @@ const secretScanGate = async (ctx: QueryCtx, projectId: Id<"projects">, acknowle
   );
 };
 
+const listingArgs = {
+  projectId: v.id("projects"),
+  title: v.string(),
+  description: v.string(),
+  previewImageId: v.optional(v.id("_storage")),
+  techStack: v.array(v.string()),
+  designStyle: v.array(v.string()),
+  category: v.string(),
+  /** The owner chose "Continue anyway" in the secret scan dialog (#300). */
+  acknowledgeSecretFindings: v.optional(v.boolean()),
+};
+
 export const publish = mutation({
-  args: {
-    projectId: v.id("projects"),
-    title: v.string(),
-    description: v.string(),
-    previewImageId: v.optional(v.id("_storage")),
-    techStack: v.array(v.string()),
-    designStyle: v.array(v.string()),
-    category: v.string(),
-    /** The owner chose "Continue anyway" in the secret scan dialog (#300). */
-    acknowledgeSecretFindings: v.optional(v.boolean()),
-  },
+  args: listingArgs,
   handler: async (ctx, args) => {
     const identity = await verifyAuth(ctx);
 
@@ -468,6 +484,7 @@ export const publish = mutation({
       publishedAt: now,
       updatedAt: now,
       secretScanAcknowledged,
+      filesChangedAt: undefined,
     };
 
     // Republishing brings the unpublished entry back with the new listing,
@@ -489,6 +506,40 @@ export const publish = mutation({
       viewCount: 0,
       importCount: 0,
     });
+  },
+});
+
+/**
+ * Changes the words and the picture of a published project's entry, and marks
+ * it up to date. An entry has no files of its own, so there is nothing else to
+ * bring over. Without a new picture the current one stays. The files are
+ * scanned as on publish; votes and the publish date are kept.
+ */
+export const updateEntry = mutation({
+  args: listingArgs,
+  returns: v.null(),
+  handler: async (ctx, { projectId, previewImageId, acknowledgeSecretFindings, ...words }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, projectId, identity.subject);
+    if (previewImageId) await getUnclaimedStorage(ctx, previewImageId);
+
+    const entry = await liveEntry(ctx, projectId);
+    if (!entry) throw appError("NOT_FOUND", "This project is no longer published");
+    const secretScanAcknowledged = await secretScanGate(ctx, projectId, acknowledgeSecretFindings === true);
+
+    // A staff pick is of what was shown then, as on republish.
+    const relisted =
+      previewImageId !== undefined || words.title !== entry.title || words.description !== entry.description;
+    await ctx.db.patch("showcaseProjects", entry._id, {
+      ...words,
+      ...(previewImageId ? { previewImageId } : {}),
+      ...(relisted ? { featured: undefined } : {}),
+      secretScanAcknowledged,
+      filesChangedAt: undefined,
+      updatedAt: Date.now(),
+    });
+    if (previewImageId) await releaseBlobs(ctx, [entry.previewImageId]);
+    return null;
   },
 });
 
