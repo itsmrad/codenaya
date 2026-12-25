@@ -479,7 +479,7 @@ const openApp = async ({ serve, budgetMs, profile, picture, cover, steps, points
       opened = await openPage(browser, url);
       result.page = opened.report();
       // Asked before the steps, which change the page.
-      const linked = links && result.page.visible ? await opened.ask(linkedPaths) : [];
+      const linked = links && result.page.visible && await opened.ask(linkedPaths);
       if (Array.isArray(linked)) result.links = linked.slice(0, MAX_LINKED_PAGES).map((path) => ({ path }));
       const takePicture = async (path) => {
         const { data } = await opened.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
