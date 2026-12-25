@@ -14,12 +14,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { changeSubscription, openPortal } from "@/features/billing/checkout";
 import { usePendingRequest } from "@/features/billing/hooks/use-pending-request";
 import { formatBillingDate } from "@/features/billing/usage";
 
 import type { api } from "../../../../convex/_generated/api";
+import { SettingsSection, SettingsStatus } from "./settings-section";
 
 type Management = FunctionReturnType<typeof api.billingLifecycle.mine>;
 
@@ -44,7 +44,7 @@ export const BillingManagement = ({ state, proUntilMs }: { state: Management; pr
   const [busy, setBusy] = usePendingRequest();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const statusRef = useRef<HTMLParagraphElement>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
 
   const change = async (operation: "cancel" | "uncancel") => {
     setBusy(true);
@@ -75,36 +75,26 @@ export const BillingManagement = ({ state, proUntilMs }: { state: Management; pr
       : error;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Manage subscription</CardTitle>
-        <CardDescription>{renewalText(state, proUntilMs)}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap gap-3">
-          {state.canResume && (
-            <Button disabled={busy} onClick={() => void change("uncancel")}>
-              Continue my subscription
-            </Button>
-          )}
-          <Button variant="outline" disabled={busy} onClick={() => void manage()}>
-            Manage billing
+    <SettingsSection title="Manage subscription">
+      <p className="-mt-3 max-w-prose text-[15px] text-pretty text-muted-foreground">{renewalText(state, proUntilMs)}</p>
+      <div className="flex flex-wrap gap-3">
+        {state.canResume && (
+          <Button disabled={busy} onClick={() => void change("uncancel")}>
+            Continue my subscription
           </Button>
-          {state.canCancel && (
-            <Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(true)}>
-              Cancel subscription
-            </Button>
-          )}
-        </div>
-        <p
-          ref={statusRef}
-          role="status"
-          tabIndex={-1}
-          className={status !== null && status === error ? "text-sm text-destructive outline-none" : "text-sm text-muted-foreground outline-none"}
-        >
-          {status}
-        </p>
-      </CardContent>
+        )}
+        <Button variant="outline" disabled={busy} onClick={() => void manage()}>
+          Manage billing
+        </Button>
+        {state.canCancel && (
+          <Button variant="outline" disabled={busy} onClick={() => setConfirmOpen(true)}>
+            Cancel subscription
+          </Button>
+        )}
+      </div>
+      <div ref={statusRef} role="status" tabIndex={-1} className="outline-none">
+        {status && <SettingsStatus state={status === error ? "failed" : "running"}>{status}</SettingsStatus>}
+      </div>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
@@ -123,6 +113,6 @@ export const BillingManagement = ({ state, proUntilMs }: { state: Management; pr
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </SettingsSection>
   );
 };

@@ -1,17 +1,14 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import { tabsListClassName, tabsTriggerClassName } from "@/components/ui/tabs";
 
 export interface SectionNavItem {
   href: string;
   label: string;
-  icon: LucideIcon;
 }
 
 /** The exact route, else the one containing the path (Account has subpages). */
@@ -23,7 +20,7 @@ const useActiveHref = (items: SectionNavItem[]) => {
   )?.href;
 };
 
-/** A section's pages: sidebar on desktop, scrollable tab-style links below `lg`. */
+/** A section's pages: a list on desktop, a scrolling row like the dashboard's tabs below `lg`. */
 export const SectionNav = ({ label, items }: { label: string; items: SectionNavItem[] }) => {
   const activeHref = useActiveHref(items);
   const tabsRef = useRef<HTMLElement>(null);
@@ -57,21 +54,21 @@ export const SectionNav = ({ label, items }: { label: string; items: SectionNavI
 
   return (
     <>
-      <nav aria-label={label} className="hidden lg:block w-48 shrink-0">
-        <ul className="border-l border-border">
-          {items.map(({ href, label, icon: Icon }) => (
+      <nav aria-label={label} className="hidden w-48 shrink-0 lg:block">
+        {/* Pulled out by the fill's padding, so the words stand on the column's edge. */}
+        <ul className="-ml-3 space-y-0.5">
+          {items.map(({ href, label }) => (
             <li key={href}>
               <Link
                 href={href}
                 aria-current={href === activeHref ? "page" : undefined}
                 className={cn(
-                  "-ml-px flex items-center gap-2.5 border-l-2 px-4 py-2.5 text-xs transition-colors",
+                  "block rounded-lg px-3 py-2 text-[15px] leading-5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   href === activeHref
-                    ? "border-brand bg-brand/[0.05] text-foreground"
-                    : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+                    ? "bg-accent font-semibold text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <Icon aria-hidden="true" className={cn("size-3.5", href === activeHref && "text-brand")} />
                 {label}
               </Link>
             </li>
@@ -79,27 +76,27 @@ export const SectionNav = ({ label, items }: { label: string; items: SectionNavI
         </ul>
       </nav>
 
-      {/* Page links styled as tabs; `data-state` reuses the tab active style. */}
+      {/* Runs to the edges of the screen, so the fade is where the words leave it. */}
       <nav
         ref={tabsRef}
         aria-label={label}
         onScroll={updateOverflow}
         className={cn(
-          tabsListClassName,
-          "w-full scroll-px-12 justify-start overflow-x-auto lg:hidden",
+          "-mx-4 flex gap-2 overflow-x-auto px-2.5 [scrollbar-width:none] lg:hidden",
           overflow.left && "mask-l-from-85%",
           overflow.right && "mask-r-from-85%",
         )}
       >
-        {items.map(({ href, label, icon: Icon }) => (
+        {items.map(({ href, label }) => (
           <Link
             key={href}
             href={href}
             aria-current={href === activeHref ? "page" : undefined}
-            data-state={href === activeHref ? "active" : "inactive"}
-            className={tabsTriggerClassName}
+            className={cn(
+              "flex h-11 shrink-0 items-center rounded-lg px-1.5 text-base font-semibold tracking-[-0.01em] transition-colors outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+              href === activeHref ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
           >
-            <Icon aria-hidden="true" className="hidden sm:block" />
             {label}
           </Link>
         ))}
