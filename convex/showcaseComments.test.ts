@@ -61,7 +61,7 @@ test("refuses a wrong key, empty and too long text, and an entry that isn't publ
   await expect(comment("x".repeat(MAX_COMMENT_LENGTH + 1))).rejects.toThrow();
   expect(await rows()).toEqual([]);
   await comment();
-  await t.run((ctx) => ctx.db.patch("showcaseProjects", entryId, { status: "unpublished" }));
+  await t.run((ctx) => ctx.db.patch("showcaseProjects", entryId, { status: "unlisted" }));
   await expect(comment()).rejects.toThrow("no longer in the showcase");
   expect((await list()).page).toEqual([]);
 });
