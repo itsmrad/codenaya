@@ -719,6 +719,7 @@ export const ConversationSidebar = ({
         onPick={(request) => void startFromTask(request)}
       />
       <CheckpointHistoryDialog
+        projectId={projectId}
         checkpoints={checkpoints}
         open={checkpointHistoryOpen}
         onOpenChange={setCheckpointHistoryOpen}
