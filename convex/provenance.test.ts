@@ -3,9 +3,10 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { LOST_RUN_MESSAGE } from "../src/features/conversations/agent-steps";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { createCheckpoint } from "./checkpoints";
+import { createCheckpoint, MAX_CHECKPOINTS_PER_PROJECT } from "./checkpoints";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -170,5 +171,117 @@ describe("where a file came from (#353)", () => {
     await expect(t.query(api.provenance.ofFile, { fileId })).rejects.toThrow();
     await alice.mutation(api.files.deleteFile, { id: fileId });
     expect(await alice.query(api.provenance.ofFile, { fileId })).toBeNull();
+  });
+});
+
+describe("edits by hand a restore would lose (#363)", () => {
+  beforeEach(() => {
+    vi.stubEnv("CODENAYA_CONVEX_INTERNAL_KEY", internalKey);
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  /** A project with a file of the agent's, and a checkpoint from after it. */
+  async function saved() {
+    const context = await setup();
+    const { t, alice, projectId, made } = context;
+    const id = await made();
+    const snapshot = async (label: string) => {
+      const checkpointId = await t.run((ctx) => createCheckpoint(ctx, { projectId, label }));
+      vi.advanceTimersByTime(MINUTE);
+      return checkpointId;
+    };
+    const checkpointId = await snapshot("Before restore");
+    const edit = async (fileId = id) => {
+      await alice.mutation(api.files.updateFile, { id: fileId, content: "mine" });
+      vi.advanceTimersByTime(MINUTE);
+    };
+    const edits = () => alice.query(api.provenance.manualEdits, { checkpointId });
+    return { ...context, id, checkpointId, snapshot, edit, edits };
+  }
+
+  test("names the files the user changed or made, also with a run on others in between", async () => {
+    const { alice, projectId, run, create, edit, edits } = await saved();
+    expect(await edits()).toEqual([]);
+    await edit();
+    await alice.mutation(api.files.createFile, { projectId, name: "mine.ts", content: "" });
+    await run("Add a form", [{ tool: "writeFiles", targets: ["Form.tsx"] }], create("Form.tsx"));
+    expect(await edits()).toEqual(["Pricing.tsx", "mine.ts"]);
+  });
+
+  test("leaves out what the agent wrote after the user, and an edit during a run", async () => {
+    const { id, run, write, edit, edits } = await saved();
+    await edit();
+    await run("Make the button green", [{ tool: "editFile", targets: ["Pricing.tsx"] }], write(id));
+    expect(await edits()).toEqual([]);
+    await run("What does it cost?", [], () => edit());
+    expect(await edits()).toEqual([]);
+  });
+
+  test("leaves out an edit from before the checkpoint, and one without a time", async () => {
+    const { t, alice, edit, edits, snapshot } = await saved();
+    await edit();
+    const checkpointId = await snapshot("Before restore");
+    expect(await alice.query(api.provenance.manualEdits, { checkpointId })).toEqual([]);
+    expect(await edits()).toEqual(["Pricing.tsx"]);
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query("fileContents").collect()) await ctx.db.patch("fileContents", row._id, { updatedAt: undefined });
+    });
+    expect(await edits()).toEqual([]);
+  });
+
+  test("leaves out what a restore wrote", async () => {
+    const { alice, id, checkpointId, run, write, edits } = await saved();
+    await run("Make the button green", [{ tool: "editFile", targets: ["Pricing.tsx"] }], write(id));
+    await alice.mutation(api.checkpoints.restore, { checkpointId });
+    expect(await edits()).toEqual([]);
+  });
+
+  test("says nothing after a pull until the project was synced again", async () => {
+    const { t, projectId, snapshot, edit, edits } = await saved();
+    await snapshot("Before pull from GitHub @ abc1234");
+    await edit();
+    expect(await edits()).toEqual([]);
+    await t.run((ctx) => ctx.db.patch("projects", projectId, {
+      githubSync: { repo: "octocat/site", branch: "main", lastSyncedSha: "abc1234", lastSyncedAt: Date.now() },
+    }));
+    vi.advanceTimersByTime(MINUTE);
+    await edit();
+    expect(await edits()).toEqual(["Pricing.tsx"]);
+  });
+
+  test("says nothing after the run of a deleted chat, or a lost run", async () => {
+    const deleted = await saved();
+    await deleted.snapshot("Before a run in a deleted chat");
+    await deleted.edit();
+    expect(await deleted.edits()).toEqual([]);
+
+    const lost = await saved();
+    await lost.t.run((ctx) => ctx.db.insert("messages", {
+      conversationId: lost.conversationId, projectId: lost.projectId, role: "assistant", content: LOST_RUN_MESSAGE, status: "completed", completedAt: Date.now(),
+    }));
+    vi.advanceTimersByTime(MINUTE);
+    await lost.edit();
+    expect(await lost.edits()).toEqual([]);
+  });
+
+  test("says nothing about a time whose checkpoints are gone", async () => {
+    const { t, projectId, checkpointId, snapshot, edit, edits } = await saved();
+    await edit();
+    for (let i = 0; i < MAX_CHECKPOINTS_PER_PROJECT - 1; i++) await snapshot("Before restore");
+    expect(await edits()).toEqual(["Pricing.tsx"]);
+    // A shared version outlives the others.
+    await t.run((ctx) => ctx.db.patch("projects", projectId, { shareCheckpointId: checkpointId }));
+    await snapshot("Before restore");
+    expect(await edits()).toEqual([]);
+  });
+
+  test("refuses another user and a visitor", async () => {
+    const { t, checkpointId } = await saved();
+    await expect(t.withIdentity({ subject: "user_bob" }).query(api.provenance.manualEdits, { checkpointId })).rejects.toThrow();
+    await expect(t.query(api.provenance.manualEdits, { checkpointId })).rejects.toThrow();
   });
 });

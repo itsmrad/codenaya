@@ -24,7 +24,7 @@ If the checkpoint from before the request is gone, only the chat goes back and y
 
 Press **Version history** at the top of the chat. It lists the checkpoints, each named after the message that started the run. Press **Restore** on one. A reply shows the number of its checkpoint, such as **v4**: press it to open the list, where the same number stands. Checkpoints from before numbers were added have none. You can't restore while the agent works.
 
-Before you confirm, the window shows how the app looked, when the agent had opened it before that checkpoint, and which files change. It also warns you when a restore brings back the folder of a [second repository](/docs/github) that you removed: its files then belong to this project, and your next push can send them to the project's own repository.
+Before you confirm, the window shows how the app looked, when the agent had opened it before that checkpoint, and which files change. A file marked **Loses your edits** was last changed by you after that checkpoint. Codenaya marks only files it is sure about, so other edits of yours can be lost too. It also warns you when a restore brings back the folder of a [second repository](/docs/github) that you removed: its files then belong to this project, and your next push can send them to the project's own repository.
 
 A restore changes files only. Your chat, your environment variables and anything in a connected service, such as a database, stay as they are.
 

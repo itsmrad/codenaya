@@ -27,7 +27,7 @@ import { convexErrorMessage } from "@/lib/convex-error";
 
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-import { type Checkpoint, undoAction, useRestoreCheckpoint, useRestoreInfo, useRunChanges } from "../hooks/use-checkpoints";
+import { type Checkpoint, undoAction, useManualEdits, useRestoreCheckpoint, useRestoreInfo, useRunChanges } from "../hooks/use-checkpoints";
 import { restorePlan } from "../restore-plan";
 import { ForkCheckpointButton } from "./fork-checkpoint-button";
 
@@ -79,6 +79,7 @@ export const RestorePlan = ({ checkpointId }: { checkpointId: Id<"checkpoints"> 
 /** From the live-vs-checkpoint comparison (#363). */
 const FileChanges = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
   const changes = useRunChanges(checkpointId, "project");
+  const edited = new Set(useManualEdits(checkpointId));
   if (changes === undefined) {
     return <p role="status" className="text-sm text-muted-foreground">Checking what will change…</p>;
   }
@@ -100,7 +101,13 @@ const FileChanges = ({ checkpointId }: { checkpointId: Id<"checkpoints"> }) => {
           <div key={title}>
             <p className="font-medium">{title} ({paths.length})</p>
             <ul className="font-mono text-xs text-muted-foreground">
-              {paths.map((path) => <li key={path} className="truncate" title={path}>{path}</li>)}
+              {/* The user's own first: the list scrolls. */}
+              {[...paths.filter((path) => edited.has(path)), ...paths.filter((path) => !edited.has(path))].map((path) => (
+                <li key={path} className="flex gap-3">
+                  <span className="min-w-0 flex-1 truncate" title={path}>{path}</span>
+                  {edited.has(path) && <span className="shrink-0 font-sans text-warning">Loses your edits</span>}
+                </li>
+              ))}
             </ul>
           </div>
         ),
