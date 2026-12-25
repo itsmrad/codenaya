@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { createCheckpoint, deleteCheckpoint } from "./checkpoints";
 import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -77,4 +78,49 @@ test("goes with its project", async () => {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   expect(await t.run((ctx) => ctx.db.query("projectPictures").collect())).toEqual([]);
   expect(await blobs()).toEqual([]);
+});
+
+test("a checkpoint keeps the picture of its moment, and a restore goes back to it", async () => {
+  vi.useFakeTimers();
+  const { t, projectId, upload, save, blobs } = await setup();
+  const alice = t.withIdentity({ subject: ALICE });
+  const snapshot = () => t.mutation(api.githubSync.createPullCheckpoint, { internalKey, projectId, label: "Before" });
+  const picture = async (checkpointId: Id<"checkpoints">) =>
+    (await alice.query(api.checkpoints.restoreInfo, { checkpointId })).picture;
+  const cover = () => t.run((ctx) => ctx.db.query("projectPictures").first());
+
+  const none = await snapshot();
+  const [first, second] = [await upload(), await upload()];
+  await save(projectId, first);
+  const takenAt = (await cover())!.takenAt;
+  const old = await snapshot();
+  vi.advanceTimersByTime(1000);
+  await save(projectId, second);
+  expect(await picture(none)).toBeNull();
+  expect(await picture(old)).toEqual({ url: expect.any(String), takenAt });
+  expect(await blobs()).toEqual([first, second]);
+
+  const undo = await alice.mutation(api.checkpoints.restore, { checkpointId: old });
+  expect(await cover()).toMatchObject({ storageId: first, takenAt });
+  await alice.mutation(api.checkpoints.restore, { checkpointId: none });
+  expect(await cover()).toBeNull();
+  await alice.mutation(api.checkpoints.restore, { checkpointId: undo });
+  expect(await cover()).toMatchObject({ storageId: second });
+});
+
+test("a checkpoint's picture goes with the last one that shows it", async () => {
+  vi.useFakeTimers();
+  const { t, projectId, upload, save, blobs } = await setup();
+  const [first, second] = [await upload(), await upload()];
+  await save(projectId, first);
+  const ids = await t.run(async (ctx) => [
+    await createCheckpoint(ctx, { projectId, label: "1" }), await createCheckpoint(ctx, { projectId, label: "2" }),
+  ]);
+  await save(projectId, second);
+  const drop = (id: Id<"checkpoints">) => t.run(async (ctx) => deleteCheckpoint(ctx, (await ctx.db.get("checkpoints", id))!));
+  await drop(ids[0]);
+  expect(await blobs()).toEqual([first, second]);
+  await drop(ids[1]);
+  expect(await blobs()).toEqual([second]);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
 });
