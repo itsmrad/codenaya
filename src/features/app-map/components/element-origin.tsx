@@ -66,7 +66,7 @@ export const ElementOrigin = ({
     <div
       role="group"
       aria-label="Files of the selected element"
-      className="absolute inset-x-0 top-0 z-40 flex h-9 items-center gap-1 border-b bg-background pl-3 text-[13px] max-md:h-11 md:pl-4 md:pr-1"
+      className="absolute inset-x-0 top-0 z-40 flex h-9 items-center gap-1 border-b bg-background pl-3 text-[13px] max-md:h-11 max-md:gap-0 max-md:text-xs md:pl-4 md:pr-1"
     >
       {made && link("Made in", made)}
       {used && link(made ? "used in" : "Used in", used)}
