@@ -1,4 +1,4 @@
-import { DESIGN_KITS, kitTheme, pickDesignKit } from "../../../src/features/conversations/design-kits";
+import { openingPalette, pickDesignKit } from "../../../src/features/conversations/design-kits";
 import { setupQuestionsFor } from "../../../src/features/conversations/setup-questions";
 import type { Person } from "./people";
 
@@ -22,11 +22,12 @@ export const misses = ({ first, words = {} }: Person): string[] => {
     const name = pickDesignKit(first, seed);
     if (!name) { found.add("no kit"); continue; }
     if (words.notKits?.includes(name)) found.add(`kit ${name}`);
-    const { light, fields } = kitTheme(DESIGN_KITS[name], seed);
-    const colours = [light[0], light[4], fields[0]].map(hsl);
+    const palette = openingPalette(name, seed, first);
+    // The ground and the accent: what they see first.
+    const colours = [palette[0], palette[4]].map(hsl);
     const { hue, soft } = words;
     if (hue && !colours.some((colour) => colour.saturation > 0.2 && [0, 360].some((turn) => colour.hue + turn >= hue[0] && colour.hue + turn <= hue[1]))) found.add("not their colour");
-    if (soft && [light[0], light[4], ...fields].map(hsl).some(({ saturation, lightness }) => saturation > 0.8 && lightness > 0.35 && lightness < 0.68)) found.add("not soft");
+    if (soft && colours.some(({ saturation, lightness }) => saturation > 0.8 && lightness > 0.35 && lightness < 0.68)) found.add("not soft");
   }
   for (const { id } of setupQuestionsFor(first)) if (words.notAsked?.includes(id)) found.add(`asks about ${id}`);
   return [...found];
