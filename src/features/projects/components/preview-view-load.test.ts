@@ -413,4 +413,19 @@ describe("errors of a run", () => {
     await wait(1000);
     expect(published.count).toBe(1);
   });
+
+  it("starts no fix by itself while the last files are on their way, and loads the page once they are there", async () => {
+    await show(running);
+    await show(running, edited);
+    await show(idle, edited, { syncedFiles: before });
+    await fails("x is not a function");
+    const halfWritten = frame();
+    await wait(45_000);
+    expect(banner()).toContain("x is not a function");
+    expect(frame()).toBe(halfWritten);
+    await show(idle, edited);
+    await wait(1000);
+    expect(frame()).not.toBe(halfWritten);
+    expect(published.count).toBe(0);
+  });
 });

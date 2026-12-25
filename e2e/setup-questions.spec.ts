@@ -9,7 +9,10 @@ import { userConvexClient } from "./convex-client";
 const DETAILED_PROMPT =
   "Build a habit tracker for small teams with a weekly dashboard, streaks per person and a minimal black and white look";
 
-// #344: a short first prompt, or one that implies services, gets up to 4 chip questions; Skip costs nothing.
+/** What they pick below, and the answer that is picked for them. */
+const DECISIONS = "- How it should feel: Calm and soft\n- Audience: A small team\n- Where it is kept: in the browser of this device; no sign-in and no service";
+
+// #344: a short first prompt, or one that implies services, gets up to 3 chip questions; Skip costs nothing.
 test.describe("setup questions before the first build", () => {
   test.skip(!hasClerkCredentials(), "Needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
 
@@ -69,13 +72,13 @@ test.describe("setup questions before the first build", () => {
       await page.keyboard.press("Space");
       await expect(team).toHaveAttribute("aria-checked", "true");
       await expect(questions.getByRole("radio", { name: "Anyone online" })).toBeInViewport();
-      await questions.getByRole("radio", { name: "Minimal" }).click();
+      await questions.getByRole("radio", { name: "Calm and soft" }).click();
       await questions.getByRole("button", { name: "Build with these answers" }).click();
       await opened(page);
-      expect(prompts[3]).toBe("a habit tracker\n\nDecisions from setup:\n- Audience: A small team\n- Style: Minimal");
+      expect(prompts[3]).toBe(`a habit tracker\n\nDecisions from setup:\n${DECISIONS}`);
       await expect
         .poll(async () => (await user.query(api.projects.getById, { id: projectId })).instructions)
-        .toBe("## Decisions from setup\n- Audience: A small team\n- Style: Minimal");
+        .toBe(`## Decisions from setup\n${DECISIONS}`);
       // The WebContainer preview iframe serves the generated app, not ours.
       expect(errors.filter((error) => !error.includes("webcontainer-api.io"))).toEqual([]);
     } finally {

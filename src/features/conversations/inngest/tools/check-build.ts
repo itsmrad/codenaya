@@ -50,6 +50,7 @@ import { type Framework, detectFramework } from "@/features/sandbox-preview/util
 import {
   missingReferencedFiles,
   linksWithoutRoutes,
+  pagesOutOfReach,
   undeclaredPackages,
   unresolvedImports,
 } from "@/features/sandbox-preview/utils/missing-references";
@@ -105,6 +106,8 @@ export const CREATE_TIMEOUT_MS = 30_000;
 /** The provider reaps the sandbox after this even if the kill below is lost. */
 export const SANDBOX_TIMEOUT_MS = 5 * 60_000;
 const MAX_ERROR_LINES = 40;
+/** Pages out of reach named in one warning. */
+const MAX_OUT_OF_REACH = 6;
 /** Checks of one run that also try steps in the app; each needs a sandbox of its own. */
 const MAX_TRY_OUTS = 3;
 /**
@@ -877,9 +880,13 @@ export const createCheckBuildTool = ({
           const proven = !proving ? "" : outcomes ? proofReport(outcomes, proving.retry)
             : toolResultError({ data: result }) ? "" : "\nThe user's points were not tried, because the app was not seen in a browser.";
           // A failed check has errors to fix first; its next passing one brings the warning.
-          const words = toolResultError({ data: result }) ? null : userWords?.() ?? null;
+          const passed = !toolResultError({ data: result });
+          const words = passed ? userWords?.() ?? null : null;
           const banned = words === null ? [] : bannedStyles(input.files, words);
-          const faults = words === null || designChecked ? [] : designFaults(input.files, words, designKit);
+          const faults = !passed || designChecked ? [] : [
+            ...pagesOutOfReach(input.files, input.paths).slice(0, MAX_OUT_OF_REACH),
+            ...(words === null ? [] : designFaults(input.files, words, designKit)),
+          ];
           const warnings = (banned.length ? bannedStylesWarning(banned) : "") + (faults.length ? designWarning(faults) : "");
           // With secrets that could not be read, no line of the project's files is shown.
           return result + proven + (secrets ? redact(warnings, secrets) : "");

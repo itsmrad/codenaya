@@ -83,7 +83,7 @@ it("asks for no draft until the button is pressed, then puts the focus on its fi
 
 it("builds from the rows as edited, with the answers and the picked style", async () => {
   const outcome = await open();
-  await click("Minimal");
+  await click("Calm and soft");
   await click("Plan pages first");
   await click("Remove Products");
   expect(document.activeElement).toBe(button("Add a page"));

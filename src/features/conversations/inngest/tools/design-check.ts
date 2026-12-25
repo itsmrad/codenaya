@@ -91,5 +91,5 @@ export const designFaults = (allFiles: ProjectFile[], userWords: string, kit: De
 const WARNING = "Design check:";
 /** Appended once per run to a passing checkBuild result. */
 export const designWarning = (faults: string[]) =>
-  `\n${WARNING} the build works, but these are hard to read or use. Fix them, then call checkBuild once more:\n- ${faults.join("\n- ")}`;
+  `\n${WARNING} the build works, but these are hard to read, use or find. Fix them, then call checkBuild once more:\n- ${faults.join("\n- ")}`;
 export const hasDesignWarning = (result: unknown) => typeof result === "string" && result.includes(`\n${WARNING}`);

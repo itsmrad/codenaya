@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { SettingsListItem, SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
+import { SettingsFacts, SettingsListItem, SettingsRow, SettingsStatus } from "@/features/settings/components/settings-section";
 import { convexErrorMessage } from "@/lib/convex-error";
 
 import { AI_PROVIDERS, IMAGES_PER_RUN_OPTIONS } from "../registry";
@@ -144,19 +144,15 @@ export const ProviderKeyCard = ({ providerKey }: ProviderKeyCardProps) => {
         )}
         help={(
           <div className="space-y-1">
-            <p className="flex flex-wrap gap-x-2 gap-y-0.5">
+            <SettingsFacts>
               <span>{providerLabel}</span>
-              <span aria-hidden="true">·</span>
               <span className="font-mono">{maskedPreview}</span>
               {lastTestedAt !== undefined && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    Tested {formatDistanceToNow(lastTestedAt, { addSuffix: true })}
-                  </span>
-                </>
+                <span>
+                  Tested {formatDistanceToNow(lastTestedAt, { addSuffix: true })}
+                </span>
               )}
-            </p>
+            </SettingsFacts>
             {providerKey.baseUrl && (
               <p className="truncate font-mono" title={providerKey.baseUrl}>
                 {providerKey.baseUrl}

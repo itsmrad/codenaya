@@ -43,7 +43,7 @@ test("the map of an app, its list and a run", async ({ app }) => {
   await page.getByRole("tab", { name: "Map" }).click();
   const form = page.getByRole("button", { name: /^OrderForm\.tsx/ });
   await expect(form).toHaveAccessibleName(/Imports 2, used by 1/);
-  await expect(page.getByText(/^Imports only/)).toBeVisible();
+  await expect(page.getByText(/^A line joins a file/)).toBeVisible();
   await app.look("map");
   await form.focus();
   await app.look("map-focus");
@@ -69,6 +69,7 @@ test("the map of an app, its list and a run", async ({ app }) => {
   await form.press("Enter");
   await expect(page.getByRole("tab", { name: "Code", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: /OrderForm\.tsx/ }).first()).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Editor: OrderForm.tsx" })).toBeVisible();
 
   // From a file to the message that changed it.
   await page.getByRole("tab", { name: "Map" }).click();
@@ -196,6 +197,7 @@ test("the files of an element picked in the preview", async ({ app }) => {
   await page.keyboard.press("Escape");
   await line.getByRole("button", { name: "Open OrderForm.tsx in Code" }).click();
   await expect(page.getByRole("tab", { name: "Code", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("textbox", { name: "Editor: OrderForm.tsx" })).toBeVisible();
 
   // Without the element in the message there is nothing to explain.
   if (app.chatIsTab) await page.getByRole("tab", { name: "Chat" }).click();

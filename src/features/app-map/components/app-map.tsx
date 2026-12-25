@@ -295,7 +295,7 @@ export const AppMap = ({
   const note = !sources
     ? "Reading the imports…"
     : sources.lines
-      ? "Imports only: files loaded in another way have no line. The dot is at the imported file."
+      ? "A line joins a file to one it imports, with a dot at the imported file. Files loaded in another way have no line."
       : sources.tooLarge
         ? "This project has too much text to read its imports, so there are no lines."
         : "The imports could not be read, so there are no lines. Open the Map again to retry.";

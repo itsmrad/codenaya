@@ -210,7 +210,7 @@ export const ImportGithubDialog = ({
           }}
         >
           <div className="px-6 pt-6 pb-6">
-            <DialogHeader className="mb-6 text-left">
+            <DialogHeader className="mb-6">
               <DialogTitle className="flex items-center gap-2.5 text-2xl font-semibold tracking-[-0.03em]">
                 <FaGithub className="size-5" />
                 <span>
@@ -337,7 +337,7 @@ export const ImportGithubDialog = ({
             <span className="hidden text-xs text-muted-foreground sm:block">
               Public repos import without GitHub linked
             </span>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
               <Button
                 type="button"
                 variant="outline"

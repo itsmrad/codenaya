@@ -5,7 +5,7 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { expectToolbarFits, expectToolbarFitsAtWidths } from "./composer-fit";
 import { userConvexClient } from "./convex-client";
 
-const SMOKE_PROMPT = "e2e dashboard smoke: reply OK and change nothing.";
+const SMOKE_PROMPT = "e2e dashboard smoke, simple look: reply OK and change nothing.";
 
 test.describe("dashboard prompt composer", () => {
   test.skip(!hasClerkCredentials(), "needs CLERK_SECRET_KEY and NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");

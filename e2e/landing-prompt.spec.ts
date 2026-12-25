@@ -7,7 +7,7 @@ import { hasClerkCredentials, signIn } from "./clerk-auth";
 import { collectConsoleErrors } from "./console-errors";
 import { userConvexClient } from "./convex-client";
 
-const SMOKE_PROMPT = "e2e landing smoke: reply OK and change nothing.";
+const SMOKE_PROMPT = "e2e landing smoke, simple look: reply OK and change nothing.";
 
 const pendingPrompt = (page: Page) =>
   page.evaluate((key) => {
