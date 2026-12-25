@@ -21,6 +21,7 @@ import { monoLabel } from "@/components/grid";
 import { highlight } from "@/components/highlight";
 import { Check, Pencil } from "@/components/icons";
 import { api } from "@/lib/api";
+import { leaveQuestion, saveOutcome } from "@/lib/save-outcome";
 import { font, useColors } from "@/lib/theme";
 
 /** IBM Plex Mono's advance at the code's 12.5px, to size the gutter by digits. */
@@ -86,32 +87,22 @@ export default function FileView() {
     }
   };
 
-  // Offline, a Convex mutation stays queued instead of failing, so `save` alone
-  // can wait forever. Undefined means it is still on its way.
-  const saveWithinLimit = () =>
-    Promise.race([save(), new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), SAVE_WAIT_MS))]);
+  /** Saves, and again while something was typed during a save; false when one is refused. */
+  const saveAll = async () => {
+    do {
+      if (!(await save())) return false;
+    } while (pending.current !== undefined);
+    return true;
+  };
 
   usePreventRemove(!allowLeave && saveState !== "saved", async ({ repeat }) => {
     if (leaving.current) return;
     leaving.current = true;
     try {
-      const saved = await saveWithinLimit();
-      if (saved !== true || pending.current !== undefined) {
-        const failed = saved === false;
-        const name = file?.name ?? "file";
-        const leave = await confirm({
-          title: failed ? `Couldn't save ${name}` : `Still saving ${name}`,
-          message: failed
-            ? "Leave without saving? Your latest edits will be lost."
-            : "Your edits aren't saved yet. If you leave, they are sent once you're online, as long as the app stays open.",
-          cancelLabel: "Stay",
-          confirmLabel: "Leave",
-          destructive: failed,
-        });
-        if (!leave) return;
-        // Queues anything typed since, behind the save still on its way.
-        if (!failed) void save();
-      }
+      const outcome = await saveOutcome(saveAll(), SAVE_WAIT_MS);
+      const question = leaveQuestion(outcome, file?.name ?? "file");
+      // While it waits, `saveAll` goes on by itself, so text typed since is sent too.
+      if (question && !(await confirm({ ...question, cancelLabel: "Stay", confirmLabel: "Leave" }))) return;
       clearTimeout(timer.current);
       setAllowLeave(true);
       repeat();
@@ -147,9 +138,10 @@ export default function FileView() {
 
   const toggle = async () => {
     if (editing) {
-      const saved = await saveWithinLimit();
-      if (saved === undefined) toast.error("Still saving", "Check your connection. Your edits are still here.");
-      if (!saved || pending.current !== undefined) return;
+      const outcome = await saveOutcome(saveAll(), SAVE_WAIT_MS);
+      if (outcome === "waiting") toast.error("Still saving", "Check your connection. Your edits are still here.");
+      // Refused: the status line says so, and the text stays.
+      if (outcome !== "saved") return;
       setDraft(undefined);
     } else {
       setDraft(file.content ?? "");
