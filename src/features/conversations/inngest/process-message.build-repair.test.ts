@@ -402,6 +402,28 @@ describe("processMessage repair after the run", () => {
     expect(mocks.killSandbox).toHaveBeenCalled();
   });
 
+  it("holds repairs only when switched on, and names in the reply what was left out", async () => {
+    mocks.verifyAndFix.mockImplementation(scriptedRepair({
+      ok: false, status: "failed", filesChanged: [], attempts: 3, held: { paths: ["main.ts", "b.ts"] },
+      errors: [{ file: "main.ts", message: "error TS2307: Cannot find module './absent'", kind: "type" }],
+    }));
+    const content = async () => {
+      await drive({ modelId: "x-ai/grok-4.7" }, FAILED_RUN);
+      return String(mutationArgs("system:updateMessageContent").at(-1)!.content);
+    };
+    vi.stubEnv("HOLD_REPAIRS", "true");
+    const reply = await content();
+    expect(mocks.verifyAndFix.mock.lastCall![0]).toMatchObject({ hold: true });
+    expect(reply).toContain("**Fixes left out:** I also tried changes to `main.ts`, `b.ts`. They did not pass the check");
+    expect(reply).toContain("The last error was `main.ts: error TS2307");
+    // Read from the end of the reply elsewhere.
+    expect(reply.endsWith(BUILD_FAILED_NOTE)).toBe(true);
+
+    vi.stubEnv("HOLD_REPAIRS", "");
+    await content();
+    expect(mocks.verifyAndFix.mock.lastCall![0]).not.toHaveProperty("hold");
+  });
+
   it("does not repair when the first check cannot finish, and keeps the unverified note", async () => {
     const actual = await vi.importActual<typeof import("../server/sandbox-repair")>("../server/sandbox-repair");
     mocks.verifyAndFix.mockImplementation(actual.verifyAndFix);

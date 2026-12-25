@@ -160,8 +160,36 @@ export const repairSteps = (event: RepairEvent, now = Date.now()): AgentStep[] =
     : [];
 };
 
-/** Whether the run's build ends verified, and the note its reply gets, after a repair. */
-export const repairOutcome = (repair: RepairResult, noteBefore: string | undefined) => {
+/** Only "true" keeps a repair out of the user's project until its check passed (#350). */
+const holdsRepairs = () => process.env.HOLD_REPAIRS === "true";
+
+const MAX_NAMED_FILES = 5;
+
+/** Names the changes that were tried and left out: the reply must not hide them. */
+const leftOutNote = ({ held, status, errors }: RepairResult) => {
+  if (!held) return undefined;
+  const code = (text: string) => `\`${text.replaceAll("`", "'")}\``;
+  const more = held.paths.length - MAX_NAMED_FILES;
+  const files = held.paths.slice(0, MAX_NAMED_FILES).map(code).join(", ") + (more > 0 ? ` and ${more} more` : "");
+  const why = held.changedMeanwhile
+    ? `They passed the check in a copy of your project, but ${code(held.changedMeanwhile)} was changed meanwhile, so your files stay as they are.`
+    : status === "failed"
+      ? "They did not pass the check in a copy of your project, so your files stay as they were."
+      : "They could not be checked to the end in a copy of your project, so your files stay as they were.";
+  const [error] = errors;
+  const last = status === "failed" && error
+    ? ` The last error was ${code(clampStepText(`${error.file ? `${error.file}: ` : ""}${error.message}`.replace(/\s+/g, " ")).slice(0, 300))}.`
+    : "";
+  return `**Fixes left out:** I also tried changes to ${files}. ${why}${last}`;
+};
+
+/** Whether the run's build ends verified, and the notes its reply gets, after a repair. `note` stays the reply's end. */
+export const repairOutcome = (repair: RepairResult, noteBefore: string | undefined) => ({
+  leftOut: leftOutNote(repair),
+  ...buildOutcome(repair, noteBefore),
+});
+
+const buildOutcome = (repair: RepairResult, noteBefore: string | undefined) => {
   if (repair.ok) return { verified: true, note: BUILD_REPAIRED_NOTE };
   if (repair.status === "failed") return { verified: false, note: BUILD_FAILED_NOTE };
   // Not checked again: the run's own note holds unless the repair changed files.
@@ -224,6 +252,7 @@ export const repairBuild = async ({
     sandbox,
     // `provision` writes project files only, never variables or secret files: no value to print.
     secrets: [],
+    ...(holdsRepairs() && { hold: true }),
     ...(fallbackModel
       ? { fallback: { model: fallbackModel, after: MAX_SERVER_REPAIRS }, maxAttempts: MAX_SERVER_REPAIRS + 1 }
       : { maxAttempts: MAX_SERVER_REPAIRS }),
