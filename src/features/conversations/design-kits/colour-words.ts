@@ -31,10 +31,12 @@ const MAYBE: [names: string, hex: string][] = [
 
 const list = (names: [string, string][]) => names.map(([name]) => name).join("|");
 const WORD = new RegExp(`\\b(?:(${list(COLOURS)})|(${list(MAYBE)}))\\b`, "gi");
-const hexFor = (names: [string, string][], word: string) => names.find(([name]) => new RegExp(`^(?:${name})$`, "i").test(word))![1];
+const ANY_WORD = new RegExp(WORD.source, "i");
+const EXACT = [...COLOURS, ...MAYBE].map(([name, hex]) => [new RegExp(`^(?:${name})$`, "i"), hex] as const);
+const hexFor = (word: string) => EXACT.find(([name]) => name.test(word))![1];
 
 /** Things named with a colour word: green tea, Black Friday, a red panda, people. */
-const NOT_A_COLOUR = /^['’]?s?[- ]?(?:teas?|friday|boards?|lists?|cross|energy|hous(?:e|es|ing)|collar|belts?|jack|market|noise|juice|cards?|flags?|papers?|wines?|meat|beans?|bread|rice|peppers?|onions?|cabbage|pandas?|cats?|dogs?|cars?|bikes?|women|woman|men|man|girls?|boys?|people|folks|owned|hair(?:ed)?|skin|history|community|culture|music|oil|soap|fields?|farms?|candles?|plants?|flowers?|bush|sox|sea|forest)\b/i;
+const NOT_A_COLOUR = /^['’]?s?[- ]?(?:teas?|friday|boards?|lists?|cross|energy|hous(?:e|es|ing)|collar|belts?|jack|market|noise|juice|cards?|flags?|papers?|wines?|meat|beans?|bread|rice|peppers?|onions?|cabbage|pandas?|cats?|dogs?|cars?|bikes?|women|woman|men|man|girls?|boys?|people|folks|owned|hair(?:ed)?|eye[sd]?|cabs?|taxis?|moon|skin|history|community|culture|music|oil|soap|fields?|farms?|candles?|plants?|flowers?|bush|sox|sea|forest)\b/i;
 const CUE_BEFORE = /\b(?:soft|light|pale|pastel|dusty|muted|warm|dark|deep|bright|shades? of|colou?rs?(?: (?:is|are|like|in))?:?|(?<!\b(?:invest|trad|deal|pay)\w*\s)in|halk[aie]|gehra)[\s-]+$/i;
 const CUE_AFTER = /^[\s-]*(?:(?:ish|y)?\s*(?:colou?r|shade|tone|theme|background|palette|accents?|rang|rong)|and white|and black)/i;
 const JOIN = /^\s*(?:,|&|\+|\/|-|and|aur|ar|or|with)?\s*$/i;
@@ -54,16 +56,33 @@ const HURTS = /\b(?:hurts?|strain\w*|tires?|burns?) (?:the |my |her |his |their 
 export const NEGATION = /\b(?:no|not|never|don'?t|do not|without|avoid|ban|remove|replace|stop|drop|instead of|rid of|hate|less)\b/i;
 const CHANGES_MIND = /\b(?:and|so|then|please|i|just|use|make)\b.*\b(?:want|like|love|prefer|use|make|give|in|it)\b/i;
 const REFUSED_AFTER = /^\s*(?:colou?r|rang|rong)?\s*(?:(?:is|are) (?:not|too|ugly|horrible)|hurts?|(?:bilkul )?nah(?:i|in|ee?n?)|mat|noy|chai ?na)\b/i;
+/** The dog's or somebody's own colour: "he is black and brown". */
+const OF_A_BODY = /\b(?:he|she|it|dog|cat|puppy|kitten|horse|rabbit|bird|hair|fur|skin|eyes?)(?:'s| is| are| was)(?: (?:all|mostly|very))?(?: [\w-]+(?:,| and))*\s*$/i;
+
+/** How far from a colour its "not", "soft" or "is" may stand; also keeps the reading of a long text linear. */
+const REACH = 160;
+const LIST_GOES_ON = /^\s*(?:[\w-]+(?: [\w-]+)?\s+)?n?or\b/i;
+const LIST_ITEM = /^\s*[\w-]+(?: [\w-]+)?\s*$/;
 /** A comma ends a "no", unless a list with "or" goes on: "no pink, purple or red". */
-const CLAUSE = /[.!?;\n]|\bbut\b|,(?!(?:\s*[\w-]+(?: [\w-]+)?,)*\s*[\w-]+(?: [\w-]+)?,?\s+n?or\b)/i;
+const byComma = (text: string) => {
+  const parts = text.split(",");
+  const joins = parts.map(() => false);
+  for (let at = parts.length - 1; at > 0; at--) joins[at] = LIST_GOES_ON.test(parts[at]) || (joins[at + 1] === true && LIST_ITEM.test(parts[at]));
+  const clauses: string[][] = [];
+  parts.forEach((part, at) => { if (joins[at]) clauses.at(-1)!.push(part); else clauses.push([part]); });
+  return clauses.map((clause) => clause.join(","));
+};
+/** `contrast`: it stands right after "but". */
+const clausesOf = (words: string) => words.split(/[.!?;\n]/).flatMap((sentence) =>
+  sentence.split(/\bbut\b/i).flatMap((half, index) => byComma(half).map((text, at) => ({ text, contrast: index > 0 && at === 0 }))));
 
 const refused = (lead: string) => {
   const at = [...lead.matchAll(new RegExp(NEGATION.source, "gi"))].at(-1);
   return at !== undefined && !CHANGES_MIND.test(lead.slice(at.index + at[0].length));
 };
-const wishes = (words: string, pattern: RegExp) => words.split(CLAUSE).some((clause) => {
-  const at = clause.search(pattern);
-  return at >= 0 && !refused(clause.slice(0, at));
+const wishes = (words: string, pattern: RegExp) => pattern.test(words) && clausesOf(words).some(({ text }) => {
+  const at = text.search(pattern);
+  return at >= 0 && !refused(text.slice(Math.max(0, at - REACH), at));
 });
 
 /** They want it quiet for the eyes, whether or not they name a colour. */
@@ -77,19 +96,31 @@ const toward = (hex: string, end: 0 | 255, share: number) =>
 const isPastel = (hex: string) => Math.min(...[1, 3, 5].map((at) => part(hex, at))) >= 0x8c;
 
 type Named = { hex: string; soft: boolean; strong: boolean };
-const namedColours = (words: string): Named[] => words.replace(NOT_LOUD, " ").split(CLAUSE).flatMap((clause) => {
-  const all = [...clause.matchAll(WORD)].map((match) => ({ word: match[0], sure: match[1] !== undefined, start: match.index, end: match.index + match[0].length }))
-    .filter(({ end }) => !NOT_A_COLOUR.test(clause.slice(end)));
-  const joined = (index: number, other: number) => Boolean(all[other]?.sure) && JOIN.test(clause.slice(all[Math.min(index, other)].end, all[Math.max(index, other)].start));
-  return all.flatMap(({ word, sure, start, end }, index) => {
-    const [lead, rest] = [clause.slice(0, start), clause.slice(end)];
-    if (!sure && !CUE_BEFORE.test(lead) && !CUE_AFTER.test(rest) && !joined(index, index - 1) && !joined(index, index + 1)) return [];
-    if (refused(lead) || REFUSED_AFTER.test(rest)) return [];
-    const base = hexFor(sure ? COLOURS : MAYBE, word);
-    const [light, deep] = [SOFT_BEFORE.test(lead), DEEP_BEFORE.test(lead)];
-    return [{ hex: light && !isPastel(base) ? toward(base, 255, 0.45) : deep ? toward(base, 0, 0.45) : base, soft: light, strong: STRONG_BEFORE.test(lead) }];
+const namedColours = (words: string): Named[] => {
+  if (!ANY_WORD.test(words)) return [];
+  // "Not pink but peach": the turned down colour says that peach is one too.
+  let turnedDown = false;
+  return clausesOf(words.replace(NOT_LOUD, " ")).flatMap(({ text, contrast }) => {
+    const instead = contrast && turnedDown;
+    turnedDown = false;
+    if (!ANY_WORD.test(text)) return [];
+    const all = [...text.matchAll(WORD)].map((match) => ({ word: match[0], sure: match[1] !== undefined, start: match.index, end: match.index + match[0].length }))
+      .filter(({ end }) => !NOT_A_COLOUR.test(text.slice(end, end + REACH)));
+    const joined = (one: number, next: number) => all[one] !== undefined && all[next] !== undefined && (all[one].sure || all[next].sure) && JOIN.test(text.slice(all[one].end, Math.min(all[next].start, all[one].end + REACH)));
+    return all.flatMap(({ word, sure, start, end }, index) => {
+      const [lead, rest] = [text.slice(Math.max(0, start - REACH), start), text.slice(end, end + REACH)];
+      if (!sure && !CUE_BEFORE.test(lead) && !CUE_AFTER.test(rest) && !joined(index - 1, index) && !joined(index, index + 1) && !(instead && /^\s*(?:(?:in|a|more|rather) )?$/i.test(lead))) return [];
+      if (OF_A_BODY.test(lead)) return [];
+      if (refused(lead) || REFUSED_AFTER.test(rest)) { turnedDown = true; return []; }
+      const base = hexFor(word);
+      const [light, deep] = [SOFT_BEFORE.test(lead), DEEP_BEFORE.test(lead)];
+      return [{ hex: light && !isPastel(base) ? toward(base, 255, 0.45) : deep ? toward(base, 0, 0.45) : base, soft: light, strong: STRONG_BEFORE.test(lead) }];
+    });
   });
-});
+};
+
+/** Every colour these words ask for, as #RRGGBB. */
+export const everyColour = (words: string) => [...new Set(namedColours(words).map(({ hex }) => hex))];
 
 /** Cream or beige: beside another colour it is the paper, not the wish for a pastel. */
 const isPaper = (hex: string) => isPastel(hex) && Math.abs(part(hex, 1) - part(hex, 5)) < 0x24;
@@ -97,7 +128,8 @@ const isWhite = (hex: string) => part(hex, 1) > 0xf5 && part(hex, 5) > 0xf5;
 
 /** The colours these words ask for, in the order they come; null when they name none. A colour they turn down does not count. */
 export const coloursInWords = (words: string): Colours | null => {
-  const named = namedColours(words).filter(({ hex }, index, all) => all.findIndex((other) => other.hex === hex) === index);
+  const seen = new Set<string>();
+  const named = namedColours(words).filter(({ hex }) => !seen.has(hex) && seen.add(hex));
   // Every page has white or a pale ground: "white and pink" is pink on white.
   const [main, second] = named.some(({ hex }) => !isWhite(hex)) ? named.filter(({ hex }) => !isWhite(hex)) : named;
   if (!main) return null;

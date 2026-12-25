@@ -4,7 +4,7 @@ import { contrastRatio as contrast } from "@/features/projects/theme";
 
 import { bannedStyles, isPurple } from "../inngest/tools/banned-styles";
 import { coloursInWords, wantsSoft } from "./colour-words";
-import { DESIGN_KITS, designKitNote, designKitSection, kitTokens, openingPalette, type DesignKitName } from "./index";
+import { DESIGN_KITS, designKitNote, designKitSection, kitTheme, kitTokens, openingPalette, type DesignKitName } from "./index";
 import { FIELD_TEXT, paletteFrom, toOklch } from "./palette";
 
 const hsl = (hue: number, saturation: number, lightness: number) => {
@@ -85,6 +85,7 @@ describe("coloursInWords", () => {
     ["no pink, sky blue please", "#8CCBEE", "soft"], ["I don't like red, make it teal", "#14746F", "normal"], ["no pink, purple or red, but green", "#4FA35A", "normal"],
     ["I don't know phones well and I want a pink one", "#F484AD", "normal"], ["laal nahi, neela", "#2F74D0", "normal"], ["pink and white journal", "#F484AD", "normal"], ["white and pink journal", "#F484AD", "normal"],
     ["black and gold barber site", "#141414", "normal", "#D4A62A"], ["all white, very clean", "#FFFFFF", "normal"], ["cream and maroon menu", "#FBF1DC", "normal", "#7B1F2E"], ["in mint, for my flat", "#A9E2C6", "soft"], ["dark blue notes", "#1F3A63", "normal"],
+    ["not pink but peach", "#FBC5A5", "soft"], ["my dog is brown, the app in teal", "#14746F", "normal"], ["it hurts my eyes, make it sky blue", "#8CCBEE", "soft"],
     ["light green recipe app", "#9ECCA4", "soft"], ["a green tea shop in brown", "#7C5236", "normal"],
   ] as [string, string, string, string?][])("%s", (words, main, strength, second) => {
     expect(coloursInWords(words)).toEqual({ main, strength, ...(second ? { second } : {}) });
@@ -92,8 +93,17 @@ describe("coloursInWords", () => {
 
   it.each([
     "habit tracker", "ice cream shop", "a rose garden club", "gold price tracker", "invest in gold", "green tea shop", "Black Friday deals", "hair salon for Black women", "red panda facts", "whiteboard for my team",
-    "orders for Mr Lal", "Neel's bakery", "kala academy", "no pink", "I hate purple", "without any blue", "golapi noy", "soft skills course",
+    "orders for Mr Lal", "Neel's bakery", "kala academy", "no pink", "I hate purple", "without any blue", "golapi noy", "a site for my dog, he is black and brown", "she has blue eyes", "I run a yellow cab company", "no pink. Gold price tracker", "soft skills course",
   ])("names no colour in %j", (words) => expect(coloursInWords(words)).toBeNull());
+
+  it("reads a long pasted text at once", () => {
+    for (const text of ["a,".repeat(25_000), "name,red,two words,12,blue-ish,".repeat(1_600), "soft pink and ".repeat(3_600), "no pink, ".repeat(5_600), "he is black and ".repeat(3_200), "not pink but ".repeat(3_900), " ".repeat(50_000)]) {
+      const start = performance.now();
+      coloursInWords(text);
+      wantsSoft(text);
+      expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(500);
+    }
+  });
 
   it("hears that something should be quiet for the eyes", () => {
     for (const words of ["not too dark", "nothing flashy", "it hurts my eyes", "easy on the eyes", "pastel colours", "soft and calm", "nothing loud or flashy"]) expect(wantsSoft(words), words).toBe(true);
@@ -105,13 +115,14 @@ describe("coloursInWords", () => {
     for (const word of ["purple", "lavender", "lavendar", "lilac", "violet", "mauve", "wisteria", "periwinkle", "indigo", "aubergine", "orchid", "plum", "jamuni", "baingani", "beguni", "fuchsia"]) expect(named(`my diary in ${word}`), word).toEqual([]);
     expect(named("not too dark, lavender")).toEqual([]);
     expect(named("no purple, baby pink")).toHaveLength(1);
+    expect(named("pink and green.\nLater: not too dark, make it lavender")).toEqual([]);
   });
 });
 
 describe("a kit in the user's colours", () => {
   const NAMES = Object.keys(DESIGN_KITS) as DesignKitName[];
   /** Tokens, class names and code apart: what the text tells the agent. */
-  const prose = (section: string) => section.replace(/^.*?design direction of this new app is decided: [^:]*:/s, "").split("Theme file, over")[0].split("Do not name another")[0] + section.split(/Fonts: .*\n/)[1].split("```tsx")[0].replace("Light and dark:", "");
+  const prose = (section: string) => section.replace(/^[\s\S]*?design direction of this new app is decided: [^:]*:/, "").split("Theme file, over")[0].split("Do not name another")[0] + section.split(/Fonts: .*\n/)[1].split("```tsx")[0].replace("Light and dark:", "");
 
   // The edge under a button and the layer that makes words readable on a photo stay dark.
   const KEPT = /darker lower edge|plain dark layer|font-black/g;
@@ -136,6 +147,15 @@ describe("a kit in the user's colours", () => {
     const given = { main: "#7B1F2E", strength: "normal", second: "#D4A62A" } as const;
     expect(designKitSection("invitation", "a", "in baby pink", given)).toContain("--primary: #7B1F2E; ");
     expect(designKitSection("invitation", "a", "in baby pink", given)).toContain("--field-1: #D4A62A;");
+  });
+
+  it("leaves the kit's own colours when somebody read the request and found no wish", () => {
+    const words = "I run a red wagon museum in green valley";
+    const own = kitTheme(DESIGN_KITS["small-drawings"], "a").light;
+    expect(designKitSection("small-drawings", "a", words, null)).toContain(`--background: ${own[0]};`);
+    expect(designKitNote("small-drawings", "a", words, null)).toContain(own[4]);
+    expect(openingPalette("small-drawings", "a", words, null)).toEqual(own);
+    expect(designKitSection("small-drawings", "a", words)).not.toContain(`--background: ${own[0]};`);
   });
 
   it("opens in the mode the words ask for", () => {

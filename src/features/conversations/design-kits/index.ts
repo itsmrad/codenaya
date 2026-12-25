@@ -118,8 +118,8 @@ export const pickDesignKit = (words: string, seed: string): DesignKitName | null
 export const kitTheme = ({ themes }: DesignKit, seed: string) => themes[hash(`${seed}:colours`) % themes.length];
 
 /** The theme in the colours the user named, else one of the kit's own. */
-const themeFor = (kit: DesignKit, seed: string, request: string, colours: Colours | null): { theme: KitTheme; named: boolean } => {
-  const wish = colours ?? coloursInWords(request);
+const themeFor = (kit: DesignKit, seed: string, request: string, colours: Colours | null | undefined): { theme: KitTheme; named: boolean } => {
+  const wish = colours === undefined ? coloursInWords(request) : colours;
   if (!wish) return { theme: kitTheme(kit, seed), named: false };
   const theme = paletteFrom(wish.main, wish.strength, wish.second);
   const count = kit.themes[0].fields.length;
@@ -189,22 +189,22 @@ const fontLine = (use: string, [name, weights]: [string, number[]]) =>
 const opening = (kit: DesignKit, theme: KitTheme, request: string) => (firstMode(theme, request) === "dark" && theme.dark) || theme.light;
 
 /** The palette a new app opens in, for a picture of it beside the run. */
-export const openingPalette = (name: DesignKitName, seed: string, request: string) => {
+export const openingPalette = (name: DesignKitName, seed: string, request: string, colours?: Colours | null) => {
   const kit: DesignKit = DESIGN_KITS[name];
-  const { theme } = themeFor(kit, seed, request, null);
+  const { theme } = themeFor(kit, seed, request, colours);
   const first = firstMode(theme, request) ?? (kit.modes === "dark first" ? "dark" : "light");
   return (first === "dark" && theme.dark) || theme.light;
 };
 
 /** Why the tokens stay: without it a model puts the kit's or the style guide's colours back. */
 const COLOURS_ASKED = ({ soft }: KitTheme) => `
-The tokens below already hold the colours the user asked for, checked for contrast: use them exactly, also where the style guide would avoid such a colour or a ban below names it. No other hue leads.${soft ? " They want it soft: large areas take the pale tokens, primary is a gentle tone and never text, nothing is deep, near-black or glaring." : ""}`;
+The tokens below already hold the colours of the user's first message, checked for contrast: use them exactly, also where the style guide would avoid such a colour or a ban below names it. A later message that asks for other colours replaces them.${soft ? " They want it soft: large areas take the pale tokens, primary is a gentle tone and never text, nothing is deep, near-black or glaring." : ""}`;
 
 /**
  * Goes with the request: a small model follows what it read last, and the kit stands far above.
  * `request` and `colours` as in `designKitSection`.
  */
-export const designKitNote = (name: DesignKitName | null, seed: string, request = "", colours: Colours | null = null) => {
+export const designKitNote = (name: DesignKitName | null, seed: string, request = "", colours?: Colours | null) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const { theme, named } = themeFor(kit, seed, request, colours);
@@ -218,9 +218,10 @@ const HOW_TO_DRAW = ` Every DRAW HERE comment is a place you fill with this app'
 
 /**
  * The prompt section with one kit, "" for none. `request` picks the kit's drawing: pass the project's first one, so that
- * later messages keep it. `colours` are the ones the user means; without them they are read from the request's words.
+ * later messages keep it. `colours` are the ones the user means, null when somebody read the request and found none;
+ * left out, they are read from the request's words.
  */
-export const designKitSection = (name: DesignKitName | null, seed: string, request = "", colours: Colours | null = null) => {
+export const designKitSection = (name: DesignKitName | null, seed: string, request = "", colours?: Colours | null) => {
   if (!name) return "";
   const kit: DesignKit = DESIGN_KITS[name];
   const { fonts } = kit;

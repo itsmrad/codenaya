@@ -1,6 +1,6 @@
 import type { ProjectFile } from "@/features/sandbox-preview/server/project-sandbox";
 
-import { coloursInWords, NEGATION } from "../../design-kits/colour-words";
+import { everyColour, NEGATION } from "../../design-kits/colour-words";
 import { STYLE_BAN } from "../../design-style";
 
 /**
@@ -56,9 +56,8 @@ export const asks = (words: string, name: RegExp) =>
  * user wrote for this app; what it asks for is allowed.
  */
 export const bannedStyles = (files: ProjectFile[], userWords: string): string[] => {
-  const named = coloursInWords(userWords);
   const purple = !asks(userWords, /\b(?:purple|violet|indigo|lilac|lavend[ae]r|plum|magenta|fuchsia|mauve|wisteria|orchid|periwinkle|aubergine|eggplant|amethyst|baingani|jamuni|beguni)/i) &&
-    ![named?.main, named?.second].some((hex) => hex && isPurple(hex));
+    !everyColour(userWords).some(isPurple);
   const gradient = !asks(userWords, /\bgradient/i);
   const blob = !asks(userWords, /\b(?:glow|blob|blur)/i);
   const found: string[] = [];
