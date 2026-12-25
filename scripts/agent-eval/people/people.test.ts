@@ -5,7 +5,7 @@ import { PEOPLE } from "./people";
 import { misses } from "./words";
 
 /** What the words alone get wrong today. Lower it when it falls; it must not rise. */
-const KNOWN_MISSES = 12;
+const KNOWN_MISSES = 4;
 
 it("keeps every person usable by the bench", () => {
   expect(new Set(PEOPLE.map(({ id }) => id)).size).toBe(PEOPLE.length);
