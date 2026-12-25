@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { Doc } from "../../../../convex/_generated/dataModel";
@@ -8,7 +9,10 @@ import { FirstRunChecklist } from "./first-run-checklist";
 
 const clerk = vi.hoisted(() => ({ externalAccounts: [] as unknown[] }));
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "user_1", externalAccounts: clerk.externalAccounts } }) }));
-vi.mock("convex/react", () => ({ useQuery: () => [] }));
+const hosting = vi.hoisted(() => ({ live: false }));
+vi.mock("convex/react", () => ({
+  useQuery: (query: FunctionReference<"query">) => (getFunctionName(query) === "hosting:hasLiveSite" ? hosting.live : []),
+}));
 
 let root: Root;
 let host: HTMLElement;
@@ -23,6 +27,7 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   onCreate.mockClear();
   clerk.externalAccounts = [];
+  hosting.live = false;
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -53,6 +58,12 @@ it("links the steps to the first app, without the explanations", async () => {
   expect(step("Create your first app").dataset.done).toBe("true");
   expect(step("Open the preview").querySelector("a")!.getAttribute("href")).toBe("/projects/p1?view=preview");
   expect(host.querySelector("li p")).toBeNull();
+});
+
+it("counts an app at the user's own address as published", async () => {
+  expect((await render([{ _id: "p1" }]))("Publish or export").dataset.done).toBe("false");
+  hosting.live = true;
+  expect((await render([{ _id: "p1", name: "again" }]))("Publish or export").dataset.done).toBe("true");
 });
 
 it("keeps GitHub open after a failed attempt, and says what to do", async () => {
