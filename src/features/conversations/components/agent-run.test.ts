@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type AgentStep, BUILD_VERIFIED, FIRST_STEP_HINT_MS, SLOW_RUN_MS, turnHeartbeat } from "../agent-steps";
 import { AgentRun, AgentRunLog } from "./agent-run";
+import { ProofPointList } from "./proof-point-list";
 import { RunTodoList } from "./run-todo-list";
 
 // The run diff loads from Convex; the header under test doesn't need it.
@@ -275,5 +276,24 @@ describe("the task checklist (#257)", () => {
     const html = header(steps, { status: "cancelled", todos });
     expect(html).not.toContain("Step 2 of 3");
     expect(renderToStaticMarkup(createElement(RunTodoList, { todos, live: false }))).toMatch(/Not finished: <\/span>(<!-- -->)?Add the form/);
+  });
+});
+
+describe("what a run has to prove (#348)", () => {
+  const proofPoints = [
+    { text: "The form asks for a name", status: "verified" as const },
+    { text: "Sending it shows a thank you", status: "unchecked" as const },
+  ];
+
+  it("stands in the checklist's place, so there is one list", () => {
+    const html = header([], { status: "processing", todos: [{ title: "Add the form", status: "pending" as const }], proofPoints });
+    expect(html).toContain('aria-label="What this run should prove"');
+    expect(html).not.toContain('aria-label="Tasks"');
+    expect(html).toContain("Verified");
+    expect(html).not.toContain("Not checked");
+  });
+
+  it("says after the run what was not checked", () => {
+    expect(renderToStaticMarkup(createElement(ProofPointList, { points: proofPoints, live: false }))).toContain("Not checked");
   });
 });

@@ -37,8 +37,10 @@ import { useReconnecting } from "../hooks/use-reconnecting";
 import { type RunRow, type StepLine, basename, changedCount, changedFiles, commandCount, currentLabel, failedStep, lineLabel, quietRows, rows } from "../run-rows";
 import { RunCost } from "./run-cost";
 import { totalDelta } from "./run-delta";
+import { ProofPointList } from "./proof-point-list";
 import { RunTodoList } from "./run-todo-list";
 import { type Todo, liveTodoProgress } from "../run-todos";
+import type { ProofPoint } from "../proof-points";
 import { watchWideBlocks } from "../wide-blocks";
 
 export { liveStepLabel } from "../run-rows";
@@ -466,6 +468,8 @@ interface AgentRunProps {
   steps: AgentStep[];
   /** The run's task checklist, when it made one (#257). */
   todos?: Todo[];
+  /** What it has to prove, shown in place of the checklist (#348). */
+  proofPoints?: ProofPoint[];
   /** Oldest first. In their places while the run is open, under its summary when it is folded. */
   added?: AddedMessage[];
   status: "processing" | "completed" | "cancelled";
@@ -526,6 +530,7 @@ const LiveLabel = ({
 export const AgentRun = ({
   steps: recordedSteps,
   todos = [],
+  proofPoints = [],
   added = [],
   status,
   startedAt,
@@ -566,7 +571,7 @@ export const AgentRun = ({
   // The header shows the current step.
   const current = all.find((row) => row.kind === "current");
   const list = all.filter((row) => row !== current);
-  const expandable = list.length > 0 || todos.length > 0;
+  const expandable = list.length > 0 || todos.length > 0 || proofPoints.length > 0;
   // Rows that arrived since the last update form a batch that fades up with a
   // stagger. Rows already there on mount (history) are never animated.
   const [batch, setBatch] = useState({ count: list.length, start: list.length });
@@ -735,7 +740,9 @@ export const AgentRun = ({
               {messageId && <> <RunCost messageId={messageId} /></>}
             </p>
           )}
-          {todos.length > 0 && <RunTodoList todos={todos} live={live} />}
+          {proofPoints.length > 0
+            ? <ProofPointList points={proofPoints} live={live} />
+            : todos.length > 0 && <RunTodoList todos={todos} live={live} />}
           <div>
             {list.map((row, index) => (
               <RunRowView

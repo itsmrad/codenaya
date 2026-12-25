@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { MAX_BOT_CHECKPOINTS_PER_PROJECT, MAX_CHECKPOINT_FILES, MAX_CHECKPOINTS_PER_PROJECT, MAX_DIFF_CHARS, MAX_DIFF_FILES, lineDelta } from "./checkpoints";
+import { contextText, documentContext } from "../src/features/conversations/attached-documents";
 import { withContents } from "./fileContents";
 import { CASCADE_BATCH_SIZE, deleteProjectBatch } from "./projectCascade";
 import schema from "./schema";
@@ -102,6 +103,14 @@ describe("checkpoints", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.useRealTimers();
+  });
+
+  test("a run is named after the user's words, not the file attached before them", async () => {
+    const { t } = setup();
+    const { projectId, conversationId } = await seedProject(t);
+    const messageId = await addRun(t, projectId, conversationId);
+    await snapshot(t, projectId, messageId, `${contextText(documentContext("spec.md", "# Spec"))}\n\nAdd a price list`);
+    expect(await t.run((ctx) => ctx.db.query("checkpoints").first())).toMatchObject({ label: "Add a price list" });
   });
 
   test("a 6 MiB project can be restored, and the restore undone, within a transaction's limits", async () => {
