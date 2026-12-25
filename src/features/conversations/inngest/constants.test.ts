@@ -14,15 +14,22 @@ import { KNOWN_GOOD_VERSIONS } from "./known-good-versions";
 describe("coding agent summary format (#256)", () => {
   const format = CODING_AGENT_SYSTEM_PROMPT.slice(CODING_AGENT_SYSTEM_PROMPT.indexOf("<response_format>"));
 
-  it("replies like a senior dev: built, placeholders, next steps, not a tree or setup steps", () => {
+  it("replies in the user's own words: what they can do and where, what to know, what next, not a tree or setup steps", () => {
     expect(format).toContain("When you reply to the user");
-    for (const section of ["**What I built**", "**Placeholders to replace**", "**Recommended next steps**"]) {
+    for (const section of ["**What you can do now**", "**Good to know**", "**What could come next**", "where to find it", "no technical word they did not use", "in the language they write in"]) {
       expect(format).toContain(section);
     }
     expect(format).toContain("<suggestions>");
     expect(CODING_AGENT_SYSTEM_PROMPT).not.toContain("npm install");
     expect(CODING_AGENT_SYSTEM_PROMPT).not.toContain("npm run dev");
     expect(CODING_AGENT_SYSTEM_PROMPT).not.toMatch(/File structure|real tree of the files/);
+  });
+
+  it("understands people who can't name the thing, doubt it exists or only say how it feels", () => {
+    for (const words of ["This button", "It hurts my eyes", "You did not build X", "never argue", "across the whole app, in light and dark"]) {
+      expect(CODING_AGENT_SYSTEM_PROMPT).toContain(words);
+    }
+    expect(CODING_AGENT_SYSTEM_PROMPT).toContain('NEVER ask "should I continue?"');
   });
 
   it("names the chip action tags the chat runs", () => {
