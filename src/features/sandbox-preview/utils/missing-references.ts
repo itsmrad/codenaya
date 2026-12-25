@@ -352,6 +352,6 @@ export const pagesOutOfReach = (files: ProjectFile[], paths: Set<string> = new S
 
   return [
     ...[...broken].map(([target, file]) => `The link to ${target} leads to no page: add the page or take the link away (in ${file})`),
-    ...lonely.map((page) => `No link leads to the page ${page}: put it in the menu, or where people look for it`),
+    ...lonely.map((page) => `No link leads to the page ${page}: put it in the menu, or where people look for it. Leave it if the user wanted it hidden`),
   ];
 };

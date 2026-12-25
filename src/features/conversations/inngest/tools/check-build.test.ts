@@ -1661,7 +1661,7 @@ describe("checkBuild tool (#465)", () => {
     const run = async (_name: string, fn: () => Promise<string>) => { fakeSandbox({ exitCode: 0 }, { exitCode: 0 }); return fn(); };
     const result = await tool.handler({}, { step: { run } } as unknown as Parameters<typeof tool.handler>[1]);
     expect(result).toMatch(/^Build verified\n/);
-    expect(result).toContain("- No link leads to the page /calendar");
+    expect(result).toContain("- No link leads to the page /calendar: put it in the menu, or where people look for it. Leave it if the user wanted it hidden");
   });
 
   it("skips the warm preview and redacts the output when the project has secrets", async () => {

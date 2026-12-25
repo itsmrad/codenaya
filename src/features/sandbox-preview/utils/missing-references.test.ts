@@ -413,7 +413,7 @@ describe("pagesOutOfReach", () => {
   const files = (contents: Record<string, string>) => Object.entries(contents).map(([path, content]) => ({ path, content }));
   const page = "export default function Page() { return null; }";
   const noPage = (target: string, file: string) => `The link to ${target} leads to no page: add the page or take the link away (in ${file})`;
-  const noLink = (target: string) => `No link leads to the page ${target}: put it in the menu, or where people look for it`;
+  const noLink = (target: string) => `No link leads to the page ${target}: put it in the menu, or where people look for it. Leave it if the user wanted it hidden`;
 
   it("passes the starter", () => {
     expect(pagesOutOfReach(starter())).toEqual([]);
