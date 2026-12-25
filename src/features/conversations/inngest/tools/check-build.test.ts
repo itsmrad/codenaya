@@ -635,6 +635,23 @@ describe("opening the built app", () => {
     );
   });
 
+  it("says how many linked pages open, and names the ones it had no time for", async () => {
+    const links = [{ path: "/shelf", page: works.page }, { path: "/finished" }];
+    const { result } = await checkOpening(opening({ ...works, links }));
+    expect(result.split("\n").slice(0, 2)).toEqual([BUILD_VERIFIED, "Checked: packages install, types, production build, first page opens, 1 linked page opens."]);
+    expect(result).toContain("\nNot opened, as the time was used up: /finished");
+    const broken = await checkOpening(opening({ ...works, links: [{ path: "/shelf", page: { ...works.page, visible: false } }] }));
+    expect(broken.result).toMatch(/^Error: The app does not open correctly\.[^]*\/shelf: It stays blank\./);
+  });
+
+  it("fails before the build on a store selector that never settles", async () => {
+    const files = [...starter(), { path: "src/shelf.tsx", content: 'import { create } from "zustand";\nexport const useShelf = create(() => ({ books: {} }));\nexport const Shelf = ({ id }) => useShelf((state) => state.books[id] ?? []);' }]
+      .map((file) => (file.path === "package.json" ? { ...file, content: file.content.replace('"dependencies": {', '"dependencies": { "zustand": "^5.0.9",') } : file));
+    const { result, commands } = await checkOpening(opening(works), {}, files);
+    expect(result).toMatch(/^Error: Static checks failed:\n- src\/shelf\.tsx, near line 3: the selector in useShelf/);
+    expect(commands).toEqual([]);
+  });
+
   it("reports the steps the agent wanted tried, redacted, without failing the check", async () => {
     const steps = [{ action: "click" as const, target: "Add" }, { action: "look" as const, target: "Milk" }];
     const tried = { ...works, tried: [{}, { problem: "missing", saw: "token abc123def" }] };
@@ -820,7 +837,7 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-  const warmCheck = (files = starter(), secrets?: string[]) => {
+  const warmCheck = (files = starter(), secrets?: string[], options: Partial<Parameters<typeof checkProjectBuild>[0]> = {}) => {
     return checkProjectBuild({
       files,
       paths: new Set(files.map((file) => file.path)),
@@ -828,6 +845,7 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
       metadata: { projectId: "proj_1", purpose: "check-build" },
       preview: { projectId: "proj_1", ownerId: "user_1" },
       secrets,
+      ...options,
     });
   };
   const listed = (...infos: Array<{ metadata?: Record<string, string>; minutesLeft?: number }>) =>
@@ -893,6 +911,45 @@ describe("checkProjectBuild in the warm preview sandbox (#465)", () => {
     );
     expect(warm.kill).not.toHaveBeenCalled();
     expect(e2b.create).not.toHaveBeenCalled();
+  });
+
+  describe("when a new sandbox is preferred, to open the pages", () => {
+    const preferNew = (options: { deadline?: number } = {}) => warmCheck(starter(), undefined, { preferNewSandbox: true, ...options });
+
+    it("builds and opens the app there, without a look at the preview", async () => {
+      listed({});
+      const cold = fakeSandbox();
+      expectCold(await preferNew());
+      expect(e2b.list).not.toHaveBeenCalled();
+      expect(commandsOf(cold).some(isOpening)).toBe(true);
+    });
+
+    it("builds in the preview when it can't start", async () => {
+      listed({});
+      const warm = warmSandbox();
+      e2b.create.mockRejectedValue(new Error("no capacity"));
+      const result = await preferNew();
+      expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
+      expect(result).toContain("\nNot checked: whether the app opens,");
+      expect(commandsOf(warm).some(isOpening)).toBe(false);
+      expect(warm.kill).not.toHaveBeenCalled();
+    });
+
+    it("says the project was not built, as ever, when there is no preview either", async () => {
+      listed();
+      e2b.create.mockRejectedValue(new Error("no capacity"));
+      const result = await preferNew();
+      expect(result).toContain("The build sandbox could not start");
+      expect(result).not.toMatch(/^Error/);
+    });
+
+    it("builds in the preview when there is too little time", async () => {
+      listed({});
+      warmSandbox();
+      const result = await preferNew({ deadline: Date.now() + 50_000 });
+      expect(result.split("\n")[0]).toBe(BUILD_VERIFIED);
+      expect(e2b.create).not.toHaveBeenCalled();
+    });
   });
 
   it("builds a Next.js project in a new sandbox, never beside the preview's next dev", async () => {
@@ -1536,6 +1593,18 @@ describe("checkBuild tool (#465)", () => {
     expect(results.every((result) => result.startsWith(BUILD_VERIFIED))).toBe(true);
     // Only the check without steps looked for the preview.
     expect(e2b.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks for the preview in later messages, but not in a first build", async () => {
+    vi.stubEnv("E2B_API_KEY", "e2b_key");
+    mocks.query.mockImplementation(async (ref) => (getFunctionName(ref) === "system:getEnvVarsForSandbox" ? [] : rowsOf(starter())));
+    const step = { run: async (_name: string, fn: () => Promise<string>) => fn() };
+    for (const [firstBuild, looks] of [[true, 0], [false, 1]] as const) {
+      fakeSandbox({ exitCode: 0 }, { exitCode: 0 });
+      const tool = createCheckBuildTool({ projectId: "proj_1" as never, internalKey: "internal", ownerId: "user_1", firstBuild });
+      expect(await tool.handler({}, { step } as unknown as Parameters<typeof tool.handler>[1])).toMatch(/^Build verified\n/);
+      expect(e2b.list).toHaveBeenCalledTimes(looks);
+    }
   });
 
   it.each([

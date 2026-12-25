@@ -54,6 +54,7 @@ import {
   undeclaredPackages,
   unresolvedImports,
 } from "@/features/sandbox-preview/utils/missing-references";
+import { unstableSelectors } from "@/features/sandbox-preview/utils/store-selectors";
 import { projectChecks } from "@/features/sandbox-preview/utils/project-checks";
 import { activeSetup, needsInstall, type SetupCommands } from "@/features/sandbox-preview/utils/project-setup";
 import { convex } from "@/lib/convex-client";
@@ -85,6 +86,8 @@ interface CheckBuildToolOptions {
   designKit?: DesignKitName | null;
   /** What the run has to prove (#348). */
   proofPoints?: string[];
+  /** The project's first build: its pages are opened, so it is built outside the preview. */
+  firstBuild?: boolean;
 }
 
 /** Install, type check and build together must finish within this; swarm projects build in 115-130 s. */
@@ -357,12 +360,15 @@ const buildIn = async (
   const appNote = app?.reason
     ? `\nNote on opening the app (this does not fail the check; the cause can be a missing environment variable, an outside service or the check itself, so change code only when it is clearly at fault): ${openedAppText(app, dir, secrets)}`
     : "";
-  const scope = builtScope({ installs, types: checksTypes(command, files, paths), opened: app?.opened ?? null, hasEnvVars, tried: app?.tried });
+  const lateNote = app?.links?.late.length
+    ? `\nNot opened, as the time was used up: ${redact(app.links.late.join(", "), secrets)}`
+    : "";
+  const scope = builtScope({ installs, types: checksTypes(command, files, paths), opened: app?.opened ?? null, linked: app?.links?.working, hasEnvVars, tried: app?.tried });
 
   const broken = await brokenImages;
   // One pass over all the URLs (none holds a newline), and the warning's own text left as it is.
   const warning = broken.length > 0 ? brokenImagesWarning(redact(broken.join("\n"), secrets).split("\n")) : "";
-  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + (steps.length > 0 ? triedText(app, secrets) : "") + notes + lintNotes + warning;
+  return `${BUILD_VERIFIED}\n${scopeLines(scope)}` + appNote + lateNote + (steps.length > 0 ? triedText(app, secrets) : "") + notes + lintNotes + warning;
 };
 
 /** How long a project's check skips its warm preview after the warm build timed out. */
@@ -574,6 +580,8 @@ type CheckOptions = {
   provider?: SandboxProvider;
   metadata?: Record<string, string>;
   preview?: WarmPreview;
+  /** Build in a new sandbox, where the pages can be opened, and in `preview` only when that can't start. */
+  preferNewSandbox?: boolean;
   /**
    * Build in this caller-owned sandbox, in a directory of its own: no lookup,
    * no new sandbox, never killed. Takes precedence over `preview` and `provider`.
@@ -627,6 +635,7 @@ export const checkProjectBuild = async ({
   provider,
   metadata,
   preview,
+  preferNewSandbox = false,
   sandbox: suppliedSandbox,
   sourceDir,
   secrets = [],
@@ -647,6 +656,7 @@ export const checkProjectBuild = async ({
     ...undeclaredPackages(files),
     ...unresolvedImports(files, paths),
     ...linksWithoutRoutes(files, paths),
+    ...unstableSelectors(files),
   ];
   if (problems.length > 0) {
     // Only the findings: the prefix must survive a short value that occurs in it.
@@ -718,13 +728,15 @@ export const checkProjectBuild = async ({
   // Next, Start and Expo builds can OOM-kill the dev server in the preview's 1 GiB sandbox: build them alone.
   // Commands of the project's own can be as heavy, and may keep no node_modules at the root to copy.
   const isHeavy = framework === "next" || framework === "tanstack-start" || framework === "expo" || setup?.installCommand || setup?.buildCommand;
-  const warmPreview = isHeavy || steps.length > 0 || points || pages ? undefined : preview;
+  const usablePreview = isHeavy || steps.length > 0 || points || pages ? undefined : preview;
+  // Not opened there: whether a browser fits in memory beside the user's dev server is unknown.
+  const checkWarm = async () =>
+    usablePreview && !warmWasSlow(usablePreview.projectId) ? checkInWarmSandbox(pool, usablePreview, { ...job, open: false }) : null;
+  const newFirst = preferNewSandbox && job.deadline - Date.now() >= MIN_COLD_BUILD_MS;
+  const warmPreview = newFirst ? undefined : usablePreview;
   if (warmPreview) {
-    if (!warmWasSlow(warmPreview.projectId)) {
-      // Not opened here: whether a browser fits in memory beside the user's dev server is unknown.
-      const warm = await checkInWarmSandbox(pool, warmPreview, { ...job, open: false });
-      if (warm) return warm;
-    }
+    const warm = await checkWarm();
+    if (warm) return warm;
     if (job.deadline - Date.now() < MIN_COLD_BUILD_MS) {
       const path = warmWasSlow(warmPreview.projectId) ? "warm-then-before-cold" : "before-cold";
       return unfinished(new OutOfTime(), [], { path, deadline: job.deadline });
@@ -742,6 +754,8 @@ export const checkProjectBuild = async ({
     });
   } catch (error) {
     console.error("[check-build] sandbox creation failed", error);
+    const warm = newFirst ? await checkWarm() : null;
+    if (warm) return warm;
     return notBuilt("The build sandbox could not start") + notes;
   }
 
@@ -819,6 +833,7 @@ export const createCheckBuildTool = ({
   userWords,
   designKit,
   proofPoints = [],
+  firstBuild = false,
 }: CheckBuildToolOptions) => {
   // Kept by the handler, not the step: on a replay the recorded results set it again.
   let designChecked = false;
@@ -827,7 +842,7 @@ export const createCheckBuildTool = ({
   return createTool({
     name: "checkBuild",
     description:
-      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the first page of the built app. " +
+      "Check that the project builds: looks for missing files, undeclared packages and broken imports, then installs dependencies and runs the TypeScript check and the production build (Vite or Next.js) in a sandbox and, where it can, opens the built app's first page and up to 5 pages it links to. " +
       "A Vite app with an eslint.config.js is linted too; only broken Hook rules fail it. " +
       "With tryOut it also uses that page as a visitor would and reports which steps worked. " +
       "Call it once before the final summary when files changed. Returns the errors to fix, or a passing result that lists what was checked and what was not.",
@@ -867,6 +882,7 @@ export const createCheckBuildTool = ({
             // The preview's sandbox has these variables in .env, where install
             // scripts and vite.config could read them into the output.
             preview: ownerId && input.hasNoVariables ? { projectId, ownerId } : undefined,
+            preferNewSandbox: firstBuild,
             hasEnvVars: !input.hasNoVariables,
             steps,
             onPicture: (picture) => pictures.push(picture),
