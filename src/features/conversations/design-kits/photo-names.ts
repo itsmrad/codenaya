@@ -37,7 +37,7 @@ export function PhotoNames({ name, links, works, line, fact }: { name: string; l
     <section className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-black text-white">
       {works.map(({ id, src }, index) => <Photo key={id} src={src} alt="" className={cn("absolute inset-0 -z-20 size-full transition duration-700", index === picked ? "opacity-100" : "scale-105 opacity-0")} />)}
       <div aria-hidden className="absolute inset-0 -z-10 bg-black/60" />
-      <header className="flex gap-8 px-5 py-7 text-base font-medium whitespace-nowrap md:px-11"><h1 className="mr-auto"><a href="#">{name}</a></h1>{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</header>
+      <header className="flex gap-8 px-5 py-7 text-base font-medium whitespace-nowrap md:px-11"><h1 className="mr-auto min-w-0 whitespace-normal"><a href="#">{name}</a></h1>{links.map(({ href, label }) => <a key={href} href={href} className="underline-offset-4 hover:underline">{label}</a>)}</header>
       <ul className="mt-auto px-5 md:px-11">
         {works.map(({ id, title, place }, index) => (
           <li key={id}>

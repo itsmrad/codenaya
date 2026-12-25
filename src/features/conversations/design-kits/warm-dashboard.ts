@@ -3,7 +3,7 @@ import { SIDEBAR, type DesignKit } from "./kit";
 
 export const warmDashboard: DesignKit = {
   look: "warm dashboard: warm ground, dark sidebar, one bright field with today's number, roomy rows with one action each",
-  asked: /\b(?:professional|business(?:-like)?|corporate)\b/gi,
+  asked: /\b(?:professional|business(?:-like)?|corporate|serious|sober|(?:nothing|not)(?: too| very)? (?:flashy|fancy|loud))\b/gi,
   subject: /\b(?:dashboards?|admin|clinic|patients?|doctors?|customers?|clients?|staff|employees?|team|bookings?|appointments?|reports?|manage(?:ment|r)?|school|salon|tickets?|support)\b/gi,
   themes: [
     STYLE_THEMES.daybreak,

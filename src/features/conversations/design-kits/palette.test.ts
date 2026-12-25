@@ -134,7 +134,7 @@ describe("a kit in the user's colours", () => {
     expect(code).not.toMatch(/\bbg-foreground(?![-/])|bg-field-foreground|className="dark |(?<![\w-])text-background/);
     expect(section).not.toContain(".dark { --background: #0");
     if (section.includes("function ThemeSwitch")) expect(section).toContain('with first="light"');
-    expect(section.length).toBeLessThan(13_200);
+    expect(section.length).toBeLessThan(designKitSection(name, "a").length + 700);
   });
 
   it("uses the same colours in the note, the section and the first picture", () => {

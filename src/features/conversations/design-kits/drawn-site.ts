@@ -4,7 +4,7 @@ import { SITE_HEADER, type DesignKit } from "./kit";
 export const drawnSite: DesignKit = {
   look: "drawn site: one flat scene from the subject fills the first screen edge to edge, a large serif line above it, the main action sits on the scene",
   asked: /\b(?:illustrat(?:ed|ions?)|drawn|storybook|whimsical|charming)\b/gi,
-  subject: /\b(?:restaurant|cafe|café|bakery|hotel|travel|trips?|tours?|trains?|camping|festival|events?|wedding|museum|farm|garden|portfolio|non-?profit|charity)\b/gi,
+  subject: /\b(?:restaurant|cafe|café|bakery|hotel|travel|trips?|tours?|trains?|camping|festival|events?|museum|farm|garden|portfolio|non-?profit|charity)\b/gi,
   site: true,
   themes: [
     // Ink buttons: no green accent on cream.

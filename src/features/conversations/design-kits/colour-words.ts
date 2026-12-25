@@ -57,7 +57,7 @@ export const NEGATION = /\b(?:no|not|never|don'?t|do not|without|avoid|ban|remov
 const CHANGES_MIND = /\b(?:and|so|then|please|i|just|use|make)\b.*\b(?:want|like|love|prefer|use|make|give|in|it)\b/i;
 const REFUSED_AFTER = /^\s*(?:colou?r|rang|rong)?\s*(?:(?:is|are) (?:not|too|ugly|horrible)|hurts?|(?:bilkul )?nah(?:i|in|ee?n?)|mat|noy|chai ?na)\b/i;
 /** The dog's or somebody's own colour: "he is black and brown". */
-const OF_A_BODY = /\b(?:he|she|it|dog|cat|puppy|kitten|horse|rabbit|bird|hair|fur|skin|eyes?)(?:'s| is| are| was)(?: (?:all|mostly|very))?(?: [\w-]+(?:,| and))*\s*$/i;
+const OF_A_BODY = /\b(?:he|she|dog|cat|puppy|kitten|horse|rabbit|bird|hair|fur|skin|eyes?)(?:'s| is| are| was)(?: (?:all|mostly|very))?(?: [\w-]+(?:,| and))*\s*$/i;
 
 /** How far from a colour its "not", "soft" or "is" may stand; also keeps the reading of a long text linear. */
 const REACH = 160;
