@@ -38,6 +38,7 @@ const SERVE_COMMANDS: Record<Framework, string> = {
   "tanstack-start":
     "if [ -f .output/server/index.mjs ]; then exec node .output/server/index.mjs; " +
     'else exec npx vite preview --host 127.0.0.1 --port "$PORT" --strictPort; fi',
+  expo: 'exec npx expo serve --port "$PORT"',
 };
 
 export const MAX_TRY_STEPS = 8;

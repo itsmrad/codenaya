@@ -25,6 +25,7 @@ vi.mock("@/lib/message-processor", () => ({
 
 import { resetRateLimits } from "@/lib/rate-limit";
 import { NEXT_APP_STARTER } from "@/features/conversations/inngest/next-starter";
+import { EXPO_STARTER } from "@/features/conversations/inngest/expo-starter";
 import { TANSTACK_START_STARTER } from "@/features/conversations/inngest/tanstack-start-starter";
 import { VITE_REACT_STARTER } from "@/features/conversations/inngest/vite-starter";
 import { getTemplateSeedFiles } from "@/features/templates/seed-files";
@@ -52,6 +53,12 @@ beforeEach(() => {
 });
 
 describe("POST /api/projects/create-with-prompt", () => {
+  it.each([["true", EXPO_STARTER], [undefined, VITE_REACT_STARTER]])("gives a phone request one starter, with EXPO_ENABLED %s", async (enabled, starter) => {
+    vi.stubEnv("EXPO_ENABLED", enabled);
+    expect((await POST(post({ prompt: "Build a mobile app for tracking habits" }))).status).toBe(200);
+    expect(mocks.mutation.mock.calls[0][1].files).toEqual(starter);
+  });
+
   it.each([
     [{ prompt: "Build a dashboard" }, VITE_REACT_STARTER],
     [{ prompt: "Use Next.js for a dashboard" }, NEXT_APP_STARTER],
