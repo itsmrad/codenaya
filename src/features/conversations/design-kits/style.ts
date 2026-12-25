@@ -328,9 +328,9 @@ const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[]][] = [
   [/\b(?:wedding|invitation|rsvp|birthday party|housewarming)\b/i, ["invitation", "photo-names"], ["invitation"]],
   [/\b(?:law(?:yers?| firm| office)?|legal|clinic|doctors?|dentists?|notary|accountants?|insurance|funeral|therapists?)\b/i, ["sober-site", "front-page", "quiet-luxury"], ["warm-dashboard", "side-panel", "clean-table", "booking-board"]],
   [/\b(?:software|saas|startup|developers?|api)\b/i, ["software-site", "loud-poster", "front-page", "bright-shop"], ["step-list", "warm-dashboard", "side-panel", "clean-table"]],
-  [/\b(?:hotel|hostel|rooms|guest ?house|holiday homes?|real estate)\b/i, ["photo-market", "photo-names", "quiet-luxury", "drawn-site"], ["booking-board", "photo-market"]],
+  [/\b(?:hotel|hostel|rooms|guest ?house|holiday homes?|real estate)\b/i, ["photo-market", "photo-names", "quiet-luxury", "drawn-site", "front-page", "bright-shop"], ["booking-board", "photo-market"]],
   [/\b(?:news|magazine|blog|newsletter)\b/i, ["front-page", "photo-names", "loud-poster", "quiet-luxury"], ["quiet-page", "photo-feed", "ribbon-rows"]],
-  [/\b(?:portfolio|photograph\w*|gallery|exhibition)\b/i, ["photo-names", "quiet-luxury", "front-page", "loud-poster", "photo-market"], ["photo-feed", "photo-market"]],
+  [/\b(?:portfolio|photograph\w*|gallery|exhibition)\b/i, ["photo-names", "quiet-luxury", "front-page", "loud-poster", "photo-market", "drawn-site", "bright-shop"], ["photo-feed", "photo-market"]],
   [/\b(?:chat(?:bot)?|messag(?:es|ing|er)|assistant)\b/i, [], ["friendly-chat"]],
   [/\b(?:book(?:ing|ings)|appointments?|reservations?|rota|shifts?)\b/i, [], ["booking-board", "warm-dashboard", "clean-table"]],
   [/\b(?:orders|inventory|stock|admin|invoices?|warehouse)\b/i, [], ["clean-table", "side-panel", "warm-dashboard"]],
@@ -348,7 +348,7 @@ const JOBS: [words: RegExp, site: DesignKitName[], app: DesignKitName[]][] = [
 ];
 /** Skeletons for all other subjects, by the tone of the world. Website, then app. */
 const TONE_KITS: Record<Tone, [site: DesignKitName[], app: DesignKitName[]]> = {
-  quiet: [["quiet-luxury", "photo-names", "front-page", "photo-market"], ["plain-numbers", "ribbon-rows", "warm-dashboard", "small-drawings"]],
+  quiet: [["quiet-luxury", "photo-names", "front-page", "photo-market", "drawn-site", "sober-site"], ["plain-numbers", "ribbon-rows", "warm-dashboard", "small-drawings"]],
   loud: [["loud-poster", "bright-shop", "photo-names", "drawn-site"], ["colour-blocks", "night-lime", "ribbon-rows"]],
   warm: [["drawn-site", "photo-market", "bright-shop", "front-page", "photo-names"], ["small-drawings", "warm-dashboard", "colour-blocks", "ribbon-rows"]],
   play: [["bright-shop", "drawn-site", "sticker-book", "loud-poster"], ["small-drawings", "colour-blocks", "sticker-book", "ribbon-rows"]],
@@ -403,17 +403,24 @@ const dress = (row: (typeof ROWS)[number], seed: string, kit: DesignKitName): St
   const { colours, fonts } = optionsOf(row);
   const colour = colours[hash(`${seed}:${name}:colours`) % colours.length];
   const [corners, lines, depth, texture, space] = parts.split(" ") as [Style["corners"], Style["lines"], Style["depth"], Style["texture"], Style["space"]];
+  // Half of them on a page in their own colour: "normal" leaves it nearly white, and then most apps look alike. Quiet ones stay calm.
+  const strength = colour.strength === "normal" && tone !== "quiet" && hash(`${seed}:${name}:page`) % 2 === 0 ? "strong" : colour.strength;
   return {
-    name, kit, colours: { ...colour, main: shade(colour.main, seed + name) }, fonts: fonts[hash(`${seed}:${name}:fonts`) % fonts.length],
+    name, kit, colours: { ...colour, main: shade(colour.main, seed + name), strength }, fonts: fonts[hash(`${seed}:${name}:fonts`) % fonts.length],
     corners, lines, depth, texture, space, signature, suits: suits.split(" "), tone,
   };
 };
 
+/** Skeletons that are built around photos: without any they become random pictures or empty blocks. */
+const NEEDS_PHOTOS: readonly DesignKitName[] = ["photo-names", "photo-market", "photo-feed", "quiet-luxury"];
+const HAS_PHOTOS = /\b(?:photo\w*|pictures?|pics?|images?)\b/i;
 /** The skeletons for these words in a world of this tone. */
 const kitsFor = (words: string, tone: Tone): DesignKitName[] => {
   const kind = isSite(words) ? 0 : 1;
   const job = JOBS.map(([pattern, ...kits]) => ({ pattern, kits: kits[kind] })).find(({ pattern, kits }) => kits.length > 0 && asks(words, pattern));
-  return job?.kits ?? TONE_KITS[tone][kind];
+  const kits = job?.kits ?? TONE_KITS[tone][kind];
+  const without = asks(words, HAS_PHOTOS) ? kits : kits.filter((kit) => !NEEDS_PHOTOS.includes(kit));
+  return without.length > 0 ? without : kits;
 };
 /** The colours of the words instead of the world's, and its own ones soft where the words want that. */
 const inWords = (world: StyleWorld, words: string): StyleWorld => {

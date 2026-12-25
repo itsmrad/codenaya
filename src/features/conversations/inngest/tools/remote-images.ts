@@ -139,5 +139,5 @@ export const brokenRemoteImages = async (sandbox: Sandbox, urls: Map<string, Set
 /** Appended to a passing checkBuild result: the agent fixes these, but they never fail the build. */
 export const brokenImagesWarning = (broken: string[]) =>
   "\nWarning: broken remote images (they do not load, so the page shows broken images). " +
-  "Replace each URL in these files with an image URL you know exists, or https://picsum.photos/seed/<word>/<width>/<height>:\n- " +
+  "Replace each URL in these files with an image URL you know exists, or do without the photo: a drawing, or the name in large type on a color field:\n- " +
   broken.join("\n- ");

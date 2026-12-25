@@ -15,7 +15,7 @@ export const frontPage: DesignKit = {
   radius: "0rem",
   rules: [
     "Page: max-w-[1320px] px-5 md:px-10. The masthead is clamp(44px,8.8vw,126px) font-semibold, centred, over a 5px rule; the date and one useful fact stand above it in 15px sans, the sections below it.",
-    "Lead story two thirds wide: photo 500px high, headline clamp(40px,5.2vw,74px) leading-[0.98], summary 22px. Beside it three short stories. Then four columns between hairlines.",
+    "Lead story two thirds wide: a true photo 500px high if there is one, else none and no block for it, headline clamp(40px,5.2vw,74px) leading-[0.98], summary 22px. Beside it three short stories. Then four columns between hairlines.",
     "All stories are in the serif (font-display), with headlines from 26px; names, times and controls in the sans. Section names in the accent, no pills, cards or shadows.",
     "Vary: one column as a large number or a quote, the lead's side, a flat yellow strip for the newsletter. Real headlines with a fact in them.",
   ],
@@ -38,12 +38,12 @@ type Story = { id: string; href: string; section: string; title: string; summary
 const Head = ({ story, className }: { story: Story; className: string }) => (
   <><p className="text-[15px] font-bold text-primary">{story.section}</p><h2 className={cn("my-2 font-display font-semibold tracking-tight text-balance", className)}><a href={story.href} className="decoration-2 underline-offset-4 hover:underline">{story.title}</a></h2></>
 );
-export function Front({ lead, photo, alt, side, more }: { lead: Story; photo: string; alt: string; side: Story[]; more: Story[] }) {
+export function Front({ lead, photo, alt, side, more }: { lead: Story; photo?: string; alt?: string; side: Story[]; more: Story[] }) {
   return (
     <>
       <div className="grid gap-10 border-b border-foreground py-9 md:grid-cols-[8fr_4fr]">
         <article>
-          <img src={photo} alt={alt} className="mb-6 h-72 w-full object-cover md:h-[500px]" />
+          {photo && <img src={photo} alt={alt} className="mb-6 h-72 w-full object-cover md:h-[500px]" />}
           <Head story={lead} className="text-[clamp(40px,5.2vw,74px)] leading-[0.98]" />
           <p className="max-w-[700px] font-display text-[22px] leading-[1.45] text-muted-foreground">{lead.summary}</p><p className="mt-3 text-[15px] font-medium text-muted-foreground">{lead.by}</p>
         </article>
