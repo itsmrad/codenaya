@@ -100,6 +100,7 @@ import {
   runDevServer,
   type DevStart,
 } from "@/features/sandbox-preview/server/dev-server";
+import { expoPhoneEnabled } from "@/features/conversations/inngest/expo-starter";
 import { expoNotStarted } from "@/features/sandbox-preview/server/expo-guard";
 import {
   createBridgeInjector,
@@ -726,6 +727,8 @@ export async function POST(request: Request) {
           envs: {
             ...toProcessEnv(envEntries),
             ...DEV_SERVER_ENVS,
+            // The address a phone loads the app from: Expo only knows the one inside the sandbox.
+            ...(framework === "expo" && expoPhoneEnabled() ? { EXPO_PACKAGER_PROXY_URL: await sandbox.previewUrl(PREVIEW_PROXY_PORT) } : {}),
             // A reinstall stops this and starts it again (#486).
             [DEV_COMMAND_ENV]: devCmdWithHost,
           },

@@ -14,6 +14,6 @@ screen and a phone (`.github/workflows/ci.yml`).
 
 CI runs everything, in all browsers, on its own (`.github/workflows/browser-harness.yml`) when a pull request
 changes this folder, or on a push to a branch that starts with `browser-harness/`. The screenshots are the run's
-artifact.
+artifact. Every test runs at 1440 and 390, light and dark; the map also at 768, in Chromium.
 
 By hand: `npx next build browser-harness`, then `npx playwright test -c browser-harness`.
