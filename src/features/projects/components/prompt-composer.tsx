@@ -164,6 +164,9 @@ export interface PromptPictures {
   render: (focusBox: () => void) => ReactNode;
 }
 
+/** A component of its own, so the box's ref is not handed on while rendering. */
+const PicturesRow = ({ render, focusBox }: Pick<PromptPictures, "render"> & { focusBox: () => void }) => render(focusBox);
+
 /**
  * The "describe what to build" box: the prompt, and under it the mode, the model, Enhance,
  * dictation and Start; a narrow box gives the modes a row of their own. Used by the dashboard,
@@ -231,7 +234,7 @@ export const PromptComposer = ({
         >
           <PromptInputBody>
             {/* pr-10: room for Clear, in the corner. */}
-            {pictures && <div className="w-full pr-10 empty:hidden">{pictures.render(() => textareaRef.current?.focus())}</div>}
+            {pictures && <div className="w-full pr-10 empty:hidden"><PicturesRow render={pictures.render} focusBox={() => textareaRef.current?.focus()} /></div>}
             <PromptInputTextarea
               ref={textareaRef}
               aria-label="Describe what you want to build"
