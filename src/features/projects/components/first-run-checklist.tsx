@@ -62,13 +62,15 @@ export const FirstRunChecklist = ({ projects, onCreate }: FirstRunChecklistProps
   const aiKeys = useQuery(api.aiProviders.list, active ? {} : "skip");
   const skills = useQuery(api.skills.listLibrary, active ? {} : "skip");
   const published = useQuery(api.showcase.getMyPublished, active ? {} : "skip");
+  const liveSite = useQuery(api.hosting.hasLiveSite, active ? {} : "skip");
 
-  if (!active || !user || !aiKeys || !skills || !published) return null;
+  if (!active || !user || !aiKeys || !skills || !published || liveSite === undefined) return null;
 
   const github = githubLink(user.externalAccounts);
   const progress = getFirstRunProgress({
     projects,
     published,
+    liveSite,
     aiKeyCount: aiKeys.length,
     skillCount: skills.length,
     githubConnected: github.connected,

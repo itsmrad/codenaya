@@ -1,0 +1,47 @@
+name: Templates
+
+# Installs, type-checks and builds the starter templates. Only for what a template is made of,
+# so no other pull request waits for it.
+on:
+  pull_request:
+    paths:
+      - templates/**
+      - src/features/templates/seed-files.ts
+      - src/features/templates/templates.ts
+      - src/features/templates/server/template-source.ts
+      - src/features/conversations/inngest/vite-starter*.ts
+      - scripts/check-templates.ts
+      - .github/workflows/templates.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: templates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npx playwright install --with-deps chromium
+
+      - run: npm run -s check:templates -- --pictures template-pictures
+
+      # For public/templates, when a template changed.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-pictures
+          path: template-pictures
+          retention-days: 7

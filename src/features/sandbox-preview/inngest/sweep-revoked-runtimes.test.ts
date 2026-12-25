@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ revoked: vi.fn(), removed: vi.fn() }));
+const mocks = vi.hoisted(() => ({ revoked: vi.fn(), removed: vi.fn(), paused: vi.fn() }));
 vi.mock("@/inngest/client", () => ({
   inngest: { createFunction: (config: unknown, handler: object) => Object.assign(handler, { config }) },
 }));
 vi.mock("../server/runtime-fence", () => ({ killRevokedRuntimes: mocks.revoked }));
 vi.mock("../server/connected-accounts", () => ({ sweepRemovedConnections: mocks.removed }));
+vi.mock("../server/paused-previews", () => ({ sweepPausedPreviews: mocks.paused }));
 
 import { sweepRevokedRuntimes } from "./sweep-revoked-runtimes";
 
@@ -23,6 +24,7 @@ afterEach(() => vi.unstubAllEnvs());
 it("sweeps revoked runtimes and removed connections in one step, every 5 minutes", async () => {
   expect(await sweep()).toEqual({ sandboxIds: [], failed: 0, connections: { removed: 1, waiting: 0 } });
   expect(step.run).toHaveBeenCalledOnce();
+  expect(mocks.paused).toHaveBeenCalledWith("internal");
   expect((sweepRevokedRuntimes as unknown as { config: { triggers: unknown } }).config.triggers).toEqual([{ cron: "*/5 * * * *" }]);
 });
 

@@ -94,9 +94,9 @@ const showsSomething = (origin) => {
   });
 };
 
-/** Opens the address in a new tab and waits until it shows something and has settled. */
-const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs = 1000 } = {}) => {
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+/** Opens the address in a new tab, of its own context when one is given, and waits until it shows something and has settled. */
+const openPage = async (browser, url, { loadMs = 10000, blankMs = 5000, settleMs = 1000, browserContextId } = {}) => {
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
   const origin = new URL(url).origin;
@@ -258,12 +258,50 @@ const trySteps = async (send, origin, steps, tried, { waitMs = 4000, settleMs = 
 `;
 
 /**
+ * Tries the steps of one point in a browser context of its own, so nothing an
+ * earlier point left behind (storage, cookies) counts for it. An outcome that is
+ * not `done` ran out of time. Never throws.
+ */
+export const PROVE_POINT_SOURCE = String.raw`
+const provePoint = async (browser, url, steps, { pointMs, page: limits = { loadMs: 5000, blankMs: 2000, settleMs: 500 }, step: waits }) => {
+  const origin = new URL(url).origin;
+  const outcome = { done: false, tried: [] };
+  let context;
+  const work = async () => {
+    context = (await browser.send("Target.createBrowserContext")).browserContextId;
+    const page = await openPage(browser, url, Object.assign({ browserContextId: context }, limits));
+    const last = steps[steps.length - 1];
+    if (steps.length > 1 && last.action === "look") {
+      // Seen before anything was done, the text proves nothing afterwards.
+      const { result } = await page.send("Runtime.evaluate", {
+        expression: "(" + prepareStep + ")(" + JSON.stringify(origin) + "," + JSON.stringify(last) + ")", returnByValue: true,
+      });
+      outcome.before = Boolean(result.value && !result.value.problem);
+    }
+    const loaded = page.report().exceptions.length;
+    await trySteps(page.send, origin, steps, outcome.tried, waits);
+    outcome.thrown = page.report().exceptions.slice(loaded);
+    outcome.done = true;
+    return (await page.send("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data;
+  };
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, pointMs); });
+  const data = await Promise.race([work().catch(() => undefined), late]);
+  clearTimeout(timer);
+  // What still goes on after its time must not change the answer.
+  const answer = Object.assign({}, outcome, { tried: outcome.tried.map(({ problem }) => ({ problem })) });
+  if (context) await browser.send("Target.disposeBrowserContext", { browserContextId: context }).catch(() => {});
+  return { answer, data };
+};
+`;
+
+/**
  * Serves the build on a free local port, asks for `/`, then opens it when there
- * is a browser, and tries the given steps on a page that shows something. Prints one JSON line (see `probeSchema` in open-app.ts) and kills
+ * is a browser, and tries the given steps on a page that shows something, then those of each point. Prints one JSON line (see `probeSchema` in open-app.ts) and kills
  * everything it started, by its own deadline at the latest.
  */
 export const OPEN_APP_SOURCE = String.raw`
-const openApp = async ({ serve, budgetMs, profile, picture, steps }) => {
+const openApp = async ({ serve, budgetMs, profile, picture, steps, points = [], pointMs, pointsMs }) => {
   const { spawn } = require("node:child_process");
   const { createServer } = require("node:net");
   const result = {};
@@ -333,7 +371,8 @@ const openApp = async ({ serve, budgetMs, profile, picture, steps }) => {
     }
     const binary = result.status < 400 && findBrowser();
     if (binary) {
-      opened = await openPage(launchBrowser(start, binary, profile), url);
+      const browser = launchBrowser(start, binary, profile);
+      opened = await openPage(browser, url);
       result.page = opened.report();
       if (steps.length && result.page.visible) {
         result.tried = [];
@@ -341,6 +380,24 @@ const openApp = async ({ serve, budgetMs, profile, picture, steps }) => {
         const { data } = await opened.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
         require("node:fs").writeFileSync(picture, Buffer.from(data, "base64"));
         result.pictured = true;
+      }
+      if (points.length && result.page.visible) {
+        result.points = [];
+        const until = Date.now() + pointsMs;
+        for (const [index, pointSteps] of points.entries()) {
+          const left = Math.min(pointMs, until - Date.now());
+          // Nothing given to try, or too little time to open the page: said as such by the caller.
+          if (!pointSteps.length || left < 2000) {
+            result.points.push({ done: false, tried: [] });
+            continue;
+          }
+          const { answer, data } = await provePoint(browser, url, pointSteps, { pointMs: left });
+          if (data) {
+            require("node:fs").writeFileSync(picture + "." + index, Buffer.from(data, "base64"));
+            answer.pictured = true;
+          }
+          result.points.push(answer);
+        }
       }
     }
   } catch { /* What is missing from the result was not seen. */ }

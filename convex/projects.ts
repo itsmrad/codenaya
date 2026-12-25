@@ -19,6 +19,7 @@ import { pauseForFailedImport } from "./messageQueue";
 import { deleteProjectBatch, hideShowcaseEntries } from "./projectCascade";
 import { stopProjectReplies } from "./runEndings";
 import { bumpEnvGeneration } from "./runtimeHandles";
+import { markEntryChanged } from "./showcaseEntry";
 import { goingOn } from "./waitingMessages";
 import { assertCanCopy, copyProjectFiles, remixProject } from "./projectCopy";
 import { userSkillKey } from "../src/features/skills/types";
@@ -80,14 +81,15 @@ export async function getOwnedProject(
 }
 
 /**
- * Marks the project edited, at most once a minute: every project query reads
- * this row, so each patch re-runs all of them (ADR 0008).
+ * Marks the project's files edited, at most once a minute: every project query
+ * reads this row, so each patch re-runs all of them (ADR 0008).
  */
 export async function touchProject(ctx: MutationCtx, project: Doc<"projects">) {
   const now = Date.now();
   if (now - project.updatedAt >= 60_000) {
     await ctx.db.patch("projects", project._id, { updatedAt: now });
   }
+  await markEntryChanged(ctx, project._id);
 }
 
 function assertValidName(name: string) {
@@ -174,6 +176,19 @@ export const setAskBefore = mutation({
     await getOwnedProject(ctx, args.id, identity.subject);
 
     await ctx.db.patch("projects", args.id, { askBefore: args.askBefore, updatedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Sets whether runs list what they have to prove and check it, which uses more credits. A run under way keeps its own. */
+export const setProof = mutation({
+  args: { id: v.id("projects"), proof: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { id, proof }) => {
+    const identity = await verifyAuth(ctx);
+    await getOwnedProject(ctx, id, identity.subject);
+
+    await ctx.db.patch("projects", id, { proof: proof || undefined, updatedAt: Date.now() });
     return null;
   },
 });
@@ -410,6 +425,7 @@ export const duplicate = mutation({
       askBefore: source.askBefore,
       runCreditLimit: source.runCreditLimit,
       thinkingEffort: source.thinkingEffort,
+      proof: source.proof,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });
@@ -487,6 +503,7 @@ export const forkFromCheckpoint = mutation({
       askBefore: source.askBefore,
       runCreditLimit: source.runCreditLimit,
       thinkingEffort: source.thinkingEffort,
+      proof: source.proof,
       sandboxChoice: source.sandboxChoice,
       updatedAt: Date.now(),
     });

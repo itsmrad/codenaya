@@ -85,7 +85,7 @@ import { hasRootPackageJson } from "@/features/sandbox-preview/utils/file-tree";
 import { useProjectRename } from "../hooks/use-project-rename";
 import { DeleteProjectDialog, ProjectActionsMenu } from "./project-actions";
 import { PublishedMenu } from "@/features/showcase/components/published-menu";
-import { useIsProjectPublished } from "@/features/showcase/hooks/use-showcase";
+import { useOwnEntry } from "@/features/showcase/hooks/use-showcase";
 import { useProjectIntegrations } from "@/features/integrations/components/project-integrations-context";
 import { ReportProblemDialog } from "@/features/feedback/components/report-problem-dialog";
 import {
@@ -102,6 +102,7 @@ const EditorView = dynamic(
   { ssr: false },
 );
 // These stay out of the project page until they are opened.
+const AppMap = dynamic(() => import("@/features/app-map/components/app-map").then((mod) => mod.AppMap), { ssr: false });
 const SourceControlPane = dynamic(
   () => import("./source-control-pane").then((mod) => mod.SourceControlPane),
   { ssr: false },
@@ -130,6 +131,7 @@ const VIEW_TABS = [
   { view: "board", label: "Board", glyph: "swarm" },
   { view: "editor", label: "Code", glyph: "files" },
   { view: "preview", label: "Preview", glyph: "preview" },
+  { view: "map", label: "Map", glyph: "plan" },
 ] as const;
 
 const Tab = ({
@@ -174,8 +176,8 @@ const PUBLISH = "gap-[7px] rounded-sm text-[13.5px] font-semibold dark:bg-scene-
  */
 const roomFor = (wide: boolean) => wide
   ? {
-      words: "hidden @min-[62rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[64.5rem]/ide:hidden",
-      menu: "@min-[62rem]/ide:hidden [nav:has([data-needs-you])_&]:@max-[64.5rem]/ide:grid",
+      words: "hidden @min-[64.5rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[67.5rem]/ide:hidden",
+      menu: "@min-[64.5rem]/ide:hidden [nav:has([data-needs-you])_&]:@max-[67.5rem]/ide:grid",
     }
   : {
       words: "hidden @min-[65rem]/ide:contents [nav:has([data-needs-you])_&]:@max-[78rem]/ide:hidden",
@@ -219,6 +221,7 @@ export const ProjectIdView = ({
   // It only opens by itself when the user left the project on it.
   const [previewOpened, setPreviewOpened] = useState(openOnPreview);
   if (activeView === "preview" && !previewOpened) setPreviewOpened(true);
+  const mapOpened = useOpenedOnce(activeView === "map");
 
   // A run is writing the first build when the project was seeded and no run
   // has written files yet, or when it starts before package.json exists.
@@ -240,6 +243,7 @@ export const ProjectIdView = ({
   // Reopen the saved tabs once the file list is in, minus deleted files, then
   // keep the session saved as the user moves around (#315).
   const restoreTabs = useEditorStore((state) => state.restoreTabs);
+  const openFile = useEditorStore((state) => state.openFile);
   const { openTabs, activeTabId } = useEditorStore((state) => state.getTabState(projectId));
   const tabsRestored = useRef(false);
   useEffect(() => {
@@ -341,7 +345,7 @@ export const ProjectIdView = ({
   };
   const room = roomFor(mode === "ide");
   const { openIntegrations } = useProjectIntegrations();
-  const showcaseId = useIsProjectPublished(projectId);
+  const entry = useOwnEntry(projectId);
   const rename = useProjectRename(project);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [envVarsOpen, setEnvVarsOpen] = useState(false);
@@ -381,7 +385,7 @@ export const ProjectIdView = ({
     "toggle-chat": isCompact
       ? () => selectView(activeView === "chat" ? activeViewFor("editor", mode, true) : "chat")
       : null,
-    publish: showcaseId === null ? () => setPublishDialogOpen(true) : null,
+    publish: entry === null ? () => setPublishDialogOpen(true) : null,
     "download-zip": () => void zipExport.download(),
     integrations: openIntegrations,
     skills: () => setSkillsDialogOpen(true),
@@ -401,6 +405,7 @@ export const ProjectIdView = ({
         onOpenChange={setPublishDialogOpen}
         projectId={projectId}
         projectName={project?.name ?? ""}
+        entry={entry}
       />
       {skillsDialogOpened && (
         <ProjectSkillsDialog
@@ -519,7 +524,7 @@ export const ProjectIdView = ({
         </div>
 
         {/* View tabs (phones use the bottom tab bar; desktops keep
-            the chat beside them, so they only switch Code / Preview) */}
+            the chat beside them, so they only switch Code / Preview / Map) */}
         {!isMobile && viewTabs.length > 1 && (
           <div role="tablist" aria-label="Workspace views" className="ml-3 flex shrink-0 self-stretch">
             {viewTabs.map(({ view, label }) => (
@@ -572,13 +577,15 @@ export const ProjectIdView = ({
             </PopoverContent>
           </Popover>
           <SharePopover projectId={projectId} className={WORD} />
-          {showcaseId && (
+          {entry && (
             <PublishedMenu
-              showcaseId={showcaseId}
+              showcaseId={entry._id}
+              changed={entry.changed}
+              onUpdate={() => setPublishDialogOpen(true)}
               className="mr-2 ml-2.5 flex h-8 items-center gap-[7px] rounded-sm border border-input px-3 text-[13.5px] font-semibold transition-colors hover:bg-muted"
             />
           )}
-          {showcaseId === null && (
+          {entry === null && (
             <Button size="sm" className={cn(PUBLISH, "mr-2 ml-2.5 has-[>svg]:pr-[13px] has-[>svg]:pl-[11px]")} onClick={() => setPublishDialogOpen(true)}>
               <Glyph name="publish" size={15} />
               Publish
@@ -592,7 +599,16 @@ export const ProjectIdView = ({
         <div className={cn("ml-auto flex items-center shrink-0 pl-2 @min-[48.5rem]/ide:hidden", rename.isRenaming && "hidden")}>
           <NeedsYouSlot bar="project" />
           {/* 36 px to look at, 44 px to hit. */}
-          {showcaseId === null && (
+          {entry && (
+            <PublishedMenu
+              showcaseId={entry._id}
+              changed={entry.changed}
+              onUpdate={() => setPublishDialogOpen(true)}
+              compact
+              className="relative mr-0.5 ml-1 flex h-9 shrink-0 items-center gap-1.5 rounded-sm border border-input px-2.5 text-[13.5px] font-semibold before:absolute before:-inset-y-1 before:inset-x-0"
+            />
+          )}
+          {entry === null && (
             <Button size="sm" className={cn(PUBLISH, "relative mr-0.5 ml-1 h-9 pr-[13px] pl-[11px] before:absolute before:-inset-y-1 before:inset-x-0")} onClick={() => setPublishDialogOpen(true)}>
               Publish
             </Button>
@@ -636,8 +652,8 @@ export const ProjectIdView = ({
                 )}
                 <Separator className={SHEET_LINE} />
                 <SharePopover projectId={projectId} trigger={<Button variant="ghost" className={SHEET_ROW}><Share2Icon aria-hidden="true" /> Share</Button>} />
-                {showcaseId && (
-                  <PublishedMenu showcaseId={showcaseId} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
+                {entry && (
+                  <PublishedMenu showcaseId={entry._id} changed={entry.changed} onUpdate={() => closeForAction(() => setPublishDialogOpen(true))} trigger={<Button variant="ghost" className={SHEET_ROW}><Glyph name="publish" size={20} /> Showcase</Button>} />
                 )}
                 {([
                   ["past-conversations", "Past conversations", HistoryIcon],
@@ -770,6 +786,18 @@ export const ProjectIdView = ({
             />
           )}
         </div>
+        {mapOpened && (
+          <div className={cn("absolute inset-0 flex flex-col bg-background", activeView !== "map" && "invisible")}>
+            <AppMap
+              projectId={projectId}
+              visible={activeView === "map"}
+              onOpenFile={(fileId) => {
+                openFile(projectId, fileId, { pinned: true });
+                selectView("editor");
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* ─── Phone tab bar ─── */}
@@ -779,7 +807,7 @@ export const ProjectIdView = ({
           aria-label="Workspace views"
           className={cn(
             "shrink-0 grid border-t bg-background pb-[env(safe-area-inset-bottom)]",
-            viewTabs.length === 2 ? "grid-cols-2" : "grid-cols-3"
+            viewTabs.length === 2 ? "grid-cols-2" : viewTabs.length === 3 ? "grid-cols-3" : "grid-cols-4"
           )}
         >
           {viewTabs.map(({ view, label, glyph }) => (

@@ -31,7 +31,7 @@ import {
   DESIGN_STYLE_OPTIONS,
   CATEGORY_OPTIONS,
 } from "../constants/tags";
-import { usePublish, useGenerateUploadUrl } from "../hooks/use-showcase";
+import { usePublish, useUpdateEntry, useGenerateUploadUrl, type OwnEntry } from "../hooks/use-showcase";
 import { useFiles } from "@/features/projects/hooks/use-files";
 import { useSecurityGate } from "@/features/security/hooks/use-security-gate";
 import { SecurityScanDialog } from "@/features/security/components/security-scan-dialog";
@@ -42,6 +42,8 @@ interface PublishDialogProps {
   onOpenChange: (open: boolean) => void;
   projectId: Id<"projects">;
   projectName: string;
+  /** The published entry; the form then changes it instead of publishing. */
+  entry?: OwnEntry | null;
 }
 
 export const PublishDialog = ({
@@ -49,8 +51,10 @@ export const PublishDialog = ({
   onOpenChange,
   projectId,
   projectName,
+  entry,
 }: PublishDialogProps) => {
   const publish = usePublish();
+  const updateEntry = useUpdateEntry();
   const generateUploadUrl = useGenerateUploadUrl();
   const gate = useSecurityGate(projectId);
   const files = useFiles(open ? projectId : null);
@@ -60,20 +64,30 @@ export const PublishDialog = ({
 
   const [title, setTitle] = useState(projectName);
   const [description, setDescription] = useState("");
-
-  const [prevSync, setPrevSync] = useState({ open, projectName });
-
-  // Keep title in sync when projectName loads or dialog opens
-  if (prevSync.open !== open || prevSync.projectName !== projectName) {
-    setPrevSync({ open, projectName });
-    if (open && projectName) {
-      setTitle(projectName);
-    }
-  }
   const [category, setCategory] = useState("");
   const [techStack, setTechStack] = useState<string[]>([]);
   const [designStyle, setDesignStyle] = useState<string[]>([]);
   const [previewImageId, setPreviewImageId] = useState<Id<"_storage"> | null>(null);
+
+  const [prevSync, setPrevSync] = useState({ open, projectName });
+
+  // Keep title in sync when projectName loads or dialog opens. A published
+  // entry fills in the whole form, once: never over what the owner is typing.
+  if (prevSync.open !== open || prevSync.projectName !== projectName) {
+    setPrevSync({ open, projectName });
+    if (open && entry) {
+      if (!prevSync.open) {
+        setTitle(entry.title);
+        setDescription(entry.description);
+        setCategory(entry.category);
+        setTechStack(entry.techStack);
+        setDesignStyle(entry.designStyle);
+        setPreviewImageId(null);
+      }
+    } else if (open && projectName) {
+      setTitle(projectName);
+    }
+  }
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -125,7 +139,7 @@ export const PublishDialog = ({
   const publishEntry = async (acknowledgeSecretFindings: boolean) => {
     setSubmitting(true);
     try {
-      await publish({
+      await (entry ? updateEntry : publish)({
         projectId,
         title: title.trim(),
         description: description.trim(),
@@ -135,7 +149,7 @@ export const PublishDialog = ({
         category,
         acknowledgeSecretFindings,
       });
-      toast.success("Published to showcase!");
+      toast.success(entry ? "Showcase entry updated" : "Published to showcase!");
       // The entry owns the upload now; sending its id again is refused.
       setPreviewImageId(null);
       onOpenChange(false);
@@ -145,14 +159,14 @@ export const PublishDialog = ({
         gate.confirmUnchecked(publishEntry);
         return;
       }
-      toast.error(convexErrorMessage(err, "Failed to publish"));
+      toast.error(convexErrorMessage(err, entry ? "Failed to update" : "Failed to publish"));
     } finally {
       setSubmitting(false);
     }
   };
 
-  let submitLabel = "Publish";
-  if (submitting) submitLabel = "Publishing...";
+  let submitLabel = entry ? "Update" : "Publish";
+  if (submitting) submitLabel = entry ? "Updating..." : "Publishing...";
   if (gate.checking) submitLabel = "Checking for secrets...";
 
   return (
@@ -161,10 +175,11 @@ export const PublishDialog = ({
       <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col">
         <SecurityScanDialog pending={gate.pending} onDismiss={gate.dismiss} />
         <DialogHeader>
-          <DialogTitle>Publish to Showcase</DialogTitle>
+          <DialogTitle>{entry ? "Update your showcase entry" : "Publish to Showcase"}</DialogTitle>
           <DialogDescription>
-            Share your project with the community. Anyone can import a copy
-            of its current files, including files you add after publishing.
+            {entry
+              ? "Change the picture or the words. Copies are always made from the project's current files."
+              : "Share your project with the community. Anyone can import a copy of its current files, including files you add after publishing."}
           </DialogDescription>
         </DialogHeader>
 
@@ -200,9 +215,13 @@ export const PublishDialog = ({
               Preview Screenshot
             </Label>
             <div className="flex items-center gap-3">
+              {entry?.previewUrl && !previewImageId && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={entry.previewUrl} alt="Current screenshot" className="h-12 w-20 rounded-md border border-border object-cover" />
+              )}
               <label className="relative flex items-center gap-2 px-3 py-2 rounded-lg border border-border/50 bg-muted/30 text-xs text-muted-foreground hover:bg-muted/50 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-ring">
                 <UploadIcon className="size-3.5" />
-                {previewImageId ? "Replace" : "Upload"}
+                {previewImageId || entry?.previewUrl ? "Replace" : "Upload"}
                 <input
                   type="file"
                   accept="image/*"

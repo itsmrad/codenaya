@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { PublishDialog } from "./publish-dialog";
 
-const mocks = vi.hoisted(() => ({ publish: vi.fn(), states: [] as unknown[], cursor: 0 }));
+const mocks = vi.hoisted(() => ({ publish: vi.fn(), update: vi.fn(), states: [] as unknown[], cursor: 0 }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(),
   useState: (initial: unknown) => {
     const index = mocks.cursor++;
@@ -14,7 +14,7 @@ vi.mock("react", async original => ({ ...await original<typeof import("react")>(
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../hooks/use-showcase", () => ({
-  usePublish: () => mocks.publish, useGenerateUploadUrl: () => async () => "https://upload.test",
+  usePublish: () => mocks.publish, useUpdateEntry: () => mocks.update, useGenerateUploadUrl: () => async () => "https://upload.test",
 }));
 vi.mock("@/features/projects/hooks/use-files", () => ({ useFiles: () => [{ type: "file" }] }));
 vi.mock("@/features/security/hooks/use-security-gate", () => ({
@@ -75,4 +75,24 @@ test("a failed upload says so and keeps the earlier screenshot", async () => {
 test("a keyboard can reach the screenshot upload", () => {
   // `hidden` takes the input out of the tab order, and its label can't be focused.
   expect(find(element => element.props.type === "file").className).toBe("sr-only");
+});
+
+test("a published entry fills the form in, and Update sends only what changed of the picture", async () => {
+  const entry = {
+    _id: "entry" as Id<"showcaseProjects">, title: "My site", description: "Words", category: "tools",
+    techStack: ["react"], designStyle: [], previewUrl: "https://files.test/old", changed: true,
+  };
+  const draw = (open: boolean) => {
+    mocks.cursor = 0;
+    return elements(PublishDialog({ open, onOpenChange: vi.fn(), projectId: "project" as Id<"projects">, projectName: "Site", entry }));
+  };
+  draw(false);
+  draw(true); // sets the form
+  const update = draw(true).find(element => element.props.children === "Update")!.props;
+  await (update.onClick as () => Promise<void>)();
+  expect(mocks.publish).not.toHaveBeenCalled();
+  expect(mocks.update).toHaveBeenCalledWith({
+    projectId: "project", title: "My site", description: "Words", category: "tools", techStack: ["react"], designStyle: [],
+    previewImageId: undefined, acknowledgeSecretFindings: false,
+  });
 });
